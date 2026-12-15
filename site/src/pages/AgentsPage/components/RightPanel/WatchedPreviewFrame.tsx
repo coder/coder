@@ -13,7 +13,8 @@ type WatchedPreviewFrameProps = {
 	preview: Omit<AppPreviewSignInRequest, "region_id">;
 	title: string;
 	visible: boolean;
-	autoOpened: boolean;
+	restrictSandbox: boolean;
+	onAllowDialogsAndDownloads?: () => void;
 	/** Changing it reloads the preview frame without resetting auto-refresh state. */
 	reloadCount: number;
 };
@@ -33,7 +34,8 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 	preview,
 	title,
 	visible,
-	autoOpened,
+	restrictSandbox,
+	onAllowDialogsAndDownloads,
 	reloadCount,
 }) => {
 	const { agent_name: agentName, preview_slug: previewSlug } = preview;
@@ -109,7 +111,8 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 			workspaceId={workspaceId}
 			preview={preview}
 			title={title}
-			autoOpened={autoOpened}
+			restrictSandbox={restrictSandbox}
+			onAllowDialogsAndDownloads={onAllowDialogsAndDownloads}
 			revision={watch.changes}
 			toolbarActions={
 				(watch.revision !== undefined || watch.status === "reconnecting") && (

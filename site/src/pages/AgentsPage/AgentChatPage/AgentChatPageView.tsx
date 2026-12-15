@@ -269,6 +269,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const canSubmitChatTurn = !isInputDisabled && !isSubmissionPending;
 
 	const [isRightPanelExpanded, setIsRightPanelExpanded] = useState(false);
+	const panelContentRef = useRef<HTMLDivElement>(null);
 	const panelToggleFocusHandoffRef = useRef<HTMLButtonElement>(null);
 	// The turn already running when the page loaded must not anchor the
 	// scroller, even if its prompt is older than the newest messages page and
@@ -318,7 +319,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		SingletonRightPanelTabId[]
 	>(() => getPersistedVisibleSingletonTabs(agentId));
 	const [pendingTabId, setPendingTabId] = useState<string | null>(null);
-
 	const [autoFocusBlockedTabId, setAutoFocusBlockedTabId] = useState<string>();
 	// One client session ID per page visit, shared by every terminal in this
 	// chat. It regenerates when this view remounts (switching chats or
@@ -428,9 +428,13 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		...validatedUserRightPanelTabs,
 	]);
 
-	const activateRightPanelTab = (tabId: string) => {
+	const showRightPanel = () => {
 		onSetShowSidebarPanel(true);
 		setPendingTabId(null);
+	};
+
+	const activateRightPanelTab = (tabId: string) => {
+		showRightPanel();
 		setSidebarTabId(tabId);
 	};
 
@@ -606,22 +610,21 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		userId: currentUser.id,
 		chatId: chat.id,
 		panelExpanded: dragVisualExpanded ?? isRightPanelExpanded,
-		openTab: (preview, activate) => {
+		openTab: (preview, { activate }) => {
 			const tab = { ...preview, id: createUserRightPanelTabId("preview") };
 			setPanelTabs((state) => openPreviewTab(state, tab, activate));
 			if (activate) {
-				onSetShowSidebarPanel(true);
-				setPendingTabId(null);
+				showRightPanel();
 				setAutoFocusBlockedTabId(undefined);
 			}
 		},
 		requestFocus: () => setPanelFocusRequestId((id) => (id ?? 0) + 1),
 	});
-	const onLiveMessages = useEffectEvent(
+	const openLivePreviews = useEffectEvent(
 		(messages: readonly TypesGen.ChatMessage[]) =>
-			previewAccess?.onLiveMessages?.(messages),
+			previewAccess?.openLivePreviews?.(messages, panelContentRef.current),
 	);
-	useEffect(() => store.subscribeLiveMessages(onLiveMessages), [store]);
+	useEffect(() => store.subscribeLiveMessages(openLivePreviews), [store]);
 
 	const handleCloseTab = (
 		tabId: string,
@@ -848,6 +851,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 						)}
 					</div>
 					<RightPanel
+						contentRef={panelContentRef}
 						isOpen={showSidebarPanel}
 						isExpanded={showSidebarPanel && isRightPanelExpanded}
 						onToggleExpanded={() => setIsRightPanelExpanded((prev) => !prev)}
@@ -986,6 +990,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 										wildcardHostname={wildcardHostname}
 										isPending={pendingTabId === tab.id}
 										previewReloadCount={previewReloadCounts[tab.id] ?? 0}
+										onAllowDialogsAndDownloads={previewAccess?.getPermissionAction?.(
+											tab,
+										)}
 										canAutoFocus={autoFocusBlockedTabId !== tab.id}
 										onTerminalReady={handleTerminalTabReady}
 										onTerminalShellExit={handleTerminalShellExit}

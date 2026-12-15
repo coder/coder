@@ -91,10 +91,14 @@ export type NewPreviewTab = Omit<
 export type RightPanelTabState = {
 	userRightPanelTabs: UserRightPanelTab[];
 	sidebarTabId: string | null;
+	/** Not persisted: each frame mounts fresh on page load. */
 	previewReloadCounts: Record<string, number>;
 };
 
-/** Reuses a matching tab without reloading a focused preview in the background. */
+/**
+ * Replaces and reloads a matching tab to show the latest preview. A background
+ * open leaves the selected tab unchanged so it doesn't interrupt the user.
+ */
 export function openPreviewTab(
 	state: RightPanelTabState,
 	preview: Extract<UserRightPanelTab, { kind: "preview" }>,

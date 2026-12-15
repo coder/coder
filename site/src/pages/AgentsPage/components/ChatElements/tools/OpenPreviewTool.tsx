@@ -7,7 +7,10 @@ import type {
 import { Button } from "#/components/Button/Button";
 import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { useChatWorkspace } from "../../../context/ChatWorkspaceContext";
-import type { NewPreviewTab } from "../../../utils/rightPanelTabs";
+import type {
+	NewPreviewTab,
+	UserRightPanelTab,
+} from "../../../utils/rightPanelTabs";
 import { parseMessageContent } from "../../ChatConversation/messageParsing";
 import { ToolCall } from "./ToolCall";
 import { asRecord, asString, parseArgs, type ToolStatus } from "./utils";
@@ -66,7 +69,7 @@ function previewUnavailableReason(
 		return "Only the built-in preview tool can open a preview.";
 	}
 	if (preview.workspaceId !== workspaceId || preview.agentName !== agentName) {
-		return "This preview belongs to a different workspace.";
+		return "This preview belongs to a different workspace or agent.";
 	}
 }
 
@@ -91,7 +94,7 @@ export function getPreviewAccess({
 	userId: string;
 	chatId: string;
 	panelExpanded: boolean;
-	openTab: (preview: NewPreviewTab, activate: boolean) => void;
+	openTab: (preview: NewPreviewTab, options: { activate: boolean }) => void;
 	requestFocus: () => void;
 }) {
 	if (!enabled || !workspace || !agent) {
@@ -102,27 +105,44 @@ export function getPreviewAccess({
 			unavailableReason: "Only the workspace owner can open this preview.",
 		};
 	}
+	const open = (preview: NewPreviewTab) => {
+		requestFocus();
+		openTab({ ...preview, autoOpened: false }, { activate: true });
+	};
 	return {
-		open(preview: NewPreviewTab) {
-			requestFocus();
-			openTab(preview, true);
-		},
-		onLiveMessages(messages: readonly ChatMessage[]) {
+		open,
+		getPermissionAction(tab: UserRightPanelTab) {
 			if (
+				tab.kind === "preview" &&
+				tab.autoOpened &&
+				!previewUnavailableReason(tab, workspace.id, agent.name, undefined)
+			) {
+				return () => open(tab);
+			}
+		},
+		openLivePreviews(
+			messages: readonly ChatMessage[],
+			panel: HTMLElement | null,
+		) {
+			if (
+				!panel ||
 				document.hidden ||
 				panelExpanded ||
 				window.matchMedia(belowLgViewportMediaQuery).matches
 			) {
 				return;
 			}
-			const activate = !document.activeElement?.closest('[role="tabpanel"]');
+			// Menus and their submenus render outside the panel in portals.
+			const activate =
+				!panel.contains(document.activeElement) &&
+				!panel.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
 			for (const preview of livePreviews(
 				messages,
 				chatId,
 				workspace.id,
 				agent.name,
 			)) {
-				openTab({ ...preview, autoOpened: true }, activate);
+				openTab({ ...preview, autoOpened: true }, { activate });
 			}
 		},
 	};

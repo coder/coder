@@ -1099,6 +1099,7 @@ describe("AgentChatPage", () => {
 		const previewExchange = (
 			id: number,
 			result: { title: string } & Record<string, unknown>,
+			mcpServerConfigId?: string,
 		): TypesGen.ChatMessage[] => [
 			{
 				...MockChatMessage,
@@ -1110,6 +1111,7 @@ describe("AgentChatPage", () => {
 						type: "tool-call",
 						tool_call_id: `call-${id}`,
 						tool_name: "open_preview",
+						mcp_server_config_id: mcpServerConfigId,
 						args: { title: result.title },
 					},
 				],
@@ -1124,6 +1126,7 @@ describe("AgentChatPage", () => {
 						type: "tool-result",
 						tool_call_id: `call-${id}`,
 						tool_name: "open_preview",
+						mcp_server_config_id: mcpServerConfigId,
 						result,
 					},
 				],
@@ -1134,12 +1137,17 @@ describe("AgentChatPage", () => {
 			id: number,
 			title: string,
 			overrides: Record<string, unknown> = {},
+			mcpServerConfigId?: string,
 		): TypesGen.ChatStreamEvent[] =>
-			previewExchange(id, {
-				...MockOpenPreviewResult,
-				title,
-				...overrides,
-			}).map((message) => ({
+			previewExchange(
+				id,
+				{
+					...MockOpenPreviewResult,
+					title,
+					...overrides,
+				},
+				mcpServerConfigId,
+			).map((message) => ({
 				type: "message",
 				chat_id: mockPreviewChat.id,
 				message,
@@ -1237,8 +1245,10 @@ describe("AgentChatPage", () => {
 			expect(composer).toHaveFocus();
 		});
 
-		it("reloads an auto-opened preview as a manual tab when opened from the transcript", async () => {
-			const { publish, user } = await renderLiveChat();
+		it("restores restrictions when the agent reopens a manually opened preview", async () => {
+			const { publish, user, getAddress } = await renderLiveChat();
+			const sandbox = `${MockPreviewAddressResponse.sandbox} allow-downloads allow-modals`;
+			getAddress.mockResolvedValue({ ...MockPreviewAddressResponse, sandbox });
 			await publish(previewEvents(12, "Live"));
 			const frame = await waitFor(() => previewFrame("Live"));
 			const [autoTab] = getPersistedRightPanelTabs(mockPreviewChat.id);
@@ -1251,6 +1261,17 @@ describe("AgentChatPage", () => {
 			expect(autoTab).toMatchObject({ autoOpened: true });
 			expect(tabs.map((tab) => tab.id)).toEqual([autoTab.id]);
 			expect(tabs[0]).not.toMatchObject({ autoOpened: true });
+			expect(previewFrame("Live").getAttribute("sandbox")).toBe(sandbox);
+
+			screen.getByRole("textbox", { name: "Chat message" }).focus();
+			await publish(previewEvents(14, "Updated"));
+			const updated = await waitFor(() => previewFrame("Updated"));
+			expect(updated.getAttribute("sandbox")).toBe(
+				MockPreviewAddressResponse.sandbox,
+			);
+			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([
+				expect.objectContaining({ id: autoTab.id, autoOpened: true }),
+			]);
 		});
 
 		it("keeps the focused preview mounted when the same URL arrives again", async () => {
@@ -1280,6 +1301,7 @@ describe("AgentChatPage", () => {
 					workspace_id: "other-workspace",
 				}),
 				...previewEvents(18, "Other agent", { agent_name: "other-agent" }),
+				...previewEvents(20, "MCP preview", { url_path: "/mcp" }, "mcp-server"),
 			]);
 			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
 			expect(tabs.map((tab) => tab.label)).toEqual(["First", "Second"]);
@@ -1307,6 +1329,29 @@ describe("AgentChatPage", () => {
 				await screen.findAllByText("Live");
 				expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([]);
 				expect(localStorage.getItem(RIGHT_PANEL_OPEN_KEY)).toBe("false");
+			},
+		);
+
+		it.each(["tab bar", "Add panel menu"])(
+			"keeps the selected tab while the %s has focus",
+			async (target) => {
+				localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+				const { publish, user } = await renderLiveChat();
+				const gitTab = screen.getByRole("tab", { name: "Git" });
+				await user.click(gitTab);
+				expect(gitTab).toHaveFocus();
+				if (target === "Add panel menu") {
+					await user.click(screen.getByRole("button", { name: "Add panel" }));
+					await user.keyboard("{ArrowDown}");
+					await screen.findByRole("menu");
+				}
+				await publish(previewEvents(12, "Live"));
+				expect(
+					getPersistedRightPanelTabs(mockPreviewChat.id).map(
+						(tab) => tab.label,
+					),
+				).toEqual(["Live"]);
+				expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe("git");
 			},
 		);
 
@@ -1465,7 +1510,7 @@ describe("AgentChatPage", () => {
 			});
 			// Both rows settle once the chat's workspace and agent load.
 			await screen.findAllByText(
-				"This preview belongs to a different workspace.",
+				"This preview belongs to a different workspace or agent.",
 			);
 
 			for (const button of screen.queryAllByRole("button", {
@@ -1499,7 +1544,9 @@ describe("AgentChatPage", () => {
 			});
 			// The other workspace's row settles once the chat's workspace loads,
 			// whoever views it, so the owner check has run by then.
-			await screen.findByText("This preview belongs to a different workspace.");
+			await screen.findByText(
+				"This preview belongs to a different workspace or agent.",
+			);
 
 			for (const button of screen.queryAllByRole("button", {
 				name: "Open preview",
@@ -1538,12 +1585,13 @@ describe("AgentChatPage", () => {
 			);
 		});
 
-		it("loads a restored preview tab once it is shown", async () => {
+		it("loads a restored preview on selection and lets the user allow dialogs and downloads without a transcript row", async () => {
 			localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
 			savePersistedRightPanelTabs(mockPreviewChat.id, [
 				{
 					id: "preview-docs",
 					kind: "preview",
+					autoOpened: true,
 					label: "Docs site",
 					workspaceId: MockWorkspace.id,
 					agentName: MockWorkspaceAgent.name,
@@ -1556,7 +1604,7 @@ describe("AgentChatPage", () => {
 			expect(page.getAddress).not.toHaveBeenCalled();
 
 			await page.user.click(previewTab);
-			await waitFor(() => previewFrame("Docs site"));
+			const frame = await waitFor(() => previewFrame("Docs site"));
 			expect(page.getAddress).toHaveBeenCalledWith(
 				MockWorkspace.id,
 				expect.objectContaining({
@@ -1565,6 +1613,13 @@ describe("AgentChatPage", () => {
 					url_path: "/docs",
 				}),
 			);
+			await page.user.click(
+				screen.getByRole("button", { name: "Allow dialogs and downloads" }),
+			);
+			await waitFor(() => expect(previewFrame("Docs site")).not.toBe(frame));
+			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
+			expect(tabs.map((tab) => tab.id)).toEqual(["preview-docs"]);
+			expect(tabs[0]).not.toMatchObject({ autoOpened: true });
 		});
 	});
 });

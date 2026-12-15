@@ -10,6 +10,11 @@ import type {
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Spinner } from "#/components/Spinner/Spinner";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 import { useProxy } from "#/contexts/ProxyContext";
 
 // The message a preview host's signed-out page posts to the dashboard, from
@@ -21,7 +26,8 @@ type PreviewFrameProps = {
 	/** The preview to show, through the selected workspace proxy. */
 	preview: Omit<AppPreviewSignInRequest, "region_id">;
 	title: string;
-	autoOpened: boolean;
+	restrictSandbox: boolean;
+	onAllowDialogsAndDownloads?: () => void;
 	/** Changing it reloads the frame. */
 	revision?: number;
 	/** Optional controls rendered in the toolbar next to Reload. */
@@ -37,7 +43,8 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 	workspaceId,
 	preview,
 	title,
-	autoOpened,
+	restrictSandbox,
+	onAllowDialogsAndDownloads,
 	revision,
 	toolbarActions,
 }) => {
@@ -55,7 +62,24 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 						{new URL(address.origin).host}
 					</span>
 				)}
-				<div className="ml-auto flex items-center gap-1">
+				<div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+					{restrictSandbox && onAllowDialogsAndDownloads && address && (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button
+									size="xs"
+									variant="outline"
+									onClick={onAllowDialogsAndDownloads}
+								>
+									Allow dialogs and downloads
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent>
+								Dialogs and downloads are blocked because this preview opened
+								automatically. Allowing them reloads the preview.
+							</TooltipContent>
+						</Tooltip>
+					)}
 					{toolbarActions}
 					<Button
 						size="icon"
@@ -74,8 +98,8 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 			</div>
 			{address ? (
 				<SignInOnRequestFrame
-					key={`${reloadCount}-${revision}-${autoOpened ? "auto" : "manual"}`}
-					autoOpened={autoOpened}
+					key={`${reloadCount}-${revision}-${restrictSandbox ? "auto" : "manual"}`}
+					restrictSandbox={restrictSandbox}
 					address={address}
 					workspaceId={workspaceId}
 					request={request}
@@ -93,7 +117,7 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 };
 
 type SignInOnRequestFrameProps = {
-	autoOpened: boolean;
+	restrictSandbox: boolean;
 	address: AppPreviewSignInResponse;
 	workspaceId: string;
 	request: AppPreviewSignInRequest;
@@ -102,7 +126,7 @@ type SignInOnRequestFrameProps = {
 
 const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 	address,
-	autoOpened,
+	restrictSandbox,
 	workspaceId,
 	request,
 	title,
@@ -142,8 +166,8 @@ const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 		return <PreviewLoading />;
 	}
 	const frame = signInMutation.data ?? address;
-	// Agent-written pages can trigger dialogs and downloads without a click.
-	const sandbox = autoOpened
+	// Automatically opened previews need explicit permission for dialogs and downloads.
+	const sandbox = restrictSandbox
 		? frame.sandbox
 				.split(/\s+/)
 				.filter((token) => !/^allow-(downloads|modals)$/i.test(token))

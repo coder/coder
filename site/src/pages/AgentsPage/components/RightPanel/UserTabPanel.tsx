@@ -17,6 +17,7 @@ type UserTabPanelProps = {
 	isPending: boolean;
 	/** For a preview tab, changing it loads the preview again. */
 	previewReloadCount: number;
+	onAllowDialogsAndDownloads: (() => void) | undefined;
 	canAutoFocus: boolean;
 	onTerminalReady: (tabId: string) => void;
 	onTerminalShellExit: (
@@ -37,15 +38,19 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 	wildcardHostname,
 	isPending,
 	previewReloadCount,
+	onAllowDialogsAndDownloads,
 	canAutoFocus,
 	onTerminalReady,
 	onTerminalShellExit,
 }) => {
 	const closeTab = useCloseTab();
+	if (!workspace) {
+		return null;
+	}
 
 	switch (tab.kind) {
 		case "terminal":
-			return workspace && workspaceAgent ? (
+			return workspaceAgent ? (
 				<TerminalPanel
 					chatId={chatId}
 					reconnectionToken={tab.reconnectionToken}
@@ -64,20 +69,18 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 		// validateUserRightPanelTabs already dropped invalid tabs, so these
 		// lookups only narrow types.
 		case "workspace_app": {
-			const app =
-				workspace &&
-				findWorkspaceAppWithAgent(workspace, tab.agentId, tab.appId);
+			const app = findWorkspaceAppWithAgent(workspace, tab.agentId, tab.appId);
 
-			if (!workspace || !app) {
+			if (!app) {
 				return null;
 			}
 
 			return <AppPanel workspace={workspace} app={app} />;
 		}
 		case "port": {
-			const agent = workspace && findWorkspaceAgent(workspace, tab.agentId);
+			const agent = findWorkspaceAgent(workspace, tab.agentId);
 
-			if (!workspace || !agent) {
+			if (!agent) {
 				return null;
 			}
 
@@ -91,10 +94,6 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 			);
 		}
 		case "preview": {
-			if (!workspace) {
-				return null;
-			}
-
 			const agent = getMatchingAgentOrFirst(workspace, tab.agentName);
 
 			return (
@@ -103,6 +102,7 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 					agent={agent}
 					tab={tab}
 					reloadCount={previewReloadCount}
+					onAllowDialogsAndDownloads={onAllowDialogsAndDownloads}
 				/>
 			);
 		}

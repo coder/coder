@@ -68,25 +68,25 @@ const renderPreviewFrame = (title: string) =>
 			workspaceId={workspaceId}
 			preview={mockPreviewRequest}
 			title={title}
-			autoOpened={false}
+			restrictSandbox={false}
 		/>,
 	);
 
 const watchedFrame = ({
 	visible = true,
 	reloadCount = 0,
-	autoOpened = false,
+	restrictSandbox = false,
 }: {
 	visible?: boolean;
 	reloadCount?: number;
-	autoOpened?: boolean;
+	restrictSandbox?: boolean;
 } = {}) => (
 	<WatchedPreviewFrame
 		workspaceId={workspaceId}
 		preview={mockPreviewRequest}
 		title="Docs site"
 		visible={visible}
-		autoOpened={autoOpened}
+		restrictSandbox={restrictSandbox}
 		reloadCount={reloadCount}
 	/>
 );
@@ -330,7 +330,7 @@ describe("WatchedPreviewFrame", () => {
 			sandbox,
 		});
 		const { rerender } = renderWithProviders(
-			watchedFrame({ visible: false, autoOpened: true }),
+			watchedFrame({ visible: false, restrictSandbox: true }),
 		);
 		const frame = await screen.findByTitle("Docs site");
 		expect(frame.getAttribute("sandbox")).toBe(restricted);
