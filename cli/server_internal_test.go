@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +22,38 @@ import (
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/serpent"
 )
+
+func TestStartBuiltinPostgresReopen(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.SkipNow()
+	}
+
+	cfg := config.Root(t.TempDir())
+	ctx := testutil.Context(t, testutil.WaitSuperLong*3)
+	withPostgres := func(fn func(*sql.DB)) {
+		t.Helper()
+		pgURL, stop, err := startBuiltinPostgres(ctx, cfg, testutil.Logger(t), "")
+		require.NoError(t, err)
+		defer func() { assert.NoError(t, stop()) }()
+
+		db, err := sql.Open("postgres", pgURL)
+		require.NoError(t, err)
+		defer func() { assert.NoError(t, db.Close()) }()
+		fn(db)
+	}
+
+	withPostgres(func(db *sql.DB) {
+		_, err := db.ExecContext(ctx, `CREATE TABLE sentinel AS SELECT 'preserved'::text AS value`)
+		require.NoError(t, err)
+	})
+	withPostgres(func(db *sql.DB) {
+		var value string
+		err := db.QueryRowContext(ctx, `SELECT value FROM sentinel`).Scan(&value)
+		require.NoError(t, err)
+		require.Equal(t, "preserved", value)
+	})
+}
 
 func TestStartBuiltinPostgresRejectsUnknownVersion(t *testing.T) {
 	t.Parallel()
