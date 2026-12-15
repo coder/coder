@@ -732,9 +732,12 @@ func TestAgentEmbedFrameAncestors(t *testing.T) {
 		client := coderdtest.New(t, nil)
 		_, pageStatus := frameAncestors(t, client, page)
 		for _, tc := range cases {
-			got, status := frameAncestors(t, client, tc.path)
-			assert.Equal(t, tc.want, got, tc.name)
-			assert.Equal(t, pageStatus, status, "%s must be served like any other page", tc.name)
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				got, status := frameAncestors(t, client, tc.path)
+				assert.Equal(t, tc.want, got)
+				assert.Equal(t, pageStatus, status, "must be served like any other page")
+			})
 		}
 	})
 
@@ -747,8 +750,11 @@ func TestAgentEmbedFrameAncestors(t *testing.T) {
 			}),
 		})
 		for _, tc := range cases {
-			got, _ := frameAncestors(t, client, tc.path)
-			assert.Equal(t, operator, got, tc.name)
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				got, _ := frameAncestors(t, client, tc.path)
+				assert.Equal(t, operator, got)
+			})
 		}
 	})
 }
