@@ -284,12 +284,22 @@ describe("ChatOverviewCardView", () => {
 		);
 
 		const section = screen.getByRole("region", {
-			name: "Subagents · 3 of 7 not idle",
+			name: "Subagents · 3 of 7 active",
 		});
 		const links = within(section).getAllByRole("link");
 		expect(links.map((link) => link.textContent)).toEqual(
 			[2, 4, 1, 0, 3].map((index) => `Subagent ${index}`),
 		);
+	});
+
+	it("says all subagents are idle instead of counting zero active ones", () => {
+		renderCard(
+			withSubagentStatuses(["waiting", "waiting", "waiting", "waiting"]),
+		);
+
+		expect(
+			screen.getByRole("region", { name: "Subagents · All 4 idle" }),
+		).toBeInTheDocument();
 	});
 
 	it("shows a truncated row's full label in a tooltip on hover", async () => {
