@@ -6,11 +6,8 @@ import {
 	useMessageScrollerVisibility,
 } from "#/vendor/message-scroller";
 
-// jsdom has no layout. Rows stack by their data-height, or by rowHeight of
-// their message ID when they have none, in a fixed viewport that clamps
-// scrollTop the way a browser does, with a classic scrollbar past its
-// clientWidth.
-const VIEWPORT_HEIGHT = 400;
+/** Height in pixels of the simulated transcript viewport. */
+export const VIEWPORT_HEIGHT = 400;
 export const VIEWPORT_WIDTH = 800;
 export const SCROLLBAR_WIDTH = 10;
 
@@ -98,34 +95,46 @@ export const scrollByWheel = (deltaY: number) => {
 	fireEvent.scroll(messages);
 };
 
+type TranscriptProps = TranscriptOptions & {
+	children: React.ReactNode;
+	contentKey?: string;
+};
+
+const Transcript: React.FC<TranscriptProps> = ({
+	children,
+	contentKey = "content",
+	...options
+}) => (
+	<MessageScroller.Provider autoScroll defaultScrollPosition="end" {...options}>
+		<VisibleRows />
+		<MessageScroller.Root>
+			<MessageScroller.Viewport>
+				<MessageScroller.Content key={contentKey}>
+					{children}
+				</MessageScroller.Content>
+			</MessageScroller.Viewport>
+			<MessageScroller.Button behavior="auto">
+				Scroll to bottom
+			</MessageScroller.Button>
+		</MessageScroller.Root>
+	</MessageScroller.Provider>
+);
+
 // The scroller sees row changes through a MutationObserver, which runs as a
 // microtask after React commits.
 export const renderTranscript = (
 	children: React.ReactNode,
 	options?: TranscriptOptions,
 ) => {
-	const transcript = (rows: React.ReactNode, contentKey = "content") => (
-		<MessageScroller.Provider
-			autoScroll
-			defaultScrollPosition="end"
-			{...options}
-		>
-			<VisibleRows />
-			<MessageScroller.Root>
-				<MessageScroller.Viewport>
-					<MessageScroller.Content key={contentKey}>
-						{rows}
-					</MessageScroller.Content>
-				</MessageScroller.Viewport>
-				<MessageScroller.Button behavior="auto">
-					Scroll to bottom
-				</MessageScroller.Button>
-			</MessageScroller.Root>
-		</MessageScroller.Provider>
-	);
-	const { rerender } = render(transcript(children));
+	const { rerender } = render(<Transcript {...options}>{children}</Transcript>);
 	return (next: React.ReactNode, contentKey?: string) =>
-		act(async () => rerender(transcript(next, contentKey)));
+		act(async () =>
+			rerender(
+				<Transcript {...options} contentKey={contentKey}>
+					{next}
+				</Transcript>,
+			),
+		);
 };
 
 // A browser reports layout changes to the scroller's ResizeObservers, and the
@@ -144,9 +153,9 @@ export const visibleRowsAfterLayout = async () => {
 };
 
 /**
- * Installs the layout mocks for the enclosing describe block. Call it at the
- * top of a describe that renders a transcript with renderTranscript, or that
- * renders its own rows and sizes them by message ID with rowHeight.
+ * Installs the layout mocks for the enclosing describe block. Rows stack by
+ * data-height, falling back to rowHeight by message ID. The viewport clamps
+ * scrollTop and reserves space for a classic scrollbar.
  */
 export const setupMessageScrollerLayout = ({
 	rowHeight,

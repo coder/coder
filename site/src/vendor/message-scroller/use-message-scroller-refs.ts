@@ -11,6 +11,7 @@ import {
 } from "./stores"
 import { EMPTY_MESSAGE_SCROLLER_SCROLLABLE } from "./types"
 import type {
+  DiagonalGesture, // LOCAL CHANGE
   MessageScrollerMode,
   MessageScrollerScrollable,
   MessageScrollerScrollOptions,
@@ -42,6 +43,7 @@ type MessageScrollerRefs = {
   autoscrollingRef: React.RefObject<boolean>
   autoscrollingTimeoutRef: React.RefObject<number | null>
   spacerTargetsRef: React.RefObject<SpacerTargets> // LOCAL CHANGE
+  diagonalGestureRef: React.RefObject<DiagonalGesture | null> // LOCAL CHANGE
   contentRef: React.RefObject<HTMLDivElement | null>
   defaultScrollPositionAppliedRef: React.RefObject<boolean>
   firstItemRef: React.RefObject<HTMLElement | null>
@@ -74,9 +76,9 @@ type MessageScrollerRefs = {
   visibilityStore: MessageScrollerVisibilityStore
   visibleMessageIdsRef: React.RefObject<Set<string>>
   handledScrollAnchorsRef: React.RefObject<WeakSet<HTMLElement>>
-  // LOCAL CHANGE: set by a user's disclosure toggle. While set, the view does
-  // not start following. User scrolls, scroll commands and local sends clear it.
-  // The anchor hold must not, so scrollToElement does not.
+  // LOCAL CHANGE: a disclosure or a clamped view can reach the bottom without
+  // opting into following. User scrolls, scroll commands and new pins (true,
+  // "pending" or explicitly requested) clear suppression. Holding a pin does not.
   followSuppressedRef: React.RefObject<boolean>
   // LOCAL CHANGE: the row whose end a toggle scrolled into view, and its
   // size then. scrollToElement and any scroll up clear it.
@@ -141,6 +143,7 @@ function useMessageScrollerRefs({
   const visibleMessageIdsRef = React.useRef(new Set<string>())
   const handledScrollAnchorsRef = React.useRef(new WeakSet<HTMLElement>())
   // LOCAL CHANGE
+  const diagonalGestureRef = React.useRef<DiagonalGesture | null>(null)
   const followSuppressedRef = React.useRef(false)
   const revealedItemRef = React.useRef<RevealedItem | null>(null)
 
@@ -194,6 +197,7 @@ function useMessageScrollerRefs({
     visibleMessageIdsRef,
     handledScrollAnchorsRef,
     // LOCAL CHANGE
+    diagonalGestureRef,
     followSuppressedRef,
     revealedItemRef,
   }

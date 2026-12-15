@@ -13,7 +13,7 @@ import {
   getFirstVisibleMessageItem,
   getFlexGap,
   getLastScrollAnchor,
-  getMaxScrollTop, // LOCAL CHANGE
+  isAtScrollEnd, // LOCAL CHANGE
   getMessageScrollerItems,
   getMessageScrollerScrollable,
   getMessageScrollerVisibilityState,
@@ -139,6 +139,7 @@ function useMessageScrollerController({
     visibleMessageIdsRef,
     handledScrollAnchorsRef,
     // LOCAL CHANGE
+    diagonalGestureRef,
     followSuppressedRef,
     revealedItemRef,
   } = refs
@@ -146,6 +147,8 @@ function useMessageScrollerController({
   // LOCAL CHANGE: track the pending row separately so its confirmation
   // never overrides a jump the reader made in the meantime.
   const pendingAnchorRef = React.useRef<HTMLElement | null>(null)
+  // LOCAL CHANGE: the anchor and the response identifying it may arrive in either order.
+  const pinRequestRef = React.useRef<{ key?: string } | null>(null)
   const previousDefaultScrollPositionRef = React.useRef(defaultScrollPosition)
   // LOCAL CHANGE: reanchors before paint after a disclosure toggle.
   const userLayoutIntentObserverRef =
@@ -189,9 +192,7 @@ function useMessageScrollerController({
     return (
       !scrollable.end &&
       (spacerHeightRef.current === 0 ||
-        (viewport !== null &&
-          getMaxScrollTop(viewport) - viewport.scrollTop <=
-            SCROLL_POSITION_EPSILON))
+        (viewport !== null && isAtScrollEnd(viewport)))
     )
   }, [])
 
@@ -467,7 +468,7 @@ function useMessageScrollerController({
     firstItemRef.current = items[0] ?? null
 
     // LOCAL CHANGE: even if initial positioning or a jump takes priority,
-    // these anchors must not move the reader on a later update.
+    // these anchors must not trigger an automatic pin on a later update.
     const newAnchors = collectNewScrollAnchors(
       items,
       handledScrollAnchorsRef.current
@@ -481,6 +482,14 @@ function useMessageScrollerController({
       }
     }
 
+    // LOCAL CHANGE: replacing the pinned row can release the hold. Decide
+    // whether to follow from the state before that replacement.
+    const following =
+      autoScrollRef.current &&
+      !followSuppressedRef.current &&
+      (modeRef.current === "following-bottom" ||
+        (modeRef.current === "anchored-to-message" &&
+          !stateStore.getSnapshot().end))
     const { pin, jump } = spacerTargetsRef.current
     const lostPin = pin && !content.contains(pin.element)
     const lostJump = jump && !content.contains(jump.element)
@@ -513,24 +522,35 @@ function useMessageScrollerController({
       }
     }
 
-    // LOCAL CHANGE: a short reply can leave the previous turn pinned at the
-    // live end. Check the last scroll state, before the new rows added height.
+    // LOCAL CHANGE: a shorter turn can bring the bottom to the reader.
+    // The resulting scroll is not a gesture toward the live end.
+    if (
+      !following &&
+      modeRef.current === "free-scrolling" &&
+      isAtScrollEnd(viewportRef.current, scrollEdgeThresholdRef.current)
+    ) {
+      diagonalGestureRef.current = null
+      followSuppressedRef.current = true
+    }
+
+    // LOCAL CHANGE: a late response can identify a row already on screen,
+    // including one followed by another prompt in the same batch.
+    const key = pinRequestRef.current?.key
+    const requested = key === undefined
+      ? undefined
+      : items.findLast((item) =>
+          item.dataset.pinKey === key || item.dataset.messageId === key
+        )
     const anchors = newAnchors.filter((item) => {
       const kind = item.dataset.anchorKind
-      if (kind === "follow") {
-        return (
-          autoScrollRef.current &&
-          !followSuppressedRef.current &&
-          (modeRef.current === "following-bottom" ||
-            (modeRef.current === "anchored-to-message" &&
-              !stateStore.getSnapshot().end))
-        )
-      }
-      return kind !== "replacement"
+      return kind === "follow" ? following : kind !== "replacement"
     })
-    const anchor = anchors[0]
+    const anchor = requested && pin?.element !== requested ? requested : anchors[0]
     if (anchor?.dataset.anchorKind === "pending") {
       pendingAnchorRef.current = anchor
+    }
+    if (requested || anchor?.dataset.anchorKind === "pending") {
+      pinRequestRef.current = null
     }
 
     // Reconcile the scroll position with the new content. Every path re-captures
@@ -564,9 +584,10 @@ function useMessageScrollerController({
       const didPrepend =
         preserveScrollOnPrependRef.current && previousFirstItemIndex > 0
 
-      if (didPrepend) {
-        // Prepended rows are not new appends. Restore the prior scroll position.
-        // The restore is a no-op where native scroll anchoring already did it.
+      // LOCAL CHANGE: a new prompt can arrive in the same batch as history.
+      if (didPrepend && (!anchor || items.indexOf(anchor) < previousFirstItemIndex)) {
+        // Neither native nor manual prepend restoration is a user scroll.
+        diagonalGestureRef.current = null
         restorePrependedAnchor()
         return
       }
@@ -679,11 +700,13 @@ function useMessageScrollerController({
         previousSpacerHeight > 0 &&
         spacerHeightRef.current === 0 &&
         viewport !== null &&
-        getMaxScrollTop(viewport) - viewport.scrollTop <=
+        isAtScrollEnd(
+          viewport,
           Math.max(
             scrollEdgeThresholdRef.current,
             scrollMarginRef.current + scrollPreviousItemPeekRef.current
           )
+        )
       ) {
         scrollToEnd({ behavior: "auto" })
       }
@@ -818,13 +841,20 @@ function useMessageScrollerController({
     [schedulePendingScrollToMessageFlush, scheduleVisibilitySync]
   )
 
+  // LOCAL CHANGE
+  const cancelPendingPin = React.useCallback(() => {
+    pinRequestRef.current = null
+  }, [])
+
   // LOCAL CHANGE: release the hold, not the reserved space. A gesture toward
   // the end fires no scroll event there, so the caller may need to sync.
   const userScrollIntent = React.useCallback(() => {
+    diagonalGestureRef.current = null
+    cancelPendingPin()
     followSuppressedRef.current = false
     modeRef.current = "free-scrolling"
     return isAtEnd(stateStore.getSnapshot())
-  }, [isAtEnd, stateStore])
+  }, [cancelPendingPin, isAtEnd, stateStore])
 
   // LOCAL CHANGE: after a collapse clamps scrollTop at the bottom, Chromium
   // keeps its scroll anchor and scrolls back down as output grows. A scroll
@@ -836,12 +866,29 @@ function useMessageScrollerController({
       followSuppressedRef.current &&
       modeRef.current === "free-scrolling" &&
       viewport !== null &&
-      getMaxScrollTop(viewport) - viewport.scrollTop <=
-        DEFAULT_SCROLL_EDGE_THRESHOLD
+      isAtScrollEnd(viewport, DEFAULT_SCROLL_EDGE_THRESHOLD)
     ) {
       nudgeScroll(viewport)
     }
   }, [])
+
+  // LOCAL CHANGE
+  const preparePin = React.useCallback(() => {
+    diagonalGestureRef.current = null
+    const request: { key?: string } = {}
+    pinRequestRef.current = request
+    return (key: string | undefined) => {
+      if (pinRequestRef.current !== request) {
+        return
+      }
+      if (key === undefined) {
+        cancelPendingPin()
+        return
+      }
+      request.key = key
+      handleContentChange()
+    }
+  }, [cancelPendingPin, handleContentChange])
 
   // LOCAL CHANGE: returns whether it scrolled.
   const revealItemEnd = React.useCallback(
@@ -899,6 +946,8 @@ function useMessageScrollerController({
   // LOCAL CHANGE
   const userLayoutIntent = React.useCallback(
     (target: Element, options: MessageScrollerUserLayoutIntentOptions) => {
+      diagonalGestureRef.current = null
+      cancelPendingPin()
       followSuppressedRef.current = true
 
       // Holding a row steady while a block above it expands or collapses
@@ -960,7 +1009,13 @@ function useMessageScrollerController({
 
       scheduleStateCommit()
     },
-    [handleResize, resetBrowserScrollAnchor, revealItemEnd, scheduleStateCommit]
+    [
+      cancelPendingPin,
+      handleResize,
+      resetBrowserScrollAnchor,
+      revealItemEnd,
+      scheduleStateCommit,
+    ]
   )
 
   const mirrorStateAttributes = React.useCallback(
@@ -1031,14 +1086,34 @@ function useMessageScrollerController({
 
   const context = React.useMemo<MessageScrollerContextValue>(
     () => ({
+      // LOCAL CHANGE: delivery must not scroll a newly focused control away,
+      // even when the reader was following at the live end.
+      onContentFocus: () => {
+        if (pinRequestRef.current) {
+          userScrollIntent()
+          followSuppressedRef.current = true
+        }
+      },
+      diagonalGestureRef, // LOCAL CHANGE
       handleContentChange,
       handleResize,
       observeVisibility,
+      preparePin, // LOCAL CHANGE
       preserveScrollOnPrependRef,
       resetBrowserScrollAnchor, // LOCAL CHANGE
-      scrollToEnd,
-      scrollToMessage,
-      scrollToStart,
+      // LOCAL CHANGE: explicit navigation supersedes a deferred pin.
+      scrollToEnd: (options) => {
+        cancelPendingPin()
+        return scrollToEnd(options)
+      },
+      scrollToMessage: (messageId, options) => {
+        cancelPendingPin()
+        return scrollToMessage(messageId, options)
+      },
+      scrollToStart: (options) => {
+        cancelPendingPin()
+        return scrollToStart(options)
+      },
       setContentElement,
       setRootElement,
       setSpacerElement,
@@ -1054,9 +1129,12 @@ function useMessageScrollerController({
       visibilityStore,
     }),
     [
+      cancelPendingPin, // LOCAL CHANGE
+      diagonalGestureRef, // LOCAL CHANGE
       handleContentChange,
       handleResize,
       observeVisibility,
+      preparePin, // LOCAL CHANGE
       resetBrowserScrollAnchor, // LOCAL CHANGE
       scrollToEnd,
       scrollToMessage,

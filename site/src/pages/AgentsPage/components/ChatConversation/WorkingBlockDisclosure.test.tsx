@@ -10,6 +10,7 @@ import {
 	row,
 	scrollByWheel,
 	setupMessageScrollerLayout,
+	VIEWPORT_HEIGHT,
 	viewport,
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
@@ -348,8 +349,26 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		},
 	);
 
+	it("keeps the current prompt selected when a new one arrives after a short block collapses", async () => {
+		const user = userEvent.setup();
+		const update = renderTranscript([history]);
+		const rows = [
+			history,
+			prompt,
+			<BlockRow key="block" expandedHeight={200} />,
+		];
+		await update(rows);
+		await user.click(summaryButton());
+		await flushLayout();
+		await user.click(summaryButton());
+		await flushLayout();
+
+		await update([...rows, row("incoming", 40, "follow")]);
+		expect(await visibleRowsAfterLayout()).toContain("prompt");
+	});
+
 	// The previous row's peek and the prompt leave exactly this much space.
-	const exactFitHeight = 400 - 64 - 40;
+	const exactFitHeight = VIEWPORT_HEIGHT - 64 - 40;
 
 	it("follows new output after the last block of an anchored turn expands to fill the view", async () => {
 		const user = userEvent.setup();

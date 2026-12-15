@@ -181,6 +181,7 @@ function MessageScrollerViewport({
   ...props
 }: MessageScrollerViewportProps) {
   const {
+    diagonalGestureRef, // LOCAL CHANGE
     handleResize,
     preserveScrollOnPrependRef,
     resetBrowserScrollAnchor, // LOCAL CHANGE
@@ -192,7 +193,8 @@ function MessageScrollerViewport({
     userScrollIntent,
     viewportRef,
   } = useMessageScrollerContext()
-  const lastTouchYRef = React.useRef<number | undefined>(undefined) // LOCAL CHANGE
+  // LOCAL CHANGE
+  const lastTouchRef = React.useRef<React.Touch | undefined>(undefined)
 
   preserveScrollOnPrependRef.current = preserveScrollOnPrepend
 
@@ -205,6 +207,15 @@ function MessageScrollerViewport({
   )
 
   function handleScroll(event: React.UIEvent<HTMLDivElement>) {
+    // LOCAL CHANGE: only a viewport scroll in the pan's direction counts.
+    const gesture = diagonalGestureRef.current
+    diagonalGestureRef.current = null
+    if (
+      gesture &&
+      (event.currentTarget.scrollTop - gesture.scrollTop) * gesture.deltaY > 0
+    ) {
+      userScrollIntent()
+    }
     syncAfterScroll()
     onScroll?.(event)
   }
@@ -212,6 +223,7 @@ function MessageScrollerViewport({
   // LOCAL CHANGE: a scrollbar drag fires no wheel, touch, or key event. A
   // press at the end may start a drag up, so it syncs only once released.
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    diagonalGestureRef.current = null
     if (isScrollbarPress(event) && userScrollIntent()) {
       const viewport = event.currentTarget
       const pressScrollTop = viewport.scrollTop
@@ -233,9 +245,17 @@ function MessageScrollerViewport({
     onPointerDown?.(event)
   }
 
-  // LOCAL CHANGE: horizontal gestures must not release the vertical pin.
-  function handleVerticalGesture(deltaY: number) {
-    if (deltaY === 0) {
+  // LOCAL CHANGE: a horizontal pan inside a code block must not release the
+  // anchor hold. For mostly horizontal input, wait for a viewport scroll.
+  function handleGesture(
+    event: React.UIEvent<HTMLDivElement>,
+    deltaX: number,
+    deltaY: number
+  ) {
+    if (Math.abs(deltaX) >= Math.abs(deltaY)) {
+      diagonalGestureRef.current = deltaY === 0
+        ? null
+        : { scrollTop: event.currentTarget.scrollTop, deltaY }
       return
     }
     if (userScrollIntent() && deltaY > 0) {
@@ -244,23 +264,29 @@ function MessageScrollerViewport({
   }
 
   function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
-    handleVerticalGesture(event.deltaY) // LOCAL CHANGE
+    handleGesture(event, event.deltaX, event.deltaY) // LOCAL CHANGE
     onWheel?.(event)
   }
 
   function handleTouchStart(event: React.TouchEvent<HTMLDivElement>) {
     // LOCAL CHANGE
-    lastTouchYRef.current = event.touches[0]?.clientY
+    diagonalGestureRef.current = null
+    lastTouchRef.current = event.touches[0]
     onTouchStart?.(event)
   }
 
   function handleTouchMove(event: React.TouchEvent<HTMLDivElement>) {
     // LOCAL CHANGE: a finger moving up pans toward the end.
-    const touchY = event.touches[0]?.clientY
-    if (touchY !== undefined && lastTouchYRef.current !== undefined) {
-      handleVerticalGesture(lastTouchYRef.current - touchY)
+    const touch = event.touches[0]
+    const last = lastTouchRef.current
+    if (touch && last) {
+      handleGesture(
+        event,
+        last.clientX - touch.clientX,
+        last.clientY - touch.clientY
+      )
     }
-    lastTouchYRef.current = touchY
+    lastTouchRef.current = touch
     onTouchMove?.(event)
   }
 
@@ -336,12 +362,14 @@ function MessageScrollerViewport({
 function MessageScrollerContent({
   "aria-relevant": ariaRelevant,
   children,
+  onFocusCapture, // LOCAL CHANGE
   ref,
   role,
   spacerClassName,
   ...props
 }: MessageScrollerContentProps) {
   const {
+    onContentFocus, // LOCAL CHANGE
     handleContentChange,
     handleResize,
     resetBrowserScrollAnchor, // LOCAL CHANGE
@@ -412,6 +440,10 @@ function MessageScrollerContent({
       ref={setContentRef}
       role={role ?? "log"}
       aria-relevant={ariaRelevant ?? "additions"}
+      onFocusCapture={(event) => {
+        onContentFocus() // LOCAL CHANGE
+        onFocusCapture?.(event)
+      }}
       {...props}
     >
       {children}

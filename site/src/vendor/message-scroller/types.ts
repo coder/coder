@@ -117,9 +117,9 @@ type MessageScrollerContentProps = React.ComponentProps<"div"> & {
 type MessageScrollerItemProps = React.ComponentProps<"div"> & {
   // Stable row id for scrollToMessage, visibility, and prepend preservation.
   messageId?: string
-  // LOCAL CHANGE: all truthy anchors support last-anchor restore. Only true
-  // and "pending" pin from history. "follow" pins while following. Non-pending
-  // anchors can inherit a pending pin; "replacement" only inherits.
+  // LOCAL CHANGE: all truthy anchors support restore and explicit pin requests.
+  // By default true and "pending" pin even from history, "follow" pins while
+  // following and "replacement" can only inherit a pending pin.
   scrollAnchor?: boolean | "pending" | "follow" | "replacement"
 }
 
@@ -177,11 +177,20 @@ type MessageScrollerUserLayoutIntentOptions = {
   revealEnd: boolean
 }
 
+/** LOCAL CHANGE: a pan that might scroll the viewport or a nested row. */
+type DiagonalGesture = { scrollTop: number; deltaY: number }
+
 // Internal context wiring the parts together. Not part of the public API.
 type MessageScrollerContextValue = {
+  onContentFocus: () => void // LOCAL CHANGE
+  diagonalGestureRef: React.RefObject<DiagonalGesture | null> // LOCAL CHANGE
   handleContentChange: () => void
   handleResize: () => void
   observeVisibility: () => void
+  // LOCAL CHANGE: finish with the row's data-pin-key or messageId, or undefined
+  // to cancel. Scrolling, jumps, disclosure toggles and transcript focus cancel
+  // the request. A newer request or pending prompt supersedes it.
+  preparePin: () => (key: string | undefined) => void
   preserveScrollOnPrependRef: React.RefObject<boolean>
   // LOCAL CHANGE
   resetBrowserScrollAnchor: () => void
@@ -200,7 +209,7 @@ type MessageScrollerContextValue = {
   // LOCAL CHANGE
   syncAfterScrollbarPress: (pressScrollTop: number) => void
   unobserveVisibility: () => void
-  // LOCAL CHANGE: returns whether the gesture started at the end.
+  // LOCAL CHANGE: releases the hold and returns whether the scroller is at the end.
   userScrollIntent: () => boolean
   // LOCAL CHANGE
   userLayoutIntent: (
@@ -241,6 +250,7 @@ export {
 }
 
 export type {
+  DiagonalGesture, // LOCAL CHANGE
   MessageScrollerButtonDirection,
   MessageScrollerButtonProps,
   MessageScrollerButtonRenderState,

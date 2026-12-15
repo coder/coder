@@ -295,6 +295,11 @@ function getMaxScrollTop(viewport: HTMLElement) {
   return Math.max(0, viewport.scrollHeight - viewport.clientHeight)
 }
 
+/** LOCAL CHANGE: tests the physical end, including the tail spacer. */
+function isAtScrollEnd(viewport: HTMLElement, threshold = SCROLL_POSITION_EPSILON) {
+  return getMaxScrollTop(viewport) - viewport.scrollTop <= threshold
+}
+
 function getBlockPadding(element: HTMLElement) {
   const style = window.getComputedStyle(element)
 
@@ -349,6 +354,7 @@ export {
   getFlexGap,
   getLastScrollAnchor,
   getMaxScrollTop,
+  isAtScrollEnd, // LOCAL CHANGE
   getMessageScrollerItems,
   getMessageScrollerScrollable,
   getMessageScrollerVisibilityState,

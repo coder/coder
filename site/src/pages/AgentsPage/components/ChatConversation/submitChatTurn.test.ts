@@ -69,6 +69,7 @@ const buildParams = (
 		mcpServerIds: ["mcp-1"],
 		editMessage: vi.fn().mockResolvedValue(undefined),
 		saveQueuedMessage: vi.fn().mockResolvedValue(undefined),
+		preparePin: () => vi.fn(),
 		sendMessage: vi.fn().mockResolvedValue({ queued: false }),
 		onRequestError: vi.fn(),
 		invalidateChat: vi.fn(),

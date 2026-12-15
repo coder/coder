@@ -431,7 +431,14 @@ function useNewPrompt(
 	return pending || latest.canAnchor ? prompt : undefined;
 }
 
-function getPromptAnchor(prompt: TimelineMessageRow, isChatActive: boolean) {
+function getPromptAnchor(
+	key: string,
+	prompt: TimelineMessageRow | undefined,
+	isChatActive: boolean,
+) {
+	if (key !== prompt?.key) {
+		return false;
+	}
 	if (isPendingRowID(prompt.entry.message.id)) {
 		return "pending";
 	}
@@ -799,10 +806,16 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 							<MessageScroller.Item
 								key={slice.key}
 								messageId={slice.key}
-								scrollAnchor={
-									slice.key === newPrompt?.key &&
-									getPromptAnchor(newPrompt, isChatActive)
+								data-pin-key={
+									row.type === "message"
+										? row.entry.message.queued_message_id
+										: undefined
 								}
+								scrollAnchor={getPromptAnchor(
+									slice.key,
+									newPrompt,
+									isChatActive,
+								)}
 							>
 								{renderSlice(slice, { inWorkingBlock: false })}
 							</MessageScroller.Item>

@@ -4,6 +4,7 @@ import { planModeFieldsForCreateMessage } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
+import type { useMessageScrollerContext } from "#/vendor/message-scroller";
 import { BuiltInCommandPendingError } from "../../hooks/useConversationEditingState";
 import {
 	buildAttachmentMediaTypes,
@@ -28,6 +29,7 @@ import {
 	selectMessagesByID,
 	selectQueuedMessages,
 } from "./chatStore";
+import { getDisplayMessageKey } from "./messageHelpers";
 import { buildPendingContent } from "./pendingContent";
 import type { EditingTarget } from "./types";
 
@@ -64,6 +66,7 @@ export type SubmitChatTurnParams = {
 		queuedMessageId: number,
 		req: TypesGen.EditChatQueuedMessageRequest,
 	) => Promise<unknown>;
+	preparePin: ReturnType<typeof useMessageScrollerContext>["preparePin"];
 	sendMessage: (
 		req: CreateChatMessageRequestWithClearablePlanMode,
 	) => Promise<TypesGen.CreateChatMessageResponse>;
@@ -190,6 +193,30 @@ const runBuiltInChatCommand = async ({
 	}
 };
 
+// A correction may not appear in the transcript until delivery. An explicit
+// after-turn send should never pull the reader out of history.
+const sendAndPin = async (
+	{
+		preparePin,
+		sendMessage,
+	}: Pick<SubmitChatTurnParams, "preparePin" | "sendMessage">,
+	request: CreateChatMessageRequestWithClearablePlanMode,
+) => {
+	const finishPin =
+		request.busy_behavior === "queue" ? undefined : preparePin();
+	let key: string | undefined;
+	try {
+		const { queued_message, message } = await sendMessage(request);
+		if (queued_message) {
+			key = String(queued_message.id);
+		} else if (message) {
+			key = getDisplayMessageKey({ message });
+		}
+	} finally {
+		finishPin?.(key);
+	}
+};
+
 export async function submitChatTurn(
 	params: SubmitChatTurnParams,
 ): Promise<void> {
@@ -220,7 +247,6 @@ export async function submitChatTurn(
 		mcpServerIds,
 		editMessage,
 		saveQueuedMessage,
-		sendMessage,
 		onRequestError,
 		invalidateChat,
 		setCachedChatPlanMode,
@@ -368,7 +394,7 @@ export async function submitChatTurn(
 			}),
 			modelConfigID: selectedModelConfigID,
 		},
-		() => sendMessage(request),
+		() => sendAndPin(params, request),
 	);
 	if (clearPlanMode) {
 		setCachedChatPlanMode(agentId, undefined);

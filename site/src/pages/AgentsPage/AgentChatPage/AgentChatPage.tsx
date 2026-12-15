@@ -49,7 +49,10 @@ import {
 } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { rewriteLocalhostURL } from "#/utils/portForward";
-import { MessageScroller } from "#/vendor/message-scroller";
+import {
+	MessageScroller,
+	useMessageScrollerContext,
+} from "#/vendor/message-scroller";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import type { ChatMessageInputRef } from "../components/AgentChatInput";
 import {
@@ -723,7 +726,9 @@ const AgentChatPage: React.FC = () => {
 		return rewriteLocalhostURL(url, proxyHost, agentName, wsName, wsOwner);
 	};
 
+	const { preparePin } = useMessageScrollerContext();
 	const chatTurnDeps = {
+		preparePin,
 		isSubmissionPending,
 		hasModelOptions,
 		isEditReasoningEffortDirtyRef,

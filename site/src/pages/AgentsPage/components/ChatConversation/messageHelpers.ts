@@ -270,7 +270,9 @@ const mergeReadFileMessageGroup = (
 // the row, collapsing its expansion state. No client-side key is stable in
 // both directions; prepend stability wins because scroll preservation
 // depends on it.
-export const getDisplayMessageKey = (entry: ParsedMessageEntry): string => {
+export const getDisplayMessageKey = (
+	entry: Pick<ParsedMessageEntry, "message" | "mergedFrom">,
+): string => {
 	if (entry.mergedFrom === undefined) {
 		return `message:${entry.message.id}`;
 	}

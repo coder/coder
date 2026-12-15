@@ -9,6 +9,7 @@ import {
   getElementViewportTop,
   getMaxScrollTop,
   getTailSpacerHeight,
+  isAtScrollEnd, // LOCAL CHANGE
 } from "./geometry"
 import { AUTOSCROLLING_CLEAR_DELAY, SCROLL_POSITION_EPSILON } from "./types"
 import type { MessageScrollerScrollOptions } from "./types"
@@ -49,6 +50,7 @@ function useMessageScrollerCommands({
     spacerRef,
     viewportRef,
     // LOCAL CHANGE
+    diagonalGestureRef,
     followSuppressedRef,
     revealedItemRef,
   } = refs
@@ -112,6 +114,8 @@ function useMessageScrollerCommands({
         return
       }
 
+      // LOCAL CHANGE: a jump must not be mistaken for a pending pan.
+      diagonalGestureRef.current = null
       const nextScrollTop = Math.max(0, scrollTop)
 
       if (
@@ -206,7 +210,7 @@ function useMessageScrollerCommands({
         !destination &&
         height > spacerHeightRef.current &&
         lastScrollTopRef.current > viewport.scrollTop &&
-        getMaxScrollTop(viewport) - viewport.scrollTop <= SCROLL_POSITION_EPSILON
+        isAtScrollEnd(viewport)
       setTailSpacerHeight(height)
       if (clamped) {
         viewport.scrollTop = Math.min(requiredScrollTop, lastScrollTopRef.current)

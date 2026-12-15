@@ -1032,36 +1032,62 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		return rerenderStage;
 	};
 
+	const swipe =
+		(...moves: Pick<React.Touch, "clientX" | "clientY">[]) =>
+		(messages: HTMLElement) => {
+			fireEvent.touchStart(messages, {
+				touches: [{ clientX: 200, clientY: 100 }],
+			});
+			for (const touch of moves) {
+				fireEvent.touchMove(messages, { touches: [touch] });
+			}
+		};
+
 	it.each([
-		["a short reply", undefined],
+		["pins the next prompt after a short reply", undefined, "message:11"],
 		[
-			"a wheel down at the bottom",
-			() => fireEvent.wheel(viewport(), { deltaY: 100 }),
+			"pins the next prompt after a wheel down at the bottom",
+			(messages: HTMLElement) => fireEvent.wheel(messages, { deltaY: 100 }),
+			"message:11",
 		],
 		[
-			"a horizontal wheel gesture",
-			() => fireEvent.wheel(viewport(), { deltaX: 100 }),
+			"pins the next prompt after a horizontal wheel gesture",
+			(messages: HTMLElement) => fireEvent.wheel(messages, { deltaX: 100 }),
+			"message:11",
 		],
 		[
-			"a horizontal swipe",
-			() => {
-				fireEvent.touchStart(viewport(), {
-					touches: [{ clientX: 200, clientY: 100 }],
-				});
-				fireEvent.touchMove(viewport(), {
-					touches: [{ clientX: 100, clientY: 100 }],
-				});
+			"pins the next prompt after a horizontal wheel gesture with vertical drift",
+			(messages: HTMLElement) =>
+				fireEvent.wheel(messages, { deltaX: 100, deltaY: -1 }),
+			"message:11",
+		],
+		[
+			"pins the next prompt after a horizontal swipe with vertical drift",
+			swipe({ clientX: 150, clientY: 100 }, { clientX: 100, clientY: 102 }),
+			"message:11",
+		],
+		[
+			"keeps the reader's place after a partial reversal of an upward swipe",
+			swipe({ clientX: 200, clientY: 50 }, { clientX: 200, clientY: 75 }),
+			"message:7",
+		],
+		[
+			"keeps the reader's place after a diagonal wheel gesture that scrolls the transcript",
+			(messages: HTMLElement) => {
+				fireEvent.wheel(messages, { deltaX: 100, deltaY: -55 });
+				messages.scrollTop -= 55;
+				fireEvent.scroll(messages);
 			},
+			"message:6",
 		],
-	] as const)("pins the next prompt after %s", async (_, gesture) => {
+	] as const)("%s", async (_, gesture, expected) => {
 		const rerenderStage = await pinConfirmedPrompt();
 		rerenderStage({ messages: mockScrollHistory, chatStatus: "waiting" });
 		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
 
-		// These gestures leave the viewport in place and fire no scroll event.
-		gesture?.();
+		gesture?.(viewport());
 		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
-		expect((await visibleRowsAfterLayout())[0]).toBe("message:11");
+		expect((await visibleRowsAfterLayout())[0]).toBe(expected);
 	});
 
 	it("keeps the reader on a reply that extends below the viewport", async () => {
@@ -1078,22 +1104,33 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	it.each([
 		[
 			"keeps a jump to an earlier prompt when a new turn starts",
-			false,
+			"previous",
 			"message:5",
 		],
 		[
+			"keeps Next selected after panning horizontally in the previous turn",
+			"pan-then-next",
+			"message:7",
+		],
+		[
 			"resumes following after Next and a wheel down at the bottom",
-			true,
+			"next-then-wheel",
 			"message:11",
 		],
-	] as const)("%s", async (_, returnToEnd, expected) => {
+	] as const)("%s", async (_, navigation, expected) => {
 		const user = userEvent.setup();
 		const rerenderStage = await pinConfirmedPrompt();
 		await act(() => user.click(latestPromptJump("previous")));
 		expect((await visibleRowsAfterLayout())[0]).toBe("message:5");
-		if (returnToEnd) {
+		if (navigation === "pan-then-next") {
+			fireEvent.wheel(viewport(), { deltaX: 100, deltaY: 1 });
+		}
+		if (navigation !== "previous") {
 			await act(() => user.click(latestPromptJump("next")));
+			fireEvent.scroll(viewport());
 			expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+		}
+		if (navigation === "next-then-wheel") {
 			fireEvent.wheel(viewport(), { deltaY: 100 });
 		}
 

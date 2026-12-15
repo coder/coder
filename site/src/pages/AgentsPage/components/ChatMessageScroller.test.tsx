@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -193,6 +193,73 @@ describe("following new messages", () => {
 		await flushLayout();
 		await user.click(screen.getByRole("button", { name: "Scroll to bottom" }));
 		expect(await visibleRowsAfterLayout()).toEqual(["prompt", "next"]);
+	});
+
+	it.each(["with", "before"])(
+		"pins a live edit when the previous prompt disappears %s its replacement",
+		async (timing) => {
+			const update = renderTranscript([history]);
+			await update([history, prompt, nextRow]);
+			await flushLayout();
+			if (timing === "before") {
+				await update([history]);
+				await flushLayout();
+			}
+
+			await update([history, row("edited", 40, "follow"), nextRow]);
+			expect(await visibleRowsAfterLayout()).toEqual(["edited", "next"]);
+		},
+	);
+
+	it.each([
+		["clamps history to", -200],
+		["leaves the reader just above", -340],
+	])(
+		"does not follow a replacement when removing the old turn %s the bottom",
+		async (_, delta) => {
+			const update = renderTranscript([history]);
+			await update([history, prompt, nextRow]);
+			await flushLayout();
+			scrollByWheel(delta);
+			await flushLayout();
+
+			await update([history]);
+			const reading = await visibleRowsAfterLayout();
+			await update([history, row("edited", 40, "follow"), nextRow]);
+			expect(await visibleRowsAfterLayout()).toEqual(reading);
+		},
+	);
+
+	it.each(["reading history", "panning horizontally"])(
+		"stays put after a shorter turn replaces a tall one while %s",
+		async (action) => {
+			const update = renderTranscript([
+				history,
+				row("original", 40),
+				row("reply", 600),
+			]);
+			await flushLayout();
+			scrollByWheel(-200);
+			if (action === "panning horizontally") {
+				fireEvent.wheel(viewport(), { deltaX: 100, deltaY: -1 });
+			}
+			const edited = row("edited", 40, "replacement");
+			await update([history, edited, nextRow]);
+			fireEvent.scroll(viewport());
+			const reading = await visibleRowsAfterLayout();
+			await update([history, edited, nextRow, row("incoming", 40, "follow")]);
+			expect(await visibleRowsAfterLayout()).toEqual(reading);
+		},
+	);
+
+	it("keeps the pending prompt in view when another prompt arrives with auto-scroll off", async () => {
+		const update = renderTranscript([history], { autoScroll: false });
+		const pending = row("pending", 40, "pending");
+		await update([history, pending]);
+		await flushLayout();
+
+		await update([history, pending, row("incoming", 40, "follow"), nextRow]);
+		expect(await visibleRowsAfterLayout()).toContain("pending");
 	});
 
 	it("lets the reader reach restored history after a failed edit with auto-scroll off", async () => {
