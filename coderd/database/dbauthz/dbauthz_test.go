@@ -8963,3 +8963,197 @@ func TestAsExternalAuthChecker(t *testing.T) {
 		}
 	})
 }
+
+func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
+	t.Parallel()
+
+	ownerID := uuid.New()
+	orgID := uuid.New()
+	chat := database.Chat{ID: uuid.New(), OwnerID: ownerID, OrganizationID: orgID}
+
+	actor := rbac.Subject{
+		ID:     ownerID.String(),
+		Roles:  rbac.RoleIdentifiers{rbac.RoleOwner()},
+		Groups: []string{orgID.String()},
+		Scope:  rbac.ScopeAll,
+	}
+	allowAll := &coderdtest.RecordingAuthorizer{
+		Wrapped: (&coderdtest.FakeAuthorizer{}).AlwaysReturn(nil),
+	}
+	snapshotOpts := &database.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+
+	// newStore returns a dbauthz store over a mock whose InTx runs the
+	// callback on the mock itself.
+	newStore := func(t *testing.T, auth rbac.Authorizer) (database.Store, *dbmock.MockStore) {
+		dbm := dbmock.NewMockStore(gomock.NewController(t))
+		dbm.EXPECT().Wrappers().AnyTimes().Return([]string{})
+		dbm.EXPECT().InTx(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+			func(f func(database.Store) error, _ *database.TxOptions) error {
+				return f(dbm)
+			},
+		)
+		return dbauthz.New(dbm, auth, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), coderdtest.AccessControlStorePointer()), dbm
+	}
+
+	t.Run("LockedSkipsReads", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := dbauthz.As(context.Background(), actor)
+		q, dbm := newStore(t, allowAll)
+		// One GetChatByID for the lock's own authorization; every later
+		// chat-scoped call must use the remembered chat.
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil)
+		dbm.EXPECT().LockChatAndBumpSnapshotVersion(gomock.Any(), chat.ID).Return(chat, nil)
+		dbm.EXPECT().UpdateChatExecutionState(gomock.Any(), gomock.Any()).Return(chat, nil)
+		dbm.EXPECT().UpdateChatRetryState(gomock.Any(), gomock.Any()).Return(chat, nil)
+		dbm.EXPECT().IncrementChatGenerationAttempt(gomock.Any(), chat.ID).Return(int64(1), nil)
+		dbm.EXPECT().InsertChatMessages(gomock.Any(), gomock.Any()).Return(nil, nil)
+		dbm.EXPECT().CountChatQueuedMessages(gomock.Any(), chat.ID).Return(int64(0), nil)
+		dbm.EXPECT().IsChatHeartbeatStale(gomock.Any(), gomock.Any()).Return(false, nil)
+		dbm.EXPECT().UpsertChatHeartbeat(gomock.Any(), gomock.Any()).Return(nil)
+		dbm.EXPECT().GetLastChatMessageByRole(gomock.Any(), gomock.Any()).Return(database.ChatMessage{}, nil)
+		dbm.EXPECT().GetChatMessagesByChatID(gomock.Any(), gomock.Any()).Return(nil, nil)
+		dbm.EXPECT().GetChatMessagesForPromptByChatID(gomock.Any(), chat.ID).Return(nil, nil)
+		dbm.EXPECT().UpdateChatLastTurnSummary(gomock.Any(), gomock.Any()).Return(int64(1), nil)
+		dbm.EXPECT().UpdateChatSummary(gomock.Any(), gomock.Any()).Return(int64(1), nil)
+		dbm.EXPECT().GetChatTurnStartID(gomock.Any(), gomock.Any()).Return(int64(1), nil)
+
+		err := q.InTx(func(tx database.Store) error {
+			_, err := tx.LockChatAndBumpSnapshotVersion(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.UpdateChatExecutionState(ctx, database.UpdateChatExecutionStateParams{ID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.UpdateChatRetryState(ctx, database.UpdateChatRetryStateParams{ID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.IncrementChatGenerationAttempt(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.InsertChatMessages(ctx, database.InsertChatMessagesParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.CountChatQueuedMessages(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			require.NoError(t, tx.UpsertChatHeartbeat(ctx, database.UpsertChatHeartbeatParams{ChatID: chat.ID}))
+			_, err = tx.GetLastChatMessageByRole(ctx, database.GetLastChatMessageByRoleParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.GetChatMessagesForPromptByChatID(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.UpdateChatLastTurnSummary(ctx, database.UpdateChatLastTurnSummaryParams{ID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.UpdateChatSummary(ctx, database.UpdateChatSummaryParams{ID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.GetChatTurnStartID(ctx, database.GetChatTurnStartIDParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			return nil
+		}, nil)
+		require.NoError(t, err)
+	})
+
+	// Each case calls GetChatQueuedMessageHead twice after an optional
+	// GetChatByID and expects the given number of underlying GetChatByID
+	// calls.
+	for _, tc := range []struct {
+		name      string
+		run       func(q database.Store, body func(database.Store) error) error
+		readFirst bool
+		reads     int
+	}{
+		{
+			name:  "NoTx",
+			run:   func(q database.Store, body func(database.Store) error) error { return body(q) },
+			reads: 2,
+		},
+		{
+			name: "ReadCommitted",
+			run: func(q database.Store, body func(database.Store) error) error {
+				return q.InTx(body, nil)
+			},
+			readFirst: true,
+			reads:     3,
+		},
+		{
+			name: "Snapshot",
+			run: func(q database.Store, body func(database.Store) error) error {
+				return q.InTx(body, snapshotOpts)
+			},
+			readFirst: true,
+			reads:     1,
+		},
+		{
+			name: "SnapshotNestedInReadCommitted",
+			run: func(q database.Store, body func(database.Store) error) error {
+				return q.InTx(func(tx database.Store) error {
+					return tx.InTx(body, snapshotOpts)
+				}, nil)
+			},
+			reads: 2,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := dbauthz.As(context.Background(), actor)
+			q, dbm := newStore(t, allowAll)
+			dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Times(tc.reads).Return(chat, nil)
+			dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Times(2).Return(database.ChatQueuedMessage{}, nil)
+
+			err := tc.run(q, func(tx database.Store) error {
+				if tc.readFirst {
+					_, err := tx.GetChatByID(ctx, chat.ID)
+					require.NoError(t, err)
+				}
+				for range 2 {
+					_, err := tx.GetChatQueuedMessageHead(ctx, chat.ID)
+					require.NoError(t, err)
+				}
+				return nil
+			})
+			require.NoError(t, err)
+		})
+	}
+
+	t.Run("RealAuthorizer", func(t *testing.T) {
+		t.Parallel()
+
+		auth := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+		memberRole, err := rbac.RoleByName(rbac.RoleMember())
+		require.NoError(t, err)
+		agentsAccessRole, err := rbac.RoleByName(rbac.ScopedRoleAgentsAccess(orgID))
+		require.NoError(t, err)
+		member := func(id uuid.UUID) context.Context {
+			return dbauthz.As(context.Background(), rbac.Subject{
+				ID:    id.String(),
+				Roles: rbac.Roles{memberRole, agentsAccessRole},
+				Scope: rbac.ScopeAll,
+			}.WithCachedASTValue())
+		}
+		sharedUserID := uuid.New()
+		shared := chat
+		shared.UserACL = database.ChatACL{sharedUserID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
+
+		q, dbm := newStore(t, auth)
+		dbm.EXPECT().GetChatByIDForUpdate(gomock.Any(), chat.ID).Return(shared, nil)
+		// Only the stranger and the shared user fall back to a read: the
+		// remembered chat has no ACLs and the actor is never cached.
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Times(2).Return(shared, nil)
+		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Times(2).Return(database.ChatQueuedMessage{}, nil)
+
+		err = q.InTx(func(tx database.Store) error {
+			_, err := tx.GetChatByIDForUpdate(member(ownerID), chat.ID)
+			require.NoError(t, err)
+
+			_, err = tx.GetChatQueuedMessageHead(member(ownerID), chat.ID)
+			require.NoError(t, err)
+
+			_, err = tx.GetChatQueuedMessageHead(member(uuid.New()), chat.ID)
+			require.True(t, dbauthz.IsNotAuthorizedError(err), "want not authorized, got %v", err)
+
+			_, err = tx.GetChatQueuedMessageHead(member(sharedUserID), chat.ID)
+			require.NoError(t, err)
+			return nil
+		}, nil)
+		require.NoError(t, err)
+	})
+}
