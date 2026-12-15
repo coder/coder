@@ -56,6 +56,8 @@ See [Proxy TLS Configuration](#proxy-tls-configuration) for how to generate and 
 The proxy intercepts HTTPS traffic for hostnames matching the base URL of each enabled AI [Provider](../providers.md) configured in AI Gateway.
 All other traffic is tunneled through without decryption.
 
+A request on an existing intercepted connection receives `403 Forbidden` if a successful [provider reload](../providers.md#monitoring-and-reloads) removes or changes the provider mapping for the connection's hostname.
+
 ### Proxy target
 
 Intercepted requests are forwarded to the AI Gateway, configured via [`CODER_AI_GATEWAY_PROXY_TARGET`](../../../reference/cli/server/index.md#--ai-gateway-proxy-target).

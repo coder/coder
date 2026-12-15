@@ -180,6 +180,9 @@ type requestContext struct {
 	// Set in authMiddleware during the CONNECT handshake.
 	// Used to correlate requests/responses with their originating CONNECT.
 	ConnectSessionID uuid.UUID
+	// ConnectAuthority is the host:port accepted at CONNECT. Requests on this
+	// tunnel must match it before the proxy forwards them to AI Gateway.
+	ConnectAuthority string
 	// CoderToken is the authentication token extracted from Proxy-Authorization.
 	// Set in authMiddleware during the CONNECT handshake.
 	CoderToken string
@@ -442,7 +445,7 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 	// so it only handles requests that weren't matched as provider hosts.
 	proxy.OnRequest().HandleConnectFunc(srv.tunneledMiddleware)
 
-	// Handle decrypted requests: route to aibridged for known AI providers, or tunnel to original destination.
+	// Handle decrypted requests: route to aibridged for known AI providers, or reject mismatched destinations.
 	proxy.OnRequest().DoFunc(srv.handleRequest)
 	// Handle responses from aibridged.
 	proxy.OnResponse().DoFunc(srv.handleResponse)
@@ -692,6 +695,7 @@ func (s *Server) authMiddleware(host string, ctx *goproxy.ProxyCtx) (*goproxy.Co
 	// for decrypted requests within this MITM session.
 	ctx.UserData = &requestContext{
 		ConnectSessionID: connectSessionID,
+		ConnectAuthority: strings.ToLower(host),
 		CoderToken:       coderToken,
 		Provider:         provider.name,
 	}
@@ -907,18 +911,51 @@ func (s *Server) checkBlockedIPAndDial(ctx context.Context, network, addr string
 	return dialer.DialContext(ctx, network, addr)
 }
 
+// effectivePort returns the explicit port, the HTTP(S) default, or "".
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	// Resolve the default port when not explicitly specified in the URL.
+	switch u.Scheme {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	default:
+		return ""
+	}
+}
+
+// urlAuthority normalizes hostname case and default ports for comparison.
+func urlAuthority(u *url.URL) string {
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), effectivePort(u))
+}
+
+// matchesAuthority checks the request URL and any Host header against the
+// host and port accepted at CONNECT.
+func (t *requestContext) matchesAuthority(req *http.Request) bool {
+	if urlAuthority(req.URL) != t.ConnectAuthority {
+		return false
+	}
+	return req.Host == "" || urlAuthority(&url.URL{Host: req.Host, Scheme: req.URL.Scheme}) == t.ConnectAuthority
+}
+
 // handleRequest intercepts HTTP requests after MITM decryption.
 //   - Requests to known AI providers are rewritten to point at aibridged.
 //     In centralized mode the Coder token is already in the
 //     Authorization header. For BYOK clients that cannot set custom
 //     headers, the proxy injects the BYOK header.
-//   - Unknown hosts are passed through to the original upstream.
+//   - Requests outside the original provider tunnel's destination are rejected.
 func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
+	if req.URL == nil {
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusBadRequest, "Invalid request URL")
+	}
 	originalPath := req.URL.Path
 
 	// Get the request context stored during CONNECT.
-	reqCtx, _ := ctx.UserData.(*requestContext)
-	if reqCtx == nil {
+	tunnel, _ := ctx.UserData.(*requestContext)
+	if tunnel == nil {
 		s.logger.Warn(s.ctx, "rejecting request with missing context",
 			slog.F("host", req.Host),
 			slog.F("method", req.Method),
@@ -932,30 +969,26 @@ func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.
 
 	// Re-validate the CONNECT-time provider against the live router.
 	// A long-lived CONNECT tunnel can outlive a provider being disabled,
-	// removed, or renamed: the captured reqCtx.Provider is stale, but
+	// removed, or renamed: the captured tunnel.Provider is stale, but
 	// subsequent decrypted requests would still route to aibridged if we
 	// trusted it. Look up the provider for the current request's host
-	// and pass through if the mapping is gone or has changed.
-	host := req.URL.Hostname()
-	if host == "" {
-		host = req.Host
-		if h, _, splitErr := net.SplitHostPort(host); splitErr == nil {
-			host = h
-		}
-	}
-	liveProvider := s.loadProviderRouter().providerFromHost(host)
-	if liveProvider.name == "" || liveProvider.name != reqCtx.Provider {
-		s.logger.Warn(s.ctx, "provider mapping changed or removed since CONNECT, passing through",
-			slog.F("connect_id", reqCtx.ConnectSessionID.String()),
+	// and reject the request if the mapping is gone or has changed.
+	liveProvider := s.loadProviderRouter().providerFromHost(req.URL.Hostname())
+	if !tunnel.matchesAuthority(req) || liveProvider.name == "" || liveProvider.name != tunnel.Provider {
+		s.logger.Warn(s.ctx, "rejecting request outside the CONNECT provider destination",
+			slog.F("connect_id", tunnel.ConnectSessionID.String()),
 			slog.F("host", req.Host),
 			slog.F("method", req.Method),
 			slog.F("path", originalPath),
-			slog.F("connect_provider", reqCtx.Provider),
+			slog.F("connect_provider", tunnel.Provider),
 			slog.F("live_provider", liveProvider.name),
 		)
-		return req, nil
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusForbidden, "Provider destination not allowed")
 	}
 
+	// Keep request IDs and dumpers local to this request, not the shared tunnel.
+	reqCtx := *tunnel
+	ctx.UserData = &reqCtx
 	// Generate a unique request ID for this request.
 	// This ID is sent to aibridged for cross-service log correlation.
 	reqCtx.RequestID = uuid.New()
@@ -1060,10 +1093,9 @@ func prepareAIGatewayAuth(headers http.Header, coderToken, providerType string) 
 }
 
 // handleResponse handles responses received from aibridged.
-// This is called for every MITM'd request, including the pass-through
-// path where handleRequest re-validated the CONNECT-time provider and
-// forwarded the request to the original upstream instead of aibridged.
-// Pass-through responses are identified by reqCtx.RequestID == uuid.Nil
+// This is called for every MITM'd request, including requests that
+// handleRequest rejects locally instead of forwarding to aibridged.
+// These local rejections are identified by reqCtx.RequestID == uuid.Nil
 // (set only when handleRequest routes to aibridged) and are skipped here
 // to avoid mislabeled logs and corrupting MITM metrics.
 // Tunneled requests (non-provider-host domains) bypass this handler entirely.
@@ -1089,10 +1121,8 @@ func (s *Server) handleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *htt
 		slog.F("status", resp.StatusCode),
 	)
 
-	// Pass-through responses (handleRequest returned without routing to
-	// aibridged) come from the real upstream. The aibridged-specific log
-	// and metrics do not apply; the pass-through itself is already logged
-	// in handleRequest.
+	// The aibridged-specific log and metrics do not apply to local
+	// rejections; the rejection is already logged in handleRequest.
 	if requestID == uuid.Nil {
 		return resp
 	}

@@ -323,10 +323,12 @@ func TestProxy_StaleTunnelStopsRoutingAfterProviderChange(t *testing.T) {
 
 			// newTestProxy seeds the router from the store via the
 			// initial Reload, so the first CONNECT is MITM'd as alpha.
+			metrics := aibridgeproxyd.NewMetrics(prometheus.NewRegistry())
 			srv := newTestProxy(t,
 				withGatewayURL(bridged.URL),
 				withAllowedPorts("443"),
 				withRefreshProviders(store.refresh),
+				withMetrics(metrics),
 			)
 
 			certPool := getProxyCertPool(t)
@@ -372,12 +374,24 @@ func TestProxy_StaleTunnelStopsRoutingAfterProviderChange(t *testing.T) {
 			// Second request on the same tunnel: aibridged must NOT see it.
 			// The connection is hijacked so the request reaches the proxy's
 			// handleRequest with the stale CONNECT-time provider; the fix
-			// re-validates against the live router and passes through to
-			// the original upstream (alpha.invalid, which fails DNS).
+			// re-validates against the live router and rejects the request.
 			recorder.reset()
-			_, _ = sendThroughTunnel("/v1/should-not-route")
+			status, err = sendThroughTunnel("/v1/should-not-route")
+			require.NoError(t, err)
+			require.Equal(t, http.StatusForbidden, status,
+				"%s, the proxy must reject the request on the stale tunnel", tc.changeDescription)
 			require.Empty(t, recorder.load(),
 				"%s, aibridged must not receive the request even on a reused tunnel", tc.changeDescription)
+
+			// The rejection must not inherit the first request's state on
+			// the shared tunnel, or it would be recorded as an aibridged
+			// response for the CONNECT-time provider.
+			require.Equal(t, 0.0, promtest.ToFloat64(metrics.InflightMITMRequests.WithLabelValues("alpha")),
+				"%s, the rejection must not decrement the inflight gauge", tc.changeDescription)
+			require.Equal(t, 1.0, promtest.ToFloat64(metrics.MITMResponsesTotal.WithLabelValues("200", "alpha")),
+				"only the first request is an aibridged response")
+			require.Equal(t, 0.0, promtest.ToFloat64(metrics.MITMResponsesTotal.WithLabelValues("403", "alpha")),
+				"%s, the rejection must not be counted as an aibridged response", tc.changeDescription)
 		})
 	}
 }
