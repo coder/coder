@@ -137,8 +137,10 @@ export const UserWorkspaceScheduleForm: React.FC<
 				</div>
 			</ScheduleSection>
 
-			{/* A saved scope option stays visible even if the list fails. */}
-			{(values.applyToExistingWorkspaces || Boolean(workspaces?.length)) && (
+			{/* A saved scope option stays visible even if the list fails, so it can
+			    be turned off and on again. */}
+			{(initialSchedule.apply_to_existing_workspaces ||
+				Boolean(workspaces?.length)) && (
 				<ScheduleSection title="Scope">
 					<div className="flex items-start gap-2">
 						<Checkbox
