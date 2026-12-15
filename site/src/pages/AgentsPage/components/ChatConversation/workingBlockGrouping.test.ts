@@ -507,6 +507,18 @@ describe("groupWorkingBlocks", () => {
 		expect(group([prompt, interrupted]).blocks).toEqual([]);
 	});
 
+	it("folds an answer's reasoning into a one-step block when its hidden call got a result", () => {
+		const prompt = user("Go");
+		const answer = message("assistant", [
+			reasoning("Look it up", at(1), at(2)),
+			hiddenCall("answered", at(2)),
+			hiddenResult("answered", at(3)),
+			text("Done."),
+		]);
+
+		expect(group([prompt, answer]).blocks).toMatchObject([{ stepCount: 1 }]);
+	});
+
 	it.each([
 		["reasoning", reasoning("", at(3), at(4))],
 		["text", text("")],
