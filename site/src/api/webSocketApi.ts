@@ -60,6 +60,7 @@ type LogReaders = {
 type FollowOptions<T> = LogSubscriptionOptions<T> & { after?: number };
 
 type LogOpenOptions<T> = OpenOptions<T> & { after?: number };
+type AgentLogOptions = { noCompression?: boolean };
 
 function followParams(after?: number) {
 	const params: Record<string, string> = { follow: "true" };
@@ -121,13 +122,17 @@ function decodeContainerList(
 	};
 }
 
-function logFollower<Frame, T extends { id: number }>(
-	open: (id: string, options: LogOpenOptions<Frame>) => SocketResult,
+function logFollower<
+	Frame,
+	T extends { id: number },
+	Extra extends object = object,
+>(
+	open: (id: string, options: LogOpenOptions<Frame> & Extra) => SocketResult,
 	reader: () => LogRecovery<T> | undefined,
 	initialAfter: number,
 	toBatch: (frame: Frame) => T[],
 ) {
-	return (id: string, options: FollowOptions<T>) => {
+	return (id: string, options: FollowOptions<T> & Extra) => {
 		const recovery = reader();
 		if (!recovery)
 			throw new Error("Configure a log recovery reader before following logs");
@@ -140,6 +145,7 @@ function logFollower<Frame, T extends { id: number }>(
 			isPermanentError: recovery.isPermanentError,
 			connect: (after, receive, signal) =>
 				open(id, {
+					...options,
 					after,
 					signal,
 					onMessage(frame) {
@@ -288,7 +294,7 @@ export class WebSocketApi<TSocket extends SocketResult> {
 	/** Open one stream of agent log batches strictly after the supplied log ID. */
 	openWorkspaceAgentLogs = (
 		agentId: string,
-		options?: LogOpenOptions<WorkspaceAgentLog[]> & { noCompression?: boolean },
+		options?: LogOpenOptions<WorkspaceAgentLog[]> & AgentLogOptions,
 	) => {
 		const params = followParams(options?.after);
 		if (options?.noCompression) params.no_compression = "";
@@ -300,7 +306,11 @@ export class WebSocketApi<TSocket extends SocketResult> {
 	};
 
 	/** Resume agent log batches by ID and reconcile the final entries when the agent retires. */
-	followWorkspaceAgentLogs = logFollower(
+	followWorkspaceAgentLogs = logFollower<
+		WorkspaceAgentLog[],
+		WorkspaceAgentLog,
+		AgentLogOptions
+	>(
 		this.openWorkspaceAgentLogs,
 		() => this.readers.agentLogs,
 		0,
@@ -319,7 +329,7 @@ export class WebSocketApi<TSocket extends SocketResult> {
 		);
 
 	/** Deliver each build log ID once, including logs written during a disconnect. */
-	followWorkspaceBuildLogs = logFollower(
+	followWorkspaceBuildLogs = logFollower<ProvisionerJobLog, ProvisionerJobLog>(
 		this.openWorkspaceBuildLogs,
 		() => this.readers.buildLogs,
 		-1,

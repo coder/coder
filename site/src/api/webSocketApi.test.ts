@@ -185,7 +185,7 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 }) => {
 	vi.useFakeTimers();
 	const { open, servers } = mockTransport();
-	const isActive = vi.fn(async (_id: string, _signal: AbortSignal) => false);
+	const isActive = vi.fn(async (id: string) => id === "agent");
 	const client = new WebSocketApi(open, {
 		buildLogs: {
 			isActive,
@@ -203,6 +203,7 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 		onDone,
 	});
 	const agentWatch = client.followWorkspaceAgentLogs("agent", {
+		noCompression: true,
 		onLogs: (logs) => agents.push(...logs),
 		onError,
 		onDone,
@@ -216,8 +217,24 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 	expect(agents).toEqual(MockWorkspaceAgentLogs.slice(0, 2));
 	build.publishClose(new CloseEvent("close", { code: 1000 }));
 	agent.publishClose(new CloseEvent("close", { code: 1000 }));
+	await vi.advanceTimersByTimeAsync(2000);
+	expect(open.mock.calls.map(([request]) => request.searchParams)).toEqual([
+		{ follow: "true", after: "-1" },
+		{ follow: "true", after: "0", no_compression: "" },
+		{
+			follow: "true",
+			after: String(MockWorkspaceAgentLogs[1].id),
+			no_compression: "",
+		},
+	]);
+	isActive.mockResolvedValue(false);
+	servers[2].publishClose(new CloseEvent("close", { code: 1000 }));
 	await vi.advanceTimersByTimeAsync(5000);
-	expect(isActive.mock.calls.map(([id]) => id)).toEqual(["build", "agent"]);
+	expect(isActive.mock.calls.map(([id]) => id)).toEqual([
+		"build",
+		"agent",
+		"agent",
+	]);
 	expect(builds).toEqual(MockWorkspaceBuildLogs.slice(0, 2));
 	expect(agents).toEqual(MockWorkspaceAgentLogs);
 	expect(buildWatch.state).toBe("disconnected");
