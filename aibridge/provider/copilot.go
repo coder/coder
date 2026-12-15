@@ -208,7 +208,7 @@ func (p *Copilot) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trac
 }
 
 // CreateExtractor returns nil. No Copilot route has an extractor yet.
-func (*Copilot) CreateExtractor(string) extractors.Extractor { return nil }
+func (*Copilot) CreateExtractor(string, slog.Logger) extractors.Extractor { return nil }
 
 // ResolveCredential resolves Copilot's per-request BYOK token.
 // Coder authentication credentials must already have been removed from the

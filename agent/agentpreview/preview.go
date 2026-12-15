@@ -95,6 +95,10 @@ func (api *API) publish(name string) (workspacesdk.OpenPreviewResponse, int, err
 	if existing, ok := api.previews[id]; ok && !existing.samePath(p) {
 		return workspacesdk.OpenPreviewResponse{}, http.StatusConflict, xerrors.Errorf("preview ID %s is already used by %s; rename or move one of the two paths and publish again", id, existing.path)
 	}
+	if w := api.watches[id]; w != nil && api.previews[id] != p {
+		w.close()
+		delete(api.watches, id)
+	}
 	api.previews[id] = p
 
 	return workspacesdk.OpenPreviewResponse{ID: id, Path: p.path, File: p.file != ""}, http.StatusOK, nil
@@ -196,12 +200,21 @@ func (p preview) servedName(name string) (string, error) {
 		return "", errNameNotServed
 	}
 	for component := range strings.SplitSeq(name, "/") {
-		if strings.HasPrefix(component, ".") ||
-			runtime.GOOS == "windows" && strings.ContainsAny(component, windowsUnsafeNameChars) {
+		if !isServedComponent(component) {
 			return "", errNameNotServed
 		}
 	}
 	return name, nil
+}
+
+func isServedComponent(name string) bool {
+	if name == "" || strings.HasPrefix(name, ".") {
+		return false
+	}
+	if runtime.GOOS == "windows" && strings.ContainsAny(name, windowsUnsafeNameChars) {
+		return false
+	}
+	return true
 }
 
 // openServed opens the regular file name inside dir. os.Root keeps name, and

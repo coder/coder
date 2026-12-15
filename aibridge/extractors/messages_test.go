@@ -31,6 +31,12 @@ func TestMessagesExtractRequest(t *testing.T) {
 		wantPrompt *string
 	}{
 		{
+			name:       "NoCorrelatingToolCallID",
+			body:       `{"model":"claude-test","messages":[{"role":"user","content":"hi"}]}`,
+			wantModel:  "claude-test",
+			wantPrompt: new("hi"),
+		},
+		{
 			name:           "AllFields",
 			body:           `{"model":"claude-test","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"},{"type":"text","text":"hi"}]}]}`,
 			wantModel:      "claude-test",
@@ -64,7 +70,7 @@ func TestMessagesExtractRequest(t *testing.T) {
 			t.Parallel()
 			e := extractors.NewMessages(slog.Make())
 			start := &recorder.InterceptionRecord{}
-			err := e.ExtractRequest([]byte(tc.body), start)
+			err := e.ExtractRequest(t.Context(), []byte(tc.body), start)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 			} else {
@@ -194,6 +200,15 @@ func TestMessagesExtractResponse(t *testing.T) {
 	withoutToolInput.Tools = slices.Clone(extracted.Tools)
 	withoutToolInput.Tools[0].Args = json.RawMessage(nil)
 
+	// A tool call without an ID is recorded as received.
+	withoutToolCallID := extracted
+	withoutToolCallID.Tools = slices.Clone(extracted.Tools)
+	withoutToolCallID.Tools[0].ToolCallID = ""
+
+	withoutToolIdentity := withoutToolCallID
+	withoutToolIdentity.Tools = slices.Clone(withoutToolCallID.Tools)
+	withoutToolIdentity.Tools[0].Tool = ""
+
 	partialUsage := extracted
 	partialUsage.Tokens = slices.Clone(extracted.Tokens)
 	partialUsage.Tokens[0].Output = 0
@@ -211,8 +226,11 @@ func TestMessagesExtractResponse(t *testing.T) {
 		setFields    map[string]any
 		deleteFields []string
 		want         extractors.ResponseResult
-		wantErr      string
-		wantLogErr   string
+		// wantErrs are the expected extraction errors.
+		wantErrs []string
+		// notWantErr is an extraction error that must not be reported.
+		notWantErr string
+		wantLogErr string
 		// wantErrorStatus and wantErrorMessage describe the decoded error
 		// response. Empty wantErrorMessage means none.
 		wantErrorStatus  int
@@ -268,7 +286,7 @@ func TestMessagesExtractResponse(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        []byte("[]"),
-			wantErr:     "expected response object",
+			wantErrs:    []string{"expected response object"},
 		},
 		{
 			name:        "InvalidUsageTokenType",
@@ -276,7 +294,7 @@ func TestMessagesExtractResponse(t *testing.T) {
 			contentType: "application/json",
 			setFields:   map[string]any{"usage.output_tokens": true},
 			want:        partialUsage,
-			wantErr:     "unexpected output_tokens type",
+			wantErrs:    []string{"unexpected output_tokens type"},
 		},
 		{
 			name:        "InvalidUsageTokenValue",
@@ -284,19 +302,23 @@ func TestMessagesExtractResponse(t *testing.T) {
 			contentType: "application/json",
 			setFields:   map[string]any{"usage.output_tokens": 1.5},
 			want:        partialUsage,
-			wantErr:     "invalid integer in output_tokens",
+			wantErrs:    []string{"invalid integer in output_tokens"},
+		},
+		{
+			name:         "ToolCallWithoutID",
+			status:       http.StatusOK,
+			contentType:  "application/json",
+			deleteFields: []string{"content.3.id"},
+			want:         withoutToolCallID,
+			wantErrs:     []string{"content block at index 3: missing tool call id"},
 		},
 		{
 			name:        "InvalidToolIDType",
 			status:      http.StatusOK,
 			contentType: "application/json",
 			setFields:   map[string]any{"content.3.id": 42},
-			want: extractors.ResponseResult{
-				Prompt:   extracted.Prompt,
-				Tokens:   extracted.Tokens,
-				Thoughts: extracted.Thoughts,
-			},
-			wantErr: "unexpected id type",
+			want:        withoutToolCallID,
+			wantErrs:    []string{"content block at index 3: unexpected id type"},
 		},
 		{
 			name:        "InvalidContentBlock",
@@ -305,8 +327,8 @@ func TestMessagesExtractResponse(t *testing.T) {
 			setFields: map[string]any{
 				"content": append([]json.RawMessage{json.RawMessage("42")}, response.Content...),
 			},
-			want:    extracted,
-			wantErr: "unexpected content block at index 0",
+			want:     extracted,
+			wantErrs: []string{"unexpected content block at index 0"},
 		},
 		{
 			name:        "InvalidContentShape",
@@ -317,7 +339,7 @@ func TestMessagesExtractResponse(t *testing.T) {
 				Prompt: extracted.Prompt,
 				Tokens: extracted.Tokens,
 			},
-			wantErr: "unexpected content type",
+			wantErrs: []string{"unexpected content type"},
 		},
 		{
 			// The response content type takes precedence over the request.
@@ -353,7 +375,7 @@ func TestMessagesExtractResponse(t *testing.T) {
 			streaming:   true,
 			status:      http.StatusOK,
 			contentType: "text/plain",
-			wantErr:     "message_start=0, message_stop=0",
+			wantErrs:    []string{"message_start=0, message_stop=0"},
 			wantLogErr:  `unsupported response content type "text/plain"`,
 		},
 		{
@@ -370,17 +392,16 @@ func TestMessagesExtractResponse(t *testing.T) {
 			contentType: "text/event-stream",
 			body:        []byte(stream + stream),
 			want:        extracted,
-			wantErr:     "message_start=2, message_stop=2",
+			wantErrs:    []string{"unexpected events after message_stop"},
 		},
 		{
 			name:        "SecondStartBeforeStop",
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
 			body: streamUntil("message_stop", "event: message_start\n"+
-				`data: {"type":"message_start","message":{"id":"msg_2","usage":{"output_tokens":99}}}`+"\n\n"+messageStop+overloadedEvent),
-			want:             extracted,
-			wantErr:          "message_start=2, message_stop=1",
-			wantErrorMessage: "Overloaded",
+				`data: {"type":"message_start","message":{"id":"msg_2","usage":{"output_tokens":99}}}`+"\n\n"+messageStop),
+			want:     extracted,
+			wantErrs: []string{"message_start=2, message_stop=1"},
 		},
 		{
 			name:        "DuplicateMessageStop",
@@ -388,16 +409,21 @@ func TestMessagesExtractResponse(t *testing.T) {
 			contentType: "text/event-stream",
 			body:        []byte(stream + messageStop),
 			want:        extracted,
-			wantErr:     "message_start=1, message_stop=2",
+			wantErrs:    []string{"unexpected events after message_stop: 1"},
 		},
 		{
-			name:        "IgnoreContentButKeepErrorAfterStop",
+			// message_stop ends the stream: later events, including errors,
+			// malformed events and events with empty data, are counted once,
+			// and pings are not.
+			name:        "EventsAfterStopCounted",
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
 			body: []byte(stream + "event: content_block_delta\n" +
-				`data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"late"}}` + "\n\n" + overloadedEvent),
-			want:             extracted,
-			wantErrorMessage: "Overloaded",
+				`data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"late"}}` + "\n\n" +
+				"event: ping\ndata: {}\n\n" + "event: message_delta\ndata:\n\n" + "event: message_delta\ndata: {\n\n" + overloadedEvent),
+			want:       extracted,
+			wantErrs:   []string{"unexpected events after message_stop: 4"},
+			notWantErr: "invalid JSON",
 		},
 		{
 			name:        "StreamedServerAndMCPTools",
@@ -424,14 +450,14 @@ func TestMessagesExtractResponse(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
 			body:        []byte("event: message_stop\n" + `data: {"type":"message_stop"}` + "\n\n"),
-			wantErr:     "message_start=0, message_stop=1",
+			wantErrs:    []string{"message_start=0, message_stop=1"},
 		},
 		{
 			name:        "KeepaliveWithoutMessage",
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
 			body:        []byte(": keepalive\n\n"),
-			wantErr:     "message_start=0, message_stop=0",
+			wantErrs:    []string{"message_start=0, message_stop=0"},
 		},
 		{
 			name:        "StreamDeltaUsage",
@@ -457,8 +483,9 @@ func TestMessagesExtractResponse(t *testing.T) {
 			name:             "FirstStreamErrorPreservesPartialMessage",
 			status:           http.StatusOK,
 			contentType:      "text/event-stream",
-			body:             streamUntil("message_delta", overloadedEvent+unknownErrorEvent),
+			body:             streamUntil("message_delta", overloadedEvent+unknownErrorEvent+messageEnd),
 			want:             beforeMessageDelta,
+			wantErrs:         []string{"unexpected events after error"},
 			wantErrorStatus:  0,
 			wantErrorMessage: "Overloaded",
 		},
@@ -473,17 +500,89 @@ func TestMessagesExtractResponse(t *testing.T) {
 			name:        "MissingTerminalEvent",
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
-			body:        streamUntil("message_stop", ""),
+			body:        streamUntil("message_stop", "event: message_delta\ndata: upstream unavailable\n\n"),
 			want:        extracted,
-			wantErr:     "message_start=1, message_stop=0",
+			wantErrs:    []string{"decode message_delta event: invalid JSON", "message_start=1, message_stop=0"},
 		},
 		{
-			name:        "RecoverUsageAfterInvalidDelta",
+			name:        "MalformedEventsSkipped",
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
-			body:        streamUntil("message_delta", "event: message_delta\ndata: {\n\n"+messageEnd),
+			body: streamUntil("message_delta", "event: message_start\ndata: {\n\n"+"event: message_stop\ndata: {\n\n"+
+				"event: message_delta\ndata: {\n\n"+messageEnd),
+			want: extracted,
+			wantErrs: []string{
+				"decode message_start event: invalid JSON",
+				"decode message_stop event: invalid JSON",
+				"decode message_delta event: invalid JSON",
+			},
+			notWantErr: "expected one message_start",
+		},
+		{
+			name:        "UnknownEventsSkipped",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body: streamUntil("message_delta", `data: {"type":"message_stop"}`+"\n\n"+
+				"event: future_event\ndata: {}\n\n"+messageEnd),
+			want:     extracted,
+			wantErrs: []string{`unexpected messages event type "message"`, `unexpected messages event type "future_event"`},
+		},
+		{
+			name:        "InvalidPingSkipped",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        streamUntil("message_delta", "event: ping\ndata: {\n\n"+messageEnd),
 			want:        extracted,
-			wantErr:     "decode message_delta event: invalid JSON",
+		},
+		{
+			name:             "StreamErrorWithoutEnvelope",
+			status:           http.StatusOK,
+			contentType:      "text/event-stream",
+			body:             []byte("event: error\n" + `data: {"error":"overloaded"}` + "\n\n"),
+			wantErrorMessage: `{"error":"overloaded"}`,
+		},
+		{
+			name:        "StreamedToolCallWithoutIdentity",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(strings.Replace(stream, `"id":"toolu_1","name":"Read"`, `"name":""`, 1)),
+			want:        withoutToolIdentity,
+			wantErrs:    []string{"content block at index 3: missing tool call id", "missing tool call name"},
+		},
+		{
+			name:        "MalformedMessageStartKeepsUsage",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(strings.Replace(stream, `"message":{`, `"message":42,"unknown":{`, 1)),
+			want: extractors.ResponseResult{
+				Tokens:   []recorder.TokenUsageRecord{{Output: 2}},
+				Tools:    []recorder.ToolUsageRecord{{ToolCallID: "toolu_1", Tool: "Read", Args: json.RawMessage(`{"path":"/a"}`)}},
+				Thoughts: extracted.Thoughts,
+			},
+			wantErrs:   []string{"unexpected message_start message type: Number"},
+			notWantErr: "without message_start",
+		},
+		{
+			// A malformed block is not recorded, and its deltas are reported as
+			// deltas of an unknown block.
+			name:        "MalformedContentBlockStart",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(strings.Replace(stream, `"content_block":{"type":"tool_use"`, `"content_block":{"type":42`, 1)),
+			want: extractors.ResponseResult{
+				Prompt:   extracted.Prompt,
+				Tokens:   extracted.Tokens,
+				Thoughts: extracted.Thoughts,
+			},
+			wantErrs: []string{"unexpected type type: Number", "content_block_delta for unknown content block at index 3"},
+		},
+		{
+			name:        "InvalidStreamedToolCallID",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(strings.Replace(stream, `"id":"toolu_1"`, `"id":42`, 1)),
+			want:        withoutToolCallID,
+			wantErrs:    []string{"content block at index 3: unexpected id type"},
 		},
 		{
 			// A null index must not be read as block 0.
@@ -492,15 +591,15 @@ func TestMessagesExtractResponse(t *testing.T) {
 			contentType: "text/event-stream",
 			body: streamUntil("content_block_start", "event: content_block_start\n"+
 				`data: {"type":"content_block_start","index":null,"content_block":{"type":"text","text":""}}`+"\n\n"+messageEnd),
-			want:    extractors.ResponseResult{Prompt: extracted.Prompt, Tokens: extracted.Tokens},
-			wantErr: "decode content_block_start event: index must be a number, got Null",
+			want:     extractors.ResponseResult{Prompt: extracted.Prompt, Tokens: extracted.Tokens},
+			wantErrs: []string{"decode content_block_start event: index must be a number, got Null"},
 		},
 		{
 			name:        "InvalidJSON",
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        []byte("{"),
-			wantErr:     "decode messages response",
+			wantErrs:    []string{"decode messages response"},
 		},
 		{
 			name:       "NoResponse",
@@ -530,7 +629,7 @@ func TestMessagesExtractResponse(t *testing.T) {
 			sink := testutil.NewFakeSink(t)
 			e := extractors.NewMessages(sink.Logger())
 			request := fmt.Sprintf(`{"model":"claude-test","stream":%t,"messages":[{"role":"user","content":"hi"}]}`, tc.streaming)
-			require.NoError(t, e.ExtractRequest([]byte(request), &recorder.InterceptionRecord{}))
+			require.NoError(t, e.ExtractRequest(t.Context(), []byte(request), &recorder.InterceptionRecord{}))
 
 			header := http.Header{}
 			if tc.contentType != "" {
@@ -554,10 +653,14 @@ func TestMessagesExtractResponse(t *testing.T) {
 				body = nil
 			}
 			got, err := e.ExtractResponse(t.Context(), tc.status, header, body)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr)
-			} else {
+			if len(tc.wantErrs) == 0 {
 				require.NoError(t, err)
+			}
+			for _, want := range tc.wantErrs {
+				require.ErrorContains(t, err, want)
+			}
+			if tc.notWantErr != "" && err != nil {
+				require.NotContains(t, err.Error(), tc.notWantErr)
 			}
 			if tc.wantErrorMessage != "" {
 				var responseErr *messages.ResponseError

@@ -169,15 +169,24 @@ func (p *Server) resolveModelConfigAndProvider(
 	if err != nil {
 		return database.ChatModelConfig{}, database.AIProviderSummary{}, err
 	}
+	if err := checkModelProvider(modelConfig, provider); err != nil {
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, err
+	}
+	return modelConfig, provider, nil
+}
+
+// checkModelProvider reports whether modelConfig is usable through provider,
+// with the errors that modelConfigUnavailable knows.
+func checkModelProvider(modelConfig database.ChatModelConfig, provider database.AIProviderSummary) error {
 	if !provider.Enabled {
-		return database.ChatModelConfig{}, database.AIProviderSummary{}, sql.ErrNoRows
+		return sql.ErrNoRows
 	}
 	providerName := chatprovider.NormalizeProvider(string(provider.Type))
 	if providerName == "" {
-		return database.ChatModelConfig{}, database.AIProviderSummary{}, errInvalidModelOverrideMetadata
+		return errInvalidModelOverrideMetadata
 	}
 	if _, _, err := chatprovider.ResolveModelWithProviderHint(modelConfig.Model, providerName); err != nil {
-		return database.ChatModelConfig{}, database.AIProviderSummary{}, errInvalidModelOverrideMetadata
+		return errInvalidModelOverrideMetadata
 	}
-	return modelConfig, provider, nil
+	return nil
 }
