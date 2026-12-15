@@ -12,6 +12,7 @@ import ModelsPageView, { MODELS_PAGE_PARAM } from "./ModelsPageView";
 import {
 	listedOrganizations,
 	parseModelsFilter,
+	providerFilterNamesByID,
 	sortModels,
 } from "./modelsList";
 import {
@@ -69,9 +70,7 @@ const ModelsPage: React.FC = () => {
 	// The chat models response has provider IDs but not names, which the
 	// provider filter commits.
 	const providersQuery = useQuery(aiProvidersIncludingDeleted());
-	const providerNameByID = new Map(
-		(providersQuery.data ?? []).map((provider) => [provider.id, provider.name]),
-	);
+	const providerNameByID = providerFilterNamesByID(providersQuery.data ?? []);
 
 	// AI providers are deployment-wide, so each organization lists the same ones.
 	const providers = [
