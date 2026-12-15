@@ -540,7 +540,8 @@ describe("groupWorkingBlocks", () => {
 		{
 			name: "a cited answer",
 			answers: [[text("Go 1.27"), citation, text(" is out."), citation]],
-			// The answer's citations fold into the block, so its call counts.
+			// chatd's interrupt path split this call across two assistant messages,
+			// so the search message and the cited answer message both count.
 			stepCount: 3,
 		},
 	])(
