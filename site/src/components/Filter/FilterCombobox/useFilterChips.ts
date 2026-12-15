@@ -1,0 +1,198 @@
+import { useMemo, useState } from "react";
+import { isMac, MODIFIER_KEYS } from "#/utils/platform";
+import { queryToChips } from "./filterQuery";
+
+/**
+ * Chips selected from the input for removal: every chip after Cmd+A (Ctrl+A
+ * off macOS) once the input's text, if any, is all selected, or one chip or
+ * scope pill after Backspace in the empty input.
+ */
+type ChipHighlight =
+	| { kind: "all" }
+	| { kind: "part"; token: string; pill: boolean };
+
+/** One chip, or the scope pill on it when `pill` is set. */
+type ChipPart = Extract<ChipHighlight, { kind: "part" }>;
+
+const isSameChipPart = (
+	part: Pick<ChipPart, "token" | "pill">,
+	other: Pick<ChipPart, "token" | "pill">,
+) => part.token === other.token && part.pill === other.pill;
+
+const isRemovalKey = (key: string) => key === "Backspace" || key === "Delete";
+
+const isSelectAllKey = (event: React.KeyboardEvent<HTMLInputElement>) =>
+	event.key.toLowerCase() === "a" &&
+	(isMac() ? event.metaKey : event.ctrlKey) &&
+	!event.altKey &&
+	!event.shiftKey;
+
+const selectsWholeText = (input: HTMLInputElement) =>
+	input.selectionStart === 0 && input.selectionEnd === input.value.length;
+
+type ChipRemovalActions = {
+	/** Chips as last emitted, which a pending typed-text lookup may lead. */
+	chips: string[];
+	clearAll: () => void;
+	removeChip: (token: string) => void;
+	removeScopePill: (categoryKey: string) => void;
+};
+
+/**
+ * The chips `value` applies, and their keyboard selection from the search
+ * input. The first Backspace in the empty input highlights the last chip or
+ * scope pill, the next removes it, and Left and Right move the highlight
+ * between them.
+ */
+export const useFilterChips = ({
+	value,
+	chipKeys,
+	inCategory,
+	scopePillCategoryKey,
+}: {
+	value: string;
+	chipKeys: string[];
+	/** A category is open, where Backspace in the empty input leaves it. */
+	inCategory: boolean;
+	/** Called only from handlers and after the hook returns, never during it. */
+	scopePillCategoryKey: (token: string, chips: string[]) => string | undefined;
+}) => {
+	const chipValues = useMemo(
+		() => queryToChips(value, chipKeys),
+		[chipKeys, value],
+	);
+	const [highlightState, setHighlight] = useState<ChipHighlight | null>(null);
+
+	// Chips and scope pills in the order they render, which Backspace and the
+	// arrow keys step through.
+	const chipParts = (chips: string[]): ChipPart[] =>
+		chips.flatMap((token) => {
+			const chip: ChipPart = { kind: "part", token, pill: false };
+			return scopePillCategoryKey(token, chips)
+				? [chip, { ...chip, pill: true }]
+				: [chip];
+		});
+	// A highlight whose chip is gone, such as after a click removes it, lapses,
+	// as does a single chip's once a category opens.
+	const currentHighlight = () => {
+		const live =
+			highlightState?.kind === "part"
+				? !inCategory &&
+					chipParts(chipValues).some((part) =>
+						isSameChipPart(part, highlightState),
+					)
+				: chipValues.length > 0;
+		return live ? highlightState : null;
+	};
+
+	const removeHighlighted = (
+		current: ChipHighlight,
+		{ chips, clearAll, removeChip, removeScopePill }: ChipRemovalActions,
+	) => {
+		if (current.kind === "all") {
+			clearAll();
+			return;
+		}
+		const pillCategoryKey = current.pill
+			? scopePillCategoryKey(current.token, chips)
+			: undefined;
+		if (pillCategoryKey) {
+			removeScopePill(pillCategoryKey);
+		} else {
+			removeChip(current.token);
+		}
+	};
+
+	// A key that starts a highlight: Cmd+A (Ctrl+A off macOS) over the whole
+	// input text, or the first Backspace in the empty input.
+	const startedHighlight = (
+		event: React.KeyboardEvent<HTMLInputElement>,
+		chips: string[],
+		highlight: ChipHighlight | null,
+	): ChipHighlight | null => {
+		const input = event.currentTarget;
+		if (chips.length === 0 || highlight?.kind === "all") {
+			return null;
+		}
+		if (isSelectAllKey(event) && selectsWholeText(input)) {
+			return { kind: "all" };
+		}
+		return highlight === null && startsBackspaceHighlight(event)
+			? (chipParts(chips).at(-1) ?? null)
+			: null;
+	};
+	const startsBackspaceHighlight = (
+		event: React.KeyboardEvent<HTMLInputElement>,
+	) =>
+		isRemovalKey(event.key) && event.currentTarget.value === "" && !inCategory;
+
+	// Left stops at the first chip; Right past the last returns to the input.
+	const steppedHighlight = (
+		key: string,
+		chips: string[],
+		highlight: ChipPart,
+	): ChipPart | null => {
+		const parts = chipParts(chips);
+		const index = parts.findIndex((part) => isSameChipPart(part, highlight));
+		return key === "ArrowLeft"
+			? (parts[Math.max(0, index - 1)] ?? null)
+			: (parts[index + 1] ?? null);
+	};
+
+	// A key while a highlight is shown: Backspace removes it, Left and Right
+	// move a single chip's, and any other key drops it unhandled.
+	const wasHighlightKeyHandled = (
+		event: React.KeyboardEvent<HTMLInputElement>,
+		highlight: ChipHighlight,
+		actions: ChipRemovalActions,
+	) => {
+		if (isRemovalKey(event.key)) {
+			event.preventDefault();
+			setHighlight(null);
+			removeHighlighted(highlight, actions);
+			return true;
+		}
+		const isArrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
+		if (highlight.kind === "part" && isArrow) {
+			event.preventDefault();
+			setHighlight(steppedHighlight(event.key, actions.chips, highlight));
+			return true;
+		}
+		setHighlight(null);
+		return false;
+	};
+
+	// Handles a key that selects, moves between, or removes highlighted chips,
+	// and returns whether it did. Modifier keys keep the highlight.
+	const wasKeyHandled = (
+		event: React.KeyboardEvent<HTMLInputElement>,
+		actions: ChipRemovalActions,
+	) => {
+		const highlight = currentHighlight();
+		const started = startedHighlight(event, actions.chips, highlight);
+		if (started) {
+			event.preventDefault();
+			setHighlight(started);
+			return true;
+		}
+		if (highlight === null || MODIFIER_KEYS.has(event.key)) {
+			return false;
+		}
+		return wasHighlightKeyHandled(event, highlight, actions);
+	};
+
+	const isHighlighted = (token: string, pill: boolean) => {
+		const highlight = currentHighlight();
+		return (
+			highlight?.kind === "all" ||
+			(highlight?.kind === "part" && isSameChipPart(highlight, { token, pill }))
+		);
+	};
+
+	return {
+		chipValues,
+		clearHighlight: () => setHighlight(null),
+		wasKeyHandled,
+		isHighlighted,
+	};
+};
