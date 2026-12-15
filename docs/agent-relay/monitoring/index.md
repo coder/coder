@@ -40,7 +40,7 @@ When you parse logs, skip lines that aren't JSON instead of failing on them, as 
 Each JSON log line has `ts`, `level`, `msg`, and a `fields` object.
 The correlation fields are inside `fields`, so a log query reads them as `fields.session_id`, for example.
 
-These fields mean the same thing for both providers, so one query works across Claude Code and Cursor:
+These fields mean the same thing for both providers, so one query works across Claude Code and Grok Build:
 
 | Field            | Meaning                                    | Available                                        |
 |------------------|--------------------------------------------|--------------------------------------------------|
@@ -57,7 +57,7 @@ For Claude Code, some log lines carry the session ID only as `session_uuid`, suc
 To trace a Claude Code session, match both `session_id` and `session_uuid`.
 
 For Claude Code, `client_platform` records where the session started: `web_claude_ai`, `desktop_app`, `ios`, `android`, `claude_code_cli`, `claude_in_slack`, or `unknown`.
-Cursor doesn't report a client platform.
+Grok Build doesn't report a client platform.
 
 To trace a session, start with `provider`, `pool`, and `session_id`.
 After Agent Relay creates the workspace, use `workspace_id` to find the matching build in Coder and the workspace's entry in the [audit log](../../admin/security/audit-logs.md).
@@ -132,19 +132,19 @@ Shared dispatcher, reaper, and pool health metrics also carry a `provider` label
 | `agent_relay_claude_code_issued_to_claimed_seconds`                                | Histogram of the time from Anthropic issuing a work order to Agent Relay claiming it.                                                                                                                                 |
 | `agent_relay_claude_code_queue_wait_seconds{client_platform}`                      | Histogram of the time from Anthropic queueing a session for a runner to Agent Relay claiming it.                                                                                                                      |
 
-### Cursor metrics
+### Grok Build metrics
 
-| Metric                                                     | What it tells you                                                                                                                             |
-|------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| `agent_relay_cursor_pending_requests`                      | Requests waiting in the pool's queue. A sustained rise means requests aren't being claimed.                                                   |
-| `agent_relay_cursor_claims_total`                          | Requests Agent Relay claimed from Cursor.                                                                                                     |
-| `agent_relay_cursor_skips_total{reason}`                   | Requests left unclaimed: `throttle`, or `degraded` when the pool's template failed validation.                                                |
-| `agent_relay_cursor_claim_fails_total{retryable, applied}` | Claims that Agent Relay failed in Cursor. `applied="error"` means the call itself failed, so the chat waits until Cursor expires the request. |
-| `agent_relay_cursor_requests_rejected_total{reason}`       | Requests that no active Coder user can own: `no_email`, `no_match`, `inactive`, or `dormant`.                                                 |
-| `agent_relay_cursor_stream_reconnects_total`               | Reconnects of the event stream to Cursor. A steady climb usually points to a proxy or network problem.                                        |
+| Metric                                                     | What it tells you                                                                                                                                     |
+|------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent_relay_cursor_pending_requests`                      | Requests waiting in the pool's queue. A sustained rise means requests aren't being claimed.                                                           |
+| `agent_relay_cursor_claims_total`                          | Requests Agent Relay claimed from Grok Build.                                                                                                         |
+| `agent_relay_cursor_skips_total{reason}`                   | Requests left unclaimed: `throttle`, or `degraded` when the pool's template failed validation.                                                        |
+| `agent_relay_cursor_claim_fails_total{retryable, applied}` | Claims that Agent Relay failed in Grok Build. `applied="error"` means the call itself failed, so the chat waits until Grok Build expires the request. |
+| `agent_relay_cursor_requests_rejected_total{reason}`       | Requests that no active Coder user can own: `no_email`, `no_match`, `inactive`, or `dormant`.                                                         |
+| `agent_relay_cursor_stream_reconnects_total`               | Reconnects of the event stream to Grok Build. A steady climb usually points to a proxy or network problem.                                            |
 
-Agent Relay doesn't expose a metric for successful Cursor polls yet.
-Use `agent_relay_cursor_pending_requests` and `agent_relay_cursor_stream_reconnects_total` to confirm that a Cursor pool is live.
+Agent Relay doesn't expose a metric for successful Grok Build polls yet.
+Use `agent_relay_cursor_pending_requests` and `agent_relay_cursor_stream_reconnects_total` to confirm that a Grok Build pool is live.
 
 ### Suggested alerts
 

@@ -17,7 +17,7 @@ Agents and developers share the same workspace infrastructure.
 - **Managed by admins**:
   Platform teams create and maintain templates that enforce approved images, resource limits, and security policies.
 - **Accessed from any IDE**:
-  Connect through VS Code, JetBrains, Cursor, a web terminal, remote desktop, or SSH.
+  Connect through VS Code, JetBrains, Grok Build, a web terminal, remote desktop, or SSH.
 - **Automatic shutdown**:
   Idle workspaces stop automatically to reduce cloud spend, and restart in seconds when needed.
 

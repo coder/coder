@@ -310,7 +310,7 @@ Ona connects editors to environments over SSH.
 Coder does the same, so developers keep the editors they use today:
 
 - [Visual Studio Code](../../../workspaces/workspace-access/vscode.md), through the Coder extension.
-- [Cursor](../../../workspaces/workspace-access/cursor.md), through the [Cursor module](https://registry.coder.com/modules/coder/cursor).
+- [Grok Build](../../../workspaces/workspace-access/cursor.md) (formerly Cursor), through the [Cursor module](https://registry.coder.com/modules/coder/cursor).
 - [JetBrains IDEs](../../../workspaces/workspace-access/jetbrains/toolbox.md), through JetBrains Toolbox.
 - [VS Code in the browser](../../../workspaces/workspace-access/web-ides.md), through code-server or VS Code Web.
 - [Zed](../../../workspaces/workspace-access/zed.md) and other SSH editors, after developers run `coder config-ssh`.
