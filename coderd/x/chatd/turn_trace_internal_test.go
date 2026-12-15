@@ -107,7 +107,7 @@ func TestRunnerTurnSpanRecordsProvider(t *testing.T) {
 	turn := newRunnerTurnSpan(tracer, false)
 
 	_, token := turn.Ensure(t.Context(), uuid.Nil, database.Chat{ID: uuid.New()}, time.Time{})
-	turn.SetProvider(token, chatloop.StageModel{ProviderType: "anthropic", Bedrock: true})
+	turn.SetProvider(token, chatloop.StageModel{ProviderType: "bedrock"})
 	turn.End(nil)
 
 	turns := turnSpansByStart(t, recorder)

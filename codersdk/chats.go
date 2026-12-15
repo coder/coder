@@ -156,17 +156,19 @@ const (
 
 // Chat represents a chat session with an AI agent.
 type Chat struct {
-	ID                  uuid.UUID  `json:"id" format:"uuid"`
-	OrganizationID      uuid.UUID  `json:"organization_id" format:"uuid"`
-	OwnerID             uuid.UUID  `json:"owner_id" format:"uuid"`
-	OwnerUsername       string     `json:"owner_username,omitempty"`
-	OwnerName           string     `json:"owner_name,omitempty"`
-	WorkspaceID         *uuid.UUID `json:"workspace_id,omitempty" format:"uuid"`
-	ProjectID           *uuid.UUID `json:"project_id,omitempty" format:"uuid"`
-	BuildID             *uuid.UUID `json:"build_id,omitempty" format:"uuid"`
-	AgentID             *uuid.UUID `json:"agent_id,omitempty" format:"uuid"`
-	ParentChatID        *uuid.UUID `json:"parent_chat_id,omitempty" format:"uuid"`
-	RootChatID          *uuid.UUID `json:"root_chat_id,omitempty" format:"uuid"`
+	ID             uuid.UUID  `json:"id" format:"uuid"`
+	OrganizationID uuid.UUID  `json:"organization_id" format:"uuid"`
+	OwnerID        uuid.UUID  `json:"owner_id" format:"uuid"`
+	OwnerUsername  string     `json:"owner_username,omitempty"`
+	OwnerName      string     `json:"owner_name,omitempty"`
+	WorkspaceID    *uuid.UUID `json:"workspace_id,omitempty" format:"uuid"`
+	ProjectID      *uuid.UUID `json:"project_id,omitempty" format:"uuid"`
+	BuildID        *uuid.UUID `json:"build_id,omitempty" format:"uuid"`
+	AgentID        *uuid.UUID `json:"agent_id,omitempty" format:"uuid"`
+	ParentChatID   *uuid.UUID `json:"parent_chat_id,omitempty" format:"uuid"`
+	RootChatID     *uuid.UUID `json:"root_chat_id,omitempty" format:"uuid"`
+	// AutomationID is the chat automation whose run created this chat.
+	AutomationID        *uuid.UUID `json:"automation_id,omitempty" format:"uuid"`
 	LastModelConfigID   uuid.UUID  `json:"last_model_config_id" format:"uuid"`
 	LastReasoningEffort *string    `json:"last_reasoning_effort,omitempty"`
 	Title               string     `json:"title"`
@@ -536,6 +538,8 @@ type ChatMessage struct {
 	// without it) or when a server version that did not record the link created
 	// it.
 	QueuedMessageID *int64 `json:"queued_message_id,omitempty"`
+	// AutomationID is the chat automation whose run sent this message.
+	AutomationID *uuid.UUID `json:"automation_id,omitempty" format:"uuid"`
 }
 
 // ChatMessageUsage contains token usage information for a chat message.
@@ -1802,9 +1806,13 @@ type ChatModel struct {
 	ContextLimit         int64                `json:"context_limit"`
 	CompressionThreshold int32                `json:"compression_threshold"`
 	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
-	// Lists selectable reasoning effort values through the model's configured
-	// maximum.
+	// Lists the reasoning effort levels a user can select: the levels the model
+	// accepts, up to the model's configured maximum. When every accepted level is
+	// above the maximum, it lists the lowest accepted level alone.
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+	// The level a request uses when the user selects no level. It is one of
+	// `reasoning_efforts`.
+	DefaultReasoningEffort string `json:"default_reasoning_effort,omitempty"`
 	// Names the computer use tool that Coder sends for this model. It is omitted
 	// when computer use can't run on the model.
 	ComputerUseProvider ChatComputerUseProvider `json:"computer_use_provider,omitempty"`

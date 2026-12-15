@@ -1,84 +1,63 @@
 ---
 name: pull-requests
-description: "Guide for creating, updating, and following up on pull requests in the Coder repository. Use when asked to open a PR, update a PR, rewrite a PR description, or follow up on CI/check failures."
+description: "Guide for creating, updating, and following up on pull requests in the Coder repository. Use before opening a PR, editing a PR title or body, pushing commits that change PR scope, or following up on CI/check failures."
 ---
 
-# Pull Request Skill
+# Pull Requests
 
-## When to Use This Skill
+`coder/coder` squash-merges every PR using the title and body as the default commit message. Write for two readers: the reviewer checking the diff today and someone reading `git log` a year from now.
 
-Use this skill when asked to:
+## Title
 
-- Create a pull request for the current branch.
-- Update an existing PR branch or description.
-- Rewrite a PR body.
-- Follow up on CI or check failures for an existing PR.
+Follow the title and scope rules in [AGENTS.md](../../../AGENTS.md#workflow) and [CONTRIBUTING.md](../../../CONTRIBUTING.md#commit-messages); CI lints them.
 
-## References
+## Body
 
-Use the canonical docs for shared conventions and validation guidance:
+Focus on what the diff and CI cannot show: why the change exists, what behavior changes, and non-obvious constraints, tradeoffs, or rejected alternatives. Surface design choices a reviewer should scrutinize or a future reader might otherwise undo, making clear what came from the operator or prior review versus choices you made yourself. Include evidence beyond CI when it helps the reviewer, such as UI screenshots (`![description](url)`), verification against a dev server or live environment, or benchmarks and measurements.
 
-- PR title and description conventions:
-  `.claude/docs/PR_STYLE_GUIDE.md`
-- Local validation commands and git hooks: `AGENTS.md` (Essential commands and
-  Workflow sections) and `.claude/docs/WORKFLOWS.md` (Git Hooks section)
+Leave diff narration to `git diff`, routine checks to CI, and working artifacts (implementation plans, process logs, raw tool output) out of the history. Do not invent reasons or results, and keep the body accurate if follow-up commits change scope or behavior.
 
-## Body Formatting
+Let form follow content: match length and structure to the change rather than filling out a fixed template. Use prose for narrative, bullet lists for distinct points, and small Markdown tables when comparing metrics or dimensions side by side; distill benchmarks into key numbers and methodology so a reviewer can question them rather than pasting raw output or burying numbers in prose. When reviewers need bulky backing evidence that does not belong in `git log` (such as verbatim before/after samples, raw reproduction logs, or profiler dumps), keep the distilled signal in the body and post the raw proof in a PR comment rather than dumping it into the body or using a comment as a summary.
 
-GitHub renders the PR description as Markdown and soft-wraps paragraphs to the
-viewport. Do not hard-wrap prose at 72 or 80 columns. Insert manual line
-breaks only where Markdown needs them: between paragraphs, around headings,
-lists, tables, code blocks, and blockquotes.
+Soft-wrap paragraphs and bullets on one line so GitHub wraps naturally. Put issue or ticket references (`Closes CODAGT-123`, `Refs #123`, `Part of ...`) on their own line at the bottom after a blank line, with no trailing period. Put any AI attribution on the last line after a blank line; if no other attribution format is specified in your context, use `> 🤖 Generated with <tool>.` (for example, `> 🤖 Generated with Coder Agents.`).
 
-The commit message body is not the PR body. Commit messages are typically
-hard-wrapped; PR bodies are not. When deriving the PR body from a commit
-message, unwrap each paragraph into a single line before passing it to
-`gh pr create --body` or `--body-file`.
+## Examples
 
-## Lifecycle Rules
+Small bug fix:
 
-1. **Check for an existing PR** before creating a new one:
+```markdown
+Instead of removing the mappings of unhealthy coordinators entirely, mark them as lost. This prevents peers from disappearing from other peers if a coordinator misses a heartbeat.
+```
 
-   ```bash
-   gh pr list --head "$(git branch --show-current)" --author @me --json number --jq '.[0].number // empty'
-   ```
+Fix with an external constraint:
 
-   If that returns a number, update that PR. If it returns empty output,
-   create a new one.
-2. **Check you are not on main.** If the current branch is `main` or `master`,
-   create a feature branch before doing PR work.
-3. **Default to draft.** Use `gh pr create --draft` unless the user explicitly
-   asks for ready-for-review.
-4. **Keep description aligned with the full diff.** Re-read the diff against
-   the base branch before writing or updating the title and body. Describe the
-   entire PR diff, not just the last commit.
-5. **Never auto-merge.** Do not merge or mark ready for review unless the user
-   explicitly asks.
-6. **Never push to main or master.**
+```markdown
+Prevents the VPN startup from hanging for 5 minutes due to a startup backoff if `wintun.dll` cannot be loaded.
 
-## CI / Checks Follow-up
+Because the `wintun` package doesn't expose an easy `Load() error` method for us, the only way for us to force it to load (without unwanted side effects) is through `wintun.Version()` which doesn't return an error message.
 
-**Always watch CI checks after pushing.** Do not push and walk away.
+So, we call that function so the `wintun` package loads the DLL and configures the logging properly, then we try to load the DLL ourselves. `LoadLibraryEx` will not load the library multiple times and returns a reference to the existing library.
 
-After pushing:
+Closes https://github.com/coder/coder-desktop-windows/issues/24
+```
 
-- Monitor CI with `gh pr checks <PR_NUMBER> --watch`.
-- Use `gh pr view <PR_NUMBER> --json statusCheckRollup` for programmatic check
-  status.
+Larger feature with decisions and manual verification:
 
-If checks fail:
+```markdown
+Coder decides whether a chat model reasons from its name, so unrecognized Gemini models show no thoughts and custom Azure deployments like `my-prod` fail with a 400. This adds a `capabilities.reasoning` setting (`off`, `on`, or `auto`) to every chat model across all provider types.
 
-1. Find the failed run ID from the `gh pr checks` output.
-2. Read the logs with `gh run view <run-id> --log-failed`.
-3. Fix the problem locally.
-4. Run `make pre-commit`.
-5. Push the fix.
+- Legacy `openai_config.reasoning_model` stays accepted on input and maps to `capabilities.reasoning` on provider types that honored it so no database migration is required; API responses return only the new field.
+- Setting Reasoning to `off` suppresses effort and thinking parameters while keeping saved values intact, chosen over clearing stored config so toggling back preserves previous settings.
+- `on` only overrides models unknown to the name rules; per-model effort levels are left for a follow-up.
+- Verified on a local build against a live AI Gateway: an unknown Gemini model returned thoughts only with `on`, a custom-named Azure deployment answered only with `on`, and `off` stopped effort and pinned Google thinking options from being sent.
 
-## What Not to Do
+Part of CODAGT-123
+```
 
-- Do not reference or call helper scripts that do not exist in this
-  repository.
-- Do not auto-merge or mark ready for review without explicit user request.
-- Do not push to `origin/main` or `origin/master`.
-- Do not skip local validation before pushing.
-- Do not fabricate or embellish PR descriptions.
+## Lifecycle and CI
+
+1. **Check for an existing PR** matching the same repository's head branch and base (any author, excluding fork PRs since `gh pr list --head <branch>` also matches cross-repository branches, e.g. filter with `select(.isCrossRepository | not)`); update it instead of creating another.
+2. **Stay off `main`/`master`.** Use a feature branch, and never push to `origin/main` or `origin/master`.
+3. **Default to draft.** Pass `--draft` to `gh pr create` unless asked for ready-for-review, and do not merge or mark ready unless explicitly asked.
+4. **Match the full diff.** Re-read the diff against the base branch before writing or updating the title and body, and update them when follow-up commits change scope or behavior.
+5. **Watch CI** after pushing with `gh pr checks <PR_NUMBER> --watch` (or `gh pr view <PR_NUMBER> --json statusCheckRollup`). On failure, inspect `gh run view <run-id> --log-failed`, fix it, rerun affected checks locally, and push.

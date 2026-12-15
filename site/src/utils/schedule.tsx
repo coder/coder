@@ -174,16 +174,31 @@ export const autostopDisplay = (
 	};
 };
 
-const isShutdownSoon = (workspace: Workspace): boolean => {
+/** Whether the workspace's deadline is less than one hour away. */
+export const isShutdownSoon = (
+	workspace: Workspace,
+	now: Dayjs = dayjs(),
+): boolean => {
 	const deadline = workspace.latest_build.deadline;
 	if (!deadline) {
 		return false;
 	}
-	const deadlineDate = new Date(deadline);
-	const now = new Date();
-	const diff = deadlineDate.getTime() - now.getTime();
 	const oneHour = 1000 * 60 * 60;
-	return diff < oneHour;
+	return dayjs(deadline).diff(now) < oneHour;
+};
+
+/**
+ * Whether the template's autostop requirement stops the workspace in less
+ * than two hours.
+ */
+export const isRequiredStopSoon = (
+	workspace: Workspace,
+	now: Dayjs = dayjs(),
+): boolean => {
+	const maxDeadline = workspace.latest_build.max_deadline;
+	return (
+		Boolean(maxDeadline) && dayjs(maxDeadline).isBefore(now.add(2, "hour"))
+	);
 };
 
 export const deadlineExtensionMin = dayjs.duration(30, "minutes");

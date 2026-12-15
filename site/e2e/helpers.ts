@@ -12,6 +12,7 @@ import * as ssh from "ssh2";
 import { API } from "#/api/api";
 import type {
 	UpdateTemplateMeta,
+	Workspace,
 	WorkspaceBuildParameter,
 	WorkspaceStatus,
 } from "#/api/typesGenerated";
@@ -184,12 +185,38 @@ export const verifyParameters = async (
 	expectedBuildParameters: WorkspaceBuildParameter[],
 ) => {
 	const user = currentUser(page);
-	// Use networkidle to ensure all API responses (workspace data, build
-	// parameters) are settled before verifying values. Using domcontentloaded
-	// can cause the form to render with stale React Query cache data.
-	await page.goto(`/@${user.username}/${workspaceName}/settings/parameters`, {
-		waitUntil: "networkidle",
+	const settingsPath = `/@${user.username}/${workspaceName}/settings/parameters`;
+	// Defaults can match before hydration. Only accept data requested by the
+	// settings page, not an in-flight refetch from the previous workspace page.
+	const waitForData = async (path: string | Promise<string>) => {
+		const request = await page.waitForRequest(
+			async (req) =>
+				req.method() === "GET" &&
+				new URL(page.url()).pathname === settingsPath &&
+				new URL(req.url()).pathname === (await path),
+			{ timeout: 15_000 },
+		);
+		const response = await request.response();
+		if (!response?.ok()) {
+			throw new Error(
+				`Failed to load ${await path}: ${response?.status() ?? request.failure()?.errorText}`,
+			);
+		}
+		return response;
+	};
+	// Register both waits before navigation, even if the build request finishes
+	// before Playwright has parsed the workspace response.
+	const parametersPath = waitForData(
+		`/api/v2/users/${user.username}/workspace/${workspaceName}`,
+	).then(async (response) => {
+		const workspace: Workspace = await response.json();
+		return `/api/v2/workspacebuilds/${workspace.latest_build.id}/parameters`;
 	});
+	await Promise.all([
+		parametersPath,
+		waitForData(parametersPath).then((response) => response.finished()),
+		page.goto(settingsPath, { waitUntil: "domcontentloaded" }),
+	]);
 
 	await Promise.all(
 		expectedBuildParameters.map(
@@ -215,8 +242,7 @@ export const verifyParameters = async (
 					const parameterValue = parameterLabel.getByLabel(
 						buildParameter.value,
 					);
-					const value = await parameterValue.isChecked();
-					expect(value).toBe(true);
+					await expect(parameterValue).toBeChecked({ timeout: 15_000 });
 					return;
 				}
 
