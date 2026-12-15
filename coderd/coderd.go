@@ -48,6 +48,7 @@ import (
 	"github.com/coder/coder/v2/coderd/agentapi/metadatabatcher"
 	"github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridge/prices"
+	"github.com/coder/coder/v2/coderd/aibridged"
 	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	"github.com/coder/coder/v2/coderd/aiseats"
 	_ "github.com/coder/coder/v2/coderd/apidoc" // Used for swagger docs.
@@ -2357,6 +2358,11 @@ type API struct {
 	// providers directly. Registered by coderd at startup once aibridged is
 	// wired in-memory.
 	AIBridgeTransportFactory atomic.Pointer[aibridge.TransportFactory]
+	// AIGatewayReloadProviders, when non-nil, reloads the embedded AI
+	// Gateway's providers from the database and returns once requests use
+	// them, so a caller can send a request that sees a just-saved provider.
+	// Registered by the embedded gateway at startup.
+	AIGatewayReloadProviders atomic.Pointer[aibridged.ProviderReloadFunc]
 	// aiGatewayHandler is the in-memory AI Gateway HTTP handler
 	// (no prefix stripping). Set by RegisterInMemoryAIBridgedHTTPHandler,
 	// used by the enterprise /api/v2/aibridge and /api/v2/ai-gateway

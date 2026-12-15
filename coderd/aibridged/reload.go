@@ -18,6 +18,10 @@ type ProviderReloader interface {
 	Reload(ctx context.Context) error
 }
 
+// ProviderReloadFunc reloads the provider snapshot from coderd and returns
+// each provider's build outcome once requests use the new snapshot.
+type ProviderReloadFunc func(ctx context.Context) ([]ProviderOutcome, error)
+
 // SubscribeProviderReload subscribes to AI provider change events, reloading
 // the reloader's snapshot on each event, and performs one initial reload
 // before returning. Subscribing happens before the initial reload so no change

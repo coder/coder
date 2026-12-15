@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/xerrors"
@@ -108,21 +109,28 @@ func NewAIBridgeDaemon(ctx context.Context, opts AIBridgeDaemonOptions) (*aibrid
 		return nil, nil, xerrors.Errorf("subscribe to ai providers change channel: %w", err)
 	}
 
+	reloadProviders := aibridged.ProviderReloadFunc(reloader.ReloadProviders)
+	coderAPI.AIGatewayReloadProviders.Store(&reloadProviders)
+
 	return srv, unsubscribe, nil
 }
 
-// providerRPCReloader implements [aibridged.ProviderReloader] by fetching the
+// ProviderRPCReloader implements [aibridged.ProviderReloader] by fetching the
 // live provider set from coderd over a DRPC client and publishing it to the
 // selected backend. Embedded (in-memory RPC, pubsub-triggered) and standalone
 // (WebSocket RPC, retried at startup) gateways share the fetch,
 // build, replace, and reload-metric accounting live in one place.
-type providerRPCReloader struct {
+type ProviderRPCReloader struct {
 	replaceProviders func(context.Context, []aibridge.Provider) error
 	client           aibridged.ClientFunc
 	cfg              codersdk.AIBridgeConfig
 	logger           slog.Logger
 	aibridgeMetrics  *aibridge.Metrics
 	providerMetrics  *aibridged.Metrics
+
+	// reloadMu runs one reload at a time, so a reload that fetched an older
+	// provider set cannot replace a newer snapshot.
+	reloadMu sync.Mutex
 }
 
 // NewProviderRPCReloader fetches and builds provider snapshots over DRPC and
@@ -135,8 +143,8 @@ func NewProviderRPCReloader(
 	logger slog.Logger,
 	aibridgeMetrics *aibridge.Metrics,
 	providerMetrics *aibridged.Metrics,
-) aibridged.ProviderReloader {
-	return &providerRPCReloader{
+) *ProviderRPCReloader {
+	return &ProviderRPCReloader{
 		replaceProviders: replaceProviders,
 		client:           client,
 		cfg:              cfg,
@@ -146,26 +154,36 @@ func NewProviderRPCReloader(
 	}
 }
 
-func (r *providerRPCReloader) Reload(ctx context.Context) error {
+func (r *ProviderRPCReloader) Reload(ctx context.Context) error {
+	_, err := r.ReloadProviders(ctx)
+	return err
+}
+
+// ReloadProviders fetches the provider set, publishes it, and returns each
+// provider's build outcome once requests use the new snapshot.
+func (r *ProviderRPCReloader) ReloadProviders(ctx context.Context) ([]aibridged.ProviderOutcome, error) {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+
 	r.providerMetrics.RecordReloadAttempt()
 	// r.client blocks until the daemon connects to coderd or ctx is canceled.
 	client, err := r.client(ctx)
 	if err != nil {
-		return xerrors.Errorf("get ai-gateway client: %w", err)
+		return nil, xerrors.Errorf("get ai-gateway client: %w", err)
 	}
 	resp, err := client.GetAIProviders(ctx, &proto.GetAIProvidersRequest{})
 	if err != nil {
 		// Keep the previous snapshot in place: dropping all providers
 		// because the fetch failed would compound the visible failure mode
 		// beyond the operator's actual misconfiguration.
-		return xerrors.Errorf("fetch ai providers: %w", err)
+		return nil, xerrors.Errorf("fetch ai providers: %w", err)
 	}
 	providers, outcomes := BuildProvidersFromProto(ctx, resp.GetProviders(), r.cfg, r.logger, r.aibridgeMetrics)
 	if err := r.replaceProviders(ctx, providers); err != nil {
-		return xerrors.Errorf("replace ai providers: %w", err)
+		return nil, xerrors.Errorf("replace ai providers: %w", err)
 	}
 	r.providerMetrics.RecordReloadSuccess(outcomes)
-	return nil
+	return outcomes, nil
 }
 
 // BuildProvidersFromProto constructs the runtime [aibridge.Provider] set from
