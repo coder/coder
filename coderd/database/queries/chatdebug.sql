@@ -227,3 +227,31 @@ DELETE FROM chat_debug_runs
 USING deletable
 WHERE chat_debug_runs.id = deletable.id
     AND chat_debug_runs.chat_id = deletable.chat_id;
+
+-- name: GetChatDebugLoggingOverride :one
+SELECT EXISTS (
+	SELECT 1 FROM chat_debug_logging_overrides WHERE chat_id = @chat_id::uuid
+) :: boolean AS enabled;
+
+-- name: InsertChatDebugLoggingOverride :exec
+INSERT INTO chat_debug_logging_overrides (chat_id)
+VALUES (@chat_id::uuid)
+ON CONFLICT (chat_id) DO NOTHING;
+
+-- name: DeleteChatDebugLoggingOverride :exec
+DELETE FROM chat_debug_logging_overrides WHERE chat_id = @chat_id::uuid;
+
+-- GetChatDebugLoggingAdminOverrides reports whether an administrator
+-- turned full debug logging on for the chat or for its owner. Both
+-- overrides bypass the runtime admin gate.
+-- name: GetChatDebugLoggingAdminOverrides :one
+SELECT
+	EXISTS (
+		SELECT 1 FROM chat_debug_logging_overrides WHERE chat_id = @chat_id::uuid
+	) :: boolean AS chat_override,
+	COALESCE((
+		SELECT value = 'true'
+		FROM user_configs
+		WHERE user_id = @owner_id::uuid
+			AND key = 'chat_debug_logging_admin_enabled'
+	), false) :: boolean AS user_override;
