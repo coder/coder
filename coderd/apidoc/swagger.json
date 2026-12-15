@@ -603,7 +603,7 @@
 		},
 		"/api/experimental/organizations/{organization}/ai/models/{aimodel}/price": {
 			"put": {
-				"description": "Sets the organization's price for an active model whose provider is not deleted. The price replaces any site-wide price for the model in the organization, and is used as a whole: a price left unset is not filled in from the site-wide price. At least one price must be set; remove the price with DELETE instead.",
+				"description": "Sets the organization's price for an active model whose provider is not deleted. The price replaces any site-wide price for the model in the organization, and is used as a whole: a price left unset is not filled in from the site-wide price. Every price must be given, as null when it is not known, and at least one must be set; remove the price with DELETE instead.",
 				"consumes": ["application/json"],
 				"produces": ["application/json"],
 				"tags": ["Enterprise"],

@@ -158,7 +158,6 @@ type AuditableAIModelOrgPrice struct {
 	OrganizationID  uuid.UUID `json:"organization_id"`
 	ProviderName    string    `json:"provider_name"`
 	Model           string    `json:"model"`
-	DisplayName     string    `json:"display_name"`
 	InputPrice      string    `json:"input_price"`
 	OutputPrice     string    `json:"output_price"`
 	CacheReadPrice  string    `json:"cache_read_price"`
@@ -167,17 +166,16 @@ type AuditableAIModelOrgPrice struct {
 
 // AuditableOrgPrice returns the audit-log representation of the model's
 // organization price, given in micro-units per million tokens.
-func (m AIModel) AuditableOrgPrice(providerName string, inputPrice, outputPrice, cacheReadPrice, cacheWritePrice sql.NullInt64) AuditableAIModelOrgPrice {
+func (m AIModel) AuditableOrgPrice(providerName string, price AIModelOrgPrice) AuditableAIModelOrgPrice {
 	return AuditableAIModelOrgPrice{
 		AIModelID:       m.ID,
 		OrganizationID:  m.OrganizationID,
 		ProviderName:    providerName,
 		Model:           m.Model,
-		DisplayName:     m.DisplayName,
-		InputPrice:      formatMicroDollars(inputPrice),
-		OutputPrice:     formatMicroDollars(outputPrice),
-		CacheReadPrice:  formatMicroDollars(cacheReadPrice),
-		CacheWritePrice: formatMicroDollars(cacheWritePrice),
+		InputPrice:      formatMicroDollars(price.InputPrice),
+		OutputPrice:     formatMicroDollars(price.OutputPrice),
+		CacheReadPrice:  formatMicroDollars(price.CacheReadPrice),
+		CacheWritePrice: formatMicroDollars(price.CacheWritePrice),
 	}
 }
 

@@ -1,9 +1,12 @@
 package coderd_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -27,6 +30,7 @@ import (
 
 type aiModelsTest struct {
 	db          database.Store
+	sqlDB       *sql.DB
 	ownerClient *codersdk.Client
 	owner       *codersdk.ExperimentalClient
 	orgID       uuid.UUID
@@ -40,7 +44,7 @@ type aiModelsTest struct {
 func setupAIModelsTest(t *testing.T) aiModelsTest {
 	t.Helper()
 
-	db, ps := dbtestutil.NewDB(t)
+	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
 	auditor := entaudit.NewAuditor(db, entaudit.DefaultFilter, backends.NewPostgres(db, true))
 	ownerClient, owner := coderdenttest.New(t, &coderdenttest.Options{
 		AuditLogging: true,
@@ -60,6 +64,7 @@ func setupAIModelsTest(t *testing.T) aiModelsTest {
 
 	return aiModelsTest{
 		db:          db,
+		sqlDB:       sqlDB,
 		ownerClient: ownerClient,
 		owner:       codersdk.NewExperimentalClient(ownerClient),
 		orgID:       owner.OrganizationID,
@@ -442,14 +447,14 @@ func TestOrganizationAIModelPrice(t *testing.T) {
 	}, diff)
 
 	// Removing the price keeps the model, brings back the site-wide price
-	// and audits a delete.
+	// and audits a write, as the model is not deleted.
 	got, err = s.owner.DeleteAIModelOrgPrice(ctx, s.orgID, model.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.ID, got.ID)
 	require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, got.PriceSource)
 	require.Equal(t, codersdk.AIModelTokenPrices{}, got.OrgPrice)
 	log, diff = s.newPriceAuditLog(t, model.ID, seen)
-	require.Equal(t, database.AuditActionDelete, log.Action)
+	require.Equal(t, database.AuditActionWrite, log.Action)
 	require.Equal(t, "$0.00", diff["input_price"].Old)
 	require.Equal(t, "", diff["input_price"].New)
 
@@ -484,6 +489,83 @@ func TestOrganizationAIModelPriceErrors(t *testing.T) {
 			require.Len(t, sdkErr.Validations, 1, tc.name)
 			require.Equal(t, tc.wantField, sdkErr.Validations[0].Field, tc.name)
 		}
+
+		// A left-out price would be stored as unset, so every key is
+		// required, even when the given prices are valid.
+		res, err := s.ownerClient.Request(ctx, http.MethodPut,
+			fmt.Sprintf("/api/experimental/organizations/%s/ai/models/%s/price", s.orgID, model.ID),
+			map[string]any{"input_price": 1_000_000, "output_price": nil},
+		)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, codersdk.ReadBodyAsError(res), &sdkErr)
+		fields := make([]string, 0, len(sdkErr.Validations))
+		for _, v := range sdkErr.Validations {
+			fields = append(fields, v.Field)
+		}
+		require.ElementsMatch(t, []string{"cache_read_price", "cache_write_price"}, fields)
+		require.Empty(t, s.priceAuditLogs(t, model.ID))
+
+		res, err = s.ownerClient.Request(ctx, http.MethodPut,
+			fmt.Sprintf("/api/experimental/organizations/%s/ai/models/%s/price", s.orgID, model.ID),
+			[]byte(`{"input_price": 1,`),
+		)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.ErrorAs(t, codersdk.ReadBodyAsError(res), &sdkErr)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
+		require.Equal(t, "Request body must be valid JSON.", sdkErr.Message)
+	})
+
+	// A change that fails after the model is found is audited with its
+	// status code and no diff.
+	t.Run("FailedAfterRead", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		deletedProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-deleting", Type: database.AIProviderTypeAnthropic})
+		model := s.insertModel(t, s.orgID, deletedProvider.ID, "claude-deleting")
+
+		// Hold the provider deletion open, so the price change reads the
+		// model and then waits to insert its price.
+		deleted := make(chan struct{})
+		release := make(chan struct{})
+		releaseDelete := sync.OnceFunc(func() { close(release) })
+		t.Cleanup(releaseDelete)
+		deleteErr := make(chan error, 1)
+		go func() {
+			deleteErr <- s.db.InTx(func(tx database.Store) error {
+				if err := tx.DeleteAIProviderByID(ctx, deletedProvider.ID); err != nil {
+					return err
+				}
+				close(deleted)
+				<-release
+				return nil
+			}, nil)
+		}()
+		testutil.TryReceive(ctx, t, deleted)
+
+		setErr := make(chan error, 1)
+		go func() {
+			_, err := s.owner.SetAIModelOrgPrice(ctx, s.orgID, model.ID, price)
+			setErr <- err
+		}()
+		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			var waiting int
+			err := s.sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'
+				AND query LIKE '%name: InsertActiveAIModelOrgPrice%'`).Scan(&waiting)
+			return err == nil && waiting == 1
+		}, testutil.IntervalFast, "the price change waits for the provider deletion")
+
+		releaseDelete()
+		require.NoError(t, testutil.TryReceive(ctx, t, deleteErr))
+		requireAIModelStatus(t, testutil.TryReceive(ctx, t, setErr), http.StatusNotFound)
+		log, diff := s.newPriceAuditLog(t, model.ID, map[uuid.UUID]database.AuditLog{})
+		require.Equal(t, database.AuditActionWrite, log.Action)
+		require.EqualValues(t, http.StatusNotFound, log.StatusCode)
+		require.Empty(t, diff)
 	})
 
 	// Models that cannot be priced are not found, for both methods.

@@ -3,7 +3,9 @@ package coderd
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -161,7 +163,7 @@ func (api *API) organizationAIModel(rw http.ResponseWriter, r *http.Request) {
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
 //
 // @Summary Set AI Governance model organization price
-// @Description Sets the organization's price for an active model whose provider is not deleted. The price replaces any site-wide price for the model in the organization, and is used as a whole: a price left unset is not filled in from the site-wide price. At least one price must be set; remove the price with DELETE instead.
+// @Description Sets the organization's price for an active model whose provider is not deleted. The price replaces any site-wide price for the model in the organization, and is used as a whole: a price left unset is not filled in from the site-wide price. Every price must be given, as null when it is not known, and at least one must be set; remove the price with DELETE instead.
 // @ID set-organization-ai-model-price
 // @Security CoderSessionToken
 // @Accept json
@@ -179,11 +181,26 @@ func (api *API) putOrganizationAIModelPrice(rw http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	var req codersdk.AIModelTokenPrices
-	if !httpapi.Read(ctx, rw, r, &req) {
+	r.Body = http.MaxBytesReader(rw, r.Body, codersdk.MaxAIModelPricesBytes)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeAIModelPricesBodyReadError(ctx, rw, err)
 		return
 	}
-	if validations := validateAIModelOrgPrice(req); len(validations) > 0 {
+	var req codersdk.AIModelTokenPrices
+	var keys aiModelPriceKeys
+	err = json.Unmarshal(body, &req)
+	if err == nil {
+		err = json.Unmarshal(body, &keys)
+	}
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Request body must be valid JSON.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	if validations := validateAIModelOrgPrice(req, keys); len(validations) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid organization price.",
 			Validations: validations,
@@ -212,8 +229,9 @@ func (api *API) deleteOrganizationAIModelPrice(rw http.ResponseWriter, r *http.R
 		return
 	}
 	// Prices are insert-only, so removing one stores a price with every
-	// field unset.
-	api.changeOrganizationAIModelPrice(rw, r, org, id, database.AuditActionDelete, codersdk.AIModelTokenPrices{})
+	// field unset. The model is kept, so the removal is audited as a write:
+	// a delete would read as the model being deleted.
+	api.changeOrganizationAIModelPrice(rw, r, org, id, database.AuditActionWrite, codersdk.AIModelTokenPrices{})
 }
 
 // authorizeAIModelPriceChange checks that the caller can read and update the
@@ -234,9 +252,10 @@ func (api *API) authorizeAIModelPriceChange(rw http.ResponseWriter, r *http.Requ
 	return org, id, true
 }
 
-// validateAIModelOrgPrice checks that no price is negative and that at least
-// one is set.
-func validateAIModelOrgPrice(prices codersdk.AIModelTokenPrices) []codersdk.ValidationError {
+// validateAIModelOrgPrice checks that every price key is present, that no
+// price is negative and that at least one is set. An organization price is
+// used as a whole, so a left-out key would bill that price at $0.
+func validateAIModelOrgPrice(prices codersdk.AIModelTokenPrices, keys aiModelPriceKeys) []codersdk.ValidationError {
 	var validations []codersdk.ValidationError
 	set := false
 	for _, p := range []struct {
@@ -248,6 +267,12 @@ func validateAIModelOrgPrice(prices codersdk.AIModelTokenPrices) []codersdk.Vali
 		{"cache_read_price", prices.CacheReadPrice},
 		{"cache_write_price", prices.CacheWritePrice},
 	} {
+		if _, ok := keys[p.field]; !ok {
+			validations = append(validations, codersdk.ValidationError{
+				Field:  p.field,
+				Detail: "Price is required. Use 'null' for a price that is not known.",
+			})
+		}
 		if p.value == nil {
 			continue
 		}
@@ -259,7 +284,7 @@ func validateAIModelOrgPrice(prices codersdk.AIModelTokenPrices) []codersdk.Vali
 			})
 		}
 	}
-	if !set {
+	if !set && len(validations) == 0 {
 		validations = append(validations, codersdk.ValidationError{
 			Field:  "input_price",
 			Detail: "Set at least one price. To remove the organization price, use DELETE.",
@@ -314,6 +339,7 @@ func (api *API) changeOrganizationAIModelPrice(
 	)
 	err := api.Database.InTx(func(tx database.Store) error {
 		changed = false
+		previous = database.AuditableAIModelOrgPrice{}
 		readModel := func() error {
 			models, err := organizationAIModels(ctx, tx, database.GetAIModelsParams{
 				OrganizationID: org.ID,
@@ -350,7 +376,12 @@ func (api *API) changeOrganizationAIModelPrice(
 			return errAIModelNotPriceable
 		}
 		row := rows[0]
-		previous = row.AIModel.AuditableOrgPrice(row.ProviderName, row.InputPrice, row.OutputPrice, row.CacheReadPrice, row.CacheWritePrice)
+		previous = row.AIModel.AuditableOrgPrice(row.ProviderName, database.AIModelOrgPrice{
+			InputPrice:      row.InputPrice,
+			OutputPrice:     row.OutputPrice,
+			CacheReadPrice:  row.CacheReadPrice,
+			CacheWritePrice: row.CacheWritePrice,
+		})
 		if row.InputPrice == input && row.OutputPrice == output && row.CacheReadPrice == cacheRead && row.CacheWritePrice == cacheWrite {
 			return readModel()
 		}
@@ -371,10 +402,16 @@ func (api *API) changeOrganizationAIModelPrice(
 		if err != nil {
 			return xerrors.Errorf("insert ai model org price: %w", err)
 		}
-		updated = row.AIModel.AuditableOrgPrice(row.ProviderName, inserted.InputPrice, inserted.OutputPrice, inserted.CacheReadPrice, inserted.CacheWritePrice)
+		updated = row.AIModel.AuditableOrgPrice(row.ProviderName, inserted)
 		changed = true
 		return readModel()
 	}, nil)
+	if err != nil && previous.AIModelID != uuid.Nil {
+		// The model was found, so record the failed attempt with its status
+		// code. The price didn't change, so the entry has no diff.
+		aReq.Old = previous
+		aReq.New = previous
+	}
 	if errors.Is(err, errAIModelNotPriceable) {
 		httpapi.ResourceNotFound(rw)
 		return
