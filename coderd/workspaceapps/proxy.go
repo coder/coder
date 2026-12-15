@@ -525,9 +525,10 @@ func (s *Server) setAppSessionCookie(rw http.ResponseWriter, r *http.Request, ac
 
 // refuseSharedServiceWorker refuses a request for a service worker script
 // when the app is shared beyond its owner, and reports whether it did. A
-// service worker keeps running on its host and can read every later response
-// there, so an app shared with other users must not register one. Tokens
-// with no sharing level are refused too.
+// service worker stays installed in each visitor's browser and handles that
+// visitor's later requests to its host, even after the app is unshared, so an
+// app shared with other users must not register one. Tokens with no sharing
+// level are refused too.
 func (s *Server) refuseSharedServiceWorker(rw http.ResponseWriter, r *http.Request, token SignedToken) bool {
 	// Browsers send these headers only when fetching a service worker
 	// script.

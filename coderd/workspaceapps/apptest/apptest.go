@@ -1541,8 +1541,9 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				appDetails.SubdomainAppURL(appDetails.Apps.Authenticated), userClient.SessionToken())
 		})
 
-		// A service worker can read every later response on its host, so only
-		// apps that are not shared beyond their owner may register one.
+		// A service worker stays installed in each visitor's browser and
+		// handles their later requests to its host, so only apps that are not
+		// shared beyond their owner may register one.
 		t.Run("ServiceWorker", func(t *testing.T) {
 			t.Parallel()
 

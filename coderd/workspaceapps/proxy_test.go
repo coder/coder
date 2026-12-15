@@ -446,10 +446,10 @@ func TestPathAppSignIn(t *testing.T) {
 	})
 }
 
-// A service worker can read every later response on its host, so apps
-// shared beyond their owner refuse to serve one, including from a cached
-// token. Tokens without a sharing level, such as those from an older coderd,
-// are refused too.
+// A service worker stays installed in each visitor's browser and handles
+// their later requests to its host, so apps shared beyond their owner refuse
+// to serve one, including from a cached token. Tokens without a sharing level,
+// such as those from an older coderd, are refused too.
 func TestHandleSubdomainServiceWorker(t *testing.T) {
 	t.Parallel()
 
