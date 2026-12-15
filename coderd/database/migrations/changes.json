@@ -3105,5 +3105,12 @@
     {"kind":"CREATE TABLE","table":"database_migration_versions"},
     {"kind":"CREATE INDEX","table":"database_migration_versions"},
     {"kind":"ALTER TABLE","table":"database_migration_versions"}
+  ],
+  "000660": [
+    {"kind":"CREATE TABLE","table":"workspace_quota_fences"},
+    {"kind":"CREATE INDEX","table":"workspace_quota_fences"},
+    {"kind":"ALTER TABLE","table":"workspace_quota_fences"},
+    {"kind":"CREATE TRIGGER","table":"workspace_builds"},
+    {"kind":"CREATE TRIGGER","table":"workspaces"}
   ]
 }
