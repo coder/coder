@@ -27,7 +27,7 @@ Developers interact with agents through the web UI or the REST API.
 
 [Agent Relay](./agent-relay/index.md) connects a supported cloud-hosted AI agent provider's hosted sessions to self-hosted Coder workspaces.
 The provider's orchestration and AI inference stay cloud-hosted; a worker process inside the workspace executes the agent's tool calls.
-[Cursor Cloud Agents](https://cursor.com/cloud) and [Claude Code](https://claude.ai/code) are the supported providers.
+[Grok Build Cloud Agents](https://cursor.com/cloud) and [Claude Code](https://claude.ai/code) are the supported providers.
 
 Agent Relay is in [early access](../reference/feature-stages.md#early-access-features) and is in closed preview with select customers.
 
@@ -35,7 +35,7 @@ Agent Relay is in [early access](../reference/feature-stages.md#early-access-fea
 
 ## Agents in the IDE
 
-Coder [integrates with IDEs](../user-guides/workspace-access/index.md) such as Cursor, Devin Desktop, and Zed that include built-in coding agents to work alongside developers.
+Coder [integrates with IDEs](../user-guides/workspace-access/index.md) such as Grok Build, Devin Desktop, and Zed that include built-in coding agents to work alongside developers.
 Additionally, template admins can [pre-install extensions](https://registry.coder.com/modules/coder/vscode-web) for agents such as GitHub Copilot.
 
 These agents work well inside existing Coder workspaces as they can simply be enabled via an extension or are built-into the editor.
