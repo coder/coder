@@ -1006,9 +1006,19 @@ func (q *querier) newConn(c *connIO) {
 		)
 		return
 	}
-	mpr := newMapper(c, q.logger, q.heartbeats)
 	mk := mKey(c.UniqueID())
 	dup, ok := q.mappers[mk]
+	if ok && dup.c.gen > c.gen {
+		// Concurrent Coordinate calls for the same peer can reach the querier out of generation order.
+		// Keep the newer connection, since the binder ignores bindings from the older one.
+		q.logger.Debug(q.ctx, "newer connection found; closing incoming connection", slog.F("peer_id", c.UniqueID()))
+		err := c.CoordinatorClose()
+		if err != nil {
+			q.logger.Error(q.ctx, "failed to close incoming connection", slog.F("peer_id", c.UniqueID()), slog.Error(err))
+		}
+		return
+	}
+	mpr := newMapper(c, q.logger, q.heartbeats)
 	if ok {
 		q.logger.Debug(q.ctx, "duplicate mapper found; closing old connection", slog.F("peer_id", dup.c.UniqueID()))
 		err := dup.c.CoordinatorClose()

@@ -661,3 +661,39 @@ func Test_storeBinding(t *testing.T) {
 		})
 	}
 }
+
+// TestQuerier_NewConnKeepsNewestGeneration covers two connections for the same
+// peer that reach the querier out of generation order, which concurrent
+// Coordinate calls allow. The querier must keep the newer connection, because
+// the binder ignores bindings from the older one.
+func TestQuerier_NewConnKeepsNewestGeneration(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	logger := testutil.Logger(t)
+	q := &querier{
+		ctx:        ctx,
+		logger:     logger,
+		mappers:    make(map[mKey]*mapper),
+		mappingQ:   newWorkQ[mKey](ctx),
+		heartbeats: &heartbeats{self: uuid.New()},
+		healthy:    true,
+	}
+	peerID := uuid.New()
+	newConn := func(gen uint64) *connIO {
+		c := newConnIO(ctx, ctx, logger, make(chan binding, 1), make(chan tunnel, 1), nil,
+			make(chan *proto.CoordinateRequest), make(chan *proto.CoordinateResponse, 1),
+			peerID, gen, t.Name(), agpl.SingleTailnetCoordinateeAuth{})
+		t.Cleanup(func() { require.NoError(t, c.Close()) })
+		return c
+	}
+
+	newer := newConn(2)
+	older := newConn(1)
+	q.newConn(newer)
+	q.newConn(older)
+
+	require.Same(t, newer, q.mappers[mKey(peerID)].c, "querier did not keep the newer connection")
+	require.NoError(t, newer.peerCtx.Err(), "newer connection was closed")
+	testutil.TryReceive(ctx, t, older.Done())
+}
