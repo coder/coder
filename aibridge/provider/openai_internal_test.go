@@ -294,7 +294,7 @@ func TestOpenAI_CreateInterceptor_Credential(t *testing.T) {
 
 			var receivedHeaders http.Header
 
-			mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				receivedHeaders = r.Header.Clone()
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
@@ -303,7 +303,7 @@ func TestOpenAI_CreateInterceptor_Credential(t *testing.T) {
 			}))
 			t.Cleanup(mockUpstream.Close)
 
-			ocfg := config.OpenAI{BaseURL: mockUpstream.URL}
+			ocfg := config.OpenAI{BaseURL: mockUpstream.URL, HTTPClient: mockUpstream.Client()}
 			if tc.pool {
 				ocfg.KeyPool = testutil.SingleKeyPool(config.ProviderOpenAI, "centralized-key")
 			}
@@ -507,8 +507,9 @@ func BenchmarkOpenAI_CreateInterceptor_ChatCompletions(b *testing.B) {
 
 func BenchmarkOpenAI_CreateInterceptor_Responses(b *testing.B) {
 	provider := NewOpenAI(config.OpenAI{
-		BaseURL: "https://api.openai.com/v1/",
-		KeyPool: testutil.SingleKeyPool(config.ProviderOpenAI, "test-key"),
+		BaseURL:    "https://api.openai.com/v1/",
+		HTTPClient: testutil.NewHTTPClient(b),
+		KeyPool:    testutil.SingleKeyPool(config.ProviderOpenAI, "test-key"),
 	})
 
 	tracer := noop.NewTracerProvider().Tracer("test")

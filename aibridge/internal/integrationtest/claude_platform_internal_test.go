@@ -79,7 +79,7 @@ func TestClaudePlatformLive(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong*4)
 	t.Cleanup(cancel)
-	p, err := provider.NewAnthropic(ctx, config.Anthropic{}, nil, &config.AWSClaudePlatform{
+	p, err := provider.NewAnthropic(ctx, config.Anthropic{HTTPClient: testutil.NewHTTPClient(t)}, nil, &config.AWSClaudePlatform{
 		Region:      region,
 		WorkspaceID: workspaceID,
 	})
@@ -180,7 +180,7 @@ func TestClaudePlatformIntegration(t *testing.T) {
 					upstream := testutil.NewMockUpstream(ctx, t, responses...)
 					cpCfg := claudePlatformCfg(upstream.URL)
 					bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-						withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{}, cpCfg)))
+						withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{HTTPClient: upstream.Client()}, cpCfg)))
 					reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
 					require.NoError(t, err)
 					resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, reqBody, http.Header{
@@ -227,10 +227,10 @@ func TestClaudePlatformIntegration(t *testing.T) {
 					t.Cleanup(cancel)
 					fix := fixtures.Parse(t, fixtures.AntSingleBuiltinTool)
 					upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
-					cfg := config.Anthropic{}
+					cfg := config.Anthropic{HTTPClient: upstream.Client()}
 					headers := http.Header{aibheaders.HeaderAnthropicWorkspaceID: {"wrkspc_from_client"}}
 					if tc.byokHeader == "" {
-						cfg = anthropicCfg(upstream.URL, tc.key)
+						cfg.KeyPool = testutil.SingleKeyPool(config.ProviderAnthropic, tc.key)
 					} else {
 						headers.Set(tc.byokHeader, tc.key)
 					}
@@ -273,7 +273,7 @@ func TestClaudePlatformIntegration(t *testing.T) {
 		)
 		upstream.AllowOverflow = true
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{}, claudePlatformCfg(upstream.URL))))
+			withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{HTTPClient: upstream.Client()}, claudePlatformCfg(upstream.URL))))
 		reqBody, err := sjson.SetBytes(fix.Request(), "stream", false)
 		require.NoError(t, err)
 		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, reqBody, http.Header{
@@ -300,7 +300,7 @@ func TestClaudePlatformIntegration(t *testing.T) {
 			OnRequest: func(r *http.Request, body []byte) { verifySignature(t, r, body) },
 		})
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{}, claudePlatformCfg(upstream.URL))))
+			withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{HTTPClient: upstream.Client()}, claudePlatformCfg(upstream.URL))))
 		resp, err := bridgeServer.makeRequest(t, http.MethodGet, "/anthropic/v1/models", nil, http.Header{
 			aibheaders.HeaderAnthropicWorkspaceID: {"wrkspc_from_client"},
 		})

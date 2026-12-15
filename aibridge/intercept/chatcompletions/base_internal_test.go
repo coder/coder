@@ -468,6 +468,7 @@ func TestNewCompletionsServiceBedrockAuth(t *testing.T) {
 				req: &ChatCompletionNewParamsWrapper{
 					ChatCompletionNewParams: openai.ChatCompletionNewParams{Model: "openai.gpt-x"},
 				},
+				cfg:  intercept.Config{HTTPClient: upstream.Client()},
 				cred: tc.cred,
 				bedrockMantle: &awssig.MantleConfig{
 					BaseURL: upstream.URL,

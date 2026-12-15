@@ -57,10 +57,10 @@ type interceptorCase struct {
 	// emits. A successful agentic continuation streams the final response, so its
 	// presence confirms that response reached the client.
 	streamDoneEvent string
-	// newInterceptor builds an interceptor pointed at upstreamURL. pool is the
+	// newInterceptor builds an interceptor pointed at upstream. pool is the
 	// centralized key pool, or nil for BYOK, in which case byokKey is the
 	// user-supplied key.
-	newInterceptor func(t *testing.T, streaming bool, upstreamURL string, reqBody []byte, pool *keypool.Pool, byokKey string) intercept.Interceptor
+	newInterceptor func(t *testing.T, streaming bool, upstream *testutil.MockUpstream, reqBody []byte, pool *keypool.Pool, byokKey string) intercept.Interceptor
 }
 
 // interceptorCases is the set of interceptors the failover tests run against,
@@ -79,7 +79,7 @@ var interceptorCases = []interceptorCase{
 		},
 		agenticStreamErrorEvent: "event: error",
 		streamDoneEvent:         "event: message_stop",
-		newInterceptor: func(t *testing.T, streaming bool, upstreamURL string, reqBody []byte, pool *keypool.Pool, byokKey string) intercept.Interceptor {
+		newInterceptor: func(t *testing.T, streaming bool, upstream *testutil.MockUpstream, reqBody []byte, pool *keypool.Pool, byokKey string) intercept.Interceptor {
 			var cred credential.Credential
 			if pool != nil {
 				cred = &credential.CentralizedPool{Pool: pool, Header: "X-Api-Key"}
@@ -88,7 +88,8 @@ var interceptorCases = []interceptorCase{
 			}
 			cfg := intercept.Config{
 				ProviderName: config.ProviderAnthropic,
-				BaseURL:      upstreamURL + "/",
+				BaseURL:      upstream.URL + "/",
+				HTTPClient:   upstream.Client(),
 			}
 
 			payload, err := messages.NewRequestPayload(reqBody)
@@ -114,7 +115,7 @@ var interceptorCases = []interceptorCase{
 		},
 		agenticStreamErrorEvent: `data: {"error"`,
 		streamDoneEvent:         "data: [DONE]",
-		newInterceptor: func(t *testing.T, streaming bool, upstreamURL string, reqBody []byte, pool *keypool.Pool, byokKey string) intercept.Interceptor {
+		newInterceptor: func(t *testing.T, streaming bool, upstream *testutil.MockUpstream, reqBody []byte, pool *keypool.Pool, byokKey string) intercept.Interceptor {
 			var cred credential.Credential
 			if pool != nil {
 				cred = &credential.CentralizedPool{Pool: pool, Header: "Authorization"}
@@ -123,7 +124,8 @@ var interceptorCases = []interceptorCase{
 			}
 			cfg := intercept.Config{
 				ProviderName: config.ProviderOpenAI,
-				BaseURL:      upstreamURL + "/",
+				BaseURL:      upstream.URL + "/",
+				HTTPClient:   upstream.Client(),
 			}
 
 			var req chatcompletions.ChatCompletionNewParamsWrapper
@@ -154,7 +156,7 @@ var interceptorCases = []interceptorCase{
 			}
 		},
 		streamDoneEvent: "event: response.completed",
-		newInterceptor: func(t *testing.T, streaming bool, upstreamURL string, reqBody []byte, pool *keypool.Pool, byokKey string) intercept.Interceptor {
+		newInterceptor: func(t *testing.T, streaming bool, upstream *testutil.MockUpstream, reqBody []byte, pool *keypool.Pool, byokKey string) intercept.Interceptor {
 			var cred credential.Credential
 			if pool != nil {
 				cred = &credential.CentralizedPool{Pool: pool, Header: "Authorization"}
@@ -163,7 +165,8 @@ var interceptorCases = []interceptorCase{
 			}
 			cfg := intercept.Config{
 				ProviderName: config.ProviderOpenAI,
-				BaseURL:      upstreamURL + "/",
+				BaseURL:      upstream.URL + "/",
+				HTTPClient:   upstream.Client(),
 			}
 
 			payload, err := responses.NewRequestPayload(reqBody)
@@ -346,7 +349,7 @@ func TestInterception_KeyFailover(t *testing.T) {
 					}
 					upstream := testutil.NewMockUpstream(t.Context(), t, tc.responses(testutil.NewFixtureResponse(fixture))...)
 
-					interceptor := ic.newInterceptor(t, streaming, upstream.URL, reqBody, pool, tc.byokKey)
+					interceptor := ic.newInterceptor(t, streaming, upstream, reqBody, pool, tc.byokKey)
 					interceptor.Setup(slog.Make(), &testutil.MockRecorder{}, nil)
 
 					req := httptest.NewRequest(http.MethodPost, ic.path, nil)
@@ -511,7 +514,7 @@ func TestInterception_AgenticLoopFailover(t *testing.T) {
 					toolCall, final := testutil.NewFixtureResponse(fixture), testutil.NewFixtureToolResponse(fixture)
 					upstream := testutil.NewMockUpstream(t.Context(), t, tc.responses(toolCall, final)...)
 
-					interceptor := ic.newInterceptor(t, streaming, upstream.URL, reqBody, pool, "")
+					interceptor := ic.newInterceptor(t, streaming, upstream, reqBody, pool, "")
 					interceptor.Setup(slog.Make(), &testutil.MockRecorder{}, &testutil.MockServerProxier{ResolveAnyTool: true})
 
 					req := httptest.NewRequest(http.MethodPost, ic.path, nil)
