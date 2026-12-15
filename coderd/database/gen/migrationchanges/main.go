@@ -103,7 +103,7 @@ func record(ctx context.Context, db *sql.DB, opts ...migrations.Option) (map[int
 // It skips scans of tables that the same migration creates: such a table does
 // not exist before the upgrade.
 const changesQuery = `
-SELECT version, kind, "table", coalesce("column", ''), coalesce(new_table, '')
+SELECT version, kind, table_name, coalesce(column_name, ''), coalesce(new_table, '')
 FROM migrationchanges.changes c
 WHERE NOT (c.kind = 'SCAN' AND EXISTS (
 	SELECT 1 FROM migrationchanges.changes created

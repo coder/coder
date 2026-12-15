@@ -15,8 +15,8 @@ CREATE TABLE migrationchanges.changes (
 	version bigint NOT NULL,
 	kind text NOT NULL,
 	table_id oid NOT NULL,
-	"table" text NOT NULL,
-	"column" text,
+	table_name text NOT NULL,
+	column_name text,
 	new_table text
 );
 
@@ -36,7 +36,7 @@ CREATE FUNCTION migrationchanges.report(
 	new_table text DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-	INSERT INTO migrationchanges.changes (version, kind, table_id, "table", "column", new_table)
+	INSERT INTO migrationchanges.changes (version, kind, table_id, table_name, column_name, new_table)
 	SELECT version, kind, table_id, table_name, column_name, new_table
 	FROM schema_migrations
 	WHERE dirty;
@@ -115,7 +115,7 @@ BEGIN
 		SELECT relname INTO tbl_name FROM pg_class WHERE oid = tbl;
 
 		-- Postgres reports only a table's new name, so compare it with the last recorded name.
-		SELECT coalesce(c.new_table, c."table") INTO previous_name
+		SELECT coalesce(c.new_table, c.table_name) INTO previous_name
 		FROM migrationchanges.changes c
 		WHERE c.table_id = tbl
 		ORDER BY c.change_id DESC
