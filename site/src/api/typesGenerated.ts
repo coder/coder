@@ -7727,6 +7727,21 @@ export const MaxInlineMCPServersBytes = 24576;
  */
 export const MaxSecretsFileBytes = 1048576; // 1 MiB
 
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillContentBytes is the maximum size of a SKILL.md file. Larger
+ * content is rejected for a skill that Coder stores, and a larger
+ * workspace skill file is read only up to this size.
+ */
+export const MaxSkillContentBytes = 65536;
+
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillDescriptionBytes is the maximum frontmatter description size of
+ * a skill that Coder stores.
+ */
+export const MaxSkillDescriptionBytes = 4096;
+
 // From codersdk/skills.go
 /**
  * MaxSkillDisplayNameLength is the maximum length of a skill display name,
@@ -7734,6 +7749,13 @@ export const MaxSecretsFileBytes = 1048576; // 1 MiB
  * in bytes or UTF-16 units.
  */
 export const MaxSkillDisplayNameLength = 64;
+
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillNameBytes is the maximum name length of a skill that Coder
+ * stores. Skill names are also used in URL paths.
+ */
+export const MaxSkillNameBytes = 256;
 
 // From codersdk/usersecretvalidation.go
 /**
@@ -10904,6 +10926,12 @@ export interface SkillMetadata {
 	readonly created_at: string;
 	readonly updated_at: string;
 }
+
+// From codersdk/skillcontent.go
+/**
+ * SkillNameRegex is the regular expression used to validate kebab-case skill names.
+ */
+export const SkillNameRegex = "^[a-z0-9]+(-[a-z0-9]+)*$";
 
 // From codersdk/roles.go
 /**
