@@ -473,8 +473,7 @@ export const useFilterCombobox = ({
 		value,
 		chipKeys,
 		inCategory: mode === "category",
-		// Wrapped because it is declared below; the hook calls it only from
-		// handlers and after this hook returns.
+		// Wrapped because it is declared below.
 		scopePillCategoryKey: (token, chips) => scopePillCategoryKey(token, chips),
 		actions: () => ({
 			clearAll,
