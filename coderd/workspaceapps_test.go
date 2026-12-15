@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/cryptokeys"
 	"github.com/coder/coder/v2/coderd/database"
@@ -310,6 +311,28 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			expectRedirect:        "https://app-eu.proxy.test.coder.com/",
 			expectSignInHost:      "coder-signin-eu.proxy.test.coder.com",
 		},
+		// Between a proxy wildcard and the primary wildcard, the more
+		// specific one wins, and the primary wins a tie.
+		{
+			name:             "PrimaryMoreSpecificThanProxy",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*--apps.test.coder.com",
+			proxyURL:         "http://proxy.test.coder.com",
+			proxyAppHostname: "*.test.coder.com",
+			redirectURI:      "https://x--apps.test.coder.com/",
+			expectRedirect:   "https://x--apps.test.coder.com/",
+			expectSignInHost: "coder-signin--apps.test.coder.com",
+		},
+		{
+			name:             "PrimaryWinsEqualWildcard",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "http://proxy.test.coder.com",
+			proxyAppHostname: "*.test.coder.com",
+			redirectURI:      "https://x.test.coder.com/",
+			expectRedirect:   "https://x.test.coder.com/",
+			expectSignInHost: "coder-signin.test.coder.com",
+		},
 		{
 			name:             "RejectSignInHost",
 			accessURL:        "https://test.coder.com",
@@ -483,6 +506,29 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			require.Equal(t, loc.Host, token.Host)
 			require.NotEmpty(t, token.ID)
 		})
+	}
+}
+
+// The reconnecting PTY token endpoint accepts a proxy's access URL but not its
+// wildcard app hosts.
+func TestValidWorkspaceAppHostnameProxyWildcard(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, ps := dbtestutil.NewDB(t)
+	_, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{Database: db, Pubsub: ps})
+	_, _ = dbgen.WorkspaceProxy(t, db, database.WorkspaceProxy{
+		Url:              "https://proxy.test.coder.com",
+		WildcardHostname: "*.proxy.test.coder.com",
+	})
+
+	for _, allowWildcard := range []bool{false, true} {
+		scheme, err := api.ValidWorkspaceAppHostname(ctx, "app.proxy.test.coder.com", coderd.ValidWorkspaceAppHostnameOpts{
+			AllowProxyAccessURL: true,
+			AllowProxyWildcard:  allowWildcard,
+		})
+		require.NoError(t, err)
+		require.Equal(t, allowWildcard, scheme == "https", "allow wildcard %t gave scheme %q", allowWildcard, scheme)
 	}
 }
 

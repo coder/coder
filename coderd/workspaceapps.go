@@ -107,8 +107,7 @@ func (api *API) workspaceApplicationAuth(rw http.ResponseWriter, r *http.Request
 	}
 	u.Scheme = target.scheme
 
-	// Subdomain apps sign in on their wildcard's sign-in host, so the key
-	// never reaches a host that serves app content.
+	// Refuse a redirect to a reserved host, such as the sign-in host itself.
 	if target.pattern != nil {
 		label, _ := appurl.ExecuteHostnamePattern(target.pattern, strings.ToLower(u.Host))
 		if appurl.IsReservedHostnameLabel(label) {
@@ -138,8 +137,10 @@ func (api *API) workspaceApplicationAuth(rw http.ResponseWriter, r *http.Request
 		location url.URL
 	)
 	if target.pattern != nil {
-		// The sign-in host takes its port from the configuration, so the
-		// redirect URI cannot choose where the key is sent.
+		// Subdomain apps sign in on their wildcard's sign-in host, so the key
+		// never reaches a host that serves app content. The sign-in host
+		// takes its port from the configuration, so the redirect URI cannot
+		// choose where the key is sent.
 		signInHost := appurl.SignInHost(target.host)
 		signIn := workspaceapps.AppSignInPayload{
 			Host:        signInHost,
@@ -150,10 +151,8 @@ func (api *API) workspaceApplicationAuth(rw http.ResponseWriter, r *http.Request
 		payload = signIn
 		location = url.URL{Scheme: u.Scheme, Host: signInHost, Path: "/"}
 	} else {
-		// Path apps on a proxy access URL get a host-only cookie, which only
-		// that host can set, so they redeem the key in place, on the access
-		// URL's own scheme, host and port. Only the path and query come from
-		// the redirect URI.
+		// Path apps use a host-only cookie, so the proxy access URL redeems
+		// the key itself. Only the path and query come from the redirect URI.
 		location = url.URL{
 			Scheme:   u.Scheme,
 			Host:     target.host,
@@ -254,20 +253,22 @@ func (api *API) validWorkspaceAppRedirect(ctx context.Context, host string, opts
 	// the wildcard it was built from, which can be mixed.
 	host = strings.ToLower(host)
 
-	// Proxies are checked before the primary wildcard because a proxy's
-	// hosts can also match the primary wildcard, such as the access URL
-	// proxy.apps.example.com under *.apps.example.com. Such a host reaches
-	// the proxy, so it must sign in there.
+	// A proxy access URL can also match the primary wildcard, such as
+	// proxy.apps.example.com under *.apps.example.com, and wins because it
+	// reaches the proxy. Between wildcards, the more specific one wins, and
+	// the primary wins a tie.
+	var proxy workspaceAppRedirect
 	if opts.AllowProxyAccessURL || opts.AllowProxyWildcard {
-		target, err := api.matchWorkspaceProxyHost(ctx, host, opts)
-		if err != nil || target.scheme != "" {
-			return target, err
+		var err error
+		proxy, err = api.matchWorkspaceProxyHost(ctx, host, opts)
+		if err != nil || (proxy.scheme != "" && proxy.pattern == nil) {
+			return proxy, err
 		}
 	}
 
 	if opts.AllowPrimaryWildcard && api.AppHostnameRegex != nil {
 		_, ok := appurl.ExecuteHostnamePattern(api.AppHostnameRegex, host)
-		if ok {
+		if ok && (proxy.pattern == nil || len(api.AppHostnameRegex.String()) >= len(proxy.pattern.String())) {
 			// Force the redirect URI to have the same scheme as the access URL
 			// for security purposes. Apps are served on the access URL's port
 			// unless the wildcard has its own.
@@ -279,7 +280,7 @@ func (api *API) validWorkspaceAppRedirect(ctx context.Context, host string, opts
 		}
 	}
 
-	return workspaceAppRedirect{}, nil
+	return proxy, nil
 }
 
 // matchWorkspaceProxyHost returns the workspace proxy access URL or wildcard

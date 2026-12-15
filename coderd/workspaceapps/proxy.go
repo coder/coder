@@ -237,10 +237,9 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 		return true
 	}
 
-	// An app host serves content the workspace controls, so a key sent there
-	// could be read by that content. Subdomain apps sign in on their
-	// wildcard's sign-in host instead. Reloading without the parameter starts
-	// that sign-in if the browser needs one.
+	// An app host serves content the workspace controls, which could read a
+	// key sent there. Reloading without the parameter starts a sign-in on the
+	// sign-in host if the browser needs one.
 	if accessMethod == AccessMethodSubdomain {
 		// Anyone can add the parameter to a URL, and any user can get a
 		// current path app key. Only a key in the shape an older coderd
@@ -250,7 +249,7 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 			Time: time.Now(),
 		}))
 		if err == nil && payload.Host == "" {
-			s.Logger.Warn(ctx, "removed a workspace app API key sent to an app host instead of the sign-in host, coderd may be older than this server")
+			s.Logger.Warn(ctx, "removed a workspace app API key that an older coderd sent to an app host, subdomain app sign-in fails until every coderd is upgraded")
 		} else {
 			s.Logger.Debug(ctx, "removed a workspace app API key parameter from an app host", slog.Error(err))
 		}
@@ -301,12 +300,17 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 		return false
 	}
 
-	// A valid payload is refused by reloading without it, not with an error
-	// page: a page at this URL could be read by a path app framing it on the
-	// same origin. If the browser has no session, the reload signs it in
-	// again, so a refusal that repeats loops, and its cause is logged.
-	if !s.checkPathAppSignIn(r, payload, now) {
-		redirectWithoutAPIKeyParam(rw, r)
+	// A valid payload is refused with a redirect, not an error page: a path
+	// app framing this URL on the same origin could read the key from it. A
+	// reload without a session signs in again, so a refusal that would
+	// repeat goes to the dashboard instead.
+	if ok, retry := s.redeemPathAppSignIn(r, payload, now); !ok {
+		if retry {
+			redirectWithoutAPIKeyParam(rw, r)
+			return false
+		}
+		rw.Header().Set("Referrer-Policy", "no-referrer")
+		http.Redirect(rw, r, s.DashboardURL.String(), http.StatusSeeOther)
 		return false
 	}
 
@@ -317,32 +321,34 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 	return false
 }
 
-// checkPathAppSignIn checks the parts of a path app sign-in that decrypting
+// redeemPathAppSignIn checks the parts of a path app sign-in that decrypting
 // the payload at now does not: that it was meant for this host, arrives as a
-// navigation and has not been redeemed on this server before. It logs why
-// it refuses one, at Warn for causes that repeat on every attempt.
-func (s *Server) checkPathAppSignIn(r *http.Request, payload EncryptedAPIKeyPayload, now time.Time) bool {
+// navigation and has not been redeemed on this server before. A true ok uses
+// up the payload ID. On a refusal, retry reports whether reloading without
+// the payload can still sign in. It logs why it refuses, at Warn only for a
+// payload that an older coderd minted, because clients can cause the others.
+func (s *Server) redeemPathAppSignIn(r *http.Request, payload EncryptedAPIKeyPayload, now time.Time) (ok bool, retry bool) {
 	ctx := r.Context()
 	if !isNavigation(r) {
 		s.Logger.Debug(ctx, "refused workspace app API key sent by a request that is not a navigation")
-		return false
+		return false, true
 	}
 	if payload.Host == "" || payload.ID == "" {
 		s.Logger.Warn(ctx, "refused workspace app API key without a host or ID, upgrade coderd before workspace proxies")
-		return false
+		return false, false
 	}
 	if host := httpmw.EffectiveHost(s.RealIPConfig, r); !appurl.HostnamesMatch(payload.Host, host) {
-		s.Logger.Warn(ctx, "refused workspace app API key for another host, check that the ingress preserves the Host header",
+		s.Logger.Debug(ctx, "refused workspace app API key for another host, check that the ingress preserves the Host header",
 			slog.F("payload_host", payload.Host),
 			slog.F("request_host", host),
 		)
-		return false
+		return false, false
 	}
 	if err := s.useSignInPayload(ctx, payload.ID, payload.ReplayExpiry(), now); err != nil {
 		s.Logger.Debug(ctx, "refused workspace app API key", slog.Error(err))
-		return false
+		return false, true
 	}
-	return true
+	return true, false
 }
 
 // useSignInPayload records that the payload with id was redeemed, see

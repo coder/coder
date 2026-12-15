@@ -184,8 +184,6 @@ func TestHandleSubdomain(t *testing.T) {
 		res := rec.Result()
 		defer res.Body.Close()
 
-		// A redirect is issued instead of proxying, and the key is not
-		// redeemed on the app host.
 		require.Equal(t, http.StatusSeeOther, res.StatusCode)
 		require.False(t, nextCalled)
 		require.Empty(t, res.Cookies())
@@ -315,8 +313,9 @@ func TestHandleSubdomainStrippedKeyLogLevel(t *testing.T) {
 
 // A workspace proxy redeems a path app's key in place. It refuses a key from
 // an older coderd (no host or ID), a key for another host, a request that is
-// not a navigation, and a replay. A refusal reloads without the key and sets
-// no cookie, and causes that repeat on every attempt are logged at Warn.
+// not a navigation, and a replay, and sets no cookie. A refusal that a reload
+// can get past reloads without the key, and one that would repeat goes to
+// the dashboard. Only a key from an older coderd is logged at Warn.
 func TestPathAppSignIn(t *testing.T) {
 	t.Parallel()
 
@@ -383,6 +382,12 @@ func TestPathAppSignIn(t *testing.T) {
 		require.Equal(t, appPath, loc.Path)
 		require.False(t, loc.Query().Has(appurl.SubdomainProxyAPIKeyParam))
 	}
+	requireSentToDashboard := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusSeeOther, rec.Code)
+		require.Empty(t, cookiesOf(rec))
+		require.Equal(t, dashboardURL.String(), rec.Header().Get("Location"))
+	}
 	warnings := func(sink *testutil.FakeSink) []string {
 		var messages []string
 		for _, e := range sink.Entries(func(e slog.SinkEntry) bool { return e.Level == slog.LevelWarn }) {
@@ -409,7 +414,7 @@ func TestPathAppSignIn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			router, sink := newServer(t)
-			requireRefused(t, redeem(router, proxyHost, mint(t, tc.host, tc.clearID), nil))
+			requireSentToDashboard(t, redeem(router, proxyHost, mint(t, tc.host, tc.clearID), nil))
 			require.Len(t, warnings(sink), 1)
 			require.Contains(t, warnings(sink)[0], "upgrade coderd before workspace proxies")
 		})
@@ -418,9 +423,8 @@ func TestPathAppSignIn(t *testing.T) {
 	t.Run("WrongHost", func(t *testing.T) {
 		t.Parallel()
 		router, sink := newServer(t)
-		requireRefused(t, redeem(router, "other.test.coder.com", mint(t, proxyHost, false), nil))
-		require.Len(t, warnings(sink), 1)
-		require.Contains(t, warnings(sink)[0], "preserves the Host header")
+		requireSentToDashboard(t, redeem(router, "other.test.coder.com", mint(t, proxyHost, false), nil))
+		require.Empty(t, warnings(sink))
 	})
 
 	t.Run("NotNavigation", func(t *testing.T) {
