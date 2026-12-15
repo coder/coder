@@ -610,10 +610,10 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		userId: currentUser.id,
 		chatId: chat.id,
 		panelExpanded: dragVisualExpanded ?? isRightPanelExpanded,
-		openTab: (preview, { activate }) => {
+		openTab: (preview, options) => {
 			const tab = { ...preview, id: createUserRightPanelTabId("preview") };
-			setPanelTabs((state) => openPreviewTab(state, tab, activate));
-			if (activate) {
+			setPanelTabs((state) => openPreviewTab(state, tab, options));
+			if (options.activate) {
 				openPanelAndCancelPendingSelection();
 				setAutoFocusBlockedTabId(undefined);
 			}

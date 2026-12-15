@@ -113,7 +113,8 @@ export function getPreviewAccess({
 	return {
 		open,
 		getAllowDialogsAndDownloads(tab: UserRightPanelTab) {
-			// Stored tabs don't retain MCP metadata.
+			// Live and transcript opens reject MCP results before creating tabs.
+			// Stored tabs retain only the workspace and agent for this check.
 			if (
 				tab.kind === "preview" &&
 				!previewUnavailableReason(tab, workspace.id, agent.name, undefined)

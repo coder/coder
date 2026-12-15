@@ -105,7 +105,7 @@ export type RightPanelTabState = {
 export function openPreviewTab(
 	state: RightPanelTabState,
 	preview: Extract<UserRightPanelTab, { kind: "preview" }>,
-	activate: boolean,
+	{ activate }: { activate: boolean },
 ): RightPanelTabState {
 	const existing = state.userRightPanelTabs.find(
 		(tab) =>

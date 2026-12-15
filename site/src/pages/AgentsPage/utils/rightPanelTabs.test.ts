@@ -63,7 +63,7 @@ describe("openPreviewTab", () => {
 				previewReloadCounts: {},
 			},
 			mockPreviewTab,
-			true,
+			{ activate: true },
 		);
 
 		expect(state.userRightPanelTabs).toEqual([mockStaleTab, mockPreviewTab]);
@@ -78,7 +78,7 @@ describe("openPreviewTab", () => {
 				previewReloadCounts: { [mockPreviewTab.id]: 1 },
 			},
 			{ ...mockPreviewTab, id: "new", label: "Updated", autoOpened: true },
-			false,
+			{ activate: false },
 		);
 
 		expect(state.sidebarTabId).toBe("git");

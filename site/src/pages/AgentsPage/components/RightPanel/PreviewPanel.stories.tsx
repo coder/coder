@@ -60,7 +60,7 @@ export const AutomaticallyOpened: Story = {
 	args: { tab: mockAutomaticallyOpenedTab },
 };
 
-export const RestrictedWithoutPermissionAction: Story = {
+export const RestrictedWithoutAllowButton: Story = {
 	args: {
 		tab: mockAutomaticallyOpenedTab,
 		onAllowDialogsAndDownloads: undefined,

@@ -1609,9 +1609,10 @@ describe("AgentChatPage", () => {
 				},
 			};
 			const page = renderPreviewChat({ workspace: mockMultiAgentWorkspace });
+			const sandbox = `${MockPreviewAddressResponse.sandbox} allow-downloads allow-modals`;
 			page.getAddress.mockResolvedValue({
 				...MockPreviewAddressResponse,
-				sandbox: `${MockPreviewAddressResponse.sandbox} allow-downloads allow-modals`,
+				sandbox,
 			});
 			const previewTab = await screen.findByRole("tab", { name: "Docs site" });
 			expect(page.getAddress).not.toHaveBeenCalled();
@@ -1626,7 +1627,7 @@ describe("AgentChatPage", () => {
 					url_path: "/docs",
 				}),
 			);
-			return { frame, user: page.user };
+			return { frame, user: page.user, sandbox };
 		};
 
 		it("keeps a restored preview from another agent restricted", async () => {
@@ -1647,13 +1648,14 @@ describe("AgentChatPage", () => {
 		});
 
 		it("lets the user allow dialogs and downloads on a restored preview without a transcript row", async () => {
-			const { frame, user } = await renderRestoredPreview(
+			const { frame, user, sandbox } = await renderRestoredPreview(
 				MockWorkspaceAgent.name,
 			);
 			await user.click(
 				screen.getByRole("button", { name: "Allow dialogs and downloads" }),
 			);
 			await waitFor(() => expect(previewFrame("Docs site")).not.toBe(frame));
+			expect(previewFrame("Docs site").getAttribute("sandbox")).toBe(sandbox);
 			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
 			expect(tabs.map((tab) => tab.id)).toEqual(["preview-docs"]);
 			expect(tabs[0]).not.toMatchObject({ autoOpened: true });

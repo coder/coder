@@ -22,7 +22,8 @@ import { useProxy } from "#/contexts/ProxyContext";
 const previewSignInNeeded = "coder-preview-sign-in-needed";
 
 // New server permissions must not automatically apply to agent-initiated loads.
-const automaticPreviewPermissions = new Set([
+// Keep the toolbar copy in sync with the permissions this set excludes from previewhost.strictSandbox.
+const restrictedSandboxTokens = new Set([
 	"allow-scripts",
 	"allow-same-origin",
 	"allow-forms",
@@ -90,7 +91,8 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 							</Tooltip>
 						) : (
 							<span className="text-content-secondary">
-								Dialogs and downloads are blocked for this preview.
+								Dialogs and downloads are blocked because this preview opened
+								automatically.
 							</span>
 						))}
 					{toolbarActions}
@@ -183,7 +185,7 @@ const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 	const sandbox = restrictSandbox
 		? frame.sandbox
 				.split(/[ \t\n\f\r]+/)
-				.filter((token) => automaticPreviewPermissions.has(token.toLowerCase()))
+				.filter((token) => restrictedSandboxTokens.has(token.toLowerCase()))
 				.join(" ")
 		: frame.sandbox;
 	return (
