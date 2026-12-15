@@ -954,7 +954,8 @@ export const createServer = async (port: number): Promise<MockServer> => {
 	};
 };
 
-// The timeout stays below the 30s hook timeout so this error is reported.
+// Stays below the `tests` project timeout in playwright.config.ts so this
+// error is reported.
 async function waitForPort(
 	port: number,
 	host = "0.0.0.0",
@@ -974,11 +975,8 @@ async function waitForPort(
 	);
 }
 
-// Best-effort list of sockets bound to the port, to show who holds it.
+// Best-effort: never throws.
 function describePortHolders(port: number): string {
-	if (process.platform !== "linux") {
-		return "";
-	}
 	try {
 		return execFileSync("ss", ["-tanp", `( sport = :${port} )`], {
 			encoding: "utf8",
