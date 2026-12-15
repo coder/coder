@@ -117,10 +117,10 @@ type MessageScrollerContentProps = React.ComponentProps<"div"> & {
 type MessageScrollerItemProps = React.ComponentProps<"div"> & {
   // Stable row id for scrollToMessage, visibility, and prepend preservation.
   messageId?: string
-  // Any truthy value marks a turn boundary for last-anchor restore.
-  // LOCAL CHANGE: true and "pending" pin new turns. One non-pending anchor
-  // inherits a removed pending row's position. "replacement" never starts a jump.
-  scrollAnchor?: boolean | "pending" | "replacement"
+  // LOCAL CHANGE: all truthy anchors support last-anchor restore. Only true
+  // and "pending" pin from history. "follow" pins while following. Non-pending
+  // anchors can inherit a pending pin; "replacement" only inherits.
+  scrollAnchor?: boolean | "pending" | "follow" | "replacement"
 }
 
 // State passed to MessageScrollerButton's render prop.
@@ -200,7 +200,7 @@ type MessageScrollerContextValue = {
   // LOCAL CHANGE
   syncAfterScrollbarPress: (pressScrollTop: number) => void
   unobserveVisibility: () => void
-  // LOCAL CHANGE: returns whether a sync at the end may resume following.
+  // LOCAL CHANGE: returns whether the gesture started at the end.
   userScrollIntent: () => boolean
   // LOCAL CHANGE
   userLayoutIntent: (

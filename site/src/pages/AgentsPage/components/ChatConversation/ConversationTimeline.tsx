@@ -437,7 +437,7 @@ function getPromptAnchor(prompt: TimelineMessageRow, isChatActive: boolean) {
 	}
 	// A prompt can precede the running status. A completed turn arriving all
 	// at once is history unless it confirms a pending send.
-	return prompt.isLastMessage || isChatActive ? true : "replacement";
+	return prompt.isLastMessage || isChatActive ? "follow" : "replacement";
 }
 
 export const ConversationTimeline = memo<ConversationTimelineProps>(

@@ -182,13 +182,25 @@ function useMessageScrollerController({
     []
   )
 
+  // LOCAL CHANGE: the last row can stay visible after scrolling up, so
+  // with a spacer we also require scrollTop to reach its maximum.
+  const isAtEnd = React.useCallback((scrollable: MessageScrollerScrollable) => {
+    const viewport = viewportRef.current
+    return (
+      !scrollable.end &&
+      (spacerHeightRef.current === 0 ||
+        (viewport !== null &&
+          getMaxScrollTop(viewport) - viewport.scrollTop <=
+            SCROLL_POSITION_EPSILON))
+    )
+  }, [])
+
   // LOCAL CHANGE: returning to the physical end resumes the anchor hold if
   // space remains, otherwise it follows the bottom. Only handleResize can
   // hand an existing hold back to following as the reply grows.
   const reconcileFollowMode = React.useCallback(
     (scrollable: MessageScrollerScrollable) => {
-      const viewport = viewportRef.current
-      const scrollTop = viewport?.scrollTop ?? 0
+      const scrollTop = viewportRef.current?.scrollTop ?? 0
       // Content growing past the live edge also reads as "not at the end", but
       // only a scrollbar drag moves scrollTop up. Growth must not release
       // follow-output: the resize handler is coalesced onto a frame, so a state
@@ -204,24 +216,16 @@ function useMessageScrollerController({
         revealedItemRef.current = null
       }
 
-      // LOCAL CHANGE: the last row can stay visible after scrolling up, so
-      // with a spacer we also require scrollTop to reach its maximum.
-      const hasSpacer = spacerHeightRef.current > 0
-      const atEnd =
-        !scrollable.end &&
-        (!hasSpacer ||
-          (viewport !== null &&
-            getMaxScrollTop(viewport) - scrollTop <= SCROLL_POSITION_EPSILON))
       if (
         autoScrollRef.current &&
         !followSuppressedRef.current && // LOCAL CHANGE
-        atEnd &&
+        isAtEnd(scrollable) && // LOCAL CHANGE
         modeRef.current !== "settling-jump" &&
         modeRef.current !== "anchored-to-message"
       ) {
         const { pin, jump } = spacerTargetsRef.current
         modeRef.current =
-          hasSpacer && (pin || jump)
+          spacerHeightRef.current > 0 && (pin || jump)
             ? "anchored-to-message"
             : "following-bottom"
       } else if (
@@ -233,7 +237,7 @@ function useMessageScrollerController({
         modeRef.current = "free-scrolling"
       }
     },
-    []
+    [isAtEnd] // LOCAL CHANGE
   )
 
   const commitScrollState = React.useCallback(() => {
@@ -509,9 +513,21 @@ function useMessageScrollerController({
       }
     }
 
-    const anchors = newAnchors.filter(
-      (item) => item.dataset.anchorKind !== "replacement"
-    )
+    // LOCAL CHANGE: a short reply can leave the previous turn pinned at the
+    // live end. Check the last scroll state, before the new rows added height.
+    const anchors = newAnchors.filter((item) => {
+      const kind = item.dataset.anchorKind
+      if (kind === "follow") {
+        return (
+          autoScrollRef.current &&
+          !followSuppressedRef.current &&
+          (modeRef.current === "following-bottom" ||
+            (modeRef.current === "anchored-to-message" &&
+              !stateStore.getSnapshot().end))
+        )
+      }
+      return kind !== "replacement"
+    })
     const anchor = anchors[0]
     if (anchor?.dataset.anchorKind === "pending") {
       pendingAnchorRef.current = anchor
@@ -593,6 +609,7 @@ function useMessageScrollerController({
     scheduleVisibilitySync,
     scrollToElement,
     scrollToEnd,
+    stateStore, // LOCAL CHANGE
   ])
 
   // LOCAL CHANGE: scrollToElement clears revealedItemRef, so the row is
@@ -801,28 +818,13 @@ function useMessageScrollerController({
     [schedulePendingScrollToMessageFlush, scheduleVisibilitySync]
   )
 
+  // LOCAL CHANGE: release the hold, not the reserved space. A gesture toward
+  // the end fires no scroll event there, so the caller may need to sync.
   const userScrollIntent = React.useCallback(() => {
-    // LOCAL CHANGE: at the end, a gesture toward it fires no scroll event, so
-    // the caller may sync instead. Not from the anchor hold: its tail spacer
-    // reads as the end.
-    const canResumeFollowing =
-      modeRef.current === "following-bottom" ||
-      (followSuppressedRef.current && modeRef.current === "free-scrolling")
     followSuppressedRef.current = false
-
-    if (
-      modeRef.current === "following-bottom" ||
-      modeRef.current === "anchored-to-message" ||
-      modeRef.current === "settling-jump"
-    ) {
-      // A deliberate gesture releases auto-follow, turn-anchoring, and an in-flight
-      // programmatic jump so re-pinning (and re-arming) never fights the reader.
-      // LOCAL CHANGE: release the hold, not the reserved space.
-      modeRef.current = "free-scrolling"
-    }
-
-    return canResumeFollowing // LOCAL CHANGE
-  }, [])
+    modeRef.current = "free-scrolling"
+    return isAtEnd(stateStore.getSnapshot())
+  }, [isAtEnd, stateStore])
 
   // LOCAL CHANGE: after a collapse clamps scrollTop at the bottom, Chromium
   // keeps its scroll anchor and scrolls back down as output grows. A scroll

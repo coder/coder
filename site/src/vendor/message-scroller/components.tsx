@@ -185,7 +185,6 @@ function MessageScrollerViewport({
     preserveScrollOnPrependRef,
     resetBrowserScrollAnchor, // LOCAL CHANGE
     setViewportElement,
-    stateStore, // LOCAL CHANGE
     syncAfterScroll,
     syncAfterScrollbarPress, // LOCAL CHANGE
     // LOCAL CHANGE
@@ -193,7 +192,7 @@ function MessageScrollerViewport({
     userScrollIntent,
     viewportRef,
   } = useMessageScrollerContext()
-  const touchStartYRef = React.useRef(-Infinity) // LOCAL CHANGE
+  const lastTouchYRef = React.useRef<number | undefined>(undefined) // LOCAL CHANGE
 
   preserveScrollOnPrependRef.current = preserveScrollOnPrepend
 
@@ -213,11 +212,7 @@ function MessageScrollerViewport({
   // LOCAL CHANGE: a scrollbar drag fires no wheel, touch, or key event. A
   // press at the end may start a drag up, so it syncs only once released.
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if (
-      isScrollbarPress(event) &&
-      userScrollIntent() &&
-      !stateStore.getSnapshot().end
-    ) {
+    if (isScrollbarPress(event) && userScrollIntent()) {
       const viewport = event.currentTarget
       const pressScrollTop = viewport.scrollTop
       // A touch that turns into a pan ends with pointercancel, not pointerup,
@@ -238,27 +233,34 @@ function MessageScrollerViewport({
     onPointerDown?.(event)
   }
 
-  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
-    // LOCAL CHANGE
-    if (userScrollIntent() && event.deltaY > 0) {
+  // LOCAL CHANGE: horizontal gestures must not release the vertical pin.
+  function handleVerticalGesture(deltaY: number) {
+    if (deltaY === 0) {
+      return
+    }
+    if (userScrollIntent() && deltaY > 0) {
       syncAfterScroll()
     }
+  }
+
+  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
+    handleVerticalGesture(event.deltaY) // LOCAL CHANGE
     onWheel?.(event)
   }
 
   function handleTouchStart(event: React.TouchEvent<HTMLDivElement>) {
     // LOCAL CHANGE
-    touchStartYRef.current = event.touches[0]?.clientY ?? -Infinity
+    lastTouchYRef.current = event.touches[0]?.clientY
     onTouchStart?.(event)
   }
 
   function handleTouchMove(event: React.TouchEvent<HTMLDivElement>) {
-    // LOCAL CHANGE: a finger moving up pans toward the end, so at the end it
-    // fires no scroll event, as a wheel down does.
+    // LOCAL CHANGE: a finger moving up pans toward the end.
     const touchY = event.touches[0]?.clientY
-    if (userScrollIntent() && touchY < touchStartYRef.current) {
-      syncAfterScroll()
+    if (touchY !== undefined && lastTouchYRef.current !== undefined) {
+      handleVerticalGesture(lastTouchYRef.current - touchY)
     }
+    lastTouchYRef.current = touchY
     onTouchMove?.(event)
   }
 

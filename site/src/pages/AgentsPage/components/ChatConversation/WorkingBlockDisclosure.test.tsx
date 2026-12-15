@@ -476,7 +476,7 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 	it.each([
 		["the pinned prompt", prompt, "history-9", 0],
 		// Leave the disclosure above the jump destination within reach.
-		["a history jump", row("prompt", 40), "prompt", 64],
+		["a history jump", row("note", 40), "note", 64],
 	] as const)(
 		"keeps an earlier block in view after returning to %s",
 		async (_, target, messageId, scrollMargin) => {

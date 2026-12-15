@@ -808,10 +808,11 @@ const startingStage = (messages: ChatMessage[]): TimelineStage => ({
 describe("ConversationTimeline in a MessageScroller", () => {
 	setupMessageScrollerLayout({ rowHeight: scrollRowHeight });
 
+	const renderWithVisibleRows = (messages = mockScrollHistory) =>
+		renderTimeline({ messages }, () => <VisibleRows />);
+
 	it("keeps the reader's place when the first reply in an empty chat finishes", async () => {
-		const { rerenderStage } = renderTimeline({ messages: [] }, () => (
-			<VisibleRows />
-		));
+		const { rerenderStage } = renderWithVisibleRows([]);
 		rerenderStage({ messages: [mockPendingPrompt] });
 		await flushLayout();
 		const messages = [
@@ -830,23 +831,22 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 
 	it("pins an edited prompt immediately even when the replacement adds more rows than it removes", async () => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory.slice(0, 7) },
-			() => <VisibleRows />,
+		const { rerenderStage } = renderWithVisibleRows(
+			mockScrollHistory.slice(0, 7),
 		);
 		await flushLayout();
 		scrollByWheel(-200);
 		await flushLayout();
-		const messages = [...mockScrollHistory.slice(0, 6), mockSplitTurn[0]];
-		rerenderStage(startingStage(messages));
+		const history = mockScrollHistory.slice(0, 6);
+		rerenderStage(startingStage([...history, mockPendingPrompt]));
 		expect(await visibleRowsAfterLayout()).toEqual([
-			"message:11",
+			`message:${mockPendingPrompt.id}`,
 			"live-assistant",
 		]);
 		scrollByWheel(-400);
 		const reading = await visibleRowsAfterLayout();
 		rerenderStage({
-			messages: [...messages, mockSplitTurn[5]],
+			messages: [...history, mockSplitTurn[0], mockSplitTurn[5]],
 			chatStatus: "waiting",
 		});
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
@@ -872,10 +872,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 			["message:11", "message:16"],
 		],
 	] as const)("%s", async (_, chatStatus, sent, expected) => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		await flushLayout();
 		if (sent) {
 			rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
@@ -888,11 +885,21 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(expected);
 	});
 
+	it("keeps the reader in history when an incoming prompt precedes its running status", async () => {
+		const { rerenderStage } = renderWithVisibleRows();
+		await flushLayout();
+		scrollByWheel(-200);
+		const reading = await visibleRowsAfterLayout();
+		const messages = [...mockScrollHistory, mockSplitTurn[0]];
+		rerenderStage({ messages, chatStatus: "waiting" });
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+
+		rerenderStage(startingStage(messages));
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
 	it("does not pin a historical prompt exposed by truncating the transcript", async () => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		await flushLayout();
 		scrollByWheel(-800);
 		const reading = await visibleRowsAfterLayout();
@@ -901,10 +908,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 
 	it("restores prior messages and follows new output when a pending send disappears", async () => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		const reading = await visibleRowsAfterLayout();
 		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
 		await flushLayout();
@@ -919,10 +923,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 
 	it("does not mistake a restored turn from this session for edit confirmation", async () => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		const messages = [...mockScrollHistory, mockSplitTurn[0], mockSplitTurn[5]];
 		rerenderStage({ messages, chatStatus: "waiting" });
 		const reading = await visibleRowsAfterLayout();
@@ -936,10 +937,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 
 	it("treats a pending edit as a new send, not confirmation of the previous send", async () => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
 		await flushLayout();
 		const history = mockScrollHistory.slice(0, 6);
@@ -1001,20 +999,14 @@ describe("ConversationTimeline in a MessageScroller", () => {
 			mockPendingPrompt,
 		],
 	] as const)("pins %s", async (_, history, message) => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		await flushLayout();
 		rerenderStage({ messages: [...history, message] });
 		expect(await visibleRowsAfterLayout()).toEqual([`message:${message.id}`]);
 	});
 
 	it("does not pull a reader back to the prompt when the first tool replaces Thinking", async () => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		rerenderStage({
 			messages: [...mockScrollHistory, mockPendingPrompt],
 		});
@@ -1031,15 +1023,83 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 
 	const pinConfirmedPrompt = async () => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory.slice(0, 6) },
-			() => <VisibleRows />,
+		const { rerenderStage } = renderWithVisibleRows(
+			mockScrollHistory.slice(0, 6),
 		);
 		await flushLayout();
 		rerenderStage(startingStage(mockScrollHistory.slice(0, 7)));
 		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
 		return rerenderStage;
 	};
+
+	it.each([
+		["a short reply", undefined],
+		[
+			"a wheel down at the bottom",
+			() => fireEvent.wheel(viewport(), { deltaY: 100 }),
+		],
+		[
+			"a horizontal wheel gesture",
+			() => fireEvent.wheel(viewport(), { deltaX: 100 }),
+		],
+		[
+			"a horizontal swipe",
+			() => {
+				fireEvent.touchStart(viewport(), {
+					touches: [{ clientX: 200, clientY: 100 }],
+				});
+				fireEvent.touchMove(viewport(), {
+					touches: [{ clientX: 100, clientY: 100 }],
+				});
+			},
+		],
+	] as const)("pins the next prompt after %s", async (_, gesture) => {
+		const rerenderStage = await pinConfirmedPrompt();
+		rerenderStage({ messages: mockScrollHistory, chatStatus: "waiting" });
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+
+		// These gestures leave the viewport in place and fire no scroll event.
+		gesture?.();
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:11");
+	});
+
+	it("keeps the reader on a reply that extends below the viewport", async () => {
+		const rerenderStage = await pinConfirmedPrompt();
+		const messages = [...mockScrollHistory, ...mockLongReply];
+		rerenderStage({ messages, chatStatus: "waiting" });
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+
+		const mockNextPrompt = { ...mockSplitTurn[0], id: 32 };
+		rerenderStage(startingStage([...messages, mockNextPrompt]));
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+	});
+
+	it.each([
+		[
+			"keeps a jump to an earlier prompt when a new turn starts",
+			false,
+			"message:5",
+		],
+		[
+			"resumes following after Next and a wheel down at the bottom",
+			true,
+			"message:11",
+		],
+	] as const)("%s", async (_, returnToEnd, expected) => {
+		const user = userEvent.setup();
+		const rerenderStage = await pinConfirmedPrompt();
+		await act(() => user.click(latestPromptJump("previous")));
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:5");
+		if (returnToEnd) {
+			await act(() => user.click(latestPromptJump("next")));
+			expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+			fireEvent.wheel(viewport(), { deltaY: 100 });
+		}
+
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
+		expect((await visibleRowsAfterLayout())[0]).toBe(expected);
+	});
 
 	it("keeps the confirmed prompt reachable after Previous, Next, then Previous", async () => {
 		const user = userEvent.setup();
@@ -1070,10 +1130,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 
 	const jumpBackDuringSend = async () => {
 		const user = userEvent.setup();
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
 		await flushLayout();
 		const pinned = viewport().scrollTop;
@@ -1126,20 +1183,20 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	] as const)(
 		"releases space for the previous jump %s",
 		async (_, failedSend) => {
-			const user = userEvent.setup({ skipHover: true });
+			const user = userEvent.setup();
 			if (failedSend) {
 				const { rerenderStage, jumped } = await jumpBackDuringSend();
 				rerenderStage({ messages: mockScrollHistory });
 				await flushLayout();
 				expect(viewport().scrollTop).toBe(jumped);
 			} else {
-				renderTimeline({ messages: mockScrollHistory }, () => <VisibleRows />);
+				renderWithVisibleRows();
 				await flushLayout();
-				await user.click(latestPromptJump("next"));
+				await act(() => user.click(latestPromptJump("next")));
 				expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
 			}
 
-			await user.click(latestPromptJump("previous"));
+			await act(() => user.click(latestPromptJump("previous")));
 			await flushLayout();
 			scrollByWheel(800);
 			expect((await visibleRowsAfterLayout())[0]).toBe("message:5");
@@ -1147,10 +1204,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	);
 
 	it("keeps the reader's place just above a pinned prompt as the reply grows", async () => {
-		const { rerenderStage } = renderTimeline(
-			{ messages: mockScrollHistory },
-			() => <VisibleRows />,
-		);
+		const { rerenderStage } = renderWithVisibleRows();
 		const messages = [...mockScrollHistory, mockSplitTurn[0]];
 		rerenderStage(startingStage(messages));
 		await flushLayout();

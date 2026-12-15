@@ -75,8 +75,8 @@ type MessageScrollerRefs = {
   visibleMessageIdsRef: React.RefObject<Set<string>>
   handledScrollAnchorsRef: React.RefObject<WeakSet<HTMLElement>>
   // LOCAL CHANGE: set by a user's disclosure toggle. While set, the view does
-  // not start following. Every user scroll, scroll command, and new turn must
-  // clear it. The anchor hold must not, so scrollToElement does not.
+  // not start following. User scrolls, scroll commands and local sends clear it.
+  // The anchor hold must not, so scrollToElement does not.
   followSuppressedRef: React.RefObject<boolean>
   // LOCAL CHANGE: the row whose end a toggle scrolled into view, and its
   // size then. scrollToElement and any scroll up clear it.
