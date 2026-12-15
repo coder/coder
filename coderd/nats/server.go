@@ -84,9 +84,9 @@ func startEmbeddedServer(logger slog.Logger, opts *natsserver.Options) (*natsser
 	// includes message payloads.
 	ns.SetLoggerV2(serverLogger{logger: logger.Named("server")}, true, false, false)
 	// Read before Start, which writes the resolved random port back to opts.
-	wantRoutes := opts.Cluster.Port != 0
+	clusterPort := opts.Cluster.Port
 	go ns.Start()
-	if !waitForReady(ns, wantRoutes, readyTimeout) {
+	if !waitForReady(ns, clusterPort, readyTimeout) {
 		ns.Shutdown()
 		ns.WaitForShutdown()
 		return nil, xerrors.Errorf("embedded nats server not ready within %s", readyTimeout)
@@ -99,12 +99,11 @@ func startEmbeddedServer(logger slog.Logger, opts *natsserver.Options) (*natsser
 // almost always runs before Start opens the listeners, so it adds 25ms to
 // every startup. Poll the client and route listeners at a finer interval
 // first, then let ReadyForConnections make the final decision across every
-// listener it tracks. wantRoutes reports whether a route listener is
-// configured.
-func waitForReady(ns *natsserver.Server, wantRoutes bool, timeout time.Duration) bool {
+// listener it tracks. A zero cluster port disables the route listener.
+func waitForReady(ns *natsserver.Server, clusterPort int, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if ns.Addr() != nil && (!wantRoutes || ns.ClusterAddr() != nil) {
+		if ns.Addr() != nil && (clusterPort == 0 || ns.ClusterAddr() != nil) {
 			return ns.ReadyForConnections(time.Until(deadline))
 		}
 		time.Sleep(readyPollInterval)

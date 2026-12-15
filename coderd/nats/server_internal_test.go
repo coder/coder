@@ -86,7 +86,7 @@ func TestWaitForReadyTimeout(t *testing.T) {
 
 	const timeout = 50 * time.Millisecond
 	start := time.Now()
-	require.False(t, waitForReady(ns, true, timeout))
+	require.False(t, waitForReady(ns, sopts.Cluster.Port, timeout))
 	elapsed := time.Since(start)
 	require.GreaterOrEqual(t, elapsed, timeout)
 	require.Less(t, elapsed, testutil.WaitShort)
