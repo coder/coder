@@ -22,7 +22,8 @@ import { useProxy } from "#/contexts/ProxyContext";
 const previewSignInNeeded = "coder-preview-sign-in-needed";
 
 // New server permissions must not automatically apply to agent-initiated loads.
-// Keep the toolbar copy in sync with the permissions this set excludes from previewhost.strictSandbox.
+// Keep the toolbar text in sync with the tokens this set excludes from
+// previewhost.strictSandbox.
 const restrictedSandboxTokens = new Set([
 	"allow-scripts",
 	"allow-same-origin",

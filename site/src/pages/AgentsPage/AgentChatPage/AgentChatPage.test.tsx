@@ -1286,7 +1286,7 @@ describe("AgentChatPage", () => {
 			expect(frame).toHaveFocus();
 		});
 
-		it("relabels one preview when two frames open the same URL before a render", async () => {
+		it("relabels one preview when two WebSocket messages open the same URL before a render", async () => {
 			const { publish } = await renderLiveChat();
 			await publish(previewEvents(12, "First"), previewEvents(14, "Second"));
 			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
@@ -1294,7 +1294,7 @@ describe("AgentChatPage", () => {
 			expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe(tabs[0].id);
 		});
 
-		it("opens each matching URL in a frame and selects the last matching preview", async () => {
+		it("opens matching URLs from one WebSocket message and selects the last matching preview", async () => {
 			const { publish } = await renderLiveChat();
 			await publish([
 				...previewEvents(12, "First"),

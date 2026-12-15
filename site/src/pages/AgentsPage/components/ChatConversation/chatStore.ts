@@ -242,17 +242,20 @@ export const createChatStore = (): ChatStore => {
 	let catchUpDone = false;
 
 	const emit = (): void => {
-		if (liveMessages.length > 0) {
-			// A later history_reset in this batch may have deleted some messages.
-			const added = liveMessages
-				.splice(0)
-				.filter((message) => state.messagesByID.has(message.id));
-			for (const listener of liveMessageListeners) {
-				listener(added);
+		try {
+			if (liveMessages.length > 0) {
+				// A later history_reset in this batch may have deleted some messages.
+				const added = liveMessages
+					.splice(0)
+					.filter((message) => state.messagesByID.has(message.id));
+				for (const listener of liveMessageListeners) {
+					listener(added);
+				}
 			}
-		}
-		for (const listener of listeners) {
-			listener();
+		} finally {
+			for (const listener of listeners) {
+				listener();
+			}
 		}
 	};
 

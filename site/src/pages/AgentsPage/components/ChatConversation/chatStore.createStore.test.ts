@@ -162,6 +162,24 @@ describe("subscribeLiveMessages", () => {
 		expect(received).toEqual([mockLiveMessage]);
 	});
 
+	it("notifies subscribers even when a live message listener throws", () => {
+		const store = createChatStore();
+		store.applyServerChatStatus("running");
+		const received: TypesGen.ChatMessage[] = [];
+		store.subscribe(() =>
+			received.push(...store.getSnapshot().messagesByID.values()),
+		);
+		store.subscribeLiveMessages(() => {
+			throw new Error("live listener failed");
+		});
+
+		const mockMessage = makeMessage(1, "tool", "live");
+		expect(() => store.upsertDurableMessages([mockMessage])).toThrow(
+			"live listener failed",
+		);
+		expect(received).toEqual([mockMessage]);
+	});
+
 	it("omits messages deleted by a history reset in the same batch", () => {
 		const store = createChatStore();
 		const received: TypesGen.ChatMessage[] = [];
