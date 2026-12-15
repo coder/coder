@@ -406,22 +406,10 @@ export const mockAIModelSiteWidePrice: AIModelTokenPrices = {
 	cache_write_price: 1_250_000,
 };
 
+/** `mockAIModelGPT5` with both prices set and a disabled configuration. */
 export const mockAIModel: AIModel = {
-	id: "ai-model-gpt5",
-	organization_id: "org-1",
-	provider: {
-		id: "prov-openai",
-		name: "openai",
-		display_name: "OpenAI",
-		type: "openai",
-		deleted: false,
-	},
-	model: "gpt-5",
-	display_name: "GPT-5",
-	state: "active",
-	org_price_id: "org-price-1",
+	...mockAIModelGPT5,
 	org_price: mockAIModelOrgPrice,
-	price_source: "organization",
 	site_wide_price: mockAIModelSiteWidePrice,
 	coder_agents_configurations: [
 		mockGPT5,
@@ -431,8 +419,6 @@ export const mockAIModel: AIModel = {
 			display_name: "GPT-5 (low effort)",
 		},
 	],
-	created_at: now,
-	updated_at: now,
 };
 
 export const mockAIModelWithSiteWidePrice: AIModel = {

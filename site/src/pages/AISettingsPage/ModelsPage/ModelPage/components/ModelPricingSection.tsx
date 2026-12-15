@@ -1,7 +1,6 @@
 import type { AIModelTokenPrices } from "#/api/typesGenerated";
-import { formatPricePerMillionTokens } from "#/modules/aiModels/knownModels/catalog";
+import { formatMicrosPerMillionTokens } from "#/modules/aiModels/knownModels/catalog";
 import { SettingsSection } from "#/pages/AISettingsPage/components/SettingsSection";
-import { microsToDollars } from "#/utils/currency";
 import type { ModelPricing } from "../modelPricing";
 
 const priceFields: ReadonlyArray<[string, keyof AIModelTokenPrices]> = [
@@ -10,14 +9,6 @@ const priceFields: ReadonlyArray<[string, keyof AIModelTokenPrices]> = [
 	["Cache read", "cache_read_price"],
 	["Cache write", "cache_write_price"],
 ];
-
-const formatPrice = (micros: number | null): string => {
-	if (micros === null) {
-		return "Not set";
-	}
-	const price = formatPricePerMillionTokens(microsToDollars(micros));
-	return `${price.belowThreshold ? "<$" : "$"}${price.value}`;
-};
 
 type ModelPricingSectionProps = {
 	pricing: ModelPricing;
@@ -45,8 +36,8 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 				<PriceTable
 					label={
 						pricing.source === "custom"
-							? "Site-wide custom price"
-							: "Site-wide default price"
+							? "Inherited site-wide price (custom)"
+							: "Inherited site-wide price (default)"
 					}
 					price={pricing.price}
 				/>
@@ -79,7 +70,9 @@ const PriceTable: React.FC<PriceTableProps> = ({ label, price }) => (
 			{priceFields.map(([fieldLabel, key]) => (
 				<div key={key} className="flex flex-col gap-1">
 					<dt className="text-sm text-content-secondary">{fieldLabel}</dt>
-					<dd className="m-0 text-sm font-medium">{formatPrice(price[key])}</dd>
+					<dd className="m-0 text-sm font-medium">
+						{formatMicrosPerMillionTokens(price[key])}
+					</dd>
 				</div>
 			))}
 		</dl>
