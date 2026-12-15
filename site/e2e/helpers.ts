@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Server } from "node:http";
@@ -954,10 +954,11 @@ export const createServer = async (port: number): Promise<MockServer> => {
 	};
 };
 
+// The timeout stays below the 30s hook timeout so this error is reported.
 async function waitForPort(
 	port: number,
 	host = "0.0.0.0",
-	timeout = 60_000,
+	timeout = 20_000,
 ): Promise<void> {
 	const start = Date.now();
 	while (Date.now() - start < timeout) {
@@ -969,19 +970,34 @@ async function waitForPort(
 		await new Promise((resolve) => setTimeout(resolve, 1000)); // Wait 1 second before retrying
 	}
 	throw new Error(
-		`Timeout: port ${port} is still in use after ${timeout / 1000} seconds.`,
+		`Timeout: port ${port} is still in use after ${timeout / 1000} seconds.\n${describePortHolders(port)}`,
 	);
 }
 
+// Best-effort list of sockets bound to the port, to show who holds it.
+function describePortHolders(port: number): string {
+	if (process.platform !== "linux") {
+		return "";
+	}
+	try {
+		return execFileSync("ss", ["-tanp", `( sport = :${port} )`], {
+			encoding: "utf8",
+			timeout: 5_000,
+		});
+	} catch (err) {
+		return `ss failed: ${err instanceof Error ? err.message : String(err)}`;
+	}
+}
+
 function isPortAvailable(port: number, host = "0.0.0.0"): Promise<boolean> {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		const probe = net
 			.createServer()
 			.once("error", (err: NodeJS.ErrnoException) => {
 				if (err.code === "EADDRINUSE") {
-					resolve(false); // port is in use
+					resolve(false);
 				} else {
-					resolve(false); // some other error occurred
+					reject(err);
 				}
 			})
 			.once("listening", () => {
