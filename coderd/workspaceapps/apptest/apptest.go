@@ -880,7 +880,12 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 
 				ctx := testutil.Context(t, testutil.WaitLong)
 
-				var reqHeaders http.Header
+				// The app can be hit by more than one request at a time, so
+				// guard the headers it records.
+				var (
+					reqHeadersMu sync.Mutex
+					reqHeaders   http.Header
+				)
 				// Setup an HTTP handler which is the "app"; this handler conditionally responds
 				// to requests based on the CORS behavior
 				appDetails := setupProxyTest(t, &DeploymentOptions{
@@ -889,7 +894,9 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 						assert.ErrorIs(t, err, http.ErrNoCookie)
 
 						// Store the request headers for later assertions
-						reqHeaders = r.Header
+						reqHeadersMu.Lock()
+						reqHeaders = r.Header.Clone()
+						reqHeadersMu.Unlock()
 
 						switch tc.behavior {
 						case codersdk.CORSBehaviorPassthru:
@@ -945,7 +952,10 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				assert.Equal(t, tc.expectedStatusCode, resp.StatusCode)
 				assert.NoError(t, err)
 				if tc.checkRequestHeaders != nil {
-					tc.checkRequestHeaders(t, origin, reqHeaders)
+					reqHeadersMu.Lock()
+					gotHeaders := reqHeaders
+					reqHeadersMu.Unlock()
+					tc.checkRequestHeaders(t, origin, gotHeaders)
 				}
 				tc.checkResponseHeaders(t, origin, resp.Header)
 			})
