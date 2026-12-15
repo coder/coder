@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -47,6 +48,9 @@ var (
 	ErrSystemUser    = xerrors.New("system user")
 	ErrAmbiguousAuth = xerrors.New("both key and key_id set; exactly one required")
 
+	ErrKeyScopeNotAllowed   = xerrors.New("key scope not allowed")
+	ErrInvalidTokenAudience = xerrors.New("invalid token audience")
+
 	ErrNoExternalAuthLinkFound = xerrors.New("no external auth link found")
 )
 
@@ -72,6 +76,7 @@ type store interface {
 
 	// Authorizer-related queries.
 	GetAPIKeyByID(ctx context.Context, id string) (database.APIKey, error)
+	GetOAuth2ProviderAppTokenByAPIKeyID(ctx context.Context, apiKeyID string) (database.OAuth2ProviderAppToken, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (database.User, error)
 }
 
@@ -83,6 +88,8 @@ type Server struct {
 	store               store
 	logger              slog.Logger
 	externalAuthConfigs map[string]*externalauth.Config
+	// accessURL is the OAuth2 audience expected on provider app tokens.
+	accessURL string
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -108,6 +115,7 @@ func NewServer(lifecycleCtx context.Context, store store, logger slog.Logger, ac
 		store:               store,
 		logger:              logger,
 		externalAuthConfigs: eac,
+		accessURL:           accessURL,
 		structuredLogging:   bridgeCfg.StructuredLogging.Value(),
 		aiSeatTracker:       aiSeatTracker,
 	}
@@ -615,6 +623,21 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 	// Key secret matches (skipped for delegated callers).
 	if !delegated && !apikey.ValidateHash(key.HashedSecret, keySecret) {
 		return nil, ErrInvalidKey
+	}
+
+	// Key is allowed at AI Gateway. Run after the secret check.
+	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+		return nil, ErrKeyScopeNotAllowed
+	}
+	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
+		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
+		switch {
+		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch), errors.Is(err, sql.ErrNoRows):
+			return nil, ErrInvalidTokenAudience
+		case err != nil:
+			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
+			return nil, xerrors.Errorf("validate OAuth2 token audience for key %s: %w", keyID, err)
+		}
 	}
 
 	// User exists.
