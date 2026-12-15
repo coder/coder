@@ -39,10 +39,7 @@ type responsesTestMode struct {
 	proxy  bool
 }
 
-var (
-	responsesInterceptOnly = []responsesTestMode{{}}
-	responsesAllModes      = []responsesTestMode{{}, {suffix: "_proxy", proxy: true}}
-)
+var responsesAllModes = []responsesTestMode{{}, {suffix: "_proxy", proxy: true}}
 
 func TestResponsesOutputMatchesUpstream(t *testing.T) {
 	t.Parallel()
@@ -53,6 +50,7 @@ func TestResponsesOutputMatchesUpstream(t *testing.T) {
 		streaming            bool
 		expectModel          string
 		expectPromptRecorded string
+		expectErrorContains  string
 		expectToolRecorded   *recorder.ToolUsageRecord
 		expectTokenUsage     *recorder.TokenUsageRecord
 		// expectCorrelatingToolCallID is the call_id of the tool result that
@@ -406,6 +404,7 @@ func TestResponsesOutputMatchesUpstream(t *testing.T) {
 		{
 			name:                 "streaming_conversation",
 			fixture:              fixtures.OaiResponsesStreamingConversation,
+			expectErrorContains:  "Conversation with id 'conv_695fa1132770819795d013275c77e8380108ce40c6fb22bd' not found.",
 			streaming:            true,
 			expectModel:          "gpt-4o-mini",
 			expectPromptRecorded: "explain why this is funny.",
@@ -436,6 +435,7 @@ func TestResponsesOutputMatchesUpstream(t *testing.T) {
 			streaming:            true,
 			expectModel:          "gpt-6.7",
 			expectPromptRecorded: "hello_stream_error",
+			expectErrorContains:  "Something went wrong",
 			expectedClient:       aibclient.Unknown,
 		},
 		{
@@ -444,6 +444,7 @@ func TestResponsesOutputMatchesUpstream(t *testing.T) {
 			streaming:            true,
 			expectModel:          "gpt-6.7",
 			expectPromptRecorded: "hello_stream_failure",
+			expectErrorContains:  "The model failed to generate a response.",
 			expectedClient:       aibclient.Unknown,
 		},
 
@@ -476,11 +477,7 @@ func TestResponsesOutputMatchesUpstream(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		modes := responsesAllModes
-		if tc.streaming {
-			modes = responsesInterceptOnly
-		}
-		for _, mode := range modes {
+		for _, mode := range responsesAllModes {
 			t.Run(tc.name+mode.suffix, func(t *testing.T) {
 				t.Parallel()
 				proxy := mode.proxy
@@ -516,6 +513,15 @@ func TestResponsesOutputMatchesUpstream(t *testing.T) {
 				require.Equal(t, tc.userAgent, intc.UserAgent)
 				require.Equal(t, string(tc.expectedClient), intc.Client)
 				require.Equal(t, tc.expectCorrelatingToolCallID, intc.CorrelatingToolCallID)
+				if proxy {
+					end := bridgeServer.Recorder.RecordedInterceptionEnd(intc.ID)
+					require.NotNil(t, end)
+					if tc.expectErrorContains != "" {
+						require.Contains(t, end.ErrorMessage, tc.expectErrorContains)
+					} else {
+						require.Empty(t, end.ErrorMessage)
+					}
+				}
 
 				recordedPrompts := bridgeServer.Recorder.RecordedPromptUsages()
 				if tc.expectPromptRecorded != "" {
@@ -684,59 +690,62 @@ func TestResponsesStreamingRelaysWithoutInjectedTools(t *testing.T) {
 		{name: "LF", stream: lf},
 		{name: "CRLF", stream: crlf},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		for _, mode := range responsesAllModes {
+			t.Run(tc.name+mode.suffix, func(t *testing.T) {
+				t.Parallel()
+				proxy := mode.proxy
 
-			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
-			t.Cleanup(cancel)
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
 
-			events := splitSSEEvents(tc.stream)
-			require.Greater(t, len(events), 2)
-			head := bytes.Join(events[:2], nil)
-			tail := bytes.Join(events[2:], nil)
+				events := splitSSEEvents(tc.stream)
+				require.Greater(t, len(events), 2)
+				head := bytes.Join(events[:2], nil)
+				tail := bytes.Join(events[2:], nil)
 
-			release := make(chan struct{})
-			var releaseOnce sync.Once
-			releaseUpstream := func() { releaseOnce.Do(func() { close(release) }) }
+				release := make(chan struct{})
+				var releaseOnce sync.Once
+				releaseUpstream := func() { releaseOnce.Do(func() { close(release) }) }
 
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "text/event-stream")
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write(head)
-				w.(http.Flusher).Flush()
-				select {
-				case <-release:
-				case <-r.Context().Done():
-					return
-				}
-				_, _ = w.Write(tail)
-			}))
-			t.Cleanup(upstream.Close)
-			t.Cleanup(releaseUpstream)
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write(head)
+					w.(http.Flusher).Flush()
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+					_, _ = w.Write(tail)
+				}))
+				t.Cleanup(upstream.Close)
+				t.Cleanup(releaseUpstream)
 
-			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(proxy))
 
-			// Bound the wait with ctx: a buffered bridge never sends headers while
-			// upstream is held back.
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, bridgeServer.URL+pathOpenAIResponses, bytes.NewReader(fix.Request()))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := http.DefaultClient.Do(req)
-			require.NoError(t, err, "bridge did not relay headers while upstream was mid-stream")
-			defer resp.Body.Close()
-			require.Equal(t, http.StatusOK, resp.StatusCode)
-			require.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+				// Bound the wait with ctx: a buffered bridge never sends headers while
+				// upstream is held back.
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, bridgeServer.URL+pathOpenAIResponses, bytes.NewReader(fix.Request()))
+				require.NoError(t, err)
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := http.DefaultClient.Do(req)
+				require.NoError(t, err, "bridge did not relay headers while upstream was mid-stream")
+				defer resp.Body.Close()
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				require.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
 
-			got := make([]byte, len(head))
-			_, err = io.ReadFull(resp.Body, got)
-			require.NoError(t, err)
-			require.Equal(t, string(head), string(got))
+				got := make([]byte, len(head))
+				_, err = io.ReadFull(resp.Body, got)
+				require.NoError(t, err)
+				require.Equal(t, string(head), string(got))
 
-			releaseUpstream()
-			rest, err := io.ReadAll(resp.Body)
-			require.NoError(t, err)
-			require.Equal(t, string(tc.stream), string(got)+string(rest))
-		})
+				releaseUpstream()
+				rest, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				require.Equal(t, string(tc.stream), string(got)+string(rest))
+			})
+		}
 	}
 }
 
@@ -1038,6 +1047,8 @@ func TestUpstreamError(t *testing.T) {
 			statusCode:  http.StatusBadRequest,
 			contentType: "application/json",
 			body:        responsesError,
+			wantType:    recorder.ErrorTypeBadRequest,
+			wantMessage: "Something went wrong",
 		},
 		{
 			name:        "blocking_non_responses_error",
@@ -1054,15 +1065,13 @@ func TestUpstreamError(t *testing.T) {
 			statusCode:  http.StatusBadGateway,
 			contentType: "text/plain",
 			body:        nonResponsesError,
+			wantType:    recorder.ErrorTypeServerError,
+			wantMessage: nonResponsesError,
 		},
 	}
 
 	for _, tc := range tests {
-		modes := responsesAllModes
-		if tc.streaming {
-			modes = responsesInterceptOnly
-		}
-		for _, mode := range modes {
+		for _, mode := range responsesAllModes {
 			t.Run(tc.name+mode.suffix, func(t *testing.T) {
 				t.Parallel()
 				proxy := mode.proxy
@@ -1454,11 +1463,7 @@ func TestResponsesModelThoughts(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		modes := responsesInterceptOnly
-		if fixtures.Parse(t, tc.fixture).Has(fixtures.SectionNonStreaming) {
-			modes = responsesAllModes
-		}
-		for _, mode := range modes {
+		for _, mode := range responsesAllModes {
 			t.Run(tc.name+mode.suffix, func(t *testing.T) {
 				t.Parallel()
 				proxy := mode.proxy
