@@ -9,7 +9,7 @@ import {
 	type ModelSelectorOption,
 } from "#/modules/aiModels/ModelSelector";
 import { getModelLabel } from "../utils/modelOptions";
-import { pickReasoningEffort } from "../utils/reasoningEffort";
+import { resolveReasoningEffort } from "../utils/reasoningEffort";
 import { ModelOverrideAlerts } from "./ModelOverrideAlerts";
 import { SectionHeader } from "./SectionHeader";
 
@@ -242,9 +242,9 @@ export const PersonalModelOverrideRow: React.FC<
 	);
 	const selectedReasoningEffort =
 		form.values.mode === "model" && selectedModelOption
-			? pickReasoningEffort(
+			? resolveReasoningEffort(
 					form.values.reasoning_effort,
-					selectedModelOption.reasoningEfforts ?? [],
+					selectedModelOption.reasoningEfforts,
 					selectedModelOption.reasoningEffortDefault,
 				)
 			: undefined;
@@ -274,9 +274,9 @@ export const PersonalModelOverrideRow: React.FC<
 						let reasoningEffort = "";
 						if (option) {
 							reasoningEffort =
-								pickReasoningEffort(
-									"",
-									option.reasoningEfforts ?? [],
+								resolveReasoningEffort(
+									undefined,
+									option.reasoningEfforts,
 									option.reasoningEffortDefault,
 								) ?? "";
 						}

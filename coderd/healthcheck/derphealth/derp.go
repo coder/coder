@@ -263,12 +263,10 @@ func (r *NodeReport) derpURL() *url.URL {
 }
 
 func (r *NodeReport) Run(ctx context.Context) {
-	// If there already is a deadline set on the context, do not override it.
-	if _, ok := ctx.Deadline(); !ok {
-		dCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		ctx = dCtx
-	}
+	// Both checks retry until ctx ends. Without this limit, a node that never
+	// answers holds the report until the caller's deadline.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 
 	r.Severity = health.SeverityOK
 	r.ClientLogs = [][]string{}

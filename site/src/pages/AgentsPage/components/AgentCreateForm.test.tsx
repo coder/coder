@@ -64,6 +64,10 @@ import { persistedAttachmentsStorageKey } from "../hooks/useFileAttachments";
 import { readAgentAttachmentText } from "../utils/fileAttachmentLimits";
 import { mcpSelectionStorageKey } from "../utils/mcpSelection";
 import {
+	getReasoningEffortForModel,
+	saveReasoningEffortForModel,
+} from "../utils/reasoningEffort";
+import {
 	AgentCreateForm,
 	type CreateChatOptions,
 	draftStorageKeys,
@@ -1167,5 +1171,41 @@ describe("AgentCreateForm project actions", () => {
 			source: "project",
 			name: "triage",
 		});
+	});
+});
+
+describe("AgentCreateForm reasoning effort", () => {
+	it("sends a stored effort the model stopped offering at the nearest selectable level", async () => {
+		const mockReasoningModel: TypesGen.ChatModel = {
+			...MockDefaultChatModel,
+			reasoning_efforts: ["low", "medium", "high"],
+			default_reasoning_effort: "medium",
+		};
+		const queryClient = createQueryClient();
+		queryClient.setQueryData(
+			organizationChatModelsKey(MockDefaultOrganization.id),
+			{ ...mockModelCatalog, models: [mockReasoningModel] },
+		);
+		queryClient.setQueryData(
+			userChatPersonalModelOverridesKey(MockDefaultOrganization.id, "me"),
+			{
+				...MockUnsetUserChatPersonalModelOverrides,
+				root: {
+					context: "root",
+					mode: "model",
+					model_config_id: mockReasoningModel.id,
+					reasoning_effort: "low",
+					is_set: true,
+				},
+			},
+		);
+		saveReasoningEffortForModel(mockReasoningModel.id, "max");
+		const { onCreateChat } = renderForm({}, { queryClient });
+
+		await submitMessage("think as hard as the model allows");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).reasoningEffort).toBe("high");
+		expect(getReasoningEffortForModel(mockReasoningModel.id)).toBe("max");
 	});
 });

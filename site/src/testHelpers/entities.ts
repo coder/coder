@@ -542,6 +542,8 @@ export const MockUserPreferenceSettings: TypesGen.UserPreferenceSettings = {
 	code_diff_display_mode: "auto",
 	collapse_assistant_steps: false,
 	agent_chat_send_shortcut: "enter",
+	agent_chat_overview_open: true,
+	chat_overview_section_order: [],
 };
 
 export const MockUserChatCompactionThresholds: TypesGen.UserChatCompactionThresholds =
@@ -1176,7 +1178,7 @@ export const MockWorkspaceAgentLogSource: TypesGen.WorkspaceAgentLogSource = {
 	workspace_agent_id: "",
 };
 
-const MockWorkspaceAgentScript: TypesGen.WorkspaceAgentScript = {
+export const MockWorkspaceAgentScript: TypesGen.WorkspaceAgentScript = {
 	id: "08eaca83-1221-4fad-b882-d1136981f54d",
 	log_source_id: MockWorkspaceAgentLogSource.id,
 	cron: "",

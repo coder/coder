@@ -2,8 +2,8 @@ import { cn } from "cn";
 import isEqual from "lodash/isEqual";
 import { createElement, isValidElement, memo } from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { dracula } from "react-syntax-highlighter/dist/cjs/styles/prism";
+// PrismAsync loads the grammars on first use. Prism would bundle all of them.
+import { PrismAsync as SyntaxHighlighter } from "react-syntax-highlighter";
 import gfm from "remark-gfm";
 import { Link } from "#/components/Link/Link";
 import {
@@ -69,7 +69,6 @@ export const Markdown: React.FC<MarkdownProps> = (props) => {
 
 					return match ? (
 						<SyntaxHighlighter
-							style={dracula}
 							language={match[1].toLowerCase() ?? "language-shell"}
 							useInlineStyles={false}
 							codeTagProps={{ style: {} }}

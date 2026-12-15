@@ -513,8 +513,6 @@ func TestAgent_Stats_Magic(t *testing.T) {
 				t.Skip("JetBrains tracking is only supported on Linux")
 			}
 
-			ctx := testutil.Context(t, testutil.WaitLong)
-
 			// JetBrains tracking works by looking at the process name listening on the
 			// forwarded port.  If the process's command line includes the magic string
 			// we are looking for, then we assume it is a JetBrains editor.  So when we
@@ -537,9 +535,10 @@ func TestAgent_Stats_Magic(t *testing.T) {
 
 			// The echo server prints its port as the first line.
 			sc := bufio.NewScanner(stdout)
-			sc.Scan()
+			require.True(t, sc.Scan(), "echo server did not print its port: %v", sc.Err())
 			remotePort := sc.Text()
 
+			ctx := testutil.Context(t, testutil.WaitLong)
 			sink := testutil.NewFakeSink(t)
 			logger := slog.Make(sink).Leveled(slog.LevelInfo).FlightRecorder(1)
 			logger.Debug(ctx, "making sure there is at least one debug log")
@@ -2264,6 +2263,13 @@ func TestAgent_OrderedStartupScripts(t *testing.T) {
 func TestAgent_Lifecycle(t *testing.T) {
 	t.Parallel()
 
+	requireLifecyclePrefix := func(t *testing.T, client *agenttest.Client, want []codersdk.WorkspaceAgentLifecycle) {
+		t.Helper()
+		got := client.WaitForLifecycle(want[len(want)-1])
+		require.GreaterOrEqual(t, len(got), len(want))
+		require.Equal(t, want, got[:len(want)])
+	}
+
 	t.Run("StartTimeout", func(t *testing.T) {
 		t.Parallel()
 
@@ -2280,13 +2286,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleStartTimeout,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("StartError", func(t *testing.T) {
@@ -2305,13 +2305,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleStartError,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("Ready", func(t *testing.T) {
@@ -2330,12 +2324,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleReady,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return len(got) > 0 && got[len(got)-1] == want[len(want)-1]
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
+		got := client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 		require.Equal(t, want, got)
 	})
 
@@ -2350,9 +2339,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2371,13 +2358,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShuttingDown,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownTimeout", func(t *testing.T) {
@@ -2391,9 +2372,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2413,13 +2392,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShutdownTimeout,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownError", func(t *testing.T) {
@@ -2433,9 +2406,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2455,13 +2426,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShutdownError,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownScriptOnce", func(t *testing.T) {
@@ -2803,6 +2768,87 @@ func TestAgent_ReconnectingPTY(t *testing.T) {
 					require.NoError(t, err)
 				}
 			}
+		})
+	}
+}
+
+// TestAgent_ReconnectingPTYExited ensures that reconnecting to a session whose
+// process has exited does not run the command again, and that its status
+// reports the exit.
+func TestAgent_ReconnectingPTYExited(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("ConPTY appears to be inconsistent on Windows.")
+	}
+
+	_, err := exec.LookPath("screen")
+	hasScreen := err == nil
+
+	for _, backendType := range []string{"buffered", "screen"} {
+		t.Run(backendType, func(t *testing.T) {
+			t.Parallel()
+			if backendType == "screen" {
+				if runtime.GOOS != "linux" {
+					t.Skipf("`screen` is not supported on %s", runtime.GOOS)
+				} else if !hasScreen {
+					t.Skip("`screen` not found")
+				}
+			}
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			//nolint:dogsled // Only the agent connection is needed.
+			conn, _, _, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+
+			runsFile := filepath.Join(t.TempDir(), "runs")
+			command := fmt.Sprintf("echo ran >> %s; echo done; exit 3", runsFile)
+			id := uuid.New()
+
+			_, err := conn.ReconnectingPTYStatus(ctx, id)
+			require.Error(t, err, "unknown session")
+
+			for i := range 3 {
+				netConn, err := conn.ReconnectingPTY(ctx, id, 80, 80, command, func(arp *workspacesdk.AgentReconnectingPTYInit) {
+					arp.BackendType = backendType
+				})
+				require.NoError(t, err)
+				output, err := io.ReadAll(netConn)
+				_ = netConn.Close()
+				require.NoError(t, err)
+				if i == 0 || backendType == "buffered" {
+					// The buffered backend replays the finished session's output.
+					require.Contains(t, string(output), "done", "connection %d", i)
+				}
+
+				// The session is marked finished before the connection closes.
+				status, err := conn.ReconnectingPTYStatus(ctx, id)
+				require.NoError(t, err)
+				require.True(t, status.Exited, "connection %d", i)
+				if backendType == "buffered" {
+					require.NotNil(t, status.ExitCode)
+					require.Equal(t, 3, *status.ExitCode)
+				} else {
+					require.Nil(t, status.ExitCode)
+				}
+			}
+
+			runs, err := os.ReadFile(runsFile)
+			require.NoError(t, err)
+			require.Equal(t, "ran\n", string(runs))
+
+			// A running session is not exited.
+			runningID := uuid.New()
+			netConn, err := conn.ReconnectingPTY(ctx, runningID, 80, 80, "sleep 300", func(arp *workspacesdk.AgentReconnectingPTYInit) {
+				arp.BackendType = backendType
+			})
+			require.NoError(t, err)
+			defer netConn.Close()
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				status, err := conn.ReconnectingPTYStatus(ctx, runningID)
+				if !assert.NoError(c, err) {
+					return
+				}
+				assert.False(c, status.Exited)
+			}, testutil.WaitShort, testutil.IntervalFast)
 		})
 	}
 }

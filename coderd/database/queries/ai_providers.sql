@@ -6,18 +6,6 @@ FROM
 WHERE
     id = @id::uuid AND deleted = FALSE;
 
--- name: GetAIProviderByIDForReferenceLock :one
-SELECT
-    *
-FROM
-    ai_providers
-WHERE
-    id = @id::uuid AND deleted = FALSE
--- Lock the provider row until the model-config write completes. The
--- transaction alone does not stop a concurrent soft-delete or disable
--- between validation and writing the model config reference.
-FOR SHARE;
-
 -- name: GetAIProviderByName :one
 SELECT
     *
@@ -41,23 +29,35 @@ ORDER BY
 
 -- name: GetAIProviderSummaries :many
 SELECT DISTINCT ON (name)
-    id,
-    type,
-    name,
-    display_name,
-    icon,
-    enabled,
-    deleted,
-    created_at,
-    updated_at
+    *
 FROM
-    ai_providers
+    ai_provider_summaries
 WHERE
     @include_deleted::boolean OR NOT deleted
 ORDER BY
     name ASC,
     deleted ASC,
     updated_at DESC;
+
+-- name: GetAIProviderSummaryByID :one
+SELECT
+    *
+FROM
+    ai_provider_summaries
+WHERE
+    id = @id::uuid AND deleted = FALSE;
+
+-- name: GetAIProviderSummaryByIDForReferenceLock :one
+SELECT
+    *
+FROM
+    ai_provider_summaries
+WHERE
+    id = @id::uuid AND deleted = FALSE
+-- Lock the provider row until the model-config write completes. The
+-- transaction alone does not stop a concurrent soft-delete or disable
+-- between validation and writing the model config reference.
+FOR SHARE;
 
 -- name: InsertAIProvider :one
 INSERT INTO ai_providers (
@@ -69,7 +69,8 @@ INSERT INTO ai_providers (
     enabled,
     base_url,
     settings,
-    settings_key_id
+    settings_key_id,
+    supports_keyless_auth
 ) VALUES (
     @id::uuid,
     @type::ai_provider_type,
@@ -79,7 +80,8 @@ INSERT INTO ai_providers (
     @enabled::boolean,
     @base_url::text,
     sqlc.narg('settings')::text,
-    sqlc.narg('settings_key_id')::text
+    sqlc.narg('settings_key_id')::text,
+    @supports_keyless_auth::boolean
 )
 RETURNING
     *;
@@ -95,6 +97,7 @@ SET
     base_url = @base_url::text,
     settings = sqlc.narg('settings')::text,
     settings_key_id = sqlc.narg('settings_key_id')::text,
+    supports_keyless_auth = @supports_keyless_auth::boolean,
     updated_at = NOW()
 WHERE
     id = @id::uuid AND deleted = FALSE

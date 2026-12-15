@@ -572,7 +572,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 						<HeaderContent fileDiff={item.fileDiff} />
 					) : null
 				}
-				renderAnnotation={(annotation) =>
+				renderAnnotation={(...[annotation]) =>
 					"side" in annotation ? renderAnnotation?.(annotation) : null
 				}
 			/>

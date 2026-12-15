@@ -63,18 +63,23 @@ const lineBreakRemarkPlugins = [...chatRemarkPlugins, remarkBreaks];
 // keeps rendering the list elements and their props, such as an
 // ordered list's start value.
 const markdownRootClassName = cn(
-	// Top-level paragraphs carry the browser's default 1em margin, which
-	// would otherwise outweigh the block gap.
-	"space-y-3 [&>p]:my-0",
+	// Use space-y-[0px] so Streamdown's tailwind-merge drops its default
+	// space-y-4 while bypassing our v3-compat @utility space-y-* rule (which
+	// only matches numeric steps and overrides heading and block margins).
+	"space-y-[0px] [&>*]:my-0 [&>*+*]:mt-4",
+	"[&>:where(h1)+*]:mt-3 [&>:where(h2)+*]:mt-2.5 [&>:where(h3)+*]:mt-2 [&>:where(h4,h5,h6)+*]:mt-1.5",
+	"[&>*+h1]:mt-7 [&>*+h2]:mt-6 [&>*+h3]:mt-5 [&>*+hr]:mt-6 [&>hr+*]:mt-6",
 	// Streamdown places list markers inside the text box, so wrapped lines
 	// start under the marker. Outside markers align them with the item text.
 	"[&_ol]:list-outside [&_ol]:pl-6 [&_ul]:list-outside [&_ul]:pl-6",
+	"[&_li>ol]:mt-1 [&_li>ul]:mt-1",
 	// The checkbox replaces the marker only on task items, so mixed lists
 	// keep their other bullets and nested task lists keep their indent.
 	"[&_.task-list-item]:list-none",
 	// Streamdown renders every paragraph in a list item inline, which joins
 	// the paragraphs of a multi-paragraph item into one line.
-	"[&_li]:py-0.5 [&_li>p]:my-0 [&_li>p]:block [&_li>p+p]:mt-1",
+	"[&_li]:py-0.5 [&_li>p]:my-0 [&_li>p]:block [&_li>p+p]:mt-2",
+	"[&_blockquote>p]:my-0 [&_blockquote>p+p]:mt-2",
 );
 
 const noInlineNodes: readonly InlineNode[] = [];
@@ -183,32 +188,22 @@ const createComponents = (
 		// Headings scaled for a 13px base using a tight,
 		// Apple-like progression.
 		h1: ({ children }: MarkdownComponentProps) => (
-			<h1 className="mb-3 mt-5 text-xl font-semibold leading-snug first:mt-0">
-				{children}
-			</h1>
+			<h1 className="text-xl font-semibold leading-snug">{children}</h1>
 		),
 		h2: ({ children }: MarkdownComponentProps) => (
-			<h2 className="mb-2 mt-4 text-base font-semibold leading-snug first:mt-0">
-				{children}
-			</h2>
+			<h2 className="text-base font-semibold leading-snug">{children}</h2>
 		),
 		h3: ({ children }: MarkdownComponentProps) => (
-			<h3 className="mb-1.5 mt-3 text-[15px] font-semibold leading-snug first:mt-0">
-				{children}
-			</h3>
+			<h3 className="text-[15px] font-semibold leading-snug">{children}</h3>
 		),
 		h4: ({ children }: MarkdownComponentProps) => (
-			<h4 className="mb-1 mt-3 text-sm font-semibold leading-snug first:mt-0">
-				{children}
-			</h4>
+			<h4 className="text-sm font-semibold leading-snug">{children}</h4>
 		),
 		h5: ({ children }: MarkdownComponentProps) => (
-			<h5 className="mb-1 mt-2 text-[13px] font-semibold leading-snug first:mt-0">
-				{children}
-			</h5>
+			<h5 className="text-[13px] font-semibold leading-snug">{children}</h5>
 		),
 		h6: ({ children }: MarkdownComponentProps) => (
-			<h6 className="mb-1 mt-2 text-xs font-semibold leading-snug text-content-secondary first:mt-0">
+			<h6 className="text-xs font-semibold leading-snug text-content-secondary">
 				{children}
 			</h6>
 		),
@@ -257,26 +252,34 @@ const createComponents = (
 		),
 		// Horizontal rule: render a clean 1px solid line using theme
 		// tokens instead of the default border.
-		hr: () => <hr className="my-6 border-t" />,
+		hr: () => <hr className="border-t" />,
+		// Streamdown's default blockquote uses unmapped shadcn classes
+		// (border-muted-foreground/30, text-muted-foreground) that render
+		// with no accent color under our theme tokens.
+		blockquote: ({ children }: MarkdownComponentProps) => (
+			<blockquote className="border-l-2 border-border-secondary pl-4 text-content-secondary">
+				{children}
+			</blockquote>
+		),
 		// Table cells: streamdown defaults to text-sm (14px).
 		// Drop the explicit size so cells inherit the 13px base.
 		// The style carries the column alignment from the separator row.
 		th: ({ children, style }: MarkdownComponentProps) => (
 			<th
-				className="whitespace-nowrap px-4 py-2 text-left font-semibold"
+				className="whitespace-nowrap px-4 py-2 text-left font-semibold leading-5"
 				style={style}
 			>
 				{children}
 			</th>
 		),
 		td: ({ children, style }: MarkdownComponentProps) => (
-			<td className="px-4 py-2" style={style}>
+			<td className="px-4 py-2 leading-5" style={style}>
 				{children}
 			</td>
 		),
 		// Inline code only, fenced blocks are handled by the pre override.
 		code: ({ children }: MarkdownComponentProps) => (
-			<code className="rounded bg-surface-quaternary/25 px-1 py-0.5 font-mono text-content-primary">
+			<code className="rounded bg-surface-quaternary/25 px-1.5 py-0.5 font-mono text-xs font-normal leading-none text-content-primary">
 				{children}
 			</code>
 		),
@@ -344,7 +347,11 @@ const createComponents = (
 					return codeBlock;
 				}
 			}
-			return <pre>{getHastText(node)}</pre>;
+			return (
+				<pre className="overflow-x-auto rounded-md border bg-surface-primary px-3 py-2 font-mono text-xs font-normal leading-5">
+					{getHastText(node)}
+				</pre>
+			);
 		},
 	};
 };
@@ -379,10 +386,7 @@ export const Response = ({
 	return (
 		<div
 			ref={ref}
-			className={cn(
-				"text-[13px] leading-relaxed text-content-primary",
-				className,
-			)}
+			className={cn("text-[13px] leading-6 text-content-primary", className)}
 			{...props}
 		>
 			<InlineNodesContext value={inlineNodes ?? noInlineNodes}>

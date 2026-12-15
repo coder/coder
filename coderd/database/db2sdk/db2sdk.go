@@ -30,7 +30,6 @@ import (
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
-	"github.com/coder/coder/v2/coderd/x/skills"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/tailnet"
@@ -55,7 +54,7 @@ func AIProvider(row database.AIProvider, keys []database.AIProviderKey) (codersd
 		ID:          row.ID,
 		Type:        codersdk.AIProviderType(row.Type),
 		Name:        row.Name,
-		DisplayName: aiProviderDisplayName(row.Name, row.DisplayName),
+		DisplayName: AIProviderDisplayName(row.Name, row.DisplayName),
 		Icon:        row.Icon,
 		Enabled:     row.Enabled,
 		Deleted:     row.Deleted,
@@ -74,12 +73,12 @@ func AIProvider(row database.AIProvider, keys []database.AIProviderKey) (codersd
 
 // AIProviderFromSummary converts a summary row. The base URL, keys, and
 // settings stay empty.
-func AIProviderFromSummary(row database.GetAIProviderSummariesRow) codersdk.AIProvider {
+func AIProviderFromSummary(row database.AIProviderSummary) codersdk.AIProvider {
 	return codersdk.AIProvider{
 		ID:          row.ID,
 		Type:        codersdk.AIProviderType(row.Type),
 		Name:        row.Name,
-		DisplayName: aiProviderDisplayName(row.Name, row.DisplayName),
+		DisplayName: AIProviderDisplayName(row.Name, row.DisplayName),
 		Icon:        row.Icon,
 		Enabled:     row.Enabled,
 		Deleted:     row.Deleted,
@@ -89,7 +88,9 @@ func AIProviderFromSummary(row database.GetAIProviderSummariesRow) codersdk.AIPr
 	}
 }
 
-func aiProviderDisplayName(name string, displayName sql.NullString) string {
+// AIProviderDisplayName returns the provider's display name, or its name
+// when it has none.
+func AIProviderDisplayName(name string, displayName sql.NullString) string {
 	if displayName.Valid && displayName.String != "" {
 		return displayName.String
 	}
@@ -1911,6 +1912,7 @@ func ChatMessage(m database.ChatMessage) codersdk.ChatMessage {
 		CreatedAt:       m.CreatedAt,
 		Role:            codersdk.ChatMessageRole(m.Role),
 		QueuedMessageID: nullInt64Ptr(m.QueuedMessageID),
+		AutomationID:    nullUUIDPtr(m.AutomationID),
 	}
 	if m.Content.Valid {
 		parts, err := chatMessageParts(m)
@@ -2261,6 +2263,7 @@ func ChatWithDiffStatuses(
 		Labels:            labels,
 		ClientType:        codersdk.ChatClientType(c.ClientType),
 		LastError:         lastError,
+		AutomationID:      nullUUIDPtr(c.AutomationID),
 	}
 	if c.LastTurnSummary.Valid {
 		chat.LastTurnSummary = &c.LastTurnSummary.String
@@ -2739,7 +2742,7 @@ func WorkspaceBuildSecret(secret database.GetWorkspaceSecretsHistoryRow) codersd
 // so that the key can always be set. A skill stored before that check can
 // still fail it, and its content is returned as stored.
 func Skill(skill database.Skill) codersdk.Skill {
-	content, _ := skills.WithModelInvocable(skill.Content, skill.ModelInvocable)
+	content, _ := codersdk.SkillContentWithModelInvocable(skill.Content, skill.ModelInvocable)
 	return codersdk.Skill{
 		SkillMetadata: codersdk.SkillMetadata{
 			ID:             skill.ID,

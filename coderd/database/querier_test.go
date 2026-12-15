@@ -7796,11 +7796,12 @@ func TestGetChatOrganizationModelOverridesByContext(t *testing.T) {
 		Enabled:        true,
 		OrganizationID: availableOrg.ID,
 	})
-	require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+	_, err := db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
 		OrganizationID: availableOrg.ID,
 		Context:        "general",
 		ModelConfigID:  availableModel.ID,
-	}))
+	})
+	require.NoError(t, err)
 
 	// An override referencing a disabled model reports the model unavailable.
 	// dbgen coerces Enabled=false to true, so disable it after insertion.
@@ -7809,7 +7810,7 @@ func TestGetChatOrganizationModelOverridesByContext(t *testing.T) {
 		Model:          "bulk-disabled-" + uuid.NewString(),
 		OrganizationID: disabledOrg.ID,
 	})
-	_, err := db.UpdateChatModelConfig(ctx, database.UpdateChatModelConfigParams{
+	_, err = db.UpdateChatModelConfig(ctx, database.UpdateChatModelConfigParams{
 		ID:                   disabledModel.ID,
 		Model:                disabledModel.Model,
 		DisplayName:          disabledModel.DisplayName,
@@ -7821,11 +7822,12 @@ func TestGetChatOrganizationModelOverridesByContext(t *testing.T) {
 		AIProviderID:         disabledModel.AIProviderID,
 	})
 	require.NoError(t, err)
-	require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+	_, err = db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
 		OrganizationID: disabledOrg.ID,
 		Context:        "general",
 		ModelConfigID:  disabledModel.ID,
-	}))
+	})
+	require.NoError(t, err)
 
 	// Deleted organizations are excluded from the bulk read.
 	deletedOrg := dbgen.Organization(t, db, database.Organization{})
@@ -7834,11 +7836,12 @@ func TestGetChatOrganizationModelOverridesByContext(t *testing.T) {
 		Enabled:        true,
 		OrganizationID: deletedOrg.ID,
 	})
-	require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+	_, err = db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
 		OrganizationID: deletedOrg.ID,
 		Context:        "general",
 		ModelConfigID:  deletedOrgModel.ID,
-	}))
+	})
+	require.NoError(t, err)
 	require.NoError(t, db.UpdateOrganizationDeletedByID(ctx, database.UpdateOrganizationDeletedByIDParams{
 		ID:        deletedOrg.ID,
 		UpdatedAt: dbtime.Now(),
@@ -10589,6 +10592,61 @@ func TestUserSecretsSoftDeleteTrigger(t *testing.T) {
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "Cannot create user_secret for deleted user")
+}
+
+// Soft-deleting a user removes their chat automations, which would otherwise
+// keep running as them, and refuses new ones.
+func TestChatAutomationsSoftDeleteTrigger(t *testing.T) {
+	t.Parallel()
+
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+
+	org := dbgen.Organization(t, db, database.Organization{})
+	deleted := dbgen.User(t, db, database.User{})
+	kept := dbgen.User(t, db, database.User{})
+	deletedAutomation := dbgen.ChatAutomation(t, db, database.ChatAutomation{OrganizationID: org.ID, OwnerID: deleted.ID})
+	keptAutomation := dbgen.ChatAutomation(t, db, database.ChatAutomation{OrganizationID: org.ID, OwnerID: kept.ID})
+
+	require.NoError(t, db.UpdateUserDeletedByID(ctx, deleted.ID))
+
+	_, err := db.GetChatAutomationByID(ctx, deletedAutomation.ID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	_, err = db.GetChatAutomationByID(ctx, keptAutomation.ID)
+	require.NoError(t, err)
+
+	params := database.InsertChatAutomationParams{
+		OrganizationID:   org.ID,
+		OwnerID:          deleted.ID,
+		Name:             "after-delete",
+		Kind:             database.ChatAutomationKindSchedule,
+		Prompt:           "Do the task.",
+		TargetMode:       database.ChatAutomationTargetModeExistingChat,
+		ScheduleCron:     sql.NullString{String: "0 9 * * *", Valid: true},
+		ScheduleTimeZone: sql.NullString{String: "UTC", Valid: true},
+	}
+	_, err = db.InsertChatAutomation(ctx, params)
+	require.True(t, database.IsCheckViolation(err, database.CheckConstraint("chat_automation_owner_deleted")), "got %v", err)
+
+	// An open insert holds the owner row, so a soft delete cannot run its
+	// cleanup before the new row is visible to it.
+	conn, err := sqlDB.Conn(ctx)
+	require.NoError(t, err)
+	defer conn.Close()
+	_, err = conn.ExecContext(ctx, "SET lock_timeout = '100ms'")
+	require.NoError(t, err)
+	params.OwnerID = kept.ID
+	var softDeleteErr error
+	require.NoError(t, db.InTx(func(tx database.Store) error {
+		if _, err := tx.InsertChatAutomation(ctx, params); err != nil {
+			return err
+		}
+		_, softDeleteErr = conn.ExecContext(ctx, "UPDATE users SET deleted = true WHERE id = $1", kept.ID)
+		return nil
+	}, nil))
+	var pqErr *pq.Error
+	require.ErrorAs(t, softDeleteErr, &pqErr)
+	require.Equal(t, pq.ErrorCode("55P03"), pqErr.Code) // lock_not_available
 }
 
 // TestOrgMembersSoftDeleteTrigger verifies that a user's organization
@@ -13347,6 +13405,68 @@ func TestGetEnabledChatModelConfigsUsesAIProviders(t *testing.T) {
 
 	_, err = store.GetEnabledChatModelConfigByID(ctx, disabledModelConfig.ID)
 	require.ErrorIs(t, err, sql.ErrNoRows)
+}
+
+func TestAIProviderSummaries(t *testing.T) {
+	t.Parallel()
+
+	settings := sql.NullString{String: `{"_type":"bedrock","_version":1,"region":"us-east-1"}`, Valid: true}
+	// Rows are in name order, the order GetAIProviderSummaries returns.
+	tests := []struct {
+		seed                database.AIProvider
+		hasKey, keylessAuth bool
+	}{
+		{seed: database.AIProvider{Name: "anthropic-keyed-settings", Type: database.AIProviderTypeAnthropic, Settings: settings}},
+		{
+			seed: database.AIProvider{
+				Name:                "anthropic-keyless-settings",
+				Type:                database.AIProviderTypeAnthropic,
+				Settings:            settings,
+				SupportsKeylessAuth: true,
+			},
+			keylessAuth: true,
+		},
+		{seed: database.AIProvider{Name: "bedrock", Type: database.AIProviderTypeBedrock}, keylessAuth: true},
+		{seed: database.AIProvider{Name: "key"}, hasKey: true},
+		{seed: database.AIProvider{Name: "no-key"}},
+	}
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _ := dbtestutil.NewDB(t)
+
+	for _, tt := range tests {
+		row := dbgen.AIProvider(t, db, tt.seed)
+		if tt.hasKey {
+			dbgen.AIProviderKey(t, db, database.AIProviderKey{ProviderID: row.ID})
+		}
+	}
+	deleted := dbgen.AIProvider(t, db, database.AIProvider{Name: "deleted"})
+	require.NoError(t, db.DeleteAIProviderByID(ctx, deleted.ID))
+
+	got, err := db.GetAIProviderSummaries(ctx, false)
+	require.NoError(t, err)
+	require.Len(t, got, len(tests))
+	for i, tt := range tests {
+		require.Equal(t, tt.seed.Name, got[i].Name)
+		require.Equal(t,
+			[]bool{tt.hasKey, tt.keylessAuth},
+			[]bool{got[i].HasKey, got[i].KeylessAuth},
+			tt.seed.Name,
+		)
+
+		byID, err := db.GetAIProviderSummaryByID(ctx, got[i].ID)
+		require.NoError(t, err)
+		require.Equal(t, got[i], byID)
+	}
+
+	_, err = db.GetAIProviderSummaryByID(ctx, deleted.ID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+
+	require.NoError(t, db.InTx(func(tx database.Store) error {
+		locked, err := tx.GetAIProviderSummaryByIDForReferenceLock(ctx, got[0].ID)
+		require.Equal(t, got[0], locked)
+		return err
+	}, nil))
 }
 
 func TestGetEnabledChatModelConfigsByOrganization(t *testing.T) {

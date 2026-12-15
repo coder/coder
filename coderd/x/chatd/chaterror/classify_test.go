@@ -175,12 +175,13 @@ func TestClassify(t *testing.T) {
 					`{"type":"error","error":{"type":"billing_error","message":"AI budget of US$10.00 exceeded. Please contact an administrator for more details.","code":"budget_exceeded"}}`),
 			),
 			want: chaterror.ClassifiedError{
-				Message:    "The AI usage limit has been exceeded. Contact an administrator or check the applicable budget and quota settings.",
-				Detail:     "AI budget of US$10.00 exceeded. Please contact an administrator for more details.",
-				Kind:       codersdk.ChatErrorKindUsageLimit,
-				Provider:   "",
-				Retryable:  false,
-				StatusCode: 402,
+				Message:         "Your Coder AI budget has been exceeded. Contact your Coder administrator to review the AI budget settings.",
+				Detail:          "AI budget of US$10.00 exceeded. Please contact an administrator for more details.",
+				Kind:            codersdk.ChatErrorKindUsageLimit,
+				Provider:        "",
+				Retryable:       false,
+				StatusCode:      402,
+				AIGatewayBudget: true,
 			},
 		},
 		{
@@ -1517,6 +1518,50 @@ func TestClassify_OpenAIBudgetExceededCode(t *testing.T) {
 	require.Equal(t, codersdk.ChatErrorKindUsageLimit, classified.Kind)
 	require.False(t, classified.Retryable)
 	require.Equal(t, "Spending cap reached.", classified.Detail)
+}
+
+// TestClassify_UsageLimitMessageNamesOwner verifies that only the AI Gateway
+// budget_exceeded code produces the Coder budget message. The OpenAI budget
+// format shares insufficient_quota with real provider quota errors, so the
+// code is the only thing that tells them apart. Provider failures name the
+// provider after the chat loop attaches it.
+func TestClassify_UsageLimitMessageNamesOwner(t *testing.T) {
+	t.Parallel()
+
+	providerMessage := "OpenAI reports that the account's usage quota or credits are exhausted. Contact your Coder administrator to review billing for the provider account."
+	tests := []struct {
+		name        string
+		body        string
+		wantBudget  bool
+		wantMessage string
+	}{
+		{
+			name:        "ProviderInsufficientQuota",
+			body:        `{"error":{"type":"insufficient_quota","message":"You exceeded your current quota, please check your plan and billing details.","code":"insufficient_quota"}}`,
+			wantMessage: providerMessage,
+		},
+		{
+			name:        "AIGatewayBudget",
+			body:        `{"error":{"type":"insufficient_quota","message":"AI budget of US$10.00 exceeded. Please contact an administrator for more details.","code":"budget_exceeded"}}`,
+			wantBudget:  true,
+			wantMessage: "Your Coder AI budget has been exceeded. Contact your Coder administrator to review the AI budget settings.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			classified := chaterror.Classify(testProviderError(
+				`POST "http://coder-aibridge/v1/chat/completions": 429 Too Many Requests`,
+				429,
+				nil,
+				[]byte("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n\r\n"+tt.body),
+			)).WithProvider("openai")
+			require.Equal(t, codersdk.ChatErrorKindUsageLimit, classified.Kind)
+			require.Equal(t, tt.wantBudget, classified.AIGatewayBudget)
+			require.Equal(t, tt.wantMessage, classified.Message)
+		})
+	}
 }
 
 func TestClassify_ProviderResponseDumps(t *testing.T) {
