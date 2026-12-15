@@ -566,6 +566,10 @@ export const rowMessageIds = (row: TimelineRow): readonly number[] =>
  */
 const isModelOutput = (part: { type: string }) => part.type !== "file";
 
+/** Citations count as a search: some providers cite without one. */
+const isToolCallOrCitation = (block: RenderBlock) =>
+	block.type === "tool" || block.type === "sources";
+
 type PiecePosition = { rowIndex: number; pieceIndex: number };
 
 type DraftSlice = {
@@ -579,13 +583,12 @@ type DraftSlice = {
 
 type Draft = {
 	slices: DraftSlice[];
-	assistantIds: Set<number>;
+	steps: Set<number | "live">;
 	hasToolCallOrSearch: boolean;
 	times: number[];
 	anchorKey?: string;
 	ordinal: number;
 	containsLiveRow: boolean;
-	containsLiveOutput: boolean;
 	containsNarration: boolean;
 	/** Type of the row whose text, or non-folding content, closed the block. */
 	closedByRowType?: TimelineRow["type"];
@@ -645,13 +648,12 @@ export const groupWorkingBlocks = (
 		if (!open) {
 			open = {
 				slices: [],
-				assistantIds: new Set(),
+				steps: new Set(),
 				hasToolCallOrSearch: false,
 				times: [],
 				anchorKey,
 				ordinal,
 				containsLiveRow: false,
-				containsLiveOutput: false,
 				containsNarration: false,
 				isPartial: mayContinueOlderBlock,
 			};
@@ -680,7 +682,7 @@ export const groupWorkingBlocks = (
 			row.type === "live" &&
 			rowPieces[rowIndex]?.pieces[pieceIndex].blocks.some(isModelOutput)
 		) {
-			open.containsLiveOutput = true;
+			open.steps.add("live");
 		}
 		pieceDrafts[rowIndex][pieceIndex] = open;
 		return open;
@@ -748,11 +750,8 @@ export const groupWorkingBlocks = (
 				if (block.type === "tool") {
 					draftOfTool.set(block.id, draft);
 				}
-				// Citations count as a search: some providers cite without one.
-				if (block.type === "tool" || block.type === "sources") {
-					draft.hasToolCallOrSearch = true;
-				}
 			}
+			draft.hasToolCallOrSearch ||= piece.blocks.some(isToolCallOrCitation);
 		}
 		openAfter[rowIndex] = open;
 	}
@@ -837,7 +836,7 @@ export const groupWorkingBlocks = (
 				continue;
 			}
 			if (entry.message.role === "assistant" && isModelOutput(part)) {
-				draft.assistantIds.add(entry.message.id);
+				draft.steps.add(entry.message.id);
 			}
 			draft.times.push(...getPartTimestamps(part));
 			if (isHiddenProviderResult(part)) {
@@ -891,7 +890,7 @@ export const groupWorkingBlocks = (
 					: liveDrafts[citedPieceIndex];
 			if (searchDraft) {
 				searchDraft.hasToolCallOrSearch = true;
-				searchDraft.containsLiveOutput = true;
+				searchDraft.steps.add("live");
 			}
 		}
 	}
@@ -961,7 +960,7 @@ export const groupWorkingBlocks = (
 			liveWorkOrdinal: draft.slices.find(
 				({ rowIndex }) => rowIndex === liveRowIndex,
 			)?.workOrdinals[0],
-			stepCount: draft.assistantIds.size + (draft.containsLiveOutput ? 1 : 0),
+			stepCount: draft.steps.size,
 			isLive,
 			isPartial: draft.isPartial,
 			startedAt: draft.times.length > 0 ? Math.min(...draft.times) : undefined,
