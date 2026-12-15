@@ -3,12 +3,10 @@ package migrations
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"time"
 
 	migratedb "github.com/golang-migrate/migrate/v4/database"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/buildinfo"
@@ -50,8 +48,7 @@ func (r *reporter) recordAttemptEnd(res runResult) {
 	err := database.New(r.observerDB).UpsertDatabaseMigrationAttempt(ctx, r.attemptEnd(res))
 
 	// The tables are missing when the upgrade that adds them fails.
-	var pgErr *pq.Error
-	if err != nil && (!errors.As(err, &pgErr) || pgErr.Code.Name() != "undefined_table") {
+	if err != nil && !isUndefinedTable(err) {
 		r.logger.Warn(context.Background(), msgRecordFailed, slog.Error(err))
 	}
 }
