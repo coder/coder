@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { MessageScroller } from "#/vendor/message-scroller";
 import { ChatMessageScroller } from "../ChatMessageScroller";
-import { getChatRequestError } from "./chatError";
 import { TerminalStatusRow } from "./LiveStreamTail";
 import { buildLiveStatus, pinFixtureClock } from "./storyFixtures";
 
@@ -29,28 +28,6 @@ const meta: Meta<typeof TerminalStatusRow> = {
 };
 export default meta;
 type Story = StoryObj<typeof TerminalStatusRow>;
-
-/** A lost response does not tell the reader whether the send succeeded. */
-export const UnconfirmedRequest: Story = {
-	args: {
-		liveStatus: buildLiveStatus({
-			clientError: getChatRequestError(new Error("Network Error")),
-		}),
-	},
-};
-
-/** A queued request can time out while the running turn fails. */
-export const UnconfirmedRequestWithTurnError: Story = {
-	args: {
-		liveStatus: buildLiveStatus({
-			streamError: {
-				kind: "rate_limit",
-				message: "Provider rate limit exceeded.",
-			},
-			clientError: getChatRequestError(new Error("Network Error")),
-		}),
-	},
-};
 
 export const UsageLimitExceeded: Story = {
 	args: {

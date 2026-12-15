@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useOutletContext, useParams } from "react-router";
 import type { UrlTransform } from "streamdown";
-import { getErrorMessage, getErrorStatus } from "#/api/errors";
+import { getErrorMessage, getErrorStatus, isApiError } from "#/api/errors";
 import { chatProviderConfigs } from "#/api/queries/aiProviders";
 import {
 	chatProjectSkills,
@@ -53,8 +53,10 @@ import { MessageScroller } from "#/vendor/message-scroller";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import type { ChatMessageInputRef } from "../components/AgentChatInput";
 import {
-	getChatRequestError,
+	type ChatDetailError,
 	getPersistedDetailError,
+	isChatHookDeniedResponse,
+	isChatHookDispatchFailedResponse,
 } from "../components/ChatConversation/chatError";
 import { getWorkspaceAgent } from "../components/ChatConversation/chatHelpers";
 import {
@@ -525,19 +527,28 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const handleRequestError = (error: unknown): void => {
-		const reason = getChatRequestError(error);
-		store.setClientError(reason);
-		// The request may have succeeded. Only server rejections belong in
-		// the chat error cache or warrant checking for removed project skills.
-		if (reason.kind === "unconfirmed") {
+		if (!isApiError(error)) {
 			return;
 		}
-		setChatErrorReason(agentId, reason);
+		// The request may have invoked a project skill removed elsewhere.
 		if (chatProjectId) {
 			void queryClient.invalidateQueries({
 				queryKey: chatProjectSkillsKey(chatProjectId),
 			});
 		}
+		const detail = error.response?.data?.detail?.trim() || undefined;
+		const kind = isChatHookDeniedResponse(error.response?.data)
+			? "hook_denied"
+			: isChatHookDispatchFailedResponse(error.response?.data)
+				? "hook_dispatch_failed"
+				: "generic";
+		const reason: ChatDetailError = {
+			kind,
+			message: getErrorMessage(error, "An unexpected error occurred."),
+			...(detail ? { detail } : {}),
+		};
+		store.setClientError(reason);
+		setChatErrorReason(agentId, reason);
 	};
 
 	const handleInterrupt = () => {

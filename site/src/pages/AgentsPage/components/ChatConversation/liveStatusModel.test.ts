@@ -33,7 +33,6 @@ const derive = (
 		retryState: null,
 		reconnectState: null,
 		streamError: null,
-		clientError: null,
 		persistedError: null,
 		isAwaitingFirstStreamChunk: false,
 		chatStatus: null,
@@ -70,11 +69,6 @@ describe("deriveLiveStatus", () => {
 		statusCode: 500,
 	} satisfies LiveStatusModel;
 
-	const mockUnconfirmedRequest = {
-		kind: "unconfirmed",
-		message: "Check the conversation.",
-		detail: "Network Error",
-	} satisfies ChatDetailError;
 	const cases: [
 		string,
 		Partial<Parameters<typeof deriveLiveStatus>[0]> | undefined,
@@ -97,35 +91,6 @@ describe("deriveLiveStatus", () => {
 			reconnectingStatus,
 		],
 		["failed", { streamError: buildStreamError() }, failedStatus],
-		[
-			"an unknown outcome when the request wasn't confirmed",
-			{ clientError: mockUnconfirmedRequest },
-			{
-				phase: "failed",
-				hasAccumulatedOutput: false,
-				title: "Request status unknown",
-				...mockUnconfirmedRequest,
-			},
-		],
-		[
-			"both the turn failure and the unconfirmed request",
-			{ streamError: buildStreamError(), clientError: mockUnconfirmedRequest },
-			{ ...failedStatus, unconfirmedRequest: mockUnconfirmedRequest },
-		],
-		[
-			"a confirmed rejection ahead of a previous turn failure",
-			{
-				streamError: buildStreamError(),
-				clientError: { kind: "hook_denied", message: "Not allowed." },
-			},
-			{
-				phase: "failed",
-				hasAccumulatedOutput: false,
-				title: "Blocked by policy",
-				kind: "hook_denied",
-				message: "Not allowed.",
-			},
-		],
 		[
 			"streaming",
 			{ streamState: buildStreamState() },

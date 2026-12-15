@@ -817,7 +817,7 @@ function useMessageScrollerController({
     ) {
       // A deliberate gesture releases auto-follow, turn-anchoring, and an in-flight
       // programmatic jump so re-pinning (and re-arming) never fights the reader.
-      // LOCAL CHANGE: release the hold, not the space reserved for this turn.
+      // LOCAL CHANGE: release the hold, not the reserved space.
       modeRef.current = "free-scrolling"
     }
 
@@ -899,8 +899,8 @@ function useMessageScrollerController({
     (target: Element, options: MessageScrollerUserLayoutIntentOptions) => {
       followSuppressedRef.current = true
 
-      // A toggle above the anchored turn moves the turn, so holding it would
-      // scroll the toggled row away.
+      // Holding a row steady while a block above it expands or collapses
+      // would scroll the block's toggle away.
       const { pin, jump } = spacerTargetsRef.current
       const anchor = (pin ?? jump)?.element
 

@@ -87,12 +87,12 @@ const mockPullRequestChat = {
 	diff_statuses: [MockChatDiffStatus],
 };
 
-const outletContext = {
+const outletContext: Partial<AgentsPageOutletContext> = {
 	chatErrorReasons: {},
 	setChatErrorReason: vi.fn(),
 	clearChatErrorReason: vi.fn(),
 	onChatReady: vi.fn(),
-} satisfies Partial<AgentsPageOutletContext>;
+};
 
 const mockChatPageApi = (
 	chat: Chat,
@@ -407,8 +407,8 @@ describe("AgentChatPage", () => {
 				await flushLayout();
 				expect(viewport.scrollTop).toBeGreaterThanOrEqual(pinned);
 
-				edit.reject(new Error("Network Error"));
-				await within(viewport).findByText("Network Error");
+				edit.reject(mockApiError({ message: "Edit rejected." }));
+				await within(viewport).findByText("Edit rejected.");
 				await flushLayout();
 				expect(viewport.scrollTop).toBeGreaterThan(pinned);
 				expectAtEnd(viewport);
@@ -1211,100 +1211,26 @@ describe("AgentChatPage", () => {
 		});
 	});
 
-	it.each(["before", "after"])(
-		"keeps both errors when Send now times out %s the running turn fails",
-		async (order) => {
-			const page = renderQueuedChat({
-				chat: { ...MockChat, status: "running" },
-				queuedMessages: [MockChatQueuedMessage],
-			});
-			const promote = createDeferred<undefined>();
-			page.promoteChatQueuedMessage.mockReturnValueOnce(promote.promise);
-			await page.rowAction("Send now");
-			await waitFor(() =>
-				expect(page.promoteChatQueuedMessage).toHaveBeenCalled(),
-			);
-			const store = page.queryClient.getQueryData<ChatStore>(
-				chatStoreKey(MockChat.id),
-			);
-			const failTurn = () =>
-				page.publish({
-					type: "error",
-					chat_id: MockChat.id,
-					error: {
-						kind: "rate_limit",
-						message: "Rate limited",
-						retryable: true,
-					},
-				});
-			if (order === "after") {
-				await failTurn();
-			}
-			promote.reject(new Error("Network Error"));
-			await waitFor(() =>
-				expect(store?.getSnapshot().clientError?.kind).toBe("unconfirmed"),
-			);
-			if (order === "before") {
-				await failTurn();
-			}
-
-			expect(store?.getSnapshot()).toMatchObject({
-				clientError: { kind: "unconfirmed" },
-				turnError: { kind: "rate_limit" },
-			});
-		},
-	);
-
 	it("reports a failed promote and keeps the row queued", async () => {
-		const getChatProjectSkills = vi
-			.spyOn(API.experimental, "getChatProjectSkills")
-			.mockResolvedValue([]);
-		const mockHookDeniedResponse: TypesGen.ChatHookDeniedResponse = {
-			kind: "hook_denied",
-			message: "Blocked by a project hook.",
-		};
+		vi.spyOn(API.experimental, "getChatProjectSkills").mockResolvedValue([]);
 		const promote = vi
 			.spyOn(API.experimental, "promoteChatQueuedMessage")
-			.mockRejectedValueOnce({
-				isAxiosError: true,
-				response: { data: mockHookDeniedResponse },
-			})
-			.mockRejectedValueOnce(new Error("Network Error"));
+			.mockRejectedValue(mockApiError({ message: "promote failed" }));
 		const user = userEvent.setup();
 
 		mockChatPageApi(mockProjectChat, [MockChatQueuedMessage]);
-		const { queryClient } = renderChatPage(mockProjectChat);
+		renderChatPage(mockProjectChat);
 
-		queryClient.setQueryDefaults(
-			chatProjectSkillsKey(mockProjectChat.project_id),
-			{ staleTime: Number.POSITIVE_INFINITY },
-		);
 		await user.click(await screen.findByRole("button", { name: "Send now" }));
 		await waitFor(() =>
 			expect(outletContext.setChatErrorReason).toHaveBeenCalledWith(
 				mockProjectChat.id,
-				mockHookDeniedResponse,
+				expect.objectContaining({ message: "promote failed" }),
 			),
 		);
-		const store = queryClient.getQueryData<ChatStore>(
-			chatStoreKey(mockProjectChat.id),
-		);
-		expect(store?.getSnapshot().clientError).toEqual(mockHookDeniedResponse);
-
-		outletContext.setChatErrorReason.mockClear();
-		getChatProjectSkills.mockClear();
+		// The row is listed again, so it can be promoted again.
 		await user.click(screen.getByRole("button", { name: "Send now" }));
-		await waitFor(() =>
-			expect(store?.getSnapshot().clientError).toEqual({
-				kind: "unconfirmed",
-				message:
-					"We couldn't confirm the request. Check the conversation before trying again.",
-				detail: "Network Error",
-			}),
-		);
-		expect(promote).toHaveBeenCalledTimes(2);
-		expect(outletContext.setChatErrorReason).not.toHaveBeenCalled();
-		expect(getChatProjectSkills).not.toHaveBeenCalled();
+		await waitFor(() => expect(promote).toHaveBeenCalledTimes(2));
 	});
 
 	describe("open_preview results", () => {

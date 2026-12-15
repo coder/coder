@@ -1953,7 +1953,6 @@ describe("useChatStore", () => {
 			retryState: null,
 			reconnectState: null,
 			streamError: result.current.streamError,
-			clientError: null,
 			persistedError: null,
 			isAwaitingFirstStreamChunk: false,
 			chatStatus: result.current.chatStatus,

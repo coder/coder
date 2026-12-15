@@ -21,7 +21,8 @@ import type {
 /** LOCAL CHANGE: A row and top margin the spacer must keep reachable. */
 type SpacerTarget = { element: HTMLElement; scrollMargin: number }
 
-// LOCAL CHANGE: a pin survives jumps into history. A jump survives a failed send.
+// LOCAL CHANGE: a pin reserves space for an anchored turn, a jump for a row
+// the reader chose. Only a start-aligned jump above the pin keeps both.
 type SpacerTargets = { pin?: SpacerTarget; jump?: SpacerTarget }
 
 // LOCAL CHANGE

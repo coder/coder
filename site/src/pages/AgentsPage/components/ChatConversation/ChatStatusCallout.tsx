@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Link } from "#/components/Link/Link";
-import type { ChatDetailError } from "./chatError";
-import { getErrorTitle, getProviderStatusURL } from "./chatStatusHelpers";
+import { getProviderStatusURL } from "./chatStatusHelpers";
 import type { LiveStatusModel } from "./liveStatusModel";
 
 type RetryOrFailedStatus = Extract<
@@ -60,42 +59,8 @@ const StatusCountdown: React.FC<{
 	);
 };
 
-type StatusMessageProps = {
-	title: string;
-	error: ChatDetailError;
-};
-
-const StatusMessage: React.FC<StatusMessageProps> = ({ title, error }) => {
-	const statusURL = getProviderStatusURL(error.kind, error.provider);
-	return (
-		<>
-			<AlertTitle>{title}</AlertTitle>
-			<AlertDescription>
-				<span>
-					{error.message}{" "}
-					{statusURL && (
-						<Link href={statusURL} target="_blank" rel="noreferrer">
-							Status
-						</Link>
-					)}
-				</span>
-				{error.detail &&
-					(error.kind === "generic" ? (
-						<code className="mt-1 block whitespace-pre-wrap text-xs text-content-secondary font-mono bg-surface-secondary rounded-md">
-							{error.detail}
-						</code>
-					) : (
-						<span className="mt-1 block text-content-secondary">
-							{error.detail}
-						</span>
-					))}
-			</AlertDescription>
-		</>
-	);
-};
-
 const StatusAlert: React.FC<{ status: RetryOrFailedStatus }> = ({ status }) => {
-	const unconfirmed = status.phase === "failed" && status.unconfirmedRequest;
+	const statusURL = getProviderStatusURL(status.kind, status.provider);
 	const severity =
 		status.phase === "failed"
 			? "error"
@@ -130,18 +95,28 @@ const StatusAlert: React.FC<{ status: RetryOrFailedStatus }> = ({ status }) => {
 				) : undefined
 			}
 		>
-			{unconfirmed && (
-				<div className="mb-3">
-					<StatusMessage
-						title={getErrorTitle(unconfirmed.kind, "error")}
-						error={unconfirmed}
-					/>
-				</div>
-			)}
-			<StatusMessage
-				title={unconfirmed ? `Last turn: ${status.title}` : status.title}
-				error={status}
-			/>
+			<AlertTitle>{status.title}</AlertTitle>
+			<AlertDescription>
+				<span>
+					{status.message}{" "}
+					{statusURL && (
+						<Link href={statusURL} target="_blank" rel="noreferrer">
+							Status
+						</Link>
+					)}
+				</span>
+				{status.phase === "failed" &&
+					status.detail &&
+					(status.kind === "generic" ? (
+						<code className="mt-1 block whitespace-pre-wrap text-xs text-content-secondary font-mono bg-surface-secondary rounded-md">
+							{status.detail}
+						</code>
+					) : (
+						<span className="mt-1 block text-content-secondary">
+							{status.detail}
+						</span>
+					))}
+			</AlertDescription>
 		</Alert>
 	);
 };

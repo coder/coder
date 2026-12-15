@@ -774,6 +774,10 @@ const mockSplitTurn: ChatMessage[] = [
 	...MockWorkingMessages.slice(4),
 ].map((message) => ({ ...message, id: message.id + 10 }));
 const mockPendingPrompt = { ...mockSplitTurn[0], id: Number.MAX_SAFE_INTEGER };
+const mockLongReply = Array.from({ length: 12 }, (_, index) => ({
+	...mockAssistantNote,
+	id: 20 + index,
+}));
 const historyRowIds = new Set(
 	mockScrollHistory.map((message) => `message:${message.id}`),
 );
@@ -908,13 +912,9 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
 
 		// Grow past the space the pending prompt used to reserve.
-		const mockReplies = Array.from({ length: 12 }, (_, index) => ({
-			...mockAssistantNote,
-			id: 20 + index,
-		}));
-		rerenderStage({ messages: [...mockScrollHistory, ...mockReplies] });
+		rerenderStage({ messages: [...mockScrollHistory, ...mockLongReply] });
 		expect(await visibleRowsAfterLayout()).toContain(
-			`message:${mockReplies.at(-1)?.id}`,
+			`message:${mockLongReply.at(-1)?.id}`,
 		);
 	});
 
@@ -1030,6 +1030,44 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
 	});
 
+	const pinConfirmedPrompt = async () => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory.slice(0, 6) },
+			() => <VisibleRows />,
+		);
+		await flushLayout();
+		rerenderStage(startingStage(mockScrollHistory.slice(0, 7)));
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+		return rerenderStage;
+	};
+
+	it("keeps the confirmed prompt reachable after Previous, Next, then Previous", async () => {
+		const user = userEvent.setup();
+		await pinConfirmedPrompt();
+		await act(() => user.click(latestPromptJump("previous")));
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:5");
+		await act(() => user.click(latestPromptJump("next")));
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+		await act(() => user.click(latestPromptJump("previous")));
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:5");
+
+		scrollByWheel(800);
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+	});
+
+	it("keeps the edited prompt in view when a completed turn replaces the pinned turn", async () => {
+		const rerenderStage = await pinConfirmedPrompt();
+		rerenderStage({
+			messages: [
+				...mockScrollHistory.slice(0, 6),
+				mockSplitTurn[0],
+				...mockLongReply,
+			],
+			chatStatus: "waiting",
+		});
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:11");
+	});
+
 	const jumpBackDuringSend = async () => {
 		const user = userEvent.setup();
 		const { rerenderStage } = renderTimeline(
@@ -1039,7 +1077,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
 		await flushLayout();
 		const pinned = viewport().scrollTop;
-		await user.click(latestPromptJump("previous"));
+		await act(() => user.click(latestPromptJump("previous")));
 		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
 		return { rerenderStage, pinned, jumped: viewport().scrollTop };
 	};
@@ -1058,6 +1096,17 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		);
 		await flushLayout();
 		expect(viewport().scrollTop).toBe(pinned);
+	});
+
+	it("scrolls back to the sent prompt when confirmation removes the previous jump target", async () => {
+		const { rerenderStage } = await jumpBackDuringSend();
+		rerenderStage({
+			messages: [...mockScrollHistory.slice(0, 6), ...mockSplitTurn],
+			chatStatus: "waiting",
+		});
+		await flushLayout();
+		scrollByWheel(800);
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:11");
 	});
 
 	it("keeps the sent prompt pinned when the reader scrolls back before confirmation", async () => {

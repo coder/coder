@@ -473,25 +473,36 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		expect(viewport().scrollTop).toBe(reading);
 	});
 
-	it("keeps an earlier block in view after returning to the pinned prompt", async () => {
-		const user = userEvent.setup();
-		const block = <BlockRow key="block" expandedHeight={200} />;
-		const jump = <JumpRow key="jump" messageId="history-9" />;
-		const update = renderTranscript([history, block]);
-		await update([history, block, prompt, jump]);
-		await flushLayout();
-		await user.click(screen.getByRole("button", { name: "Jump to history-9" }));
-		await flushLayout();
-		scrollByWheel(1000);
-		await flushLayout();
-		const reading = viewport().scrollTop;
+	it.each([
+		["the pinned prompt", prompt, "history-9", 0],
+		// Leave the disclosure above the jump destination within reach.
+		["a history jump", row("prompt", 40), "prompt", 64],
+	] as const)(
+		"keeps an earlier block in view after returning to %s",
+		async (_, target, messageId, scrollMargin) => {
+			const user = userEvent.setup();
+			const block = <BlockRow key="block" expandedHeight={200} />;
+			const jump = <JumpRow key="jump" messageId={messageId} />;
+			const update = renderTranscript([history, block], { scrollMargin });
+			await update([history, block, target, jump]);
+			await flushLayout();
+			await user.click(
+				screen.getByRole("button", { name: `Jump to ${messageId}` }),
+			);
+			await flushLayout();
+			scrollByWheel(-100);
+			await flushLayout();
+			scrollByWheel(1000);
+			await flushLayout();
+			const reading = viewport().scrollTop;
 
-		await user.click(summaryButton());
-		await flushLayout();
-		expect(viewport().scrollTop).toBe(reading);
-		await update([history, block, prompt, nextRow, jump]);
-		expect((await visibleRowsAfterLayout())[0]).toBe("block");
-	});
+			await act(() => user.click(summaryButton()));
+			await flushLayout();
+			expect(viewport().scrollTop).toBe(reading);
+			await update([history, block, target, nextRow, jump]);
+			expect((await visibleRowsAfterLayout())[0]).toBe("block");
+		},
+	);
 
 	it("keeps the reader in place when the last block collapses", async () => {
 		const user = userEvent.setup();
