@@ -469,12 +469,11 @@ export const useFilterCombobox = ({
 	const activeCategory = categories.find(
 		(category) => category.key === activeCategoryKey,
 	);
-	const { chipValues, ...chipHighlight } = useFilterChips({
+	const { chipValues, ...chipSelection } = useFilterChips({
 		value,
 		chipKeys,
 		inCategory: mode === "category",
-		// Wrapped because it is declared below; the hook calls it only from
-		// handlers and after this hook returns.
+		// Wrapped because it is declared below.
 		scopePillCategoryKey: (token, chips) => scopePillCategoryKey(token, chips),
 	});
 	// Handlers build on the last sent query, which `value` can lag.
@@ -1388,7 +1387,7 @@ export const useFilterCombobox = ({
 	const handleInputFocus = () => {
 		// Focus returns from elsewhere, or a click moves the caret, so Backspace
 		// must edit text again.
-		chipHighlight.clearHighlight();
+		chipSelection.clearHighlight();
 		if (mode === "category") {
 			return;
 		}
@@ -1510,7 +1509,7 @@ export const useFilterCombobox = ({
 		const chips = lastEmittedChips();
 
 		if (
-			chipHighlight.wasKeyHandled(event, {
+			chipSelection.wasKeyHandled(event, {
 				chips,
 				clearAll,
 				removeChip: handleRemoveChip,
@@ -1702,7 +1701,7 @@ export const useFilterCombobox = ({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
-		isChipHighlighted: chipHighlight.isHighlighted,
+		isChipHighlighted: chipSelection.isHighlighted,
 		isOptionSelected,
 		highlightRef,
 		scopeState: (categoryKey: string) => {

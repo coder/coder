@@ -103,8 +103,7 @@ export const useFilterChips = ({
 		}
 	};
 
-	// A key that starts a highlight: Cmd+A (Ctrl+A off macOS) over the whole
-	// input text, or the first Backspace in the empty input.
+	// Returns the highlight the key starts, if any.
 	const startedHighlight = (
 		event: React.KeyboardEvent<HTMLInputElement>,
 		chips: string[],
@@ -139,8 +138,7 @@ export const useFilterChips = ({
 			: (parts[index + 1] ?? null);
 	};
 
-	// A key while a highlight is shown: Backspace removes it, Left and Right
-	// move a single chip's, and any other key drops it unhandled.
+	// Returns whether the key was handled; an unhandled key drops the highlight.
 	const wasHighlightKeyHandled = (
 		event: React.KeyboardEvent<HTMLInputElement>,
 		highlight: ChipHighlight,

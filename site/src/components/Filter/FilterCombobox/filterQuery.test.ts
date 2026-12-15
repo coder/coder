@@ -337,14 +337,11 @@ describe("chipDisplay", () => {
 });
 
 describe("describeChip", () => {
-	const category = (fields: Partial<FilterCategory> & { key: string }) => ({
-		optionsKey: fields.key,
-		label: fields.key,
-		getOptions: async () => [],
-		...fields,
-	});
-	const owner = category({
+	const mockOwnerCategory: FilterCategory = {
 		key: "owner",
+		optionsKey: "owner",
+		label: "Owner",
+		getOptions: async () => [],
 		chipKeys: ["owner", "user"],
 		scopeToggle: {
 			label: () => "Include shared",
@@ -353,10 +350,18 @@ describe("describeChip", () => {
 			pillRemoveLabel: (value) => `Hide workspaces shared with ${value}`,
 			searchPhrase: "shared with owner",
 		},
-	});
-	const template = category({ key: "template", chipLabelOnly: true });
+	};
+	const mockTemplateCategory: FilterCategory = {
+		...mockOwnerCategory,
+		key: "template",
+		optionsKey: "template",
+		label: "Template",
+		chipKeys: undefined,
+		scopeToggle: undefined,
+		chipLabelOnly: true,
+	};
 	const context = {
-		categories: [owner, template],
+		categories: [mockOwnerCategory, mockTemplateCategory],
 		showsOwnQueryKey: false,
 		scopePillCategoryKey: undefined,
 		optionsFor: () => undefined,
@@ -367,8 +372,8 @@ describe("describeChip", () => {
 			...context,
 			scopePillCategoryKey: "owner",
 		});
-		expect(chip.category).toBe(owner);
-		expect(chip.pillToggle).toBe(owner.scopeToggle);
+		expect(chip.category).toBe(mockOwnerCategory);
+		expect(chip.pillToggle).toBe(mockOwnerCategory.scopeToggle);
 		expect(chip.displayText).toBe("owner:alice");
 	});
 
