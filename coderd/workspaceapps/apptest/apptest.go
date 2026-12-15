@@ -49,9 +49,8 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 	setupProxyTest := func(t *testing.T, opts *DeploymentOptions) *Details {
 		return setupProxyTestWithFactory(t, factory, opts)
 	}
-	// signInHost returns the host that signs browsers in to the subdomain
-	// apps, with the port the dashboard links apps with: the primary's
-	// wildcard gets the access URL's port, a proxy's wildcard is used as is.
+	// signInHost returns the sign-in host, with the port the dashboard links
+	// subdomain apps with.
 	signInHost := func(d *Details) string {
 		wildcard := d.Options.AppHost
 		if appHostIsPrimary {
@@ -1067,8 +1066,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 
 					if c.name == "Subdomain" {
 						// Subdomain apps sign in on their wildcard's sign-in
-						// host, never on the app host, which serves content
-						// the workspace controls.
+						// host.
 						require.Equal(t, u.Scheme, gotLocation.Scheme)
 						require.Equal(t, signInHost(appDetails), gotLocation.Host)
 						require.Equal(t, "/", gotLocation.Path)
@@ -1095,9 +1093,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 							require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 							return
 						}
-						// Path apps refuse by reloading without the key, so no
-						// page at the key's URL can be read by a same-origin
-						// frame.
+						// Path apps refuse with a redirect that drops the key.
 						require.Equal(t, http.StatusSeeOther, resp.StatusCode)
 						loc, err := resp.Location()
 						require.NoError(t, err)
@@ -1120,6 +1116,11 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 						require.NoError(t, err)
 						resp.Body.Close()
 						requireRefused(resp)
+						// A reload would fail the same way, so it goes to
+						// the dashboard instead.
+						loc, err := resp.Location()
+						require.NoError(t, err)
+						require.Equal(t, appDetails.SDKClient.URL.Host, loc.Host)
 					}
 
 					// A fetch from a page is not a navigation, so it cannot
@@ -1235,8 +1236,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					require.NoError(t, err)
 					defer resp.Body.Close()
 					if c.name == "Subdomain" {
-						// App hosts never redeem a key. They reload without it
-						// and set no cookie.
+						// App hosts never redeem a key.
 						require.Equal(t, http.StatusSeeOther, resp.StatusCode)
 						requireNoAppSessionCookie(t, resp.Cookies())
 						loc, err := resp.Location()
