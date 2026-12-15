@@ -83,6 +83,16 @@ describe("getMCPMenuServers", () => {
 		]);
 	});
 
+	it("uses only the recorded selection when recordedOnly is set", () => {
+		const forced = { ...mockUnsharedForcedServer, acl_granted: true };
+		expect(getMCPMenuServers([forced], [], true)).toEqual([
+			{ server: forced, isSelected: false, isDisconnected: false },
+		]);
+		expect(getMCPMenuServers([forced], [forced.id], true)).toEqual([
+			{ server: forced, isSelected: true, isDisconnected: false },
+		]);
+	});
+
 	it("counts every server that needs sign-in", () => {
 		expect(countMCPServersNeedingSignIn(mockServers)).toBe(3);
 	});

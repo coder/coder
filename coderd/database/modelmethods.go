@@ -334,17 +334,15 @@ func (m MCPServerConfig) ACLGrants(subject rbac.Subject, action policy.Action) (
 	if !member {
 		return false, nil
 	}
-	grants := func(entry ChatACLEntry, ok bool) bool {
-		return ok && (slices.Contains(entry.Permissions, action) || slices.Contains(entry.Permissions, policy.WildcardSymbol))
-	}
-	if entry, ok := m.UserACL[subject.ID]; grants(entry, ok) {
+	// A missing map entry is a zero ChatACLEntry, which grants nothing.
+	if chatACLGrants(m.UserACL[subject.ID], action) {
 		return true, nil
 	}
-	if entry, ok := m.GroupACL[m.OrganizationID.String()]; grants(entry, ok) {
+	if chatACLGrants(m.GroupACL[m.OrganizationID.String()], action) {
 		return true, nil
 	}
 	for _, group := range subject.Groups {
-		if entry, ok := m.GroupACL[group]; grants(entry, ok) {
+		if chatACLGrants(m.GroupACL[group], action) {
 			return true, nil
 		}
 	}

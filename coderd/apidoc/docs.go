@@ -29633,7 +29633,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "acl_granted": {
-                    "description": "ACLGranted reports whether the config's ACL shares it with the\ncaller directly, through one of their groups, or through the\norganization's Everyone group. Role-wide read access, such as an\nOwner's, does not count. Force On and Default On apply only to\nconfigs where this is true.",
+                    "description": "Whether the config's ACL shares it with the caller directly,\nthrough one of their groups, or through the organization's\nEveryone group. Role-wide read access, such as an Owner's, does\nnot count. Force On and Default On apply only to configs where\nthis is true.",
                     "type": "boolean"
                 },
                 "allow_in_plan_mode": {

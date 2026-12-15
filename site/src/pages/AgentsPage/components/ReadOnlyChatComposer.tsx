@@ -91,9 +91,12 @@ export const ReadOnlyChatComposer: React.FC<ReadOnlyChatComposerProps> = ({
 		chat.owner_name?.trim() ||
 		(chatOwnerUsername ? `@${chatOwnerUsername}` : "another user");
 	const enabledMcpServers = mcpServers.filter((server) => server.enabled);
+	// Show the chat's recorded selection. Force On is per-viewer, so
+	// deriving it here would show the viewer's servers, not the owner's.
 	const activeMcpServers = getActiveMCPServers(
 		enabledMcpServers,
 		selectedMCPServerIds,
+		true,
 	);
 
 	return (

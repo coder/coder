@@ -32,12 +32,14 @@ export const AVAILABILITY_OPTIONS = [
 	{
 		value: "force_on",
 		label: "Force on",
-		description: "Always injected into every conversation.",
+		description:
+			"Always on in every conversation for users this server is shared with.",
 	},
 	{
 		value: "default_on",
 		label: "Default on",
-		description: "Pre-selected but users can opt out.",
+		description:
+			"Pre-selected for users this server is shared with. They can opt out.",
 	},
 	{
 		value: "default_off",

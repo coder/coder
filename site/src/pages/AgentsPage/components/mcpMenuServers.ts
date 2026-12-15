@@ -9,10 +9,15 @@ export const needsSignIn = (server: TypesGen.MCPServerConfig) =>
  * Servers the chat's MCP menu lists: those usable right now, plus those
  * the chat selected (or an admin forces on) whose sign-in has lapsed, so
  * the user can see why they stopped working.
+ *
+ * With `recordedOnly`, only `selectedIds` count as selected. Read-only
+ * views of another user's chat set it, because Force On depends on the
+ * viewer's ACL grants, not the chat owner's.
  */
 export const getMCPMenuServers = (
 	servers: readonly TypesGen.MCPServerConfig[],
 	selectedIds: readonly string[] | undefined,
+	recordedOnly = false,
 ): {
 	server: TypesGen.MCPServerConfig;
 	isSelected: boolean;
@@ -21,7 +26,8 @@ export const getMCPMenuServers = (
 	servers.flatMap((server) => {
 		const isDisconnected = needsSignIn(server);
 		const isSelected =
-			isForcedOn(server) || (selectedIds?.includes(server.id) ?? false);
+			(!recordedOnly && isForcedOn(server)) ||
+			(selectedIds?.includes(server.id) ?? false);
 		return !isDisconnected || isSelected
 			? [{ server, isSelected, isDisconnected }]
 			: [];
@@ -31,8 +37,9 @@ export const getMCPMenuServers = (
 export const getActiveMCPServers = (
 	servers: readonly TypesGen.MCPServerConfig[],
 	selectedIds: readonly string[] | undefined,
+	recordedOnly = false,
 ): TypesGen.MCPServerConfig[] =>
-	getMCPMenuServers(servers, selectedIds)
+	getMCPMenuServers(servers, selectedIds, recordedOnly)
 		.filter(({ isSelected, isDisconnected }) => isSelected && !isDisconnected)
 		.map(({ server }) => server);
 

@@ -7552,11 +7552,11 @@ export interface MCPServerConfig {
 	 */
 	readonly auth_connected: boolean;
 	/**
-	 * ACLGranted reports whether the config's ACL shares it with the
-	 * caller directly, through one of their groups, or through the
-	 * organization's Everyone group. Role-wide read access, such as an
-	 * Owner's, does not count. Force On and Default On apply only to
-	 * configs where this is true.
+	 * Whether the config's ACL shares it with the caller directly,
+	 * through one of their groups, or through the organization's
+	 * Everyone group. Role-wide read access, such as an Owner's, does
+	 * not count. Force On and Default On apply only to configs where
+	 * this is true.
 	 */
 	readonly acl_granted: boolean;
 }
