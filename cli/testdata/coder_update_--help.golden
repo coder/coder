@@ -7,8 +7,9 @@ USAGE:
   is already running, it will be stopped first.
 
   Use --parameter or --rich-parameter-file to set mutable parameter values; the
-  workspace is rebuilt even when it is on the active version. Use
-  --always-prompt to change the parameter values of the workspace.
+  workspace is rebuilt when a value differs from the current build, even if it
+  is on the active version. Use --always-prompt to change the parameter values
+  of the workspace.
 
 OPTIONS:
       --always-prompt bool

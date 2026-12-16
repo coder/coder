@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -107,6 +108,22 @@ func TestUpdate(t *testing.T) {
 		require.NoError(t, inv.Run())
 
 		requireLatestBuildParameter(t, client, workspace, "xyz")
+	})
+
+	t.Run("CurrentParameterValueOnUpToDateWorkspace", func(t *testing.T) {
+		t.Parallel()
+
+		client, member, workspace := newMutableParameterWorkspace(t)
+
+		inv, root := clitest.New(t, "update", workspace.Name, "-y", "--parameter", mutableParameterName+"="+mutableParameterValue)
+		clitest.SetupConfig(t, member, root)
+		var stdout bytes.Buffer
+		inv.Stdout = &stdout
+		require.NoError(t, inv.Run())
+		require.Contains(t, stdout.String(), "Workspace is up-to-date.")
+
+		after := coderdtest.MustWorkspace(t, client, workspace.ID)
+		require.Equal(t, workspace.LatestBuild.ID, after.LatestBuild.ID)
 	})
 
 	t.Run("InvalidParameterLeavesWorkspaceRunning", func(t *testing.T) {

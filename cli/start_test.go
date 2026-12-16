@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -383,11 +385,12 @@ func TestStartParameterFlags(t *testing.T) {
 		t.Parallel()
 
 		for _, tc := range []struct {
-			name string
-			args []string
+			name      string
+			args      []string
+			parameter string
 		}{
-			{name: "Parameter", args: []string{"--parameter", mutableParameterName + "=xyz"}},
-			{name: "EphemeralParameter", args: []string{"--ephemeral-parameter", "reset=true"}},
+			{name: "Parameter", args: []string{"--parameter", mutableParameterName + "=xyz"}, parameter: mutableParameterName},
+			{name: "EphemeralParameter", args: []string{"--ephemeral-parameter", "reset=true"}, parameter: "reset"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -398,10 +401,33 @@ func TestStartParameterFlags(t *testing.T) {
 				clitest.SetupConfig(t, member, root)
 				err := inv.Run()
 				require.ErrorContains(t, err, "already running")
+				require.ErrorContains(t, err, "not applied: "+tc.parameter+";")
 				require.ErrorContains(t, err, "coder restart "+workspace.Name)
 
 				requireLatestBuildParameter(t, client, workspace, mutableParameterValue)
 			})
+		}
+	})
+
+	t.Run("RunningWorkspaceCurrentValue", func(t *testing.T) {
+		t.Parallel()
+
+		client, member, workspace := newMutableParameterWorkspace(t)
+		staleFile := filepath.Join(t.TempDir(), "params.yaml")
+		require.NoError(t, os.WriteFile(staleFile, []byte(mutableParameterName+": xyz\n"), 0o600))
+		currentValue := []string{"--parameter", mutableParameterName + "=" + mutableParameterValue}
+
+		for _, args := range [][]string{
+			currentValue,
+			// --parameter takes precedence over the file.
+			append([]string{"--rich-parameter-file", staleFile}, currentValue...),
+		} {
+			inv, root := clitest.New(t, append([]string{"start", workspace.Name}, args...)...)
+			clitest.SetupConfig(t, member, root)
+			require.NoError(t, inv.Run())
+
+			after := coderdtest.MustWorkspace(t, client, workspace.ID)
+			require.Equal(t, workspace.LatestBuild.ID, after.LatestBuild.ID)
 		}
 	})
 }
