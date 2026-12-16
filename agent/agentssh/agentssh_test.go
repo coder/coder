@@ -30,6 +30,7 @@ import (
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/agent/agentexec"
+	"github.com/coder/coder/v2/agent/agentrsa"
 	"github.com/coder/coder/v2/agent/agentssh"
 	"github.com/coder/coder/v2/agent/proto"
 	"github.com/coder/coder/v2/codersdk"
@@ -862,4 +863,25 @@ func sshClientConn(t *testing.T, conn net.Conn) *ssh.Client {
 		_ = c.Close()
 	})
 	return c
+}
+
+func TestCoderSigner(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []int64{1, 2, 1} {
+		want, err := ssh.NewSignerFromKey(agentrsa.GenerateDeterministicKey(seed))
+		require.NoError(t, err)
+		got, err := agentssh.CoderSigner(seed)
+		require.NoError(t, err)
+		require.Equal(t, want.PublicKey().Marshal(), got.PublicKey().Marshal(), "seed %d", seed)
+	}
+}
+
+func BenchmarkCoderSigner(b *testing.B) {
+	for b.Loop() {
+		_, err := agentssh.CoderSigner(1234)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
 }
