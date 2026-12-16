@@ -384,3 +384,5 @@ func DisableForeignKeysAndTriggers(t *testing.T, db database.Store) {
 		panic(err)
 	}
 }
+
+// Baseline marker for CI timing comparisons.
