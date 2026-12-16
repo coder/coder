@@ -201,13 +201,13 @@ type refreshSchedule struct {
 func (c *Cache) run(ctx context.Context, name string, schedule refreshSchedule, refresh func(context.Context) error) {
 	logger := c.log.With(slog.F("name", name), slog.F("interval", schedule.interval))
 
-	tickerFunc := func() error {
+	refreshWithRetry := func() {
 		start := c.clock.Now()
 		for r := retry.New(time.Millisecond*100, time.Minute); r.Wait(ctx); {
 			err := refresh(ctx)
 			if err != nil {
 				if ctx.Err() != nil {
-					return nil
+					return
 				}
 				if xerrors.Is(err, sql.ErrNoRows) {
 					break
@@ -218,14 +218,16 @@ func (c *Cache) run(ctx context.Context, name string, schedule refreshSchedule, 
 			logger.Debug(ctx, "metrics refreshed", slog.F("took", c.clock.Since(start)))
 			break
 		}
-		return nil
 	}
 
 	if !schedule.deferInitial {
-		_ = tickerFunc()
+		refreshWithRetry()
 	}
 
-	tkr := c.clock.TickerFunc(ctx, schedule.interval, tickerFunc, "metricscache", name)
+	tkr := c.clock.TickerFunc(ctx, schedule.interval, func() error {
+		refreshWithRetry()
+		return nil
+	}, "metricscache", name)
 	_ = tkr.Wait()
 }
 
