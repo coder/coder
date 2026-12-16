@@ -1535,21 +1535,28 @@ func (q *querier) InTx(function func(querier database.Store) error, txOpts *data
 		if slices.Contains(tx.Wrappers(), wrapname) {
 			return function(tx)
 		}
-		wrapped := &querier{
-			db:                     tx,
-			auth:                   q.auth,
-			log:                    q.log,
-			acs:                    q.acs,
-			txChatIdentities:       q.txChatIdentities,
-			readOnlyRepeatableRead: q.readOnlyRepeatableRead,
-		}
-		// A nested InTx reuses the outer transaction and ignores txOpts.
-		if wrapped.txChatIdentities == nil {
-			wrapped.txChatIdentities = newChatIdentityCache()
-			wrapped.readOnlyRepeatableRead = txOpts != nil && txOpts.ReadOnly && txOpts.Isolation == sql.LevelRepeatableRead
-		}
-		return function(wrapped)
+		return function(q.forTx(tx, txOpts))
 	}, txOpts)
+}
+
+// forTx returns the querier InTx hands to the callback. Every field is set
+// explicitly so a new field must choose whether it is shared with or reset
+// for the transaction.
+func (q *querier) forTx(tx database.Store, txOpts *database.TxOptions) *querier {
+	wrapped := &querier{
+		db:                     tx,
+		auth:                   q.auth,
+		log:                    q.log,
+		acs:                    q.acs,
+		txChatIdentities:       q.txChatIdentities,
+		readOnlyRepeatableRead: q.readOnlyRepeatableRead,
+	}
+	// A nested InTx reuses the outer transaction and ignores txOpts.
+	if wrapped.txChatIdentities == nil {
+		wrapped.txChatIdentities = newChatIdentityCache()
+		wrapped.readOnlyRepeatableRead = txOpts != nil && txOpts.ReadOnly && txOpts.Isolation == sql.LevelRepeatableRead
+	}
+	return wrapped
 }
 
 // authorizeReadFile is a hotfix for the fact that file permissions are
