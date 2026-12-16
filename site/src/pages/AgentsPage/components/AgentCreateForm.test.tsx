@@ -201,6 +201,9 @@ const {
 	Default,
 	ManualSelectionOverridesRootChatDefault,
 	PersistedReasoningEffortOutranksRootOverride,
+	DelayedAuthorizationResolvesPermittedOrganization,
+	WithOrganizationPicker,
+	RestrictedMultiOrganizationUser,
 } = composeStories(stories);
 
 const renderForm = (
@@ -1450,5 +1453,287 @@ describe("AgentCreateForm model overrides and reasoning effort", () => {
 			"4",
 		);
 		await user().keyboard("{Escape}");
+	});
+});
+
+describe("AgentCreateForm attachment and organization authorization lifecycle", () => {
+	const organization2ModelCatalog: TypesGen.OrganizationChatModelsResponse = {
+		...mockModelCatalog,
+		models: [
+			{
+				...MockChatModel,
+				id: "model-config-org-2",
+				organization_id: MockOrganization2.id,
+				model: "gpt-4.1-mini",
+				display_name: "GPT 4.1 Mini",
+				is_default: true,
+			},
+		],
+	};
+
+	it("preserves restored attachments in state and localStorage when onCreateChat rejects", async () => {
+		localStorage.setItem(
+			persistedAttachmentsStorageKey,
+			JSON.stringify([
+				{
+					fileId: "persisted-file-1",
+					fileName: "photo.png",
+					fileType: "image/png",
+					lastModified: 1000,
+					organizationId: MockDefaultOrganization.id,
+				},
+			]),
+		);
+		const onCreateChat = vi
+			.fn<FormProps["onCreateChat"]>()
+			.mockRejectedValue(new Error("server error"));
+		renderForm({ onCreateChat }, { Form: Default });
+
+		await screen.findByLabelText("Remove photo.png");
+		await submitMessage("test message");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		await screen.findByLabelText("Remove photo.png");
+
+		const stored = localStorage.getItem(persistedAttachmentsStorageKey);
+		expect(stored).not.toBeNull();
+		const parsed: Array<{ fileId: string }> = JSON.parse(stored ?? "[]");
+		expect(parsed).toHaveLength(1);
+		expect(parsed[0]?.fileId).toBe("persisted-file-1");
+	});
+
+	it("gates API fetches and file drops while organization authorization is pending, then loads only the permitted organization", async () => {
+		dashboard.showOrganizations = true;
+		localStorage.setItem(emptyInputStorageKey, "draft message");
+		const pendingAuth = createDeferred<Record<string, boolean>>();
+		vi.spyOn(API, "getOrganizations").mockResolvedValue([
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+		vi.spyOn(API, "checkAuthorization").mockImplementation(
+			() => pendingAuth.promise,
+		);
+		const getChatModels = vi
+			.spyOn(API.experimental, "getChatModels")
+			.mockImplementation(async (organizationId) =>
+				organizationId === MockOrganization2.id
+					? organization2ModelCatalog
+					: { ...mockModelCatalog, models: [] },
+			);
+		const getMCPServerConfigs = vi
+			.spyOn(API.experimental, "getMCPServerConfigs")
+			.mockResolvedValue([]);
+		const getOverrides = vi
+			.spyOn(API.experimental, "getUserChatPersonalModelOverrides")
+			.mockResolvedValue(mockPersonalModelOverrides);
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
+			id: "uploaded-after-auth",
+		});
+
+		renderForm(
+			{
+				workspaceOptions: [
+					{
+						...MockWorkspace,
+						id: "ws-provisional",
+						name: "provisional-workspace",
+						organization_id: MockDefaultOrganization.id,
+					},
+				],
+			},
+			{
+				queryClient: createTestQueryClient(),
+				Form: DelayedAuthorizationResolvesPermittedOrganization,
+			},
+		);
+
+		const sendButton = screen.getByRole("button", { name: "Send" });
+		expect(sendButton).toBeDisabled();
+		expect(screen.getByRole("button", { name: "More options" })).toBeDisabled();
+		expect(getChatModels).not.toHaveBeenCalled();
+		expect(getMCPServerConfigs).not.toHaveBeenCalled();
+		expect(getOverrides).not.toHaveBeenCalled();
+		expect(screen.queryByRole("button", { name: /organization/i })).toBeNull();
+
+		const dropFile = (name: string): boolean => {
+			const file = new File(["hello"], name, { type: "text/plain" });
+			const event = new Event("drop", { bubbles: true, cancelable: true });
+			Object.defineProperty(event, "dataTransfer", {
+				value: { files: [file] },
+			});
+			return screen.getByTestId("chat-composer").dispatchEvent(event);
+		};
+		expect(dropFile("drop.txt")).toBe(true);
+		expect(screen.queryByLabelText("Remove drop.txt")).toBeNull();
+
+		pendingAuth.resolve({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: true,
+		});
+
+		await waitFor(() => expect(sendButton).toBeEnabled());
+		expect(getChatModels).toHaveBeenCalledWith(MockOrganization2.id);
+		expect(getChatModels).not.toHaveBeenCalledWith(MockDefaultOrganization.id);
+		expect(getMCPServerConfigs).toHaveBeenCalledWith(MockOrganization2.id);
+		expect(getOverrides).toHaveBeenCalledWith(MockOrganization2.id, "me");
+
+		expect(dropFile("after.txt")).toBe(false);
+		await screen.findByLabelText("Remove after.txt");
+	});
+
+	it("clears the stored workspace when its organization permission is revoked and later restored", async () => {
+		dashboard.showOrganizations = true;
+		localStorage.setItem(selectedWorkspaceIdStorageKey, "ws-default-org");
+		const permissions: Record<string, boolean> = {
+			[MockDefaultOrganization.id]: true,
+			[MockOrganization2.id]: true,
+		};
+		vi.spyOn(API, "getOrganizations").mockResolvedValue([
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+		vi.spyOn(API, "checkAuthorization").mockImplementation(async () => ({
+			...permissions,
+		}));
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) =>
+				organizationId === MockOrganization2.id
+					? organization2ModelCatalog
+					: mockModelCatalog,
+		);
+		vi.spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([]);
+		vi.spyOn(
+			API.experimental,
+			"getUserChatPersonalModelOverrides",
+		).mockResolvedValue(mockPersonalModelOverrides);
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+
+		const queryClient = createTestQueryClient();
+		renderForm(
+			{
+				workspaceOptions: [
+					{
+						...MockWorkspace,
+						id: "ws-default-org",
+						name: "default-workspace",
+						organization_id: MockDefaultOrganization.id,
+					},
+				],
+				workspaceCount: 1,
+			},
+			{ queryClient, Form: WithOrganizationPicker },
+		);
+
+		await screen.findByLabelText("Remove workspace default-workspace");
+
+		permissions[MockDefaultOrganization.id] = false;
+		await act(async () => {
+			await queryClient.invalidateQueries();
+		});
+		await waitFor(() =>
+			expect(
+				screen.queryByLabelText("Remove workspace default-workspace"),
+			).toBeNull(),
+		);
+
+		permissions[MockDefaultOrganization.id] = true;
+		await act(async () => {
+			await queryClient.invalidateQueries();
+		});
+		await screen.findByRole("button", {
+			name: `Organization: ${MockOrganization2.display_name}`,
+		});
+		expect(
+			screen.queryByLabelText("Remove workspace default-workspace"),
+		).toBeNull();
+		expect(localStorage.getItem(selectedWorkspaceIdStorageKey)).toBeNull();
+	});
+
+	it("disables Send and preserves another organization's attachments when permitted orgs resolve to empty", async () => {
+		dashboard.showOrganizations = true;
+		localStorage.setItem(
+			persistedAttachmentsStorageKey,
+			JSON.stringify([
+				{
+					fileId: "file-other-org",
+					fileName: "keep.txt",
+					fileType: "text/plain",
+					lastModified: 1000,
+					organizationId: MockOrganization2.id,
+				},
+			]),
+		);
+		vi.spyOn(API, "getOrganizations").mockResolvedValue([
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+		vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: false,
+		});
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+
+		const { onCreateChat } = renderForm(
+			{},
+			{ queryClient: createTestQueryClient(), Form: WithOrganizationPicker },
+		);
+
+		await screen.findByText(/don't have permission to use Coder Agents/i);
+		expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+		expect(onCreateChat).not.toHaveBeenCalled();
+		expect(
+			localStorage.getItem(persistedAttachmentsStorageKey) ?? "",
+		).toContain("file-other-org");
+	});
+
+	it("hides the organization picker and submits the sole permitted organization when permissions resolve to a subset", async () => {
+		dashboard.showOrganizations = true;
+		vi.spyOn(API, "getOrganizations").mockResolvedValue([
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+		vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: true,
+		});
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) =>
+				organizationId === MockOrganization2.id
+					? organization2ModelCatalog
+					: mockModelCatalog,
+		);
+		vi.spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([]);
+		vi.spyOn(
+			API.experimental,
+			"getUserChatPersonalModelOverrides",
+		).mockResolvedValue(mockPersonalModelOverrides);
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+
+		const { onCreateChat } = renderForm(
+			{},
+			{
+				queryClient: createTestQueryClient(),
+				Form: RestrictedMultiOrganizationUser,
+			},
+		);
+
+		await waitFor(() => {
+			expect(screen.queryByTestId("compact-org-selector")).toBeNull();
+		});
+		await submitMessage("test message");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).organizationId).toBe(
+			MockOrganization2.id,
+		);
 	});
 });
