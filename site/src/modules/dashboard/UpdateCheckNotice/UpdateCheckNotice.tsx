@@ -32,28 +32,31 @@ export const UpdateCheckNotice: React.FC<UpdateCheckNoticeProps> = ({
 			)}
 		>
 			<SparkleIcon className="mt-px size-icon-sm text-content-primary" />
-			<div className="flex flex-col">
+			<div className="flex flex-col gap-1">
 				<p className="m-0 leading-5 text-content-primary">
-					Coder {version} is now available
+					Coder {version} is now available.
 				</p>
-				<div className="mt-1 flex flex-col items-start gap-0.5">
+				<p className="m-0 leading-5">
+					View the{" "}
 					<a
 						href={releaseNotesUrl}
 						target="_blank"
 						rel="noreferrer"
-						className="text-content-link hover:underline"
+						className="text-content-link underline hover:no-underline"
 					>
-						View release notes
-					</a>
+						release notes
+					</a>{" "}
+					and{" "}
 					<a
 						href={docs("/install/upgrade")}
 						target="_blank"
 						rel="noreferrer"
-						className="text-content-link hover:underline"
+						className="text-content-link underline hover:no-underline"
 					>
-						View upgrade instructions
-					</a>
-				</div>
+						upgrade instructions
+					</a>{" "}
+					for more information.
+				</p>
 			</div>
 			<Button
 				aria-label="Dismiss"
