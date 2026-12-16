@@ -123,7 +123,8 @@ The ladder minimizes unverifiable drift: an exact value is checkable where the r
 
 ### Documentation lands with the change
 
-A PR that introduces or changes a user-facing feature must include the documentation for it, in the same PR, or land at the same time.
+A PR that introduces or changes a user-facing feature includes the documentation for it whenever possible, in the same PR, or lands at the same time.
+When the feature isn't ready to be documented, the docs can ship after the feature ships.
 
 A feature is **user-facing** once it's visible by default: it appears in `--help` output for a CLI command, in the UI under a section, in a public API listing, or in a public configuration surface.
 A backend or API change that's technically possible but not exposed to users by default, including anything guarded by an unsafe experiment flag, doesn't qualify until it's visible.
@@ -136,6 +137,8 @@ Three corollaries:
 
 1. **Features that introduce or change behavior get documented in the PR that introduces or changes them.**
    Do not merge a behavior change without the matching doc update.
+
+   The exception is a feature that isn't ready to be documented yet.
 2. **Features that are not yet confirmed to exist do not get documented.**
    No speculative docs for unmerged or uncommitted work.
 3. **Multi-PR launch exception.**
@@ -158,7 +161,11 @@ Practical impact for docs:
 
 - **Unsafe experiments** don't need docs.
   The feature is in active development, hidden behind a flag the user wouldn't enable on a real deployment, and might be reverted at any time.
-- **Safe experiments and Early Access features** need at least a single docs page covering how to enable the feature, what it does, and known limitations.
+- **Safe experiments** get docs only when a maintainer asks for them.
+  Then they need at least a single docs page covering how to enable the feature, what it does, and known limitations.
+- **Early Access features** need at least a single docs page covering how to enable the feature, what it does, and known limitations.
+- **Experiment flags** never appear as a full list.
+  Do not write a page or a section that lists every experiment.
 - **Beta features** get full docs (how to use, configure, and operate), with the `Beta` label.
 - **General availability (GA) features** get full docs across reference, tutorials, and guides as appropriate.
 
@@ -198,6 +205,14 @@ Each entry includes the reason it belongs in the docs.
 
   *Why:* Configuration is product surface area just like the UI and CLI.
   If a setting changes behavior, users need an authoritative description of it.
+
+- **In prose, the options with immediate value.**
+  A prose page documents only the configuration options and flags that give the reader immediate value for its task.
+  The generated reference lists every option, so a prose page doesn't document every permutation or output format.
+  Explain a subcommand that several commands share, such as `list`, once, and link to that explanation.
+  When the output of an example feeds `jq` or an agent, prefer JSON output in the example.
+
+  *Why:* A prose page that lists every flag buries the few that the reader needs.
 
 - **Coder's own API endpoints.**
   New or changed endpoints must be documented with full, correct paths.
