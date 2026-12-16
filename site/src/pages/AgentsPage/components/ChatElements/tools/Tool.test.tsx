@@ -73,6 +73,10 @@ describe("Tool web search rows", () => {
 describe("Tool open_preview rows", () => {
 	it("opens previews only for the chat's agent", async () => {
 		const openPreview = vi.fn();
+		const mockMcpPreview = {
+			...MockOpenPreviewResult,
+			preview_slug: "preview--8081",
+		};
 		const row = (props: Partial<React.ComponentProps<typeof Tool>>) => (
 			<Tool
 				name="open_preview"
@@ -98,6 +102,7 @@ describe("Tool open_preview rows", () => {
 					}}
 				>
 					{row({})}
+					{row({ mcpServerConfigId: "mcp-server", result: mockMcpPreview })}
 					{row({
 						result: { ...MockOpenPreviewResult, agent_name: "other-agent" },
 					})}
