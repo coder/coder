@@ -483,13 +483,7 @@ $(CODER_ALL_BINARIES): go.mod go.sum \
 		cp "$@" "./site/out/bin/coder-$$os-$$arch$$dot_ext"
 
 		if [[ "$${CODER_SIGN_GPG:-0}" == "1" ]]; then
-			cp "$@.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.asc"
-			# Cloud KMS signature, only present when CODER_GPG_KMS_KEY is set.
-			if [[ -f "$@.v2.asc" ]]; then
-				cp "$@.v2.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
-			else
-				rm -f "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
-			fi
+			cp "$@.v2.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
 		fi
 	fi
 
@@ -1732,11 +1726,18 @@ endif
 TEST_PACKAGES ?= ./...
 
 test:
+ifdef TEST_PG_SHARDS
+	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
+		go run ./.github/scripts/pg-test-shards \
+		-p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS) \
+		-timeout=$(GOTEST_TIMEOUT) $(if $(TEST_COUNT),-count=$(TEST_COUNT)) $(TEST_PACKAGES)
+else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \
 		$(GOTESTSUM_RETRY_FLAGS) \
 		--packages="$(TEST_PACKAGES)" \
 		-- \
 		$(GOTEST_FLAGS)
+endif
 .PHONY: test
 
 test-race: TEST_PARALLEL_PACKAGES := $(RACE_PARALLEL_PACKAGES)

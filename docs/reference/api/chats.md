@@ -5094,6 +5094,7 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
       "computer_use_provider": "anthropic",
       "context_limit": 0,
       "created_at": "2019-08-24T14:15:22Z",
+      "default_reasoning_effort": "string",
       "display_name": "string",
       "enabled": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -5101,7 +5102,10 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
       "model": "string",
       "model_config": {
         "capabilities": {
-          "reasoning": true
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
         },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
@@ -5326,7 +5330,10 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -5503,6 +5510,7 @@ Requires permission to create chat model configurations in the organization. The
   "computer_use_provider": "anthropic",
   "context_limit": 0,
   "created_at": "2019-08-24T14:15:22Z",
+  "default_reasoning_effort": "string",
   "display_name": "string",
   "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -5510,7 +5518,10 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,

@@ -181,9 +181,10 @@ func (p *Server) newModelCall(ctx context.Context, spec modelCallSpec, source mo
 		return resolvedModelCall{}, xerrors.Errorf("resolve model metadata: %w", err)
 	}
 
-	// Coder-scale effort, before provider mapping can change or drop it.
-	if effectiveEffort := chatprovider.ResolveReasoningEffort(spec.requestedEffort, out.callConfig.ReasoningEffort); effectiveEffort != nil {
-		out.resolvedEffort = *effectiveEffort
+	// The level the call sends, on Coder's scale.
+	efforts := chatprovider.ReasoningEffortsForModel(out.route.Provider.Type, modelName, out.callConfig)
+	if effort := efforts.Resolve(spec.requestedEffort); effort != nil {
+		out.resolvedEffort = *effort
 	}
 
 	buildOpts := spec.buildOptions
