@@ -305,46 +305,6 @@ func createDatabaseFromTemplate(t TBSubset, connParams ConnectionParams, db *sql
 	return nil
 }
 
-// seedTemplateTimeout bounds building a seeded template, which runs every
-// migration and then the seed.
-const seedTemplateTimeout = 2 * time.Minute
-
-// createDatabaseFromSeededTemplate creates newDBName as a copy of the
-// template that seed describes, building the template first if it does not
-// exist yet.
-func createDatabaseFromSeededTemplate(t TBSubset, connParams ConnectionParams, db *sql.DB, newDBName string, seed templateSeed) error {
-	t.Helper()
-
-	templateDBName := fmt.Sprintf("tpl_%s_%s", migrations.GetMigrationsHash()[:32], seed.name)
-	err := copyDatabaseFromTemplate(t, db, newDBName, templateDBName)
-	if err == nil {
-		return nil
-	}
-	if !strings.Contains(err.Error(), "template database") || !strings.Contains(err.Error(), "does not exist") {
-		return xerrors.Errorf("create db with seeded template: %w", err)
-	}
-
-	err = createAndInitDatabase(t, connParams, db, templateDBName, func(tplDB *sql.DB) error {
-		if err := migrations.Up(tplDB); err != nil {
-			return xerrors.Errorf("migrate seeded template db: %w", err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), seedTemplateTimeout)
-		defer cancel()
-		if err := seed.seed(ctx, database.New(tplDB)); err != nil {
-			return xerrors.Errorf("seed template db %q: %w", seed.name, err)
-		}
-		return nil
-	})
-	if err != nil {
-		return xerrors.Errorf("create seeded template database: %w", err)
-	}
-
-	if err = copyDatabaseFromTemplate(t, db, newDBName, templateDBName); err != nil {
-		return xerrors.Errorf("create db with seeded template after seeding: %w", err)
-	}
-	return nil
-}
-
 // slowCopyThreshold is how long copying the template into a test database
 // can take before it is logged. The time counts against any deadline the test
 // started before asking for a database, and nothing else in the test output

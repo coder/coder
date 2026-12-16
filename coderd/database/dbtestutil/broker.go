@@ -15,6 +15,8 @@ import (
 	"github.com/lib/pq"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -73,7 +75,7 @@ func (b *Broker) Create(t TBSubset, opts ...OpenOption) (ConnectionParams, error
 		templateDBName = *openOptions.DBFrom
 	}
 	if templateDBName == "" && openOptions.templateSeed != nil {
-		err = createDatabaseFromSeededTemplate(t, defaultConnectionParams, b.coderTestingDB, dbName, *openOptions.templateSeed)
+		err = b.createDatabaseFromSeededTemplate(t, dbName, *openOptions.templateSeed)
 	} else {
 		err = createDatabaseFromTemplate(t, defaultConnectionParams, b.coderTestingDB, dbName, templateDBName)
 	}
@@ -100,6 +102,113 @@ func (b *Broker) Create(t TBSubset, opts ...OpenOption) (ConnectionParams, error
 		}
 	}
 	return testDBParams, nil
+}
+
+// seedTemplateTimeout bounds running the seed of a seeded template.
+const seedTemplateTimeout = time.Minute
+
+// createDatabaseFromSeededTemplate creates newDBName as a copy of the
+// template that seed describes, building the template first if it does not
+// exist yet.
+func (b *Broker) createDatabaseFromSeededTemplate(t TBSubset, newDBName string, seed templateSeed) error {
+	t.Helper()
+
+	templateDBName := fmt.Sprintf("tpl_%s_%s", migrations.GetMigrationsHash()[:32], seed.name)
+	err := copyDatabaseFromTemplate(t, b.coderTestingDB, newDBName, templateDBName)
+	if err == nil {
+		return nil
+	}
+	if !strings.Contains(err.Error(), "template database") || !strings.Contains(err.Error(), "does not exist") {
+		return xerrors.Errorf("create db with seeded template: %w", err)
+	}
+
+	// Tests in this process that start together wait for one build instead
+	// of each building a copy.
+	seedBuildMu.Lock()
+	defer seedBuildMu.Unlock()
+	if err := copyDatabaseFromTemplate(t, b.coderTestingDB, newDBName, templateDBName); err == nil {
+		return nil
+	}
+	if err := b.buildSeededTemplate(t, templateDBName, seed); err != nil {
+		return xerrors.Errorf("build seeded template %q: %w", templateDBName, err)
+	}
+	if err := copyDatabaseFromTemplate(t, b.coderTestingDB, newDBName, templateDBName); err != nil {
+		return xerrors.Errorf("create db with seeded template after seeding: %w", err)
+	}
+	return nil
+}
+
+// seedBuildMu serializes building seeded templates within this process.
+var seedBuildMu sync.Mutex
+
+// buildSeededTemplate copies the migrated template, runs the seed on the
+// copy and renames it to templateDBName. Processes that build the same
+// template at once do not wait for each other: the first rename wins and
+// the others drop their copy.
+func (b *Broker) buildSeededTemplate(t TBSubset, templateDBName string, seed templateSeed) error {
+	suffix, err := cryptorand.StringCharset(cryptorand.Lower, 10)
+	if err != nil {
+		return xerrors.Errorf("generate db suffix: %w", err)
+	}
+	buildDBName := "tmp_seed_" + suffix
+	// The cleaner drops the copy if this process exits before renaming it.
+	_, err = b.coderTestingDB.Exec(
+		"INSERT INTO test_databases (name, process_uuid, test_package, test_name) VALUES ($1, $2, $3, $4)",
+		buildDBName, b.uuid, "dbtestutil", "seed "+seed.name)
+	if err != nil {
+		return xerrors.Errorf("insert test_database row: %w", err)
+	}
+	defer func() {
+		// After a successful rename, buildDBName no longer exists.
+		if _, err := b.coderTestingDB.Exec("DROP DATABASE IF EXISTS " + buildDBName); err != nil {
+			t.Logf("failed to drop seeded template build database %q: %s", buildDBName, err.Error())
+			return
+		}
+		if _, err := b.coderTestingDB.Exec("UPDATE test_databases SET dropped_at = CURRENT_TIMESTAMP WHERE name = $1", buildDBName); err != nil {
+			t.Logf("failed to mark database %q dropped: %s", buildDBName, err.Error())
+		}
+	}()
+	if err := createDatabaseFromTemplate(t, defaultConnectionParams, b.coderTestingDB, buildDBName, ""); err != nil {
+		return xerrors.Errorf("copy migrated template: %w", err)
+	}
+
+	buildParams := defaultConnectionParams
+	buildParams.DBName = buildDBName
+	buildDB, err := sql.Open("postgres", buildParams.DSN())
+	if err != nil {
+		return xerrors.Errorf("connect to seeded template db: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), seedTemplateTimeout)
+	defer cancel()
+	err = seed.seed(ctx, database.New(buildDB))
+	if closeErr := buildDB.Close(); err == nil && closeErr != nil {
+		err = xerrors.Errorf("close seeded template db: %w", closeErr)
+	}
+	if err != nil {
+		return xerrors.Errorf("seed: %w", err)
+	}
+
+	// The backend of the closed connection can still be exiting, which
+	// makes the rename fail with object_in_use.
+	for {
+		_, err = b.coderTestingDB.Exec("ALTER DATABASE " + buildDBName + " RENAME TO " + templateDBName)
+		var pqErr *pq.Error
+		if err == nil || !xerrors.As(err, &pqErr) {
+			return err
+		}
+		switch pqErr.Code {
+		case "42P04": // duplicate_database: another process built it first.
+			return nil
+		case "55006": // object_in_use
+			select {
+			case <-ctx.Done():
+				return xerrors.Errorf("rename seeded template db: %w", err)
+			case <-time.After(10 * time.Millisecond):
+			}
+		default:
+			return xerrors.Errorf("rename seeded template db: %w", err)
+		}
+	}
 }
 
 func (b *Broker) clean(t TBSubset, dbName string) func() {
