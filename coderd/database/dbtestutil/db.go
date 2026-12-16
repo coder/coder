@@ -384,3 +384,7 @@ func DisableForeignKeysAndTriggers(t *testing.T, db database.Store) {
 		panic(err)
 	}
 }
+
+// BuildCacheControl is an unused export that changes this package's export
+// data, to measure CI's cost of rebuilding every package that imports it.
+func BuildCacheControl() {}
