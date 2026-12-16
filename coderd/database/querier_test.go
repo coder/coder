@@ -24865,6 +24865,101 @@ func TestGetFoundationBuildsByFoundationID(t *testing.T) {
 	require.Empty(t, numbers(database.GetFoundationBuildsByFoundationIDParams{AfterID: otherNewest.ID}))
 }
 
+func TestGetLatestSucceededFoundationApplyByFoundationID(t *testing.T) {
+	t.Parallel()
+
+	const (
+		plan    = database.FoundationBuildActionPlan
+		apply   = database.FoundationBuildActionApply
+		destroy = database.FoundationBuildActionDestroy
+	)
+	type buildSpec struct {
+		action database.FoundationBuildAction
+		job    foundationJobState
+	}
+
+	// Each case lists builds in build number order, starting at 1, and names
+	// the build number of the build the query returns. 0 means none.
+	testCases := []struct {
+		name   string
+		builds []buildSpec
+		want   int32
+	}{
+		{
+			name: "NoBuilds",
+		},
+		{
+			name:   "NewestOfTwo",
+			builds: []buildSpec{{apply, foundationJobSucceeded}, {apply, foundationJobSucceeded}},
+			want:   2,
+		},
+		{
+			name: "LaterAppliesThatDidNotSucceed",
+			builds: []buildSpec{
+				{apply, foundationJobSucceeded},
+				{apply, foundationJobFailed},
+				{apply, foundationJobCanceledWhileQueued},
+				{apply, foundationJobCanceledWhileRunning},
+				{apply, foundationJobCanceling},
+				{apply, foundationJobRunning},
+				{apply, foundationJobQueued},
+			},
+			want: 1,
+		},
+		{
+			name:   "LaterPlan",
+			builds: []buildSpec{{apply, foundationJobSucceeded}, {plan, foundationJobSucceeded}},
+			want:   1,
+		},
+		{
+			name:   "LaterDestroy",
+			builds: []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobSucceeded}},
+			want:   1,
+		},
+		{
+			name:   "PlanAndDestroyOnly",
+			builds: []buildSpec{{plan, foundationJobSucceeded}, {destroy, foundationJobSucceeded}},
+		},
+		{
+			name:   "NoApplySucceeded",
+			builds: []buildSpec{{apply, foundationJobFailed}, {apply, foundationJobCanceledWhileRunning}, {apply, foundationJobRunning}},
+		},
+	}
+
+	fixture := newFoundationBuildFixture(t)
+	// Another foundation of the same organization, whose newest successful
+	// Apply has a higher build number than any of the cases.
+	other := fixture
+	other.foundation, other.version = fixture.newFoundation(t)
+	for range 8 {
+		other.build(t, database.FoundationBuildTable{Action: apply}, foundationJobSucceeded)
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := fixture
+			f.foundation, f.version = fixture.newFoundation(t)
+			builds := make([]database.FoundationBuild, 0, len(tc.builds))
+			for _, spec := range tc.builds {
+				builds = append(builds, f.build(t, database.FoundationBuildTable{Action: spec.action}, spec.job))
+			}
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			got, err := f.db.GetLatestSucceededFoundationApplyByFoundationID(ctx, f.foundation.ID)
+			if tc.want == 0 {
+				require.ErrorIs(t, err, sql.ErrNoRows)
+				return
+			}
+			require.NoError(t, err)
+			want, err := f.db.GetFoundationBuildByID(ctx, builds[tc.want-1].ID)
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		})
+	}
+}
+
 func TestGetFoundationSummariesByIDs(t *testing.T) {
 	t.Parallel()
 

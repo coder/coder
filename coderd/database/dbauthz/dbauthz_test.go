@@ -3685,6 +3685,11 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), b.JobID).Return(b, nil).AnyTimes()
 		check.Args(b.JobID).Asserts(b, policy.ActionRead).Returns(b)
 	}))
+	s.Run("GetLatestSucceededFoundationApplyByFoundationID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{})
+		dbm.EXPECT().GetLatestSucceededFoundationApplyByFoundationID(gomock.Any(), b.FoundationID).Return(b, nil).AnyTimes()
+		check.Args(b.FoundationID).Asserts(rbac.ResourceFoundation.WithID(b.FoundationID).InOrg(b.OrganizationID), policy.ActionRead).Returns(b)
+	}))
 	s.Run("GetFoundationBuildsByFoundationID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		f := testutil.Fake(s.T(), faker, database.Foundation{})
 		a := testutil.Fake(s.T(), faker, database.FoundationBuild{FoundationID: f.ID, OrganizationID: f.OrganizationID})

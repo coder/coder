@@ -5140,6 +5140,21 @@ func (mr *MockStoreMockRecorder) GetLatestCryptoKeyByFeature(ctx, feature any) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLatestCryptoKeyByFeature", reflect.TypeOf((*MockStore)(nil).GetLatestCryptoKeyByFeature), ctx, feature)
 }
 
+// GetLatestSucceededFoundationApplyByFoundationID mocks base method.
+func (m *MockStore) GetLatestSucceededFoundationApplyByFoundationID(ctx context.Context, foundationID uuid.UUID) (database.FoundationBuild, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetLatestSucceededFoundationApplyByFoundationID", ctx, foundationID)
+	ret0, _ := ret[0].(database.FoundationBuild)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetLatestSucceededFoundationApplyByFoundationID indicates an expected call of GetLatestSucceededFoundationApplyByFoundationID.
+func (mr *MockStoreMockRecorder) GetLatestSucceededFoundationApplyByFoundationID(ctx, foundationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLatestSucceededFoundationApplyByFoundationID", reflect.TypeOf((*MockStore)(nil).GetLatestSucceededFoundationApplyByFoundationID), ctx, foundationID)
+}
+
 // GetLatestWorkspaceAgentContextSnapshot mocks base method.
 func (m *MockStore) GetLatestWorkspaceAgentContextSnapshot(ctx context.Context, workspaceAgentID uuid.UUID) (database.WorkspaceAgentContextSnapshot, error) {
 	m.ctrl.T.Helper()

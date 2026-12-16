@@ -837,6 +837,9 @@ type sqlcQuerier interface {
 	GetLastChatMessageByRole(ctx context.Context, arg GetLastChatMessageByRoleParams) (ChatMessage, error)
 	GetLastUpdateCheck(ctx context.Context) (string, error)
 	GetLatestCryptoKeyByFeature(ctx context.Context, feature CryptoKeyFeature) (CryptoKey, error)
+	// Returns the Apply of the foundation with the highest build number whose
+	// job succeeded, whatever builds came after it.
+	GetLatestSucceededFoundationApplyByFoundationID(ctx context.Context, foundationID uuid.UUID) (FoundationBuild, error)
 	GetLatestWorkspaceAgentContextSnapshot(ctx context.Context, workspaceAgentID uuid.UUID) (WorkspaceAgentContextSnapshot, error)
 	GetLatestWorkspaceAppStatusByAppID(ctx context.Context, appID uuid.UUID) (WorkspaceAppStatus, error)
 	// id DESC is a stability tiebreaker, not an insertion-order signal: back-to-back

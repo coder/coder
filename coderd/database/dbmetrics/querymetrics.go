@@ -2736,6 +2736,14 @@ func (m queryMetricsStore) GetLatestCryptoKeyByFeature(ctx context.Context, feat
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetLatestSucceededFoundationApplyByFoundationID(ctx context.Context, foundationID uuid.UUID) (database.FoundationBuild, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetLatestSucceededFoundationApplyByFoundationID(ctx, foundationID)
+	m.queryLatencies.WithLabelValues("GetLatestSucceededFoundationApplyByFoundationID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetLatestSucceededFoundationApplyByFoundationID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetLatestWorkspaceAgentContextSnapshot(ctx context.Context, workspaceAgentID uuid.UUID) (database.WorkspaceAgentContextSnapshot, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetLatestWorkspaceAgentContextSnapshot(ctx, workspaceAgentID)

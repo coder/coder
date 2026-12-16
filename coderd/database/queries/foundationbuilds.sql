@@ -96,6 +96,31 @@ FROM
 WHERE
 	job_id = @job_id :: uuid;
 
+-- name: GetLatestSucceededFoundationApplyByFoundationID :one
+-- Returns the Apply of the foundation with the highest build number whose
+-- job succeeded, whatever builds came after it.
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	id = (
+		SELECT
+			fb.id
+		FROM
+			foundation_builds AS fb
+		INNER JOIN
+			provisioner_jobs AS pj ON pj.id = fb.job_id
+		WHERE
+			fb.foundation_id = @foundation_id :: uuid
+			AND fb.action = 'apply'
+			AND pj.job_status = 'succeeded'
+		ORDER BY
+			fb.build_number DESC
+		LIMIT
+			1
+	);
+
 -- name: GetFoundationBuildsByFoundationID :many
 SELECT
 	*

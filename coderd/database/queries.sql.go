@@ -18489,6 +18489,61 @@ func (q *sqlQuerier) GetFoundationJobPayloadSizes(ctx context.Context, arg GetFo
 	return i, err
 }
 
+const getLatestSucceededFoundationApplyByFoundationID = `-- name: GetLatestSucceededFoundationApplyByFoundationID :one
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, plan_mode, initiator_id, job_id, plan_build_id, input_state_build_id, module_files_id, plan_summary, created_at, updated_at, has_state, has_plan_file, has_outputs, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	id = (
+		SELECT
+			fb.id
+		FROM
+			foundation_builds AS fb
+		INNER JOIN
+			provisioner_jobs AS pj ON pj.id = fb.job_id
+		WHERE
+			fb.foundation_id = $1 :: uuid
+			AND fb.action = 'apply'
+			AND pj.job_status = 'succeeded'
+		ORDER BY
+			fb.build_number DESC
+		LIMIT
+			1
+	)
+`
+
+// Returns the Apply of the foundation with the highest build number whose
+// job succeeded, whatever builds came after it.
+func (q *sqlQuerier) GetLatestSucceededFoundationApplyByFoundationID(ctx context.Context, foundationID uuid.UUID) (FoundationBuild, error) {
+	row := q.db.QueryRowContext(ctx, getLatestSucceededFoundationApplyByFoundationID, foundationID)
+	var i FoundationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.FoundationVersionID,
+		&i.BuildNumber,
+		&i.Action,
+		&i.PlanMode,
+		&i.InitiatorID,
+		&i.JobID,
+		&i.PlanBuildID,
+		&i.InputStateBuildID,
+		&i.ModuleFilesID,
+		&i.PlanSummary,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasState,
+		&i.HasPlanFile,
+		&i.HasOutputs,
+		&i.InitiatorByAvatarUrl,
+		&i.InitiatorByUsername,
+		&i.InitiatorByName,
+	)
+	return i, err
+}
+
 const hasFoundationBuildsUsingModuleFileInOrg = `-- name: HasFoundationBuildsUsingModuleFileInOrg :one
 SELECT
 	EXISTS (
