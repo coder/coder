@@ -1,14 +1,11 @@
 import { renderHook } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isMac } from "#/utils/platform";
 import { useAgentsPageKeybindings } from "./useAgentsPageKeybindings";
 
-vi.mock("#/utils/platform", () => ({
-	isMac: vi.fn(),
-}));
-
-const isMacMock = vi.mocked(isMac);
+const stubPlatform = (platform: string) => {
+	vi.stubGlobal("navigator", { ...navigator, platform });
+};
 
 const dispatchKeyDown = (
 	key: string,
@@ -28,10 +25,11 @@ const dispatchKeyDown = (
 describe("useAgentsPageKeybindings", () => {
 	afterEach(() => {
 		vi.clearAllMocks();
+		vi.unstubAllGlobals();
 	});
 
 	it("toggles search with Ctrl+K on non-macOS", () => {
-		isMacMock.mockReturnValue(false);
+		stubPlatform("Win32");
 		const onNewAgent = vi.fn();
 		const onToggleSearch = vi.fn();
 
@@ -52,7 +50,7 @@ describe("useAgentsPageKeybindings", () => {
 	});
 
 	it("uses Cmd instead of Ctrl on macOS", () => {
-		isMacMock.mockReturnValue(true);
+		stubPlatform("MacIntel");
 		const onNewAgent = vi.fn();
 		const onToggleSearch = vi.fn();
 
@@ -72,7 +70,7 @@ describe("useAgentsPageKeybindings", () => {
 	});
 
 	it("creates a new agent with Ctrl+N", () => {
-		isMacMock.mockReturnValue(false);
+		stubPlatform("Win32");
 		const onNewAgent = vi.fn();
 		const onToggleSearch = vi.fn();
 
@@ -91,7 +89,7 @@ describe("useAgentsPageKeybindings", () => {
 	});
 
 	it("opens settings with Ctrl+,", async () => {
-		isMacMock.mockReturnValue(false);
+		stubPlatform("Win32");
 		const onNewAgent = vi.fn();
 		const onOpenSettings = vi.fn();
 
@@ -110,7 +108,7 @@ describe("useAgentsPageKeybindings", () => {
 	});
 
 	it("handles shortcuts from editable elements", () => {
-		isMacMock.mockReturnValue(false);
+		stubPlatform("Win32");
 		const onNewAgent = vi.fn();
 		const onToggleSearch = vi.fn();
 		const input = document.createElement("input");
