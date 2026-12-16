@@ -601,6 +601,11 @@
 		"sources": ["/icon/swift.svg"]
 	},
 	{
+		"name": "T3 Code",
+		"description": "T3 Code logo",
+		"sources": ["/icon/t3code.svg"]
+	},
+	{
 		"name": "Tasks",
 		"description": "Tasks icon",
 		"sources": ["/icon/tasks.svg"]
