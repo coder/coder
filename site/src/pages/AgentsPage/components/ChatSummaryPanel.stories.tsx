@@ -34,7 +34,6 @@ type MockRequestOptions = {
 	summary?: string | null;
 	chatError?: boolean;
 	parentChatId?: string;
-	rootChatId?: string;
 };
 
 const mockRequests = ({
@@ -42,7 +41,6 @@ const mockRequests = ({
 	summary = null,
 	chatError,
 	parentChatId,
-	rootChatId,
 }: MockRequestOptions = {}) => {
 	if (chatError) {
 		spyOn(API.experimental, "getChat").mockRejectedValue(
@@ -53,7 +51,6 @@ const mockRequests = ({
 			...MockChat,
 			summary,
 			...(parentChatId ? { parent_chat_id: parentChatId } : {}),
-			...(rootChatId ? { root_chat_id: rootChatId } : {}),
 		});
 	}
 

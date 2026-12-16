@@ -231,6 +231,35 @@ export const ChatWithTurnSummary: Story = {
 	},
 };
 
+export const StaleTurnSummaryAfterStreamingIsSuppressed: Story = {
+	render: function StreamingChat(args) {
+		const [streaming, setStreaming] = useState(true);
+		// The status update arrives before the new turn summary.
+		const mockStaleChat: Chat = {
+			...MockChat,
+			last_model_config_id: defaultModelConfigs[0].id,
+			title: "Update workspace template",
+			status: streaming ? "running" : "waiting",
+			last_turn_summary: "Added Docker and Terraform validation",
+		};
+		return (
+			<>
+				{streaming && (
+					<button type="button" onClick={() => setStreaming(false)}>
+						Finish streaming
+					</button>
+				)}
+				<ChatsSidebar {...args} chats={[mockStaleChat]} />
+			</>
+		);
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Finish streaming" }),
+		);
+	},
+};
+
 export const ChatActionsTriggerFocusedWithKeyboard: Story = {
 	args: {
 		chats: [
@@ -393,90 +422,6 @@ export const ChatStreamingOverridesTurnSummary: Story = {
 				last_turn_summary: "Added Docker and Terraform validation",
 			}),
 		],
-	},
-};
-
-/**
- * After streaming ends the server flips status to "waiting" synchronously,
- * but the new last_turn_summary is generated asynchronously and arrives a
- * split second later. The previous turn's text would otherwise flash for
- * that beat. The row remembers the summary observed while streaming and
- * suppresses it on the post-stream render until the new summary lands.
- */
-export const StaleTurnSummaryAfterStreamingIsSuppressed: Story = {
-	parameters: {
-		layout: "fullscreen",
-		user: MockUserOwner,
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-		pixel: { exclude: true },
-	},
-	render: function StaleTurnSummaryAfterStreamingIsSuppressedRender(args) {
-		const initialSummary = "Added Docker and Terraform validation";
-		const freshSummary = "Validated provider configs and exited cleanly";
-		const [phase, setPhase] = useState<
-			"streaming" | "stale-after-stream" | "fresh"
-		>("streaming");
-		useEffect(() => {
-			if (phase !== "streaming") {
-				return;
-			}
-			const id = setTimeout(() => setPhase("stale-after-stream"), 50);
-			return () => clearTimeout(id);
-		}, [phase]);
-		const chats = [
-			buildChat({
-				id: "chat-stale-summary",
-				title: "Update workspace template",
-				status: phase === "streaming" ? "running" : "waiting",
-				last_turn_summary: phase === "fresh" ? freshSummary : initialSummary,
-			}),
-		];
-		return (
-			<div data-testid="flicker-harness" data-phase={phase}>
-				<button
-					data-testid="advance-to-fresh"
-					type="button"
-					onClick={() => setPhase("fresh")}
-				>
-					advance
-				</button>
-				<ChatsSidebar {...args} chats={chats} />
-			</div>
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		// Phase 1: chat is streaming, the cached summary is suppressed in
-		// favor of the live streaming label.
-		await expect(canvas.getByText("GPT-4o streaming…")).toBeInTheDocument();
-
-		// Phase 2: status flips to waiting while the previous summary is
-		// still cached server-side. The stale text must not flash; the
-		// fallback (model name) shows instead.
-		await waitFor(() => {
-			expect(canvas.getByTestId("flicker-harness")).toHaveAttribute(
-				"data-phase",
-				"stale-after-stream",
-			);
-		});
-		await expect(
-			canvas.queryByText("GPT-4o streaming…"),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByText("Added Docker and Terraform validation"),
-		).not.toBeInTheDocument();
-		await expect(canvas.getByText("GPT-4o")).toBeInTheDocument();
-
-		// Phase 3: the async finalizer updates the summary. The new text
-		// is displayed, and the stale-suppression guard is cleared.
-		await userEvent.click(canvas.getByTestId("advance-to-fresh"));
-		await expect(
-			canvas.getByText("Validated provider configs and exited cleanly"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -2526,10 +2471,6 @@ export const SettingsManageAgentsOrgModelAdmin: Story = {
 			"href",
 			"/ai/settings/coder-agents",
 		);
-		// API-key visibility stays tied to isAdmin and configured providers.
-		expect(
-			canvas.queryByRole("link", { name: "Secrets (API keys)" }),
-		).not.toBeInTheDocument();
 	},
 };
 

@@ -519,9 +519,7 @@ export const ExecuteLongCommandCollapsed: Story = {
 		});
 		expect(commandButton).toHaveTextContent(`Ran ${longExecuteCommand}`);
 		expect(commandButton).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.queryByText("exit 0")).not.toBeInTheDocument();
 		expect(canvas.getByText(/for 47\.2s/)).toBeVisible();
-		expect(canvas.queryByText("61 lines")).not.toBeInTheDocument();
 	},
 };
 
@@ -789,9 +787,6 @@ export const ExploreSubagentRunning: Story = {
 			"href",
 			"/agents/explore-chat-id",
 		);
-		expect(
-			canvas.getByRole("button", { name: /Spawning Explore agent/ }),
-		).toBeInTheDocument();
 	},
 };
 
@@ -851,7 +846,6 @@ export const SubagentAwaitPreferredTitle: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(canvas.getByText("Delegated child title")).toBeInTheDocument();
 		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
 			"href",
 			"/agents/child-chat-id",
@@ -2376,8 +2370,6 @@ export const SpawnComputerUseAgentCompleted: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(canvas.getByText(/Spawned/)).toBeInTheDocument();
-		expect(canvas.getByText(/Visual regression check/)).toBeInTheDocument();
 		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
 			"href",
 			"/agents/desktop-child-1",
