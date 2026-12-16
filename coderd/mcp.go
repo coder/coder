@@ -1291,10 +1291,8 @@ func (api *API) startMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Requ
 		return "", false
 	}
 
-	if config.OAuth2AuthURL == "" {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "MCP server OAuth2 authorization URL is not configured.",
-		})
+	if err := validateMCPOAuth2AuthURL(config.OAuth2AuthURL); err != nil {
+		writeInvalidMCPServerAuth(ctx, rw, err)
 		return "", false
 	}
 
@@ -1370,6 +1368,12 @@ func (api *API) continueMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.R
 		writeMCPConfigSupersededDuringAuth(ctx, rw)
 		return
 	}
+	// The grant binding does not cover the authorization URL, so it may have
+	// changed since the flow started.
+	if err := validateMCPOAuth2AuthURL(config.OAuth2AuthURL); err != nil {
+		writeInvalidMCPServerAuth(ctx, rw, err)
+		return
+	}
 
 	callbackPath := mcpServerOAuth2CallbackPath(config.ID)
 	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
@@ -1400,6 +1404,23 @@ func (api *API) continueMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.R
 		authOpts = append(authOpts, oauth2.SetAuthURLParam("resource", config.OAuth2Resource))
 	}
 	http.Redirect(rw, r, oauth2Config.AuthCodeURL(flow.State, authOpts...), http.StatusTemporaryRedirect)
+}
+
+// validateMCPOAuth2AuthURL checks that a browser can be redirected to the
+// OAuth2 authorization URL of a config.
+func validateMCPOAuth2AuthURL(rawURL string) error {
+	if rawURL == "" {
+		return invalidMCPServerAuthError{
+			message: "MCP server OAuth2 authorization URL is not configured.",
+		}
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return invalidMCPServerAuthError{
+			message: "MCP server OAuth2 authorization URL must be an http or https URL.",
+		}
+	}
+	return nil
 }
 
 const (

@@ -4346,6 +4346,22 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("AuthURLNotHTTP", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		config := createConfig(ctx, t, ownerClient, orgID, "auth-url-not-http")
+		_, err := ownerClient.UpdateMCPServerConfig(ctx, orgID, config.ID, codersdk.UpdateMCPServerConfigRequest{
+			OAuth2AuthURL: ptr.Ref("javascript:alert(1)"),
+		})
+		require.NoError(t, err)
+
+		_, err = ownerClient.UserMCPServerOAuth2Connect(ctx, orgID, codersdk.Me, config.ID)
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
+	})
+
 	t.Run("StartURLRejected", func(t *testing.T) {
 		t.Parallel()
 
@@ -4386,6 +4402,12 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 				})
 				require.NoError(t, err)
 			}, http.StatusConflict},
+			{"AuthURLNotHTTP", func(ctx context.Context, t *testing.T, s *start) {
+				_, err := ownerClient.UpdateMCPServerConfig(ctx, orgID, s.config.ID, codersdk.UpdateMCPServerConfigRequest{
+					OAuth2AuthURL: ptr.Ref("javascript:alert(1)"),
+				})
+				require.NoError(t, err)
+			}, http.StatusBadRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
