@@ -1,0 +1,29 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations create [flags] <name>
+
+  Create a foundation
+
+  A new foundation has destroy protection on. Push its first version with push.
+  Needs the create permission on foundations in the organization.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --description string
+          The description of the foundation.
+
+      --display-name string
+          The display name of the foundation.
+
+      --icon string
+          The icon of the foundation.
+
+      --provisioner-tag string-array
+          A tag, as key=value, that a provisioner must have to run the builds of
+          the foundation. Repeat it for each tag.
+
+———
+Run `coder --help` for a list of global options.

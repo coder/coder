@@ -168,6 +168,7 @@ func (r *RootCmd) AGPLExperimental() []*serpent.Command {
 		r.scaletestCmd(),
 		r.apiCmd(),
 		r.errorExample(),
+		r.foundationsCommand(),
 		r.chatCommand(),
 		r.mcpCommand(),
 		r.promptExample(),
