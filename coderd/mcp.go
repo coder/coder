@@ -1238,7 +1238,9 @@ func (api *API) mcpServerOAuth2Connect(rw http.ResponseWriter, r *http.Request) 
 }
 
 // Starts the OAuth2 flow that connects an MCP server for a user and returns
-// the MCP server's OAuth2 authorization URL.
+// the MCP server's OAuth2 authorization URL. The response sets a cookie that
+// the callback needs, so the flow completes only in the browser that sent
+// this request.
 //
 // @Summary Start MCP server OAuth2 connect for user
 // @ID start-mcp-server-oauth2-connect-for-user
