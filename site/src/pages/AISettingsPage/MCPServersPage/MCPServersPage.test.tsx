@@ -11,6 +11,7 @@ import {
 	MockNoPermissions,
 	MockOrganization2,
 	MockUserOwner,
+	mockApiError,
 } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import AddMCPServerPage from "./AddMCPServerPage/AddMCPServerPage";
@@ -24,6 +25,8 @@ const {
 	ListUsesDefaultOrganization,
 	OrgAdminCanViewMCPServers,
 	ListSwitchesOrganization,
+	OrgAdminCanAddMCPServer,
+	AddDeepLinkedNonCreatableOrganizationCanSwitch,
 } = composeStories(stories);
 
 const mockAuthState = vi.hoisted(
@@ -360,4 +363,139 @@ describe("MCPServersPage", () => {
 			).toBe(selected.name);
 		},
 	);
+
+	it("preserves entered form values when creating an MCP server fails", async () => {
+		vi.spyOn(API, "checkAuthorization").mockImplementation(
+			mcpPermissions({
+				[MockDefaultOrganization.id]: ["read", "create"],
+			}),
+		);
+		const createServer = vi
+			.spyOn(API.experimental, "createMCPServerConfig")
+			.mockRejectedValue(
+				mockApiError({ message: "Invalid client credentials." }),
+			);
+		const user = userEvent.setup();
+		renderMCPServersRoutes("/ai/settings/mcp-servers/add", {
+			add: <OrgAdminCanAddMCPServer />,
+			organizations: [MockDefaultOrganization],
+			permissions: {
+				viewAnyMCPServerConfigs: true,
+				createAnyMCPServerConfig: true,
+			},
+		});
+
+		await user.type(await screen.findByLabelText(/display name/i), "GitHub");
+		await user.type(
+			screen.getByLabelText(/server url/i),
+			MockGitHubMCPServer.url,
+		);
+		await user.click(screen.getByRole("button", { name: /authentication/i }));
+		await user.click(
+			screen.getByRole("combobox", { name: /authentication method/i }),
+		);
+		await user.click(screen.getByRole("option", { name: "OAuth2" }));
+		await user.click(
+			await screen.findByRole("combobox", { name: /client registration/i }),
+		);
+		await user.click(screen.getByRole("option", { name: "Manual" }));
+		await user.type(await screen.findByLabelText(/client id/i), "client-id");
+		await user.type(screen.getByLabelText(/client secret/i), "secret");
+		await user.type(
+			screen.getByLabelText(/authorization url/i),
+			"https://idp.example.com/authorize",
+		);
+		await user.type(
+			screen.getByLabelText(/token url/i),
+			"https://idp.example.com/token",
+		);
+		await user.click(screen.getByRole("button", { name: "Add server" }));
+
+		await screen.findByText("Invalid client credentials.");
+		expect(createServer).toHaveBeenCalledWith(
+			MockDefaultOrganization.id,
+			expect.objectContaining({
+				auth_type: "oauth2",
+				oauth2_client_id: "client-id",
+			}),
+		);
+		expect(screen.getByLabelText(/display name/i)).toHaveValue("GitHub");
+		expect(screen.getByLabelText(/^slug/i)).toHaveValue("github");
+		expect(screen.getByLabelText(/server url/i)).toHaveValue(
+			MockGitHubMCPServer.url,
+		);
+		expect(screen.getByLabelText(/client id/i)).toHaveValue("client-id");
+		expect(screen.getByLabelText(/client secret/i)).toHaveValue("secret");
+	});
+
+	it("allows switching from a deep-linked non-creatable organization to a creatable one", async () => {
+		vi.spyOn(API, "checkAuthorization").mockImplementation(
+			mcpPermissions({
+				[MockDefaultOrganization.id]: ["read", "create"],
+				[MockOrganization2.id]: ["read"],
+			}),
+		);
+		const user = userEvent.setup();
+		const { router } = renderMCPServersRoutes(
+			`/ai/settings/mcp-servers/add?${orgSearchParam}=${MockOrganization2.name}`,
+			{
+				add: <AddDeepLinkedNonCreatableOrganizationCanSwitch />,
+				permissions: {
+					viewAnyMCPServerConfigs: true,
+					createAnyMCPServerConfig: true,
+				},
+			},
+		);
+
+		await user.click(
+			await screen.findByRole("combobox", {
+				name: `Organization ${MockOrganization2.display_name}`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("option", {
+				name: new RegExp(MockDefaultOrganization.display_name),
+			}),
+		);
+		await user.type(
+			await screen.findByLabelText(/display name/i),
+			"Draft server",
+		);
+		expect(
+			new URLSearchParams(router.state.location.search).get(orgSearchParam),
+		).toBe(MockDefaultOrganization.name);
+		expect(screen.getByLabelText(/^slug/i)).toHaveValue("draft-server");
+	});
+
+	it("fetches server details only after navigating from a denied update link to an authorized organization", async () => {
+		vi.spyOn(API, "checkAuthorization").mockImplementation(
+			mcpPermissions({
+				[MockOrganization2.id]: ["update"],
+			}),
+		);
+		const getServer = vi
+			.spyOn(API.experimental, "getMCPServerConfig")
+			.mockResolvedValue(MockOrganization2MCPServer);
+		const path = `/ai/settings/mcp-servers/${MockOrganization2MCPServer.id}?${orgSearchParam}=`;
+		const { router } = renderMCPServersRoutes(
+			`${path}${MockDefaultOrganization.name}`,
+			{
+				permissions: { updateAnyMCPServerConfig: true },
+			},
+		);
+
+		await waitFor(() => {
+			expect(
+				screen.getByRole("dialog", { name: /don't have permission/i }),
+			).toHaveFocus();
+		});
+		expect(getServer).not.toHaveBeenCalled();
+		await act(() => router.navigate(`${path}${MockOrganization2.name}`));
+		await waitFor(() => {
+			expect(getServer).toHaveBeenCalledExactlyOnceWith(
+				MockOrganization2.id,
+				MockOrganization2MCPServer.id,
+			);
+		});
+	});
 });
