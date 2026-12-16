@@ -1,5 +1,5 @@
 import { composeStories } from "@storybook/react-vite";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { render } from "#/testHelpers/renderHelpers";
 import * as stories from "./TrialRequestForm.stories";
@@ -140,9 +140,8 @@ describe("TrialRequestForm", () => {
 			await screen.findByRole("option", { name: COMPLETE_REQUEST.developers }),
 		);
 		await user.click(screen.getByRole("combobox", { name: /^Country/ }));
-		await user.click(
-			await screen.findByRole("option", { name: /United States$/ }),
-		);
+		const countries = await screen.findByRole("listbox");
+		await user.click(within(countries).getByText(/United States$/));
 		await user.click(screen.getByRole("checkbox"));
 		const submit = screen.getByRole("button", { name: "Start a trial" });
 		await user.click(submit);
