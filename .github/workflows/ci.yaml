@@ -392,6 +392,14 @@ jobs:
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
+      # A fresh checkout leaves generated files such as
+      # coderd/database/dump.sql older than their inputs, so make would
+      # regenerate them for lint/check-scopes (about 75s on the critical path
+      # for dump.sql, which runs every migration on embedded PostgreSQL).
+      # The gen job already fails when a committed generated file is stale.
+      - name: Mark generated files fresh
+        run: make gen/mark-fresh > /dev/null
+
       - name: make lint
         # Bound concurrent lint targets to keep peak memory below the runner limit.
         run: make --output-sync=line -j"$(nproc)" lint
