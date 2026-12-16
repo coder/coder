@@ -262,8 +262,11 @@ Coder detects the levels that a model accepts from model data that ships with ea
 The data comes from [models.dev](https://models.dev), and Coder finds a model in it by the provider type and the model identifier.
 When the data lists a model for its provider type, Coder uses those levels, even when the same model has other levels on another provider type.
 When the data doesn't list a model for its provider type, Coder uses what the data lists for the same model on the OpenAI, Anthropic, or Google provider type.
-For this match, Coder reads the part of the model identifier after the last `/`.
+
+Coder also finds a model when its identifier has a path, or a region or vendor prefix such as `apac.` or `anthropic.`, before the model name.
+The same applies when the identifier ends in a date, such as `-20251001` or `-2026-03-05`, or in `-preview`.
 For example, `google/gemini-4-neon` on an OpenAI Compatible provider gets the levels of `gemini-4-neon` on a Google provider.
+On an AWS Bedrock provider, `apac.anthropic.claude-sonnet-5-5` gets the levels of `anthropic.claude-sonnet-5-5`.
 
 When the data says that a model doesn't reason, users can't select a reasoning effort for the model, and Coder sends no reasoning effort.
 When the data says that a model reasons but lists no levels for the model, Coder treats that model as accepting every level.
