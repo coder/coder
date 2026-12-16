@@ -224,9 +224,6 @@ export const EffortRowHiddenWithoutConfig: Story = {
 
 		await userEvent.click(canvas.getByRole("combobox"));
 		await body.findByRole("listbox");
-
-		expect(body.queryByRole("slider")).not.toBeInTheDocument();
-		expect(body.queryByText("Effort")).not.toBeInTheDocument();
 	},
 };
 

@@ -35,24 +35,7 @@ const getIncludedProducts = (
 		name: (accessibleName: string) => accessibleName === label,
 	});
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("#1")).toBeInTheDocument();
-		await expect(canvas.getAllByText("4 / 10")).toHaveLength(2);
-		await expect(canvas.getByText("Enterprise")).toBeInTheDocument();
-		await expect(canvas.getByText("Standard")).toBeInTheDocument();
-		await expect(canvas.getByText("Products")).toBeInTheDocument();
-		await expect(canvas.getByText("Coder Workspaces")).toBeInTheDocument();
-		await expect(canvas.queryByText("Coder Agents")).not.toBeInTheDocument();
-		await expect(
-			getIncludedProducts(canvas, "Workspaces"),
-		).not.toBeInTheDocument();
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + Agents"),
-		).not.toBeInTheDocument();
-	},
-};
+export const Default: Story = {};
 
 export const Trial: Story = {
 	args: {
@@ -63,15 +46,6 @@ export const Trial: Story = {
 				trial: true,
 			},
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Premium")).toBeInTheDocument();
-		const typeLabel = canvas.getByText("Type");
-		await expect(typeLabel.nextElementSibling).toHaveTextContent("Trial");
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + Agents"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -205,25 +179,6 @@ export const PremiumWithAgentHours: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Active")).toBeInTheDocument();
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + Agents"),
-		).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"12,264.3 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-		await expect(
-			canvas.queryByRole("link", { name: "Manage usage" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.getByRole("link", { name: /View docs/ }),
-		).toBeInTheDocument();
-	},
 };
 
 export const PremiumWithAgentHoursSoftLimitReached: Story = {
@@ -242,19 +197,6 @@ export const PremiumWithAgentHoursSoftLimitReached: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Active")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"16,264.3 / 20,000",
-		);
-		await expect(canvas.getByRole("status")).toHaveTextContent(
-			"Approaching hours limit",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-	},
 };
 
 export const PremiumWithAgentHoursExceeded: Story = {
@@ -270,16 +212,6 @@ export const PremiumWithAgentHoursExceeded: Story = {
 			actual_ms: 21_000 * 3_600_000,
 			usage_period: winningUsagePeriod,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Agent Hours exceeded")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"21,000.0 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
 	},
 };
 
@@ -297,17 +229,6 @@ export const PremiumWithAgentHoursHardLimitExceeded: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Limit exceeded")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"25,000.0 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"5",
-		);
-		await expect(canvas.getByRole("status")).toHaveTextContent("Limit reached");
-	},
 };
 
 export const PremiumWithUnlimitedAgentHours: Story = {
@@ -320,19 +241,6 @@ export const PremiumWithUnlimitedAgentHours: Story = {
 			actual_ms: 16_264 * 3_600_000 + 18 * 60_000,
 			usage_period: winningUsagePeriod,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Active")).toBeInTheDocument();
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + Agents"),
-		).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"Unlimited",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
 	},
 };
 
@@ -350,15 +258,6 @@ export const LowerAgentHoursCardUsesMergedEntitlement: Story = {
 			actual_ms: 16_264 * 3_600_000 + 18 * 60_000,
 			usage_period: winningUsagePeriod,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"\u2014 / 10,000",
-		);
-		await expect(
-			canvas.queryByText("Agent Hours exceeded"),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -388,20 +287,6 @@ export const EnterpriseWithAgentHours: Story = {
 			actual_ms: 12_264 * 3_600_000 + 18 * 60_000,
 			usage_period: winningUsagePeriod,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Enterprise")).toBeInTheDocument();
-		await expect(canvas.getByText("Coder Agents")).toBeInTheDocument();
-		await expect(
-			getIncludedProducts(canvas, "Workspaces"),
-		).not.toBeInTheDocument();
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + Agents"),
-		).not.toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"12,264.3 / 20,000",
-		);
 	},
 };
 

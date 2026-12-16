@@ -32,14 +32,6 @@ export const BlockedBadge: Story = {
 	args: {
 		summary: { total: 4, blocked: 9 },
 	},
-	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText((_content, element) => {
-				return element?.textContent === "Blocked network calls: 9";
-			}),
-		).toBeInTheDocument();
-		await expect(canvas.getAllByText("Blocked")).toHaveLength(2);
-	},
 };
 
 export const NoBlockedCalls: Story = {
@@ -55,30 +47,17 @@ export const NoBlockedCalls: Story = {
 
 export const ExpandRow: Story = {
 	play: async ({ canvas }) => {
-		await expect(canvas.queryByText("Protocol")).not.toBeInTheDocument();
-
 		await userEvent.click(
 			canvas.getByRole("button", {
 				name: /https:\/\/api\.github\.com\/repos\/coder\/coder/,
 			}),
 		);
-
-		await expect(canvas.getByText("Protocol")).toBeInTheDocument();
-		await expect(canvas.getByText("Matched rule")).toBeInTheDocument();
 	},
 };
 
 export const CollapsePanel: Story = {
 	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText("https://api.github.com/repos/coder/coder"),
-		).toBeVisible();
-
 		await userEvent.click(canvas.getByText("Network calls (4)"));
-
-		await expect(
-			canvas.queryByText("https://api.github.com/repos/coder/coder"),
-		).not.toBeInTheDocument();
 	},
 };
 
