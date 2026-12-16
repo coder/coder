@@ -1,11 +1,6 @@
 import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import type {
-	AIModel,
-	AIModelState,
-	ChatModel,
-	Organization,
-} from "#/api/typesGenerated";
+import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { DropdownMenuItem } from "#/components/DropdownMenu/DropdownMenu";
 import type { UseFilterResult } from "#/components/Filter/Filter";
@@ -203,22 +198,11 @@ type EmptyState = {
 	offersAddModel: boolean;
 };
 
-const EMPTY_STATES: Record<AIModelState, EmptyState> = {
-	active: {
-		message: "No models configured",
-		description: "Configured models will appear here.",
-		offersAddModel: true,
-	},
-	retired: {
-		message: "No retired models",
-		description: "Models you retire will appear here.",
-		offersAddModel: false,
-	},
+const EMPTY_STATE: EmptyState = {
+	message: "No models configured",
+	description: "Configured models will appear here.",
+	offersAddModel: true,
 };
-
-/** The empty state for the listed state. Only the admin view lists retired models. */
-const emptyStateFor = (isAdminView: boolean, state: AIModelState): EmptyState =>
-	EMPTY_STATES[isAdminView ? state : "active"];
 
 type ModelsTableContentProps = {
 	isLoading: boolean;
@@ -366,11 +350,9 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
-	const {
-		provider: providerFilter,
-		search: searchQuery,
-		state,
-	} = parseModelsFilter(filter.query);
+	const { provider: providerFilter, search: searchQuery } = parseModelsFilter(
+		filter.query,
+	);
 	const page = parsePageParam(searchParams.get(MODELS_PAGE_PARAM));
 
 	const updateSearchParams = useUpdateSearchParams();
@@ -491,7 +473,6 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 			<ModelsFilter
 				filter={filter}
 				organizations={showOrganizations ? accessibleOrganizations : undefined}
-				isAdminView={isAdminView}
 			/>
 			<Table className="table-fixed" aria-label="Models">
 				<ModelsTableHeader
@@ -505,7 +486,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 						isEmpty={listing.totalCount === 0 && !organizationFilterMatchesNone}
 						noMatches={listing.filteredCount === 0}
 						showOrganizations={showOrganizations}
-						emptyState={emptyStateFor(isAdminView, state)}
+						emptyState={EMPTY_STATE}
 						emptyCta={
 							addModelOrganization ? (
 								<AddModelDropdown

@@ -101,7 +101,7 @@ const ModelsPage: React.FC = () => {
 	});
 	const aiModelQueries = useQueries({
 		queries: isAdminView
-			? selectedOrganizations.map((org) => aiModels(org.id, parsedFilter.state))
+			? selectedOrganizations.map((org) => aiModels(org.id))
 			: [],
 	});
 	// The chat models response has provider IDs but not names, which the

@@ -257,15 +257,6 @@ export const AdminView: Story = {
 	},
 };
 
-export const AdminNoRetiredModels: Story = {
-	args: {
-		isAdminView: true,
-		models: [],
-		aiModels: [],
-		filter: filterFor("state:retired"),
-	},
-};
-
 export const AdminEmpty: Story = {
 	args: {
 		isAdminView: true,

@@ -22,22 +22,16 @@ import {
 } from "./testFixtures";
 
 describe("parseModelsFilter", () => {
-	it("reads every organization, the last provider and state, and the free text, ignoring case", () => {
+	it("reads every organization, the last provider, and the free text, ignoring case", () => {
 		expect(
 			parseModelsFilter(
-				"Organization:Alpha organization:beta PROVIDER:OpenAI provider:Anthropic Sonnet state:active STATE:Retired",
+				"Organization:Alpha organization:beta PROVIDER:OpenAI provider:Anthropic Sonnet",
 			),
 		).toEqual({
 			organizations: ["alpha", "beta"],
 			provider: "anthropic",
-			state: "retired",
 			search: "sonnet",
 		});
-	});
-
-	it("defaults the state to active when it is missing or invalid", () => {
-		expect(parseModelsFilter("").state).toBe("active");
-		expect(parseModelsFilter("state:bogus").state).toBe("active");
 	});
 });
 

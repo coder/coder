@@ -3,7 +3,6 @@ import { API } from "#/api/api";
 import { invalidateChatProviderDependentQueries } from "#/api/queries/chats";
 import type {
 	AIModel,
-	AIModelState,
 	AIProvider,
 	ChatProviderConfig,
 	CreateAIProviderRequest,
@@ -22,12 +21,12 @@ export const aiModelPrices = (provider: string, model: string) =>
 
 const aiModelsKeyPrefix = ["ai", "models"] as const;
 
-/** Lists an organization's AI Governance models in one lifecycle state. */
-export const aiModels = (organizationId: string, state: AIModelState) =>
+/** Lists an organization's active AI Governance models. */
+export const aiModels = (organizationId: string) =>
 	queryOptions({
-		queryKey: [...aiModelsKeyPrefix, organizationId, state] as const,
+		queryKey: [...aiModelsKeyPrefix, organizationId] as const,
 		queryFn: (): Promise<readonly AIModel[]> =>
-			API.experimental.getAIModels(organizationId, state),
+			API.experimental.getAIModels(organizationId),
 	});
 
 export const aiProviderKeyFor = (idOrName: string) =>

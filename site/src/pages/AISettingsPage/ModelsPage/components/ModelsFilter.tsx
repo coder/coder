@@ -1,6 +1,6 @@
-import { ArchiveIcon, Building2Icon, CloudCogIcon } from "lucide-react";
+import { Building2Icon, CloudCogIcon } from "lucide-react";
 import { useQueryClient } from "react-query";
-import { AIModelStates, type Organization } from "#/api/typesGenerated";
+import type { Organization } from "#/api/typesGenerated";
 import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
 import { filterOptionsByText } from "#/components/Filter/FilterCombobox/filterQuery";
@@ -12,25 +12,20 @@ import { getProviderFilterOptions } from "#/modules/aiModels/providerFilterOptio
 export const ORGANIZATION_FILTER_KEY = "organization";
 /** Filter key for the provider name the models list is narrowed to. */
 export const PROVIDER_FILTER_KEY = "provider";
-/** Filter key for the lifecycle state the models list shows. */
-export const STATE_FILTER_KEY = "state";
 
 type ModelsFilterProps = {
 	filter: UseFilterResult;
 	/** Organizations to offer. The category is hidden when undefined. */
 	organizations: readonly Organization[] | undefined;
-	/** Offers the State category, which only admins can use. */
-	isAdminView: boolean;
 };
 
 /**
- * Filters the models list by any number of organizations, one provider, state
- * (when in admin view), and free text.
+ * Filters the models list by any number of organizations, one provider, and
+ * free text.
  */
 export const ModelsFilter: React.FC<ModelsFilterProps> = ({
 	filter,
 	organizations,
-	isAdminView,
 }) => {
 	const queryClient = useQueryClient();
 	const categories: FilterCategory[] = [];
@@ -54,23 +49,6 @@ export const ModelsFilter: React.FC<ModelsFilterProps> = ({
 		singleSelect: true,
 		getOptions: (query) => getProviderFilterOptions(query, queryClient),
 	});
-	if (isAdminView) {
-		categories.push({
-			key: STATE_FILTER_KEY,
-			optionsKey: "aiModels.state",
-			label: "State",
-			icon: <ArchiveIcon />,
-			singleSelect: true,
-			getOptions: async (query) =>
-				filterOptionsByText(
-					AIModelStates.map((state) => ({
-						label: state.charAt(0).toUpperCase() + state.slice(1),
-						value: state,
-					})),
-					query,
-				),
-		});
-	}
 
 	return (
 		<div className="mb-4 flex min-w-0 flex-col">

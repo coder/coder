@@ -178,7 +178,6 @@ describe("ModelsPage", () => {
 		await waitFor(() =>
 			expect(API.experimental.getAIModels).toHaveBeenCalledWith(
 				MockDefaultOrganization.id,
-				"active",
 			),
 		);
 		const cellTexts = async (name: RegExp) =>
