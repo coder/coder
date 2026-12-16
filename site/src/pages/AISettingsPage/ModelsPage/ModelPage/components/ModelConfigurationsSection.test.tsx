@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AIModel, ChatModel } from "#/api/typesGenerated";
 import { mockApiError } from "#/testHelpers/entities";
 import { renderComponent } from "#/testHelpers/renderHelpers";
-import { mockAIModel, mockClaude, mockGPT5 } from "../../testFixtures";
+import { mockAIModel, mockGPT5 } from "../../testFixtures";
 import type { ConfigurationEditing } from "./ModelConfigurationPanel";
 import { ModelConfigurationsSection } from "./ModelConfigurationsSection";
 
@@ -149,6 +149,23 @@ describe("ModelConfigurationsSection", () => {
 		});
 	});
 
+	it("doesn't disable the default, and says why Disable and Delete are unavailable", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection();
+
+		await openMenu(user, "GPT-5");
+		for (const name of ["Disable", "Delete…"]) {
+			expect(
+				screen.getByRole("menuitem", { name }),
+			).toHaveAccessibleDescription(
+				"Set another configuration as default first.",
+			);
+		}
+		await user.click(screen.getByRole("menuitem", { name: "Disable" }));
+
+		expect(onUpdate).not.toHaveBeenCalled();
+	});
+
 	it("asks before taking the default from another configuration", async () => {
 		const user = userEvent.setup();
 		const { onUpdate } = renderSection();
@@ -177,15 +194,15 @@ describe("ModelConfigurationsSection", () => {
 
 	it("deletes a configuration after confirmation", async () => {
 		const user = userEvent.setup();
-		const { onDelete } = renderSection({ organizationDefault: mockClaude });
+		const { onDelete } = renderSection();
 
-		await openMenu(user, "GPT-5");
+		await openMenu(user, "GPT-5 (low effort)");
 		await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
 		await user.click(
 			screen.getByRole("button", { name: "Delete configuration" }),
 		);
 
-		expect(onDelete).toHaveBeenCalledWith(mockGPT5.id);
+		expect(onDelete).toHaveBeenCalledWith(mockLowEffortConfiguration.id);
 		await waitFor(() =>
 			expect(
 				screen.getByRole("button", { name: "Add configuration" }),

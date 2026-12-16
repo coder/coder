@@ -257,14 +257,6 @@ export const ReplaceDefaultFromOtherModel: Story = {
 	},
 };
 
-export const DeleteDefaultConfiguration: Story = {
-	args: { configurationEditing: mockConfigurationEditing },
-	play: async () => {
-		await openConfigurationMenu("GPT-5");
-		await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
-	},
-};
-
 export const AddingConfiguration: Story = {
 	args: { configurationEditing: mockConfigurationEditing },
 	play: async () => {

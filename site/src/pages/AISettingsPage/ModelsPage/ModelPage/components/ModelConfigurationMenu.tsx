@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import {
 	CopyIcon,
 	EllipsisVerticalIcon,
@@ -6,7 +7,7 @@ import {
 	StarIcon,
 	TrashIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { AIModel, ChatModel } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
@@ -54,6 +55,7 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 	const [confirming, setConfirming] = useState<"delete" | "setDefault" | null>(
 		null,
 	);
+	const defaultHintId = useId();
 
 	if (!configuration) {
 		return (
@@ -71,10 +73,13 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 	}
 
 	const canUpdate = Boolean(editing?.canUpdate) && !modelUnavailable;
-	// The API accepts disabling the default, but chats that don't pick a model
-	// would then fail, so only a disabled default can be toggled.
-	const showToggle =
-		canUpdate && !(configuration.is_default && configuration.enabled);
+	// The API accepts disabling or deleting the default, but chats that don't
+	// pick a model would then fail or move to a default the admin didn't
+	// choose. Both are greyed out until another configuration is the default.
+	// They use aria-disabled rather than disabled, so keyboard focus still
+	// reaches them and reads the hint.
+	const toggleBlocked = configuration.is_default && configuration.enabled;
+	const deleteBlocked = configuration.is_default;
 	const showSetDefault =
 		canUpdate && !configuration.is_default && configuration.enabled;
 	const showDuplicate =
@@ -86,8 +91,10 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 		!modelUnavailable &&
 		onManagePermissions !== undefined;
 	const showDelete = Boolean(editing?.canDelete);
+	const showDefaultHint =
+		(canUpdate && toggleBlocked) || (showDelete && deleteBlocked);
 	const hasOtherActions =
-		showToggle || showSetDefault || showDuplicate || showPermissions;
+		canUpdate || showSetDefault || showDuplicate || showPermissions;
 	if (!editing || !(hasOtherActions || showDelete)) {
 		return null;
 	}
@@ -108,16 +115,23 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 	return (
 		<>
 			<MenuShell title={title}>
-				{showToggle && (
+				{canUpdate && (
 					<DropdownMenuItem
 						disabled={disabled}
-						onClick={() =>
+						aria-disabled={disabled || toggleBlocked || undefined}
+						aria-describedby={toggleBlocked ? defaultHintId : undefined}
+						className={blockedItemClass}
+						onSelect={(event) => {
+							if (toggleBlocked) {
+								event.preventDefault();
+								return;
+							}
 							void onRun(() =>
 								editing.onUpdate(configuration.id, {
 									enabled: !configuration.enabled,
 								}),
-							)
-						}
+							);
+						}}
 					>
 						<PowerIcon />
 						{configuration.enabled ? "Disable" : "Enable"}
@@ -149,13 +163,32 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 				{showDelete && hasOtherActions && <DropdownMenuSeparator />}
 				{showDelete && (
 					<DropdownMenuItem
-						className="text-content-destructive focus:text-content-destructive"
+						className={cn(
+							"text-content-destructive focus:text-content-destructive",
+							blockedItemClass,
+						)}
 						disabled={disabled}
-						onClick={() => setConfirming("delete")}
+						aria-disabled={disabled || deleteBlocked || undefined}
+						aria-describedby={deleteBlocked ? defaultHintId : undefined}
+						onSelect={(event) => {
+							if (deleteBlocked) {
+								event.preventDefault();
+								return;
+							}
+							setConfirming("delete");
+						}}
 					>
 						<TrashIcon />
 						Delete…
 					</DropdownMenuItem>
+				)}
+				{showDefaultHint && (
+					<p
+						id={defaultHintId}
+						className="m-0 max-w-56 px-2 py-1.5 text-xs text-content-secondary"
+					>
+						Set another configuration as default first.
+					</p>
 				)}
 			</MenuShell>
 			<ConfirmDialog
@@ -189,8 +222,6 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 					<>
 						Delete <strong className="text-content-primary">{title}</strong>?
 						This can't be undone.
-						{configuration.is_default &&
-							" It's the organization's default, so Coder picks another configuration as the default, which may be for a different model."}
 					</>
 				}
 				open={confirming === "delete"}
@@ -203,6 +234,9 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 		</>
 	);
 };
+
+// Matches the shared menu's styling for disabled items.
+const blockedItemClass = "aria-disabled:opacity-50";
 
 type MenuShellProps = {
 	title: string;
