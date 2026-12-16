@@ -88,6 +88,12 @@ type sqlcQuerier interface {
 	// Calculates the telemetry summary for a given provider, model, and client
 	// combination for telemetry reporting.
 	CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Context, arg CalculateAIBridgeInterceptionsTelemetrySummaryParams) (CalculateAIBridgeInterceptionsTelemetrySummaryRow, error)
+	// Admits a build's daily cost against its owner's quota and records it, in
+	// one statement. The caller must hold the owner's quota locks. A build is
+	// admitted if it fits the allowance or costs less than the workspace's
+	// previous build. consumed and allowance match GetQuotaConsumedForUser and
+	// GetQuotaAllowanceForUser.
+	ChargeWorkspaceBuildQuota(ctx context.Context, arg ChargeWorkspaceBuildQuotaParams) (ChargeWorkspaceBuildQuotaRow, error)
 	// Leases subscriptions of enabled automations with undelivered inbox rows
 	// whose drain_after has passed by moving drain_after to @lease_until.
 	ClaimChatAutomationInboxDrains(ctx context.Context, arg ClaimChatAutomationInboxDrainsParams) ([]ChatAutomationMCPSubscription, error)
@@ -694,6 +700,8 @@ type sqlcQuerier interface {
 	GetCryptoKeysByFeature(ctx context.Context, feature CryptoKeyFeature) ([]CryptoKey, error)
 	GetDBCryptKeys(ctx context.Context) ([]DBCryptKey, error)
 	GetDERPMeshKey(ctx context.Context) (string, error)
+	GetDatabaseMigrationAttempts(ctx context.Context) ([]DatabaseMigrationAttempt, error)
+	GetDatabaseMigrationVersions(ctx context.Context) ([]DatabaseMigrationVersion, error)
 	// Returns the current database timestamp. Used so transitions that
 	// record deadlines or heartbeats rely on a clock that is consistent
 	// with the database rather than the caller's local clock.
@@ -955,6 +963,17 @@ type sqlcQuerier interface {
 	GetProvisionerKeyByName(ctx context.Context, arg GetProvisionerKeyByNameParams) (ProvisionerKey, error)
 	GetProvisionerLogsAfterID(ctx context.Context, arg GetProvisionerLogsAfterIDParams) ([]ProvisionerJobLog, error)
 	GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaAllowanceForUserParams) (int64, error)
+	// Sum the daily cost of the latest build of each of the user's non-deleted
+	// workspaces in the organization. The LATERAL subquery reads one row per
+	// workspace through the unique (workspace_id, build_number) index instead of
+	// every build in the user's history. CommitQuota runs this query under
+	// SERIALIZABLE isolation, where a sequential scan of workspace_builds takes a
+	// relation-level SIRead lock that makes every concurrent quota commit
+	// conflict. The index reads can still be promoted: to a page lock when more
+	// than max_pred_locks_per_page rows on one page are locked, and to locks on
+	// the whole table and the whole index for owners with about 32 or more
+	// workspaces, such as the prebuilds system user. In those cases commits for
+	// unrelated owners can still conflict.
 	GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error)
 	// Returns the chats among ids that exist. dbauthz leaves out the chats that the
 	// caller cannot read, where GetChatsByIDs fails when one of them is unreadable.
@@ -1583,6 +1602,10 @@ type sqlcQuerier interface {
 	// is held the key cannot be deleted, and a committed deletion is observed as
 	// no rows by later calls.
 	LockProvisionerKeyByIDForShare(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Locks and bumps the quota fence row of an owner and organization, creating
+	// it on first use. RETURNING runs once the row is locked and restores
+	// lock_timeout to restore_lock_timeout.
+	LockWorkspaceQuotaFence(ctx context.Context, arg LockWorkspaceQuotaFenceParams) error
 	MarkAllInboxNotificationsAsRead(ctx context.Context, arg MarkAllInboxNotificationsAsReadParams) error
 	MarkChatAutomationInboxDelivered(ctx context.Context, arg MarkChatAutomationInboxDeliveredParams) (int64, error)
 	// Flips active, already-hydrated chats for an agent to dirty when the
@@ -1664,6 +1687,18 @@ type sqlcQuerier interface {
 	// refresh endpoint. Does not bump updated_at: context pinning is
 	// background state and must not reorder chat lists.
 	SetChatContextSnapshot(ctx context.Context, arg SetChatContextSnapshotParams) error
+	// Sets transaction-local lock and idle timeouts for a quota commit and
+	// returns the previous lock_timeout. lock_timeout_ms <= 0 leaves lock_timeout
+	// unchanged, and a stricter non-zero idle timeout is kept. The CTE reads the
+	// settings before set_config changes them.
+	SetQuotaCommitTimeouts(ctx context.Context, arg SetQuotaCommitTimeoutsParams) (SetQuotaCommitTimeoutsRow, error)
+	// Bounds how long the current transaction may sit idle between statements.
+	// After idle_timeout_ms of idleness the server ends the session, which
+	// rolls back the transaction and releases its locks. The setting only
+	// tightens: it is left alone when idle_in_transaction_session_timeout is
+	// already at most idle_timeout_ms. The setting reverts when the
+	// transaction ends.
+	SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error
 	// Bounds how long later lock waits in the current transaction may block.
 	// A wait longer than lock_timeout_ms fails with lock_not_available
 	// instead of blocking. The setting reverts when the transaction ends.
@@ -1852,6 +1887,9 @@ type sqlcQuerier interface {
 	UpdateGroupByID(ctx context.Context, arg UpdateGroupByIDParams) (Group, error)
 	UpdateInactiveUsersToDormant(ctx context.Context, arg UpdateInactiveUsersToDormantParams) ([]UpdateInactiveUsersToDormantRow, error)
 	UpdateInboxNotificationReadStatus(ctx context.Context, arg UpdateInboxNotificationReadStatusParams) error
+	// Sets transaction_status of attempts whose instance stopped before it saved
+	// the end. It skips transactions that are still in progress.
+	UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error
 	UpdateMCPServerConfig(ctx context.Context, arg UpdateMCPServerConfigParams) (MCPServerConfig, error)
 	UpdateMCPServerConfigACLByID(ctx context.Context, arg UpdateMCPServerConfigACLByIDParams) error
 	// Refresh persistence must not recreate a token deleted by disconnect.
@@ -2018,6 +2056,10 @@ type sqlcQuerier interface {
 	UpsertChatUserModelOverride(ctx context.Context, arg UpsertChatUserModelOverrideParams) (ChatUserModelOverride, error)
 	UpsertChatWorkspaceTTL(ctx context.Context, workspaceTtl string) error
 	UpsertCodernautsEnabled(ctx context.Context, enabled bool) error
+	// Inserts the attempt, or updates it with the end of the attempt, and inserts
+	// the durations of its migrations. It is one statement, so both tables are
+	// saved or neither is.
+	UpsertDatabaseMigrationAttempt(ctx context.Context, arg UpsertDatabaseMigrationAttemptParams) error
 	// The default proxy is implied and not actually stored in the database.
 	// So we need to store it's configuration here for display purposes.
 	// The functional values are immutable and controlled implicitly.

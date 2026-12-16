@@ -789,6 +789,8 @@ var (
 					rbac.ResourceChat.Type: {policy.ActionRead, policy.ActionUpdate},
 					// Purge old boundary logs past the retention period.
 					rbac.ResourceBoundaryLog.Type: {policy.ActionDelete},
+					// Set the transaction status of interrupted migration attempts.
+					rbac.ResourceDatabaseMigrationAttempt.Type: {policy.ActionUpdate},
 				}),
 				User:    []rbac.Permission{},
 				ByOrgID: map[string]rbac.OrgPermissions{},
@@ -2072,6 +2074,19 @@ func (q *querier) CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Con
 		return database.CalculateAIBridgeInterceptionsTelemetrySummaryRow{}, err
 	}
 	return q.db.CalculateAIBridgeInterceptionsTelemetrySummary(ctx, arg)
+}
+
+// ChargeWorkspaceBuildQuota reads the owner's quota and records a build's
+// cost, so it needs the permissions of GetQuotaConsumedForUser,
+// GetQuotaAllowanceForUser and UpdateWorkspaceBuildCostByID.
+func (q *querier) ChargeWorkspaceBuildQuota(ctx context.Context, arg database.ChargeWorkspaceBuildQuotaParams) (database.ChargeWorkspaceBuildQuotaRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceUserObject(arg.OwnerID)); err != nil {
+		return database.ChargeWorkspaceBuildQuotaRow{}, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return database.ChargeWorkspaceBuildQuotaRow{}, err
+	}
+	return q.db.ChargeWorkspaceBuildQuota(ctx, arg)
 }
 
 func (q *querier) ClaimChatAutomationInboxDrains(ctx context.Context, arg database.ClaimChatAutomationInboxDrainsParams) ([]database.ChatAutomationMCPSubscription, error) {
@@ -4315,6 +4330,20 @@ func (q *querier) GetDERPMeshKey(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return q.db.GetDERPMeshKey(ctx)
+}
+
+func (q *querier) GetDatabaseMigrationAttempts(ctx context.Context) ([]database.DatabaseMigrationAttempt, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return nil, err
+	}
+	return q.db.GetDatabaseMigrationAttempts(ctx)
+}
+
+func (q *querier) GetDatabaseMigrationVersions(ctx context.Context) ([]database.DatabaseMigrationVersion, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return nil, err
+	}
+	return q.db.GetDatabaseMigrationVersions(ctx)
 }
 
 func (q *querier) GetDatabaseNow(ctx context.Context) (time.Time, error) {
@@ -7934,6 +7963,13 @@ func (q *querier) LockProvisionerKeyByIDForShare(ctx context.Context, id uuid.UU
 	return q.db.LockProvisionerKeyByIDForShare(ctx, id)
 }
 
+func (q *querier) LockWorkspaceQuotaFence(ctx context.Context, arg database.LockWorkspaceQuotaFenceParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.LockWorkspaceQuotaFence(ctx, arg)
+}
+
 func (q *querier) MarkAllInboxNotificationsAsRead(ctx context.Context, arg database.MarkAllInboxNotificationsAsReadParams) error {
 	resource := rbac.ResourceInboxNotification.WithOwner(arg.UserID.String())
 
@@ -8132,6 +8168,18 @@ func (q *querier) SetChatContextSnapshot(ctx context.Context, arg database.SetCh
 		return err
 	}
 	return q.db.SetChatContextSnapshot(ctx, arg)
+}
+
+// SetQuotaCommitTimeouts changes session settings of the current transaction
+// and reads no data, like SetTransactionLockTimeout.
+func (q *querier) SetQuotaCommitTimeouts(ctx context.Context, arg database.SetQuotaCommitTimeoutsParams) (database.SetQuotaCommitTimeoutsRow, error) {
+	return q.db.SetQuotaCommitTimeouts(ctx, arg)
+}
+
+// SetTransactionIdleTimeout changes a session setting of the current
+// transaction and reads no data, like AcquireLock.
+func (q *querier) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	return q.db.SetTransactionIdleTimeout(ctx, idleTimeoutMs)
 }
 
 // SetTransactionLockTimeout changes a session setting of the current
@@ -8785,6 +8833,13 @@ func (q *querier) UpdateInboxNotificationReadStatus(ctx context.Context, args da
 	}
 
 	return update(q.log, q.auth, fetchFunc, q.db.UpdateInboxNotificationReadStatus)(ctx, args)
+}
+
+func (q *querier) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return err
+	}
+	return q.db.UpdateInterruptedDatabaseMigrationAttempts(ctx)
 }
 
 func (q *querier) UpdateMCPServerConfig(ctx context.Context, arg database.UpdateMCPServerConfigParams) (database.MCPServerConfig, error) {
@@ -10204,6 +10259,13 @@ func (q *querier) UpsertCodernautsEnabled(ctx context.Context, enabled bool) err
 		return err
 	}
 	return q.db.UpsertCodernautsEnabled(ctx, enabled)
+}
+
+func (q *querier) UpsertDatabaseMigrationAttempt(ctx context.Context, arg database.UpsertDatabaseMigrationAttemptParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return err
+	}
+	return q.db.UpsertDatabaseMigrationAttempt(ctx, arg)
 }
 
 func (q *querier) UpsertDefaultProxy(ctx context.Context, arg database.UpsertDefaultProxyParams) error {

@@ -194,9 +194,13 @@ _gen/bin/configdocgen: $(wildcard scripts/configdocgen/*.go) $(wildcard codersdk
 	@mkdir -p _gen/bin
 	go build -o $@ ./scripts/configdocgen
 
-_gen/bin/dbdump: $(wildcard coderd/database/gen/dump/*.go) $(DBDUMP_INPUTS) | _gen
+_gen/bin/dbdump: $(wildcard coderd/database/gen/dump/*.go) $(wildcard coderd/database/gen/internal/scratchdb/*.go) $(DBDUMP_INPUTS) | _gen
 	@mkdir -p _gen/bin
 	go build -o $@ ./coderd/database/gen/dump
+
+_gen/bin/migrationchanges: $(wildcard coderd/database/gen/migrationchanges/*.go) coderd/database/gen/migrationchanges/changes.sql $(wildcard coderd/database/gen/internal/scratchdb/*.go) $(DBDUMP_INPUTS) | _gen
+	@mkdir -p _gen/bin
+	go build -o $@ ./coderd/database/gen/migrationchanges
 
 _gen/bin/examplegen: $(wildcard scripts/examplegen/*.go) | _gen
 	@mkdir -p _gen/bin
@@ -483,13 +487,7 @@ $(CODER_ALL_BINARIES): go.mod go.sum \
 		cp "$@" "./site/out/bin/coder-$$os-$$arch$$dot_ext"
 
 		if [[ "$${CODER_SIGN_GPG:-0}" == "1" ]]; then
-			cp "$@.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.asc"
-			# Cloud KMS signature, only present when CODER_GPG_KMS_KEY is set.
-			if [[ -f "$@.v2.asc" ]]; then
-				cp "$@.v2.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
-			else
-				rm -f "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
-			fi
+			cp "$@.v2.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
 		fi
 	fi
 
@@ -845,8 +843,7 @@ GO_LINT_MEMLIMIT ?= 8GiB
 lint/go:
 	./scripts/check_golangci_exclusions.sh
 	GOMEMLIMIT="$${GOMEMLIMIT:-$(GO_LINT_MEMLIMIT)}" golangci-lint run --allow-serial-runners --concurrency="$(GO_LINT_CONCURRENCY)"
-	paralleltestctx -custom-funcs="testutil.Context,chatdTestContext" ./...
-	go run ./scripts/intxcheck ./...
+	go run ./scripts/goanalyzers ./...
 .PHONY: lint/go
 
 # `helm dependency update` in lint/helm briefly creates and deletes
@@ -1142,6 +1139,7 @@ offlinedocs/check: offlinedocs/node_modules/.installed
 # as a target for jobs that need to run after the database is generated.
 DB_GEN_FILES := \
 	coderd/database/dump.sql \
+	coderd/database/migrations/changes.json \
 	coderd/database/querier.go \
 	coderd/database/unique_constraint.go \
 	coderd/database/dbmetrics/querymetrics.go \
@@ -1275,6 +1273,12 @@ gen/mark-fresh:
 # applied.
 coderd/database/dump.sql: coderd/database/gen/dump/main.go $(DBDUMP_INPUTS) | _gen/bin/dbdump
 	_gen/bin/dbdump
+	touch "$@"
+
+# Runs migrations with event triggers to record the table changes of each
+# migration.
+coderd/database/migrations/changes.json: coderd/database/gen/migrationchanges/main.go coderd/database/gen/migrationchanges/changes.sql $(DBDUMP_INPUTS) | _gen/bin/migrationchanges
+	_gen/bin/migrationchanges
 	touch "$@"
 
 # Generates Go code for querying the database.
@@ -1732,11 +1736,18 @@ endif
 TEST_PACKAGES ?= ./...
 
 test:
+ifdef TEST_PG_SHARDS
+	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
+		go run ./.github/scripts/pg-test-shards \
+		-p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS) \
+		-timeout=$(GOTEST_TIMEOUT) $(if $(TEST_COUNT),-count=$(TEST_COUNT)) $(TEST_PACKAGES)
+else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \
 		$(GOTESTSUM_RETRY_FLAGS) \
 		--packages="$(TEST_PACKAGES)" \
 		-- \
 		$(GOTEST_FLAGS)
+endif
 .PHONY: test
 
 test-race: TEST_PARALLEL_PACKAGES := $(RACE_PARALLEL_PACKAGES)

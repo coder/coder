@@ -5702,6 +5702,19 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		dbm.EXPECT().UpdateWorkspaceBuildCostByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate)
 	}))
+	s.Run("LockWorkspaceQuotaFence", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		arg := database.LockWorkspaceQuotaFenceParams{OwnerID: uuid.New(), OrganizationID: uuid.New(), RestoreLockTimeout: "0"}
+		dbm.EXPECT().LockWorkspaceQuotaFence(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate)
+	}))
+	s.Run("ChargeWorkspaceBuildQuota", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		u := testutil.Fake(s.T(), faker, database.User{})
+		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{})
+		arg := database.ChargeWorkspaceBuildQuotaParams{OwnerID: u.ID, OrganizationID: uuid.New(), WorkspaceID: b.WorkspaceID, BuildNumber: b.BuildNumber, DailyCost: 10, BuildID: b.ID}
+		row := database.ChargeWorkspaceBuildQuotaRow{Consumed: 5, Allowance: 20, Admitted: true}
+		dbm.EXPECT().ChargeWorkspaceBuildQuota(gomock.Any(), arg).Return(row, nil).AnyTimes()
+		check.Args(arg).Asserts(u, policy.ActionRead, rbac.ResourceSystem, policy.ActionUpdate).Returns(row)
+	}))
 	s.Run("UpdateWorkspaceBuildProvisionerStateByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{})
 		arg := database.UpdateWorkspaceBuildProvisionerStateByIDParams{ID: b.ID, ProvisionerState: []byte("testing")}
@@ -6050,6 +6063,15 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		dbm.EXPECT().UpsertBoundaryUsageStats(gomock.Any(), arg).Return(false, nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceBoundaryUsage, policy.ActionUpdate)
 	}))
+	s.Run("UpsertDatabaseMigrationAttempt", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.UpsertDatabaseMigrationAttemptParams{ID: uuid.New()}
+		dbm.EXPECT().UpsertDatabaseMigrationAttempt(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceDatabaseMigrationAttempt, policy.ActionUpdate)
+	}))
+	s.Run("UpdateInterruptedDatabaseMigrationAttempts", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().UpdateInterruptedDatabaseMigrationAttempts(gomock.Any()).Return(nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceDatabaseMigrationAttempt, policy.ActionUpdate)
+	}))
 	s.Run("GetHealthSettings", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().GetHealthSettings(gomock.Any()).Return("{}", nil).AnyTimes()
 		check.Args().Asserts()
@@ -6290,6 +6312,14 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 	s.Run("GetTelemetryItems", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().GetTelemetryItems(gomock.Any()).Return([]database.TelemetryItem{}, nil).AnyTimes()
 		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead)
+	}))
+	s.Run("GetDatabaseMigrationAttempts", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().GetDatabaseMigrationAttempts(gomock.Any()).Return([]database.DatabaseMigrationAttempt{}, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceDatabaseMigrationAttempt, policy.ActionRead)
+	}))
+	s.Run("GetDatabaseMigrationVersions", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().GetDatabaseMigrationVersions(gomock.Any()).Return([]database.DatabaseMigrationVersion{}, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceDatabaseMigrationAttempt, policy.ActionRead)
 	}))
 	s.Run("InsertTelemetryItemIfNotExists", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.InsertTelemetryItemIfNotExistsParams{Key: "test", Value: "value"}

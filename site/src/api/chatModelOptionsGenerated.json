@@ -80,6 +80,17 @@
 				"input_type": "select"
 			},
 			{
+				"json_name": "capabilities.reasoning_efforts",
+				"go_name": "Capabilities.ReasoningEfforts",
+				"type": "array",
+				"description": "Reasoning effort levels this model accepts (Auto detects them from the model identifier)",
+				"label": "Accepted Reasoning Efforts",
+				"unset_label": "Auto",
+				"required": false,
+				"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+				"input_type": "multiselect"
+			},
+			{
 				"json_name": "openai_config.use_responses_api",
 				"go_name": "OpenaiConfig.UseResponsesAPI",
 				"type": "boolean",

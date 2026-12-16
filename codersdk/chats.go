@@ -2021,6 +2021,9 @@ type ChatModelCallConfig struct {
 // ChatModelCapabilities overrides what Coder detects a model supports.
 type ChatModelCapabilities struct {
 	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" unset_label:"Auto" description:"Whether this is a reasoning model (Auto detects it from the model identifier)"`
+	// Lists the reasoning effort levels the model accepts. When the list is
+	// empty, Coder detects them from the model identifier.
+	ReasoningEfforts []string `json:"reasoning_efforts,omitempty" label:"Accepted Reasoning Efforts" unset_label:"Auto" description:"Reasoning effort levels this model accepts (Auto detects them from the model identifier)" enum:"none,minimal,low,medium,high,xhigh,max"`
 }
 
 // ChatModelOpenAIConfig holds settings applied once when the OpenAI client

@@ -27,7 +27,11 @@ permissions: {}
 
 jobs:
   cleanup:
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    # Off for now: the VERCEL_PREVIEW_TOKEN secret this job reads is not set, so it
+    # fails on every merged or closed PR and emails whoever merged it. Previews are
+    # off too (docs-pr-preview-deploy.yaml), so there is nothing to clean up.
+    # Drop "false && " when the token is restored.
+    if: false && (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: docs-preview

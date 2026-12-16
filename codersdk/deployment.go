@@ -735,6 +735,7 @@ type DeploymentValues struct {
 	PostgresAuth                            string                               `json:"pg_auth,omitempty" typescript:",notnull"`
 	PostgresConnMaxOpen                     serpent.Int64                        `json:"pg_conn_max_open,omitempty" typescript:",notnull"`
 	PostgresConnMaxIdle                     serpent.String                       `json:"pg_conn_max_idle,omitempty" typescript:",notnull"`
+	WorkspaceQuotaSerializableCommits       serpent.Bool                         `json:"workspace_quota_serializable_commits,omitempty" typescript:",notnull"`
 	OAuth2                                  OAuth2Config                         `json:"oauth2,omitempty" typescript:",notnull"`
 	OIDC                                    OIDCConfig                           `json:"oidc,omitempty" typescript:",notnull"`
 	Telemetry                               TelemetryConfig                      `json:"telemetry,omitempty" typescript:",notnull"`
@@ -1307,11 +1308,17 @@ type HTTPCookieConfig struct {
 	EnableHostPrefix bool         `json:"host_prefix,omitempty" typescript:",notnull"`
 }
 
-// cookiesToPrefix is the set of cookies that should be prefixed with the host prefix if EnableHostPrefix is true.
-// This is a constant, do not ever mutate it.
-var cookiesToPrefix = map[string]struct{}{
-	SessionTokenCookie: {},
-}
+// cookiesToPrefix names the cookies that get the host prefix when EnableHostPrefix is true. It is read-only after init.
+var cookiesToPrefix = func() map[string]struct{} {
+	m := map[string]struct{}{
+		SessionTokenCookie: {},
+		OAuthConvertCookie: {},
+	}
+	for _, name := range OAuth2FlowCookies() {
+		m[name] = struct{}{}
+	}
+	return m
+}()
 
 // Middleware handles some cookie mutation the requests.
 //
@@ -3825,6 +3832,20 @@ communicating directly.`,
 			Default: PostgresConnMaxIdleAuto,
 			Value:   &c.PostgresConnMaxIdle,
 			YAML:    "pgConnMaxIdle",
+		},
+		{
+			Name: "Workspace Quota Serializable Commits",
+			Description: "Commit workspace quota at SERIALIZABLE isolation instead of READ COMMITTED, as releases before the workspace quota fence did. " +
+				"Quota commits then retry serialization failures instead of waiting for the quota lock in the database. " +
+				"Replicas with and without this option can run together.",
+			Flag:    "workspace-quota-serializable-commits",
+			Env:     "CODER_WORKSPACE_QUOTA_SERIALIZABLE_COMMITS",
+			Default: "false",
+			Value:   &c.WorkspaceQuotaSerializableCommits,
+			YAML:    "workspaceQuotaSerializableCommits",
+			// An escape hatch for operators if READ COMMITTED quota commits
+			// misbehave in a deployment. It is not meant to be tuned.
+			Hidden: true,
 		},
 		{
 			Name:        "Secure Auth Cookie",

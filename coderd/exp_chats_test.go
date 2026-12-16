@@ -203,6 +203,20 @@ func findUserMessage(t testing.TB, messages []database.ChatMessage) database.Cha
 	return messages[idx]
 }
 
+// findSDKUserMessageID returns the ID of the first user-role message in an
+// SDK message page, failing the test if none is found. GetChatMessages
+// returns messages newest first, and the chat worker may already have
+// appended an assistant reply, so tests must not assume Messages[0] is the
+// user prompt.
+func findSDKUserMessageID(t testing.TB, messages []codersdk.ChatMessage) int64 {
+	t.Helper()
+	idx := slices.IndexFunc(messages, func(m codersdk.ChatMessage) bool {
+		return m.Role == codersdk.ChatMessageRoleUser
+	})
+	require.NotEqual(t, -1, idx, "expected to find a user message")
+	return messages[idx].ID
+}
+
 // failNextChatSystemPromptStore lets a test force single chat system prompt
 // queries to fail. One-shot flags disarm when the forced failure fires, and
 // armed counters fail every matching read until the armed count reaches zero.
@@ -4878,19 +4892,47 @@ func TestCreateChatModelConfig(t *testing.T) {
 
 		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
 
-		// This model rejects none and minimal on the OpenAI client.
 		contextLimit := int64(4096)
-		model, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &aiProvider.ID,
-			Model:        "gpt-6-astra",
-			ContextLimit: &contextLimit,
-			ModelConfig: &codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")},
-			},
-		})
+		create := func(bounds *codersdk.ChatModelReasoningEffortConfig, accepted ...string) (codersdk.ChatModel, error) {
+			return client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+				AIProviderID: &aiProvider.ID,
+				Model:        "gpt-6-astra",
+				ContextLimit: &contextLimit,
+				ModelConfig: &codersdk.ChatModelCallConfig{
+					ReasoningEffort: bounds,
+					Capabilities:    codersdk.ChatModelCapabilities{ReasoningEfforts: accepted},
+				},
+			})
+		}
+		bounds := &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")}
+
+		// This model rejects none and minimal on the OpenAI client.
+		detected, err := create(bounds)
 		require.NoError(t, err)
-		require.Equal(t, []string{"low", "medium", "high"}, model.ReasoningEfforts)
-		require.Equal(t, "low", model.DefaultReasoningEffort)
+		require.Equal(t, []string{"low", "medium", "high"}, detected.ReasoningEfforts)
+		require.Equal(t, "low", detected.DefaultReasoningEffort)
+
+		_, err = create(bounds, "low", "ultra")
+		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+		require.Equal(t, "Invalid model config.", sdkErr.Message)
+		require.Equal(
+			t,
+			`capabilities.reasoning_efforts value "ultra" must be one of none, minimal, low, medium, high, xhigh, max`,
+			sdkErr.Detail,
+		)
+
+		// The list replaces the levels Coder detects for this model.
+		listed, err := create(bounds, "high", "none")
+		require.NoError(t, err)
+		require.Equal(t, []string{"none", "high"}, listed.ReasoningEfforts)
+		require.Equal(t, "none", listed.DefaultReasoningEffort)
+
+		// The list is stored while the model has no effort setting.
+		unused, err := create(nil, "none", "high")
+		require.NoError(t, err)
+		require.NotNil(t, unused.ModelConfig)
+		require.Equal(t, []string{"none", "high"}, unused.ModelConfig.Capabilities.ReasoningEfforts)
+		require.Empty(t, unused.ReasoningEfforts)
 	})
 
 	t.Run("MissingContextLimit", func(t *testing.T) {
@@ -9603,7 +9645,7 @@ func TestPatchChatMessage(t *testing.T) {
 
 		messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
-		userMessageID := messagesResult.Messages[0].ID
+		userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 		edited, err := client.EditChatMessage(ctx, chat.ID, userMessageID, codersdk.EditChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -9651,7 +9693,7 @@ func TestPatchChatMessage(t *testing.T) {
 
 		messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
-		userMessageID := messagesResult.Messages[0].ID
+		userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 		unknownID := uuid.New()
 		_, err = client.EditChatMessage(ctx, chat.ID, userMessageID, codersdk.EditChatMessageRequest{
@@ -9687,7 +9729,7 @@ func TestPatchChatMessage(t *testing.T) {
 		require.NoError(t, err)
 		messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
-		userMessageID := messagesResult.Messages[0].ID
+		userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 		otherOrg := dbgen.Organization(t, db, database.Organization{IsDefault: false})
 		otherConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
@@ -9826,7 +9868,7 @@ func TestPatchChatMessage(t *testing.T) {
 
 				messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 				require.NoError(t, err)
-				userMessageID := messagesResult.Messages[0].ID
+				userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 				edited, err := client.EditChatMessage(ctx, chat.ID, userMessageID, codersdk.EditChatMessageRequest{
 					Content: []codersdk.ChatInputPart{{
@@ -9868,7 +9910,7 @@ func TestPatchChatMessage(t *testing.T) {
 
 		messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
-		userMessageID := messagesResult.Messages[0].ID
+		userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 		_, err = client.EditChatMessage(ctx, chat.ID, userMessageID, codersdk.EditChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -10563,7 +10605,7 @@ func TestStreamChat(t *testing.T) {
 		page, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, page.Messages)
-		edited, err := client.EditChatMessage(ctx, chat.ID, page.Messages[0].ID, codersdk.EditChatMessageRequest{
+		edited, err := client.EditChatMessage(ctx, chat.ID, findSDKUserMessageID(t, page.Messages), codersdk.EditChatMessageRequest{
 			Content: []codersdk.ChatInputPart{
 				{Type: codersdk.ChatInputPartTypeText, Text: "after edit"},
 			},
