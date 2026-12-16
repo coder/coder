@@ -1,6 +1,7 @@
 package tailnet
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -245,10 +246,11 @@ type BasicCoordination struct {
 	initiator    codersdk.DisconnectInitiator
 	direction    codersdk.ConnectionDirection
 
-	// pendingAcks are READY_FOR_HANDSHAKE acks queued for ackLoop, in the
-	// order the peer updates arrived. ackSignal wakes ackLoop.
+	// pendingAcks are batches of READY_FOR_HANDSHAKE acks queued for ackLoop,
+	// one per coordinate response, in the order the responses arrived.
+	// ackSignal wakes ackLoop.
 	ackMu       sync.Mutex
-	pendingAcks []*proto.CoordinateRequest_ReadyForHandshake
+	pendingAcks [][]*proto.CoordinateRequest_ReadyForHandshake
 	ackSignal   chan struct{}
 	ackLoopDone chan struct{}
 }
@@ -400,30 +402,45 @@ func (c *BasicCoordination) respLoop() {
 			// potentially be smarter to only send an ACK once per client,
 			// but there's nothing currently stopping clients from reusing
 			// IDs.
-			rfh := []*proto.CoordinateRequest_ReadyForHandshake{}
-			for _, peer := range resp.GetPeerUpdates() {
-				if peer.Kind != proto.CoordinateResponse_PeerUpdate_NODE {
-					continue
-				}
-
-				rfh = append(rfh, &proto.CoordinateRequest_ReadyForHandshake{Id: peer.Id})
-			}
-			if len(rfh) > 0 {
-				c.queueAcks(rfh)
-			}
+			c.queueAcks(resp.GetPeerUpdates())
 		}
 	}
 }
 
-// queueAcks queues READY_FOR_HANDSHAKE acks for ackLoop to send.
-func (c *BasicCoordination) queueAcks(rfh []*proto.CoordinateRequest_ReadyForHandshake) {
+// queueAcks queues a READY_FOR_HANDSHAKE ack for each NODE update for ackLoop
+// to send, as one request per response. It drops pending acks for peers that
+// the updates report as gone, because coordinators answer an ack for a peer
+// without a tunnel with an error.
+func (c *BasicCoordination) queueAcks(updates []*proto.CoordinateResponse_PeerUpdate) {
 	c.ackMu.Lock()
-	c.pendingAcks = append(c.pendingAcks, rfh...)
-	c.ackMu.Unlock()
+	defer c.ackMu.Unlock()
+	var rfh []*proto.CoordinateRequest_ReadyForHandshake
+	for _, update := range updates {
+		switch update.Kind {
+		case proto.CoordinateResponse_PeerUpdate_NODE:
+			rfh = append(rfh, &proto.CoordinateRequest_ReadyForHandshake{Id: update.Id})
+		case proto.CoordinateResponse_PeerUpdate_DISCONNECTED, proto.CoordinateResponse_PeerUpdate_LOST:
+			rfh = removeAcks(rfh, update.Id)
+			for i := range c.pendingAcks {
+				c.pendingAcks[i] = removeAcks(c.pendingAcks[i], update.Id)
+			}
+		}
+	}
+	if len(rfh) == 0 {
+		return
+	}
+	c.pendingAcks = append(c.pendingAcks, rfh)
 	select {
 	case c.ackSignal <- struct{}{}:
 	default:
 	}
+}
+
+// removeAcks returns rfh without the acks for the peer id.
+func removeAcks(rfh []*proto.CoordinateRequest_ReadyForHandshake, id []byte) []*proto.CoordinateRequest_ReadyForHandshake {
+	return slices.DeleteFunc(rfh, func(r *proto.CoordinateRequest_ReadyForHandshake) bool {
+		return bytes.Equal(r.Id, id)
+	})
 }
 
 // ackLoop sends queued READY_FOR_HANDSHAKE acks. Before sending the first, it
@@ -444,25 +461,40 @@ func (c *BasicCoordination) ackLoop() {
 			}
 			waited = true
 		}
+		if !c.sendPendingAcks() {
+			return
+		}
+	}
+}
+
+// sendPendingAcks sends the queued ack batches in order. It returns false if
+// the coordination is closing or sending failed.
+func (c *BasicCoordination) sendPendingAcks() bool {
+	for {
 		c.ackMu.Lock()
-		rfh := c.pendingAcks
-		c.pendingAcks = nil
+		if len(c.pendingAcks) == 0 {
+			c.ackMu.Unlock()
+			return true
+		}
+		rfh := c.pendingAcks[0]
+		c.pendingAcks = c.pendingAcks[1:]
 		c.ackMu.Unlock()
 		if len(rfh) == 0 {
+			// Every peer in the batch has gone.
 			continue
 		}
 		err := c.SendRequest(&proto.CoordinateRequest{ReadyForHandshake: rfh})
 		if err != nil {
 			if c.ctx.Err() != nil {
 				// The coordination is closing.
-				return
+				return false
 			}
 			c.logger.Debug(context.Background(),
 				"failed to send ready for handshake", slog.Error(err))
 			c.SendErr(xerrors.Errorf("send: %w", err))
 			// Closing the client ends respLoop, which ends the coordination.
 			_ = c.client.Close()
-			return
+			return false
 		}
 	}
 }
