@@ -3,20 +3,32 @@
 package cli
 
 import (
+	"context"
+	"database/sql"
+	"net/http"
+	"net/url"
+	"time"
+
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/sloghuman"
+	"github.com/coder/coder/v2/buildinfo"
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/awsiamrds"
 	"github.com/coder/coder/v2/coderd/database/migrations"
+	"github.com/coder/coder/v2/coderd/telemetry"
+	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/serpent"
 )
 
 func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 	var (
-		pgURL  string
-		pgAuth string
+		pgURL           string
+		pgAuth          string
+		telemetryEnable bool
+		telemetryURL    url.URL
 	)
 	cmd := &serpent.Command{
 		Use:   "migration-preflight-check",
@@ -51,12 +63,17 @@ func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 				_ = sqlDB.Close()
 			}()
 
-			check, err := migrations.Preflight(ctx, logger, sqlDB)
-			if err != nil {
-				return xerrors.Errorf("migration preflight check: %w", err)
+			check, checkErr := migrations.Preflight(ctx, logger, sqlDB)
+			if checkErr == nil {
+				if err := check.Render(inv.Stdout); err != nil {
+					return xerrors.Errorf("write output: %w", err)
+				}
 			}
-			if err := check.Render(inv.Stdout); err != nil {
-				return xerrors.Errorf("write output: %w", err)
+			if telemetryEnable {
+				sendPreflightTelemetry(ctx, logger, sqlDB, &telemetryURL, preflightTelemetry(check, checkErr))
+			}
+			if checkErr != nil {
+				return xerrors.Errorf("migration preflight check: %w", checkErr)
 			}
 			if check.Dirty {
 				// Render printed the error.
@@ -82,6 +99,82 @@ func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 			Default:     "password",
 			Value:       serpent.EnumOf(&pgAuth, codersdk.PostgresAuthDrivers...),
 		},
+		serpent.Option{
+			Name:        "Telemetry Enable",
+			Description: "Send the result of the check to Coder. It is sent only when the deployment has telemetry enabled.",
+			Flag:        "telemetry",
+			Env:         "CODER_TELEMETRY_ENABLE",
+			Default:     "true",
+			Value:       serpent.BoolOf(&telemetryEnable),
+		},
+		serpent.Option{
+			Name:        "Telemetry URL",
+			Description: "URL to send telemetry.",
+			Flag:        "telemetry-url",
+			Env:         "CODER_TELEMETRY_URL",
+			Hidden:      true,
+			Default:     "https://telemetry.coder.com",
+			Value:       serpent.URLOf(&telemetryURL),
+		},
 	)
 	return cmd
+}
+
+// preflightTelemetry converts the result of the check. When the check
+// fails, only the result is known.
+func preflightTelemetry(check migrations.PreflightCheck, checkErr error) telemetry.MigrationPreflightCheck {
+	record := telemetry.MigrationPreflightCheck{CoderVersion: buildinfo.Version()}
+	switch {
+	case checkErr != nil:
+		record.Result = telemetry.MigrationPreflightResultError
+	case check.Conditions.MigrationLockHeld:
+		record.Result = telemetry.MigrationPreflightResultLockHeld
+		record.Conditions.MigrationLockHeld = ptr.Ref(true)
+	case check.Dirty:
+		record.Result = telemetry.MigrationPreflightResultDirty
+		record.FromVersion = ptr.Ref(int64(check.FromVersion))
+		record.Conditions.MigrationLockHeld = ptr.Ref(false)
+	default:
+		record.Result = telemetry.MigrationPreflightResultOK
+		// 0 for an empty database, as in the migration attempts.
+		record.FromVersion = ptr.Ref(int64(max(check.FromVersion, 0)))
+		record.TargetVersion = ptr.Ref(int64(check.TargetVersion))
+		record.PendingCount = ptr.Ref(int64(check.PendingCount))
+		record.Conditions.MigrationLockHeld = ptr.Ref(false)
+		record.Conditions.VersionMismatchDetected = ptr.Ref(len(check.Conditions.ConnectedVersions) > 1)
+	}
+	return record
+}
+
+// sendPreflightTelemetry sends the record when the deployment has telemetry
+// enabled. Failures are logged and don't change the result of the check.
+func sendPreflightTelemetry(ctx context.Context, logger slog.Logger, sqlDB *sql.DB, serverURL *url.URL, record telemetry.MigrationPreflightCheck) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	db := database.New(sqlDB)
+	item, err := db.GetTelemetryItem(ctx, string(telemetry.TelemetryItemKeyTelemetryEnabled))
+	if err != nil || item.Value != "true" {
+		logger.Debug(ctx, "telemetry is not enabled for the deployment", slog.Error(err))
+		return
+	}
+	deploymentID, err := db.GetDeploymentID(ctx)
+	if err != nil {
+		logger.Debug(ctx, "read deployment id", slog.Error(err))
+		return
+	}
+
+	// Its own pool, as in telemetry.New.
+	client := &http.Client{}
+	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+		client.Transport = transport.Clone()
+	}
+	defer client.CloseIdleConnections()
+	err = telemetry.SubmitSnapshot(ctx, client, serverURL, &telemetry.Snapshot{
+		DeploymentID:             deploymentID,
+		MigrationPreflightChecks: []telemetry.MigrationPreflightCheck{record},
+	})
+	if err != nil {
+		logger.Debug(ctx, "submit telemetry", slog.Error(err))
+	}
 }
