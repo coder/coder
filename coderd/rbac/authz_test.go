@@ -10,6 +10,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -228,6 +230,44 @@ func BenchmarkRBACAuthorizeGroups(b *testing.B) {
 	}
 }
 
+// BenchmarkRBACPrepare benchmarks building a SQL filter the way dbauthz does
+// for list queries: Prepare followed by CompileToSQL, repeated for the same
+// subject.
+//
+//	go test -run=^$ -bench '^BenchmarkRBACPrepare$' -benchmem
+func BenchmarkRBACPrepare(b *testing.B) {
+	benchCases, user, _ := benchmarkUserCases()
+	benchCases = append(benchCases, benchmarkCase{
+		Name: "Member",
+		Actor: rbac.Subject{
+			ID:    user.String(),
+			Roles: rbac.RoleIdentifiers{rbac.RoleMember()},
+			Scope: rbac.ScopeAll,
+		},
+	})
+	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+	for _, c := range benchCases {
+		b.Run(c.Name, func(b *testing.B) {
+			ctx := context.Background()
+			// Organization roles cannot be expanded without a database.
+			if _, err := c.Actor.Roles.Expand(); err != nil {
+				b.Skipf("expand roles: %v", err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				prepared, err := authorizer.Prepare(ctx, c.Actor, policy.ActionRead, rbac.ResourceWorkspace.Type)
+				if err != nil {
+					b.Fatal(err)
+				}
+				_, err = prepared.CompileToSQL(ctx, rbac.ConfigWorkspaces())
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkRBACFilter benchmarks the rbac.Filter method.
 //
 //	go test -bench '^BenchmarkRBACFilter$' -benchmem -memprofile memprofile.out -cpuprofile profile.out
@@ -313,6 +353,49 @@ func BenchmarkCacher(b *testing.B) {
 			}
 		})
 	}
+}
+
+// TestPreparedAuthorizeConcurrent checks a single prepared authorizer can be
+// shared by concurrent callers, and agrees with Authorize for every object.
+func TestPreparedAuthorizeConcurrent(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	authorizer := rbac.NewAuthorizer(prometheus.NewRegistry())
+	subject := rbac.Subject{
+		ID:    uuid.NewString(),
+		Roles: rbac.RoleIdentifiers{rbac.RoleMember()},
+		Scope: rbac.ScopeAll,
+	}
+	objects := []rbac.Object{
+		rbac.ResourceApiKey.WithOwner(subject.ID),
+		rbac.ResourceApiKey.WithOwner(uuid.NewString()),
+		rbac.ResourceApiKey.WithID(uuid.New()),
+	}
+	want := make([]bool, len(objects))
+	for i, object := range objects {
+		want[i] = authorizer.Authorize(ctx, subject, policy.ActionRead, object) == nil
+	}
+	require.Contains(t, want, true, "test needs an allowed object")
+	require.Contains(t, want, false, "test needs a forbidden object")
+
+	prepared, err := authorizer.Prepare(ctx, subject, policy.ActionRead, rbac.ResourceApiKey.Type)
+	require.NoError(t, err)
+
+	var eg errgroup.Group
+	for range 8 {
+		eg.Go(func() error {
+			for i, object := range objects {
+				got := prepared.Authorize(ctx, object) == nil
+				if got != want[i] {
+					return xerrors.Errorf("object %d: got allowed=%t, want %t", i, got, want[i])
+				}
+			}
+			_, err := prepared.CompileToSQL(ctx, rbac.ConfigWithACL())
+			return err
+		})
+	}
+	require.NoError(t, eg.Wait())
 }
 
 func TestCache(t *testing.T) {
