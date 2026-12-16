@@ -3,6 +3,7 @@ package dbtestutil_test
 import (
 	"database/sql"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -64,46 +65,53 @@ func TestOpen(t *testing.T) {
 // returns copies of the migrated template that the cleaner made ahead of time.
 func TestOpen_Pool(t *testing.T) {
 	t.Parallel()
+	if os.Getenv("CODER_TEST_DB_POOL_MAX") == "0" {
+		t.Skip("the pool is disabled")
+	}
 
-	var admin *sql.DB
-	for range 20 {
-		start := time.Now()
-		connect, err := dbtestutil.Open(t)
-		require.NoError(t, err)
-		if admin == nil {
-			u, err := url.Parse(connect)
-			require.NoError(t, err)
-			u.Path = "/" + dbtestutil.CoderTestingDBName
-			admin, err = sql.Open("postgres", u.String())
-			require.NoError(t, err)
-			t.Cleanup(func() {
-				assert.NoError(t, admin.Close())
-			})
+	connect, err := dbtestutil.Open(t)
+	require.NoError(t, err)
+	u, err := url.Parse(connect)
+	require.NoError(t, err)
+	u.Path = "/" + dbtestutil.CoderTestingDBName
+	admin, err := sql.Open("postgres", u.String())
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		assert.NoError(t, admin.Close())
+	})
+
+	// A database the test creates itself is recorded during Open, and a
+	// pooled one before it. Each attempt makes the cleaner grow the pool.
+	require.Eventually(t, func() bool {
+		var start time.Time
+		if !assert.NoError(t, admin.QueryRow("SELECT clock_timestamp()").Scan(&start)) {
+			return false
 		}
-
+		connect, err := dbtestutil.Open(t)
+		if !assert.NoError(t, err) {
+			return false
+		}
 		db, err := sql.Open("postgres", connect)
-		require.NoError(t, err)
+		if !assert.NoError(t, err) {
+			return false
+		}
 		// Every copy has the migrated schema.
 		var name string
 		var version int
 		err = db.QueryRow("SELECT current_database(), (SELECT version FROM schema_migrations)").Scan(&name, &version)
-		require.NoError(t, db.Close())
-		require.NoError(t, err)
-		require.NotZero(t, version)
+		assert.NoError(t, db.Close())
+		if !assert.NoError(t, err) || !assert.NotZero(t, version) {
+			return false
+		}
 
-		// A database the test created itself is recorded during Open.
 		var createdAt time.Time
 		var testName string
 		err = admin.QueryRow("SELECT created_at, test_name FROM test_databases WHERE name = $1", name).Scan(&createdAt, &testName)
-		require.NoError(t, err)
-		require.Equal(t, t.Name(), testName)
-		if createdAt.Before(start) {
-			return
+		if !assert.NoError(t, err) || !assert.Equal(t, t.Name(), testName) {
+			return false
 		}
-		// Give the cleaner time to clone the next copy.
-		time.Sleep(testutil.IntervalMedium)
-	}
-	t.Fatal("no database came from the pool")
+		return createdAt.Before(start)
+	}, testutil.WaitShort, testutil.IntervalMedium)
 }
 
 func TestOpen_InvalidDBFrom(t *testing.T) {
