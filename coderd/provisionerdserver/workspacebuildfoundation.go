@@ -26,8 +26,8 @@ const (
 	jobErrorOtherOrg       = "the workspace build pins a build of a foundation of another organization"
 )
 
-// workspaceBuildLogStage is the daemon's first stage of a workspace build.
-const workspaceBuildLogStage = "Setting up"
+// foundationLogStage is the daemon's first stage of every job.
+const foundationLogStage = "Setting up"
 
 // The provisionerd API version that added foundations.
 const (
@@ -35,8 +35,8 @@ const (
 	foundationsAPIMinor = 21
 )
 
-// jobFoundation is what the job of a workspace build carries of a
-// foundation, and the line that its log gets at pick-up.
+// jobFoundation is what a job carries of a foundation, and the line that its
+// log gets at pick-up.
 type jobFoundation struct {
 	id      string
 	name    string
@@ -113,20 +113,20 @@ func daemonSupportsFoundations(version string) bool {
 	return major > foundationsAPIMajor || (major == foundationsAPIMajor && minor >= foundationsAPIMinor)
 }
 
-// writeWorkspaceBuildFoundationLog writes the line into the job's log at the
+// writeFoundationLog writes the line into the job's log at the
 // daemon's first stage, and tells the followers of the log. A line that
 // cannot be written is logged, and the job goes on.
-func (s *server) writeWorkspaceBuildFoundationLog(ctx context.Context, jobID uuid.UUID, line string) {
+func (s *server) writeFoundationLog(ctx context.Context, jobID uuid.UUID, line string) {
 	inserted, err := s.Database.InsertProvisionerJobLogs(ctx, database.InsertProvisionerJobLogsParams{
 		JobID:     jobID,
 		CreatedAt: []time.Time{s.timeNow()},
 		Source:    []database.LogSource{database.LogSourceProvisionerDaemon},
 		Level:     []database.LogLevel{database.LogLevelInfo},
-		Stage:     []string{workspaceBuildLogStage},
+		Stage:     []string{foundationLogStage},
 		Output:    []string{line},
 	})
 	if err != nil {
-		s.Logger.Warn(ctx, "write the foundation line into the log of a workspace build", slog.F("job_id", jobID), slog.Error(err))
+		s.Logger.Warn(ctx, "write the foundation line into the log of a job", slog.F("job_id", jobID), slog.Error(err))
 		return
 	}
 	s.publishFoundationRunLogs(ctx, jobID, inserted[0].ID-1)

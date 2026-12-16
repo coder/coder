@@ -689,8 +689,8 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 	// jobTransition and jobBuildReason are used for metrics; only set for workspace builds.
 	var jobTransition string
 	var jobBuildReason string
-	// foundationLogLine is the line about the foundation that the log of a
-	// workspace build gets once the job is ready to be handed over.
+	// foundationLogLine is the line about the foundation that the job's log
+	// gets once the job is ready to be handed over.
 	var foundationLogLine string
 
 	switch job.Type {
@@ -999,17 +999,26 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
 			return nil, failJob(fmt.Sprintf("get template version variables: %s", err))
 		}
+		templateFoundation, jobError, err := s.templateJobFoundation(ctx, job, templateVersion.TemplateID, templateJobNameDryRun)
+		if err != nil {
+			s.Logger.Error(ctx, "read the foundation of a template job", slog.F("job_id", job.ID), slog.Error(err))
+			return nil, failJob(jobError)
+		}
+		foundationLogLine = templateFoundation.logLine
 
 		protoJob.Type = &proto.AcquiredJob_TemplateDryRun_{
 			TemplateDryRun: &proto.AcquiredJob_TemplateDryRun{
 				RichParameterValues: convertRichParameterValues(input.RichParameterValues),
 				VariableValues:      asVariableValues(templateVariables),
+				FoundationOutputs:   templateFoundation.outputs,
 				Metadata: &sdkproto.Metadata{
 					CoderUrl:      s.AccessURL.String(),
 					WorkspaceName: input.WorkspaceName,
 					// There is no owner for a template import, but we can assume
 					// the "Everyone" group as a placeholder.
 					WorkspaceOwnerGroups: []string{database.EveryoneGroup},
+					FoundationId:         templateFoundation.id,
+					FoundationName:       templateFoundation.name,
 				},
 			},
 		}
@@ -1019,6 +1028,12 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		if err != nil {
 			return nil, failJob(fmt.Sprintf("unmarshal job input %q: %s", job.Input, err))
 		}
+		templateFoundation, jobError, err := s.templateJobFoundation(ctx, job, input.TemplateID, templateJobNameImport)
+		if err != nil {
+			s.Logger.Error(ctx, "read the foundation of a template job", slog.F("job_id", job.ID), slog.Error(err))
+			return nil, failJob(jobError)
+		}
+		foundationLogLine = templateFoundation.logLine
 
 		userVariableValues, err := s.includeLastVariableValues(ctx, input.TemplateVersionID, input.UserVariableValues)
 		if err != nil {
@@ -1033,6 +1048,7 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		protoJob.Type = &proto.AcquiredJob_TemplateImport_{
 			TemplateImport: &proto.AcquiredJob_TemplateImport{
 				UserVariableValues: convertVariableValues(userVariableValues),
+				FoundationOutputs:  templateFoundation.outputs,
 				Metadata: &sdkproto.Metadata{
 					CoderUrl: s.AccessURL.String(),
 					// There is no owner for a template import, but we can assume
@@ -1040,6 +1056,8 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 					WorkspaceOwnerGroups: []string{database.EveryoneGroup},
 					TemplateId:           templateID,
 					TemplateVersionId:    input.TemplateVersionID.String(),
+					FoundationId:         templateFoundation.id,
+					FoundationName:       templateFoundation.name,
 				},
 			},
 		}
@@ -1088,7 +1106,7 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 
 	// Written after the last refusal, right before the job is handed over.
 	if foundationLogLine != "" {
-		s.writeWorkspaceBuildFoundationLog(ctx, job.ID, foundationLogLine)
+		s.writeFoundationLog(ctx, job.ID, foundationLogLine)
 	}
 
 	return protoJob, err

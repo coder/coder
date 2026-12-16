@@ -119,9 +119,9 @@ func (f pickUpFixture) pinnedStart(ctx context.Context, t *testing.T, foundation
 	return build
 }
 
-// pickUp hands the waiting job to the fixture's daemon, and returns what
+// acquire hands the waiting job to the fixture's daemon, and returns what
 // the daemon is sent.
-func (f pickUpFixture) pickUp(ctx context.Context, t *testing.T) *proto.AcquiredJob_WorkspaceBuild {
+func (f pickUpFixture) acquire(ctx context.Context, t *testing.T) *proto.AcquiredJob {
 	t.Helper()
 
 	stream := newFakeStream(ctx)
@@ -129,7 +129,15 @@ func (f pickUpFixture) pickUp(ctx context.Context, t *testing.T) *proto.Acquired
 	require.NoError(t, f.srv.AcquireJobWithCancel(stream))
 	job, err := stream.waitForJob()
 	require.NoError(t, err)
-	return job.GetWorkspaceBuild()
+	return job
+}
+
+// pickUp hands the waiting job of a workspace build to the fixture's daemon,
+// and returns what the daemon is sent.
+func (f pickUpFixture) pickUp(ctx context.Context, t *testing.T) *proto.AcquiredJob_WorkspaceBuild {
+	t.Helper()
+
+	return f.acquire(ctx, t).GetWorkspaceBuild()
 }
 
 // requireFoundationLine requires that the job's log holds the one line, at
@@ -305,11 +313,15 @@ func TestAcquireJob_WorkspaceBuildFoundation(t *testing.T) {
 			fmt.Sprintf("Foundation %q: build %d stores no outputs.", f.foundation.Name, applied.BuildNumber))
 	})
 
+	// A start that pins no build gets no outputs, also when the foundation
+	// has an Apply whose outputs a Destroy withdrew.
 	t.Run("NoPinAttached", func(t *testing.T) {
 		t.Parallel()
 		f := newPickUpFixture(t, nil)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
+		f.applied(t, nil, encoded)
+		f.destroyed(t)
 		f.setTemplateFoundation(ctx, t, uuid.NullUUID{}, nullID(f.foundation.ID))
 		build := f.workspaceBuild(t, f.workspace(t), 1, database.WorkspaceTransitionStart, database.ProvisionerJob{})
 		published := jobLogNotifications(t, f.ps, build.JobID)
@@ -525,7 +537,7 @@ func TestAcquireJob_WorkspaceBuildFoundation(t *testing.T) {
 		job := f.pickUp(ctx, t)
 		require.Equal(t, build.ID.String(), job.GetWorkspaceBuildId())
 		requireOutputs(t, outputs, job.GetFoundationOutputs())
-		requireLoggedError(t, logSink, slog.LevelWarn, "write the foundation line into the log of a workspace build", "the log cannot be written")
+		requireLoggedError(t, logSink, slog.LevelWarn, "write the foundation line into the log of a job", "the log cannot be written")
 	})
 
 	// A refusal that comes after the read of the foundation leaves no line:
