@@ -38,6 +38,9 @@ type Broker struct {
 	// until the process exits, the broker sends it the requests described in
 	// cleaner.go.
 	cleaner io.WriteCloser
+	// poolSize is the most databases the cleaner keeps cloned ahead of
+	// demand.
+	poolSize int
 }
 
 func (b *Broker) Create(t TBSubset, opts ...OpenOption) (ConnectionParams, error) {
@@ -110,7 +113,7 @@ func (b *Broker) prepareDatabase(t TBSubset, openOptions OpenOptions, dbName str
 			return ConnectionParams{}, xerrors.Errorf("apply database settings: %w", err)
 		}
 	}
-	if poolReq != "" && b.poolMax() > 0 {
+	if poolReq != "" && b.poolSize > 0 {
 		templateDBName := defaultTemplateName()
 		// A failed request only leaves the pool short.
 		_ = b.sendCleaner(poolReq, templateDBName)
@@ -146,7 +149,7 @@ func newTestDatabaseName() (string, error) {
 // template ahead of demand, if one is ready. A failed claim is logged and
 // treated as an empty pool.
 func (b *Broker) claimPooledDatabase(t TBSubset, packageName, testName string) (string, bool) {
-	if b.cleaner == nil || b.poolMax() == 0 {
+	if b.cleaner == nil || b.poolSize == 0 {
 		return "", false
 	}
 	var dbName string
@@ -168,18 +171,10 @@ func (b *Broker) claimPooledDatabase(t TBSubset, packageName, testName string) (
 	return dbName, true
 }
 
-// poolMax is the most databases the cleaner keeps cloned ahead of demand. It
-// defaults to the -test.parallel value, the most tests that can be waiting
-// for a database at once, and is capped to bound the disk the pool uses and
-// the copies wasted at exit. CODER_TEST_DB_POOL_MAX overrides it, and 0
-// disables the pool.
-func (*Broker) poolMax() int {
-	if v, ok := os.LookupEnv(envPoolMax); ok {
-		n, err := strconv.Atoi(v)
-		if err == nil && n >= 0 {
-			return n
-		}
-	}
+// testParallelism is the -test.parallel value, the most tests that can be
+// using a database at once, capped to bound the disk the cleaner's pool uses
+// and the copies it wastes at exit.
+func testParallelism() int {
 	n := runtime.GOMAXPROCS(0)
 	if f := flag.Lookup("test.parallel"); f != nil {
 		if p, err := strconv.Atoi(f.Value.String()); err == nil {
@@ -187,6 +182,19 @@ func (*Broker) poolMax() int {
 		}
 	}
 	return min(max(n, 1), 16)
+}
+
+// poolMax is the most databases the cleaner keeps cloned ahead of demand. It
+// defaults to the test parallelism. CODER_TEST_DB_POOL_MAX overrides it, and
+// 0 disables the pool.
+func poolMax(parallel int) int {
+	if v, ok := os.LookupEnv(envPoolMax); ok {
+		n, err := strconv.Atoi(v)
+		if err == nil && n >= 0 {
+			return n
+		}
+	}
+	return parallel
 }
 
 // sendCleaner sends a request line to the cleaner process.
@@ -286,7 +294,9 @@ func (b *Broker) init(t TBSubset) error {
 		b.uuid = uuid.New()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		b.cleaner, err = startCleaner(ctx, t, b.uuid, coderTestingParams.DSN(), b.poolMax())
+		parallel := testParallelism()
+		b.cleaner, err = startCleaner(ctx, t, b.uuid, coderTestingParams.DSN(), parallel)
+		b.poolSize = poolMax(parallel)
 		if err != nil {
 			return xerrors.Errorf("start test db cleaner: %w", err)
 		}
