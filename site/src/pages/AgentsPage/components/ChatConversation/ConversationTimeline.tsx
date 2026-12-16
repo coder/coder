@@ -325,7 +325,6 @@ const ChatMessageItem = memo<{
 							<MessageContent className="whitespace-normal">
 								<AssistantOutput
 									organizationId={organizationId}
-									keyPrefix={renderKey}
 									blocks={blocks}
 									tools={tools}
 									isStreaming={outputLiveStatus?.phase === "streaming"}

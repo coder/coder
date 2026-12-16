@@ -3290,7 +3290,6 @@ export const AllToolIconsTranscript: Story = {
 							},
 						]}
 						tools={[]}
-						keyPrefix="all-tool-icons-thinking"
 						organizationId="organization-id"
 						mcpServers={[]}
 						urlTransform={defaultUrlTransform}

@@ -19,7 +19,6 @@ const LiveAssistantOutput = ({
 	liveStatus,
 }: StoryStreamRenderState) => (
 	<AssistantOutput
-		keyPrefix="stream"
 		organizationId="organization-id"
 		mcpServers={[]}
 		urlTransform={defaultUrlTransform}
