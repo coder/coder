@@ -551,6 +551,7 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 	setup := func(t *testing.T) (
 		context.Context, tailnet.CloserWaiter, *homeDERPCoordinatee,
 		chan *proto.CoordinateRequest, func(id uuid.UUID, kind proto.CoordinateResponse_PeerUpdate_Kind),
+		func(),
 	) {
 		ctx := testutil.Context(t, testutil.WaitShort)
 		logger := testutil.Logger(t)
@@ -569,7 +570,9 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 		uut := ctrl.New(tailnet.NewInMemoryCoordinatorClient(logger, agentID, auth, mCoord))
 		t.Cleanup(func() { _ = uut.Close(context.Background()) })
 
+		sent := 0
 		send := func(id uuid.UUID, kind proto.CoordinateResponse_PeerUpdate_Kind) {
+			sent++
 			update := &proto.CoordinateResponse_PeerUpdate{Id: id[:], Kind: kind}
 			if kind == proto.CoordinateResponse_PeerUpdate_NODE {
 				nk, err := key.NewNode().Public().MarshalBinary()
@@ -582,12 +585,25 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 				PeerUpdates: []*proto.CoordinateResponse_PeerUpdate{update},
 			})
 		}
-		return ctx, uut, fConn, reqs, send
+		// flush waits until the coordination has fully processed every response
+		// sent so far, including queueing their acks. It sends an empty
+		// response and waits for it to reach UpdatePeers: responses are
+		// processed in order, so the earlier ones are done.
+		flush := func() {
+			sent++
+			testutil.RequireSend(ctx, t, resps, &proto.CoordinateResponse{})
+			require.Eventually(t, func() bool {
+				fConn.Lock()
+				defer fConn.Unlock()
+				return len(fConn.updates) == sent
+			}, testutil.WaitShort, testutil.IntervalFast)
+		}
+		return ctx, uut, fConn, reqs, send, flush
 	}
 
 	t.Run("SendsOnceReady", func(t *testing.T) {
 		t.Parallel()
-		ctx, uut, fConn, reqs, send := setup(t)
+		ctx, uut, fConn, reqs, send, flush := setup(t)
 		sendNode := func(id uuid.UUID) { send(id, proto.CoordinateResponse_PeerUpdate_NODE) }
 		client1, client2, client3 := uuid.UUID{1}, uuid.UUID{3}, uuid.UUID{4}
 
@@ -596,11 +612,7 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 		// Peer updates are applied while the acks wait for home DERP.
 		sendNode(client2)
 		sendNode(client3)
-		require.Eventually(t, func() bool {
-			fConn.Lock()
-			defer fConn.Unlock()
-			return len(fConn.updates) == 3
-		}, testutil.WaitShort, testutil.IntervalFast)
+		flush()
 		require.Empty(t, reqs, "ready for handshake sent before home DERP was ready")
 
 		// Acks are sent in order, one request per response.
@@ -627,7 +639,7 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 	// so acks for peers that leave while we wait must not be sent.
 	t.Run("DropsAcksForGonePeers", func(t *testing.T) {
 		t.Parallel()
-		ctx, uut, fConn, reqs, send := setup(t)
+		ctx, uut, fConn, reqs, send, flush := setup(t)
 		clientA, clientB, clientC := uuid.UUID{1}, uuid.UUID{3}, uuid.UUID{4}
 
 		send(clientA, proto.CoordinateResponse_PeerUpdate_NODE)
@@ -636,11 +648,7 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 		send(clientC, proto.CoordinateResponse_PeerUpdate_NODE)
 		send(clientA, proto.CoordinateResponse_PeerUpdate_DISCONNECTED)
 		send(clientC, proto.CoordinateResponse_PeerUpdate_LOST)
-		require.Eventually(t, func() bool {
-			fConn.Lock()
-			defer fConn.Unlock()
-			return len(fConn.updates) == 5
-		}, testutil.WaitShort, testutil.IntervalFast)
+		flush()
 
 		testutil.RequireSend(ctx, t, fConn.ready, true)
 		req := testutil.TryReceive(ctx, t, reqs)
@@ -653,7 +661,7 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 
 	t.Run("CloseWhileWaiting", func(t *testing.T) {
 		t.Parallel()
-		ctx, uut, fConn, reqs, send := setup(t)
+		ctx, uut, fConn, reqs, send, _ := setup(t)
 
 		send(uuid.UUID{1}, proto.CoordinateResponse_PeerUpdate_NODE)
 		awaitCtx := testutil.TryReceive(ctx, t, fConn.awaiting)
