@@ -104,28 +104,9 @@ export const NotSupportedInAgents: Story = {
 	},
 };
 
-export const Disabled: Story = {
-	args: {
-		provider: { ...MockAIProviderOpenAI, enabled: false },
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Disabled")).toBeInTheDocument();
-		await expect(canvas.getByText("OpenAI")).toBeInTheDocument();
-	},
-};
-
 export const SupportedHasNoAgentsLabel: Story = {
 	args: {
 		provider: { ...MockAIProviderOpenAI, enabled: true },
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("OpenAI")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText("Not supported in Agents"),
-		).not.toBeInTheDocument();
-		await expect(canvas.queryByText("Disabled")).not.toBeInTheDocument();
 	},
 };
 

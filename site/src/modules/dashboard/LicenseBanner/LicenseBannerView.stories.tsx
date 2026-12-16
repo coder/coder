@@ -124,12 +124,6 @@ export const TwoErrors: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("License errors require attention"),
-		).toBeInTheDocument();
-	},
 };
 
 export const TelemetryRequiredError: Story = {

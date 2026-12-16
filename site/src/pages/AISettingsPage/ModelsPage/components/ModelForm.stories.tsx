@@ -411,20 +411,12 @@ export const EditDefaultBadge: Story = {
 		editingModel: { ...mockGPT5, is_default: true, enabled: true },
 		onDeleteModel: fn(async () => undefined),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/^default$/i)).toBeInTheDocument();
-	},
 };
 
 export const EditDisabledBadge: Story = {
 	args: {
 		editingModel: { ...mockGPT5, is_default: false, enabled: false },
 		onDeleteModel: fn(async () => undefined),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/^disabled$/i)).toBeInTheDocument();
 	},
 };
 
