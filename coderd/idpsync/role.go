@@ -48,26 +48,26 @@ func (AGPLIDPSync) SiteRoleSyncEnabled() bool {
 
 // UpdateRoleSyncSettings replaces both the claim field and role mappings.
 func (s AGPLIDPSync) UpdateRoleSyncSettings(ctx context.Context, orgID uuid.UUID, db database.Store, req codersdk.RoleSyncSettings) (old, next RoleSyncSettings, err error) {
-	return s.updateRoleSyncSettings(ctx, orgID, db, &req.Field, func(map[string][]string) map[string][]string {
+	return s.applyRoleSyncUpdate(ctx, orgID, db, &req.Field, func(map[string][]string) map[string][]string {
 		return req.Mapping
 	})
 }
 
 // UpdateRoleSyncConfig replaces only the claim field.
 func (s AGPLIDPSync) UpdateRoleSyncConfig(ctx context.Context, orgID uuid.UUID, db database.Store, req codersdk.PatchRoleIDPSyncConfigRequest) (old, next RoleSyncSettings, err error) {
-	return s.updateRoleSyncSettings(ctx, orgID, db, &req.Field, nil)
+	return s.applyRoleSyncUpdate(ctx, orgID, db, &req.Field, nil)
 }
 
 // UpdateRoleSyncMapping applies a diff to the existing role mappings.
 func (s AGPLIDPSync) UpdateRoleSyncMapping(ctx context.Context, orgID uuid.UUID, db database.Store, req codersdk.PatchRoleIDPSyncMappingRequest) (old, next RoleSyncSettings, err error) {
-	return s.updateRoleSyncSettings(ctx, orgID, db, nil, func(mapping map[string][]string) map[string][]string {
+	return s.applyRoleSyncUpdate(ctx, orgID, db, nil, func(mapping map[string][]string) map[string][]string {
 		return ApplyMappingDiff(mapping, req.Add, req.Remove)
 	})
 }
 
-// updateRoleSyncSettings is the only write path for the role sync claim field and mappings.
+// applyRoleSyncUpdate is the only write path for the role sync claim field and mappings.
 // A nil field or updateMapping leaves the corresponding section unchanged.
-func (s AGPLIDPSync) updateRoleSyncSettings(ctx context.Context, orgID uuid.UUID, db database.Store, field *string, updateMapping func(map[string][]string) map[string][]string) (old, next RoleSyncSettings, err error) {
+func (s AGPLIDPSync) applyRoleSyncUpdate(ctx context.Context, orgID uuid.UUID, db database.Store, field *string, updateMapping func(map[string][]string) map[string][]string) (old, next RoleSyncSettings, err error) {
 	actor, ok := dbauthz.ActorFromContext(ctx)
 	if !ok || s.authorizer == nil || s.authorizer.Authorize(ctx, actor, policy.ActionUpdate, rbac.ResourceIdpsyncSettings.InOrg(orgID)) != nil {
 		return old, next, HTTPError{Code: http.StatusForbidden, Msg: httpapi.ResourceForbiddenResponse.Message, Detail: httpapi.ResourceForbiddenResponse.Detail}
@@ -84,18 +84,18 @@ func (s AGPLIDPSync) updateRoleSyncSettings(ctx context.Context, orgID uuid.UUID
 		if field != nil {
 			next.Field = *field
 		}
-		var added, removed []string
+		change := roleSyncChange{fieldChanged: old.Field != next.Field}
 		if updateMapping != nil {
 			next.Mapping = updateMapping(old.Mapping)
 			implicitAdded, implicitRemoved, err := implicitRoleChanges(sysCtx, tx, orgID, old.Mapping, next.Mapping)
 			if err != nil {
 				return err
 			}
-			added, removed = MappingDiff(old.Mapping, next.Mapping)
-			added = slice.Unique(append(added, implicitAdded...))
-			removed = slice.Unique(append(removed, implicitRemoved...))
+			added, removed := MappingDiff(old.Mapping, next.Mapping)
+			change.added = slice.Unique(append(added, implicitAdded...))
+			change.removed = slice.Unique(append(removed, implicitRemoved...))
 		}
-		if err := s.authorizeRoleSyncChange(ctx, orgID, actor, old.Field != next.Field, added, removed); err != nil {
+		if err := s.authorizeRoleSyncChange(ctx, orgID, actor, change); err != nil {
 			return err
 		}
 		if err := s.Role.SetRuntimeValue(sysCtx, s.Manager.OrganizationResolver(tx, orgID), &next); err != nil {
@@ -136,14 +136,19 @@ func implicitRoleChanges(ctx context.Context, tx database.Store, orgID uuid.UUID
 	return added, removed, nil
 }
 
-func (s AGPLIDPSync) authorizeRoleSyncChange(ctx context.Context, orgID uuid.UUID, actor rbac.Subject, fieldChanged bool, added, removed []string) error {
+type roleSyncChange struct {
+	fieldChanged   bool
+	added, removed []string
+}
+
+func (s AGPLIDPSync) authorizeRoleSyncChange(ctx context.Context, orgID uuid.UUID, actor rbac.Subject, change roleSyncChange) error {
 	// A different field can supply any role name, even with no mappings.
-	if fieldChanged && !rbac.CanAssignRole(actor.Roles, rbac.ScopedRoleOrgAdmin(orgID)) {
+	if change.fieldChanged && !rbac.CanAssignRole(actor.Roles, rbac.ScopedRoleOrgAdmin(orgID)) {
 		return HTTPError{Code: http.StatusForbidden, Msg: "Changing the role sync field requires permission to assign organization-admin."}
 	}
 
 	check := func(action policy.Action, changes []string) error {
-		if len(changes) == 0 && !fieldChanged {
+		if len(changes) == 0 && !change.fieldChanged {
 			return nil
 		}
 		if err := s.authorizer.Authorize(ctx, actor, action, rbac.ResourceAssignOrgRole.InOrg(orgID)); err != nil {
@@ -161,10 +166,10 @@ func (s AGPLIDPSync) authorizeRoleSyncChange(ctx context.Context, orgID uuid.UUI
 		}
 		return nil
 	}
-	if err := check(policy.ActionAssign, added); err != nil {
+	if err := check(policy.ActionAssign, change.added); err != nil {
 		return err
 	}
-	return check(policy.ActionUnassign, removed)
+	return check(policy.ActionUnassign, change.removed)
 }
 
 func (s AGPLIDPSync) RoleSyncSettings(ctx context.Context, orgID uuid.UUID, db database.Store) (*RoleSyncSettings, error) {

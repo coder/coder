@@ -392,7 +392,7 @@ func TestRoleSyncAssignmentPermissions(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{rbac.RoleOrgAdmin(), rbac.RoleOrgMember()}, got.Mapping["leads"])
 
-	custom, err := owner.CreateOrganizationRole(ctx, codersdk.Role{
+	custom, err := admin.CreateOrganizationRole(ctx, codersdk.Role{
 		Name: "sync-auditor", OrganizationID: org,
 		OrganizationPermissions: codersdk.CreatePermissions(map[codersdk.RBACResource][]codersdk.RBACAction{
 			codersdk.ResourceAuditLog: {codersdk.ActionRead},
