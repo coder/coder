@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
@@ -9,6 +10,7 @@ import { MockTemplate, MockWorkspace } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { WorkspaceScheduleControls } from "./WorkspaceScheduleControls";
+import * as stories from "./WorkspaceTopbar.stories";
 
 const Wrapper: React.FC = () => {
 	const { data: workspace } = useQuery(
@@ -142,4 +144,45 @@ test("request is only sent once when clicking multiple times", async () => {
 		`Shutdown time for "test-workspace" updated successfully.`,
 	);
 	expect(updateDeadlineSpy).toHaveBeenCalledTimes(1);
+});
+
+describe("connected workspace toggle", () => {
+	const { Connected } = composeStories(stories);
+
+	test.each([
+		{ scenario: "no maximum", maximum: undefined },
+		{ scenario: "a distant maximum", maximum: 8 },
+	])(
+		"toggles the schedule link in the tab order with $scenario",
+		async ({ maximum }) => {
+			const user = userEvent.setup();
+			render(
+				<Connected
+					workspace={{
+						...MockWorkspace,
+						last_used_at: new Date().toISOString(),
+						latest_build: {
+							...MockWorkspace.latest_build,
+							deadline: dayjs()
+								.add(maximum ? 1 : 8, "hour")
+								.toISOString(),
+							max_deadline: maximum
+								? dayjs().add(maximum, "hour").toISOString()
+								: undefined,
+						},
+					}}
+				/>,
+			);
+			const schedule = await screen.findByRole("button", { name: "Schedule" });
+
+			await user.click(schedule);
+			await user.tab();
+			expect(screen.getByRole("link", { name: /stop in/i })).toHaveFocus();
+
+			await user.tab({ shift: true });
+			await user.keyboard("{Enter}");
+			await user.tab();
+			expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
+		},
+	);
 });
