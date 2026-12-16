@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/modelcaps"
 )
 
@@ -258,8 +259,8 @@ func TestWrite(t *testing.T) {
 
 	catalog := modelcaps.Catalog{
 		database.AIProviderTypeOpenai: {
-			"gpt-x":     {Reasoning: true, ReasoningEfforts: []string{"low", "high"}},
-			"gpt-plain": {},
+			"gpt-x":     {Reasoning: true, ReasoningEfforts: []string{"low", "high"}, ImageInput: ptr.Ref(true)},
+			"gpt-plain": {ImageInput: ptr.Ref(false)},
 		},
 		database.AIProviderTypeGoogle: {
 			"gemini-x": {Reasoning: true, ThinkingBudget: &modelcaps.TokenRange{Max: 24576}},
@@ -275,8 +276,8 @@ func TestWrite(t *testing.T) {
     "gemini-y": {"reasoning":true,"thinking_budget":{"min":128}}
   },
   "openai": {
-    "gpt-plain": {"reasoning":false},
-    "gpt-x": {"reasoning":true,"reasoning_efforts":["low","high"]}
+    "gpt-plain": {"reasoning":false,"image_input":false},
+    "gpt-x": {"reasoning":true,"reasoning_efforts":["low","high"],"image_input":true}
   }
 }
 `, out.String())

@@ -6,6 +6,7 @@ next regeneration will overwrite any changes.
 
 The file records what each model on an AI provider type supports, by lowercase
 model ID. Coder Agents reads it to learn which reasoning efforts a model
-accepts. It comes from the same patched models.dev snapshot as the AI Bridge
-price seed, described in `coderd/aibridge/prices/data/README.md`. To correct a
-model, change `scripts/aibridgepricesgen/overrides.jq`.
+accepts. The file also records whether a model takes images as input. It comes
+from the same patched models.dev snapshot as the AI Bridge price seed,
+described in `coderd/aibridge/prices/data/README.md`. To correct a model,
+change `scripts/aibridgepricesgen/overrides.jq`.
