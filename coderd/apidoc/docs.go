@@ -28992,7 +28992,8 @@ const docTemplate = `{
                 "chat-acp-subagents",
                 "chat-automations",
                 "agent-plugins",
-                "open-preview"
+                "open-preview",
+                "mcp-server-producer-events"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -29008,6 +29009,7 @@ const docTemplate = `{
                 "ExperimentEnableAIWorkspaceDebug": "Enables debugging failed workspace builds with Coder Agents.",
                 "ExperimentExample": "This isn't used for anything.",
                 "ExperimentMCPServerHTTP": "Enables the MCP HTTP server functionality.",
+                "ExperimentMCPServerProducerEvents": "Enables MCP Events produced by the Coder MCP server.",
                 "ExperimentNoNATSPubsub": "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
                 "ExperimentNotifications": "Sends notifications via SMTP and webhooks following certain events.",
                 "ExperimentOpenPreview": "Enables workspace previews in Coder Agents.",
@@ -29034,7 +29036,8 @@ const docTemplate = `{
                 "Enables workspace-local ACP subagent tools in root chats.",
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
-                "Enables workspace previews in Coder Agents."
+                "Enables workspace previews in Coder Agents.",
+                "Enables MCP Events produced by the Coder MCP server."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -29055,7 +29058,8 @@ const docTemplate = `{
                 "ExperimentChatACPSubagents",
                 "ExperimentChatAutomations",
                 "ExperimentAgentPlugins",
-                "ExperimentOpenPreview"
+                "ExperimentOpenPreview",
+                "ExperimentMCPServerProducerEvents"
             ]
         },
         "codersdk.ExperimentRule": {
