@@ -300,7 +300,7 @@ func Filter[O Objecter](ctx context.Context, auth Authorizer, subject Subject, a
 	return filtered, nil
 }
 
-// RegoAuthorizer will use a prepared rego query for performing authorize()
+// RegoAuthorizer will use a prepared rego query for performing authorize().
 type RegoAuthorizer struct {
 	query        rego.PreparedEvalQuery
 	partialQuery rego.PreparedPartialQuery
