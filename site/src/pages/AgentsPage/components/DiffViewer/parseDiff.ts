@@ -34,11 +34,12 @@ export function dedupeFilesByName(
  */
 export function parseDiffString(
 	diffString: string | undefined | null,
+	{ cacheHighlighting = true } = {},
 ): FileDiffMetadata[] {
 	if (!diffString) return [];
 	const files = parsePatchFiles(diffString).flatMap((p) => p.files);
-	for (const file of files) {
-		stampCacheKey(file);
+	if (cacheHighlighting) {
+		for (const file of files) stampCacheKey(file);
 	}
 	return dedupeFilesByName(files);
 }
