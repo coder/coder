@@ -14,8 +14,10 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/schedule"
 	"github.com/coder/coder/v2/coderd/schedule/cron"
 	"github.com/coder/coder/v2/codersdk"
 )
@@ -156,4 +158,36 @@ func (b *defaultWorkspaceScheduleRequestBody) UnmarshalJSON(data []byte) error {
 		return xerrors.New("request body must be an object, not null")
 	}
 	return json.Unmarshal(data, &b.UpdateUserDefaultWorkspaceScheduleRequest)
+}
+
+// withDefaultSchedule sets the autostart schedule, next start, and TTL of a
+// workspace from the default schedule. Parts the template does not let users
+// change are left alone. An unset default TTL means the template's default.
+func withDefaultSchedule(now time.Time, sched codersdk.UserDefaultWorkspaceSchedule, templateSchedule schedule.TemplateScheduleOptions, ws *database.WorkspaceTable) error {
+	if templateSchedule.UserAutostartEnabled {
+		dbSched, err := validWorkspaceSchedule(&sched.AutostartSchedule)
+		if err != nil {
+			return xerrors.Errorf("parse default autostart schedule: %w", err)
+		}
+		ws.AutostartSchedule, ws.NextStartAt = dbSched, sql.NullTime{}
+		if dbSched.Valid {
+			next, err := schedule.NextAllowedAutostart(now, dbSched.String, templateSchedule)
+			// Like an explicit schedule on create, a default with none of the
+			// template's allowed days is kept, with no next start.
+			if err != nil && !errors.Is(err, schedule.ErrNoAllowedAutostart) {
+				return xerrors.Errorf("calculate next autostart: %w", err)
+			}
+			if err == nil {
+				ws.NextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
+			}
+		}
+	}
+	if templateSchedule.UserAutostopEnabled {
+		ttl, err := validWorkspaceTTLMillis(sched.TTLMillis, templateSchedule.DefaultTTL)
+		if err != nil {
+			return xerrors.Errorf("parse default ttl: %w", err)
+		}
+		ws.TTL = ttl
+	}
+	return nil
 }

@@ -561,6 +561,36 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, *ws.TTLMillis, template.DefaultTTLMillis)
 	})
 
+	t.Run("StopAfterZeroSkipsDefaultSchedule", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+		owner := coderdtest.CreateFirstUser(t, client)
+		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		templateTTL := 2 * time.Hour.Milliseconds()
+		template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
+			ctr.DefaultTTLMillis = &templateTTL
+		})
+		_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+			AutostartSchedule: "CRON_TZ=UTC 0 9 * * 1-5",
+			TTLMillis:         new(8 * time.Hour.Milliseconds()),
+		})
+		require.NoError(t, err)
+
+		// An explicit zero stop-after skips the default schedule, like
+		// sending ttl_ms: 0 through the API.
+		inv, root := clitest.New(t, "create", "my-workspace", "--template", template.Name, "--stop-after", "0s", "-y")
+		clitest.SetupConfig(t, member, root)
+		require.NoError(t, inv.WithContext(ctx).Run())
+
+		ws, err := member.WorkspaceByOwnerAndName(ctx, codersdk.Me, "my-workspace", codersdk.WorkspaceOptions{})
+		require.NoError(t, err)
+		require.Nil(t, ws.AutostartSchedule)
+		require.Equal(t, &templateTTL, ws.TTLMillis)
+	})
+
 	t.Run("CreateFromListWithSkip", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
