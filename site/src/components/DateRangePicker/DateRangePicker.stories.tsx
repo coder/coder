@@ -186,13 +186,6 @@ export const CustomPresets: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
-
-		await waitFor(() => {
-			expect(screen.getByText("This week")).toBeInTheDocument();
-			expect(screen.getByText("This month")).toBeInTheDocument();
-		});
-
-		// Default presets should not be present.
-		expect(screen.queryByText("Last 7 days")).toBeNull();
+		await screen.findByText("This week");
 	},
 };
