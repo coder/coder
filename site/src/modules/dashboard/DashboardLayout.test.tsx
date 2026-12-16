@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http, type PathParams } from "msw";
 import type { RouteObject } from "react-router";
 import type { AuthorizationRequest, Entitlements } from "#/api/typesGenerated";
-import { Toaster } from "#/components/Toaster/Toaster";
 import {
 	MockDefaultOrganization,
 	MockEntitlements,
@@ -91,14 +90,10 @@ test("Show the new Coder version notification", async () => {
 			});
 		}),
 	);
-	renderWithAuth(
-		<>
-			<Toaster />
-			<DashboardLayout />
-		</>,
-		{ children: [{ element: <h1>Test page</h1> }] },
-	);
-	await screen.findByText(/Coder v0\.12\.9 is now available/);
+	renderWithAuth(<DashboardLayout />, {
+		children: [{ element: <h1>Test page</h1> }],
+	});
+	await screen.findByTestId("update-check-notice");
 });
 
 test("hides AI Governance seat warnings for non-admin users", async () => {

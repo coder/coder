@@ -54,6 +54,7 @@ export const DashboardLayout: React.FC = () => {
 						version={updateCheck.data.version}
 						releaseNotesUrl={updateCheck.data.url}
 						onDismiss={updateCheck.dismiss}
+						aboveDeploymentBanner={Boolean(permissions.viewDeploymentStats)}
 					/>
 				)}
 			</div>

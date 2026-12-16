@@ -1,42 +1,42 @@
-import { SparkleIcon } from "lucide-react";
-import { useEffect, useEffectEvent } from "react";
-import { toast } from "#/components/Toaster/toast";
+import { cn } from "cn";
+import { SparkleIcon, XIcon } from "lucide-react";
+import { Button } from "#/components/Button/Button";
 import { docs } from "#/utils/docs";
 
 type UpdateCheckNoticeProps = {
 	version: string;
 	releaseNotesUrl: string;
 	onDismiss: () => void;
+	aboveDeploymentBanner?: boolean;
 };
 
-// A stable id makes re-renders update the existing toast instead of stacking
-// duplicates.
-const UPDATE_CHECK_TOAST_ID = "update-check-notice";
-
 /**
- * Announces an available Coder release through the shared Toaster. It renders
- * nothing itself; the toast stays until the user closes it, which calls
- * `onDismiss`.
+ * Fixed-position notice announcing an available Coder release, with links to
+ * the release notes and upgrade instructions.
  */
 export const UpdateCheckNotice: React.FC<UpdateCheckNoticeProps> = ({
 	version,
 	releaseNotesUrl,
 	onDismiss,
+	aboveDeploymentBanner = false,
 }) => {
-	// onDismiss may change identity between renders; an effect event reads the
-	// latest one without re-emitting the toast.
-	const handleDismiss = useEffectEvent(onDismiss);
-
-	useEffect(() => {
-		// Sonner also calls onDismiss for toast.dismiss(), so the cleanup must
-		// not count as the user dismissing this version.
-		let superseded = false;
-		toast(`Coder ${version} is now available.`, {
-			id: UPDATE_CHECK_TOAST_ID,
-			duration: Number.POSITIVE_INFINITY,
-			icon: <SparkleIcon className="text-content-primary" />,
-			description: (
-				<>
+	return (
+		<div
+			data-testid="update-check-notice"
+			role="status"
+			className={cn(
+				"fixed right-6 z-50 grid w-96 max-w-[calc(100vw-3rem)] grid-cols-[auto_1fr] gap-2",
+				"rounded-md border bg-surface-secondary p-3 pr-12 text-sm text-content-secondary shadow-sm",
+				// 60px keeps a 24px gap above the 36px deployment banner.
+				aboveDeploymentBanner ? "bottom-15" : "bottom-6",
+			)}
+		>
+			<SparkleIcon className="mt-1 size-icon-sm text-content-primary" />
+			<div className="flex flex-col gap-1">
+				<p className="m-0 text-content-primary">
+					Coder {version} is now available.
+				</p>
+				<p className="m-0">
 					View the{" "}
 					<a
 						href={releaseNotesUrl}
@@ -56,20 +56,17 @@ export const UpdateCheckNotice: React.FC<UpdateCheckNoticeProps> = ({
 						upgrade instructions
 					</a>{" "}
 					for more information.
-				</>
-			),
-			onDismiss: () => {
-				if (!superseded) {
-					handleDismiss();
-				}
-			},
-		});
-
-		return () => {
-			superseded = true;
-			toast.dismiss(UPDATE_CHECK_TOAST_ID);
-		};
-	}, [version, releaseNotesUrl]);
-
-	return null;
+				</p>
+			</div>
+			<Button
+				aria-label="Dismiss"
+				size="icon"
+				variant="subtle"
+				onClick={onDismiss}
+				className="absolute top-2.25 right-1.25 text-content-primary [&>svg]:p-0"
+			>
+				<XIcon />
+			</Button>
+		</div>
+	);
 };
