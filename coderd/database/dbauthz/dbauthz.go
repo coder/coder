@@ -182,12 +182,14 @@ func (q *querier) authorizeWorkspaceByAgentID(ctx context.Context, agentID uuid.
 	return q.authorizeContext(ctx, action, workspace)
 }
 
-// chatIdentityCache holds chat identities for one transaction. Only chats
-// whose row cannot disappear before the transaction ends are stored, so
-// skipping GetChatByID cannot hide a concurrent delete.
+// chatIdentityCache holds chat identities for one transaction. It only
+// stores chats the transaction has locked, inserted, or read from a
+// read-only repeatable-read snapshot, so skipping GetChatByID does not hide a
+// concurrent delete. Deleting chats in the same transaction disables it.
 type chatIdentityCache struct {
-	mu    sync.Mutex
-	chats map[uuid.UUID]chatIdentity
+	mu       sync.Mutex
+	chats    map[uuid.UUID]chatIdentity
+	disabled bool
 }
 
 // chatIdentity is the immutable part of a chat, so it can be reused for the
@@ -215,6 +217,9 @@ func (c *chatIdentityCache) Store(chat database.Chat) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.disabled {
+		return
+	}
 	c.chats[chat.ID] = chatIdentity{ID: chat.ID, OwnerID: chat.OwnerID, OrganizationID: chat.OrganizationID}
 }
 
@@ -226,6 +231,18 @@ func (c *chatIdentityCache) Load(id uuid.UUID) (chatIdentity, bool) {
 	defer c.mu.Unlock()
 	identity, ok := c.chats[id]
 	return identity, ok
+}
+
+// Disable clears the cache and stops further caching for the rest of the
+// transaction.
+func (c *chatIdentityCache) Disable() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.disabled = true
+	clear(c.chats)
 }
 
 // authorizeChatByID authorizes an action against the chat with the given ID.
@@ -2848,6 +2865,8 @@ func (q *querier) DeleteOldChats(ctx context.Context, arg database.DeleteOldChat
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
 		return 0, err
 	}
+	// The deleted chats may be in the cache.
+	q.txChatIdentities.Disable()
 	return q.db.DeleteOldChats(ctx, arg)
 }
 

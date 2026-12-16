@@ -9165,6 +9165,34 @@ func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("DeleteOldChatsDisablesCache", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := dbauthz.As(context.Background(), actor)
+		q, dbm := newStore(t, allowAll)
+		// The lock's pre-read, then one read per call after the delete,
+		// including the call after a second lock.
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Times(4).Return(chat, nil)
+		dbm.EXPECT().LockChatAndBumpSnapshotVersion(gomock.Any(), chat.ID).Times(2).Return(chat, nil)
+		dbm.EXPECT().DeleteOldChats(gomock.Any(), gomock.Any()).Return(int64(0), nil)
+		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Times(2).Return(database.ChatQueuedMessage{}, nil)
+
+		err := q.InTx(func(tx database.Store) error {
+			_, err := tx.LockChatAndBumpSnapshotVersion(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.DeleteOldChats(ctx, database.DeleteOldChatsParams{})
+			require.NoError(t, err)
+			_, err = tx.GetChatQueuedMessageHead(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.LockChatAndBumpSnapshotVersion(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.GetChatQueuedMessageHead(ctx, chat.ID)
+			require.NoError(t, err)
+			return nil
+		}, nil)
+		require.NoError(t, err)
+	})
+
 	t.Run("NoActorSkipsRead", func(t *testing.T) {
 		t.Parallel()
 
