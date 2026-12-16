@@ -42,26 +42,23 @@ export const FindToolsTool: React.FC<FindToolsToolProps> = ({
 	}
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			className="w-full"
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || "Failed to search tools"}
 			hasContent={matches.length > 0}
+			iconName="find_tools"
+			label={label}
 		>
-			<ToolCall.Header iconName="find_tools" label={label} />
-			<ToolCall.Content>
-				<ul className="mt-1.5 space-y-2 pl-6 text-[13px] text-content-secondary">
-					{matches.map((match) => (
-						<li key={match.name}>
-							<div className="font-medium text-content-primary">
-								{match.name}
-							</div>
-							{match.description ? <div>{match.description}</div> : null}
-						</li>
-					))}
-				</ul>
-			</ToolCall.Content>
-		</ToolCall.Root>
+			<ul className="mt-1.5 space-y-2 pl-6 text-[13px] text-content-secondary">
+				{matches.map((match) => (
+					<li key={match.name}>
+						<div className="font-medium text-content-primary">{match.name}</div>
+						{match.description ? <div>{match.description}</div> : null}
+					</li>
+				))}
+			</ul>
+		</ToolCall.Row>
 	);
 };

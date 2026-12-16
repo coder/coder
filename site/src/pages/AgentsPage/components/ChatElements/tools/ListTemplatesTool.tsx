@@ -26,47 +26,46 @@ export const ListTemplatesTool: React.FC<{
 				: `Listed ${count} templates`;
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			className="w-full"
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || "Failed to list templates"}
 			hasContent={hasContent}
+			iconName="list_templates"
+			label={label}
 		>
-			<ToolCall.Header iconName="list_templates" label={label} />
-			<ToolCall.Content>
-				<div className="mt-1.5">
-					{templates.map((template, index) => {
-						const rec = asRecord(template);
-						if (!rec) {
-							return null;
-						}
-						const name = asString(rec.name);
-						const displayName = asString(rec.display_name);
-						const templateName = displayName || name || `Template ${index + 1}`;
+			<div className="mt-1.5">
+				{templates.map((template, index) => {
+					const rec = asRecord(template);
+					if (!rec) {
+						return null;
+					}
+					const name = asString(rec.name);
+					const displayName = asString(rec.display_name);
+					const templateName = displayName || name || `Template ${index + 1}`;
 
-						if (!name) {
-							return (
-								<div key={index} className="text-[13px] text-content-secondary">
-									{templateName}
-								</div>
-							);
-						}
-
+					if (!name) {
 						return (
-							<div key={name} className="flex items-center gap-1.5">
-								<Link
-									to={`/templates/${name}`}
-									className="flex items-center gap-1.5 text-[13px] text-content-secondary opacity-50 transition-opacity hover:opacity-100"
-								>
-									<span>{templateName}</span>
-									<ExternalLinkIcon className="size-3 shrink-0" />
-								</Link>
+							<div key={index} className="text-[13px] text-content-secondary">
+								{templateName}
 							</div>
 						);
-					})}
-				</div>
-			</ToolCall.Content>
-		</ToolCall.Root>
+					}
+
+					return (
+						<div key={name} className="flex items-center gap-1.5">
+							<Link
+								to={`/templates/${name}`}
+								className="flex items-center gap-1.5 text-[13px] text-content-secondary opacity-50 transition-opacity hover:opacity-100"
+							>
+								<span>{templateName}</span>
+								<ExternalLinkIcon className="size-3 shrink-0" />
+							</Link>
+						</div>
+					);
+				})}
+			</div>
+		</ToolCall.Row>
 	);
 };

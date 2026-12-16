@@ -112,42 +112,36 @@ export const WebSearchTool: React.FC<WebSearchToolProps> = ({
 	}
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			className="w-full"
 			status={status}
 			isError={state === "failed"}
 			errorMessage={errorMessage || "Web search failed"}
 			hasContent={queries.length > 0 || foundPages.length > 0}
+			iconName="web_search"
+			label={getWebSearchLabel(action, state)}
+			secondaryLabel={
+				foundPages.length > 0 ? (
+					<span className="shrink-0 text-[13px] text-content-secondary/60">
+						{foundPages.length === 1 ? "1 page" : `${foundPages.length} pages`}
+					</span>
+				) : undefined
+			}
 		>
-			<ToolCall.Header
-				iconName="web_search"
-				label={getWebSearchLabel(action, state)}
-				secondaryLabel={
-					foundPages.length > 0 ? (
-						<span className="shrink-0 text-[13px] text-content-secondary/60">
-							{foundPages.length === 1
-								? "1 page"
-								: `${foundPages.length} pages`}
-						</span>
-					) : undefined
-				}
-			/>
-			<ToolCall.Content>
-				{queries.length > 0 && (
-					<ul className="mt-1.5 space-y-1 pl-6 text-[13px] text-content-secondary">
-						{queries.map((query) => (
-							<li key={query}>{query}</li>
-						))}
-					</ul>
-				)}
-				{foundPages.length > 0 && (
-					<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-						{foundPages.map((page) => (
-							<SourcePill key={page.url} source={page} />
-						))}
-					</div>
-				)}
-			</ToolCall.Content>
-		</ToolCall.Root>
+			{queries.length > 0 && (
+				<ul className="mt-1.5 space-y-1 pl-6 text-[13px] text-content-secondary">
+					{queries.map((query) => (
+						<li key={query}>{query}</li>
+					))}
+				</ul>
+			)}
+			{foundPages.length > 0 && (
+				<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+					{foundPages.map((page) => (
+						<SourcePill key={page.url} source={page} />
+					))}
+				</div>
+			)}
+		</ToolCall.Row>
 	);
 };

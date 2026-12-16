@@ -14,30 +14,26 @@ export const ReadSkillTool: React.FC<{
 	const isRunning = status === "running";
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			className="w-full"
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || "Failed to read skill"}
 			hasContent={hasContent}
+			iconName="read_skill"
+			label={isRunning ? `Reading ${label}…` : `Read ${label}`}
 		>
-			<ToolCall.Header
-				iconName="read_skill"
-				label={isRunning ? `Reading ${label}…` : `Read ${label}`}
-			/>
-			<ToolCall.Content>
-				{body && (
-					<ToolCall.Scrollable
-						className="mt-1.5 rounded-md border"
-						viewportClassName="max-h-64"
-						ariaLabel="Skill contents"
-					>
-						<div className="px-3 py-2">
-							<Response>{body}</Response>
-						</div>
-					</ToolCall.Scrollable>
-				)}
-			</ToolCall.Content>
-		</ToolCall.Root>
+			{body && (
+				<ToolCall.Scrollable
+					className="mt-1.5 rounded-md border"
+					viewportClassName="max-h-64"
+					ariaLabel="Skill contents"
+				>
+					<div className="px-3 py-2">
+						<Response>{body}</Response>
+					</div>
+				</ToolCall.Scrollable>
+			)}
+		</ToolCall.Row>
 	);
 };

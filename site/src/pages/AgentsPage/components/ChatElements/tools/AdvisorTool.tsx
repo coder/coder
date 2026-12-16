@@ -46,98 +46,88 @@ export const AdvisorTool: React.FC<AdvisorToolProps> = ({
 				: "Consulted the advisor";
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			className="w-full"
 			status={status}
 			isError={showError}
 			errorMessage={effectiveErrorMessage}
 			hasContent
 			defaultExpanded={isRunning}
+			iconName="advisor"
+			label={label}
+			secondaryLabel={
+				showLimitReached ? (
+					<TriangleAlertIcon className="size-3.5 shrink-0 text-border-warning" />
+				) : null
+			}
 		>
-			<ToolCall.Header
-				iconName="advisor"
-				label={label}
-				secondaryLabel={
-					showLimitReached ? (
-						<TriangleAlertIcon className="size-3.5 shrink-0 text-border-warning" />
-					) : null
-				}
-			/>
-			<ToolCall.Content>
-				<ToolCall.Scrollable
-					className="mt-1.5 rounded-md border"
-					viewportClassName="max-h-64"
-					ariaLabel="Advisor response"
-				>
-					<div className="space-y-2 px-3 py-2">
-						<p className="m-0 whitespace-pre-wrap wrap-break-word text-[13px] italic leading-5 text-content-secondary">
-							{questionText}
-						</p>
-						<div className="border-t pt-2">
-							{showError ? (
-								<div role="alert" className="text-sm">
-									<p className="m-0 font-medium text-content-primary">
-										Advisor request failed.
-									</p>
-									<p className="m-0 text-content-secondary wrap-anywhere">
-										{effectiveErrorMessage}
-									</p>
-								</div>
-							) : showLimitReached ? (
-								<div role="status" className="text-sm">
-									<p className="m-0 font-medium text-content-primary">
-										Advisor limit reached.
-									</p>
-									<p className="m-0 text-content-secondary">
-										You have reached the advisor limit for this turn.
-									</p>
-								</div>
-							) : !showThinking && !showAdvice ? (
-								<div
-									role="status"
-									className="text-[13px] text-content-secondary"
-								>
-									Reviewing context and preparing guidance.
-								</div>
-							) : (
-								<div className="space-y-3">
-									{showThinking && (
-										<section
-											aria-label="Advisor thinking"
-											className="space-y-1"
+			<ToolCall.Scrollable
+				className="mt-1.5 rounded-md border"
+				viewportClassName="max-h-64"
+				ariaLabel="Advisor response"
+			>
+				<div className="space-y-2 px-3 py-2">
+					<p className="m-0 whitespace-pre-wrap wrap-break-word text-[13px] italic leading-5 text-content-secondary">
+						{questionText}
+					</p>
+					<div className="border-t pt-2">
+						{showError ? (
+							<div role="alert" className="text-sm">
+								<p className="m-0 font-medium text-content-primary">
+									Advisor request failed.
+								</p>
+								<p className="m-0 text-content-secondary wrap-anywhere">
+									{effectiveErrorMessage}
+								</p>
+							</div>
+						) : showLimitReached ? (
+							<div role="status" className="text-sm">
+								<p className="m-0 font-medium text-content-primary">
+									Advisor limit reached.
+								</p>
+								<p className="m-0 text-content-secondary">
+									You have reached the advisor limit for this turn.
+								</p>
+							</div>
+						) : !showThinking && !showAdvice ? (
+							<div role="status" className="text-[13px] text-content-secondary">
+								Reviewing context and preparing guidance.
+							</div>
+						) : (
+							<div className="space-y-3">
+								{showThinking && (
+									<section aria-label="Advisor thinking" className="space-y-1">
+										<p className="m-0 text-[13px] font-medium text-content-secondary">
+											Thinking
+										</p>
+										<Response
+											streaming
+											className="text-[13px] leading-5 text-content-secondary"
 										>
+											{reasoningText}
+										</Response>
+									</section>
+								)}
+								{showAdvice && (
+									<section aria-label="Advisor advice" className="space-y-1">
+										{showThinking && (
 											<p className="m-0 text-[13px] font-medium text-content-secondary">
-												Thinking
+												Advice
 											</p>
-											<Response
-												streaming
-												className="text-[13px] leading-5 text-content-secondary"
-											>
-												{reasoningText}
-											</Response>
-										</section>
-									)}
-									{showAdvice && (
-										<section aria-label="Advisor advice" className="space-y-1">
-											{showThinking && (
-												<p className="m-0 text-[13px] font-medium text-content-secondary">
-													Advice
-												</p>
-											)}
-											<Response
-												streaming={isRunning}
-												className="text-[13px] leading-5"
-											>
-												{adviceText || "Advisor returned no guidance."}
-											</Response>
-										</section>
-									)}
-								</div>
-							)}
-						</div>
+										)}
+										<Response
+											streaming={isRunning}
+											className="text-[13px] leading-5"
+										>
+											{adviceText || "Advisor returned no guidance."}
+										</Response>
+									</section>
+								)}
+							</div>
+						)}
 					</div>
-				</ToolCall.Scrollable>
-			</ToolCall.Content>
-		</ToolCall.Root>
+				</div>
+			</ToolCall.Scrollable>
+		</ToolCall.Row>
 	);
 };

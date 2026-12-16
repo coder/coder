@@ -53,37 +53,30 @@ export const CreateWorkspaceTool: React.FC<{
 	const hasBuildLogs = isRunning || Boolean(buildId);
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			className="w-full"
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || "Failed to create workspace"}
 			hasContent={hasBuildLogs}
 			defaultExpanded={isRunning}
+			iconName="create_workspace"
+			label={label}
+			actions={
+				workspaceLink &&
+				!isRunning && (
+					<Link
+						to={workspaceLink}
+						className="inline-flex align-middle text-content-secondary opacity-50 transition-opacity hover:opacity-100"
+						aria-label="View workspace"
+					>
+						<ExternalLinkIcon className="size-3" />
+					</Link>
+				)
+			}
 		>
-			<ToolCall.HeaderLayout>
-				<ToolCall.HeaderButton>
-					<ToolCall.LeadingIcon name="create_workspace" />
-					<ToolCall.Label>{label}</ToolCall.Label>
-					<ToolCall.Status />
-					<ToolCall.Chevron />
-				</ToolCall.HeaderButton>
-				{workspaceLink && !isRunning && (
-					<ToolCall.HeaderActions>
-						<Link
-							to={workspaceLink}
-							className="inline-flex align-middle text-content-secondary opacity-50 transition-opacity hover:opacity-100"
-							aria-label="View workspace"
-						>
-							<ExternalLinkIcon className="size-3" />
-						</Link>
-					</ToolCall.HeaderActions>
-				)}
-			</ToolCall.HeaderLayout>
-			<ToolCall.Content>
-				<WorkspaceBuildLogSection status={status} buildId={buildId} />
-				<WorkspaceAgentLogSection status={status} buildId={buildId} />
-			</ToolCall.Content>
-		</ToolCall.Root>
+			<WorkspaceBuildLogSection status={status} buildId={buildId} />
+			<WorkspaceAgentLogSection status={status} buildId={buildId} />
+		</ToolCall.Row>
 	);
 };

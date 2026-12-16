@@ -21,34 +21,30 @@ export const ChatSummarizedTool: React.FC<{
 	const isManual = source === "manual";
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			className="w-full"
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || "Failed to summarize conversation"}
 			hasContent={hasSummary}
+			iconName="chat_summarized"
+			label={
+				isRunning
+					? "Summarizing…"
+					: isManual
+						? "Summarized (manual)"
+						: "Summarized"
+			}
 		>
-			<ToolCall.Header
-				iconName="chat_summarized"
-				label={
-					isRunning
-						? "Summarizing…"
-						: isManual
-							? "Summarized (manual)"
-							: "Summarized"
-				}
-			/>
-			<ToolCall.Content>
-				<ToolCall.Scrollable
-					className="mt-1.5 rounded-md border"
-					viewportClassName="max-h-64"
-					ariaLabel="Conversation summary"
-				>
-					<div className="px-3 py-2">
-						<Response>{summary}</Response>
-					</div>
-				</ToolCall.Scrollable>
-			</ToolCall.Content>
-		</ToolCall.Root>
+			<ToolCall.Scrollable
+				className="mt-1.5 rounded-md border"
+				viewportClassName="max-h-64"
+				ariaLabel="Conversation summary"
+			>
+				<div className="px-3 py-2">
+					<Response>{summary}</Response>
+				</div>
+			</ToolCall.Scrollable>
+		</ToolCall.Row>
 	);
 };

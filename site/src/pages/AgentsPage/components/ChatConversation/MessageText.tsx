@@ -89,37 +89,33 @@ export const ReasoningDisclosure = memo<{
 
 		return (
 			<div data-transcript-row="">
-				<ToolCall.Root
+				<ToolCall.Row
 					className="w-full"
 					status={isStreaming ? "running" : "completed"}
 					hasContent={hasText}
 					expanded={expanded}
 					onExpandedChange={(open) => setManualToggle(open)}
 					ariaLabel={ariaLabel}
+					iconName="thinking"
+					label={title}
+					showStatus={false}
 				>
-					<ToolCall.Header
-						iconName="thinking"
-						label={title}
-						showStatus={false}
-					/>
-					<ToolCall.Content>
-						<div
-							ref={previewScrollRef}
-							className={cn(
-								"mt-1.5",
-								isPreviewConstrained && "max-h-24 overflow-y-auto",
-							)}
+					<div
+						ref={previewScrollRef}
+						className={cn(
+							"mt-1.5",
+							isPreviewConstrained && "max-h-24 overflow-y-auto",
+						)}
+					>
+						<Response
+							className="text-[11px] leading-relaxed text-content-secondary"
+							urlTransform={urlTransform}
+							streaming={isStreaming}
 						>
-							<Response
-								className="text-[11px] leading-relaxed text-content-secondary"
-								urlTransform={urlTransform}
-								streaming={isStreaming}
-							>
-								{body}
-							</Response>
-						</div>
-					</ToolCall.Content>
-				</ToolCall.Root>
+							{body}
+						</Response>
+					</div>
+				</ToolCall.Row>
 			</div>
 		);
 	},

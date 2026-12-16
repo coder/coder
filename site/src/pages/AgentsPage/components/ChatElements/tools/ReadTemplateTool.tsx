@@ -21,13 +21,13 @@ export const ReadTemplateTool: React.FC<{
 			: "Read template";
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || "Failed to read template"}
 			hasContent={false}
-		>
-			<ToolCall.Header iconName="read_template" label={label} />
-		</ToolCall.Root>
+			iconName="read_template"
+			label={label}
+		/>
 	);
 };

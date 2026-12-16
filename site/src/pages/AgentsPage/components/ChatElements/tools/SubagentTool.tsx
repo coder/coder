@@ -187,107 +187,101 @@ export const SubagentTool: React.FC<{
 	const agentChatPath = safeBuildAgentChatPath({ chatId });
 
 	return (
-		<ToolCall.Root
+		<ToolCall.Row
 			className="w-full"
 			status={toolStatus}
 			isError={isError}
 			hasContent={hasExpandableContent}
 			expanded={expanded}
 			onExpandedChange={setExpanded}
-		>
-			<ToolCall.HeaderLayout>
-				<ToolCall.HeaderButton alwaysButton>
-					<ToolCall.LeadingIcon>
-						<SubagentStatusIcon
-							subagentStatus={subagentStatus}
-							toolStatus={toolStatus}
-							isError={isError}
-							isTimeout={isTimeout}
-							iconKind={descriptor.iconKind}
-						/>
-					</ToolCall.LeadingIcon>
-					<ToolCall.Label>
-						{getSubagentLabel(
-							showDesktopPreview,
-							toolStatus,
-							descriptor,
-							title,
-							isTimeout,
-							modelDisplay,
+			alwaysButton
+			icon={
+				<SubagentStatusIcon
+					subagentStatus={subagentStatus}
+					toolStatus={toolStatus}
+					isError={isError}
+					isTimeout={isTimeout}
+					iconKind={descriptor.iconKind}
+				/>
+			}
+			label={getSubagentLabel(
+				showDesktopPreview,
+				toolStatus,
+				descriptor,
+				title,
+				isTimeout,
+				modelDisplay,
+			)}
+			showStatus={toolStatus === "running" && !isError && !isTimeout}
+			actions={
+				agentChatPath && (
+					<Link
+						to={{ pathname: agentChatPath, search: location.search }}
+						className="inline-flex align-middle text-content-secondary opacity-50 transition-opacity hover:opacity-100"
+						aria-label="View agent"
+					>
+						<ExternalLinkIcon className="size-3" />
+					</Link>
+				)
+			}
+			detail={
+				<>
+					{showDesktopPreview &&
+						desktopChatId &&
+						toolStatus !== "completed" && (
+							<div className="mt-1.5 overflow-hidden rounded-lg border">
+								<InlineDesktopPreview
+									chatId={desktopChatId}
+									onClick={onOpenDesktop}
+								/>
+							</div>
 						)}
-					</ToolCall.Label>
-					{toolStatus === "running" && !isError && !isTimeout && (
-						<ToolCall.Status />
+					{recordingFileId && toolStatus === "completed" && (
+						<div className="mt-1.5 w-fit">
+							<RecordingPreview
+								recordingFileId={recordingFileId}
+								thumbnailFileId={thumbnailFileId}
+							/>
+						</div>
 					)}
-					<ToolCall.Chevron />
-				</ToolCall.HeaderButton>
-				{agentChatPath && (
-					<ToolCall.HeaderActions>
-						<Link
-							to={{ pathname: agentChatPath, search: location.search }}
-							className="inline-flex align-middle text-content-secondary opacity-50 transition-opacity hover:opacity-100"
-							aria-label="View agent"
-						>
-							<ExternalLinkIcon className="size-3" />
-						</Link>
-					</ToolCall.HeaderActions>
-				)}
-			</ToolCall.HeaderLayout>
-
-			{showDesktopPreview && desktopChatId && toolStatus !== "completed" && (
-				<div className="mt-1.5 overflow-hidden rounded-lg border">
-					<InlineDesktopPreview
-						chatId={desktopChatId}
-						onClick={onOpenDesktop}
-					/>
-				</div>
+				</>
+			}
+		>
+			{hasPrompt && (
+				<ToolCall.Scrollable
+					className="mt-1.5 rounded-md border"
+					viewportClassName="max-h-64"
+					ariaLabel="Subagent prompt"
+				>
+					<div className="px-3 py-2">
+						<Response>{prompt ?? ""}</Response>
+					</div>
+				</ToolCall.Scrollable>
 			)}
 
-			{recordingFileId && toolStatus === "completed" && (
-				<div className="mt-1.5 w-fit">
-					<RecordingPreview
-						recordingFileId={recordingFileId}
-						thumbnailFileId={thumbnailFileId}
-					/>
-				</div>
+			{hasMessage && (
+				<ToolCall.Scrollable
+					className="mt-1.5 rounded-md border"
+					viewportClassName="max-h-64"
+					ariaLabel="Subagent response"
+				>
+					<div className="px-3 py-2">
+						<Response>{message ?? ""}</Response>
+					</div>
+				</ToolCall.Scrollable>
 			)}
-			<ToolCall.Content>
-				{hasPrompt && (
-					<ToolCall.Scrollable
-						className="mt-1.5 rounded-md border"
-						viewportClassName="max-h-64"
-						ariaLabel="Subagent prompt"
-					>
-						<div className="px-3 py-2">
-							<Response>{prompt ?? ""}</Response>
-						</div>
-					</ToolCall.Scrollable>
-				)}
 
-				{hasMessage && (
-					<ToolCall.Scrollable
-						className="mt-1.5 rounded-md border"
-						viewportClassName="max-h-64"
-						ariaLabel="Subagent response"
-					>
-						<div className="px-3 py-2">
-							<Response>{message ?? ""}</Response>
-						</div>
-					</ToolCall.Scrollable>
-				)}
-
-				{hasReport && (
-					<ToolCall.Scrollable
-						className="mt-1.5 rounded-md border"
-						viewportClassName="max-h-64"
-						ariaLabel="Subagent report"
-					>
-						<div className="px-3 py-2">
-							<Response>{report ?? ""}</Response>
-						</div>
-					</ToolCall.Scrollable>
-				)}
-			</ToolCall.Content>
-		</ToolCall.Root>
+			{hasReport && (
+				<ToolCall.Scrollable
+					className="mt-1.5 rounded-md border"
+					viewportClassName="max-h-64"
+					ariaLabel="Subagent report"
+				>
+					<div className="px-3 py-2">
+						<Response>{report ?? ""}</Response>
+					</div>
+				</ToolCall.Scrollable>
+			)}
+		</ToolCall.Row>
 	);
 };

@@ -39,21 +39,20 @@ export const ReadFilesTool: React.FC<{
 
 	return (
 		<div data-tool-call="">
-			<ToolCall.Root
-				className="w-full"
-				status={isRunning ? "running" : isError ? "error" : "completed"}
-				isError={isError}
-				errorMessage={errorMessage || "Failed to read one or more files"}
-				hasContent={hasContent}
-				expanded={expanded}
-				onExpandedChange={onExpandedChange}
+			<ToolCall.PolicyProvider
+				hookRewritten={items.some((item) => item.hookRewritten)}
 			>
-				<ToolCall.PolicyProvider
-					hookRewritten={items.some((item) => item.hookRewritten)}
+				<ToolCall.Row
+					className="w-full"
+					status={isRunning ? "running" : isError ? "error" : "completed"}
+					isError={isError}
+					errorMessage={errorMessage || "Failed to read one or more files"}
+					hasContent={hasContent}
+					expanded={expanded}
+					onExpandedChange={onExpandedChange}
+					iconName="read_file"
+					label={label}
 				>
-					<ToolCall.Header iconName="read_file" label={label} />
-				</ToolCall.PolicyProvider>
-				<ToolCall.Content>
 					<div className="space-y-1 py-0.5 pl-3">
 						{items.map((item) => (
 							<ToolCall.PolicyProvider
@@ -82,8 +81,8 @@ export const ReadFilesTool: React.FC<{
 							</ToolCall.PolicyProvider>
 						))}
 					</div>
-				</ToolCall.Content>
-			</ToolCall.Root>
+				</ToolCall.Row>
+			</ToolCall.PolicyProvider>
 		</div>
 	);
 };
