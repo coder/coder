@@ -4,6 +4,7 @@ import { DetailedError } from "#/api/errors";
 import type { Preset, PreviewParameter } from "#/api/typesGenerated";
 import {
 	MockTemplate,
+	MockTemplateVersionExternalAuthGithubAuthenticated,
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
@@ -485,6 +486,13 @@ export const ExternalAuthForAnotherUser: Story = {
 				authenticated: false,
 			},
 		],
+	},
+};
+
+export const ExternalAuthConnectedForAnotherUser: Story = {
+	args: {
+		owner: MockUserMember,
+		externalAuth: [MockTemplateVersionExternalAuthGithubAuthenticated],
 	},
 };
 

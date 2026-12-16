@@ -641,8 +641,9 @@ export const CreateWorkspacePageView: React.FC<
 								{!isCreatingForSelf && (
 									<Alert severity="info">
 										This shows the external authentication state for{" "}
-										{owner.username}. Required providers must be connected for{" "}
-										{owner.username} first. You can't do that from this page.
+										{owner.username}.
+										{!hasAllRequiredExternalAuth &&
+											` Required providers must be connected for ${owner.username} first. You can't do that from this page.`}
 									</Alert>
 								)}
 								{externalAuth.map((auth) => (
