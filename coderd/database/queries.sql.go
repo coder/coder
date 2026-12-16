@@ -1391,6 +1391,62 @@ func (q *sqlQuerier) GetAIBridgeInterceptions(ctx context.Context) ([]AIBridgeIn
 	return items, nil
 }
 
+const getAIBridgeInterceptionsByIDs = `-- name: GetAIBridgeInterceptionsByIDs :many
+SELECT
+	id, initiator_id, provider, model, started_at, metadata, ended_at, api_key_id, client, thread_parent_id, thread_root_id, client_session_id, session_id, provider_name, credential_kind, credential_hint, agent_firewall_session_id, agent_firewall_sequence_number, error_type, error_message, workspace_id, organization_id, organization_source
+FROM
+	aibridge_interceptions
+WHERE
+	id = ANY($1::uuid[])
+`
+
+func (q *sqlQuerier) GetAIBridgeInterceptionsByIDs(ctx context.Context, ids []uuid.UUID) ([]AIBridgeInterception, error) {
+	rows, err := q.db.QueryContext(ctx, getAIBridgeInterceptionsByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AIBridgeInterception
+	for rows.Next() {
+		var i AIBridgeInterception
+		if err := rows.Scan(
+			&i.ID,
+			&i.InitiatorID,
+			&i.Provider,
+			&i.Model,
+			&i.StartedAt,
+			&i.Metadata,
+			&i.EndedAt,
+			&i.APIKeyID,
+			&i.Client,
+			&i.ThreadParentID,
+			&i.ThreadRootID,
+			&i.ClientSessionID,
+			&i.SessionID,
+			&i.ProviderName,
+			&i.CredentialKind,
+			&i.CredentialHint,
+			&i.AgentFirewallSessionID,
+			&i.AgentFirewallSequenceNumber,
+			&i.ErrorType,
+			&i.ErrorMessage,
+			&i.WorkspaceID,
+			&i.OrganizationID,
+			&i.OrganizationSource,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAIBridgeSessionTopDomains = `-- name: GetAIBridgeSessionTopDomains :many
 WITH session_boundary_logs AS (
 	SELECT bl.detail
@@ -1406,6 +1462,7 @@ WITH session_boundary_logs AS (
 		AND bl.sequence_number > afi.agent_firewall_sequence_number
 		AND bl.sequence_number < w.next_seq
 	WHERE afi.session_id = $2::text
+		AND afi.id = ANY($3::uuid[])
 		AND afi.ended_at IS NOT NULL
 		AND afi.agent_firewall_session_id IS NOT NULL
 		AND afi.agent_firewall_sequence_number IS NOT NULL
@@ -1439,8 +1496,9 @@ LIMIT COALESCE(NULLIF($1::integer, 0), 5)
 `
 
 type GetAIBridgeSessionTopDomainsParams struct {
-	Limit     int32  `db:"limit_" json:"limit_"`
-	SessionID string `db:"session_id" json:"session_id"`
+	Limit           int32       `db:"limit_" json:"limit_"`
+	SessionID       string      `db:"session_id" json:"session_id"`
+	InterceptionIDs []uuid.UUID `db:"interception_ids" json:"interception_ids"`
 }
 
 type GetAIBridgeSessionTopDomainsRow struct {
@@ -1463,8 +1521,12 @@ type GetAIBridgeSessionTopDomainsRow struct {
 // sessions that share one firewall session, and falls back to the maximum
 // sequence_number for the last interception so the window stays an
 // index-satisfiable range.
+//
+// Only the logs of @interception_ids are returned, so callers can limit the
+// result to the interceptions the viewer may read. next_seq still considers
+// every interception, so the windows do not change.
 func (q *sqlQuerier) GetAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams) ([]GetAIBridgeSessionTopDomainsRow, error) {
-	rows, err := q.db.QueryContext(ctx, getAIBridgeSessionTopDomains, arg.Limit, arg.SessionID)
+	rows, err := q.db.QueryContext(ctx, getAIBridgeSessionTopDomains, arg.Limit, arg.SessionID, pq.Array(arg.InterceptionIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -2125,16 +2187,18 @@ JOIN boundary_logs bl
 	AND bl.sequence_number > afi.agent_firewall_sequence_number
 	AND bl.sequence_number < w.next_seq
 WHERE afi.session_id = $1::text
+	AND afi.id = ANY($2::uuid[])
 	AND afi.ended_at IS NOT NULL
 	AND afi.agent_firewall_session_id IS NOT NULL
 	AND afi.agent_firewall_sequence_number IS NOT NULL
 ORDER BY bl.created_at ASC, bl.sequence_number ASC, bl.id ASC
-LIMIT COALESCE(NULLIF($2::integer, 0), 1000)
+LIMIT COALESCE(NULLIF($3::integer, 0), 1000)
 `
 
 type ListAIBridgeSessionNetworkCallsParams struct {
-	SessionID string `db:"session_id" json:"session_id"`
-	Limit     int32  `db:"limit_" json:"limit_"`
+	SessionID       string      `db:"session_id" json:"session_id"`
+	InterceptionIDs []uuid.UUID `db:"interception_ids" json:"interception_ids"`
+	Limit           int32       `db:"limit_" json:"limit_"`
 }
 
 // Returns the individual Agent Firewall network calls made during an AI
@@ -2153,11 +2217,14 @@ type ListAIBridgeSessionNetworkCallsParams struct {
 // sessions that share one firewall session, and falls back to the maximum
 // sequence_number for the last interception so the window stays an
 // index-satisfiable range.
+//
+// Only the logs of @interception_ids are returned, as in
+// GetAIBridgeSessionTopDomains.
 // created_at leads because a session can span several firewall sessions, whose
 // sequence numbers are independent streams. id breaks remaining ties so the row
 // that lands on the limit boundary is stable across identical requests.
 func (q *sqlQuerier) ListAIBridgeSessionNetworkCalls(ctx context.Context, arg ListAIBridgeSessionNetworkCallsParams) ([]BoundaryLog, error) {
-	rows, err := q.db.QueryContext(ctx, listAIBridgeSessionNetworkCalls, arg.SessionID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listAIBridgeSessionNetworkCalls, arg.SessionID, pq.Array(arg.InterceptionIDs), arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -2336,6 +2403,12 @@ WITH cursor_pos AS (
 	FROM aibridge_interceptions ai
 	LEFT JOIN aibridge_user_prompts up ON up.interception_id = ai.id
 	WHERE ai.session_id = $1 AND ai.ended_at IS NOT NULL
+		-- Match session_page, which only sees authorized interceptions. The
+		-- subquery keeps the filter's unqualified columns unambiguous.
+		AND ai.id IN (
+			SELECT aibridge_interceptions.id FROM aibridge_interceptions WHERE TRUE
+			-- @authorize_filter
+		)
 ),
 session_page AS (
 	-- Paginate at the session level first; only cheap aggregates here.
@@ -2475,6 +2548,9 @@ LEFT JOIN LATERAL (
 	WHERE ai.session_id = sp.session_id
 		AND ai.initiator_id = sp.initiator_id
 		AND ai.ended_at IS NOT NULL
+		-- Every aggregate below derives from interception_ids, so a viewer
+		-- scoped to one organization only sees that organization's requests.
+		-- @authorize_filter
 ) sr ON true
 LEFT JOIN LATERAL (
 	-- Organizations this session's interceptions were attributed to, with

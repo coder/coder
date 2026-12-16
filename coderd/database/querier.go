@@ -369,6 +369,7 @@ type sqlcQuerier interface {
 	// the root), we return its own ID as the root.
 	GetAIBridgeInterceptionLineageByToolCallID(ctx context.Context, toolCallID string) (GetAIBridgeInterceptionLineageByToolCallIDRow, error)
 	GetAIBridgeInterceptions(ctx context.Context) ([]AIBridgeInterception, error)
+	GetAIBridgeInterceptionsByIDs(ctx context.Context, ids []uuid.UUID) ([]AIBridgeInterception, error)
 	// Returns the most contacted destination hosts for an AI session, ordered by
 	// call count descending and limited to the top @limit_ rows. total_domains is
 	// the number of distinct domains across the whole session, used to render a
@@ -383,6 +384,10 @@ type sqlcQuerier interface {
 	// sessions that share one firewall session, and falls back to the maximum
 	// sequence_number for the last interception so the window stays an
 	// index-satisfiable range.
+	//
+	// Only the logs of @interception_ids are returned, so callers can limit the
+	// result to the interceptions the viewer may read. next_seq still considers
+	// every interception, so the windows do not change.
 	GetAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams) ([]GetAIBridgeSessionTopDomainsRow, error)
 	GetAIBridgeTokenUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]AIBridgeTokenUsage, error)
 	GetAIBridgeToolUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]AIBridgeToolUsage, error)
@@ -1513,6 +1518,9 @@ type sqlcQuerier interface {
 	// sessions that share one firewall session, and falls back to the maximum
 	// sequence_number for the last interception so the window stays an
 	// index-satisfiable range.
+	//
+	// Only the logs of @interception_ids are returned, as in
+	// GetAIBridgeSessionTopDomains.
 	// created_at leads because a session can span several firewall sessions, whose
 	// sequence numbers are independent streams. id breaks remaining ties so the row
 	// that lands on the limit boundary is stable across identical requests.

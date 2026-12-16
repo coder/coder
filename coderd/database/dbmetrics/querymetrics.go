@@ -1296,6 +1296,14 @@ func (m queryMetricsStore) GetAIBridgeInterceptions(ctx context.Context) ([]data
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetAIBridgeInterceptionsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.AIBridgeInterception, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIBridgeInterceptionsByIDs(ctx, ids)
+	m.queryLatencies.WithLabelValues("GetAIBridgeInterceptionsByIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIBridgeInterceptionsByIDs").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIBridgeSessionTopDomains(ctx, arg)

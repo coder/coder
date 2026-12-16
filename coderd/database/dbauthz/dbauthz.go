@@ -242,6 +242,38 @@ func (q *querier) authorizeAIBridgeInterceptionAction(ctx context.Context, actio
 	return nil
 }
 
+// authorizeAIBridgeInterceptionsRead authorizes reading every interception in
+// interceptionIDs. Sub-resources such as prompts and token usages inherit the
+// authorization of the interception they belong to, which is scoped to its
+// organization.
+func (q *querier) authorizeAIBridgeInterceptionsRead(ctx context.Context, interceptionIDs []uuid.UUID) error {
+	act, ok := ActorFromContext(ctx)
+	if !ok {
+		return ErrNoActor
+	}
+
+	interceptions, err := q.db.GetAIBridgeInterceptionsByIDs(ctx, interceptionIDs)
+	if err != nil {
+		return xerrors.Errorf("fetch aibridge interceptions: %w", err)
+	}
+	if len(interceptions) == 0 {
+		return nil
+	}
+
+	// A session can hold thousands of interceptions, so prepare the policy
+	// once instead of evaluating it in full for each one.
+	prepared, err := q.auth.Prepare(ctx, act, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
+	if err != nil {
+		return xerrors.Errorf("prepare aibridge interception authorization: %w", err)
+	}
+	for _, interception := range interceptions {
+		if err := prepared.Authorize(ctx, interception.RBACObject()); err != nil {
+			return logNotAuthorizedError(ctx, q.log, err)
+		}
+	}
+	return nil
+}
+
 type authContextKey struct{}
 
 // ActorFromContext returns the authorization subject from the context.
@@ -3196,8 +3228,12 @@ func (q *querier) GetAIBridgeInterceptions(ctx context.Context) ([]database.AIBr
 	return fetchWithPostFilter(q.auth, policy.ActionRead, fetch)(ctx, nil)
 }
 
+func (q *querier) GetAIBridgeInterceptionsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.AIBridgeInterception, error) {
+	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetAIBridgeInterceptionsByIDs)(ctx, ids)
+}
+
 func (q *querier) GetAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, arg.InterceptionIDs); err != nil {
 		return nil, err
 	}
 	return q.db.GetAIBridgeSessionTopDomains(ctx, arg)
@@ -6744,7 +6780,7 @@ func (q *querier) IncrementUserAIDailySpend(ctx context.Context, arg database.In
 }
 
 func (q *querier) InsertAIBridgeInterception(ctx context.Context, arg database.InsertAIBridgeInterceptionParams) (database.AIBridgeInterception, error) {
-	return insert(q.log, q.auth, rbac.ResourceAibridgeInterception.WithOwner(arg.InitiatorID.String()), q.db.InsertAIBridgeInterception)(ctx, arg)
+	return insert(q.log, q.auth, arg.RBACObject(), q.db.InsertAIBridgeInterception)(ctx, arg)
 }
 
 func (q *querier) InsertAIBridgeModelThought(ctx context.Context, arg database.InsertAIBridgeModelThoughtParams) (database.AIBridgeModelThought, error) {
@@ -7727,7 +7763,7 @@ func (q *querier) ListAIBridgeInterceptionsTelemetrySummaries(ctx context.Contex
 }
 
 func (q *querier) ListAIBridgeModelThoughtsByInterceptionIDs(ctx context.Context, interceptionIDs []uuid.UUID) ([]database.AIBridgeModelThought, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, interceptionIDs); err != nil {
 		return nil, err
 	}
 	return q.db.ListAIBridgeModelThoughtsByInterceptionIDs(ctx, interceptionIDs)
@@ -7742,7 +7778,9 @@ func (q *querier) ListAIBridgeModels(ctx context.Context, arg database.ListAIBri
 }
 
 func (q *querier) ListAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams) ([]database.BoundaryLog, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	// The boundary logs belong to the session's interceptions, so reading
+	// them is authorized through those interceptions.
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, arg.InterceptionIDs); err != nil {
 		return nil, err
 	}
 	return q.db.ListAIBridgeSessionNetworkCalls(ctx, arg)
@@ -7765,7 +7803,7 @@ func (q *querier) ListAIBridgeSessions(ctx context.Context, arg database.ListAIB
 }
 
 func (q *querier) ListAIBridgeTokenUsagesByInterceptionIDs(ctx context.Context, interceptionIDs []uuid.UUID) ([]database.AIBridgeTokenUsage, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, interceptionIDs); err != nil {
 		return nil, err
 	}
 
@@ -7773,7 +7811,7 @@ func (q *querier) ListAIBridgeTokenUsagesByInterceptionIDs(ctx context.Context, 
 }
 
 func (q *querier) ListAIBridgeToolUsagesByInterceptionIDs(ctx context.Context, interceptionIDs []uuid.UUID) ([]database.AIBridgeToolUsage, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, interceptionIDs); err != nil {
 		return nil, err
 	}
 
@@ -7781,7 +7819,7 @@ func (q *querier) ListAIBridgeToolUsagesByInterceptionIDs(ctx context.Context, i
 }
 
 func (q *querier) ListAIBridgeUserPromptsByInterceptionIDs(ctx context.Context, interceptionIDs []uuid.UUID) ([]database.AIBridgeUserPrompt, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, interceptionIDs); err != nil {
 		return nil, err
 	}
 

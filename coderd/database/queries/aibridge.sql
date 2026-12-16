@@ -82,6 +82,14 @@ FROM
 WHERE
 	id = @id::uuid;
 
+-- name: GetAIBridgeInterceptionsByIDs :many
+SELECT
+	*
+FROM
+	aibridge_interceptions
+WHERE
+	id = ANY(@ids::uuid[]);
+
 -- name: GetAIBridgeInterceptions :many
 SELECT
 	*
@@ -373,6 +381,12 @@ WITH cursor_pos AS (
 	FROM aibridge_interceptions ai
 	LEFT JOIN aibridge_user_prompts up ON up.interception_id = ai.id
 	WHERE ai.session_id = @after_session_id AND ai.ended_at IS NOT NULL
+		-- Match session_page, which only sees authorized interceptions. The
+		-- subquery keeps the filter's unqualified columns unambiguous.
+		AND ai.id IN (
+			SELECT aibridge_interceptions.id FROM aibridge_interceptions WHERE TRUE
+			-- @authorize_filter
+		)
 ),
 session_page AS (
 	-- Paginate at the session level first; only cheap aggregates here.
@@ -512,6 +526,9 @@ LEFT JOIN LATERAL (
 	WHERE ai.session_id = sp.session_id
 		AND ai.initiator_id = sp.initiator_id
 		AND ai.ended_at IS NOT NULL
+		-- Every aggregate below derives from interception_ids, so a viewer
+		-- scoped to one organization only sees that organization's requests.
+		-- @authorize_filter
 ) sr ON true
 LEFT JOIN LATERAL (
 	-- Organizations this session's interceptions were attributed to, with
@@ -609,6 +626,10 @@ ORDER BY
 -- sessions that share one firewall session, and falls back to the maximum
 -- sequence_number for the last interception so the window stays an
 -- index-satisfiable range.
+--
+-- Only the logs of @interception_ids are returned, so callers can limit the
+-- result to the interceptions the viewer may read. next_seq still considers
+-- every interception, so the windows do not change.
 WITH session_boundary_logs AS (
 	SELECT bl.detail
 	FROM aibridge_interceptions afi
@@ -623,6 +644,7 @@ WITH session_boundary_logs AS (
 		AND bl.sequence_number > afi.agent_firewall_sequence_number
 		AND bl.sequence_number < w.next_seq
 	WHERE afi.session_id = @session_id::text
+		AND afi.id = ANY(@interception_ids::uuid[])
 		AND afi.ended_at IS NOT NULL
 		AND afi.agent_firewall_session_id IS NOT NULL
 		AND afi.agent_firewall_sequence_number IS NOT NULL
@@ -671,6 +693,9 @@ LIMIT COALESCE(NULLIF(@limit_::integer, 0), 5);
 -- sessions that share one firewall session, and falls back to the maximum
 -- sequence_number for the last interception so the window stays an
 -- index-satisfiable range.
+--
+-- Only the logs of @interception_ids are returned, as in
+-- GetAIBridgeSessionTopDomains.
 SELECT bl.*
 FROM aibridge_interceptions afi
 LEFT JOIN LATERAL (
@@ -684,6 +709,7 @@ JOIN boundary_logs bl
 	AND bl.sequence_number > afi.agent_firewall_sequence_number
 	AND bl.sequence_number < w.next_seq
 WHERE afi.session_id = @session_id::text
+	AND afi.id = ANY(@interception_ids::uuid[])
 	AND afi.ended_at IS NOT NULL
 	AND afi.agent_firewall_session_id IS NOT NULL
 	AND afi.agent_firewall_sequence_number IS NOT NULL

@@ -1085,7 +1085,24 @@ func (s UserSecret) RBACObject() rbac.Object {
 }
 
 func (s AIBridgeInterception) RBACObject() rbac.Object {
-	return rbac.ResourceAibridgeInterception.WithOwner(s.InitiatorID.String())
+	return aibridgeInterceptionRBACObject(s.InitiatorID, s.OrganizationID)
+}
+
+// RBACObject returns the RBAC object for an interception that has not been
+// inserted yet.
+func (p InsertAIBridgeInterceptionParams) RBACObject() rbac.Object {
+	return aibridgeInterceptionRBACObject(p.InitiatorID, p.OrganizationID)
+}
+
+// aibridgeInterceptionRBACObject scopes an interception to its organization.
+// Interceptions recorded before organizations were attributed have no
+// organization, so only site-wide roles can read them.
+func aibridgeInterceptionRBACObject(initiatorID uuid.UUID, organizationID uuid.NullUUID) rbac.Object {
+	obj := rbac.ResourceAibridgeInterception.WithOwner(initiatorID.String())
+	if organizationID.Valid {
+		obj = obj.InOrg(organizationID.UUID)
+	}
+	return obj
 }
 
 // WorkspaceIdentity contains the minimal workspace fields needed for agent API metadata/stats reporting

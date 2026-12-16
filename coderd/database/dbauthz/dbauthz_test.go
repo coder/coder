@@ -7759,7 +7759,7 @@ func (s *MethodTestSuite) TestAIBridge() {
 		intID := uuid.UUID{2}
 		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{ID: intID, InitiatorID: initID})
 
-		params := database.InsertAIBridgeInterceptionParams{ID: intc.ID, InitiatorID: intc.InitiatorID, Provider: intc.Provider, Model: intc.Model}
+		params := database.InsertAIBridgeInterceptionParams{ID: intc.ID, InitiatorID: intc.InitiatorID, OrganizationID: intc.OrganizationID, Provider: intc.Provider, Model: intc.Model}
 		db.EXPECT().GetUserByID(gomock.Any(), initID).Return(user, nil).AnyTimes() // Validation.
 		db.EXPECT().InsertAIBridgeInterception(gomock.Any(), params).Return(intc, nil).AnyTimes()
 		check.Args(params).Asserts(intc, policy.ActionCreate)
@@ -7831,6 +7831,14 @@ func (s *MethodTestSuite) TestAIBridge() {
 		b := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
 		db.EXPECT().GetAIBridgeInterceptions(gomock.Any()).Return([]database.AIBridgeInterception{a, b}, nil).AnyTimes()
 		check.Args().Asserts(a, policy.ActionRead, b, policy.ActionRead).Returns([]database.AIBridgeInterception{a, b})
+	}))
+
+	s.Run("GetAIBridgeInterceptionsByIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		a := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		b := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		ids := []uuid.UUID{a.ID, b.ID}
+		db.EXPECT().GetAIBridgeInterceptionsByIDs(gomock.Any(), ids).Return([]database.AIBridgeInterception{a, b}, nil).AnyTimes()
+		check.Args(ids).Asserts(a, policy.ActionRead, b, policy.ActionRead).Returns([]database.AIBridgeInterception{a, b})
 	}))
 
 	s.Run("GetAIBridgeTokenUsagesByInterceptionID", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -7920,39 +7928,51 @@ func (s *MethodTestSuite) TestAIBridge() {
 	}))
 
 	s.Run("GetAIBridgeSessionTopDomains", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		params := database.GetAIBridgeSessionTopDomainsParams{SessionID: "sess", Limit: 5}
+		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		params := database.GetAIBridgeSessionTopDomainsParams{SessionID: "sess", InterceptionIDs: []uuid.UUID{intc.ID}, Limit: 5}
+		db.EXPECT().GetAIBridgeInterceptionsByIDs(gomock.Any(), params.InterceptionIDs).Return([]database.AIBridgeInterception{intc}, nil).AnyTimes()
 		db.EXPECT().GetAIBridgeSessionTopDomains(gomock.Any(), params).Return([]database.GetAIBridgeSessionTopDomainsRow{}, nil).AnyTimes()
-		check.Args(params).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.GetAIBridgeSessionTopDomainsRow{})
+		check.Args(params).Asserts(intc, policy.ActionRead).Returns([]database.GetAIBridgeSessionTopDomainsRow{})
 	}))
 
 	s.Run("ListAIBridgeSessionNetworkCalls", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		params := database.ListAIBridgeSessionNetworkCallsParams{SessionID: "sess", Limit: 1000}
+		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		params := database.ListAIBridgeSessionNetworkCallsParams{SessionID: "sess", InterceptionIDs: []uuid.UUID{intc.ID}, Limit: 1000}
+		db.EXPECT().GetAIBridgeInterceptionsByIDs(gomock.Any(), params.InterceptionIDs).Return([]database.AIBridgeInterception{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeSessionNetworkCalls(gomock.Any(), params).Return([]database.BoundaryLog{}, nil).AnyTimes()
-		check.Args(params).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.BoundaryLog{})
+		check.Args(params).Asserts(intc, policy.ActionRead).Returns([]database.BoundaryLog{})
 	}))
 
 	s.Run("ListAIBridgeTokenUsagesByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{{1}}
+		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionsByIDs(gomock.Any(), ids).Return([]database.AIBridgeInterception{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeTokenUsagesByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeTokenUsage{}, nil).AnyTimes()
-		check.Args(ids).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.AIBridgeTokenUsage{})
+		check.Args(ids).Asserts(intc, policy.ActionRead).Returns([]database.AIBridgeTokenUsage{})
 	}))
 
 	s.Run("ListAIBridgeUserPromptsByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{{1}}
+		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionsByIDs(gomock.Any(), ids).Return([]database.AIBridgeInterception{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeUserPromptsByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeUserPrompt{}, nil).AnyTimes()
-		check.Args(ids).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.AIBridgeUserPrompt{})
+		check.Args(ids).Asserts(intc, policy.ActionRead).Returns([]database.AIBridgeUserPrompt{})
 	}))
 
 	s.Run("ListAIBridgeToolUsagesByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{{1}}
+		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionsByIDs(gomock.Any(), ids).Return([]database.AIBridgeInterception{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeToolUsagesByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeToolUsage{}, nil).AnyTimes()
-		check.Args(ids).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.AIBridgeToolUsage{})
+		check.Args(ids).Asserts(intc, policy.ActionRead).Returns([]database.AIBridgeToolUsage{})
 	}))
 
 	s.Run("ListAIBridgeModelThoughtsByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{{1}}
+		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionsByIDs(gomock.Any(), ids).Return([]database.AIBridgeInterception{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeModelThoughtsByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeModelThought{}, nil).AnyTimes()
-		check.Args(ids).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.AIBridgeModelThought{})
+		check.Args(ids).Asserts(intc, policy.ActionRead).Returns([]database.AIBridgeModelThought{})
 	}))
 
 	s.Run("ListAIBridgeSessionThreads", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {

@@ -465,9 +465,12 @@ func (api *API) aiBridgeGetSessionThreads(rw http.ResponseWriter, r *http.Reques
 		// ID (not the page) so the summary reflects the whole session. The
 		// summary card renders only the single most-contacted domain plus a
 		// "+N more" count derived from NetworkDomainCount, so we fetch one row.
+		// Limiting it to allIDs leaves out interceptions the viewer cannot
+		// read.
 		topDomains, err = db.GetAIBridgeSessionTopDomains(ctx, database.GetAIBridgeSessionTopDomainsParams{
-			SessionID: sessionIDParam,
-			Limit:     1,
+			SessionID:       sessionIDParam,
+			InterceptionIDs: allIDs,
+			Limit:           1,
 		})
 		if err != nil {
 			return xerrors.Errorf("get session top domains: %w", err)
@@ -477,8 +480,9 @@ func (api *API) aiBridgeGetSessionThreads(rw http.ResponseWriter, r *http.Reques
 		// (not the page) so the list reflects the whole session, consistent
 		// with the network call summary.
 		networkCalls, err = db.ListAIBridgeSessionNetworkCalls(ctx, database.ListAIBridgeSessionNetworkCallsParams{
-			SessionID: sessionIDParam,
-			Limit:     aiBridgeSessionNetworkCallsLimit,
+			SessionID:       sessionIDParam,
+			InterceptionIDs: allIDs,
+			Limit:           aiBridgeSessionNetworkCallsLimit,
 		})
 		if err != nil {
 			return xerrors.Errorf("list session network calls: %w", err)
