@@ -102,15 +102,13 @@ const (
 	AIModelEffectivePriceSourceNone AIModelEffectivePriceSource = "none"
 )
 
-// AIModelsFilter narrows the AI Governance models listed. ProviderID and
-// Model select one model and must be set together. State selects the
-// lifecycle state, and the zero value lists active models.
+// AIModelsFilter narrows the active AI Governance models listed. ProviderID
+// and Model select one model and must be set together.
 //
 // @typescript-ignore AIModelsFilter
 type AIModelsFilter struct {
 	ProviderID uuid.UUID
 	Model      string
-	State      AIModelState
 }
 
 func (f AIModelsFilter) asRequestOption() RequestOption {
@@ -122,15 +120,12 @@ func (f AIModelsFilter) asRequestOption() RequestOption {
 		if f.Model != "" {
 			q.Set("model", f.Model)
 		}
-		if f.State != "" {
-			q.Set("state", string(f.State))
-		}
 		r.URL.RawQuery = q.Encode()
 	}
 }
 
-// AIModels returns the organization's AI Governance models that match the
-// filter.
+// AIModels returns the organization's active AI Governance models that match
+// the filter.
 func (c *ExperimentalClient) AIModels(ctx context.Context, organization uuid.UUID, filter AIModelsFilter) ([]AIModel, error) {
 	res, err := c.Request(ctx, http.MethodGet,
 		fmt.Sprintf("/api/experimental/organizations/%s/ai/models", organization.String()),

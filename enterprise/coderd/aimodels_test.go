@@ -141,8 +141,8 @@ func TestListOrganizationAIModels(t *testing.T) {
 	})
 	require.NoError(t, err)
 	s.insertModel(t, s.orgID, disabledProvider.ID, "claude-disabled")
-	// Retired models are listed only on request. Their organization price is
-	// kept but no longer applies, so the site-wide price does.
+	// Retired models are not listed. Their organization price is kept but no
+	// longer applies, so the site-wide price does.
 	retired := s.insertModel(t, s.orgID, s.provider.ID, "claude-retired")
 	retiredPrice := s.insertOrgPrice(t, retired.ID, price(6_000_000))
 	s.insertSiteWidePrice(t, "claude-retired", database.AIModelPriceSourceDefault, 1_000_000)
@@ -191,21 +191,10 @@ func TestListOrganizationAIModels(t *testing.T) {
 	require.Len(t, got.CoderAgentsConfigurations, 1)
 	require.NotContains(t, byModel, "claude-unserved")
 
+	require.NotContains(t, byModel, "claude-retired")
+
 	require.False(t, byModel["claude-disabled"].Provider.Enabled)
 	require.True(t, byModel["claude-org"].Provider.Enabled)
-
-	t.Run("Retired", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		found, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{State: codersdk.AIModelStateRetired})
-		require.NoError(t, err)
-		require.Len(t, found, 1)
-		require.Equal(t, retired.ID, found[0].ID)
-		require.Equal(t, codersdk.AIModelStateRetired, found[0].State)
-		require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, found[0].PriceSource)
-		require.Equal(t, &retiredPrice.ID, found[0].OrgPriceID)
-		require.Equal(t, ptr.Ref[int64](6_000_000), found[0].OrgPrice.InputPrice)
-	})
 
 	t.Run("Filter", func(t *testing.T) {
 		t.Parallel()
@@ -217,8 +206,6 @@ func TestListOrganizationAIModels(t *testing.T) {
 
 		_, err = s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{Model: "claude-agents"})
 		requireAIModelStatus(t, err, http.StatusBadRequest)
-		_, err = s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{State: "announced"})
-		requireAIModelStatus(t, err, http.StatusBadRequest)
 
 		for _, tc := range []struct {
 			name       string
@@ -226,6 +213,8 @@ func TestListOrganizationAIModels(t *testing.T) {
 			wantDetail string
 		}{
 			{name: "UnknownParam", rawQuery: "unknown=1", wantDetail: "not a valid query param"},
+			// The list takes no state filter while retiring models is deferred.
+			{name: "StateParam", rawQuery: "state=retired", wantDetail: "not a valid query param"},
 			{name: "NilProviderID", rawQuery: "provider_id=" + uuid.Nil.String() + "&model=claude-agents", wantDetail: "nil UUID"},
 			{name: "NilProviderIDHex", rawQuery: "provider_id=00000000000000000000000000000000&model=claude-agents", wantDetail: "nil UUID"},
 		} {
@@ -248,6 +237,10 @@ func TestListOrganizationAIModels(t *testing.T) {
 		found, err := s.owner.AIModel(ctx, s.orgID, retired.ID)
 		require.NoError(t, err)
 		require.Equal(t, retired.ID, found.ID)
+		require.Equal(t, codersdk.AIModelStateRetired, found.State)
+		require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, found.PriceSource)
+		require.Equal(t, &retiredPrice.ID, found.OrgPriceID)
+		require.Equal(t, ptr.Ref[int64](6_000_000), found.OrgPrice.InputPrice)
 
 		_, err = s.owner.AIModel(ctx, s.orgID, elsewhere.ID)
 		requireAIModelStatus(t, err, http.StatusNotFound)
