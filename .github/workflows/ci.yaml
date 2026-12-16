@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import collections, io, json, re, subprocess, zipfile
+          import collections, datetime, io, json, re, subprocess, zipfile
           for major, artifacts in [(13, [17012174357]), (17, [17013248883])]:
               for artifact in artifacts:
                   label = 'diagnostic'
@@ -46,10 +46,13 @@ jobs:
                   raw = subprocess.check_output(['gh','api',f'repos/coder/coder/actions/artifacts/{artifact}/zip'])
                   packages = collections.defaultdict(list)
                   tests = []
+                  ends = []
+                  start = None
                   with zipfile.ZipFile(io.BytesIO(raw)) as z:
                       with z.open('go-test.json') as f:
                           for line in f:
                               e = json.loads(line)
+                              if start is None and e.get('Time'): start = e['Time']
                               if e.get('Action') in ('fail','build-fail'):
                                   failures.add(re.sub('[^a-zA-Z0-9_./-]', '', (e.get('Package') or e.get('ImportPath') or '') + '/' + (e.get('Test') or ''))[:130])
                               if e.get('Action') == 'build-output' or (e.get('Action') == 'output' and not e.get('Test')):
@@ -61,7 +64,13 @@ jobs:
                               if not re.fullmatch(r'[a-zA-Z0-9_./-]+',p) or not re.fullmatch(r'[a-zA-Z0-9_]*',t): continue
                               v = float(e.get('Elapsed') or 0)
                               if t: tests.append((v,p,t))
-                              else: packages[p].append(v)
+                              else:
+                                  packages[p].append(v)
+                                  if e.get('Time'): ends.append((e['Time'],p,v))
+                  if ends:
+                      def seconds(s): return datetime.datetime.fromisoformat(s.replace('Z','+00:00')).timestamp()
+                      end = max(seconds(s) for s,_,_ in ends)
+                      print(f'::notice::PG{major} span={end-seconds(start):.1f} last packages (seconds before finish, elapsed) ' + ' '.join(f'{p}={end-seconds(s):.1f},{v:.1f}' for s,p,v in sorted(ends)[-20:]))
                   print(f'::notice::PG{major} failures {sorted(failures)[:15]} categories {errors.most_common(20)}')
                   order = sorted(packages,key=lambda p:max(packages[p]),reverse=True)
                   summary = ' '.join(f'{p}={max(packages[p]):.1f}' for p in order[:16])
