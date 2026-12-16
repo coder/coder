@@ -27,6 +27,7 @@ import (
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
@@ -1067,18 +1068,21 @@ func TestConfigSSH_FileWriteAndOptionsFlow(t *testing.T) {
 			},
 		},
 	}
+	// Cases share one deployment. Each runs as its own owner-role user,
+	// and config-ssh only lists the caller's workspaces.
+	ownerClient, db := coderdtest.NewWithDatabase(t, nil)
+	first := coderdtest.CreateFirstUser(t, ownerClient)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
 			ctx := testutil.Context(t, testutil.WaitMedium)
 
-			client, db := coderdtest.NewWithDatabase(t, nil)
-			user := coderdtest.CreateFirstUser(t, client)
+			client, user := coderdtest.CreateAnotherUser(t, ownerClient, first.OrganizationID, rbac.RoleOwner())
 			if tt.hasAgent {
 				_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-					OrganizationID: user.OrganizationID,
-					OwnerID:        user.UserID,
+					OrganizationID: first.OrganizationID,
+					OwnerID:        user.ID,
 				}).WithAgent().Do()
 			}
 

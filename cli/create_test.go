@@ -766,6 +766,11 @@ type param struct {
 func TestCreateWithRichParameters(t *testing.T) {
 	t.Parallel()
 
+	// Subtests share one deployment. Each creates its own member and
+	// template, so workspace names cannot collide.
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+
 	// Default parameters and their expected values.
 	params := []param{
 		{
@@ -1112,8 +1117,6 @@ cli_param: from file`)
 			}
 
 			// Set up the template.
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
 			member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 			version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, prepareEchoResponses(rparams))
 
@@ -1166,7 +1169,7 @@ cli_param: from file`)
 				ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 				defer cancel()
 
-				workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{Name: workspaceName})
+				workspaces, err := member.Workspaces(ctx, codersdk.WorkspaceFilter{Name: workspaceName})
 				require.NoError(t, err, "expected to find created workspace")
 				require.Len(t, workspaces.Workspaces, 1)
 
