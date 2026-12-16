@@ -1,4 +1,4 @@
-import type { AIProvider, ChatModel, Organization } from "#/api/typesGenerated";
+import type { ChatModel, Organization } from "#/api/typesGenerated";
 import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
 import { parseFilterTokens } from "#/components/Filter/filterQuery";
 import {
@@ -46,24 +46,6 @@ export const listedOrganizations = (
 		: accessibleOrganizations.filter((org) =>
 				organizationFilter.includes(org.name.toLowerCase()),
 			);
-
-/**
- * Maps provider IDs to the names the provider filter matches. A live
- * provider can reuse a deleted provider's name, and the name then means only
- * the live provider, so its filter doesn't also list the deleted one's models.
- */
-export const providerFilterNamesByID = (
-	providers: readonly AIProvider[],
-): ReadonlyMap<string, string> => {
-	const liveNames = new Set(
-		providers.filter((provider) => !provider.deleted).map(({ name }) => name),
-	);
-	return new Map(
-		providers
-			.filter((provider) => !provider.deleted || !liveNames.has(provider.name))
-			.map((provider) => [provider.id, provider.name]),
-	);
-};
 
 /**
  * Keeps the models on the filter's provider, matched by provider name, whose

@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-	MockAIProviderOpenAI,
 	MockDefaultOrganization,
 	MockOrganization2,
 } from "#/testHelpers/entities";
-import {
-	filterModels,
-	parseModelsFilter,
-	providerFilterNamesByID,
-	sortModels,
-} from "./modelsList";
+import { filterModels, parseModelsFilter, sortModels } from "./modelsList";
 import {
 	mockBedrockClaude,
 	mockClaude,
@@ -59,22 +53,6 @@ describe("filterModels", () => {
 		expect(filterIDs("sonnet")).toEqual([mockClaude.id, mockBedrockClaude.id]);
 		expect(filterIDs(mockGPT5.model)).toEqual([mockGPT5.id]);
 		expect(filterIDs("aws")).toEqual([mockBedrockClaude.id]);
-	});
-});
-
-describe("providerFilterNamesByID", () => {
-	it("gives a reused name only to the live provider", () => {
-		const live = { ...MockAIProviderOpenAI, id: "prov-live" };
-		const replaced = { ...live, id: "prov-replaced", deleted: true };
-		const deleted = {
-			...live,
-			id: "prov-deleted",
-			name: "openai-old",
-			deleted: true,
-		};
-		expect(
-			Object.fromEntries(providerFilterNamesByID([replaced, live, deleted])),
-		).toEqual({ "prov-live": live.name, "prov-deleted": "openai-old" });
 	});
 });
 
