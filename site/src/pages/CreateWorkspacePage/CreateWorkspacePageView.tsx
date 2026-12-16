@@ -85,6 +85,22 @@ type CreateWorkspacePageViewProps = {
 	setOwner: (user: TypesGen.MinimalUser) => void;
 };
 
+type ExternalAuthOwnerNoticeProps = {
+	username: string;
+	hasAllRequiredExternalAuth: boolean;
+};
+
+const ExternalAuthOwnerNotice: React.FC<ExternalAuthOwnerNoticeProps> = ({
+	username,
+	hasAllRequiredExternalAuth,
+}) => (
+	<Alert severity="info">
+		This shows the external authentication state for {username}.
+		{!hasAllRequiredExternalAuth &&
+			` Required providers must be connected for ${username} first. You can't do that from this page.`}
+	</Alert>
+);
+
 export const CreateWorkspacePageView: React.FC<
 	CreateWorkspacePageViewProps
 > = ({
@@ -639,12 +655,10 @@ export const CreateWorkspacePageView: React.FC<
 									</Alert>
 								)}
 								{!isCreatingForSelf && (
-									<Alert severity="info">
-										This shows the external authentication state for{" "}
-										{owner.username}.
-										{!hasAllRequiredExternalAuth &&
-											` Required providers must be connected for ${owner.username} first. You can't do that from this page.`}
-									</Alert>
+									<ExternalAuthOwnerNotice
+										username={owner.username}
+										hasAllRequiredExternalAuth={hasAllRequiredExternalAuth}
+									/>
 								)}
 								{externalAuth.map((auth) => (
 									<ExternalAuthButton
