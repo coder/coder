@@ -284,7 +284,7 @@ describe("ChatOverviewCardView", () => {
 		);
 
 		const section = screen.getByRole("region", {
-			name: "Subagents · 3 of 7 not idle",
+			name: "Subagents · 3 of 7 active",
 		});
 		const links = within(section).getAllByRole("link");
 		expect(links.map((link) => link.textContent)).toEqual(

@@ -3641,6 +3641,11 @@ export interface ChatModelCallConfig {
  */
 export interface ChatModelCapabilities {
 	readonly reasoning?: boolean;
+	/**
+	 * Lists the reasoning effort levels the model accepts. When the list is
+	 * empty, Coder detects them from the model identifier.
+	 */
+	readonly reasoning_efforts?: readonly string[];
 }
 
 // From codersdk/chats.go
@@ -6082,6 +6087,7 @@ export interface DeploymentValues {
 	readonly pg_auth?: string;
 	readonly pg_conn_max_open?: number;
 	readonly pg_conn_max_idle?: string;
+	readonly workspace_quota_serializable_commits?: boolean;
 	readonly oauth2?: OAuth2Config;
 	readonly oidc?: OIDCConfig;
 	readonly telemetry?: TelemetryConfig;

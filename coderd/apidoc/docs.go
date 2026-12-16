@@ -24945,6 +24945,13 @@ const docTemplate = `{
             "properties": {
                 "reasoning": {
                     "type": "boolean"
+                },
+                "reasoning_efforts": {
+                    "description": "Lists the reasoning effort levels the model accepts. When the list is\nempty, Coder detects them from the model identifier.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -28233,6 +28240,9 @@ const docTemplate = `{
                 },
                 "workspace_prebuilds": {
                     "$ref": "#/definitions/codersdk.PrebuildsConfig"
+                },
+                "workspace_quota_serializable_commits": {
+                    "type": "boolean"
                 },
                 "write_config": {
                     "type": "boolean"

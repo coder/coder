@@ -163,6 +163,35 @@ function toFormString(v: unknown): string {
 	return String(v);
 }
 
+/**
+ * Read the values selected in a multiselect field. Its form string is a JSON
+ * array of option values; any other string, including the empty one, reads
+ * as no selection.
+ */
+export const parseMultiSelectFormValue = (value: string): string[] => {
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return Array.isArray(parsed)
+			? parsed.filter((item) => typeof item === "string")
+			: [];
+	} catch {
+		return [];
+	}
+};
+
+/**
+ * Convert the values selected in a multiselect field to a form string, in
+ * the order of `options`. No selection yields an empty string, so the saved
+ * config omits the field.
+ */
+export const toMultiSelectFormValue = (
+	selected: readonly string[],
+	options: readonly string[],
+): string => {
+	const ordered = options.filter((option) => selected.includes(option));
+	return ordered.length > 0 ? toFormString(ordered) : "";
+};
+
 // ── Schema-driven form state generation ────────────────────────
 
 /**

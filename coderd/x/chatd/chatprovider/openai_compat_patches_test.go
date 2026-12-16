@@ -180,6 +180,22 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 		}, google["thinking_config"])
 	})
 
+	t.Run("The levels an admin lists replace the detected levels in both forms", func(t *testing.T) {
+		t.Parallel()
+
+		config := effortConfig
+		config.Capabilities.ReasoningEfforts = []string{"low", "medium", "high"}
+		body := generateOpenAICompatRequest(t, "gemini-3-pro-preview", config)
+
+		require.Equal(t, "medium", body["reasoning_effort"])
+		extraBody := body["extra_body"].(map[string]any)
+		google := extraBody["google"].(map[string]any)
+		require.Equal(t, map[string]any{
+			"include_thoughts": true,
+			"thinking_level":   "medium",
+		}, google["thinking_config"])
+	})
+
 	t.Run("Gemini 2.5 states the effort as a thinking budget too", func(t *testing.T) {
 		t.Parallel()
 
