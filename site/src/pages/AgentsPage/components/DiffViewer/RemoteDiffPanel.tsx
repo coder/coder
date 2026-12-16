@@ -12,7 +12,6 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { Button } from "#/components/Button/Button";
 import { CopiedStatus } from "#/components/CopyButton/CopyButton";
-import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
 import {
 	Tooltip,
 	TooltipContent,
@@ -106,13 +105,6 @@ const ExternalAuthRequiredAlert: React.FC<{
 							setIsAwaitingLogin(true);
 						}}
 					>
-						{auth.display_icon && (
-							<ExternalImage
-								className="size-4"
-								src={auth.display_icon}
-								alt=""
-							/>
-						)}
 						Log in with {auth.display_name}
 					</Button>
 				)
