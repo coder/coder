@@ -1,3 +1,4 @@
+import { TrashIcon } from "lucide-react";
 import { useId } from "react";
 import type { Workspace } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
@@ -141,7 +142,7 @@ export const ExcludeWorkspacesField: React.FC<ExcludeWorkspacesFieldProps> = ({
 								<TableCell>{workspaceScheduleLabel(workspace)}</TableCell>
 								<TableCell className="text-right">
 									<Button
-										variant="outline"
+										variant="destructive"
 										size="sm"
 										disabled={disabled}
 										aria-label={`Remove ${workspace.name}`}
@@ -151,6 +152,7 @@ export const ExcludeWorkspacesField: React.FC<ExcludeWorkspacesFieldProps> = ({
 											)
 										}
 									>
+										<TrashIcon />
 										Remove
 									</Button>
 								</TableCell>
