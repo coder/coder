@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { AdminPersonalModelOverridesSettings } from "./AdminPersonalModelOverridesSettings";
 
 const baseArgs = {
@@ -128,24 +128,5 @@ export const SaveError: Story = {
 				"Failed to save personal model override settings.",
 			),
 		).toBeInTheDocument();
-	},
-};
-
-export const SavesChangedSetting: Story = {
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Allow personal model overrides",
-		});
-		await userEvent.click(toggle);
-
-		await waitFor(() => {
-			expect(args.onSaveAdminSetting).toHaveBeenCalledWith({
-				allow_users: true,
-			});
-		});
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };

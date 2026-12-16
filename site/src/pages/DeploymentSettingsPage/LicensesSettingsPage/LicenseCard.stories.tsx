@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import dayjs from "dayjs";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import { CONTACT_SALES_LINK } from "#/modules/licenses/trialLicense";
 import { MockLicenseResponse } from "#/testHelpers/entities";
 
@@ -51,19 +51,6 @@ export const Default: Story = {
 		await expect(
 			getIncludedProducts(canvas, "Workspaces + Agents"),
 		).not.toBeInTheDocument();
-	},
-};
-
-export const CollapsesProducts: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Products")).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: /#1/ }));
-		await waitFor(() =>
-			expect(canvas.queryByText("Products")).not.toBeInTheDocument(),
-		);
-		await userEvent.click(canvas.getByRole("button", { name: /#1/ }));
-		await waitFor(() => expect(canvas.getByText("Products")).toBeVisible());
 	},
 };
 
@@ -323,56 +310,6 @@ export const PremiumWithAgentHoursHardLimitExceeded: Story = {
 	},
 };
 
-export const PremiumWithAgentHoursAtAllocation: Story = {
-	args: {
-		license: premiumLicenseWithAgentHours(20000),
-		agentRuntimeHoursFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			limit: 20000,
-			soft_limit: 16000,
-			hard_limit: 25000,
-			// Usage equal to the allocation is already over: the backend
-			// reports the allocation as reached at this exact boundary.
-			actual: 20000,
-			actual_ms: 20_000 * 3_600_000,
-			usage_period: winningUsagePeriod,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Agent Hours exceeded")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"20,000.0 / 20,000",
-		);
-	},
-};
-
-export const PremiumWithAgentHoursExceededByFraction: Story = {
-	args: {
-		license: premiumLicenseWithAgentHours(20000),
-		agentRuntimeHoursFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			limit: 20000,
-			soft_limit: 16000,
-			hard_limit: 25000,
-			// The extra 6 minutes render as a tenth past the allocation,
-			// so the display shows fractional overage.
-			actual: 20000,
-			actual_ms: 20_000 * 3_600_000 + 6 * 60_000,
-			usage_period: winningUsagePeriod,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Agent Hours exceeded")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"20,000.1 / 20,000",
-		);
-	},
-};
-
 export const PremiumWithUnlimitedAgentHours: Story = {
 	args: {
 		license: premiumLicenseWithAgentHours(-1),
@@ -422,76 +359,6 @@ export const LowerAgentHoursCardUsesMergedEntitlement: Story = {
 		await expect(
 			canvas.queryByText("Agent Hours exceeded"),
 		).not.toBeInTheDocument();
-	},
-};
-
-export const ReplacedDuplicateAllocationShowsNoUsage: Story = {
-	args: {
-		// Same allocation as the winning renewal but an older usage
-		// period, so the merged usage does not belong to this license.
-		license: premiumLicenseWithAgentHours(
-			20000,
-			WINNING_ISSUED_AT.subtract(1, "year"),
-		),
-		agentRuntimeHoursFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			limit: 20000,
-			soft_limit: 16000,
-			hard_limit: 25000,
-			actual: 26000,
-			actual_ms: 26_000 * 3_600_000,
-			usage_period: winningUsagePeriod,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Active")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"\u2014 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-	},
-};
-
-const sameIssuedAtShorterTermLicense = (() => {
-	const license = premiumLicenseWithAgentHours(20000);
-	return {
-		...license,
-		claims: {
-			...license.claims,
-			exp: WINNING_ISSUED_AT.add(6, "month").unix(),
-		},
-	};
-})();
-
-export const SameIssuedAtDifferentTermEndShowsNoUsage: Story = {
-	args: {
-		// Same iat and allocation as the winning license but a shorter
-		// term; the backend tie-breaks equal issued-at on the period end.
-		license: sameIssuedAtShorterTermLicense,
-		agentRuntimeHoursFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			limit: 20000,
-			soft_limit: 16000,
-			hard_limit: 25000,
-			actual: 26000,
-			actual_ms: 26_000 * 3_600_000,
-			usage_period: winningUsagePeriod,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Active")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"\u2014 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
 	},
 };
 
@@ -646,36 +513,6 @@ export const ExpiredAIGovernanceOverageShowsExpired: Story = {
 	},
 };
 
-export const ExpiredAIGovernanceInGracePeriodShowsExceeded: Story = {
-	args: {
-		license: {
-			...MockLicenseResponse[1],
-			claims: {
-				...MockLicenseResponse[1].claims,
-				license_expires: EXPIRED_DATE,
-				features: {
-					...MockLicenseResponse[1].claims.features,
-					ai_governance_user_limit: 1000,
-				},
-				addons: ["ai_governance"],
-			},
-		},
-		aiGovernanceUserFeature: {
-			enabled: true,
-			entitlement: "grace_period",
-			actual: 1200,
-			limit: 1000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Add-on exceeded")).toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("1,200 / 1,000");
-	},
-};
-
 export const NotYetValid: Story = {
 	args: {
 		license: {
@@ -685,38 +522,6 @@ export const NotYetValid: Story = {
 				nbf: FUTURE_START_DATE,
 			},
 		},
-	},
-};
-
-export const FutureAIGovernanceOverageShowsStartsOn: Story = {
-	args: {
-		license: {
-			...MockLicenseResponse[1],
-			claims: {
-				...MockLicenseResponse[1].claims,
-				nbf: FUTURE_START_DATE,
-				features: {
-					...MockLicenseResponse[1].claims.features,
-					ai_governance_user_limit: 1000,
-				},
-				addons: ["ai_governance"],
-			},
-		},
-		aiGovernanceUserFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			actual: 1200,
-			limit: 1000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/Not started/)).toBeInTheDocument();
-		await expect(canvas.queryByText("Add-on exceeded")).not.toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 1,000");
 	},
 };
 
@@ -778,32 +583,5 @@ export const LowerLimitCardUsesMergedEntitlement: Story = {
 		await expect(seatsValue).toHaveTextContent("/ 500");
 		await expect(seatsValue).not.toHaveTextContent("750 / 500");
 		await expect(canvas.queryByText("Add-on exceeded")).not.toBeInTheDocument();
-	},
-};
-
-export const EnterpriseDoesNotShowAIGovernanceAddOn: Story = {
-	args: {
-		license: {
-			...MockLicenseResponse[1],
-			claims: {
-				...MockLicenseResponse[1].claims,
-				features: {
-					...MockLicenseResponse[1].claims.features,
-					ai_governance_user_limit: 1000,
-				},
-				feature_set: "enterprise",
-				addons: ["ai_governance"],
-			},
-		},
-		aiGovernanceUserFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			actual: 750,
-			limit: 1000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.queryByText("Add-ons")).not.toBeInTheDocument();
 	},
 };

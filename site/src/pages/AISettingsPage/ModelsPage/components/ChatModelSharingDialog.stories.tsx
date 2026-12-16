@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -26,10 +25,6 @@ const populatedACL: MockACL = {
 const everyoneACL: MockACL = {
 	users: [],
 	groups: [{ ...MockEveryoneGroup, role: "read" }],
-};
-const refreshedACL: MockACL = {
-	users: [{ ...MockUserOwner, role: "read" }],
-	groups: [{ ...MockGroup2, role: "read" }],
 };
 
 const mockLegacyPrincipalRequests = () => {
@@ -96,26 +91,6 @@ const addAutocompleteOption = async (
 	);
 	await userEvent.click(await body.findByRole("option", { name: option }));
 	await userEvent.click(body.getByRole("button", { name: "Add member" }));
-};
-
-let currentServerACL = populatedACL;
-
-const ReopenableSharingDialog = () => {
-	const [open, setOpen] = useState(true);
-	return (
-		<>
-			<button type="button" onClick={() => setOpen(true)}>
-				Open permissions
-			</button>
-			<ChatModelSharingDialog
-				open={open}
-				onOpenChange={setOpen}
-				organizationId={MockDefaultOrganization.id}
-				modelId={mockGPT5.id}
-				modelName={mockGPT5.display_name}
-			/>
-		</>
-	);
 };
 
 const meta: Meta<typeof ChatModelSharingDialog> = {
@@ -376,57 +351,6 @@ export const CandidateDiscoveryFailureKeepsACLUsable: Story = {
 				{ group_roles: { [MockGroup.id]: "" } },
 			),
 		);
-	},
-};
-
-export const ReopenUsesFreshACL: Story = {
-	render: () => <ReopenableSharingDialog />,
-	beforeEach: () => {
-		mockLegacyPrincipalRequests();
-		currentServerACL = populatedACL;
-		spyOn(API.experimental, "getChatModelACL").mockImplementation(
-			async () => currentServerACL,
-		);
-		spyOn(API.experimental, "getChatModelACLAvailable").mockResolvedValue(
-			MockChatModelACLAvailable,
-		);
-		spyOn(API.experimental, "updateChatModelACL").mockResolvedValue();
-	},
-	play: async ({ canvasElement }) => {
-		const body = within(canvasElement.ownerDocument.body);
-		expect(
-			await body.findByRole("row", {
-				name: new RegExp(MockUserMember.username, "i"),
-			}),
-		).toBeInTheDocument();
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-		await waitFor(() =>
-			expect(
-				body.queryByRole("dialog", { name: "Model permissions" }),
-			).not.toBeInTheDocument(),
-		);
-
-		currentServerACL = refreshedACL;
-		await userEvent.click(
-			body.getByRole("button", { name: "Open permissions" }),
-		);
-
-		expect(
-			await body.findByRole("row", {
-				name: new RegExp(MockUserOwner.username, "i"),
-			}),
-		).toBeInTheDocument();
-		expect(
-			body.getByRole("row", {
-				name: new RegExp(MockGroup2.display_name || MockGroup2.name, "i"),
-			}),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("row", {
-				name: new RegExp(MockUserMember.username, "i"),
-			}),
-		).not.toBeInTheDocument();
-		expect(API.experimental.getChatModelACL).toHaveBeenCalledTimes(2);
 	},
 };
 

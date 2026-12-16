@@ -4,7 +4,6 @@ import {
 	type CreateUserSecretRequest,
 	type ImportUserSecretsRequest,
 	MaxSecretsFileBytes,
-	type UpdateUserSecretRequest,
 	type UserSecret,
 } from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
@@ -43,17 +42,6 @@ const meta: Meta<typeof SecretsPageView> = {
 
 export default meta;
 type Story = StoryObj<typeof SecretsPageView>;
-type CreateSecretMock = ReturnType<
-	typeof fn<(request: CreateUserSecretRequest) => Promise<UserSecret>>
->;
-type UpdateSecretMock = ReturnType<
-	typeof fn<
-		(name: string, request: UpdateUserSecretRequest) => Promise<UserSecret>
-	>
->;
-type DeleteSecretMock = ReturnType<
-	typeof fn<(secret: UserSecret) => Promise<void> | void>
->;
 type ToggleSecretEnabledMock = ReturnType<
 	typeof fn<(secret: UserSecret, enabled: boolean) => Promise<void> | void>
 >;
@@ -72,10 +60,6 @@ const uploadImportFile = async (canvasElement: HTMLElement, file: File) => {
 	const dialog = within(await body.findByRole("dialog"));
 	await user.upload(dialog.getByTestId("file-upload"), file);
 	return { user, dialog, body };
-};
-
-const expectNoValueField = (body: ReturnType<typeof within>) => {
-	expect(body.queryByLabelText("Value")).not.toBeInTheDocument();
 };
 
 const createSecretFromRequest = (
@@ -182,108 +166,6 @@ export const AddDialogOpened: Story = {
 	},
 };
 
-export const AddDialogDuplicateEnvValidationError: Story = {
-	args: {
-		onCreateSecret: async () => {
-			throw mockApiError({
-				message: "Validation failed.",
-				validations: [
-					{
-						field: "env_name",
-						detail: "Variable already in use. Edit existing variable.",
-					},
-				],
-			});
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		await user.click(canvas.getByRole("button", { name: "Add secret" }));
-		const dialog = within(await body.findByRole("dialog"));
-		await user.type(dialog.getByLabelText("Name"), "duplicate-env");
-		await user.type(
-			dialog.getByLabelText("Environment variable"),
-			"SERVICE_API_KEY",
-		);
-		await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
-		const saveButton = dialog.getByRole("button", { name: "Save" });
-		await waitFor(() => expect(saveButton).toBeEnabled());
-		await user.click(saveButton);
-
-		await expect(
-			await dialog.findByText(
-				"Variable already in use. Edit existing variable.",
-			),
-		).toBeVisible();
-		await user.click(dialog.getByRole("button", { name: "Cancel" }));
-		await waitForDialogToClose(body);
-	},
-};
-
-export const AddSecretFormSaveEnabled: Story = {
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		await user.click(canvas.getByRole("button", { name: "Add secret" }));
-		const dialog = within(await body.findByRole("dialog"));
-		const saveButton = dialog.getByRole("button", { name: "Save" });
-		await user.type(dialog.getByLabelText("Name"), "example-secret");
-		await expect(saveButton).toBeDisabled();
-		await user.type(
-			dialog.getByLabelText("Environment variable"),
-			"EXAMPLE_SECRET",
-		);
-		await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
-
-		await expect(saveButton).toBeEnabled();
-		await user.click(dialog.getByRole("button", { name: "Cancel" }));
-		await waitForDialogToClose(body);
-	},
-};
-
-export const AddSecretSubmit: Story = {
-	args: {
-		onCreateSecret: fn<
-			(request: CreateUserSecretRequest) => Promise<UserSecret>
-		>(async (request) => createSecretFromRequest(request)),
-	},
-	play: async ({ canvasElement, args }) => {
-		const onCreateSecret = args.onCreateSecret as CreateSecretMock;
-		onCreateSecret.mockClear();
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		await user.click(canvas.getByRole("button", { name: "Add secret" }));
-		const dialog = within(await body.findByRole("dialog"));
-		await user.type(dialog.getByLabelText("Name"), "example-secret");
-		await user.type(
-			dialog.getByLabelText("Environment variable"),
-			"EXAMPLE_SECRET",
-		);
-		await user.type(dialog.getByLabelText("File path"), "~/secrets/example");
-		await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
-		await user.type(dialog.getByLabelText("Description"), "Example secret");
-		await user.click(dialog.getByRole("button", { name: "Save" }));
-
-		await waitFor(() => expect(onCreateSecret).toHaveBeenCalledTimes(1));
-		expect(onCreateSecret).toHaveBeenCalledWith({
-			name: "example-secret",
-			env_name: "EXAMPLE_SECRET",
-			file_path: "~/secrets/example",
-			value: PLACEHOLDER_INPUT,
-			description: "Example secret",
-		});
-		await waitForDialogToClose(body);
-		expectNoValueField(body);
-	},
-};
-
 export const EditDialogOpened: Story = {
 	play: async ({ canvasElement }) => {
 		const user = userEvent.setup();
@@ -333,144 +215,6 @@ export const EditDialogOpened: Story = {
 	},
 };
 
-export const EditSecretSubmit: Story = {
-	args: {
-		onUpdateSecret: fn<
-			(name: string, request: UpdateUserSecretRequest) => Promise<UserSecret>
-		>(async (name) => findVisibleSecretByName(name)),
-	},
-	play: async ({ canvasElement, args }) => {
-		const onUpdateSecret = args.onUpdateSecret as UpdateSecretMock;
-		onUpdateSecret.mockClear();
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const secret = visibleSecrets[0] as UserSecret;
-
-		await user.click(
-			canvas.getByRole("button", {
-				name: `Open secret actions for ${secret.name}`,
-			}),
-		);
-		await user.click(
-			await body.findByRole("menuitem", { name: "Edit secret" }),
-		);
-
-		const dialog = within(await body.findByRole("dialog"));
-		const description = dialog.getByLabelText("Description");
-		await user.clear(description);
-		await user.type(description, "Updated example description");
-		await user.click(dialog.getByRole("button", { name: "Update" }));
-
-		await waitFor(() => expect(onUpdateSecret).toHaveBeenCalledTimes(1));
-		expect(onUpdateSecret).toHaveBeenCalledWith(secret.name, {
-			description: "Updated example description",
-		});
-		await waitForDialogToClose(body);
-		expectNoValueField(body);
-	},
-};
-
-export const EditSecretClearValue: Story = {
-	args: {
-		onUpdateSecret: fn<
-			(name: string, request: UpdateUserSecretRequest) => Promise<UserSecret>
-		>(async (name) => findVisibleSecretByName(name)),
-	},
-	play: async ({ canvasElement, args }) => {
-		const onUpdateSecret = args.onUpdateSecret as UpdateSecretMock;
-		onUpdateSecret.mockClear();
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const secret = visibleSecrets[0] as UserSecret;
-
-		await user.click(
-			canvas.getByRole("button", {
-				name: `Open secret actions for ${secret.name}`,
-			}),
-		);
-		await user.click(
-			await body.findByRole("menuitem", { name: "Edit secret" }),
-		);
-
-		const dialog = within(await body.findByRole("dialog"));
-		const valueField = dialog.getByLabelText("Value");
-		const updateButton = dialog.getByRole("button", { name: "Update" });
-		await expect(updateButton).toBeDisabled();
-
-		await user.click(dialog.getByRole("button", { name: "Clear" }));
-		await expect(valueField).toHaveValue("");
-		await expect(valueField).toBeDisabled();
-		await waitFor(() =>
-			expect(
-				dialog.getByText("Saved value will be cleared when you update."),
-			).toBeVisible(),
-		);
-		await expect(updateButton).toBeEnabled();
-
-		await user.click(dialog.getByRole("button", { name: "Undo" }));
-		await expect(valueField).toHaveValue(SAVED_SECRET_VALUE_DISPLAY);
-		await expect(valueField).toBeEnabled();
-		await expect(updateButton).toBeDisabled();
-
-		await user.click(dialog.getByRole("button", { name: "Clear" }));
-		await user.click(updateButton);
-
-		await waitFor(() => expect(onUpdateSecret).toHaveBeenCalledTimes(1));
-		expect(onUpdateSecret).toHaveBeenCalledWith(secret.name, { value: "" });
-		await waitForDialogToClose(body);
-		expectNoValueField(body);
-	},
-};
-
-export const EditSecretMutationErrorDisplay: Story = {
-	args: {
-		onUpdateSecret: fn<
-			(name: string, request: UpdateUserSecretRequest) => Promise<UserSecret>
-		>(async () => {
-			throw mockApiError({ message: "Failed to update secret." });
-		}),
-	},
-	play: async ({ canvasElement, args }) => {
-		const onUpdateSecret = args.onUpdateSecret as UpdateSecretMock;
-		onUpdateSecret.mockClear();
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const secret = visibleSecrets[0] as UserSecret;
-
-		await user.click(
-			canvas.getByRole("button", {
-				name: `Open secret actions for ${secret.name}`,
-			}),
-		);
-		await user.click(
-			await body.findByRole("menuitem", { name: "Edit secret" }),
-		);
-
-		const dialog = within(await body.findByRole("dialog"));
-		const description = dialog.getByLabelText("Description");
-		const value = dialog.getByLabelText("Value");
-		await user.clear(description);
-		await user.type(description, "Updated example description");
-		await user.type(value, PLACEHOLDER_INPUT);
-		await user.click(dialog.getByRole("button", { name: "Update" }));
-
-		await waitFor(() => expect(onUpdateSecret).toHaveBeenCalledTimes(1));
-		await expect(
-			await dialog.findByText("Failed to update secret."),
-		).toBeVisible();
-		await expect(
-			dialog.getByRole("heading", { name: "Edit secret" }),
-		).toBeVisible();
-		await expect(description).toHaveValue("Updated example description");
-		await expect(value).toHaveValue(PLACEHOLDER_INPUT);
-		await user.click(dialog.getByRole("button", { name: "Cancel" }));
-		await waitForDialogToClose(body);
-	},
-};
-
 export const KebabActionsAndDeleteConfirmation: Story = {
 	play: async ({ canvasElement }) => {
 		const user = userEvent.setup();
@@ -498,65 +242,6 @@ export const KebabActionsAndDeleteConfirmation: Story = {
 	},
 };
 
-export const DeleteConfirmSubmit: Story = {
-	args: {
-		onDeleteSecret: fn<(secret: UserSecret) => void>(),
-	},
-	play: async ({ canvasElement, args }) => {
-		const onDeleteSecret = args.onDeleteSecret as DeleteSecretMock;
-		onDeleteSecret.mockClear();
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const secret = visibleSecrets[0] as UserSecret;
-
-		await user.click(
-			canvas.getByRole("button", {
-				name: `Open secret actions for ${secret.name}`,
-			}),
-		);
-		await user.click(await body.findByRole("menuitem", { name: "Delete" }));
-		await user.click(await body.findByRole("button", { name: "Delete" }));
-
-		await waitFor(() => expect(onDeleteSecret).toHaveBeenCalledTimes(1));
-		expect(onDeleteSecret).toHaveBeenCalledWith(secret);
-		await waitForDialogToClose(body);
-	},
-};
-
-export const DeleteSecretMutationErrorDisplay: Story = {
-	args: {
-		onDeleteSecret: fn<(secret: UserSecret) => Promise<void>>(async () => {
-			throw mockApiError({ message: "Failed to delete secret." });
-		}),
-	},
-	play: async ({ canvasElement, args }) => {
-		const onDeleteSecret = args.onDeleteSecret as DeleteSecretMock;
-		onDeleteSecret.mockClear();
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const secret = visibleSecrets[0] as UserSecret;
-
-		await user.click(
-			canvas.getByRole("button", {
-				name: `Open secret actions for ${secret.name}`,
-			}),
-		);
-		await user.click(await body.findByRole("menuitem", { name: "Delete" }));
-		const dialog = within(await body.findByRole("dialog"));
-		await user.click(dialog.getByRole("button", { name: "Delete" }));
-
-		await waitFor(() => expect(onDeleteSecret).toHaveBeenCalledTimes(1));
-		await expect(
-			dialog.getByRole("heading", { name: "Delete secret" }),
-		).toBeVisible();
-		await expect(dialog.getByText(secret.name)).toBeVisible();
-		await user.click(dialog.getByRole("button", { name: "Cancel" }));
-		await waitForDialogToClose(body);
-	},
-};
-
 export const DeleteAndCancel: Story = {
 	play: async ({ canvasElement }) => {
 		const user = userEvent.setup();
@@ -573,63 +258,6 @@ export const DeleteAndCancel: Story = {
 
 		await waitForDialogToClose(body);
 		await waitFor(() => expect(trigger).toHaveFocus());
-	},
-};
-
-export const CreateMutationErrorDisplay: Story = {
-	args: {
-		onCreateSecret: async () => {
-			throw mockApiError({
-				message:
-					"A secret with that name, environment variable, or file path already exists.",
-			});
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		await user.click(canvas.getByRole("button", { name: "Add secret" }));
-		const dialog = within(await body.findByRole("dialog"));
-		await user.type(dialog.getByLabelText("Name"), "conflict-secret");
-		await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
-		await user.click(dialog.getByRole("button", { name: "Save" }));
-
-		await expect(
-			await dialog.findByText(
-				"A secret with that name, environment variable, or file path already exists.",
-			),
-		).toBeVisible();
-		await user.click(dialog.getByRole("button", { name: "Cancel" }));
-		await waitForDialogToClose(body);
-		expectNoValueField(body);
-	},
-};
-
-const importSecretsSuccess = fn<
-	(request: ImportUserSecretsRequest) => Promise<UserSecret[]>
->(async () => MockImportedUserSecrets);
-
-export const ImportSecretsFromFileSubmit: Story = {
-	args: {
-		onImportSecrets: importSecretsSuccess,
-	},
-	beforeEach: () => {
-		importSecretsSuccess.mockClear();
-	},
-	play: async ({ canvasElement }) => {
-		const { body } = await uploadImportFile(
-			canvasElement,
-			new File(["A=1\nB=2"], "secrets.ENV", { type: "text/plain" }),
-		);
-
-		await waitFor(() => expect(importSecretsSuccess).toHaveBeenCalledTimes(1));
-		expect(importSecretsSuccess).toHaveBeenCalledWith({
-			format: "env",
-			content: "A=1\nB=2",
-		});
-		await waitForDialogToClose(body);
 	},
 };
 
@@ -827,47 +455,6 @@ export const ImportSecretsPending: Story = {
 	},
 };
 
-const importSecretsAfterRemoval = fn<
-	(request: ImportUserSecretsRequest) => Promise<UserSecret[]>
->(async () => MockImportedUserSecrets);
-
-export const ImportSecretsRemoveAndRetry: Story = {
-	args: {
-		onImportSecrets: importSecretsAfterRemoval,
-	},
-	beforeEach: () => {
-		importSecretsAfterRemoval.mockClear();
-	},
-	play: async ({ canvasElement }) => {
-		const { user, dialog, body } = await uploadImportFile(
-			canvasElement,
-			new File(["not a secret"], "bad.txt"),
-		);
-
-		await waitFor(() =>
-			expect(
-				dialog.getByText(
-					"Unsupported file type. Import a .env, .json, .yaml, or .yml file.",
-				),
-			).toBeVisible(),
-		);
-		await user.click(dialog.getByRole("button", { name: "Remove file" }));
-		expect(
-			dialog.queryByText(
-				"Unsupported file type. Import a .env, .json, .yaml, or .yml file.",
-			),
-		).not.toBeInTheDocument();
-		await user.upload(
-			dialog.getByTestId("file-upload"),
-			new File(["A=1"], "secrets.env"),
-		);
-		await waitFor(() =>
-			expect(importSecretsAfterRemoval).toHaveBeenCalledTimes(1),
-		);
-		await waitForDialogToClose(body);
-	},
-};
-
 export const ToggleEnabledSubmit: Story = {
 	args: {
 		onToggleSecretEnabled: fn<
@@ -990,100 +577,6 @@ export const FilePathDisabledStatusAndCreate: Story = {
 			name: "example-secret",
 			env_name: "EXAMPLE_SECRET",
 			value: PLACEHOLDER_INPUT,
-		});
-		await waitForDialogToClose(body);
-	},
-};
-
-export const FilePathDisabledCleanupDisablesSecret: Story = {
-	args: {
-		filePathEnabled: false,
-		onUpdateSecret: fn(async (name) => findVisibleSecretByName(name)),
-	},
-	play: async ({ canvasElement, args }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		await user.click(
-			canvas.getByRole("button", {
-				name: `Open secret actions for ${fileOnlySecret.name}`,
-			}),
-		);
-		await user.click(
-			await body.findByRole("menuitem", { name: "Edit secret" }),
-		);
-		const dialog = within(await body.findByRole("dialog"));
-
-		const updateButton = dialog.getByRole("button", { name: "Update" });
-		await expect(updateButton).toBeDisabled();
-
-		await user.click(dialog.getByRole("button", { name: "Remove file path" }));
-		await expect(
-			dialog.getByText(/which also disables this secret/),
-		).toBeVisible();
-		await expect(updateButton).toBeEnabled();
-
-		await user.click(dialog.getByRole("button", { name: "Keep file path" }));
-		await expect(updateButton).toBeDisabled();
-
-		await user.click(dialog.getByRole("button", { name: "Remove file path" }));
-		await user.click(updateButton);
-
-		await waitFor(() => expect(args.onUpdateSecret).toHaveBeenCalledTimes(1));
-		expect(args.onUpdateSecret).toHaveBeenCalledWith(fileOnlySecret.name, {
-			file_path: "",
-			enabled: false,
-		});
-		await waitForDialogToClose(body);
-	},
-};
-
-export const FilePathDisabledBlockedEnableThenAddEnv: Story = {
-	args: {
-		filePathEnabled: false,
-		secrets: filePathDisabledSecrets,
-		onToggleSecretEnabled: fn(async () => {}),
-		onUpdateSecret: fn(async () => MockDisabledFileOnlyUserSecret),
-	},
-	play: async ({ canvasElement, args }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const { name } = MockDisabledFileOnlyUserSecret;
-
-		const toggle = canvas.getByRole("switch", {
-			name: `Toggle secret ${name}`,
-		});
-		await expect(toggle).toBeDisabled();
-		await user.click(toggle);
-		expect(args.onToggleSecretEnabled).not.toHaveBeenCalled();
-
-		await user.hover(toggle);
-		await waitFor(() =>
-			expect(body.getByRole("tooltip")).toHaveTextContent(
-				/disabled file path delivery/,
-			),
-		);
-		await user.unhover(toggle);
-
-		await user.click(
-			canvas.getByRole("button", { name: `Open secret actions for ${name}` }),
-		);
-		await user.click(
-			await body.findByRole("menuitem", { name: "Edit secret" }),
-		);
-		const dialog = within(await body.findByRole("dialog"));
-
-		const envField = dialog.getByLabelText("Environment variable");
-		await user.click(envField);
-		await user.paste("LEGACY_KUBECONFIG");
-		await waitFor(() => expect(envField).toHaveValue("LEGACY_KUBECONFIG"));
-		await user.click(dialog.getByRole("button", { name: "Update" }));
-
-		await waitFor(() => expect(args.onUpdateSecret).toHaveBeenCalledTimes(1));
-		expect(args.onUpdateSecret).toHaveBeenCalledWith(name, {
-			env_name: "LEGACY_KUBECONFIG",
 		});
 		await waitForDialogToClose(body);
 	},

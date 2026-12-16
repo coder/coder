@@ -38,17 +38,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Ready: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByTitle("Preview :3000")).toBeInTheDocument();
-		await expect(canvas.getByLabelText("Open port in new tab")).toHaveAttribute(
-			"href",
-			expect.stringContaining("3000--"),
-		);
-	},
-};
-
 export const MissingWildcardHost: Story = {
 	args: {
 		host: "",

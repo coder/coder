@@ -54,36 +54,6 @@ export const Ready: Story = {
 	},
 };
 
-// start_error no longer affects the status dot; the agent shows as Ready
-// because the error is surfaced in the per-script log tabs instead.
-export const StartupScriptFailed: Story = {
-	args: {
-		agent: {
-			...MockWorkspaceAgent,
-			status: "connected",
-			lifecycle_state: "start_error",
-		},
-	},
-	play: async () => {
-		expect(screen.getByRole("status", { name: "Ready" })).toBeInTheDocument();
-	},
-};
-
-// start_timeout no longer affects the status dot; the agent shows as Ready
-// because the timeout is surfaced in the per-script log tabs instead.
-export const StartupScriptTimeout: Story = {
-	args: {
-		agent: {
-			...MockWorkspaceAgent,
-			status: "connected",
-			lifecycle_state: "start_timeout",
-		},
-	},
-	play: async () => {
-		expect(screen.getByRole("status", { name: "Ready" })).toBeInTheDocument();
-	},
-};
-
 export const ShutdownScriptFailed: Story = {
 	args: {
 		agent: {

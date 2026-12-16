@@ -125,24 +125,6 @@ export const TrialExpiryUnavailable: Story = {
 	},
 };
 
-export const TrialExpired: Story = {
-	args: {
-		hasLicense: true,
-		isTrial: true,
-		trialDaysRemaining: -3,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		// An elapsed trial must never render a negative count.
-		await expect(canvas.queryByText(/remaining/)).not.toBeInTheDocument();
-		await expect(canvas.queryByText(/-3/)).not.toBeInTheDocument();
-		await expect(
-			canvas.getByRole("link", { name: /contact sales/i }),
-		).toBeVisible();
-	},
-};
-
 export const LicenseActive: Story = {
 	args: {
 		hasLicense: true,

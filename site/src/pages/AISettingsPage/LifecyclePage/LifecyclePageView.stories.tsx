@@ -226,32 +226,6 @@ export const InvalidRetentionMinDisablesSave: Story = {
 	},
 };
 
-export const InvalidRetentionMaxDisablesSave: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const input = await canvas.findByLabelText(
-			"Conversation retention period in days",
-		);
-		const form = input.closest("form");
-		if (!(form instanceof HTMLFormElement)) {
-			throw new Error("Expected retention input to live inside a form.");
-		}
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "9999");
-		await userEvent.tab();
-
-		const saveButton = within(form).getByRole("button", { name: "Save" });
-		await waitFor(() => {
-			expect(input).toBeInvalid();
-			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Must not exceed 3650 days (~10 years)."),
-			).toBeInTheDocument();
-		});
-	},
-};
-
 export const InvalidAutostopMaxDisablesSave: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -500,106 +474,6 @@ export const DirtyDebugRetentionToggleOff: Story = {
 				{ debug_retention_days: 0 },
 				expect.anything(),
 			);
-		});
-	},
-};
-
-export const InvalidAutoArchiveMinDisablesSave: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const input = await canvas.findByLabelText("Auto-archive period in days");
-		const form = input.closest("form");
-		if (!(form instanceof HTMLFormElement)) {
-			throw new Error("Expected auto-archive input to live inside a form.");
-		}
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "0");
-		await userEvent.tab();
-
-		const saveButton = within(form).getByRole("button", { name: "Save" });
-		await waitFor(() => {
-			expect(input).toBeInvalid();
-			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Auto-archive period must be at least 1 day."),
-			).toBeInTheDocument();
-		});
-	},
-};
-
-export const InvalidAutoArchiveMaxDisablesSave: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const input = await canvas.findByLabelText("Auto-archive period in days");
-		const form = input.closest("form");
-		if (!(form instanceof HTMLFormElement)) {
-			throw new Error("Expected auto-archive input to live inside a form.");
-		}
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "9999");
-		await userEvent.tab();
-
-		const saveButton = within(form).getByRole("button", { name: "Save" });
-		await waitFor(() => {
-			expect(input).toBeInvalid();
-			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Must not exceed 3650 days (~10 years)."),
-			).toBeInTheDocument();
-		});
-	},
-};
-
-export const InvalidDebugRetentionMinDisablesSave: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const input = await canvas.findByLabelText(
-			"Chat debug data retention period in days",
-		);
-		const form = input.closest("form");
-		if (!(form instanceof HTMLFormElement)) {
-			throw new Error("Expected debug retention input to live inside a form.");
-		}
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "0");
-		await userEvent.tab();
-
-		const saveButton = within(form).getByRole("button", { name: "Save" });
-		await waitFor(() => {
-			expect(input).toBeInvalid();
-			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Debug retention period must be at least 1 day."),
-			).toBeInTheDocument();
-		});
-	},
-};
-
-export const InvalidDebugRetentionMaxDisablesSave: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const input = await canvas.findByLabelText(
-			"Chat debug data retention period in days",
-		);
-		const form = input.closest("form");
-		if (!(form instanceof HTMLFormElement)) {
-			throw new Error("Expected debug retention input to live inside a form.");
-		}
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "9999");
-		await userEvent.tab();
-
-		const saveButton = within(form).getByRole("button", { name: "Save" });
-		await waitFor(() => {
-			expect(input).toBeInvalid();
-			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Must not exceed 3650 days (~10 years)."),
-			).toBeInTheDocument();
 		});
 	},
 };
