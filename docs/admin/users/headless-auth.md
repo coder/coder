@@ -69,4 +69,16 @@ Refer to [Token expiration and revocation](https://docs.github.com/en/authentica
 
 To remove the connection, send `DELETE /api/v2/users/{user}/external-auth/{externalauth}`.
 
+For a GitHub provider, the default revoke URL ends in `/grant`.
+With that URL, this request revokes every token that GitHub issued to the application for the connected GitHub account.
+Every other Coder user connected to the same GitHub account through this provider loses access until you connect that user again.
+Those users can include other service accounts and your own user.
+To revoke only the token of the connection that you remove, set the revoke URL of the provider to the GitHub endpoint that deletes one token:
+
+```dotenv
+CODER_EXTERNAL_AUTH_0_REVOKE_URL=https://api.github.com/applications/<CLIENT ID>/token
+```
+
+Refer to [Delete an app token](https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-token) in the GitHub documentation.
+
 To connect a Model Context Protocol (MCP) server for a service account, refer to [MCP server permissions](../../coder-agents/platform-controls/mcp-servers.md#permissions).
