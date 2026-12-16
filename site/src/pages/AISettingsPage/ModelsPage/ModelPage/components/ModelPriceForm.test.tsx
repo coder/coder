@@ -2,7 +2,10 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderComponent } from "#/testHelpers/renderHelpers";
-import { mockAIModelOrgPrice } from "../../testFixtures";
+import {
+	mockAIModelOrgPrice,
+	mockAIModelSiteWidePrice,
+} from "../../testFixtures";
 import { ModelPriceForm, type ModelPriceFormProps } from "./ModelPriceForm";
 
 const renderForm = (props: Partial<ModelPriceFormProps> = {}) => {
@@ -11,6 +14,7 @@ const renderForm = (props: Partial<ModelPriceFormProps> = {}) => {
 	const form = (current: Partial<ModelPriceFormProps>) => (
 		<ModelPriceForm
 			orgPrice={null}
+			siteWidePrice={null}
 			onSave={onSave}
 			onRemove={onRemove}
 			isSaving={false}
@@ -72,10 +76,11 @@ describe("ModelPriceForm", () => {
 		expect(onSave).not.toHaveBeenCalled();
 	});
 
-	it("removes the organization price", async () => {
+	it("removes the organization price while editing it", async () => {
 		const user = userEvent.setup();
 		const { onSave, onRemove } = renderForm({ orgPrice: mockAIModelOrgPrice });
 
+		await user.clear(screen.getByLabelText("Input"));
 		await user.click(
 			screen.getByRole("button", { name: "Remove organization price" }),
 		);
@@ -172,6 +177,21 @@ describe("ModelPriceForm", () => {
 		});
 
 		expect(screen.getByLabelText("Input")).toHaveValue("3");
+	});
+
+	it("doesn't copy the site-wide price into a new organization price", async () => {
+		const user = userEvent.setup();
+		const { onSave } = renderForm({ siteWidePrice: mockAIModelSiteWidePrice });
+
+		await user.type(screen.getByLabelText("Output"), "4");
+		await user.click(screen.getByRole("button", { name: "Save price" }));
+
+		expect(onSave).toHaveBeenCalledWith({
+			input_price: null,
+			output_price: 4_000_000,
+			cache_read_price: null,
+			cache_write_price: null,
+		});
 	});
 
 	it("doesn't save a price too large to store", async () => {
