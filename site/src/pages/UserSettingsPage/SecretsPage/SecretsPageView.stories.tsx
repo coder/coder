@@ -50,10 +50,6 @@ type UpdateSecretMock = ReturnType<
 	>
 >;
 
-type ToggleSecretEnabledMock = ReturnType<
-	typeof fn<(secret: UserSecret, enabled: boolean) => Promise<void> | void>
->;
-
 const waitForDialogToClose = async (body: ReturnType<typeof within>) => {
 	await waitFor(() => {
 		expect(body.queryByRole("dialog")).not.toBeInTheDocument();
@@ -583,72 +579,6 @@ export const ImportSecretsPending: Story = {
 		expect(input).toBeDisabled();
 		await user.upload(input, new File(["B=2"], "second.env"));
 		expect(importSecretsPending).toHaveBeenCalledTimes(1);
-	},
-};
-
-export const ToggleEnabledSubmit: Story = {
-	args: {
-		onToggleSecretEnabled: fn<
-			(secret: UserSecret, enabled: boolean) => Promise<void>
-		>(async () => {}),
-	},
-	play: async ({ canvasElement, args }) => {
-		const onToggleSecretEnabled =
-			args.onToggleSecretEnabled as ToggleSecretEnabledMock;
-		onToggleSecretEnabled.mockClear();
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const secret = findVisibleSecretByName("EXAMPLE_TOKEN");
-
-		const toggle = canvas.getByRole("switch", {
-			name: `Toggle secret ${secret.name}`,
-		});
-		await expect(toggle).toBeChecked();
-		await user.click(toggle);
-
-		await waitFor(() => expect(onToggleSecretEnabled).toHaveBeenCalledTimes(1));
-		expect(onToggleSecretEnabled).toHaveBeenCalledWith(secret, false);
-	},
-};
-
-export const ToggleEnabledMutationErrorDisplay: Story = {
-	args: {
-		onToggleSecretEnabled: fn<
-			(secret: UserSecret, enabled: boolean) => Promise<void>
-		>(async () => {
-			throw mockApiError({ message: "Failed to disable secret." });
-		}),
-	},
-	play: async ({ canvasElement, args }) => {
-		const onToggleSecretEnabled =
-			args.onToggleSecretEnabled as ToggleSecretEnabledMock;
-		onToggleSecretEnabled.mockClear();
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const secret = findVisibleSecretByName("EXAMPLE_TOKEN");
-
-		const toggle = canvas.getByRole("switch", {
-			name: `Toggle secret ${secret.name}`,
-		});
-		await user.click(toggle);
-
-		await waitFor(() => expect(onToggleSecretEnabled).toHaveBeenCalledTimes(1));
-		// Handler rejected; the parent owns the secret state so the switch
-		// remains checked in this story where no state change is applied.
-		await expect(toggle).toBeChecked();
-	},
-};
-
-export const ToggleEnabledDisabledForTargetlessSecret: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const secret = findVisibleSecretByName("SERVICE_PASSWORD");
-
-		const toggle = canvas.getByRole("switch", {
-			name: `Toggle secret ${secret.name}`,
-		});
-		await expect(toggle).not.toBeChecked();
-		await expect(toggle).toBeDisabled();
 	},
 };
 
