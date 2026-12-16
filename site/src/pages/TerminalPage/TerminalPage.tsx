@@ -23,7 +23,7 @@ import { isFramed } from "#/utils/frame";
 import { pageTitle } from "#/utils/page";
 import { openMaybePortForwardedURL } from "#/utils/portForward";
 import { generateConnectionSessionId, generateUUID } from "#/utils/random";
-import { getMatchingAgentOrFirst } from "#/utils/workspace";
+import { getMatchingAgentOrFirst, getWorkspaceAgents } from "#/utils/workspace";
 import { TerminalCommandConsentDialog } from "./TerminalCommandConsentDialog";
 
 // The user may not see the consent dialog in a frame, so a framed
@@ -45,6 +45,7 @@ const TerminalPage: React.FC = () => {
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
 	const [exitCode, setExitCode] = useState<number>();
+	const [shellTitle, setShellTitle] = useState("");
 	const [commandConfirmed, setCommandConfirmed] = useState(false);
 	const [searchParams] = useSearchParams();
 	const isDebugging = searchParams.has("debug");
@@ -174,6 +175,7 @@ const TerminalPage: React.FC = () => {
 		nextSearchParams.set("reconnect", generateUUID());
 		navigate({ search: nextSearchParams.toString() }, { replace: true });
 		setCommandConfirmed(false);
+		setShellTitle("");
 		setConnectionStatus("initializing");
 	};
 
@@ -202,12 +204,28 @@ const TerminalPage: React.FC = () => {
 		};
 	}, [appIcon]);
 
+	// Name the agent only when the workspace has several, so the common
+	// single-agent title stays short.
+	const showAgentName =
+		workspace.data !== undefined &&
+		getWorkspaceAgents(workspace.data).length > 1;
+	const terminalContext = [
+		showAgentName ? workspaceAgent?.name : undefined,
+		containerName,
+	]
+		.filter(Boolean)
+		.join("/");
+	const terminalLabel = app?.display_name || "Terminal";
+	const defaultTitle = terminalContext
+		? `${terminalLabel} (${terminalContext})`
+		: terminalLabel;
+
 	return (
 		<ThemeOverride theme={theme}>
 			{workspace.data && (
 				<title>
 					{pageTitle(
-						app?.display_name || "Terminal",
+						shellTitle.trim() || defaultTitle,
 						`${workspace.data.owner_name}/${workspace.data.name}`,
 					)}
 				</title>
@@ -223,6 +241,7 @@ const TerminalPage: React.FC = () => {
 					containerUser={containerUser}
 					onStatusChange={setConnectionStatus}
 					onExit={setExitCode}
+					onTitleChange={setShellTitle}
 					onError={handleTerminalError}
 					reconnectionToken={reconnectionToken}
 					sessionId={sessionId}

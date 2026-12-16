@@ -56,6 +56,11 @@ type WorkspaceTerminalProps = {
 	onExit?: (exitCode: number | undefined) => void;
 	onError?: (error: Error) => void;
 	onContentReady?: () => void;
+	/**
+	 * Called when the running program sets the window title with an OSC 0 or
+	 * OSC 2 escape sequence. An empty title asks to clear a previous one.
+	 */
+	onTitleChange?: (title: string) => void;
 	reconnectionToken: string;
 	/**
 	 * The session ID correlates all logs, requests, and telemetry for this
@@ -98,6 +103,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	onExit,
 	onError,
 	onContentReady,
+	onTitleChange,
 	reconnectionToken,
 	sessionId,
 	baseUrl,
@@ -130,6 +136,9 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	});
 	const handleContentReady = useEffectEvent(() => {
 		onContentReady?.();
+	});
+	const handleTitleChange = useEffectEvent((title: string) => {
+		onTitleChange?.(title);
 	});
 	const [terminal, setTerminal] = useState<Terminal>();
 	const { copyToClipboard, readFromClipboard } = useClipboard();
@@ -343,6 +352,10 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 		// right-click paste anyway.
 		nextTerminal.onSelectionChange(() => {
 			copySelection();
+		});
+
+		nextTerminal.onTitleChange((title) => {
+			handleTitleChange(title);
 		});
 
 		nextTerminal.open(mountNode);
