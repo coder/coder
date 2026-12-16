@@ -357,16 +357,19 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - name: Check Go version
+        run: IGNORE_NIX=true ./scripts/check_go_versions.sh
+
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
-          install-args: "go node pnpm helm aqua:crate-ci/typos"
+          install-args: "go node pnpm helm terraform aqua:crate-ci/typos"
 
       - name: Install pnpm dependencies
         uses: ./.github/actions/pnpm-install
 
       - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint go:github.com/coder/paralleltestctx/cmd/paralleltestctx go:github.com/rhysd/actionlint/cmd/actionlint
+        run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint go:github.com/coder/paralleltestctx/cmd/paralleltestctx go:github.com/rhysd/actionlint/cmd/actionlint go:mvdan.cc/sh/v3/cmd/shfmt
 
       - name: Get golangci-lint cache dir
         run: |
@@ -403,8 +406,9 @@ jobs:
       - name: Verify helm version
         run: helm version --short
 
+      # make fmt runs go mod tidy, so fetch modules the same way, under retry.
       - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod tidy
 
       # A fresh checkout leaves generated files such as
       # coderd/database/dump.sql older than their inputs, so make would
@@ -415,6 +419,7 @@ jobs:
         run: make gen/mark-fresh > /dev/null
 
       - name: make lint
+        id: make-lint
         # Bound concurrent lint targets to keep peak memory below the runner limit.
         run: make --output-sync=line -j"$(nproc)" lint
         env:
@@ -423,6 +428,14 @@ jobs:
           # the base branch tip (kept by fetch-depth: 2). Other events compare
           # HEAD with itself, so the pass reports nothing.
           GO_LINT_NEW_CODE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
+
+      # Formatting rewrites files that the lint targets read, so it runs
+      # after them rather than in the same make invocation. It also runs when
+      # make lint fails, so one run reports both kinds of problem.
+      - name: make fmt
+        if: ${{ !cancelled() && (steps.make-lint.outcome == 'success' || steps.make-lint.outcome == 'failure') }}
+        timeout-minutes: 7
+        run: make --output-sync -j fmt
 
       - name: Save golangci-lint cache
         # Only the default branch is trusted to write the cache, so PR
@@ -440,6 +453,7 @@ jobs:
         shell: bash
 
       - name: Check for unstaged files
+        if: ${{ !cancelled() && (steps.make-lint.outcome == 'success' || steps.make-lint.outcome == 'failure') }}
         run: ./scripts/check_unstaged.sh
         shell: bash
 
@@ -530,42 +544,6 @@ jobs:
         with:
           name: gen-postgres-logs
           path: ${{ runner.temp }}/postgres.log
-
-  fmt:
-    needs: changes
-    if: needs.changes.outputs.offlinedocs-only == 'false' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Check Go version
-        run: IGNORE_NIX=true ./scripts/check_go_versions.sh
-
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go node pnpm terraform"
-
-      - name: Install pnpm dependencies
-        uses: ./.github/actions/pnpm-install
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:mvdan.cc/sh/v3/cmd/shfmt
-
-      - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod tidy
-
-      - name: make fmt
-        timeout-minutes: 7
-        run: make --output-sync -j -B fmt
-
-      - name: Check for unstaged files
-        run: ./scripts/check_unstaged.sh
 
   # This job is not in `required`. Depot's macOS capacity is not fully
   # elastic, so the job can queue for many minutes before it starts
@@ -1436,7 +1414,6 @@ jobs:
     timeout-minutes: 5
     needs:
       - changes
-      - fmt
       - lint
       - lint-docs
       - lint-actions
@@ -1458,7 +1435,6 @@ jobs:
         run: | # zizmor: ignore[template-injection] We're just reading needs.x.result here, no risk of injection
           echo "Checking required checks"
           echo "- changes: ${{ needs.changes.result }}"
-          echo "- fmt: ${{ needs.fmt.result }}"
           echo "- lint: ${{ needs.lint.result }}"
           echo "- lint-docs: ${{ needs.lint-docs.result }}"
           echo "- lint-actions: ${{ needs.lint-actions.result }}"
