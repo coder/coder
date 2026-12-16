@@ -17,14 +17,19 @@ def report():
     counts = {f'worker-{i}': [] for i in range(workers)}
     snapshots = {}
     seal_ms = []
-    seal_bytes = 0
+    seal_bytes = retired = unmatched = 0
     for i, worker in enumerate(counts):
         root = (tmp / 'postgres' / str(i) if os.environ['RUNNER_OS'] == 'Linux'
                 else Path(os.environ['NATIVE_PG']) / 'data')
         cache = root / 'pg_fastclone'
         if not cache.is_dir():
             raise SystemExit('missing fastclone data directory')
-        for ready in cache.glob('template-*-*/ready'):
+        # RC2 renames ready to retired on template access. Existing clones
+        # still reference the immutable snapshot; rename preserves its mtime.
+        for ready in cache.glob('template-*-*/*'):
+            if ready.name not in ('ready', 'retired'):
+                continue
+            retired += ready.name == 'retired'
             _, oid, _ = ready.parent.name.split('-')
             files = [p.stat() for p in (ready.parent / 'lower').iterdir() if p.is_file()]
             published = ready.stat().st_mtime_ns // 1000
@@ -54,7 +59,7 @@ def report():
                 continue
             windows = snapshots.get((worker, int(oid)), [])
             if kind == 'cow' and not windows:
-                raise SystemExit('clone does not match a sealed template on its worker')
+                unmatched += 1
             if kind == 'fallback' and any(int(start) <= end and int(start) + int(elapsed) >= begin
                                           for begin, end in windows):
                 overlap += 1
@@ -72,14 +77,23 @@ def report():
     print('::notice::Workers accelerated/eligible ' + ' '.join(
         f"{i}={v.count('cow')}/{len(v)}" for i, v in enumerate(counts.values())))
     print(f'::notice::Seals n={len(seal_ms)} MiB={seal_bytes/2**20:.2f} '
-          f'file_span_ms_p50={pct(seal_ms,50):.2f} max={max(seal_ms,default=0):.2f}')
+          f'retired={retired} unmatched={unmatched} file_span_ms_p50={pct(seal_ms,50):.2f} max={max(seal_ms,default=0):.2f}')
     if private:
         files, sizes = zip(*private)
         print(f'::notice::Private relation sample n={len(private)} mean_files={mean(files):.1f} '
               f'source_KiB_mean={mean(sizes)/1024:.1f} p95={pct(sizes,95)/1024:.1f}')
+    if unmatched:
+        raise SystemExit('clone does not match a sealed template on its worker')
     if not cow:
         raise SystemExit('no accelerated Coder template clones observed')
 
 
 if __name__ == '__main__':
-    report()
+    try:
+        report()
+    except SystemExit as err:
+        print(f'::error::Clone report: {err}')
+        raise
+    except Exception as err:
+        print(f'::error::Clone report: {type(err).__name__} at line {err.__traceback__.tb_next.tb_lineno}')
+        raise
