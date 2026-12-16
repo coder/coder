@@ -239,6 +239,86 @@ describe("AgentChatInput", () => {
 		expect(onSend).not.toHaveBeenCalled();
 	});
 
+	describe("with a model that takes no images", () => {
+		const mockTextOnlyModel = {
+			...modelOptions[0],
+			id: "model-config-text-only",
+			displayName: "GLM-5.2",
+			imageInput: false,
+		};
+		const refusal =
+			"GLM-5.2 doesn't take images. Remove the image attachments or select another model.";
+		type Draft = {
+			selectedModel?: string;
+			mediaType?: string;
+			uploadStatus?: "uploaded" | "error";
+			editingKind?: "queued";
+			warning?: string;
+		};
+
+		it.each<{ name: string; draft?: Draft; sends: number; says?: string }>([
+			{ name: "holds a draft that has an image", sends: 0, says: refusal },
+			{
+				name: "keeps the caller's warning next to its own",
+				draft: { warning: "Check this prompt." },
+				sends: 0,
+				says: `${refusal} Check this prompt.`,
+			},
+			{
+				name: "sends a draft that has a PDF",
+				draft: { mediaType: "application/pdf" },
+				sends: 1,
+			},
+			{
+				name: "sends an image to a model that does not say",
+				draft: { selectedModel: modelOptions[0].id },
+				sends: 1,
+			},
+			{
+				name: "sends a draft whose image failed to upload",
+				draft: { uploadStatus: "error" },
+				sends: 1,
+			},
+			{
+				name: "saves the edit of a queued message",
+				draft: { editingKind: "queued" },
+				sends: 1,
+			},
+		])("$name", async ({ draft = {}, sends, says = "" }) => {
+			const user = userEvent.setup();
+			const onSend = vi.fn();
+			const attachment = createMockFile(
+				"attachment",
+				draft.mediaType ?? "image/png",
+			);
+
+			renderInput(
+				<AgentChatInput
+					{...inputProps}
+					onSend={onSend}
+					modelOptions={[modelOptions[0], mockTextOnlyModel]}
+					selectedModel={draft.selectedModel ?? mockTextOnlyModel.id}
+					attachments={[attachment]}
+					uploadStates={
+						new Map([
+							[attachment, { status: draft.uploadStatus ?? "uploaded" }],
+						])
+					}
+					editingKind={draft.editingKind}
+					warning={draft.warning}
+				/>,
+			);
+			const textbox = screen.getByRole("textbox", { name: "Chat message" });
+			await user.click(textbox);
+			await user.paste("What is this?");
+			await waitFor(() => expect(textbox).toHaveTextContent("What is this?"));
+			await user.keyboard("{Enter}");
+
+			expect(onSend).toHaveBeenCalledTimes(sends);
+			expect(textbox).toHaveAccessibleDescription(says);
+		});
+	});
+
 	it("offers the chat organization's skills in the slash menu", async () => {
 		const user = userEvent.setup();
 		const inputRef = createRef<ChatMessageInputRef>();

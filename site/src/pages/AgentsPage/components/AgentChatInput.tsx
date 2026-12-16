@@ -71,6 +71,7 @@ import {
 import {
 	chatAttachmentAcceptAttribute,
 	isChatAttachmentFile,
+	isRasterImageMediaType,
 	shouldRouteFileToWorkspace,
 } from "../utils/chatAttachments";
 import type { ChatSlashCommand } from "../utils/slashCommands";
@@ -133,6 +134,46 @@ const workspaceRequiredAttachmentMessage =
 	"This file type is uploaded into the chat's workspace. Attach a running workspace to the chat, then try again.";
 const workspaceUploadPendingSendMessage =
 	"Wait for the current message to finish sending, then add the file again.";
+
+// A queued message keeps its own model unless the edit changes it, so the
+// picker does not name the model that gets the draft.
+const draftModelOption = (
+	modelOptions: readonly ModelSelectorOption[],
+	selectedModel: string,
+	editingKind: EditingTarget["kind"] | undefined,
+): ModelSelectorOption | undefined =>
+	editingKind === "queued"
+		? undefined
+		: modelOptions.find((option) => option.id === selectedModel);
+
+const imageInputRefusal = (
+	model: ModelSelectorOption | undefined,
+	attachments: readonly File[],
+	uploadStates: Map<File, UploadState> | undefined,
+): string | undefined => {
+	if (model?.imageInput !== false) {
+		return undefined;
+	}
+	// A send skips an image whose upload failed.
+	const sendsImage = attachments.some(
+		(file) =>
+			isRasterImageMediaType(file.type) &&
+			uploadStates?.get(file)?.status !== "error",
+	);
+	return sendsImage
+		? `${model.displayName} doesn't take images. Remove the image attachments or select another model.`
+		: undefined;
+};
+
+const attachmentsHoldSend = (
+	refusal: string | undefined,
+	attachments: readonly File[],
+	uploadStates: Map<File, UploadState> | undefined,
+	workspaceUploads: readonly WorkspaceFileUpload[],
+): boolean =>
+	refusal !== undefined ||
+	attachments.some((file) => isUploadInProgress(uploadStates?.get(file))) ||
+	workspaceUploads.some(isWorkspaceUploadInProgress);
 
 type AgentChatInputProps = {
 	onSend: (message: string, busyBehavior?: TypesGen.ChatBusyBehavior) => void;
@@ -305,6 +346,33 @@ const PlusMenuSubmenuPanel: React.FC<PlusMenuSubmenuPanelProps> = ({
 		</button>
 		<Separator className="my-1" />
 		{children}
+	</div>
+);
+
+type ComposerWarningsProps = {
+	id: string;
+	messages: readonly (string | undefined)[];
+};
+
+// The status region stays mounted while it has no message. A message that
+// mounts together with its region is not announced reliably.
+const ComposerWarnings: React.FC<ComposerWarningsProps> = ({
+	id,
+	messages,
+}) => (
+	<div id={id} role="status">
+		{messages.map(
+			(message) =>
+				message && (
+					<div
+						key={message}
+						className="flex items-start gap-1.5 border-b border-border/70 px-3 py-1.5 text-xs text-content-warning"
+					>
+						<TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+						{message}
+					</div>
+				),
+		)}
 	</div>
 );
 
@@ -780,9 +848,14 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 		}
 	}, [isLoading, lockWhileLoading]);
 	const workspaceUploadEntries = workspaceUploads?.uploads ?? [];
-	const hasActiveUploads =
-		attachments.some((file) => isUploadInProgress(uploadStates?.get(file))) ||
-		workspaceUploadEntries.some(isWorkspaceUploadInProgress);
+	const model = draftModelOption(modelOptions, selectedModel, editingKind);
+	const imageRefusal = imageInputRefusal(model, attachments, uploadStates);
+	const isSendHeldByAttachments = attachmentsHoldSend(
+		imageRefusal,
+		attachments,
+		uploadStates,
+		workspaceUploadEntries,
+	);
 	// Deferred workspace entries upload during submit, so they count as
 	// sendable content just like finished uploads. In deferred mode
 	// failed entries stay sendable too: the next send re-uploads them
@@ -808,7 +881,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 		!isLoading &&
 		hasModelOptions &&
 		hasSendableContent &&
-		!hasActiveUploads;
+		!isSendHeldByAttachments;
 	const submit = (busyBehavior?: TypesGen.ChatBusyBehavior) => {
 		const text = internalRef.current?.getValue()?.trim() ?? "";
 
@@ -820,7 +893,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 			!isDisabled &&
 			!isReadOnly &&
 			!isLoading &&
-			!hasActiveUploads &&
+			!isSendHeldByAttachments &&
 			enterSendsHead &&
 			onPromoteQueuedMessage
 		) {
@@ -833,7 +906,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 			isDisabled ||
 			isReadOnly ||
 			isLoading ||
-			hasActiveUploads ||
+			isSendHeldByAttachments ||
 			!hasModelOptions
 		) {
 			return;
@@ -977,7 +1050,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	// recording also takes precedence over history editing. A queued edit
 	// does not start a turn, so it takes the slot like a draft.
 	const draftOccupiesSlot =
-		hasSendableContent || hasActiveUploads || speech.isRecording;
+		hasSendableContent || isSendHeldByAttachments || speech.isRecording;
 	const editingHoldsStop = editingKind === "history" && !speech.isRecording;
 	const canShowProjectActions =
 		showProjectActions &&
@@ -1059,7 +1132,8 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 					isEditorKeyboardFocused && "ring-2 ring-content-link",
 					showAgentSetupNotice && "sm:bg-surface-secondary",
 					isDragging && "ring-2 ring-content-link/40",
-					(isEditingMessage || warning) && "shadow-(--shadow-border-warning)",
+					(isEditingMessage || imageRefusal || warning) &&
+						"shadow-(--shadow-border-warning)",
 				)}
 				onKeyDown={handleComposerKeyDown}
 				onFocus={(event) => {
@@ -1089,15 +1163,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 						className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 ring-2 ring-content-link animate-flash"
 					/>
 				)}
-				{warning && (
-					<div
-						id={warningId}
-						className="flex items-start gap-1.5 border-b border-border/70 px-3 py-1.5 text-xs text-content-warning"
-					>
-						<TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
-						{warning}
-					</div>
-				)}
+				<ComposerWarnings id={warningId} messages={[imageRefusal, warning]} />
 				{isEditingMessage && (
 					<div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5">
 						<span className="flex items-center gap-1.5 text-xs text-content-warning">
@@ -1149,7 +1215,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 					}
 					onPaste={resetPromptCycle}
 					aria-label="Chat message"
-					aria-describedby={warning ? warningId : undefined}
+					aria-describedby={warningId}
 					className="min-h-15 sm:min-h-24 w-full resize-none bg-transparent px-3 py-2 font-sans text-[13px] leading-relaxed text-content-primary placeholder:text-content-secondary disabled:cursor-not-allowed disabled:opacity-70"
 					placeholder={placeholder}
 					initialValue={initialValue}

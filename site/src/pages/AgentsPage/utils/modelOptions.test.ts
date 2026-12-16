@@ -461,6 +461,7 @@ describe("getModelOptionsFromModels", () => {
 				model: "gpt-4o",
 				displayName: "GPT-4o (Fast)",
 				contextLimit: 128_000,
+				imageInput: true,
 			},
 			expect.objectContaining({ id: "config-2" }),
 		]);
@@ -508,6 +509,7 @@ describe("getModelOptionsFromModels", () => {
 				model: "gpt-4o",
 				displayName: "GPT-4o",
 				contextLimit: 0,
+				imageInput: true,
 			},
 			{
 				id: "config-effort",
@@ -520,8 +522,27 @@ describe("getModelOptionsFromModels", () => {
 				contextLimit: 0,
 				reasoningEffortDefault: "low",
 				reasoningEfforts: ["low", "medium", "high", "xhigh"],
+				imageInput: true,
 			},
 		]);
+	});
+
+	it("carries a model that takes no images as such", () => {
+		const options = getModelOptionsFromModels(
+			[
+				createConfig({
+					id: "config-text-only",
+					ai_provider_id: "prov-openai",
+					model: "gpt-oss-120b",
+					image_input: false,
+				}),
+			],
+			createCatalog([{ provider: "openai", available: true }]),
+			providerInfoByID,
+			testOrganizationID,
+		);
+
+		expect(options.map((option) => option.imageInput)).toEqual([false]);
 	});
 
 	it("excludes models whose providers are unavailable", () => {
@@ -1145,6 +1166,7 @@ describe("resolveModelSelector", () => {
 				model: "gpt-4o",
 				displayName: "GPT-4o",
 				contextLimit: 128_000,
+				imageInput: true,
 			},
 		]);
 	});
