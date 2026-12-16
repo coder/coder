@@ -38,6 +38,15 @@ type Broker struct {
 	// until the process exits, the broker sends it the requests described in
 	// cleaner.go.
 	cleaner io.WriteCloser
+	// cleanerAcks receives a byte from the cleaner for every drop it handled.
+	cleanerAcks io.Reader
+	// dropMu guards pendingDrops, the drop requests not yet acknowledged.
+	dropMu       sync.Mutex
+	pendingDrops int
+	// maxPendingDrops bounds pendingDrops, so that the databases tests no
+	// longer use cannot pile up when PostgreSQL drops them slower than tests
+	// create them, and few are left to drop if the process is killed.
+	maxPendingDrops int
 	// poolSize is the most databases the cleaner keeps cloned ahead of
 	// demand.
 	poolSize int
@@ -208,12 +217,38 @@ func (b *Broker) sendCleaner(req, arg string) error {
 	return err
 }
 
+// requestDrop asks the cleaner to drop dbName. If maxPendingDrops requests
+// are outstanding, it first waits for the cleaner to finish one. It returns
+// false if the cleaner is gone.
+func (b *Broker) requestDrop(dbName string) bool {
+	b.dropMu.Lock()
+	defer b.dropMu.Unlock()
+	if b.cleaner == nil {
+		return false
+	}
+	for b.pendingDrops >= b.maxPendingDrops {
+		// At most pendingDrops acknowledgements are unread, so this never
+		// consumes one that a later request is owed.
+		buf := make([]byte, b.pendingDrops)
+		n, err := b.cleanerAcks.Read(buf)
+		b.pendingDrops -= n
+		if err != nil {
+			return false
+		}
+	}
+	if err := b.sendCleaner(cleanerReqDrop, dbName); err != nil {
+		return false
+	}
+	b.pendingDrops++
+	return true
+}
+
 func (b *Broker) clean(t TBSubset, dbName string) func() {
 	return func() {
 		// The cleaner process drops the database in the background, so the
 		// test does not wait for it. It also tracks the database in
 		// test_databases and drops it on exit if the request is lost.
-		if err := b.sendCleaner(cleanerReqDrop, dbName); err == nil {
+		if b.requestDrop(dbName) {
 			return
 		}
 		// Close can return before PostgreSQL finishes disconnecting. If DROP
@@ -295,8 +330,9 @@ func (b *Broker) init(t TBSubset) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		parallel := testParallelism()
-		b.cleaner, err = startCleaner(ctx, t, b.uuid, coderTestingParams.DSN(), parallel)
+		b.cleaner, b.cleanerAcks, err = startCleaner(ctx, t, b.uuid, coderTestingParams.DSN(), parallel)
 		b.poolSize = poolMax(parallel)
+		b.maxPendingDrops = 2 * parallel
 		if err != nil {
 			return xerrors.Errorf("start test db cleaner: %w", err)
 		}

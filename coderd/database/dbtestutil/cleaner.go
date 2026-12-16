@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,7 +39,8 @@ const (
 	// name, a space, and a database name.
 	//
 	// cleanerReqDrop asks the cleaner to drop a test database the test no
-	// longer uses.
+	// longer uses. The cleaner writes one byte to stdout when it is done, so
+	// the broker can bound how many drops are outstanding.
 	cleanerReqDrop = "drop"
 	// cleanerReqTake reports that a test claimed a copy of the named template
 	// from the pool.
@@ -69,10 +71,10 @@ func init() {
 
 // startCleaner starts the cleaner in a subprocess. holdThis is an opaque reference that needs to be kept from being
 // garbage collected until we are done with all test databases (e.g. the end of the process).
-func startCleaner(ctx context.Context, _ TBSubset, parentUUID uuid.UUID, dsn string, parallel int) (holdThis io.WriteCloser, err error) {
+func startCleaner(ctx context.Context, _ TBSubset, parentUUID uuid.UUID, dsn string, parallel int) (holdThis io.WriteCloser, acks io.Reader, err error) {
 	bin, err := os.Executable()
 	if err != nil {
-		return nil, xerrors.Errorf("could not get executable path: %w", err)
+		return nil, nil, xerrors.Errorf("could not get executable path: %w", err)
 	}
 	cmd := exec.Command(bin)
 	cmd.Env = append(os.Environ(),
@@ -82,22 +84,23 @@ func startCleaner(ctx context.Context, _ TBSubset, parentUUID uuid.UUID, dsn str
 		fmt.Sprintf("%s=%d", envCleanerParallel, parallel),
 	)
 
-	// The broker sends requests over the stdin pipe. When this process exits, the pipe is closed by the OS and this
+	// The broker sends requests over the stdin pipe and reads drop
+	// acknowledgements from the stdout pipe. When this process exits, the pipe is closed by the OS and this
 	// triggers the cleaner to drop every database that is left. We need to hang on to a reference to it so that it
 	// doesn't get garbage collected and trigger cleanup early.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, xerrors.Errorf("failed to open stdin pipe: %w", err)
+		return nil, nil, xerrors.Errorf("failed to open stdin pipe: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, xerrors.Errorf("failed to open stdout pipe: %w", err)
+		return nil, nil, xerrors.Errorf("failed to open stdout pipe: %w", err)
 	}
 	// uncomment this to see log output from the cleaner
 	// cmd.Stderr = os.Stderr
 	err = cmd.Start()
 	if err != nil {
-		return nil, xerrors.Errorf("failed to start broker: %w", err)
+		return nil, nil, xerrors.Errorf("failed to start broker: %w", err)
 	}
 	outCh := make(chan []byte, 1)
 	errCh := make(chan error, 1)
@@ -113,14 +116,14 @@ func startCleaner(ctx context.Context, _ TBSubset, parentUUID uuid.UUID, dsn str
 	select {
 	case <-ctx.Done():
 		_ = cmd.Process.Kill()
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	case err := <-errCh:
-		return nil, xerrors.Errorf("failed to read db test cleaner output: %w", err)
+		return nil, nil, xerrors.Errorf("failed to read db test cleaner output: %w", err)
 	case out := <-outCh:
 		if string(out) != cleanerRespOK {
-			return nil, xerrors.Errorf("db test cleaner error: %s", string(out))
+			return nil, nil, xerrors.Errorf("db test cleaner error: %s", string(out))
 		}
-		return stdin, nil
+		return stdin, stdout, nil
 	}
 }
 
@@ -128,6 +131,8 @@ type cleaner struct {
 	parentUUID uuid.UUID
 	logger     slog.Logger
 	db         *sql.DB
+	// acks receives a byte for every drop request handled.
+	acks io.Writer
 	// copyClause is the STRATEGY clause for cloning templates.
 	copyClause string
 	poolMax    int
@@ -224,7 +229,7 @@ func (c *cleaner) serve(stdin io.Reader) {
 	for scanner.Scan() {
 		req, name, ok := strings.Cut(scanner.Text(), " ")
 		if !ok || !cleanerIdentifier.MatchString(name) {
-			c.logger.Error(ctx, "invalid request", slog.F("request", scanner.Text()))
+			c.logger.Error(ctx, "invalid cleaner request", slog.F("request", scanner.Text()))
 			continue
 		}
 		switch req {
@@ -237,11 +242,11 @@ func (c *cleaner) serve(stdin io.Reader) {
 				c.drop(ctx, name)
 			}()
 		case cleanerReqTake:
-			c.topUp(name, false)
+			c.poolTaken(name)
 		case cleanerReqMiss:
-			c.topUp(name, true)
+			c.poolMissed(name)
 		default:
-			c.logger.Error(ctx, "unknown request", slog.F("request", scanner.Text()))
+			c.logger.Error(ctx, "unknown cleaner request", slog.F("request", scanner.Text()))
 		}
 	}
 	c.logger.Debug(ctx, "stdin closed")
@@ -267,6 +272,9 @@ func (c *cleaner) drop(ctx context.Context, name string) {
 			break
 		}
 	}
+	// Acknowledge failures too: the broker only counts outstanding requests.
+	// The write fails once the parent has exited, which is harmless.
+	defer func() { _, _ = c.acks.Write([]byte{'.'}) }()
 	if _, err := c.db.ExecContext(ctx, "DROP DATABASE "+name); err != nil {
 		c.logger.Error(ctx, "error dropping database", slog.Error(err), slog.F("name", name))
 		return
@@ -276,24 +284,42 @@ func (c *cleaner) drop(ctx context.Context, name string) {
 	}
 }
 
-// topUp records that a test claimed a copy of templateName from the pool, or
-// found none, and starts cloning until the pool reaches its target.
-func (c *cleaner) topUp(templateName string, miss bool) {
+// poolTaken records that a test claimed a copy of templateName from the
+// pool and starts cloning a replacement.
+func (c *cleaner) poolTaken(templateName string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stopping || c.poolMax <= 0 {
-		return
-	}
+	p := c.pool(templateName)
+	p.available = max(p.available-1, 0)
+	c.topUp(templateName, p)
+}
+
+// poolMissed records that a test found no copy of templateName in the pool,
+// grows the pool, and starts cloning until it reaches its target.
+func (c *cleaner) poolMissed(templateName string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.pool(templateName)
+	p.misses++
+	p.target = min(c.poolMax, p.misses-1)
+	c.topUp(templateName, p)
+}
+
+// pool returns the pool state for templateName. c.mu must be held.
+func (c *cleaner) pool(templateName string) *templatePool {
 	p, ok := c.pools[templateName]
 	if !ok {
 		p = &templatePool{}
 		c.pools[templateName] = p
 	}
-	if miss {
-		p.misses++
-		p.target = min(c.poolMax, p.misses-1)
-	} else {
-		p.available = max(p.available-1, 0)
+	return p
+}
+
+// topUp starts cloning templateName until the pool reaches its target. c.mu
+// must be held.
+func (c *cleaner) topUp(templateName string, p *templatePool) {
+	if c.stopping || c.poolMax <= 0 {
+		return
 	}
 	for ; p.available < p.target; p.available++ {
 		c.fillWG.Add(1)
@@ -410,7 +436,10 @@ func RunCleaner() {
 		_ = os.Stdout.Close()
 		return
 	}
+	// Stdout stays open for drop acknowledgements. Writing to it after the
+	// parent exits must not kill the cleaner with SIGPIPE before it cleans up.
+	signal.Ignore(syscall.SIGPIPE)
+	c.acks = os.Stdout
 	_, _ = fmt.Fprint(os.Stdout, cleanerRespOK)
-	_ = os.Stdout.Close()
 	c.waitAndClean()
 }
