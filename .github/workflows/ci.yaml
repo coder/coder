@@ -1034,6 +1034,7 @@ jobs:
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '8' || '4' }}
           skip-packages: "./coderd"
           race-detection: "true"
+          test-count: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
@@ -1108,6 +1109,7 @@ jobs:
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '32' || '8' }}
           test-packages: "./coderd"
           race-detection: "true"
+          test-count: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
