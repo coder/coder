@@ -560,23 +560,6 @@ const isHiddenProviderResult = (part: TypesGen.ChatMessagePart): boolean =>
 export const rowMessageIds = (row: TimelineRow): readonly number[] =>
 	row.type === "live" ? [] : (row.entry.mergedFrom ?? [row.entry.message.id]);
 
-/**
- * chatd persists a tool batch's attachments as an assistant message of their
- * own, so a file is not model output.
- */
-const isModelOutput = (block: RenderBlock) => block.type !== "file";
-
-const rowSteps = (row: TimelineRow): readonly (number | "live")[] =>
-	row.type === "live" ? ["live"] : rowMessageIds(row);
-
-const isProviderExecutedPart = (part: TypesGen.ChatMessagePart): boolean =>
-	(part.type === "tool-call" || part.type === "tool-result") &&
-	Boolean(part.provider_executed);
-
-/** Citations count as a search: some providers cite without one. */
-const isToolCallOrCitation = (block: RenderBlock) =>
-	block.type === "tool" || block.type === "sources";
-
 type PiecePosition = { rowIndex: number; pieceIndex: number };
 
 type DraftSlice = {
@@ -685,8 +668,16 @@ export const groupWorkingBlocks = (
 		}
 		const row = rows[rowIndex];
 		open.containsLiveRow ||= row.type === "live";
-		if (rowPieces[rowIndex]?.pieces[pieceIndex].blocks.some(isModelOutput)) {
-			for (const step of rowSteps(row)) {
+		// chatd persists a tool batch's attachments as an assistant message of
+		// their own, so a file is not model output.
+		if (
+			rowPieces[rowIndex]?.pieces[pieceIndex].blocks.some(
+				(block) => block.type !== "file",
+			)
+		) {
+			const steps =
+				row.type === "live" ? (["live"] as const) : rowMessageIds(row);
+			for (const step of steps) {
 				open.steps.add(step);
 			}
 		}
@@ -757,7 +748,10 @@ export const groupWorkingBlocks = (
 					draftOfTool.set(block.id, draft);
 				}
 			}
-			draft.hasToolCallOrSearch ||= piece.blocks.some(isToolCallOrCitation);
+			// Citations count as a search: some providers cite without one.
+			draft.hasToolCallOrSearch ||= piece.blocks.some(
+				(block) => block.type === "tool" || block.type === "sources",
+			);
 		}
 		openAfter[rowIndex] = open;
 	}
@@ -842,7 +836,11 @@ export const groupWorkingBlocks = (
 				continue;
 			}
 			// Provider-executed parts can render no piece, so their message counts here.
-			if (entry.message.role === "assistant" && isProviderExecutedPart(part)) {
+			if (
+				entry.message.role === "assistant" &&
+				(part.type === "tool-call" || part.type === "tool-result") &&
+				part.provider_executed
+			) {
 				draft.steps.add(entry.message.id);
 			}
 			draft.times.push(...getPartTimestamps(part));
