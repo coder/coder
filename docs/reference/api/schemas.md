@@ -10924,9 +10924,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ### Properties
 
-| Name  | Type   | Required | Restrictions | Description                                                                                |
-|-------|--------|----------|--------------|--------------------------------------------------------------------------------------------|
-| `url` | string | false    |              | URL starts the flow. The browser that visits it must hold the cookie set by this response. |
+| Name  | Type   | Required | Restrictions | Description                                                                                                                |
+|-------|--------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------|
+| `url` | string | false    |              | URL starts the flow in the browser that opens it. The browser must be logged in to Coder as the user who sent the request. |
 
 ## codersdk.ExternalAuthDevice
 

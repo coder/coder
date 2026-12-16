@@ -68,8 +68,8 @@ func WithOAuth2MergeState() ExtractOAuth2Option {
 // WithOAuth2ConnectState lets the oidc_merge_state query parameter supply the
 // OAuth2 state, which the flow that connects a provider for a named account
 // needs. Only values with OAuth2ConnectStatePrefix are accepted. Use it only
-// on callbacks whose handler verifies the signed connect cookie for these
-// states.
+// on routes where an earlier middleware verifies the signed connect flow for
+// these states.
 func WithOAuth2ConnectState() ExtractOAuth2Option {
 	return func(o *extractOAuth2Options) {
 		o.clientStatePrefix = OAuth2ConnectStatePrefix

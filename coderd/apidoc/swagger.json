@@ -14029,7 +14029,7 @@
 		},
 		"/api/v2/users/{user}/external-auth/{externalauth}/connect": {
 			"post": {
-				"description": "Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser.\nThe user must be you or a service account.\nA service account cannot log in to the dashboard, so you connect the provider for the service account.\nThe response sets a cookie that the callback needs, so the flow completes only in the browser that sent the request.\nFor a provider that uses the device flow, the route returns a 400 status code: use the device route instead.",
+				"description": "Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser.\nThe user must be you or a service account.\nA service account cannot log in to the dashboard, so you connect the provider for the service account.\nOpen the URL in a browser that is logged in to Coder as the user who sent this request.\nFor a provider that uses the device flow, the route returns a 400 status code: use the device route instead.",
 				"consumes": ["application/json"],
 				"produces": ["application/json"],
 				"tags": ["Git"],
@@ -26625,7 +26625,7 @@
 			"type": "object",
 			"properties": {
 				"url": {
-					"description": "URL starts the flow. The browser that visits it must hold the cookie\nset by this response.",
+					"description": "URL starts the flow in the browser that opens it. The browser must be\nlogged in to Coder as the user who sent the request.",
 					"type": "string"
 				}
 			}

@@ -288,7 +288,7 @@ curl -X POST http://coder-server:8080/api/v2/users/{user}/external-auth/{externa
 Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser.
 The user must be you or a service account.
 A service account cannot log in to the dashboard, so you connect the provider for the service account.
-The response sets a cookie that the callback needs, so the flow completes only in the browser that sent the request.
+Open the URL in a browser that is logged in to Coder as the user who sent this request.
 For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
 
 > Body parameter

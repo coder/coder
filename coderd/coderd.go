@@ -1320,6 +1320,7 @@ func New(options *Options) *API {
 				r.Route(fmt.Sprintf("/%s/callback", externalAuthConfig.ID), func(r chi.Router) {
 					r.Use(
 						apiKeyMiddlewareRedirect,
+						api.externalAuthConnectFlow(externalAuthConfig.ID),
 						httpmw.ExtractOAuth2(&externalAuthConnectConfig{externalAuthConfig}, options.HTTPClient, options.DeploymentValues.HTTPCookies, nil, externalAuthConfig.CodeChallengeMethodsSupported, nil, "", httpmw.WithOAuth2ConnectState()),
 					)
 					r.Get("/", api.externalAuthCallback(externalAuthConfig))

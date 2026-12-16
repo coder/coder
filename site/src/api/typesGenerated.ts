@@ -6671,8 +6671,8 @@ export interface ExternalAuthConnectRequest {
 // From codersdk/externalauth.go
 export interface ExternalAuthConnectResponse {
 	/**
-	 * URL starts the flow. The browser that visits it must hold the cookie
-	 * set by this response.
+	 * URL starts the flow in the browser that opens it. The browser must be
+	 * logged in to Coder as the user who sent the request.
 	 */
 	readonly url: string;
 }

@@ -1,6 +1,7 @@
 package coderd
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -126,7 +127,7 @@ func (api *API) externalAuthByID(w http.ResponseWriter, r *http.Request) {
 // @Description Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser.
 // @Description The user must be you or a service account.
 // @Description A service account cannot log in to the dashboard, so you connect the provider for the service account.
-// @Description The response sets a cookie that the callback needs, so the flow completes only in the browser that sent the request.
+// @Description Open the URL in a browser that is logged in to Coder as the user who sent this request.
 // @Description For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
 // @ID connect-external-auth-for-user
 // @Security CoderSessionToken
@@ -201,15 +202,9 @@ func (api *API) postUserExternalAuthConnect(rw http.ResponseWriter, r *http.Requ
 	}
 	startURL.RawQuery = url.Values{
 		"oidc_merge_state": {state},
+		"connect":          {token},
 		"redirect":         {httpapi.SafeRedirectPath(req.Redirect)},
 	}.Encode()
-	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
-		Name:     codersdk.ExternalAuthConnectCookie,
-		Value:    token,
-		Path:     "/",
-		MaxAge:   int(cryptokeys.ExternalAuthConnectTokenDuration.Seconds()),
-		HttpOnly: true,
-	}))
 
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ExternalAuthConnectResponse{URL: startURL.String()})
 }
@@ -413,9 +408,9 @@ func (api *API) externalAuthCallback(externalAuthConfig *externalauth.Config) ht
 		aReq, commitAudit := api.auditExternalAuthLink(rw, r, database.AuditActionWrite, externalAuthConfig.ID)
 		defer commitAudit()
 
-		accountID, username, ok := api.externalAuthCallbackAccount(rw, r, externalAuthConfig.ID, state.StateString)
-		if !ok {
-			return
+		accountID, username := httpmw.APIKey(r).UserID, httpmw.UserAuthorization(ctx).FriendlyName
+		if account, ok := ctx.Value(externalAuthConnectAccountKey{}).(externalAuthConnectAccount); ok {
+			accountID, username = account.id, account.username
 		}
 
 		extra, err := externalAuthConfig.GenerateTokenExtra(state.Token)
@@ -441,45 +436,79 @@ func (api *API) externalAuthCallback(externalAuthConfig *externalauth.Config) ht
 	}
 }
 
-// externalAuthCallbackAccount returns the user the callback saves the link
-// for. It writes the response when it returns false.
-func (api *API) externalAuthCallbackAccount(rw http.ResponseWriter, r *http.Request, providerID, state string) (uuid.UUID, string, bool) {
-	ctx := r.Context()
-	// Only a state with the prefix may name another user, and only through
-	// the signed cookie of the POST that started the flow. A cookie left by
-	// an abandoned flow must not redirect a flow without the prefix.
-	if !strings.HasPrefix(state, externalAuthConnectStatePrefix) {
-		return httpmw.APIKey(r).UserID, httpmw.UserAuthorization(ctx).FriendlyName, true
-	}
+type externalAuthConnectAccount struct {
+	id       uuid.UUID
+	username string
+}
 
-	cookie, err := r.Cookie(codersdk.ExternalAuthConnectCookie)
-	var claims externalAuthConnectClaims
-	if err == nil {
-		err = jwtutils.Verify(ctx, api.ExternalAuthConnectKeyCache, cookie.Value, &claims, jwtutils.WithVerifyExpected(jwt.Expected{
-			Issuer: api.DeploymentID,
-			Time:   api.Clock.Now(),
-		}))
-	}
-	if err == nil && (claims.State != state || claims.ProviderID != providerID) {
-		err = xerrors.New("cookie is for another state or provider")
-	}
-	if err != nil {
-		api.Logger.Debug(ctx, "external auth connect cookie does not match the callback", slog.Error(err))
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "This external auth flow is missing or expired. Start it again.",
+type externalAuthConnectAccountKey struct{}
+
+// externalAuthConnectFlow handles a flow that the connect endpoint started
+// for a named account. The start URL carries the signed flow. The browser
+// that opens it keeps the flow as a cookie, and the callback saves the link
+// for the account in that cookie. A state without the prefix always saves
+// for the caller, whatever cookie an abandoned flow left behind. This must
+// run before the OAuth2 middleware, so that a refused flow is neither
+// redirected to the provider nor has its code exchanged.
+func (api *API) externalAuthConnectFlow(providerID string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			query := r.URL.Query()
+			starting := query.Get("code") == ""
+			state, token := query.Get("state"), ""
+			if starting {
+				state, token = query.Get("oidc_merge_state"), query.Get("connect")
+			} else if cookie, err := r.Cookie(codersdk.ExternalAuthConnectCookie); err == nil {
+				token = cookie.Value
+			}
+			if !strings.HasPrefix(state, externalAuthConnectStatePrefix) {
+				next.ServeHTTP(rw, r)
+				return
+			}
+
+			var claims externalAuthConnectClaims
+			err := jwtutils.Verify(ctx, api.ExternalAuthConnectKeyCache, token, &claims, jwtutils.WithVerifyExpected(jwt.Expected{
+				Issuer: api.DeploymentID,
+				Time:   api.Clock.Now(),
+			}))
+			if err == nil && (claims.State != state || claims.ProviderID != providerID) {
+				err = xerrors.New("flow is for another state or provider")
+			}
+			if err != nil {
+				api.Logger.Debug(ctx, "external auth connect flow does not match the request", slog.Error(err))
+				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+					Message: "This external auth flow is missing or expired. Start it again.",
+				})
+				return
+			}
+			setCookie := func(value string, maxAge int) {
+				http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
+					Name:     codersdk.ExternalAuthConnectCookie,
+					Value:    value,
+					Path:     "/",
+					MaxAge:   maxAge,
+					HttpOnly: true,
+				}))
+			}
+			if !starting {
+				// A cookie that fails the checks above may belong to a newer
+				// flow, so only the flow that owns the cookie clears it.
+				setCookie("", -1)
+			}
+			username, ok := api.authorizeConnectionCallback(rw, r, claims.StartedBy, claims.AccountID)
+			if !ok {
+				return
+			}
+			if starting {
+				setCookie(token, int(cryptokeys.ExternalAuthConnectTokenDuration.Seconds()))
+			}
+			next.ServeHTTP(rw, r.WithContext(context.WithValue(ctx, externalAuthConnectAccountKey{}, externalAuthConnectAccount{
+				id:       claims.AccountID,
+				username: username,
+			})))
 		})
-		return uuid.Nil, "", false
 	}
-	// A cookie that fails the checks above may belong to a newer flow, so
-	// only the flow that owns the cookie clears it.
-	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
-		Name:     codersdk.ExternalAuthConnectCookie,
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-	}))
-	username, ok := api.authorizeConnectionCallback(rw, r, claims.StartedBy, claims.AccountID)
-	return claims.AccountID, username, ok
 }
 
 // saveExternalAuthLink saves the token as the link of the user. It writes the
