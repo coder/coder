@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scoped API key coverage matrix</title>
+<style>
+  :root {
+    --bg: #fff; --fg: #1a1a1a; --muted: #5f6368; --line: #dadce0; --panel: #f6f7f8;
+    --good: #1e7e34; --good-bg: #d9f2de; --warn: #8a5a00; --warn-bg: #fdeeba;
+    --bad: #a12622; --bad-bg: #f9d7d5; --info: #1a56a8; --info-bg: #dbe8fb; --none-bg: #e8eaed;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c; --fg: #e8eaed; --muted: #a0a4ab; --line: #3a3d44; --panel: #1f2227;
+      --good: #8fdc9f; --good-bg: #1e3b26; --warn: #f2cf73; --warn-bg: #45390f;
+      --bad: #f3a19c; --bad-bg: #4a1f1d; --info: #9cc1f5; --info-bg: #1c3355; --none-bg: #2c2f35;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--fg);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; }
+  p.meta, p.note { color: var(--muted); margin: 0 0 6px; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 10px; }
+  .group { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
+  .group h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .tile { display: inline-block; min-width: 86px; padding: 6px 10px; margin: 0 6px 6px 0; border-radius: 6px;
+    border: 1px solid transparent; cursor: pointer; background: var(--none-bg); color: var(--fg); text-align: left; font: inherit; }
+  .tile b { display: block; font-size: 20px; }
+  .tile.on { border-color: var(--fg); }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; white-space: nowrap; background: var(--none-bg); }
+  .s-covered, .s-match, .s-both { background: var(--good-bg); color: var(--good); }
+  .s-partial, .s-custom, .s-recorded, .s-unknown { background: var(--warn-bg); color: var(--warn); }
+  .s-uncovered, .s-mismatch, .s-unenforced, .s-read-only-write { background: var(--bad-bg); color: var(--bad); }
+  .s-static { background: var(--info-bg); color: var(--info); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  select, input[type=search] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--fg); }
+  input[type=search] { flex: 1; min-width: 220px; }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { background: var(--panel); position: sticky; top: 0; cursor: pointer; white-space: nowrap; font-size: 12px; }
+  tr:last-child td { border-bottom: 0; }
+  td.path { white-space: nowrap; }
+  .pair { display: inline-block; margin: 0 4px 3px 0; padding: 0 5px; border-radius: 4px; background: var(--good-bg); color: var(--good); }
+  .pair.missing { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+  .pair.soft { opacity: .7; }
+  .method { font-weight: 600; font-size: 12px; }
+  #heat td, #heat th { padding: 3px 6px; font-size: 12px; cursor: default; }
+  #heat td.cell { text-align: center; min-width: 34px; }
+  #heat .ext { background: var(--good-bg); color: var(--good); }
+  #heat .int { background: var(--bad-bg); color: var(--bad); }
+  #heat .unused { background: var(--none-bg); color: var(--muted); }
+  details { margin-top: 4px; color: var(--muted); }
+  .legend span { margin-right: 14px; }
+</style>
+</head>
+<body>
+<h1>Scoped API key coverage matrix</h1>
+<p class="meta">Generated on {{.GeneratedAt}} from commit <code>{{.Commit}}</code>. Internal report, not product documentation.</p>
+<p class="note">For each REST operation: the RBAC pairs it requires, whether an API key scope grants them, and whether the actions match the HTTP method. Operations not authenticated with an API key are hidden unless selected.</p>
+
+<h2>Summary</h2>
+<div class="tiles" id="tiles"></div>
+
+<h2>Operations <span id="count" class="pill"></span></h2>
+<div class="controls">
+  <input type="search" id="q" placeholder="Filter by path, scope, handler, or summary" aria-label="Filter operations">
+  <select id="f-tag" aria-label="Tag"></select>
+  <select id="f-method" aria-label="HTTP method"></select>
+  <label><input type="checkbox" id="f-all"> Include operations without API key auth</label>
+</div>
+<p class="note legend">
+  <span><span class="pair">scope exists</span></span>
+  <span><span class="pair missing">no scope</span></span>
+  <span><code>?</code> needed by only some requests</span>
+  <span><code>~</code> applied as a list filter</span>
+</p>
+<div class="scroll"><table id="ops"><thead></thead><tbody></tbody></table></div>
+
+<h2>Scope catalog</h2>
+<p class="note">Each cell is one RBAC pair. Green: requestable as a scope. Red: required by at least one operation, not requestable. Grey: not requestable and not seen on any operation. The number is how many API key operations require the pair.</p>
+<div class="scroll"><table id="heat"><thead></thead><tbody></tbody></table></div>
+
+<script>
+const DATA = {{.Data}};
+</script>
+<script>
+(function () {
+  "use strict";
+  const el = (tag, props, children) => {
+    const node = document.createElement(tag);
+    Object.assign(node, props || {});
+    (children || []).forEach((c) => node.append(c));
+    return node;
+  };
+  const pill = (value) => el("span", { className: "pill s-" + value.replace("/", ""), textContent: value });
+
+  const state = { q: "", tag: "", method: "", all: false, scope_status: "", method_status: "", confidence: "", sort: "path", desc: false };
+  const groups = [
+    ["scope_status", "Scope support", ["covered", "partial", "uncovered", "unenforced", "unknown"]],
+    ["method_status", "Method match", ["match", "custom", "mismatch", "read-only-write", "n/a"]],
+    ["confidence", "Confidence", ["both", "recorded", "static", "none"]],
+  ];
+  const apiKeyOps = DATA.operations.filter((op) => op.api_key);
+
+  function renderTiles() {
+    const root = document.getElementById("tiles");
+    root.replaceChildren();
+    groups.forEach(([key, title, values]) => {
+      const group = el("div", { className: "group" }, [el("h3", { textContent: title })]);
+      values.forEach((value) => {
+        const n = apiKeyOps.filter((op) => op[key] === value).length;
+        const tile = el("button", { className: "tile s-" + value.replace("/", "") + (state[key] === value ? " on" : ""), type: "button" },
+          [el("b", { textContent: String(n) }), value]);
+        tile.setAttribute("aria-pressed", String(state[key] === value));
+        tile.addEventListener("click", () => {
+          state[key] = state[key] === value ? "" : value;
+          render();
+        });
+        group.append(tile);
+      });
+      root.append(group);
+    });
+  }
+
+  function pairNode(pair) {
+    let text = pair.resource + ":" + pair.action;
+    if (pair.conditional) text += "?";
+    if (pair.filter) text += "~";
+    const node = el("code", { className: "pair" + (pair.external ? "" : " missing") + (pair.conditional || pair.filter ? " soft" : ""), textContent: text });
+    node.title = "class: " + pair.class + ", source: " + pair.source +
+      (pair.source === "static" ? "" : ", seen in " + Math.round(pair.share * 100) + "% of recorded requests");
+    return node;
+  }
+
+  const columns = [
+    ["method", "Method", (op) => el("span", { className: "method", textContent: op.method.toUpperCase() })],
+    ["path", "Path", (op) => {
+      const cell = el("span", {}, [el("code", { textContent: op.path })]);
+      const extra = [];
+      if (op.summary) extra.push(op.summary);
+      if (op.handler) extra.push("handler: " + op.handler);
+      if (op.ok_requests) extra.push("recorded requests: " + op.ok_requests);
+      if (op.system && op.system.length) extra.push("as system: " + op.system.join(", "));
+      if (op.static_only && op.static_only.length) extra.push("static only: " + op.static_only.join(", "));
+      if (op.denied && op.denied.length) extra.push("denied but tolerated: " + op.denied.join(", "));
+      if (op.unresolved && op.unresolved.length) extra.push("unresolved: " + op.unresolved.join("; "));
+      if (extra.length) {
+        const details = el("details", {}, [el("summary", { textContent: "details" })]);
+        extra.forEach((line) => details.append(el("div", { textContent: line })));
+        cell.append(details);
+      }
+      return cell;
+    }],
+    ["tag", "Tag", (op) => op.tag],
+    ["required", "Required pairs", (op) => el("span", {}, (op.required || []).map(pairNode))],
+    ["composites", "Composite scopes", (op) => el("span", {}, (op.composites || []).map((c) => el("code", { className: "pair", textContent: c })))],
+    ["scope_status", "Scope", (op) => pill(op.scope_status)],
+    ["method_status", "Method match", (op) => pill(op.method_status)],
+    ["confidence", "Confidence", (op) => pill(op.confidence)],
+  ];
+
+  function sortValue(op, key) {
+    if (key === "required") return (op.required || []).length;
+    if (key === "composites") return (op.composites || []).length;
+    return op[key] || "";
+  }
+
+  function visible() {
+    const q = state.q.toLowerCase();
+    return DATA.operations.filter((op) => {
+      if (!state.all && !op.api_key) return false;
+      if (state.tag && op.tag !== state.tag) return false;
+      if (state.method && op.method !== state.method) return false;
+      for (const [key] of groups) {
+        if (state[key] && op[key] !== state[key]) return false;
+      }
+      if (!q) return true;
+      const hay = [op.path, op.summary, op.handler, op.operation_id, op.tag,
+        (op.required || []).map((p) => p.resource + ":" + p.action).join(" "),
+        (op.composites || []).join(" ")].join(" ").toLowerCase();
+      return hay.includes(q);
+    }).sort((a, b) => {
+      const x = sortValue(a, state.sort), y = sortValue(b, state.sort);
+      const order = x < y ? -1 : x > y ? 1 : a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+      return state.desc ? -order : order;
+    });
+  }
+
+  function renderTable() {
+    const head = document.querySelector("#ops thead");
+    head.replaceChildren(el("tr", {}, columns.map(([key, title]) => {
+      const th = el("th", { textContent: title + (state.sort === key ? (state.desc ? " ▼" : " ▲") : ""), scope: "col" });
+      th.addEventListener("click", () => {
+        state.desc = state.sort === key ? !state.desc : false;
+        state.sort = key;
+        renderTable();
+      });
+      return th;
+    })));
+    const rows = visible();
+    document.getElementById("count").textContent = rows.length + " of " + DATA.operations.length;
+    document.querySelector("#ops tbody").replaceChildren(...rows.map((op) =>
+      el("tr", {}, columns.map(([key, , cell]) => el("td", { className: key === "path" ? "path" : "" }, [cell(op)])))));
+  }
+
+  function renderHeat() {
+    const actions = [...new Set(DATA.catalog.flatMap((r) => r.actions.map((a) => a.action)))].sort();
+    document.querySelector("#heat thead").replaceChildren(el("tr", {},
+      [el("th", { textContent: "Resource" }), el("th", { textContent: ":*" })].concat(actions.map((a) => el("th", { textContent: a })))));
+    document.querySelector("#heat tbody").replaceChildren(...DATA.catalog.map((resource) => {
+      const byAction = new Map(resource.actions.map((a) => [a.action, a]));
+      const cells = [el("td", {}, [el("code", { textContent: resource.resource })]),
+        el("td", { className: "cell " + (resource.wildcard ? "ext" : ""), textContent: resource.wildcard ? "yes" : "" })];
+      actions.forEach((name) => {
+        const action = byAction.get(name);
+        if (!action) { cells.push(el("td", { className: "cell" })); return; }
+        const kind = action.external ? "ext" : action.operations > 0 ? "int" : "unused";
+        const cell = el("td", { className: "cell " + kind, textContent: String(action.operations) });
+        cell.title = resource.resource + ":" + name + (action.external ? " is requestable" : " is internal only") +
+          (action.composites && action.composites.length ? "; in " + action.composites.join(", ") : "");
+        cells.push(cell);
+      });
+      return el("tr", {}, cells);
+    }));
+  }
+
+  function fillSelect(id, label, values) {
+    const select = document.getElementById(id);
+    select.append(el("option", { value: "", textContent: label }));
+    values.forEach((v) => select.append(el("option", { value: v, textContent: id === "f-method" ? v.toUpperCase() : v })));
+  }
+
+  function render() { renderTiles(); renderTable(); }
+
+  fillSelect("f-tag", "All tags", [...new Set(DATA.operations.map((op) => op.tag))].sort());
+  fillSelect("f-method", "All methods", [...new Set(DATA.operations.map((op) => op.method))].sort());
+  document.getElementById("q").addEventListener("input", (e) => { state.q = e.target.value; renderTable(); });
+  document.getElementById("f-tag").addEventListener("change", (e) => { state.tag = e.target.value; renderTable(); });
+  document.getElementById("f-method").addEventListener("change", (e) => { state.method = e.target.value; renderTable(); });
+  document.getElementById("f-all").addEventListener("change", (e) => { state.all = e.target.checked; renderTable(); });
+  render();
+  renderHeat();
+})();
+</script>
+</body>
+</html>

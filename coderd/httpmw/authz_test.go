@@ -12,6 +12,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 )
 
 func TestAsAuthzSystem(t *testing.T) {
@@ -95,4 +96,54 @@ func mwAssert(assertF func(req *http.Request)) func(next http.Handler) http.Hand
 			next.ServeHTTP(rw, r)
 		})
 	}
+}
+
+func TestRecordAuthzChecksSink(t *testing.T) {
+	t.Parallel()
+
+	authorizer := rbac.Recorder(&coderdtest.FakeAuthorizer{})
+	user := rbac.Subject{ID: "user", Type: rbac.SubjectTypeUser}
+	system := rbac.Subject{ID: "system", Type: rbac.SubjectTypeSystemRestricted}
+
+	var (
+		records []httpmw.AuthzRequestRecord
+		header  string
+	)
+	r := chi.NewRouter()
+	r.Use(httpmw.RecordAuthzChecks(false, func(record httpmw.AuthzRequestRecord) {
+		records = append(records, record)
+	}))
+	r.Route("/api/v2/workspaces/{workspace}", func(r chi.Router) {
+		// Parameter extractors authorize before the route is fully matched.
+		r.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				_ = authorizer.Authorize(r.Context(), user, policy.ActionRead, rbac.ResourceWorkspace)
+				next.ServeHTTP(rw, r)
+			})
+		})
+		r.Delete("/builds/{build}", func(rw http.ResponseWriter, r *http.Request) {
+			_ = authorizer.Authorize(r.Context(), system, policy.ActionDelete, rbac.ResourceTemplate)
+			_, _ = authorizer.Prepare(r.Context(), user, policy.ActionRead, rbac.ResourceTemplate.Type)
+			if rec, ok := rbac.GetAuthzCheckRecorder(r.Context()); ok {
+				header = rec.String()
+			}
+			rw.WriteHeader(http.StatusNoContent)
+		})
+	})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v2/workspaces/abc/builds/1", nil)
+	r.ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.Equal(t, []httpmw.AuthzRequestRecord{{
+		Method:       http.MethodDelete,
+		RoutePattern: "/api/v2/workspaces/{workspace}/builds/{build}",
+		Status:       http.StatusNoContent,
+		Checks: []rbac.AuthzCheck{
+			{SubjectType: rbac.SubjectTypeUser, Action: policy.ActionRead, ObjectType: "workspace", Authorized: true},
+			{SubjectType: rbac.SubjectTypeSystemRestricted, Action: policy.ActionDelete, ObjectType: "template", Authorized: true},
+			{SubjectType: rbac.SubjectTypeUser, Action: policy.ActionRead, ObjectType: "template", Prepared: true, Authorized: true},
+		},
+	}}, records)
+	// Prepare calls must not leak into the x-authz-checks header value.
+	assert.Equal(t, "workspace.read=true; template.delete=true", header)
 }
