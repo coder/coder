@@ -1,4 +1,6 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { Outlet } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
@@ -15,6 +17,7 @@ import {
 	scrollByWheel,
 	setupMessageScrollerLayout,
 	VisibleRows,
+	viewport,
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
@@ -173,6 +176,11 @@ const renderView = (element: React.ReactElement) =>
 		],
 	});
 
+const scrollTo = (element: HTMLElement, scrollTop: number) => {
+	element.scrollTop = scrollTop;
+	fireEvent.scroll(element);
+};
+
 describe("AgentChatPageView scrolling and pagination", () => {
 	setupMessageScrollerLayout({ rowHeight: () => 80 });
 
@@ -242,5 +250,193 @@ describe("AgentChatPageView scrolling and pagination", () => {
 		gate.resolve(undefined);
 		await screen.findByTestId("chat-message-message:1");
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
+	it("keeps viewport position when a streaming response completes", async () => {
+		const store = buildStoreWithMessages(buildLongConversation(AGENT_ID, 40));
+
+		renderView(<AgentChatPageView {...buildViewProps({ store })} />);
+
+		const scrollerViewport = await screen.findByRole("region", {
+			name: "Messages",
+		});
+		await flushLayout();
+		scrollTo(scrollerViewport, scrollerViewport.scrollHeight);
+		await flushLayout();
+
+		const liveEnd = scrollerViewport.scrollTop;
+		expect(liveEnd).toBeGreaterThan(0);
+
+		act(() => {
+			store.batch(() => {
+				store.upsertDurableMessages([
+					buildMessage(41, "user", "Final question."),
+				]);
+				store.applyServerChatStatus("running");
+				store.applyMessageParts([
+					{ type: "text", text: "Streaming the final answer." },
+				]);
+			});
+		});
+		await screen.findByTestId("chat-message-live-assistant");
+		await flushLayout();
+
+		act(() => {
+			store.batch(() => {
+				store.upsertDurableMessages([
+					buildMessage(42, "assistant", "Streaming the final answer."),
+				]);
+				store.clearStreamState();
+				store.applyServerChatStatus("waiting");
+			});
+		});
+		await screen.findByTestId("chat-message-message:42");
+		await flushLayout();
+
+		expect(scrollerViewport.scrollTop).toBeGreaterThanOrEqual(liveEnd);
+	});
+
+	it("loads earlier pages automatically for a short transcript until history is exhausted", async () => {
+		const onFetch = vi.fn();
+
+		const UnderflowHarness: React.FC = () => {
+			const [store] = useState(() =>
+				buildStoreWithMessages([
+					buildMessage(9, "assistant", "The newest loaded message."),
+				]),
+			);
+			const [loadedPages, setLoadedPages] = useState(0);
+			const [isFetching, setIsFetching] = useState(false);
+
+			const completePage = () => {
+				const nextPage = loadedPages + 1;
+				store.upsertDurableMessages([
+					buildMessage(
+						9 - nextPage,
+						nextPage % 2 === 1 ? "user" : "assistant",
+						`Loaded underflow page ${nextPage}.`,
+					),
+				]);
+				setLoadedPages(nextPage);
+				setIsFetching(false);
+			};
+
+			return (
+				<div>
+					<AgentChatPageView
+						{...buildViewProps({
+							store,
+							hasMoreMessages: loadedPages < 2,
+							isFetchingMoreMessages: isFetching,
+							onFetchMoreMessages: async () => {
+								onFetch();
+								setIsFetching(true);
+							},
+						})}
+					/>
+					<button type="button" disabled={!isFetching} onClick={completePage}>
+						Complete history page
+					</button>
+				</div>
+			);
+		};
+
+		const user = userEvent.setup();
+		renderView(<UnderflowHarness />);
+		const completePage = await screen.findByRole("button", {
+			name: "Complete history page",
+		});
+
+		await flushLayout();
+		await waitFor(() => {
+			expect(onFetch).toHaveBeenCalledTimes(1);
+			screen.getByRole("status", { name: "Loading earlier messages" });
+		});
+
+		scrollTo(viewport(), 0);
+		await flushLayout();
+		expect(onFetch).toHaveBeenCalledTimes(1);
+
+		await user.click(completePage);
+		await flushLayout();
+		await waitFor(() => {
+			screen.getByText(/Loaded underflow page 1\./);
+			expect(onFetch).toHaveBeenCalledTimes(2);
+		});
+
+		await user.click(completePage);
+		await flushLayout();
+		await waitFor(() => {
+			screen.getByText(/Loaded underflow page 2\./);
+			expect(
+				screen.queryByRole("status", { name: "Loading earlier messages" }),
+			).toBeNull();
+		});
+		expect(onFetch).toHaveBeenCalledTimes(2);
+	});
+
+	it("stops automatic loading on history error and lets keyboard users retry", async () => {
+		const onFetch = vi.fn();
+
+		const RetryHarness: React.FC = () => {
+			const [store] = useState(() =>
+				buildStoreWithMessages(buildLongConversation(AGENT_ID, 40)),
+			);
+			const [hasError, setHasError] = useState(true);
+			const [isFetching, setIsFetching] = useState(false);
+
+			const completePage = () => {
+				prependOlderMessages(store, 4);
+				setIsFetching(false);
+			};
+
+			return (
+				<div>
+					<AgentChatPageView
+						{...buildViewProps({
+							store,
+							hasMoreMessages: true,
+							isFetchingMoreMessages: isFetching,
+							hasFetchMoreError: hasError,
+							onFetchMoreMessages: async () => {
+								onFetch();
+								setHasError(false);
+								setIsFetching(true);
+							},
+						})}
+					/>
+					<button type="button" disabled={!isFetching} onClick={completePage}>
+						Complete retry page
+					</button>
+				</div>
+			);
+		};
+
+		const user = userEvent.setup();
+		renderView(<RetryHarness />);
+		const scrollerViewport = await screen.findByRole("region", {
+			name: "Messages",
+		});
+		const retry = screen.getByRole("button", {
+			name: "Retry loading earlier messages",
+		});
+
+		scrollTo(scrollerViewport, 0);
+		await flushLayout();
+		expect(onFetch).not.toHaveBeenCalled();
+
+		retry.focus();
+		expect(retry).toHaveFocus();
+		await user.keyboard("{Enter}");
+
+		await waitFor(() => {
+			expect(onFetch).toHaveBeenCalledTimes(1);
+			screen.getByRole("status", { name: "Loading earlier messages" });
+		});
+
+		await user.click(
+			screen.getByRole("button", { name: "Complete retry page" }),
+		);
+		await screen.findByText("Older question 3.");
 	});
 });
