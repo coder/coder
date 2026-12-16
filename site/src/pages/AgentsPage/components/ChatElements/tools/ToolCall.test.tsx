@@ -303,6 +303,51 @@ describe("ToolCall in a MessageScroller", () => {
 	});
 });
 
+describe("ToolCall.Row", () => {
+	it("shows the detail whether or not the body is expanded", async () => {
+		const user = userEvent.setup();
+		render(
+			<ToolCall.Row
+				status="completed"
+				hasContent
+				iconName="spawn_agent"
+				label="Spawned agent"
+				detail={<div>Recording</div>}
+			>
+				<div>Prompt</div>
+			</ToolCall.Row>,
+		);
+		expect(screen.getByText("Recording")).toBeInTheDocument();
+		expect(screen.queryByText("Prompt")).not.toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Spawned agent" }));
+
+		expect(screen.getByText("Prompt")).toBeInTheDocument();
+		expect(screen.getByText("Recording")).toBeInTheDocument();
+	});
+
+	it("announces a policy-modified call in the toggle's name", () => {
+		render(
+			<ToolCall.PolicyProvider hookRewritten>
+				<ToolCall.Row
+					status="completed"
+					hasContent
+					ariaLabel="Expand command"
+					iconName="execute"
+					label="Ran echo"
+				>
+					<div>Output</div>
+				</ToolCall.Row>
+			</ToolCall.PolicyProvider>,
+		);
+		expect(
+			screen.getByRole("button", {
+				name: "Expand command, modified by policy",
+			}),
+		).toBeInTheDocument();
+	});
+});
+
 describe("ToolCall.Scrollable", () => {
 	// A 100px box over content that starts 300px tall.
 	let scrollHeight = 300;
