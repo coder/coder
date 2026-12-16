@@ -6497,6 +6497,17 @@ func (q *sqlQuerier) GetPendingChatAutomationInboxRows(ctx context.Context, arg 
 	return items, nil
 }
 
+const hasChatAutomationMCPSubscriptions = `-- name: HasChatAutomationMCPSubscriptions :one
+SELECT EXISTS (SELECT 1 FROM chat_automation_mcp_subscriptions)
+`
+
+func (q *sqlQuerier) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasChatAutomationMCPSubscriptions)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertChatAutomationInboxEvents = `-- name: InsertChatAutomationInboxEvents :execrows
 INSERT INTO chat_automation_event_inbox (automation_id, generation, kind, event_id, event_name, occurred_at, data)
 SELECT

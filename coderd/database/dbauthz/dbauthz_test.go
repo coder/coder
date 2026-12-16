@@ -1467,6 +1467,10 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().UpdateChatAutomationEnabled(gomock.Any(), arg).Return(automation, nil).AnyTimes()
 		check.Args(arg).Asserts(automation, policy.ActionUpdate).Returns(automation)
 	}))
+	s.Run("HasChatAutomationMCPSubscriptions", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().HasChatAutomationMCPSubscriptions(gomock.Any()).Return(true, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceChatAutomation, policy.ActionRead).Returns(true)
+	}))
 	s.Run("ClaimDueChatAutomationMCPPolls", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.ClaimDueChatAutomationMCPPollsParams{Now: dbtime.Now()}
 		dbm.EXPECT().ClaimDueChatAutomationMCPPolls(gomock.Any(), arg).Return([]database.ClaimDueChatAutomationMCPPollsRow{}, nil).AnyTimes()
