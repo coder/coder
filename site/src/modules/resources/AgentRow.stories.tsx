@@ -256,6 +256,25 @@ export const Started: Story = {
 	},
 };
 
+export const StartedNoLogs: Story = {
+	args: {
+		agent: {
+			...M.MockWorkspaceAgentReady,
+			logs_length: 0,
+		},
+	},
+	parameters: {
+		webSocket: [],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Logs" }));
+
+		await expect(await canvas.findByText("No logs yet")).toBeVisible();
+		expect(canvas.queryByText("Loading logs")).not.toBeInTheDocument();
+	},
+};
+
 export const StartedNoMetadata: Story = {
 	args: {
 		...Started.args,
