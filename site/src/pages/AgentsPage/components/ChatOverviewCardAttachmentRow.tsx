@@ -141,15 +141,8 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 		useIsTruncated();
 	const [tooltipOpen, setTooltipOpen] = useState(false);
 	const truncatedSource = isSourceTruncated && sourceLabel;
-	const statusId = useId();
 	const name = getAttachmentDisplayName(file);
 	const download = getAttachmentDownload(file, href);
-	const text = (
-		<span key={name} ref={observe} className="flex min-w-0">
-			<span className="truncate">{name}</span>
-		</span>
-	);
-	const statusText = isExpired ? fileAttachmentFailureLabels.expired : status;
 
 	return (
 		<Tooltip
@@ -168,32 +161,15 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 						aria-hidden
 						className="size-4 shrink-0 text-content-secondary"
 					/>
-					<span className="flex min-w-0 flex-1 flex-col">
-						{onView ? (
-							<button
-								type="button"
-								aria-disabled={isExpired || undefined}
-								aria-describedby={statusText ? statusId : undefined}
-								onClick={isExpired ? undefined : onView}
-								className={rowControlClassName}
-							>
-								{text}
-							</button>
-						) : (
-							<AttachmentDownloadLink
-								{...download}
-								ref={downloadRef}
-								className={rowControlClassName}
-							>
-								{text}
-							</AttachmentDownloadLink>
-						)}
-						{statusText && (
-							<span id={statusId} className="text-xs text-content-secondary">
-								{statusText}
-							</span>
-						)}
-					</span>
+					<AttachmentRowName
+						name={name}
+						nameRef={observe}
+						download={download}
+						downloadRef={downloadRef}
+						onView={onView}
+						isExpired={isExpired}
+						status={status}
+					/>
 					{sourceLabel && (
 						<span
 							key={sourceLabel}
@@ -203,23 +179,11 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 							<span className="block truncate">{sourceLabel}</span>
 						</span>
 					)}
-					{/*
-					 * Keeps the place of the download while the row has none. The
-					 * download is in the row's flow, but positioned, so it stays
-					 * above the control that covers the row.
-					 */}
-					<span className="flex size-6 shrink-0">
-						{onView ? (
-							!isExpired && (
-								<DownloadOverlay
-									{...download}
-									className="relative right-auto top-auto"
-								/>
-							)
-						) : (
-							<DownloadOverlayIcon className="relative right-auto top-auto" />
-						)}
-					</span>
+					<AttachmentRowDownload
+						download={download}
+						onView={onView}
+						isExpired={isExpired}
+					/>
 				</li>
 			</TooltipTrigger>
 			<TooltipContent side="left" className="max-w-xs">
@@ -231,3 +195,96 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 		</Tooltip>
 	);
 };
+
+type AttachmentDownload = ReturnType<typeof getAttachmentDownload>;
+
+type AttachmentRowNameProps = Pick<
+	AttachmentRowProps,
+	"downloadRef" | "onView" | "isExpired" | "status"
+> & {
+	name: string;
+	/** Observes the name, so the row can tell when it is cut short. */
+	nameRef: React.RefCallback<HTMLSpanElement>;
+	download: AttachmentDownload;
+};
+
+/**
+ * The control that covers the row: a button that views the file, or a link
+ * that downloads it. A status under the name says why the file did not open.
+ */
+const AttachmentRowName: React.FC<AttachmentRowNameProps> = ({
+	name,
+	nameRef,
+	download,
+	downloadRef,
+	onView,
+	isExpired,
+	status,
+}) => {
+	const statusId = useId();
+	const statusText = isExpired ? fileAttachmentFailureLabels.expired : status;
+	const text = (
+		<span key={name} ref={nameRef} className="flex min-w-0">
+			<span className="truncate">{name}</span>
+		</span>
+	);
+	return (
+		<span className="flex min-w-0 flex-1 flex-col">
+			{onView ? (
+				<button
+					type="button"
+					aria-disabled={isExpired || undefined}
+					aria-describedby={statusText ? statusId : undefined}
+					onClick={isExpired ? undefined : onView}
+					className={rowControlClassName}
+				>
+					{text}
+				</button>
+			) : (
+				<AttachmentDownloadLink
+					{...download}
+					ref={downloadRef}
+					className={rowControlClassName}
+				>
+					{text}
+				</AttachmentDownloadLink>
+			)}
+			{statusText && (
+				<span id={statusId} className="text-xs text-content-secondary">
+					{statusText}
+				</span>
+			)}
+		</span>
+	);
+};
+
+type AttachmentRowDownloadProps = Pick<
+	AttachmentRowProps,
+	"onView" | "isExpired"
+> & {
+	download: AttachmentDownload;
+};
+
+/**
+ * Keeps the place of the download while the row has none. The download is in
+ * the row's flow, but positioned, so it stays above the control that covers
+ * the row. A row that downloads its file shows only the icon.
+ */
+const AttachmentRowDownload: React.FC<AttachmentRowDownloadProps> = ({
+	download,
+	onView,
+	isExpired,
+}) => (
+	<span className="flex size-6 shrink-0">
+		{onView ? (
+			!isExpired && (
+				<DownloadOverlay
+					{...download}
+					className="relative right-auto top-auto"
+				/>
+			)
+		) : (
+			<DownloadOverlayIcon className="relative right-auto top-auto" />
+		)}
+	</span>
+);
