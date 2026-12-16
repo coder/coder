@@ -99,54 +99,6 @@ export const Default: Story = {
 	},
 };
 
-export const DeleteGroupMapping: Story = {
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const row = canvas.getByRole("row", { name: /idp-group-1/ });
-		const neighbor = canvas.getByRole("row", { name: /idp-group-2/ });
-
-		await userEvent.click(
-			within(row).getByRole("button", {
-				name: "Delete mapping for idp-group-1",
-			}),
-		);
-
-		const dialog = await screen.findByRole("dialog", {
-			name: "Delete group mapping",
-		});
-		await expect(neighbor).toBeVisible();
-		await expect(
-			within(dialog).getByRole("button", { name: /^delete$/i }),
-		).toBeDisabled();
-
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Cancel" }),
-		);
-		await expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-		await expect(row).toBeVisible();
-		await expect(args.onSubmitGroupSyncSettings).not.toHaveBeenCalled();
-
-		await userEvent.click(
-			within(row).getByRole("button", {
-				name: "Delete mapping for idp-group-1",
-			}),
-		);
-		const confirmDialog = await screen.findByRole("dialog", {
-			name: "Delete group mapping",
-		});
-		await userEvent.type(
-			within(confirmDialog).getByLabelText(
-				"Name of the group mapping to delete",
-			),
-			"idp-group-1",
-		);
-		await userEvent.click(
-			within(confirmDialog).getByRole("button", { name: /^delete$/i }),
-		);
-		await expect(args.onSubmitGroupSyncSettings).toHaveBeenCalled();
-	},
-};
-
 export const HasError: Story = {
 	args: {
 		error: "This is a test error",

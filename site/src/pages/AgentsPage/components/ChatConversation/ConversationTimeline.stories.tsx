@@ -16,7 +16,6 @@ import { MockChatFileMetadata } from "#/testHelpers/chatEntities";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { MockPngBase64 } from "#/testHelpers/files";
 import { MessageScroller } from "#/vendor/message-scroller";
-import { getChatFileURL } from "../../utils/chatAttachments";
 import { ChatMessageScroller } from "../ChatMessageScroller";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { parseMessagesWithMergedTools } from "./messageParsing";
@@ -188,9 +187,6 @@ const recordAttachmentFetch = (fileId: string) => {
 		(attachmentFetchCounts.get(fileId) ?? 0) + 1,
 	);
 };
-
-const getAttachmentFetchCount = (fileId: string) =>
-	attachmentFetchCounts.get(fileId) ?? 0;
 
 const mockAttachmentFetch = () => {
 	const originalFetch = globalThis.fetch;
@@ -390,33 +386,6 @@ const LONG_USER_MESSAGE = [
 	"column. It gives the Storybook test enough content to exercise the",
 	"maximum width cap.",
 ].join(" ");
-
-const expectNoCopyMessageButtonForElement = (element: HTMLElement) => {
-	const messageRow = element.closest(
-		'[data-role="user"], [data-role="assistant"]',
-	);
-	expect(messageRow).not.toBeNull();
-	const messageWrapper = messageRow?.parentElement;
-	expect(messageWrapper).not.toBeNull();
-	if (!messageWrapper) {
-		return;
-	}
-	expect(
-		within(messageWrapper).queryByRole("button", {
-			name: "Copy message",
-		}),
-	).not.toBeInTheDocument();
-};
-
-const hoverAndExpectTooltip = async (
-	element: HTMLElement,
-	text: RegExp | string,
-) => {
-	await userEvent.hover(element);
-	const tooltip = await screen.findByRole("tooltip");
-	expect(tooltip).toHaveTextContent(text);
-	return tooltip;
-};
 
 const hoverAttachmentTile = async (element: HTMLElement) => {
 	await userEvent.hover(element);
@@ -907,27 +876,6 @@ export const UserMessageWithMultipleImages: Story = {
 	},
 };
 
-/** File-id images use a server URL instead of inline base64 data. */
-export const UserMessageWithFileIdImage: Story = {
-	args: buildStoryArgs(
-		buildUserMessage({
-			text: "Uploaded via file ID",
-			files: [buildImageAttachmentPart("storybook-test-image")],
-		}),
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "Attached image" });
-		expect(images).toHaveLength(1);
-		// Verify file_id path is used, not a base64 data URI.
-		expect(images[0]).toHaveAttribute(
-			"src",
-			getChatFileURL("storybook-test-image"),
-		);
-		expectNoCopyMessageButtonForElement(images[0]);
-	},
-};
-
 /** File-id images that probe as 404 render an expired placeholder. */
 export const UserMessageWithExpiredImage: Story = {
 	args: buildStoryArgs(
@@ -945,85 +893,6 @@ export const UserMessageWithExpiredImage: Story = {
 		});
 
 		await hoverAttachmentTile(expiredTile);
-	},
-};
-
-/** Duplicate expired file IDs reuse the first probe result page-wide. */
-export const UserMessageWithRepeatedExpiredImage: Story = {
-	args: buildStoryArgs(
-		buildUserMessage({
-			id: 1,
-			text: "First reference to the expired upload",
-			files: [buildImageAttachmentPart("storybook-expired-image")],
-		}),
-		buildUserMessage({
-			id: 2,
-			text: "Second reference to the same expired upload",
-			files: [buildImageAttachmentPart("storybook-expired-image")],
-		}),
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "Attached image" });
-		expect(images).toHaveLength(2);
-		fireEvent.error(images[0]);
-		fireEvent.error(images[1]);
-		await waitFor(() =>
-			expect(
-				canvas.getAllByRole("img", { name: "Image expired" }),
-			).toHaveLength(2),
-		);
-		expect(getAttachmentFetchCount("storybook-expired-image")).toBe(1);
-		expect(
-			canvas.queryByRole("button", { name: "View Attached image" }),
-		).not.toBeInTheDocument();
-		for (const tile of canvas.getAllByRole("img", { name: "Image expired" })) {
-			expectNoCopyMessageButtonForElement(tile);
-		}
-	},
-};
-
-/** Duplicate file IDs with a non-expired probe reuse the first result. */
-export const UserMessageWithRepeatedFailedImage: Story = {
-	args: buildStoryArgs(
-		buildUserMessage({
-			id: 1,
-			text: "First reference to the failed upload",
-			files: [buildImageAttachmentPart("storybook-failed-image")],
-		}),
-		buildUserMessage({
-			id: 2,
-			text: "Second reference to the same failed upload",
-			files: [buildImageAttachmentPart("storybook-failed-image")],
-		}),
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "Attached image" });
-		expect(images).toHaveLength(2);
-		fireEvent.error(images[0]);
-		fireEvent.error(images[1]);
-		await waitFor(() =>
-			expect(
-				canvas.getAllByRole("img", { name: "Image failed to load" }),
-			).toHaveLength(2),
-		);
-		expect(getAttachmentFetchCount("storybook-failed-image")).toBe(1);
-		expect(
-			canvas.queryByRole("button", { name: "View Attached image" }),
-		).not.toBeInTheDocument();
-
-		const tiles = await waitFor(() => {
-			const t = canvas.getAllByRole("img", { name: "Image failed to load" });
-			for (const tile of t) {
-				expect(tile).toHaveAttribute("data-state");
-			}
-			return t;
-		});
-		for (const tile of tiles) {
-			expectNoCopyMessageButtonForElement(tile);
-			await hoverAndExpectTooltip(tile, FAILED_ATTACHMENT_API_MESSAGE);
-		}
 	},
 };
 

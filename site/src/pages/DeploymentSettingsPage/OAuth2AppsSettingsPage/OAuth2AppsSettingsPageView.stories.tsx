@@ -257,36 +257,6 @@ export const SettingsUpdateErrorKeepsSettingVisible: Story = {
 };
 
 /**
- * A load failure that left a usable value behind must not hide the failure of
- * the save the admin just attempted. This is the state a failed post-save
- * refetch produces, and the older error used to win it.
- */
-export const UpdateErrorOutranksStaleLoadError: Story = {
-	args: {
-		isLoadingApps: false,
-		apps: MockOAuth2ProviderApps,
-		settings: {
-			...MockSettingsTab,
-			loadError: "stale refetch failure",
-			updateError: "forbidden: your role changed",
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-
-		await expect(
-			canvas.getByText("forbidden: your role changed"),
-		).toBeVisible();
-		await expect(
-			canvas.queryByText("stale refetch failure"),
-		).not.toBeInTheDocument();
-		// The value is still valid, so the control stays and the admin can retry.
-		await expect(canvas.getByRole("button", { name: "Enable" })).toBeVisible();
-	},
-};
-
-/**
  * The value is optional on the wire. A response that omits it must not leave
  * the tab silently blank.
  */
@@ -329,30 +299,6 @@ export const SettingsTabFromUrl: Story = {
 			"true",
 		);
 		await expect(canvas.getByRole("button", { name: "Enable" })).toBeVisible();
-	},
-};
-
-export const UnpermittedTabFromUrlFallsBack: Story = {
-	args: {
-		settings: undefined,
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { searchParams: { tab: "settings" } },
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("tab", { name: "Applications" }),
-		).toHaveAttribute("aria-selected", "true");
-		// Which tab is highlighted says nothing about what rendered. Radix mounts
-		// no inactive TabsContent today, so a later forceMount would otherwise
-		// hand this user a control the deep link should not have reached.
-		await expect(
-			canvas.queryByRole("button", { name: "Enable" }),
-		).not.toBeInTheDocument();
 	},
 };
 

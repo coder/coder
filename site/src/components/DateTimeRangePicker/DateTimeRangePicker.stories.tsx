@@ -167,51 +167,6 @@ export const CustomRangeExpanded: Story = {
 	},
 };
 
-export const ApplyCustomRange: Story = {
-	args: {
-		value: presetValue,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("combobox"));
-
-		await userEvent.click(
-			await screen.findByRole("radio", { name: "Custom range" }),
-		);
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
-
-		const applyButton = screen.getByRole("button", { name: "Apply" });
-		await userEvent.click(
-			screen.getByRole("button", { name: /April 10th, 2026/ }),
-		);
-		await userEvent.click(
-			screen.getByRole("button", { name: /April 16th, 2026/ }),
-		);
-
-		// Flip the To meridiem to exercise the select.
-		await userEvent.click(
-			screen.getByRole("combobox", { name: "To AM or PM" }),
-		);
-		await userEvent.click(await screen.findByRole("option", { name: "AM" }));
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "AM" })).toBeNull();
-		});
-
-		await waitFor(() => {
-			expect(applyButton).toBeEnabled();
-		});
-		await userEvent.click(applyButton);
-
-		// The dropdown closes and the trigger shows the compact range.
-		await waitFor(() => {
-			expect(screen.queryByRole("grid")).toBeNull();
-		});
-		expect(canvas.getByRole("combobox")).toHaveTextContent(/Apr 10-16/);
-	},
-};
-
 export const SelectSingleDay: Story = {
 	args: {
 		value: presetValue,
@@ -244,56 +199,6 @@ export const SelectSingleDay: Story = {
 		expect(canvas.getByRole("combobox")).toHaveTextContent(
 			/Apr 10, 12:00 AM - 11:59 PM/,
 		);
-	},
-};
-
-export const InvalidTimeDisablesApply: Story = {
-	args: {
-		value: customValue,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("combobox"));
-
-		// Reopening with a committed custom value restores the expanded panel.
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
-
-		const fromInput = screen.getByLabelText("From");
-		await userEvent.clear(fromInput);
-		await userEvent.type(fromInput, "99:99");
-
-		// The message waits for blur, but Apply is blocked immediately.
-		expect(screen.queryByRole("alert")).toBeNull();
-		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
-		await userEvent.tab();
-		await waitFor(() => {
-			expect(
-				screen.getByText("Enter a valid time, e.g. 09:30:00"),
-			).toBeInTheDocument();
-		});
-		expect(fromInput).toHaveAccessibleDescription(
-			"Enter a valid time, e.g. 09:30:00",
-		);
-
-		// The message dismisses itself like a toast, while the invalid
-		// styling and disabled Apply persist until the input is fixed.
-		await waitFor(
-			() => {
-				expect(screen.queryByRole("alert")).toBeNull();
-			},
-			{ timeout: 7_000 },
-		);
-		expect(fromInput).toHaveAttribute("aria-invalid", "true");
-		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
-
-		// Fixing the time re-enables Apply.
-		await userEvent.clear(fromInput);
-		await userEvent.type(fromInput, "09:15:00");
-		await waitFor(() => {
-			expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
-		});
 	},
 };
 

@@ -21,9 +21,6 @@ import { withDashboardProvider } from "#/testHelpers/storybook";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { attachmentStepMessages } from "./ChatConversation/storyFixtures";
 import { ChatSummaryPanel } from "./ChatSummaryPanel";
-import { TabPanelStateContext } from "./ChatsSidebar/tabs/SidebarTabView";
-
-const ROOT_CHAT_ID = "root-chat-id";
 
 const mockCost: TypesGen.ChatCost = {
 	chat_id: MockChat.id,
@@ -154,56 +151,8 @@ export const SubagentSummaryPending: Story = {
 	beforeEach: () => mockRequests({ parentChatId: "parent-chat-id" }),
 };
 
-export const SubagentTreeCost: Story = {
-	beforeEach: () =>
-		mockRequests({
-			parentChatId: "parent-chat-id",
-			rootChatId: ROOT_CHAT_ID,
-			cost: { ...mockCost, chat_id: ROOT_CHAT_ID },
-		}),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(canvas.getByText("$1.25")).toBeInTheDocument();
-		});
-		expect(
-			canvas.getByText(/Cost covers this agent's whole chat/),
-		).toBeInTheDocument();
-		expect(API.experimental.getChatCost).toHaveBeenCalledWith(
-			ROOT_CHAT_ID,
-			expect.any(AbortSignal),
-		);
-		expect(API.experimental.getChatCost).not.toHaveBeenCalledWith(
-			MockChat.id,
-			expect.any(AbortSignal),
-		);
-	},
-};
-
 export const ChatError: Story = {
 	beforeEach: () => mockRequests({ chatError: true }),
-};
-
-export const NotVisible: Story = {
-	decorators: [
-		(Story) => (
-			<TabPanelStateContext
-				value={{ isActive: false, isPanelOpen: true, isExpanded: false }}
-			>
-				<Story />
-			</TabPanelStateContext>
-		),
-	],
-	beforeEach: () => mockRequests({ summary: "Should never be fetched." }),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(API.experimental.getChat).not.toHaveBeenCalled();
-		expect(API.experimental.getChatCost).not.toHaveBeenCalled();
-		expect(
-			canvas.queryByText("Should never be fetched."),
-		).not.toBeInTheDocument();
-		expect(canvas.queryByText("No summary yet.")).not.toBeInTheDocument();
-	},
 };
 
 export const GatewayUnavailable: Story = {

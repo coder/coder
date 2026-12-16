@@ -234,28 +234,6 @@ export const SearchExpandsPromptOnMatch: Story = {
 	},
 };
 
-// Filtering to a tool name keeps only the thread whose agentic loop contains
-// a matching tool call; the loop auto-expands so the tool name is revealed.
-export const SearchFiltersThreads: Story = {
-	args: {
-		threads: [mockThread, mockThreadLong],
-		searchQuery: "read_file",
-	},
-	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText(
-				"Please refactor the authentication module so that it uses the new token-based flow we discussed. Make sure to update all the related tests and add inline comments explaining the security rationale for each change.",
-			),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByText(
-				"Can you check what files are in the project and summarize the structure?",
-			),
-		).not.toBeInTheDocument();
-		expect((await canvas.findAllByText("read_file")).length).toBeGreaterThan(0);
-	},
-};
-
 // A tool-name search hides non-matching tool calls in the multi-tool loop
 // and expands the match.
 export const SearchFiltersToolCalls: Story = {

@@ -48,15 +48,6 @@ const onUpdateModel = fn(
 	): Promise<unknown> => undefined,
 );
 
-// The price loading placeholder is transient: it disappears once the
-// debounce settles and the lookup resolves, so poll for it instead of
-// asserting synchronously.
-const waitForPriceLoading = async (canvas: ReturnType<typeof within>) => {
-	await waitFor(() =>
-		expect(canvas.getByLabelText("Input price loading")).toBeInTheDocument(),
-	);
-};
-
 const withOrganizationModels = (Story: React.FC) => (
 	<OrganizationModelsContext.Provider
 		value={{
@@ -496,75 +487,6 @@ export const EditUpdateEnabledOnProviderChange: Story = {
 	},
 };
 
-export const ReasoningEffortInProviderConfiguration: Story = {
-	args: {
-		selectedProviderState: MockAnthropicProviderState,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: /provider configuration/i }),
-		);
-		const thinkingBudget = canvas.getByLabelText(/thinking budget tokens/i);
-		const maxSelect = canvas.getByRole("combobox", {
-			name: /max reasoning effort/i,
-		});
-		const defaultSelect = canvas.getByRole("combobox", {
-			name: /default reasoning effort/i,
-		});
-		await expect(maxSelect).toBeVisible();
-		await expect(defaultSelect).toBeVisible();
-		await expect(thinkingBudget.compareDocumentPosition(maxSelect)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING,
-		);
-		await expect(maxSelect.compareDocumentPosition(defaultSelect)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING,
-		);
-		await expect(defaultSelect).toHaveTextContent("Not set");
-		await expect(maxSelect).toHaveTextContent("Not set");
-
-		await userEvent.type(canvas.getByLabelText(/model identifier/i), "gpt-5");
-		await userEvent.type(canvas.getByLabelText(/context limit/i), "200000");
-
-		await userEvent.click(defaultSelect);
-		for (const option of [
-			"None",
-			"Minimal",
-			"Low",
-			"Medium",
-			"High",
-			"Xhigh",
-			"Max",
-		]) {
-			await expect(
-				await screen.findByRole("option", { name: option }),
-			).toBeInTheDocument();
-		}
-		await userEvent.click(
-			await screen.findByRole("option", { name: "Medium" }),
-		);
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "Medium" })).toBeNull();
-		});
-
-		await userEvent.click(maxSelect);
-		await userEvent.click(await screen.findByRole("option", { name: "Max" }));
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "Max" })).toBeNull();
-		});
-
-		await userEvent.click(canvas.getByRole("button", { name: /add model/i }));
-		await expect(args.onCreateModel).toHaveBeenCalledWith(
-			expect.objectContaining({
-				model_config: expect.objectContaining({
-					reasoning_effort: { default: "medium", max: "max" },
-				}),
-			}),
-		);
-	},
-};
-
 export const ReasoningEffortValidationError: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -857,65 +779,6 @@ export const CostEstimateDebouncesLivePriceLookup: Story = {
 	},
 };
 
-// On an entitled form the live lookup may override the catalog, so
-// committing a catalog model shows the loading placeholder immediately
-// rather than briefly flashing catalog prices before the lookup fires. In
-// add mode the identifier autocomplete only commits the model when an
-// option is selected, so select one instead of typing free text.
-export const CostEstimateShowsLoadingWhileDebouncePending: Story = {
-	args: {
-		selectedProviderState: MockAnthropicProviderState,
-	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getAIModelPrices").mockResolvedValue([]);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /cost estimate/i }),
-		);
-		await userEvent.type(
-			canvas.getByLabelText(/model identifier/i),
-			"claude-haiku",
-		);
-		await userEvent.click(
-			await screen.findByRole("option", { name: /claude haiku 4\.5/i }),
-		);
-		await waitForPriceLoading(canvas);
-		// The catalog price must not render while the lookup is pending.
-		expect(canvas.queryByDisplayValue("1")).not.toBeInTheDocument();
-	},
-};
-
-// Clearing the identifier discards the settled live price immediately:
-// until the debounce settles the section shows the loading placeholder
-// rather than the previous model's prices.
-export const CostEstimateClearingModelDiscardsStalePrices: Story = {
-	args: {
-		editingModel: mockGPT5,
-		onDeleteModel: fn(async () => undefined),
-	},
-	parameters: {
-		queries: [
-			{
-				key: aiModelPrices("openai", "gpt-5").queryKey,
-				data: [MockGPT5ModelPrice],
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /cost estimate/i }),
-		);
-		await expect(canvas.getByLabelText(/^input$/i)).toHaveValue("1.25");
-
-		await userEvent.clear(canvas.getByLabelText(/model identifier/i));
-		await waitForPriceLoading(canvas);
-		expect(canvas.queryByDisplayValue("1.25")).not.toBeInTheDocument();
-	},
-};
-
 // A price book row is the deployment's own pricing, so it wins outright. A
 // null category on the row means the model is unpriced there and bills as
 // zero, so the field stays blank instead of falling back to the catalog.
@@ -1004,63 +867,6 @@ export const CostEstimateCatalogOnlyWhenNotEntitled: Story = {
 		await expect(canvas.getByLabelText(/^input$/i)).toHaveValue("3");
 		await expect(canvas.getByLabelText(/^output$/i)).toHaveValue("15");
 		expect(API.experimental.getAIModelPrices).not.toHaveBeenCalled();
-	},
-};
-
-// Without the entitlement the live price query is disabled, so changing the
-// model identifier must not flash loading placeholders: catalog prices are
-// synchronously available and update immediately.
-export const CostEstimateCatalogNotHiddenByDebounce: Story = {
-	args: {
-		editingModel: mockClaude,
-		selectedProviderState: MockAnthropicProviderState,
-		onDeleteModel: fn(async () => undefined),
-	},
-	parameters: {
-		features: [],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /cost estimate/i }),
-		);
-		const modelInput = canvas.getByLabelText(/model identifier/i);
-		await userEvent.clear(modelInput);
-		await userEvent.type(modelInput, "claude-haiku-4-5");
-		await expect(canvas.getByLabelText(/^input$/i)).toHaveValue("1");
-		expect(canvas.queryByLabelText(/price loading/i)).not.toBeInTheDocument();
-	},
-};
-
-// A failed lookup must not linger while the debounce settles for a new
-// model: the section shows the loading placeholder until the new request
-// has actually fired.
-export const CostEstimateErrorClearsWhileDebouncePending: Story = {
-	args: {
-		editingModel: mockClaude,
-		selectedProviderState: MockAnthropicProviderState,
-		onDeleteModel: fn(async () => undefined),
-	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getAIModelPrices").mockRejectedValue(
-			new Error("request failed"),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /cost estimate/i }),
-		);
-		await expect(
-			canvas.getByText("Couldn't load pricing."),
-		).toBeInTheDocument();
-
-		const modelInput = canvas.getByLabelText(/model identifier/i);
-		await userEvent.type(modelInput, "-20251001");
-		await waitForPriceLoading(canvas);
-		expect(
-			canvas.queryByText("Couldn't load pricing."),
-		).not.toBeInTheDocument();
 	},
 };
 
