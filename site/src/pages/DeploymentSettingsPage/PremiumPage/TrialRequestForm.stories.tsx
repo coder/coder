@@ -224,11 +224,7 @@ export const ServerError: Story = {
 		await userEvent.click(canvas.getByLabelText(/^Business email/));
 		await userEvent.tab();
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText("This email already started a trial."),
-			).toBeInTheDocument(),
-		);
+		await canvas.findByText("This email already started a trial.");
 	},
 };
 
