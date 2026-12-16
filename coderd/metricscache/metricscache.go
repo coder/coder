@@ -73,12 +73,15 @@ func New(db database.Store, log slog.Logger, clock quartz.Clock, intervals Inter
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c.run(ctx, "template build times", intervals.TemplateBuildTimes, !intervals.DeferTemplateRefresh, c.refreshTemplateBuildTimes)
+			c.run(ctx, "template build times", refreshSchedule{
+				interval:     intervals.TemplateBuildTimes,
+				deferInitial: intervals.DeferTemplateRefresh,
+			}, c.refreshTemplateBuildTimes)
 		}()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c.run(ctx, "deployment stats", intervals.DeploymentStats, true, c.refreshDeploymentStats)
+			c.run(ctx, "deployment stats", refreshSchedule{interval: intervals.DeploymentStats}, c.refreshDeploymentStats)
 		}()
 		wg.Wait()
 	}()
@@ -190,8 +193,13 @@ func (c *Cache) refreshDeploymentStats(ctx context.Context) error {
 	return nil
 }
 
-func (c *Cache) run(ctx context.Context, name string, interval time.Duration, immediate bool, refresh func(context.Context) error) {
-	logger := c.log.With(slog.F("name", name), slog.F("interval", interval))
+type refreshSchedule struct {
+	interval     time.Duration
+	deferInitial bool
+}
+
+func (c *Cache) run(ctx context.Context, name string, schedule refreshSchedule, refresh func(context.Context) error) {
+	logger := c.log.With(slog.F("name", name), slog.F("interval", schedule.interval))
 
 	tickerFunc := func() error {
 		start := c.clock.Now()
@@ -213,11 +221,11 @@ func (c *Cache) run(ctx context.Context, name string, interval time.Duration, im
 		return nil
 	}
 
-	if immediate {
+	if !schedule.deferInitial {
 		_ = tickerFunc()
 	}
 
-	tkr := c.clock.TickerFunc(ctx, interval, tickerFunc, "metricscache", name)
+	tkr := c.clock.TickerFunc(ctx, schedule.interval, tickerFunc, "metricscache", name)
 	_ = tkr.Wait()
 }
 
