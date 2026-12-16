@@ -36,7 +36,7 @@ describe("UpdateProviderPageView", () => {
 			expect(router.state.location.pathname).toBe("/ai/settings/models"),
 		);
 		expect(
-			new URLSearchParams(router.state.location.search).get("provider"),
-		).toBe(MockAIProviderOpenAI.id);
+			new URLSearchParams(router.state.location.search).get("filter"),
+		).toBe(`provider:${MockAIProviderOpenAI.name}`);
 	});
 });

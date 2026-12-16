@@ -2495,6 +2495,11 @@ export interface ChatAttachment {
 	 */
 	readonly part_index: number;
 	readonly role: ChatAttachmentRole;
+	/**
+	 * The user who posted the message. Absent when the message has no
+	 * author, such as one the agent wrote.
+	 */
+	readonly created_by?: string;
 	readonly file: ChatAttachmentFile;
 }
 
@@ -12541,12 +12546,10 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 // From codersdk/userworkspaceschedule.go
 /**
  * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
- * schedule. Both fields follow UserDefaultWorkspaceSchedule.
+ * schedule.
  */
-export interface UpdateUserDefaultWorkspaceScheduleRequest {
-	readonly autostart_schedule: string;
-	readonly ttl_ms?: number;
-}
+export interface UpdateUserDefaultWorkspaceScheduleRequest
+	extends UserDefaultWorkspaceSchedule {}
 
 // From codersdk/users.go
 /**
@@ -13063,6 +13066,14 @@ export interface UserDefaultWorkspaceSchedule {
 	 * means the workspace uses the template's default TTL.
 	 */
 	readonly ttl_ms?: number;
+	/**
+	 * ApplyToExistingWorkspaces, while true, makes each save of the default
+	 * also copy it onto the user's existing workspaces, except those in
+	 * ExcludedWorkspaceIDs. A workspace's own schedule can still change between
+	 * saves.
+	 */
+	readonly apply_to_existing_workspaces?: boolean;
+	readonly excluded_workspace_ids?: readonly string[];
 }
 
 // From codersdk/insights.go
@@ -13426,6 +13437,15 @@ export interface Workspace {
 	 */
 	readonly is_prebuild: boolean;
 	readonly shared_with?: readonly SharedWorkspaceActor[];
+	/**
+	 * Whether the fields that need the workspace's template are populated.
+	 * It is false when the requester can't read the template, the template
+	 * is deleted, or `include_related` leaves out `template`. Most of those
+	 * fields then hold zero values, `ttl_ms` is omitted, and `outdated` is
+	 * false because it can't be determined. `template_name`,
+	 * `template_display_name`, and `template_icon` are always populated.
+	 */
+	readonly template_loaded: boolean;
 }
 
 // From codersdk/workspaces.go

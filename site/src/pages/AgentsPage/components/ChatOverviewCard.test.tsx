@@ -1,10 +1,13 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { API } from "#/api/api";
+import type { ChatMessage } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
 	MockChat,
+	MockChatAttachment,
 	MockChatDiffStatus,
+	MockChatMessage,
 	mockChatCost,
 } from "#/testHelpers/chatEntities";
 import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
@@ -17,12 +20,12 @@ import {
 import { createChatStore } from "./ChatConversation/chatStore";
 import { ChatOverviewCard, getOverviewCost } from "./ChatOverviewCard";
 
-const renderOverviewCard = () =>
+const renderOverviewCard = (store = createChatStore()) =>
 	renderWithAuth(
 		<ChatOverviewCard
 			id="overview"
 			chat={{ ...MockChat, diff_statuses: [MockChatDiffStatus] }}
-			store={createChatStore()}
+			store={store}
 			workspace={undefined}
 			workspaceAgent={undefined}
 			isWorkspaceUnavailable={false}
@@ -88,6 +91,97 @@ describe("getOverviewCost", () => {
 			expect(getOverviewCost(showCost, { data, isError })).toEqual(expected);
 		},
 	);
+});
+
+describe("ChatOverviewCard live attachments", () => {
+	const renderWithAttachments = async (messages: ChatMessage[]) => {
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		const store = createChatStore();
+		store.upsertDurableMessages(messages);
+		renderOverviewCard(store);
+		// Loading the saved order replaces the initial rows with sortable ones.
+		await screen.findByRole("button", { name: "Reorder Attachments" });
+		return store;
+	};
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		{ type: "text/plain", count: 3, trigger: "report-0", dialog: "report-0" },
+		{
+			type: "image/png",
+			count: 6,
+			trigger: "View report-0",
+			dialog: "Image preview",
+		},
+	])(
+		"keeps the $type preview and its focus target when a newer file pushes it past the cap",
+		async ({ type, count, trigger, dialog }) => {
+			const user = userEvent.setup();
+			const mockMessages = Array.from({ length: count + 1 }, (_, index) => ({
+				...MockChatMessage,
+				id: index + 1,
+				content: [
+					{
+						...MockChatAttachment.file,
+						file_id: `file-${index}`,
+						media_type: type,
+						name: `report-${index}`,
+					},
+				],
+			}));
+			vi.spyOn(API.experimental, "getChatFileText").mockResolvedValue("Notes");
+			const store = await renderWithAttachments(mockMessages.slice(0, count));
+			const opener = screen.getByRole("button", { name: trigger });
+			await user.click(opener);
+			const preview = await screen.findByRole("dialog", { name: dialog });
+
+			act(() => store.upsertDurableMessages(mockMessages.slice(count)));
+
+			expect(preview).toHaveFocus();
+			await user.keyboard("{Escape}");
+			await waitFor(() => expect(opener).toHaveFocus());
+		},
+	);
+
+	it("stays on All when a source disappears and later returns", async () => {
+		const user = userEvent.setup();
+		const mockUpload = {
+			...MockChatMessage,
+			content: [MockChatAttachment.file],
+		};
+		const mockReport: ChatMessage = {
+			...MockChatMessage,
+			id: 2,
+			role: "assistant",
+			content: [
+				{ ...MockChatAttachment.file, file_id: "report", name: "report.txt" },
+			],
+		};
+		const store = await renderWithAttachments([mockUpload, mockReport]);
+		const filter = screen.getByRole("button", {
+			name: "Filter attachments: All",
+		});
+		await user.click(filter);
+		await user.click(
+			await screen.findByRole("menuitemradio", { name: /^Agent/ }),
+		);
+		expect(filter).toHaveAccessibleName("Filter attachments: Agent");
+
+		act(() => store.upsertDurableMessages([{ ...mockReport, content: [] }]));
+		act(() => store.upsertDurableMessages([{ ...mockReport, id: 3 }]));
+
+		await user.click(
+			screen.getByRole("button", { name: /Filter attachments/ }),
+		);
+		expect(
+			await screen.findByRole("menuitemradio", { name: /^All/ }),
+		).toBeChecked();
+	});
 });
 
 describe("ChatOverviewCard collapsed sections", () => {

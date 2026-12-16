@@ -16993,7 +16993,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
-                "description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.",
+                "description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.\nWhile apply_to_existing_workspaces is true, each save also copies the schedule onto the user's existing workspaces, except those in excluded_workspace_ids. Only the user can set it, and it returns ` + "`" + `403` + "`" + ` for anyone else.",
                 "consumes": [
                     "application/json"
                 ],
@@ -23520,6 +23520,11 @@ const docTemplate = `{
         "codersdk.ChatAttachment": {
             "type": "object",
             "properties": {
+                "created_by": {
+                    "description": "The user who posted the message. Absent when the message has no\nauthor, such as one the agent wrote.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "file": {
                     "$ref": "#/definitions/codersdk.ChatAttachmentFile"
                 },
@@ -35915,10 +35920,23 @@ const docTemplate = `{
         "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
             "type": "object",
             "properties": {
+                "apply_to_existing_workspaces": {
+                    "description": "ApplyToExistingWorkspaces, while true, makes each save of the default\nalso copy it onto the user's existing workspaces, except those in\nExcludedWorkspaceIDs. A workspace's own schedule can still change between\nsaves.",
+                    "type": "boolean"
+                },
                 "autostart_schedule": {
+                    "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
                     "type": "string"
                 },
+                "excluded_workspace_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                },
                 "ttl_ms": {
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
                     "type": "integer"
                 }
             }
@@ -36562,9 +36580,20 @@ const docTemplate = `{
         "codersdk.UserDefaultWorkspaceSchedule": {
             "type": "object",
             "properties": {
+                "apply_to_existing_workspaces": {
+                    "description": "ApplyToExistingWorkspaces, while true, makes each save of the default\nalso copy it onto the user's existing workspaces, except those in\nExcludedWorkspaceIDs. A workspace's own schedule can still change between\nsaves.",
+                    "type": "boolean"
+                },
                 "autostart_schedule": {
                     "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
                     "type": "string"
+                },
+                "excluded_workspace_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
                 },
                 "ttl_ms": {
                     "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
@@ -37010,6 +37039,10 @@ const docTemplate = `{
                 "template_id": {
                     "type": "string",
                     "format": "uuid"
+                },
+                "template_loaded": {
+                    "description": "Whether the fields that need the workspace's template are populated.\nIt is false when the requester can't read the template, the template\nis deleted, or ` + "`" + `include_related` + "`" + ` leaves out ` + "`" + `template` + "`" + `. Most of those\nfields then hold zero values, ` + "`" + `ttl_ms` + "`" + ` is omitted, and ` + "`" + `outdated` + "`" + ` is\nfalse because it can't be determined. ` + "`" + `template_name` + "`" + `,\n` + "`" + `template_display_name` + "`" + `, and ` + "`" + `template_icon` + "`" + ` are always populated.",
+                    "type": "boolean"
                 },
                 "template_name": {
                     "type": "string"

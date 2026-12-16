@@ -9,6 +9,7 @@ import { toast } from "#/components/Toaster/toast";
 import {
 	CHAT_OVERVIEW_CLEAR_MIN_WIDTH_REM,
 	CHAT_OVERVIEW_DOCKED_MIN_WIDTH_REM,
+	getPointerDownCard,
 } from "../components/ChatOverviewCardShell";
 import type { ChatOverviewToggleProps } from "../components/ChatTopBar";
 import { useEmbedContext } from "../components/EmbedContext";
@@ -142,7 +143,7 @@ export function useChatOverview(): ChatOverviewLayout {
 		const handlePointerDown = (event: PointerEvent) => {
 			if (
 				event.target instanceof Node &&
-				!cardRef.current?.contains(event.target) &&
+				getPointerDownCard(event) !== cardRef.current &&
 				!toggleRef.current?.contains(event.target)
 			) {
 				setIsOverlayOpen(false);

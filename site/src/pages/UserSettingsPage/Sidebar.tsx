@@ -25,9 +25,12 @@ export const Sidebar: React.FC = () => {
 						OAuth2 applications
 					</SettingsSidebarNavItem>
 				)}
+				<SettingsSidebarNavItem href="workspace-schedule">
+					Workspace schedule
+				</SettingsSidebarNavItem>
 				{showSchedulePage && (
 					<SettingsSidebarNavItem href="schedule">
-						Schedule
+						Quiet hours
 					</SettingsSidebarNavItem>
 				)}
 				<SettingsSidebarNavItem href="security">
