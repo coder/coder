@@ -53,4 +53,9 @@ To connect a provider that uses the device flow:
 3. Enter the response's `user_code` at its `verification_uri`.
 4. Send the `device_code` from the response to `POST /api/v2/users/{user}/external-auth/{externalauth}/device`.
 
+A provider that doesn't use the device flow needs a browser.
+`POST /api/v2/users/{user}/external-auth/{externalauth}/connect` returns a URL to open and sets a cookie that the callback needs.
+The flow completes only in the browser that sent the request.
+If you send the request with a tool such as `curl` and then open the URL in a browser, the callback fails.
+
 To remove the connection, send `DELETE /api/v2/users/{user}/external-auth/{externalauth}`.

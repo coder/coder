@@ -126,7 +126,7 @@ func (api *API) externalAuthByID(w http.ResponseWriter, r *http.Request) {
 // @Description Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser.
 // @Description The user must be you or a service account.
 // @Description A service account cannot log in to the dashboard, so you connect the provider for the service account.
-// @Description The response sets a cookie that the callback needs.
+// @Description The response sets a cookie that the callback needs, so the flow completes only in the browser that sent the request.
 // @Description For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
 // @ID connect-external-auth-for-user
 // @Security CoderSessionToken
