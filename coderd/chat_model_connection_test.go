@@ -75,6 +75,7 @@ func TestTestChatModel(t *testing.T) {
 		upstream       func(*chattest.OpenAIRequest) chattest.OpenAIResponse
 		baseURL        string
 		noCentralKey   bool
+		duplicateKey   bool
 		disabled       bool
 		organizationID uuid.UUID
 		wantStatus     codersdk.ChatModelTestStatus
@@ -132,6 +133,14 @@ func TestTestChatModel(t *testing.T) {
 			wantStatus:   codersdk.ChatModelTestStatusNoCentralCredential,
 		},
 		{
+			// The provider API rejects duplicate keys, so the fixture inserts
+			// one directly. AI Gateway cannot build a key pool from them.
+			name:         "ProviderBuildError",
+			duplicateKey: true,
+			wantStatus:   codersdk.ChatModelTestStatusProviderError,
+			wantNoDetail: true,
+		},
+		{
 			name:       "ProviderDisabled",
 			disabled:   true,
 			wantStatus: codersdk.ChatModelTestStatusProviderDisabled,
@@ -177,6 +186,9 @@ func TestTestChatModel(t *testing.T) {
 			}
 			provider, err := client.CreateAIProvider(ctx, createReq)
 			require.NoError(t, err)
+			if tt.duplicateKey {
+				dbgen.AIProviderKey(t, db, database.AIProviderKey{ProviderID: provider.ID, APIKey: centralKey})
+			}
 			if !tt.disabled {
 				// The caller's own key must never reach the provider.
 				_, err = client.UpsertUserAIProviderKey(ctx, codersdk.Me, provider.ID, codersdk.CreateUserAIProviderKeyRequest{APIKey: userKey})
@@ -202,6 +214,30 @@ func TestTestChatModel(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("GatewayUnavailable", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// No embedded AI Gateway is started on this server.
+		client := coderdtest.New(t, newChatTestOptions(t, coderdtest.DeploymentValues(t)))
+		owner := coderdtest.CreateFirstUser(t, client)
+		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type:    codersdk.AIProviderTypeOpenAICompat,
+			Name:    "test-" + uuid.NewString(),
+			BaseURL: closedURL,
+			APIKeys: []string{centralKey},
+			Enabled: true,
+		})
+		require.NoError(t, err)
+
+		result, err := client.TestChatModel(ctx, owner.OrganizationID, codersdk.TestChatModelRequest{
+			AIProviderID: provider.ID,
+			Model:        coderdtest.TestChatModelOpenAICompat,
+		})
+		require.NoError(t, err)
+		require.Equal(t, codersdk.ChatModelTestStatusGatewayUnavailable, result.Status, "result: %+v", result)
+	})
 
 	t.Run("RequiresModelPermission", func(t *testing.T) {
 		t.Parallel()
