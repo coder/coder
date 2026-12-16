@@ -1514,21 +1514,37 @@ func (c *turnWorkspaceContext) loadWorkspaceAgentLocked(
 			}
 			return chatSnapshot, database.WorkspaceAgent{}, errChatWorkspaceDeleted
 		}
+		if err := c.server.authorizeChatWorkspace(ctx, chatSnapshot.OwnerID, ws.WorkspaceTable()); err != nil {
+			return chatSnapshot, database.WorkspaceAgent{}, err
+		}
 
 		if chatSnapshot.AgentID.Valid {
-			agent, err := c.server.db.GetWorkspaceAgentByID(ctx, chatSnapshot.AgentID.UUID)
-			if err == nil {
+			// Load the bound agent with the workspace that owns it. Only the
+			// workspace authorized above may be dialed: a racing workspace
+			// switch can leave the previous workspace's agent bound to the
+			// chat, and that agent must not be used. A deleted agent (for
+			// example from an older build) also falls through to the latest
+			// build below.
+			row, err := c.server.db.GetWorkspaceAgentAndWorkspaceByID(ctx, chatSnapshot.AgentID.UUID)
+			if err == nil && row.WorkspaceTable.ID == ws.ID {
 				latestChat, workspaceMatches := c.currentWorkspaceMatches(chatSnapshot.WorkspaceID)
 				if !workspaceMatches {
 					chatSnapshot = latestChat
 					continue
 				}
-				c.agent = agent
+				c.agent = row.WorkspaceAgent
 				c.agentLoaded = true
 				c.cachedWorkspaceID = chatSnapshot.WorkspaceID
 				return chatSnapshot, c.agent, nil
 			}
-			if !xerrors.Is(err, sql.ErrNoRows) {
+			if err == nil {
+				c.server.logger.Warn(ctx, "chat's bound agent belongs to another workspace, resolving the chat workspace's agent",
+					slog.F("chat_id", chatSnapshot.ID),
+					slog.F("workspace_id", ws.ID),
+					slog.F("agent_id", chatSnapshot.AgentID.UUID),
+					slog.F("agent_workspace_id", row.WorkspaceTable.ID),
+				)
+			} else if !xerrors.Is(err, sql.ErrNoRows) {
 				return chatSnapshot, database.WorkspaceAgent{}, xerrors.Errorf("get bound workspace agent: %w", err)
 			}
 		}

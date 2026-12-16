@@ -1205,7 +1205,7 @@ The generation goroutine supports:
 - TODO(human): on a deployment with a public https access URL, `subscribe` prefers webhook delivery when the event type offers it: it creates the automation with a pending subscription and its secret, then calls `events/subscribe`, and falls back to poll on `CallbackEndpointError`. Delete and disable unsubscribe a webhook subscription.
 - subagents (`spawn_agent`, `wait_agent`, `message_agent`, `interrupt_agent`, `list_agents`, `list_subagent_models`)
 - file links
-- workspace binding. `getWorkspaceConn` caches the agent row together with the connection. `getWorkspaceBinding` returns the connection, the agent row, and the workspace ID from one lock section.
+- workspace binding (each turn verifies the chat owner's SSH access to the bound workspace). `getWorkspaceConn` caches the agent row together with the connection. `getWorkspaceBinding` returns the connection, the agent row, and the workspace ID from one lock section.
 - workspace previews (`open_preview`), see [Workspace previews](#workspace-previews)
 - plan mode
 - respecting model configuration

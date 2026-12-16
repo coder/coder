@@ -1054,12 +1054,12 @@ func TestTurnWorkspaceContext_BindingFirstPath(t *testing.T) {
 	}
 	workspaceAgent := database.WorkspaceAgent{ID: agentID}
 
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).Return(workspaceAgent, nil).Times(1)
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).Return(boundAgentRow(workspaceAgent, workspaceID), nil).Times(1)
 
 	chatStateMu := &sync.Mutex{}
 	currentChat := chat
 	workspaceCtx := turnWorkspaceContext{
-		server:           &Server{db: db},
+		server:           withChatWorkspaceAccess(&Server{db: db}),
 		chatStateMu:      chatStateMu,
 		currentChat:      &currentChat,
 		loadChatSnapshot: func(context.Context, uuid.UUID) (database.Chat, error) { return database.Chat{}, nil },
@@ -1114,7 +1114,7 @@ func TestTurnWorkspaceContext_NullBindingLazyBind(t *testing.T) {
 	chatStateMu := &sync.Mutex{}
 	currentChat := chat
 	workspaceCtx := turnWorkspaceContext{
-		server:           &Server{db: db},
+		server:           withChatWorkspaceAccess(&Server{db: db}),
 		chatStateMu:      chatStateMu,
 		currentChat:      &currentChat,
 		loadChatSnapshot: func(context.Context, uuid.UUID) (database.Chat, error) { return database.Chat{}, nil },
@@ -1176,7 +1176,7 @@ func TestTurnWorkspaceContext_StaleBindingRepair(t *testing.T) {
 	updatedChat.AgentID = uuid.NullUUID{UUID: currentAgentID, Valid: true}
 
 	gomock.InOrder(
-		db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), staleAgentID).Return(database.WorkspaceAgent{}, sql.ErrNoRows),
+		db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), staleAgentID).Return(database.GetWorkspaceAgentAndWorkspaceByIDRow{}, sql.ErrNoRows),
 		db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).Return([]database.WorkspaceAgent{currentAgent}, nil),
 		db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).Return(database.WorkspaceBuild{ID: buildID}, nil),
 		db.EXPECT().UpdateChatBuildAgentBinding(gomock.Any(), database.UpdateChatBuildAgentBindingParams{
@@ -1189,7 +1189,7 @@ func TestTurnWorkspaceContext_StaleBindingRepair(t *testing.T) {
 	chatStateMu := &sync.Mutex{}
 	currentChat := chat
 	workspaceCtx := turnWorkspaceContext{
-		server:           &Server{db: db},
+		server:           withChatWorkspaceAccess(&Server{db: db}),
 		chatStateMu:      chatStateMu,
 		currentChat:      &currentChat,
 		loadChatSnapshot: func(context.Context, uuid.UUID) (database.Chat, error) { return database.Chat{}, nil },
@@ -1234,7 +1234,7 @@ func TestTurnWorkspaceContextGetWorkspaceConnLazyValidationSwitchesWorkspaceAgen
 	updatedChat.AgentID = uuid.NullUUID{UUID: currentAgentID, Valid: true}
 
 	gomock.InOrder(
-		db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), staleAgentID).Return(staleAgent, nil),
+		db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), staleAgentID).Return(boundAgentRow(staleAgent, workspaceID), nil),
 		db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).Return([]database.WorkspaceAgent{currentAgent}, nil),
 		db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).Return(database.WorkspaceBuild{ID: buildID}, nil),
 		db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), currentAgentID).Return(currentAgent, nil),
@@ -1249,12 +1249,12 @@ func TestTurnWorkspaceContextGetWorkspaceConnLazyValidationSwitchesWorkspaceAgen
 	conn.EXPECT().SetExtraHeaders(gomock.Any()).Times(1)
 
 	var dialed []uuid.UUID
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    30 * time.Second,
-	}
+	})
 	server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 		dialed = append(dialed, agentID)
 		if agentID == staleAgentID {
@@ -1294,6 +1294,7 @@ func TestTurnWorkspaceContextGetPreviewWorkspaceAgentClearedDuringDial(t *testin
 	db.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(workspace, nil).AnyTimes()
 	agent := database.WorkspaceAgent{ID: uuid.New(), Name: "main"}
 	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agent.ID).Return(agent, nil).AnyTimes()
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agent.ID).Return(boundAgentRow(agent, workspaceID), nil).AnyTimes()
 	db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
 		Return([]database.WorkspaceAgent{agent}, nil).AnyTimes()
 
@@ -1311,7 +1312,7 @@ func TestTurnWorkspaceContextGetPreviewWorkspaceAgentClearedDuringDial(t *testin
 		currentChat:      &currentChat,
 		loadChatSnapshot: func(context.Context, uuid.UUID) (database.Chat, error) { return chat, nil },
 	}
-	workspaceCtx.server = &Server{
+	workspaceCtx.server = withChatWorkspaceAccess(&Server{
 		db:                             db,
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
@@ -1320,7 +1321,7 @@ func TestTurnWorkspaceContextGetPreviewWorkspaceAgentClearedDuringDial(t *testin
 			workspaceCtx.clearCachedWorkspaceState()
 			return conn, func() {}, nil
 		},
-	}
+	})
 	t.Cleanup(workspaceCtx.close)
 
 	ctx := testutil.Context(t, testutil.WaitLong)
@@ -1366,8 +1367,8 @@ func TestTurnWorkspaceContextGetWorkspaceConnFastFailsWithoutCurrentAgent(t *tes
 
 	staleAgent := database.WorkspaceAgent{ID: staleAgentID, ResourceID: resourceID}
 
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), staleAgentID).
-		Return(staleAgent, nil).
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), staleAgentID).
+		Return(boundAgentRow(staleAgent, workspaceID), nil).
 		Times(1)
 	db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
 		Return([]database.WorkspaceAgent{}, nil).
@@ -1379,12 +1380,12 @@ func TestTurnWorkspaceContextGetWorkspaceConnFastFailsWithoutCurrentAgent(t *tes
 		}, nil).
 		AnyTimes()
 
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    30 * time.Second,
-	}
+	})
 	server.agentConnFn = func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 		return nil, nil, xerrors.New("dial failed")
 	}
@@ -1512,7 +1513,7 @@ func TestTurnWorkspaceContextEnsureWorkspaceAgentErrors(t *testing.T) {
 			boundAgent: true,
 			setup: func(db *dbmock.MockStore, workspaceID, agentID uuid.UUID) {
 				expectLiveWorkspace(db, workspaceID)
-				db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).Return(database.WorkspaceAgent{}, dbErr)
+				db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).Return(database.GetWorkspaceAgentAndWorkspaceByIDRow{}, dbErr)
 			},
 			wantErr: dbErr,
 		},
@@ -1576,7 +1577,7 @@ func TestTurnWorkspaceContextEnsureWorkspaceAgentErrors(t *testing.T) {
 				AgentID:     uuid.NullUUID{UUID: agentID, Valid: tc.boundAgent},
 			}
 			workspaceCtx := turnWorkspaceContext{
-				server:           &Server{db: db},
+				server:           withChatWorkspaceAccess(&Server{db: db}),
 				chatStateMu:      &sync.Mutex{},
 				currentChat:      &chat,
 				loadChatSnapshot: func(context.Context, uuid.UUID) (database.Chat, error) { return database.Chat{}, nil },
@@ -1618,7 +1619,7 @@ func TestTurnWorkspaceContextEnsureWorkspaceAgentRebindsFromDeletedWorkspace(t *
 	chatStateMu := &sync.Mutex{}
 	currentChat := chat
 	workspaceCtx := turnWorkspaceContext{
-		server:           &Server{db: db},
+		server:           withChatWorkspaceAccess(&Server{db: db}),
 		chatStateMu:      chatStateMu,
 		currentChat:      &currentChat,
 		loadChatSnapshot: func(context.Context, uuid.UUID) (database.Chat, error) { return database.Chat{}, nil },
@@ -1735,7 +1736,7 @@ func TestTurnWorkspaceContext_EnsureWorkspaceAgentIgnoresCachedAgentForDifferent
 	chatStateMu := &sync.Mutex{}
 	currentChat := chat
 	workspaceCtx := turnWorkspaceContext{
-		server:           &Server{db: db},
+		server:           withChatWorkspaceAccess(&Server{db: db}),
 		chatStateMu:      chatStateMu,
 		currentChat:      &currentChat,
 		loadChatSnapshot: func(context.Context, uuid.UUID) (database.Chat, error) { return database.Chat{}, nil },
@@ -2544,8 +2545,8 @@ func TestGetWorkspaceConn_StaleAgentRecovery(t *testing.T) {
 	}
 
 	// ensureWorkspaceAgent fetches the stale agent.
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), oldAgentID).
-		Return(oldAgent, nil).Times(1)
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), oldAgentID).
+		Return(boundAgentRow(oldAgent, workspaceID), nil).Times(1)
 	// Lazy validation discovers the new agent.
 	db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
 		Return([]database.WorkspaceAgent{newAgent}, nil).Times(1)
@@ -2567,13 +2568,13 @@ func TestGetWorkspaceConn_StaleAgentRecovery(t *testing.T) {
 	newConn := agentconnmock.NewMockAgentConn(ctrl)
 	newConn.EXPECT().SetExtraHeaders(gomock.Any()).Times(1)
 
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    defaultDialTimeout,
-	}
+	})
 	server.agentConnFn = func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 		switch id {
 		case oldAgentID:
@@ -2656,20 +2657,20 @@ func TestGetWorkspaceConn_SameBuildAgentCrash(t *testing.T) {
 	}
 
 	// ensureWorkspaceAgent fetches the (crashed) agent.
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).
-		Return(agent, nil).Times(1)
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).
+		Return(boundAgentRow(agent, workspaceID), nil).Times(1)
 	// Validation finds the same agent in the latest build.
 	db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
 		Return([]database.WorkspaceAgent{agent}, nil).Times(1)
 
 	dialErr := xerrors.New("agent is not connected")
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    defaultDialTimeout,
-	}
+	})
 	server.agentConnFn = func(_ context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 		return nil, nil, dialErr
 	}
@@ -2966,8 +2967,8 @@ func TestGetWorkspaceConn_DialTimeoutDisconnectedRecoveryThreshold(t *testing.T)
 					Return(database.WorkspaceResource{Type: chattool.ExternalAgentResourceType}, nil).
 					AnyTimes()
 			}
-			db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), boundAgent.ID).
-				Return(boundAgent, nil).
+			db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), boundAgent.ID).
+				Return(boundAgentRow(boundAgent, workspaceID), nil).
 				Times(1)
 			db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), latestAgent.ID).
 				Return(latestAgent, nil).
@@ -2976,13 +2977,13 @@ func TestGetWorkspaceConn_DialTimeoutDisconnectedRecoveryThreshold(t *testing.T)
 				Return([]database.WorkspaceAgent{latestAgent}, nil).
 				Times(latestAgentLookups)
 
-			server := &Server{
+			server := withChatWorkspaceAccess(&Server{
 				db:                             db,
 				logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 				clock:                          clock,
 				agentInactiveDisconnectTimeout: 30 * time.Second,
 				dialTimeout:                    10 * time.Millisecond,
-			}
+			})
 			dialEntered := make(chan struct{})
 			var closeDialEntered sync.Once
 			server.agentConnFn = func(ctx context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
@@ -3083,17 +3084,17 @@ func TestGetWorkspaceConn_DisconnectedStatusDialSuccessDoesNotEscalate(t *testin
 		},
 	}
 
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).
-		Return(disconnectedAgent, nil).
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).
+		Return(boundAgentRow(disconnectedAgent, workspaceID), nil).
 		Times(1)
 
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    10 * time.Millisecond,
-	}
+	})
 	conn := agentconnmock.NewMockAgentConn(ctrl)
 	conn.EXPECT().SetExtraHeaders(gomock.Any()).Times(1)
 	var dialCalled bool
@@ -3153,17 +3154,20 @@ func TestGetWorkspaceConn_CacheHitDisconnectedRetriesDialBeforeEscalating(t *tes
 		},
 	}
 
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).
+		Return(boundAgentRow(disconnectedAgent, workspaceID), nil).
+		Times(1)
 	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).
 		Return(disconnectedAgent, nil).
-		Times(2)
+		Times(1)
 
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    10 * time.Millisecond,
-	}
+	})
 	newConn := agentconnmock.NewMockAgentConn(ctrl)
 	newConn.EXPECT().SetExtraHeaders(gomock.Any()).Times(1)
 	var dialCalled bool
@@ -3234,19 +3238,22 @@ func TestGetWorkspaceConn_DialTimeout(t *testing.T) {
 		},
 	}
 
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).
+		Return(boundAgentRow(connectedAgent, workspaceID), nil).
+		Times(1)
 	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).
 		Return(connectedAgent, nil).
-		Times(2)
+		Times(1)
 	db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
 		Return([]database.WorkspaceAgent{connectedAgent}, nil).
 		Times(1)
 
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    10 * time.Millisecond,
-	}
+	})
 	// Dial blocks forever (simulates unreachable agent).
 	server.agentConnFn = func(ctx context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 		<-ctx.Done()
@@ -3304,21 +3311,21 @@ func TestGetWorkspaceConn_DialTimeoutParentCanceled(t *testing.T) {
 		},
 	}
 
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).
-		Return(connectedAgent, nil).
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).
+		Return(boundAgentRow(connectedAgent, workspaceID), nil).
 		Times(1)
 
 	parentErr := xerrors.New("parent canceled")
 	ctx, cancel := context.WithCancelCause(testutil.Context(t, testutil.WaitShort))
 
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		// Use a very long dial timeout so the parent cancel fires
 		// first.
 		dialTimeout: 10 * time.Minute,
-	}
+	})
 	// Signal when the dial goroutine has started so we can
 	// cancel the parent at the right time without time.Sleep.
 	dialStarted := make(chan struct{})
@@ -3385,8 +3392,8 @@ func TestGetWorkspaceConn_PreflightExternalAgentTimedOut(t *testing.T) {
 		},
 	}
 
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).
-		Return(agent, nil).
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).
+		Return(boundAgentRow(agent, workspaceID), nil).
 		Times(1)
 	db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
 		Return([]database.WorkspaceAgent{agent}, nil).
@@ -3398,13 +3405,13 @@ func TestGetWorkspaceConn_PreflightExternalAgentTimedOut(t *testing.T) {
 		}, nil).
 		Times(1)
 
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    defaultDialTimeout,
-	}
+	})
 	server.agentConnFn = func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 		t.Fatal("unexpected agent dial for external agent preflight")
 		return nil, nil, xerrors.New("unexpected agent dial")
@@ -3460,21 +3467,21 @@ func TestGetWorkspaceConn_PreflightExternalAgentConnectingDials(t *testing.T) {
 		},
 	}
 
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).
-		Return(agent, nil).
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).
+		Return(boundAgentRow(agent, workspaceID), nil).
 		Times(1)
 
 	conn := agentconnmock.NewMockAgentConn(ctrl)
 	conn.EXPECT().SetExtraHeaders(gomock.Any()).Times(1)
 
 	dialed := false
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		dialTimeout:                    defaultDialTimeout,
-	}
+	})
 	server.agentConnFn = func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 		dialed = true
 		require.Equal(t, agentID, id)
@@ -3537,8 +3544,8 @@ func TestGetWorkspaceConn_DialErrorNotMisclassifiedAsTimeout(t *testing.T) {
 		},
 	}
 
-	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).
-		Return(connectedAgent, nil).
+	db.EXPECT().GetWorkspaceAgentAndWorkspaceByID(gomock.Any(), agentID).
+		Return(boundAgentRow(connectedAgent, workspaceID), nil).
 		Times(1)
 	// When the initial dial fails immediately, dialWithLazyValidation
 	// calls resolveFastFailure which validates the binding. Mock the
@@ -3555,14 +3562,14 @@ func TestGetWorkspaceConn_DialErrorNotMisclassifiedAsTimeout(t *testing.T) {
 		AnyTimes()
 
 	dialErr := xerrors.New("authentication failed")
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		clock:                          quartz.NewReal(),
 		agentInactiveDisconnectTimeout: 30 * time.Second,
 		// Generous timeout so the dial error fires well before
 		// the timeout.
 		dialTimeout: defaultDialTimeout,
-	}
+	})
 	server.agentConnFn = func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 		// Return an error immediately (not a timeout).
 		return nil, nil, dialErr
@@ -3672,7 +3679,7 @@ func TestGetWorkspaceConnBumpsWorkspaceUsage(t *testing.T) {
 	mockConn.EXPECT().SetExtraHeaders(gomock.Any()).AnyTimes()
 	mockConn.EXPECT().AwaitReachable(gomock.Any()).Return(true).AnyTimes()
 
-	server := &Server{
+	server := withChatWorkspaceAccess(&Server{
 		db:                             db,
 		logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		clock:                          quartz.NewReal(),
@@ -3683,7 +3690,7 @@ func TestGetWorkspaceConnBumpsWorkspaceUsage(t *testing.T) {
 			require.Equal(t, dbAgent.ID, agentID)
 			return mockConn, func() {}, nil
 		},
-	}
+	})
 
 	currentChat := chat
 	workspaceCtx := turnWorkspaceContext{
@@ -4050,6 +4057,42 @@ func expectLiveWorkspace(db *dbmock.MockStore, workspaceID uuid.UUID) {
 	db.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).
 		Return(database.Workspace{ID: workspaceID}, nil).
 		AnyTimes()
+}
+
+// boundAgentRow returns the agent-and-workspace row for agent in workspaceID,
+// as loadWorkspaceAgentLocked reads a chat's bound agent.
+func boundAgentRow(agent database.WorkspaceAgent, workspaceID uuid.UUID) database.GetWorkspaceAgentAndWorkspaceByIDRow {
+	return database.GetWorkspaceAgentAndWorkspaceByIDRow{
+		WorkspaceAgent: agent,
+		WorkspaceTable: database.WorkspaceTable{ID: workspaceID},
+	}
+}
+
+// allowAllAuthorizer authorizes every request.
+type allowAllAuthorizer struct{}
+
+func (allowAllAuthorizer) Authorize(context.Context, rbac.Subject, policy.Action, rbac.Object) error {
+	return nil
+}
+
+func (allowAllAuthorizer) Prepare(context.Context, rbac.Subject, policy.Action, string) (rbac.PreparedAuthorized, error) {
+	return nil, xerrors.New("not implemented")
+}
+
+// withChatWorkspaceAccess lets the chat owner use every workspace, for tests
+// that mock the database and so cannot load a real owner subject.
+func withChatWorkspaceAccess(server *Server) *Server {
+	if db, ok := server.db.(*dbmock.MockStore); ok {
+		db.EXPECT().GetUserByID(gomock.Any(), gomock.Any()).
+			Return(database.User{Status: database.UserStatusActive}, nil).
+			AnyTimes()
+	}
+	server.authorizer = allowAllAuthorizer{}
+	server.modelConfigContext = func(ctx context.Context, ownerID uuid.UUID) (context.Context, error) {
+		//nolint:gocritic // Tests stand in for the chat owner's subject.
+		return dbauthz.As(ctx, rbac.Subject{Type: rbac.SubjectTypeUser, ID: ownerID.String()}), nil
+	}
+	return server
 }
 
 func TestChatKind(t *testing.T) {
