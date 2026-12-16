@@ -370,28 +370,6 @@ jobs:
       - name: Install Go mise tools
         run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint go:github.com/coder/paralleltestctx/cmd/paralleltestctx go:github.com/rhysd/actionlint/cmd/actionlint go:mvdan.cc/sh/v3/cmd/shfmt
 
-      - name: Get golangci-lint cache dir
-        run: |
-          dir=$(golangci-lint cache status | awk '/Dir/ { print $2 }')
-          echo "LINT_CACHE_DIR=$dir" >> "$GITHUB_ENV"
-
-      # Cache split into restore + conditional save to avoid letting PR
-      # runs populate a cache that other branches restore from (the
-      # zizmor `cache-poisoning` concern). Only pushes to the default
-      # branch may write the cache; PRs may only read it.
-      - name: Restore golangci-lint cache
-        id: golangci-lint-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Depot caches are shared across branches, so trusted runs only
-          # look the key up and never restore what a pull request wrote.
-          lookup-only: ${{ github.event_name != 'pull_request' }}
-          path: |
-            ${{ env.LINT_CACHE_DIR }}
-          key: golangci-lint-${{ runner.os }}-${{ hashFiles('**/*.go') }}
-          restore-keys: |
-            golangci-lint-${{ runner.os }}-
-
       # Check for any typos
       - name: Check for typos
         run: typos --config .github/workflows/typos.toml
@@ -417,6 +395,10 @@ jobs:
       - name: Mark generated files fresh
         run: make gen/mark-fresh > /dev/null
 
+      # Depot runners set GOCACHEPROG and GOLANGCI_LINT_CACHEPROG, which keep
+      # Go build and golangci-lint analysis results in Depot's cache across
+      # runs, so golangci-lint's own cache directory stays empty and is not
+      # worth saving with actions/cache.
       - name: make lint
         id: make-lint
         # Bound concurrent lint targets to keep peak memory below the runner limit.
@@ -435,17 +417,6 @@ jobs:
         if: ${{ !cancelled() && (steps.make-lint.outcome == 'success' || steps.make-lint.outcome == 'failure') }}
         timeout-minutes: 7
         run: make --output-sync -j fmt
-
-      - name: Save golangci-lint cache
-        # Only the default branch is trusted to write the cache, so PR
-        # runs cannot poison the cache that subsequent runs restore from.
-        # Skip when the cache already had an exact key hit (no new content).
-        if: github.ref == 'refs/heads/main' && steps.golangci-lint-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.LINT_CACHE_DIR }}
-          key: ${{ steps.golangci-lint-cache.outputs.cache-primary-key }}
 
       - name: Check workflow files
         run: actionlint -color -shellcheck= -ignore "set-output"
