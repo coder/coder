@@ -792,7 +792,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
         with:
-          fastclone: "false"
+          fastclone: "true"
           postgres-version: "13"
           # Our Linux runners have 16 cores. Other repository owners run on
           # smaller GitHub-hosted runners.
@@ -923,7 +923,7 @@ jobs:
           GOTESTSUM_JUNITFILE: gotests.xml
           TEST_PG_SHARDS: "1"
         with:
-          fastclone: "false"
+          fastclone: "true"
           postgres-version: "17"
           # Other repository owners run on smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}

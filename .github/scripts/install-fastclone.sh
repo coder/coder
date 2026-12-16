@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 trap 'echo "::error::Fastclone installer failed at line $LINENO (exit $?)"' ERR
-version=v0.1.0-rc.1
+version=v0.1.0-rc.2
 case "$RUNNER_OS/${1:?expected PostgreSQL major}" in
 Linux/13) target=13.23-linux ;;
 Linux/17) target=17.12-linux ;;
