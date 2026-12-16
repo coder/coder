@@ -141,6 +141,13 @@ func TestGoogleThinkingLevelFromChat(t *testing.T) {
 func TestCoderHeaders(t *testing.T) {
 	t.Parallel()
 
+	t.Run("NoChat", func(t *testing.T) {
+		t.Parallel()
+		ownerID := uuid.New()
+		h := chatprovider.CoderHeaders(database.Chat{OwnerID: ownerID})
+		require.Equal(t, map[string]string{chatprovider.HeaderCoderOwnerID: ownerID.String()}, h)
+	})
+
 	t.Run("RootChatNoWorkspace", func(t *testing.T) {
 		t.Parallel()
 		chatID := uuid.New()

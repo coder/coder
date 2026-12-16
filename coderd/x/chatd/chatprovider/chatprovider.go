@@ -15,6 +15,7 @@ import (
 	fantasyopenaicompat "charm.land/fantasy/providers/openaicompat"
 	fantasyopenrouter "charm.land/fantasy/providers/openrouter"
 	fantasyvercel "charm.land/fantasy/providers/vercel"
+	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3/option"
 	"golang.org/x/xerrors"
 
@@ -552,7 +553,8 @@ const (
 )
 
 // CoderHeaders builds the set of Coder identity headers to attach
-// to outgoing LLM API requests for the given chat.
+// to outgoing LLM API requests for the given chat. A chat without an ID, such
+// as a model connection test's, gets no chat ID header.
 func CoderHeaders(chat database.Chat) map[string]string {
 	chatID := chat.ID
 	if chat.ParentChatID.Valid {
@@ -560,7 +562,9 @@ func CoderHeaders(chat database.Chat) map[string]string {
 	}
 	h := map[string]string{
 		HeaderCoderOwnerID: chat.OwnerID.String(),
-		HeaderCoderChatID:  chatID.String(),
+	}
+	if chatID != uuid.Nil {
+		h[HeaderCoderChatID] = chatID.String()
 	}
 	if chat.ParentChatID.Valid {
 		h[HeaderCoderSubchatID] = chat.ID.String()

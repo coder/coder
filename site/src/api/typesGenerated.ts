@@ -3917,6 +3917,59 @@ export interface ChatModelReasoningOptions {
 
 // From codersdk/chats.go
 /**
+ * ChatModelTestResult is the outcome of a model connection test. It never
+ * includes the model's output.
+ */
+export interface ChatModelTestResult {
+	readonly status: ChatModelTestStatus;
+	/**
+	 * A short description of the outcome. Empty when the status is `ok`.
+	 */
+	readonly message?: string;
+	/**
+	 * The provider's explanation of the failure, shortened. Omitted for
+	 * credential failures, which can quote part of a key.
+	 */
+	readonly detail?: string;
+	/**
+	 * The HTTP status of the failed response, when there was one. AI Gateway
+	 * returns 502 when every key fails authentication.
+	 */
+	readonly status_code?: number;
+}
+
+// From codersdk/chats.go
+export type ChatModelTestStatus =
+	| "budget_exceeded"
+	| "credentials_rejected"
+	| "gateway_unavailable"
+	| "model_access_denied"
+	| "model_not_found"
+	| "no_central_credential"
+	| "not_organization_member"
+	| "ok"
+	| "provider_disabled"
+	| "provider_error"
+	| "rate_limited"
+	| "unreachable";
+
+export const ChatModelTestStatuses: ChatModelTestStatus[] = [
+	"budget_exceeded",
+	"credentials_rejected",
+	"gateway_unavailable",
+	"model_access_denied",
+	"model_not_found",
+	"no_central_credential",
+	"not_organization_member",
+	"ok",
+	"provider_disabled",
+	"provider_error",
+	"rate_limited",
+	"unreachable",
+];
+
+// From codersdk/chats.go
+/**
  * ChatModelVercelGatewayProviderOptions configures Vercel routing behavior.
  */
 export interface ChatModelVercelGatewayProviderOptions {
@@ -11768,6 +11821,17 @@ export const TerminalFontNames: TerminalFontName[] = [
 	"source-code-pro",
 	"",
 ];
+
+// From codersdk/chats.go
+/**
+ * TestChatModelRequest is a model configuration to test. It does not need to
+ * be saved.
+ */
+export interface TestChatModelRequest {
+	readonly ai_provider_id: string;
+	readonly model: string;
+	readonly model_config?: ChatModelCallConfig;
+}
 
 // From codersdk/users.go
 export type ThemeMode = "single" | "sync" | "";

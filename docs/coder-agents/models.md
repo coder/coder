@@ -199,6 +199,26 @@ The collection response also includes provider descriptors and unsupported provi
 <small>Adding a model requires a model identifier, display name, and context limit.
 Provider-specific options appear dynamically based on the selected provider.</small>
 
+### Test a model
+
+Test a model configuration to confirm that its provider, credentials, and model identifier work before developers use it.
+The test sends one short request through the embedded AI Gateway, the same path a Coder Agents chat uses.
+
+To run a test, save the provider, then send the provider ID, the model identifier, and any model options to [`POST /api/v2/organizations/{organization}/chats/models/test`](../reference/api/chats.md#test-an-ai-model-configuration).
+The model doesn't need to be saved first.
+You need permission to create or update models in the organization.
+The test request runs as you, so you must also be a member of the organization.
+
+The test request:
+
+- Uses the provider's own credentials, never your personal API key.
+- Counts toward your AI usage and budget, and is recorded like any other AI Gateway request.
+- Is capped at 1,024 output tokens, or at the model's configured output limit when that is lower.
+
+A failed test still returns `200 OK`, and the `status` field reports the outcome, such as `ok`, `credentials_rejected`, `model_not_found`, or `budget_exceeded`.
+No request reaches the provider when the provider is turned off, the provider has no credentials of its own, you aren't a member of the organization, or the embedded AI Gateway isn't running.
+The `status` field names the reason.
+
 ### Set a default model
 
 Each organization has one default model.
