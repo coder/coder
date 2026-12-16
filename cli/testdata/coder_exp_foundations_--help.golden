@@ -17,6 +17,7 @@ SUBCOMMANDS:
     destroy     Destroy the resources of a foundation
     edit        Edit the settings of a foundation
     list        List the foundations of the organization
+    outputs     Show the outputs of the applied build of a foundation
     plan        Plan a version of a foundation and show what it changes
     push        Push a directory as a new version of a foundation
     versions    List the versions of a foundation, newest first
