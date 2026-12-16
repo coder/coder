@@ -23,14 +23,13 @@ import (
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
 //
 // @Summary List AI Governance models
-// @Description Returns the organization's AI Governance models in one lifecycle state, active unless state is set. Each model lists the Coder Agents configurations that serve it and that the caller can read.
+// @Description Returns the organization's active AI Governance models. Each model lists the Coder Agents configurations that serve it and that the caller can read.
 // @Description provider_id and model select one model and must be provided together.
 // @ID list-organization-ai-models
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
 // @Param organization path string true "Organization ID" format(uuid)
-// @Param state query string false "Lifecycle state" Enums(active,retired)
 // @Param provider_id query string false "Provider ID" format(uuid)
 // @Param model query string false "Model identifier"
 // @Success 200 {array} codersdk.AIModel
@@ -50,18 +49,11 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 
 	query := r.URL.Query()
 	parser := httpapi.NewQueryParamParser()
-	state := codersdk.AIModelState(parser.String(query, string(codersdk.AIModelStateActive), "state"))
 	parseErrors := len(parser.Errors)
 	providerID := parser.UUID(query, uuid.Nil, "provider_id")
 	providerIDMalformed := len(parser.Errors) > parseErrors
 	model := strings.TrimSpace(parser.String(query, "", "model"))
 	parser.ErrorExcessParams(query)
-	if state != codersdk.AIModelStateActive && state != codersdk.AIModelStateRetired {
-		parser.Errors = append(parser.Errors, codersdk.ValidationError{
-			Field:  "state",
-			Detail: `state must be "active" or "retired".`,
-		})
-	}
 	if (query.Get("provider_id") == "") != (model == "") {
 		parser.Errors = append(parser.Errors, codersdk.ValidationError{
 			Field:  "provider_id",
@@ -83,9 +75,11 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 	}
 
 	filtered := providerID != uuid.Nil
+	// Only active models are listed. Retiring models is deferred, so the list
+	// takes no state filter. A retired model is still returned by its ID.
 	models, err := api.organizationAIModels(ctx, database.GetAIModelsParams{
 		OrganizationID: org.ID,
-		States:         []string{string(state)},
+		States:         []string{string(codersdk.AIModelStateActive)},
 		ID:             uuid.NullUUID{},
 		ProviderID:     uuid.NullUUID{UUID: providerID, Valid: filtered},
 		Model:          sql.NullString{String: model, Valid: filtered},

@@ -584,7 +584,7 @@ const docTemplate = `{
         },
         "/api/experimental/organizations/{organization}/ai/models": {
             "get": {
-                "description": "Returns the organization's AI Governance models in one lifecycle state, active unless state is set. Each model lists the Coder Agents configurations that serve it and that the caller can read.\nprovider_id and model select one model and must be provided together.",
+                "description": "Returns the organization's active AI Governance models. Each model lists the Coder Agents configurations that serve it and that the caller can read.\nprovider_id and model select one model and must be provided together.",
                 "produces": [
                     "application/json"
                 ],
@@ -601,16 +601,6 @@ const docTemplate = `{
                         "name": "organization",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "enum": [
-                            "active",
-                            "retired"
-                        ],
-                        "type": "string",
-                        "description": "Lifecycle state",
-                        "name": "state",
-                        "in": "query"
                     },
                     {
                         "type": "string",
