@@ -44,8 +44,11 @@ type eventFilter struct {
 
 func parseEventFilter(name string, args map[string]any) (eventFilter, error) {
 	var allowed map[string]bool
-	if name == mcp.EventWorkspaceBuildCompleted {
+	switch name {
+	case mcp.EventWorkspaceBuildCompleted:
 		allowed = map[string]bool{"workspace_id": true, "template_id": true, "status": true}
+	case mcp.EventChatStatusChanged:
+		allowed = map[string]bool{"chat_id": true, "status": true}
 	}
 	var f eventFilter
 	match := map[string]string{}
@@ -58,10 +61,8 @@ func parseEventFilter(name string, args map[string]any) (eventFilter, error) {
 			return f, mcp.InvalidEventArguments("argument %q must be a string", key)
 		}
 		if key == "status" {
-			switch mcp.WorkspaceBuildStatus(str) {
-			case mcp.WorkspaceBuildStatusSucceeded, mcp.WorkspaceBuildStatusFailed, mcp.WorkspaceBuildStatusCanceled:
-			default:
-				return f, mcp.InvalidEventArguments("argument %q must be succeeded, failed or canceled", key)
+			if !validStatus(name, str) {
+				return f, mcp.InvalidEventArguments("argument %q has an unknown value", key)
 			}
 			match[key] = str
 			continue
@@ -70,8 +71,8 @@ func parseEventFilter(name string, args map[string]any) (eventFilter, error) {
 		if err != nil {
 			return f, mcp.InvalidEventArguments("argument %q must be a UUID", key)
 		}
-		if key == "workspace_id" {
-			// The resource of a workspace event is its workspace.
+		if key == "workspace_id" || key == "chat_id" {
+			// The resource of an event is the workspace or chat it names.
 			f.resourceID = id
 			continue
 		}
@@ -83,6 +84,40 @@ func parseEventFilter(name string, args map[string]any) (eventFilter, error) {
 	}
 	f.dataMatch = data
 	return f, nil
+}
+
+func validStatus(name, status string) bool {
+	switch name {
+	case mcp.EventWorkspaceBuildCompleted:
+		switch mcp.WorkspaceBuildStatus(status) {
+		case mcp.WorkspaceBuildStatusSucceeded, mcp.WorkspaceBuildStatusFailed, mcp.WorkspaceBuildStatusCanceled:
+			return true
+		}
+	case mcp.EventChatStatusChanged:
+		return database.ChatStatus(status).Valid()
+	}
+	return false
+}
+
+// readPage reads one page of rows that the caller can read, with the query
+// that joins the resource of the event type.
+func (s *mcpProducerEventSource) readPage(ctx context.Context, p database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	switch p.EventType {
+	case mcp.EventWorkspaceBuildCompleted:
+		return s.db.GetMCPServerProducerWorkspaceEventsAfter(ctx, p)
+	case mcp.EventChatStatusChanged:
+		rows, err := s.db.GetMCPServerProducerChatEventsAfter(ctx, database.GetMCPServerProducerChatEventsAfterParams(p))
+		if err != nil {
+			return nil, err
+		}
+		out := make([]database.GetMCPServerProducerWorkspaceEventsAfterRow, len(rows))
+		for i, row := range rows {
+			out[i] = database.GetMCPServerProducerWorkspaceEventsAfterRow(row)
+		}
+		return out, nil
+	default:
+		return nil, xerrors.Errorf("no page query for event type %q", p.EventType)
+	}
 }
 
 func (s *mcpProducerEventSource) Read(ctx context.Context, p mcp.EventReadParams) (mcp.EventPage, error) {
@@ -101,7 +136,7 @@ func (s *mcpProducerEventSource) Read(ctx context.Context, p mcp.EventReadParams
 	if err != nil {
 		return mcp.EventPage{}, xerrors.Errorf("check outbox truncation: %w", err)
 	}
-	rows, err := s.db.GetMCPServerProducerWorkspaceEventsAfter(ctx, database.GetMCPServerProducerWorkspaceEventsAfterParams{
+	rows, err := s.readPage(ctx, database.GetMCPServerProducerWorkspaceEventsAfterParams{
 		EventType:    p.Name,
 		AfterXid:     p.After.Xid,
 		AfterID:      p.After.ID,
