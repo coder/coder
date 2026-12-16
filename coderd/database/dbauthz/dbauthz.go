@@ -117,11 +117,12 @@ type querier struct {
 	log  slog.Logger
 	acs  *atomic.Pointer[AccessControlStore]
 
-	// chatTx is set only on queriers created by InTx.
-	chatTx *chatTxCache
-	// snapshot reports whether the outermost transaction is read-only
-	// repeatable read, where every chat read stays visible until commit.
-	snapshot bool
+	// txChatIdentities is set only on queriers created by InTx.
+	txChatIdentities *chatIdentityCache
+	// readOnlyRepeatableRead reports whether the outermost transaction is
+	// read-only repeatable read, where every chat read stays visible until
+	// commit.
+	readOnlyRepeatableRead bool
 }
 
 func New(db database.Store, authorizer rbac.Authorizer, logger slog.Logger, acs *atomic.Pointer[AccessControlStore]) database.Store {
@@ -181,10 +182,10 @@ func (q *querier) authorizeWorkspaceByAgentID(ctx context.Context, agentID uuid.
 	return q.authorizeContext(ctx, action, workspace)
 }
 
-// chatTxCache holds chat RBAC objects for one transaction. Only chats whose
-// row cannot disappear before the transaction ends are remembered, so
+// chatIdentityCache holds chat identities for one transaction. Only chats
+// whose row cannot disappear before the transaction ends are stored, so
 // skipping GetChatByID cannot hide a concurrent delete.
-type chatTxCache struct {
+type chatIdentityCache struct {
 	mu    sync.Mutex
 	chats map[uuid.UUID]chatIdentity
 }
@@ -204,11 +205,11 @@ func (c chatIdentity) RBACObject() rbac.Object {
 	return database.Chat{ID: c.ID, OwnerID: c.OwnerID, OrganizationID: c.OrganizationID}.RBACObject()
 }
 
-func newChatTxCache() *chatTxCache {
-	return &chatTxCache{chats: make(map[uuid.UUID]chatIdentity)}
+func newChatIdentityCache() *chatIdentityCache {
+	return &chatIdentityCache{chats: make(map[uuid.UUID]chatIdentity)}
 }
 
-func (c *chatTxCache) Store(chat database.Chat) {
+func (c *chatIdentityCache) Store(chat database.Chat) {
 	if c == nil || chat.ID == uuid.Nil || chat.OwnerID == uuid.Nil || chat.OrganizationID == uuid.Nil {
 		return
 	}
@@ -217,7 +218,7 @@ func (c *chatTxCache) Store(chat database.Chat) {
 	c.chats[chat.ID] = chatIdentity{ID: chat.ID, OwnerID: chat.OwnerID, OrganizationID: chat.OrganizationID}
 }
 
-func (c *chatTxCache) Load(id uuid.UUID) (chatIdentity, bool) {
+func (c *chatIdentityCache) Load(id uuid.UUID) (chatIdentity, bool) {
 	if c == nil {
 		return chatIdentity{}, false
 	}
@@ -235,7 +236,7 @@ func (c *chatTxCache) Load(id uuid.UUID) (chatIdentity, bool) {
 //
 // Slow path: fetch the chat and authorize against it.
 func (q *querier) authorizeChatByID(ctx context.Context, chatID uuid.UUID, action policy.Action) error {
-	if identity, ok := q.chatTx.Load(chatID); ok {
+	if identity, ok := q.txChatIdentities.Load(chatID); ok {
 		if err := q.authorizeContext(ctx, action, identity); err == nil {
 			return nil
 		}
@@ -254,14 +255,14 @@ func (q *querier) authorizeChatByID(ctx context.Context, chatID uuid.UUID, actio
 // rememberLockedChat remembers a chat that is row-locked or inserted by the
 // current transaction.
 func (q *querier) rememberLockedChat(chat database.Chat) {
-	q.chatTx.Store(chat)
+	q.txChatIdentities.Store(chat)
 }
 
 // rememberSnapshotChat remembers an unlocked chat read, which is only safe
 // inside a read-only repeatable-read transaction.
 func (q *querier) rememberSnapshotChat(chat database.Chat) {
-	if q.snapshot {
-		q.chatTx.Store(chat)
+	if q.readOnlyRepeatableRead {
+		q.txChatIdentities.Store(chat)
 	}
 }
 
@@ -1512,17 +1513,17 @@ func (q *querier) InTx(function func(querier database.Store) error, txOpts *data
 			return function(tx)
 		}
 		wrapped := &querier{
-			db:       tx,
-			auth:     q.auth,
-			log:      q.log,
-			acs:      q.acs,
-			chatTx:   q.chatTx,
-			snapshot: q.snapshot,
+			db:                     tx,
+			auth:                   q.auth,
+			log:                    q.log,
+			acs:                    q.acs,
+			txChatIdentities:       q.txChatIdentities,
+			readOnlyRepeatableRead: q.readOnlyRepeatableRead,
 		}
 		// A nested InTx reuses the outer transaction and ignores txOpts.
-		if wrapped.chatTx == nil {
-			wrapped.chatTx = newChatTxCache()
-			wrapped.snapshot = txOpts != nil && txOpts.ReadOnly && txOpts.Isolation == sql.LevelRepeatableRead
+		if wrapped.txChatIdentities == nil {
+			wrapped.txChatIdentities = newChatIdentityCache()
+			wrapped.readOnlyRepeatableRead = txOpts != nil && txOpts.ReadOnly && txOpts.Isolation == sql.LevelRepeatableRead
 		}
 		return function(wrapped)
 	}, txOpts)
