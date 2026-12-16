@@ -1,7 +1,9 @@
 import type { QueryClient, QueryOptions } from "react-query";
 import { API } from "#/api/api";
 import type {
+	UpdateUserDefaultWorkspaceScheduleRequest,
 	UpdateUserQuietHoursScheduleRequest,
+	UserDefaultWorkspaceSchedule,
 	UserQuietHoursScheduleResponse,
 } from "#/api/typesGenerated";
 
@@ -28,6 +30,35 @@ export const updateUserQuietHoursSchedule = (
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
 				queryKey: userQuietHoursScheduleKey(userId),
+			});
+		},
+	};
+};
+
+export const userDefaultWorkspaceScheduleKey = (userId: string) => [
+	"settings",
+	userId,
+	"defaultWorkspaceSchedule",
+];
+
+export const userDefaultWorkspaceSchedule = (userId: string) => {
+	return {
+		queryKey: userDefaultWorkspaceScheduleKey(userId),
+		queryFn: () => API.getUserDefaultWorkspaceSchedule(userId),
+	} satisfies QueryOptions<UserDefaultWorkspaceSchedule>;
+};
+
+/** @public */
+export const updateUserDefaultWorkspaceSchedule = (
+	userId: string,
+	queryClient: QueryClient,
+) => {
+	return {
+		mutationFn: (request: UpdateUserDefaultWorkspaceScheduleRequest) =>
+			API.updateUserDefaultWorkspaceSchedule(userId, request),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({
+				queryKey: userDefaultWorkspaceScheduleKey(userId),
 			});
 		},
 	};
