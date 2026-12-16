@@ -1,8 +1,13 @@
 import { composeStories } from "@storybook/react-vite";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { render } from "#/testHelpers/renderHelpers";
 import * as stories from "./TrialRequestForm.stories";
+
+vi.mock(import("#/api/countriesGenerated"), async (importOriginal) => {
+	const { countries } = await importOriginal();
+	return { countries: countries.filter((c) => c.name === "United States") };
+});
 
 const { Default, ValidationErrors, CompanyNameOverLimit } =
 	composeStories(stories);
@@ -140,8 +145,9 @@ describe("TrialRequestForm", () => {
 			await screen.findByRole("option", { name: COMPLETE_REQUEST.developers }),
 		);
 		await user.click(screen.getByRole("combobox", { name: /^Country/ }));
-		const countries = await screen.findByRole("listbox");
-		await user.click(within(countries).getByText(/United States$/));
+		await user.click(
+			await screen.findByRole("option", { name: /United States$/ }),
+		);
 		await user.click(screen.getByRole("checkbox"));
 		const submit = screen.getByRole("button", { name: "Start a trial" });
 		await user.click(submit);
@@ -154,6 +160,11 @@ describe("TrialRequestForm", () => {
 		await user.click(screen.getByLabelText(/^Company/));
 		await user.keyboard("{End}{Backspace}");
 		await user.click(submit);
-		expect(onSubmit).toHaveBeenCalledTimes(1);
+		await waitFor(() => {
+			expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+				...COMPLETE_REQUEST,
+				company_name: "a".repeat(100),
+			});
+		});
 	});
 });
