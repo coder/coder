@@ -1,5 +1,6 @@
 import type { QueryClient, QueryOptions } from "react-query";
 import { API } from "#/api/api";
+import { invalidateWorkspaceListQueries } from "#/api/queries/workspaces";
 import type {
 	UpdateUserDefaultWorkspaceScheduleRequest,
 	UpdateUserQuietHoursScheduleRequest,
@@ -57,10 +58,16 @@ export const updateUserDefaultWorkspaceSchedule = (
 			API.updateUserDefaultWorkspaceSchedule(userId, request),
 		// Autosaves run one at a time, so an older save can't land last.
 		scope: { id: `user-default-workspace-schedule-${userId}` },
-		onSuccess: async () => {
+		onSuccess: async (
+			_: UserDefaultWorkspaceSchedule,
+			request: UpdateUserDefaultWorkspaceScheduleRequest,
+		) => {
 			await queryClient.invalidateQueries({
 				queryKey: userDefaultWorkspaceScheduleKey(userId),
 			});
+			if (request.apply_to_existing_workspaces) {
+				await invalidateWorkspaceListQueries(queryClient);
+			}
 		},
 	};
 };
