@@ -114,6 +114,15 @@ func (b *Broker) clean(t TBSubset, dbName string) func() {
 				break
 			}
 		}
+		if value, found := trialSamples.LoadAndDelete(dbName); found {
+			sample, ok := value.(func() error)
+			if !ok {
+				panic("invalid clone trial callback")
+			}
+			if err := sample(); err != nil {
+				t.Logf("private file sample failed: %v", err)
+			}
+		}
 		_, err := b.coderTestingDB.Exec("DROP DATABASE " + dbName + ";")
 		if err != nil {
 			t.Logf("failed to clean up database %q: %s\n", dbName, err.Error())

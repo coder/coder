@@ -304,7 +304,13 @@ func copyDatabaseFromTemplate(t TBSubset, db *sql.DB, newDBName string, template
 	if _, err := db.Exec("CREATE DATABASE " + newDBName + " WITH TEMPLATE " + templateDBName + clause); err != nil {
 		return err
 	}
-	if elapsed := time.Since(start); elapsed > slowCopyThreshold {
+	elapsed := time.Since(start)
+	if os.Getenv("CODER_CLONE_TRIAL") != "" {
+		if err := observeClone(db, newDBName, templateDBName, start, elapsed); err != nil {
+			return xerrors.Errorf("observe clone: %w", err)
+		}
+	}
+	if elapsed > slowCopyThreshold {
 		strategy := "server default"
 		if clause != "" {
 			strategy = strings.TrimSpace(clause)

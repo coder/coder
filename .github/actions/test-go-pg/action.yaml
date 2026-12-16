@@ -181,6 +181,7 @@ runs:
     - name: Run tests
       shell: bash
       env:
+        CLONE_TRIAL: ${{ inputs.fastclone }}
         TEST_NUM_PARALLEL_PACKAGES: ${{ inputs.test-parallelism-packages }}
         TEST_NUM_PARALLEL_TESTS: ${{ inputs.test-parallelism-tests }}
         TEST_COUNT: ${{ inputs.test-count }}
@@ -204,6 +205,11 @@ runs:
         LC_ALL: "en_US.UTF-8"
       run: |
         set -euo pipefail
+
+        if [[ $CLONE_TRIAL == true ]]; then
+          export CODER_CLONE_TRIAL="$RUNNER_TEMP/clone-trial"
+          mkdir "$CODER_CLONE_TRIAL"
+        fi
 
         # gotestsum natively reads GOTESTSUM_JSONFILE; set it directly instead
         # of writing a PATH shim. "default" is the historical
@@ -236,6 +242,18 @@ runs:
           make test-race
         else
           make test
+        fi
+
+    - name: Verify fastclone markers and report clone costs
+      if: always() && inputs.fastclone == 'true'
+      shell: bash
+      env:
+        NATIVE_PG: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
+      run: |
+        if [[ $RUNNER_OS == Windows ]]; then
+          python -I .github/scripts/fastclone-report.py
+        else
+          python3 -I .github/scripts/fastclone-report.py
         fi
 
     # Keep per-test timings so slow tests can be found without Datadog. A
