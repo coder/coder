@@ -63,18 +63,33 @@ const estimateFinish = (
 
 type WorkspaceBuildProgressProps = {
 	workspace: Workspace;
-	transitionStats: TransitionStats;
+	transitionStats?: TransitionStats;
+	label?: string;
+	failed?: boolean;
+	error?: string;
 };
 
 export const WorkspaceBuildProgress: React.FC<WorkspaceBuildProgressProps> = ({
 	workspace,
 	transitionStats,
+	label,
+	failed,
+	error,
 }) => {
 	const job = workspace.latest_build.job;
-	const [progressValue, setProgressValue] = useState<number | undefined>(0);
-	const [progressText, setProgressText] = useState<string | undefined>(
-		"Finding ETA...",
-	);
+	const [estimate, setEstimate] = useState<{
+		buildId: string;
+		value?: number;
+		text: string;
+	}>();
+	const buildId = workspace.latest_build.id;
+	const activeEstimate =
+		estimate?.buildId === buildId &&
+		transitionStats &&
+		job?.status === "running"
+			? estimate
+			: undefined;
+	const progressValue = activeEstimate?.value;
 
 	// By default workspace is updated every second, which can cause visual stutter
 	// when the build estimate is a few seconds. The timer ensures no observable
@@ -84,13 +99,11 @@ export const WorkspaceBuildProgress: React.FC<WorkspaceBuildProgressProps> = ({
 			if (
 				job === undefined ||
 				job.status !== "running" ||
-				transitionStats.P50 === undefined ||
+				transitionStats?.P50 === undefined ||
 				transitionStats.P95 === undefined ||
 				transitionStats.P50 === null ||
 				transitionStats.P95 === null
 			) {
-				setProgressValue(undefined);
-				setProgressText(undefined);
 				return;
 			}
 
@@ -99,44 +112,57 @@ export const WorkspaceBuildProgress: React.FC<WorkspaceBuildProgressProps> = ({
 				transitionStats.P50,
 				transitionStats.P95,
 			);
-			setProgressValue(est);
-			setProgressText(text);
+			setEstimate({ buildId, value: est, text });
 		};
 		const updateTimer = requestAnimationFrame(updateProgress);
 		return () => {
 			cancelAnimationFrame(updateTimer);
 		};
-	}, [progressValue, job, transitionStats]);
+	}, [buildId, progressValue, job, transitionStats]);
 
 	// HACK: the codersdk type generator doesn't support null values, but this
 	// can be null when the template is new.
-	if ((transitionStats.P50 as number | null) === null) {
+	if (!label && typeof transitionStats?.P50 !== "number") {
 		return null;
 	}
 	return (
 		<div className="px-0.5">
-			<LinearProgress
-				data-pixel="ignore"
-				value={progressValue !== undefined ? progressValue : 0}
-				variant={
-					// There is an initial state where progressValue may be undefined
-					// (e.g. the build isn't yet running). If we flicker from the
-					// indeterminate bar to the determinate bar, the vigilant user
-					// perceives the bar jumping from 100% to 0%.
-					progressValue !== undefined && progressValue < 100
-						? "determinate"
-						: "indeterminate"
-				}
-			/>
-			<div className="flex mt-2.5 justify-between">
+			{failed ? (
+				<div
+					aria-hidden="true"
+					className="h-1 rounded-full bg-content-destructive"
+				/>
+			) : (
+				<LinearProgress
+					aria-label={label ?? "Workspace build progress"}
+					data-pixel="ignore"
+					value={progressValue !== undefined ? progressValue : 0}
+					variant={
+						// There is an initial state where progressValue may be undefined
+						// (e.g. the build isn't yet running). If we flicker from the
+						// indeterminate bar to the determinate bar, the vigilant user
+						// perceives the bar jumping from 100% to 0%.
+						typeof transitionStats?.P50 === "number" &&
+						progressValue !== undefined &&
+						progressValue < 100
+							? "determinate"
+							: "indeterminate"
+					}
+				/>
+			)}
+			<div
+				className="flex mt-2.5 justify-between"
+				role={error ? "alert" : undefined}
+			>
 				<div className="block text-xs font-semibold text-content-secondary">
-					{capitalize(workspace.latest_build.status)} workspace...
+					{label ?? `${capitalize(workspace.latest_build.status)} workspace...`}
+					{error && <div>{error}</div>}
 				</div>
 				<div
 					className="block text-xs font-semibold text-content-secondary"
 					data-pixel="ignore"
 				>
-					{progressText}
+					{!failed && activeEstimate?.text}
 				</div>
 			</div>
 		</div>

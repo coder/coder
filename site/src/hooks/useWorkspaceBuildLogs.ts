@@ -3,12 +3,16 @@ import { watchBuildLogsByBuildId } from "#/api/api";
 import type { ProvisionerJobLog } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 
-export const useWorkspaceBuildLogs = (
+export const useWorkspaceBuildLogStream = (
 	// buildId is optional because sometimes the build is not loaded yet
 	buildId: string | undefined,
 	enabled = true,
 ) => {
-	const [logs, setLogs] = useState<ProvisionerJobLog[]>();
+	const [stream, setStream] = useState<{
+		buildId: string;
+		logs?: ProvisionerJobLog[];
+		status?: "closed" | "error";
+	}>();
 	const socket = useRef<WebSocket>(undefined);
 
 	useEffect(() => {
@@ -18,28 +22,51 @@ export const useWorkspaceBuildLogs = (
 		}
 
 		// Every time this hook is called reset the values
-		setLogs(undefined);
+		setStream(undefined);
+		let active = true;
 
 		socket.current = watchBuildLogsByBuildId(buildId, {
 			// Retrieve all the logs
 			after: -1,
 			onMessage: (log) => {
-				setLogs((previousLogs) => {
-					if (!previousLogs) {
-						return [log];
-					}
-					return [...previousLogs, log];
-				});
+				if (!active) return;
+				setStream((previous) => ({
+					buildId,
+					logs:
+						previous?.buildId === buildId
+							? [...(previous.logs ?? []), log]
+							: [log],
+				}));
+			},
+			onDone: () => {
+				if (!active) return;
+				setStream((previous) =>
+					previous?.buildId === buildId
+						? { ...previous, status: previous.status ?? "closed" }
+						: { buildId, status: "closed" },
+				);
 			},
 			onError: () => {
+				if (!active) return;
+				setStream((previous) => ({
+					buildId,
+					logs: previous?.buildId === buildId ? previous.logs : undefined,
+					status: "error",
+				}));
 				toast.error(`Error on getting "${buildId}" build logs.`);
 			},
 		});
 
 		return () => {
+			active = false;
 			socket.current?.close();
 		};
 	}, [buildId, enabled]);
 
-	return logs;
+	return stream?.buildId === buildId ? stream : undefined;
 };
+
+export const useWorkspaceBuildLogs = (
+	buildId: string | undefined,
+	enabled = true,
+) => useWorkspaceBuildLogStream(buildId, enabled)?.logs;

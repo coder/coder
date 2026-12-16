@@ -27,6 +27,7 @@ type WorkspaceActionsProps = {
 	workspace: Workspace;
 	isUpdating: boolean;
 	isRestarting: boolean;
+	isStarting?: boolean;
 	permissions: WorkspacePermissions;
 	handleToggleFavorite: () => void;
 	handleStart: (buildParameters?: WorkspaceBuildParameter[]) => void;
@@ -43,6 +44,7 @@ export const WorkspaceActions: React.FC<WorkspaceActionsProps> = ({
 	workspace,
 	isUpdating,
 	isRestarting,
+	isStarting,
 	permissions,
 	handleToggleFavorite,
 	handleStart,
@@ -79,6 +81,7 @@ export const WorkspaceActions: React.FC<WorkspaceActionsProps> = ({
 	const buttonMapping: Record<ActionType, React.ReactNode> = {
 		updateAndStart: (
 			<UpdateButton
+				disabled={isStarting}
 				handleAction={handleUpdate}
 				isRunning={false}
 				requireActiveVersion={false}
@@ -108,6 +111,7 @@ export const WorkspaceActions: React.FC<WorkspaceActionsProps> = ({
 		updating: <UpdateButton loading handleAction={handleUpdate} />,
 		start: (
 			<StartButton
+				loading={isStarting}
 				workspace={workspace}
 				handleAction={handleStart}
 				tooltipText={tooltipText}
@@ -122,7 +126,7 @@ export const WorkspaceActions: React.FC<WorkspaceActionsProps> = ({
 			/>
 		),
 
-		stop: <StopButton handleAction={handleStop} />,
+		stop: <StopButton handleAction={handleStop} disabled={isStarting} />,
 		stopping: <StopButton loading handleAction={handleStop} />,
 		restart: (
 			<RestartButton
@@ -194,7 +198,10 @@ export const WorkspaceActions: React.FC<WorkspaceActionsProps> = ({
 				/>
 			)}
 
-			<WorkspaceMoreActions workspace={workspace} disabled={!canAcceptJobs} />
+			<WorkspaceMoreActions
+				workspace={workspace}
+				disabled={!canAcceptJobs || isStarting}
+			/>
 		</div>
 	);
 };

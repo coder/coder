@@ -5,11 +5,13 @@ import { WorkspaceBuildLogs } from "#/modules/workspaces/WorkspaceBuildLogs/Work
 
 type WorkspaceBuildLogsSectionProps = {
 	logs?: ProvisionerJobLog[];
+	previous?: boolean;
+	streamStatus?: "closed" | "error";
 };
 
 export const WorkspaceBuildLogsSection: React.FC<
 	WorkspaceBuildLogsSectionProps
-> = ({ logs }) => {
+> = ({ logs, previous, streamStatus }) => {
 	return (
 		<div className="rounded-lg border overflow-hidden bg-surface-primary">
 			<header
@@ -19,7 +21,7 @@ export const WorkspaceBuildLogsSection: React.FC<
 					"text-sm",
 				)}
 			>
-				Build logs
+				{previous ? "Previous build logs" : "Build logs"}
 			</header>
 			<div className="h-100 overflow-y-auto">
 				{logs ? (
@@ -29,8 +31,20 @@ export const WorkspaceBuildLogsSection: React.FC<
 						className="rounded-none border-none"
 					/>
 				) : (
-					<div className="flex items-center justify-center size-full">
-						<Loader />
+					<div
+						className="flex items-center justify-center gap-2 size-full"
+						role="status"
+					>
+						{streamStatus === "error" ? (
+							"Couldn’t load build logs"
+						) : streamStatus === "closed" ? (
+							"No build logs available"
+						) : (
+							<>
+								<Loader />
+								Waiting for build logs…
+							</>
+						)}
 					</div>
 				)}
 			</div>

@@ -27,6 +27,7 @@ export type ActionButtonProps = {
 
 export const UpdateButton: React.FC<ActionButtonProps> = ({
 	handleAction,
+	disabled,
 	loading,
 	isRunning,
 	requireActiveVersion,
@@ -36,7 +37,7 @@ export const UpdateButton: React.FC<ActionButtonProps> = ({
 			<TooltipTrigger asChild>
 				<TopbarButton
 					data-testid="workspace-update-button"
-					disabled={loading}
+					disabled={disabled || loading}
 					onClick={() => handleAction()}
 				>
 					{requireActiveVersion ? <PlayIcon /> : <RotateCcwIcon />}
@@ -119,11 +120,12 @@ export const StartButton: React.FC<ActionButtonPropsWithWorkspace> = ({
 
 export const StopButton: React.FC<ActionButtonProps> = ({
 	handleAction,
+	disabled,
 	loading,
 }) => {
 	return (
 		<TopbarButton
-			disabled={loading}
+			disabled={disabled || loading}
 			onClick={() => handleAction()}
 			data-testid="workspace-stop-button"
 		>

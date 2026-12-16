@@ -30,6 +30,7 @@ import {
 	MockWorkspaceResource,
 	MockWorkspaceVolumeResource,
 	mockApiError,
+	mockAxiosError,
 } from "#/testHelpers/entities";
 import {
 	type RenderWithAuthOptions,
@@ -202,18 +203,61 @@ describe("WorkspacePage", () => {
 		});
 	});
 
-	it("requests a start job when the user presses Start", async () => {
-		server.use(
-			http.get("/api/v2/users/:userId/workspace/:workspaceName", () => {
-				return HttpResponse.json(MockStoppedWorkspace);
+	it("blocks repeat starts during parameter lookup and lets users retry a failed request", async () => {
+		const parameters =
+			Promise.withResolvers<
+				Awaited<ReturnType<typeof API.getDynamicParameters>>
+			>();
+		const lookup = vi
+			.spyOn(API, "getDynamicParameters")
+			.mockReturnValueOnce(parameters.promise)
+			.mockResolvedValue([]);
+		const start = vi
+			.spyOn(API, "startWorkspace")
+			.mockRejectedValueOnce(new Error("Start request failed"))
+			.mockResolvedValueOnce(MockWorkspaceBuild);
+		const user = userEvent.setup();
+		await renderWorkspacePage({
+			...MockStoppedWorkspace,
+			outdated: true,
+			template_require_active_version: false,
+			automatic_updates: "never",
+		});
+
+		await user.click(screen.getByRole("button", { name: "Start" }));
+		const starting = screen.getByRole("button", { name: "Starting…" });
+		expect(starting).toBeDisabled();
+		expect(
+			screen.getByRole("button", { name: "Update and start…" }),
+		).toBeDisabled();
+		await user.click(starting);
+		expect(lookup).toHaveBeenCalledTimes(1);
+		expect(start).not.toHaveBeenCalled();
+
+		parameters.resolve([]);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Couldn’t start workspace",
+		);
+		await user.click(await screen.findByRole("button", { name: "Start" }));
+		await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+	});
+
+	it("offers workspace settings when Start rejects a legacy template parameter", async () => {
+		vi.spyOn(API, "getDynamicParameters").mockResolvedValue([]);
+		vi.spyOn(API, "startWorkspace").mockRejectedValueOnce(
+			mockAxiosError({
+				status: 400,
+				message: 'Unable to validate parameter "region"',
+				detail: "Parameter is required",
 			}),
 		);
-
-		const startWorkspaceMock = vi
-			.spyOn(API, "startWorkspace")
-			.mockImplementation(() => Promise.resolve(MockWorkspaceBuild));
-
-		await testButton(MockStoppedWorkspace, "Start", startWorkspaceMock);
+		const user = userEvent.setup();
+		await renderWorkspacePage(MockStoppedWorkspace);
+		await user.click(screen.getByRole("button", { name: "Start" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(
+			within(dialog).getByRole("button", { name: "Review workspace settings" }),
+		).toBeEnabled();
 	});
 
 	it("requests a stop job when the user presses Stop", async () => {

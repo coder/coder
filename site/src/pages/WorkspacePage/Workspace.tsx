@@ -26,7 +26,9 @@ type WorkspaceProps = {
 	permissions: WorkspacePermissions;
 	isUpdating: boolean;
 	isRestarting: boolean;
+	startFeedback?: { error?: string };
 	buildLogs?: TypesGen.ProvisionerJobLog[];
+	buildLogStreamStatus?: "closed" | "error";
 	latestVersion?: TypesGen.TemplateVersion;
 	timings?: TypesGen.WorkspaceBuildTimings;
 	sharingDisabled?: boolean;
@@ -48,8 +50,10 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 	workspace,
 	isUpdating,
 	isRestarting,
+	startFeedback,
 	template,
 	buildLogs,
+	buildLogStreamStatus,
 	latestVersion,
 	permissions,
 	timings,
@@ -95,6 +99,13 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
 	const workspaceRunning = workspace.latest_build.status === "running";
 	const workspacePending = workspace.latest_build.status === "pending";
+	const isStarting = startFeedback !== undefined && !startFeedback.error;
+	const startBuildActive =
+		workspace.latest_build.transition === "start" &&
+		(workspacePending || workspace.latest_build.status === "starting");
+	const startBuildFailed =
+		workspace.latest_build.transition === "start" &&
+		workspace.latest_build.status === "failed";
 	const haveBuildLogs = (buildLogs ?? []).length > 0;
 	const shouldShowBuildLogs = haveBuildLogs && !workspaceRunning;
 	const provisionersHealthy =
@@ -104,6 +115,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
 	return (
 		<div className="flex flex-col flex-1 min-h-0">
+			<div className="sr-only" role="status">
+				{(isStarting || startBuildActive) && "Starting workspace"}
+			</div>
 			<WorkspaceTopbar
 				workspace={workspace}
 				template={template}
@@ -111,6 +125,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 				latestVersion={latestVersion}
 				isUpdating={isUpdating}
 				isRestarting={isRestarting}
+				isStarting={isStarting}
 				handleStart={handleStart}
 				handleStop={handleStop}
 				handleRestart={handleRestart}
@@ -188,19 +203,37 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 								/>
 							)}
 
+							{(transitionStats ||
+								startFeedback ||
+								startBuildActive ||
+								startBuildFailed) && (
+								<WorkspaceBuildProgress
+									workspace={workspace}
+									transitionStats={startFeedback ? undefined : transitionStats}
+									label={
+										startFeedback?.error
+											? "Couldn’t start workspace"
+											: startFeedback || startBuildActive
+												? "Starting workspace…"
+												: startBuildFailed
+													? "Workspace build failed"
+													: undefined
+									}
+									failed={Boolean(startFeedback?.error) || startBuildFailed}
+									error={startFeedback?.error}
+								/>
+							)}
+
 							{workspace.latest_build.job.error && (
 								<WorkspaceBuildFailedAlert build={workspace.latest_build} />
 							)}
 
-							{transitionStats !== undefined && (
-								<WorkspaceBuildProgress
-									workspace={workspace}
-									transitionStats={transitionStats}
+							{(shouldShowBuildLogs || startBuildActive || isStarting) && (
+								<WorkspaceBuildLogsSection
+									logs={buildLogs}
+									streamStatus={buildLogStreamStatus}
+									previous={startFeedback !== undefined && haveBuildLogs}
 								/>
-							)}
-
-							{shouldShowBuildLogs && (
-								<WorkspaceBuildLogsSection logs={buildLogs} />
 							)}
 
 							{selectedResource && (
