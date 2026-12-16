@@ -24,8 +24,8 @@ def report():
         root = (tmp / 'postgres' / str(i) if os.environ['RUNNER_OS'] == 'Linux'
                 else Path(os.environ['NATIVE_PG']) / 'data')
         cache = root / 'pg_fastclone'
-        if cache.is_dir():
-            raise SystemExit('unexpected fastclone data directory in control')
+        if not cache.is_dir():
+            raise SystemExit('missing fastclone data directory')
         # RC2 renames ready to retired on template access. Existing clones
         # still reference the immutable snapshot; rename preserves its mtime.
         for ready in cache.glob('template-*-*/*'):
@@ -105,8 +105,8 @@ def report():
             for failed, seconds, name in sorted(packages, reverse=True)[:8]))
     if unmatched:
         raise SystemExit('clone does not match a sealed template on its worker')
-    if cow or not fallback:
-        raise SystemExit('expected only stock template clones')
+    if not cow:
+        raise SystemExit('no accelerated Coder template clones observed')
 
 
 if __name__ == '__main__':
