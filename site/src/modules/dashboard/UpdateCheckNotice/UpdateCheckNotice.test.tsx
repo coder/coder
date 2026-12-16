@@ -1,19 +1,45 @@
-import { render, screen } from "@testing-library/react";
+import {
+	render,
+	screen,
+	waitForElementToBeRemoved,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Toaster } from "#/components/Toaster/Toaster";
 import { MockUpdateCheck } from "#/testHelpers/entities";
 import { UpdateCheckNotice } from "./UpdateCheckNotice";
 
-it("calls onDismiss when the dismiss button is clicked", async () => {
-	const onDismiss = vi.fn();
+const renderNotice = (onDismiss: () => void) =>
 	render(
-		<UpdateCheckNotice
-			version={MockUpdateCheck.version}
-			releaseNotesUrl={MockUpdateCheck.url}
-			onDismiss={onDismiss}
-		/>,
+		<>
+			<Toaster />
+			<UpdateCheckNotice
+				version={MockUpdateCheck.version}
+				releaseNotesUrl={MockUpdateCheck.url}
+				onDismiss={onDismiss}
+			/>
+		</>,
 	);
 
-	await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+it("calls onDismiss when the toast is closed", async () => {
+	const onDismiss = vi.fn();
+	renderNotice(onDismiss);
 
-	expect(onDismiss).toHaveBeenCalledOnce();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Close toast" }),
+	);
+
+	await vi.waitFor(() => expect(onDismiss).toHaveBeenCalledOnce());
+});
+
+it("does not call onDismiss when the notice unmounts", async () => {
+	const onDismiss = vi.fn();
+	const { rerender } = renderNotice(onDismiss);
+	const closeButton = await screen.findByRole("button", {
+		name: "Close toast",
+	});
+
+	rerender(<Toaster />);
+
+	await waitForElementToBeRemoved(closeButton);
+	expect(onDismiss).not.toHaveBeenCalled();
 });
