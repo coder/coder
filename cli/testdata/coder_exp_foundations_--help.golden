@@ -10,6 +10,8 @@ USAGE:
 
 SUBCOMMANDS:
     create    Create a foundation
+    delete    Delete a foundation
+    edit      Edit the settings of a foundation
     list      List the foundations of the organization
 
 ———

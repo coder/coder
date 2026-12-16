@@ -1,0 +1,30 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations delete [flags] <name>
+
+  Delete a foundation
+
+  Aliases: rm
+
+  A foundation whose state holds resources is deleted with --orphan, which
+  leaves them in place. Needs the delete permission on the foundation. Also
+  apply when the foundation has state or with --orphan, and attach with --force.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --force bool
+          Delete the foundation while templates are attached to it, and detach
+          them.
+
+      --orphan bool
+          Delete the foundation while its state holds resources, and leave the
+          resources in place.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

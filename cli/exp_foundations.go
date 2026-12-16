@@ -26,6 +26,8 @@ func (r *RootCmd) foundationsCommand() *serpent.Command {
 		Children: []*serpent.Command{
 			r.foundationsList(),
 			r.foundationsCreate(),
+			r.foundationsEdit(),
+			r.foundationsDelete(),
 		},
 	}
 }

@@ -1,0 +1,38 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations edit [flags] <name>
+
+  Edit the settings of a foundation
+
+  Only the settings of the flags given change. Needs the update permission on
+  the foundation.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --description string
+          The description of the foundation.
+
+      --destroy-protection bool
+          Sets prevent_destroy_with_workspaces: whether a Destroy, an Apply that
+          removes every resource, or a delete of the foundation is refused while
+          workspaces depend on it. Changing it needs the apply permission.
+
+      --display-name string
+          The display name of the foundation.
+
+      --icon string
+          The icon of the foundation.
+
+      --name string
+          The new name of the foundation.
+
+      --provisioner-tag string-array
+          A tag, as key=value, that a provisioner must have to run the builds of
+          the foundation. Repeat it for each tag. The tags given replace every
+          tag; --provisioner-tag=- removes them all.
+
+———
+Run `coder --help` for a list of global options.

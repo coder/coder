@@ -12,16 +12,21 @@ import (
 
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/coder/v2/testutil/expecter"
 )
 
 // foundationsCLI is a deployment with the foundations experiment on, whose
 // commands a template admin of the organization runs.
 type foundationsCLI struct {
-	orgID uuid.UUID
+	db      database.Store
+	orgID   uuid.UUID
+	ownerID uuid.UUID
 	// admin is the template admin.
 	admin *codersdk.Client
 	// sdk is the experimental client of the template admin.
@@ -30,7 +35,10 @@ type foundationsCLI struct {
 
 func newFoundationsCLI(t *testing.T) *foundationsCLI {
 	t.Helper()
+	db, ps := dbtestutil.NewDB(t)
 	ownerClient := coderdtest.New(t, &coderdtest.Options{
+		Database: db,
+		Pubsub:   ps,
 		DeploymentValues: coderdtest.DeploymentValues(t, func(v *codersdk.DeploymentValues) {
 			v.Experiments = []string{string(codersdk.ExperimentFoundations)}
 		}),
@@ -38,9 +46,11 @@ func newFoundationsCLI(t *testing.T) *foundationsCLI {
 	owner := coderdtest.CreateFirstUser(t, ownerClient)
 	admin, _ := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
 	return &foundationsCLI{
-		orgID: owner.OrganizationID,
-		admin: admin,
-		sdk:   codersdk.NewExperimentalClient(admin),
+		db:      db,
+		orgID:   owner.OrganizationID,
+		ownerID: owner.UserID,
+		admin:   admin,
+		sdk:     codersdk.NewExperimentalClient(admin),
 	}
 }
 
@@ -55,6 +65,39 @@ func (f *foundationsCLI) run(t *testing.T, args ...string) (stdout string, stder
 	inv.Stderr = &errBuf
 	err = inv.WithContext(testutil.Context(t, testutil.WaitLong)).Run()
 	return outBuf.String(), errBuf.String(), err
+}
+
+// runAnswering runs coder exp foundations with the arguments as the
+// template admin, waits for the prompt that holds the text and answers it
+// with the line. It returns what the command wrote to stdout and stderr up to
+// the prompt and after it.
+func (f *foundationsCLI) runAnswering(t *testing.T, prompt string, answer string, args ...string) (output string, err error) {
+	t.Helper()
+	inv, root := clitest.New(t, append([]string{"exp", "foundations"}, args...)...)
+	clitest.SetupConfig(t, f.admin, root)
+	stdout := expecter.NewAttachedToInvocation(t, inv)
+	stdin := testutil.NewWriterAttachedToInvocation(t, testutil.Logger(t), inv)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	errC := make(chan error, 1)
+	go func() {
+		errC <- inv.WithContext(ctx).Run()
+	}()
+	output = stdout.ExpectMatch(ctx, prompt)
+	stdin.WriteLine(answer)
+	err = testutil.RequireReceive(ctx, t, errC)
+	return output + string(stdout.ReadAll()), err
+}
+
+// createFoundation creates a foundation with a unique name as the template
+// admin.
+func (f *foundationsCLI) createFoundation(t *testing.T, req codersdk.CreateFoundationRequest) codersdk.Foundation {
+	t.Helper()
+	if req.Name == "" {
+		req.Name = testutil.GetRandomNameHyphenated(t)
+	}
+	foundation, err := f.sdk.CreateFoundation(testutil.Context(t, testutil.WaitShort), f.orgID, req)
+	require.NoError(t, err)
+	return foundation
 }
 
 // tableRow returns the fields of the line of a table that starts with the
