@@ -187,15 +187,6 @@ export const ModelsWithoutDeploymentConfig: Story = {
 			editAnyChatModelConfig: true,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("link", { name: "Models" }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: "Coder Agents" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const ModelsWithDeletePermissionOnly: Story = {

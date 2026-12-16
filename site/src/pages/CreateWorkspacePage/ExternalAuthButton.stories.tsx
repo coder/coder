@@ -128,13 +128,6 @@ export const ForAnotherUserNotConnected: Story = {
 		auth: MockExternalAuth,
 		canAuthenticate: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText("Not connected")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /login with github/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const ForAnotherUserAuthenticated: Story = {

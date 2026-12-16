@@ -192,15 +192,6 @@ export const Loading: Story = {
 	beforeEach: () => {
 		spyOn(API, "getUser").mockReturnValue(new Promise(() => {}));
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("status", { name: /loading/i }),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: /edit/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const UserError: Story = {

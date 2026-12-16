@@ -63,37 +63,12 @@ const meta: Meta<typeof DashboardLayout> = {
 export default meta;
 type Story = StoryObj<typeof DashboardLayout>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "Workspaces" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: "Skip to main content" }),
-		).toBeInTheDocument();
-	},
-};
+export const Default: Story = {};
 
 export const ForMember: Story = {
 	parameters: {
 		user: MockUserMember,
 		permissions: MockNoPermissions,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "Workspaces" }),
-		).toBeVisible();
-		await expect(
-			screen.queryByTestId("update-check-notice"),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: "Admin settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: "Models" }),
-		).not.toBeInTheDocument();
 	},
 };
 

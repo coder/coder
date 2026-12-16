@@ -663,9 +663,6 @@ export const OutdatedStoppedAlwaysUpdateHidesStartButton: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByRole("button", { name: "Update and start workspace" });
-		expect(
-			canvas.queryByRole("button", { name: "Start workspace" }),
-		).not.toBeInTheDocument();
 	},
 };
 

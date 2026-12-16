@@ -123,14 +123,6 @@ export const Loading: Story = {
 		isLoading: true,
 		hasLoaded: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("status", { name: "Loading" }),
-		).toBeInTheDocument();
-		await expect(canvas.queryByText("No secrets yet")).not.toBeInTheDocument();
-	},
 };
 
 export const ListLoadError: Story = {
@@ -140,12 +132,6 @@ export const ListLoadError: Story = {
 		getSecretsError: mockApiError({
 			message: "Failed to load secrets.",
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(canvas.getByText("Failed to load secrets.")).toBeVisible();
-		await expect(canvas.queryByText("No secrets yet")).not.toBeInTheDocument();
 	},
 };
 

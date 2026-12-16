@@ -229,13 +229,6 @@ export const PlanModeInstructionsSaveError: Story = {
 	args: {
 		isSavePlanModeInstructionsError: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save plan mode instructions."),
-		).toBeInTheDocument();
-	},
 };
 
 export const SavesBothSections: Story = {

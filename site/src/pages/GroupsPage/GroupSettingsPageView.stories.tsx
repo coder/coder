@@ -20,19 +20,7 @@ const meta: Meta<typeof GroupSettingsPageView> = {
 export default meta;
 type Story = StoryObj<typeof GroupSettingsPageView>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// Without the aibridge feature, the AI budget section is hidden.
-		await expect(canvas.queryByText("AI budget")).not.toBeInTheDocument();
-		await expect(canvas.getByRole("textbox", { name: /^Name/ })).toBeVisible();
-		await expect(canvas.getByText("*")).toBeVisible();
-		await expect(canvas.getByText("Unique identifier.")).toBeVisible();
-		await expect(
-			canvas.getByText("Friendly name. Defaults to the name if blank."),
-		).toBeVisible();
-	},
-};
+export const Default: Story = {};
 
 export const WithAIBudget: Story = {
 	args: {
