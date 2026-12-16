@@ -16,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/util/ptr"
+	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/coder/v2/testutil/expecter"
@@ -33,14 +34,31 @@ type foundationsCLI struct {
 	sdk *codersdk.ExperimentalClient
 }
 
+// foundationsCLIOptions are the parts of a foundationsCLI that differ between
+// the tests.
+type foundationsCLIOptions struct {
+	// foundationBuilds gives the deployment a built-in provisioner daemon
+	// that runs foundation builds with the echo provisioner.
+	foundationBuilds bool
+}
+
 func newFoundationsCLI(t *testing.T) *foundationsCLI {
+	t.Helper()
+	return newFoundationsCLIWith(t, foundationsCLIOptions{})
+}
+
+func newFoundationsCLIWith(t *testing.T, options foundationsCLIOptions) *foundationsCLI {
 	t.Helper()
 	db, ps := dbtestutil.NewDB(t)
 	ownerClient := coderdtest.New(t, &coderdtest.Options{
-		Database: db,
-		Pubsub:   ps,
+		Database:                 db,
+		Pubsub:                   ps,
+		IncludeProvisionerDaemon: options.foundationBuilds,
 		DeploymentValues: coderdtest.DeploymentValues(t, func(v *codersdk.DeploymentValues) {
 			v.Experiments = []string{string(codersdk.ExperimentFoundations)}
+			if options.foundationBuilds {
+				v.Provisioner.DaemonJobTypes = slice.ToStrings(append(codersdk.DefaultProvisionerDaemonJobTypes(), codersdk.ProvisionerJobTypeFoundationBuild))
+			}
 		}),
 	})
 	owner := coderdtest.CreateFirstUser(t, ownerClient)
@@ -67,25 +85,45 @@ func (f *foundationsCLI) run(t *testing.T, args ...string) (stdout string, stder
 	return outBuf.String(), errBuf.String(), err
 }
 
+// startedCommand is a foundations command that runs in the background.
+type startedCommand struct {
+	// output joins what the command writes to stdout and to stderr.
+	output *expecter.Expecter
+	stdin  *testutil.Writer
+	errC   <-chan error
+}
+
+// start starts coder exp foundations with the arguments as the template
+// admin.
+func (f *foundationsCLI) start(t *testing.T, args ...string) *startedCommand {
+	t.Helper()
+	inv, root := clitest.New(t, append([]string{"exp", "foundations"}, args...)...)
+	clitest.SetupConfig(t, f.admin, root)
+	started := &startedCommand{
+		output: expecter.NewAttachedToInvocation(t, inv),
+		stdin:  testutil.NewWriterAttachedToInvocation(t, testutil.Logger(t), inv),
+	}
+	errC := make(chan error, 1)
+	started.errC = errC
+	ctx := testutil.Context(t, testutil.WaitLong)
+	go func() {
+		errC <- inv.WithContext(ctx).Run()
+	}()
+	return started
+}
+
 // runAnswering runs coder exp foundations with the arguments as the
 // template admin, waits for the prompt that holds the text and answers it
 // with the line. It returns what the command wrote to stdout and stderr up to
 // the prompt and after it.
 func (f *foundationsCLI) runAnswering(t *testing.T, prompt string, answer string, args ...string) (output string, err error) {
 	t.Helper()
-	inv, root := clitest.New(t, append([]string{"exp", "foundations"}, args...)...)
-	clitest.SetupConfig(t, f.admin, root)
-	stdout := expecter.NewAttachedToInvocation(t, inv)
-	stdin := testutil.NewWriterAttachedToInvocation(t, testutil.Logger(t), inv)
 	ctx := testutil.Context(t, testutil.WaitLong)
-	errC := make(chan error, 1)
-	go func() {
-		errC <- inv.WithContext(ctx).Run()
-	}()
-	output = stdout.ExpectMatch(ctx, prompt)
-	stdin.WriteLine(answer)
-	err = testutil.RequireReceive(ctx, t, errC)
-	return output + string(stdout.ReadAll()), err
+	started := f.start(t, args...)
+	output = started.output.ExpectMatch(ctx, prompt)
+	started.stdin.WriteLine(answer)
+	err = testutil.RequireReceive(ctx, t, started.errC)
+	return output + string(started.output.ReadAll()), err
 }
 
 // createFoundation creates a foundation with a unique name as the template

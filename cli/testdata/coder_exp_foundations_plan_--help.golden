@@ -1,0 +1,23 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations plan [flags] <name>
+
+  Plan a version of a foundation and show what it changes
+
+  A plan runs the latest version, or the one --version names. A destroy plan
+  runs the version of the build that holds the state, or the one --version
+  names. Needs the update permission on the foundation.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --destroy bool
+          Plan the destroy of every resource of the foundation.
+
+      --version string
+          The name or ID of the version to plan.
+
+———
+Run `coder --help` for a list of global options.
