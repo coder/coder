@@ -1,8 +1,10 @@
-import type {
-	ProvisionerJobLog,
-	Workspace,
-	WorkspaceAgentLog,
-	WorkspaceAgentMetadata,
+import {
+	LogLevels,
+	LogSources,
+	type ProvisionerJobLog,
+	type Workspace,
+	type WorkspaceAgentLog,
+	type WorkspaceAgentMetadata,
 } from "./typesGenerated";
 
 /** Recognize a JSON object, excluding null and arrays. */
@@ -62,8 +64,8 @@ export function isBuildLog(value: unknown): value is ProvisionerJobLog {
 	return (
 		hasLogFields(value) &&
 		typeof value.stage === "string" &&
-		typeof value.log_level === "string" &&
-		typeof value.log_source === "string"
+		LogLevels.some((level) => level === value.log_level) &&
+		LogSources.some((source) => source === value.log_source)
 	);
 }
 
@@ -71,7 +73,7 @@ export function isBuildLog(value: unknown): value is ProvisionerJobLog {
 export function isAgentLog(value: unknown): value is WorkspaceAgentLog {
 	return (
 		hasLogFields(value) &&
-		typeof value.level === "string" &&
+		LogLevels.some((level) => level === value.level) &&
 		typeof value.source_id === "string"
 	);
 }

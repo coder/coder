@@ -218,10 +218,13 @@ export class WebSocketApi {
 			isLog: isAgentLog,
 			recovery: requireLogRecovery(this.recovery.agentLogs),
 			initialAfter: options.after ?? 0,
-			connect: (signal, after, onBatch) => {
-				const request = buildLogStreamRequest(path, { after, noCompression });
-				return this.connect(request, signal, onError, onBatch);
-			},
+			connect: (signal, after, onBatch) =>
+				this.connect(
+					buildLogStreamRequest(path, { after, noCompression }),
+					signal,
+					onError,
+					onBatch,
+				),
 		});
 	}
 
@@ -236,12 +239,13 @@ export class WebSocketApi {
 			isLog: isBuildLog,
 			recovery: requireLogRecovery(this.recovery.buildLogs),
 			initialAfter: options.after ?? -1,
-			connect: (signal, after, onBatch) => {
-				const request = buildLogStreamRequest(path, { after });
-				return this.connect(request, signal, options.onError, (log) =>
-					onBatch([log]),
-				);
-			},
+			connect: (signal, after, onBatch) =>
+				this.connect(
+					buildLogStreamRequest(path, { after }),
+					signal,
+					options.onError,
+					(log) => onBatch([log]),
+				),
 		});
 	}
 }

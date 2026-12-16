@@ -204,7 +204,10 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 		MockWorkspaceAgentLogs[2],
 		{ id: MockWorkspaceAgentLogs[3].id },
 	]);
-	expect(onError).toHaveBeenCalledTimes(5);
+	build.publishJson({ ...MockWorkspaceBuildLogs[1], log_source: "unknown" });
+	build.publishJson({ ...MockWorkspaceBuildLogs[1], log_level: "unknown" });
+	agent.publishJson([{ ...MockWorkspaceAgentLogs[2], level: "unknown" }]);
+	expect(onError).toHaveBeenCalledTimes(8);
 	onError.mockClear();
 	build.publishJson(MockWorkspaceBuildLogs[0]);
 	agent.publishJson(MockWorkspaceAgentLogs.slice(0, 2));
