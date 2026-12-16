@@ -121,8 +121,8 @@ func NewAIBridgeDaemon(ctx context.Context, opts AIBridgeDaemonOptions) (*aibrid
 // providerRPCReloader implements [aibridged.ProviderReloader] by fetching the
 // live provider set from coderd over a DRPC client and publishing it to the
 // selected backend. Embedded (in-memory RPC, pubsub-triggered) and standalone
-// (WebSocket RPC, retried at startup) gateways share the fetch,
-// build, replace, and reload-metric accounting live in one place.
+// (WebSocket RPC, retried at startup) gateways share this one implementation
+// of the fetch, build, replace, and reload-metric accounting.
 type providerRPCReloader struct {
 	replaceProviders func(context.Context, []aibridge.Provider) error
 	client           aibridged.ClientFunc
