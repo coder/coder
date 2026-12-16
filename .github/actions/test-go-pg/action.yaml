@@ -206,7 +206,7 @@ runs:
       run: |
         set -euo pipefail
 
-        if [[ $CLONE_TRIAL == true ]]; then
+        if [[ $CLONE_TRIAL == control ]]; then
           export CODER_CLONE_TRIAL="$RUNNER_TEMP/clone-trial"
           mkdir "$CODER_CLONE_TRIAL"
         fi
@@ -245,7 +245,7 @@ runs:
         fi
 
     - name: Verify fastclone markers and report clone costs
-      if: always() && inputs.fastclone == 'true'
+      if: always() && inputs.fastclone == 'control'
       shell: bash
       env:
         NATIVE_PG: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
