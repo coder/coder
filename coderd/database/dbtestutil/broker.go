@@ -332,7 +332,7 @@ func (b *Broker) init(t TBSubset) error {
 		parallel := testParallelism()
 		b.cleaner, b.cleanerAcks, err = startCleaner(ctx, t, b.uuid, coderTestingParams.DSN(), parallel)
 		b.poolSize = poolMax(parallel)
-		b.maxPendingDrops = 2 * parallel
+		b.maxPendingDrops = 8 * parallel
 		if err != nil {
 			return xerrors.Errorf("start test db cleaner: %w", err)
 		}
