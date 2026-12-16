@@ -61,11 +61,44 @@ const getSourceLabel = ({ source, authorName }: OverviewAttachment): string => {
 	}
 };
 
+const formatAttachmentCount = (count: number): string =>
+	`${count.toLocaleString("en-US")} ${count === 1 ? "attachment" : "attachments"}`;
+
+const capRows = <T,>(items: readonly T[], max: number, showAll: boolean) =>
+	showAll ? items : items.slice(0, max);
+
+/**
+ * Where the open preview's attachment is: gone from the list, past the caps
+ * of the rows shown, or within them.
+ */
+const getPreviewPlace = (
+	previewKey: string | null,
+	images: readonly OverviewAttachment[],
+	files: readonly OverviewAttachment[],
+): "none" | "removed" | "capped" | "shown" => {
+	if (previewKey === null) {
+		return "none";
+	}
+	const imageIndex = images.findIndex(({ key }) => key === previewKey);
+	const fileIndex = files.findIndex(({ key }) => key === previewKey);
+	if (imageIndex < 0 && fileIndex < 0) {
+		return "removed";
+	}
+	return imageIndex >= OVERVIEW_MAX_THUMBNAILS ||
+		fileIndex >= OVERVIEW_MAX_LIST_ROWS
+		? "capped"
+		: "shown";
+};
+
 /** The parts of the earlier attachments' request that the section shows. */
 export type OverviewEarlierAttachmentsRequest = Pick<
 	EarlierAttachmentsRequest,
 	"isLoading" | "error" | "isRetrying" | "retry"
 >;
+
+/** The earlier attachments have loaded, so the list has every file. */
+const isListComplete = (request?: OverviewEarlierAttachmentsRequest) =>
+	!request?.isLoading && !request?.error;
 
 type ChatOverviewCardAttachmentsProps = Omit<
 	ChatOverviewCardSectionProps,
@@ -121,18 +154,12 @@ export const ChatOverviewCardAttachments: React.FC<
 
 	// A live update can push the open preview's row past the cap. Keep
 	// the row mounted so the dialog stays open and can return focus.
-	if (previewKey !== null) {
-		const imageIndex = images.findIndex(({ key }) => key === previewKey);
-		const fileIndex = files.findIndex(({ key }) => key === previewKey);
-		if (imageIndex < 0 && fileIndex < 0) {
-			setPreviewKey(null);
-		} else if (
-			!showAll &&
-			(imageIndex >= OVERVIEW_MAX_THUMBNAILS ||
-				fileIndex >= OVERVIEW_MAX_LIST_ROWS)
-		) {
-			setShowAll(true);
-		}
+	const previewPlace = getPreviewPlace(previewKey, images, files);
+	if (previewPlace === "removed") {
+		setPreviewKey(null);
+	}
+	if (previewPlace === "capped" && !showAll) {
+		setShowAll(true);
 	}
 
 	const handleViewingChange = (key: string, open: boolean) => {
@@ -144,10 +171,7 @@ export const ChatOverviewCardAttachments: React.FC<
 		setPreviewKey((current) => (current === key ? null : current));
 	};
 
-	const isComplete =
-		!earlierAttachmentsRequest?.isLoading && !earlierAttachmentsRequest?.error;
-	const count = attachments.length;
-	const countLabel = `${count.toLocaleString("en-US")} ${count === 1 ? "attachment" : "attachments"}`;
+	const isComplete = isListComplete(earlierAttachmentsRequest);
 
 	const handleImageError = (key: string, hadFocus: boolean) => {
 		handleViewingChange(key, false);
@@ -157,9 +181,7 @@ export const ChatOverviewCardAttachments: React.FC<
 			const rowIndex = filter.attachments
 				.filter((other) => other.key === key || !isGalleryImage(other))
 				.findIndex((other) => other.key === key);
-			if (rowIndex >= OVERVIEW_MAX_LIST_ROWS) {
-				setShowAll(true);
-			}
+			setShowAll((current) => current || rowIndex >= OVERVIEW_MAX_LIST_ROWS);
 		}
 		setFailedImageKeys((keys) => new Set([...keys, key]));
 	};
@@ -167,7 +189,7 @@ export const ChatOverviewCardAttachments: React.FC<
 	return (
 		<ChatOverviewCardSection
 			{...sectionProps}
-			title={isComplete ? countLabel : undefined}
+			title={isComplete ? formatAttachmentCount(attachments.length) : undefined}
 			actions={
 				filter.hasMixedSources && !sectionProps.collapsed ? (
 					<SourceFilterMenu
@@ -184,7 +206,7 @@ export const ChatOverviewCardAttachments: React.FC<
 					aria-label="Images"
 					className="grid grid-cols-3 gap-1.5 px-1.5 py-1"
 				>
-					{(showAll ? images : images.slice(0, OVERVIEW_MAX_THUMBNAILS)).map(
+					{capRows(images, OVERVIEW_MAX_THUMBNAILS, showAll).map(
 						(attachment) => (
 							<AttachmentThumbnail
 								key={attachment.key}
@@ -202,28 +224,24 @@ export const ChatOverviewCardAttachments: React.FC<
 			)}
 			{files.length > 0 && (
 				<ul aria-label="Files" className="flex flex-col">
-					{(showAll ? files : files.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(
-						(attachment) => (
-							<ChatOverviewCardAttachmentRow
-								key={attachment.key}
-								attachment={attachment}
-								onViewingChange={(open) =>
-									handleViewingChange(attachment.key, open)
+					{capRows(files, OVERVIEW_MAX_LIST_ROWS, showAll).map((attachment) => (
+						<ChatOverviewCardAttachmentRow
+							key={attachment.key}
+							attachment={attachment}
+							onViewingChange={(open) =>
+								handleViewingChange(attachment.key, open)
+							}
+							sourceLabel={
+								filter.hasMixedSources ? getSourceLabel(attachment) : undefined
+							}
+							downloadRef={(link) => {
+								if (link && focusPendingKey.current === attachment.key) {
+									focusPendingKey.current = null;
+									link.focus();
 								}
-								sourceLabel={
-									filter.hasMixedSources
-										? getSourceLabel(attachment)
-										: undefined
-								}
-								downloadRef={(link) => {
-									if (link && focusPendingKey.current === attachment.key) {
-										focusPendingKey.current = null;
-										link.focus();
-									}
-								}}
-							/>
-						),
-					)}
+							}}
+						/>
+					))}
 				</ul>
 			)}
 			{hiddenCount > 0 && (
@@ -234,21 +252,39 @@ export const ChatOverviewCardAttachments: React.FC<
 					onToggle={() => setShowAll(!showAll)}
 				/>
 			)}
-			{hasEvictedAttachments && (
-				<p className="m-0 px-1.5 py-1 text-xs text-content-secondary">
-					Older attachments are removed.
-				</p>
-			)}
-			{earlierAttachmentsRequest?.error ? (
-				<AttachmentsErrorAlert
-					className="mt-1"
-					isRetrying={earlierAttachmentsRequest.isRetrying}
-					onRetry={earlierAttachmentsRequest.retry}
-				/>
-			) : null}
+			<AttachmentsNotes
+				hasEvictedAttachments={hasEvictedAttachments}
+				earlierAttachmentsRequest={earlierAttachmentsRequest}
+			/>
 		</ChatOverviewCardSection>
 	);
 };
+
+type AttachmentsNotesProps = Pick<
+	ChatOverviewCardAttachmentsProps,
+	"hasEvictedAttachments" | "earlierAttachmentsRequest"
+>;
+
+/** Says when the list leaves out files, and why. */
+const AttachmentsNotes: React.FC<AttachmentsNotesProps> = ({
+	hasEvictedAttachments,
+	earlierAttachmentsRequest,
+}) => (
+	<>
+		{hasEvictedAttachments && (
+			<p className="m-0 px-1.5 py-1 text-xs text-content-secondary">
+				Older attachments are removed.
+			</p>
+		)}
+		{earlierAttachmentsRequest?.error ? (
+			<AttachmentsErrorAlert
+				className="mt-1"
+				isRetrying={earlierAttachmentsRequest.isRetrying}
+				onRetry={earlierAttachmentsRequest.retry}
+			/>
+		) : null}
+	</>
+);
 
 type SourceFilterMenuProps = {
 	value: OverviewAttachmentFilter;
