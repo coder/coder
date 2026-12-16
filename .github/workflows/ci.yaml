@@ -1032,7 +1032,7 @@ jobs:
           TEST_PG_SHARD_PARALLEL: "1"
         with:
           postgres-version: "17"
-          test-parallelism-packages: "8"
+          test-parallelism-packages: "12"
           test-parallelism-tests: "4"
           skip-packages: "./coderd"
           race-detection: "true"
@@ -1107,7 +1107,7 @@ jobs:
           PG_WORKERS: ${{ github.repository_owner == 'coder' && '4' || '2' }}
           PG_SOCKETS: ${{ runner.temp }}/pg-sockets
           TEST_PG_SHARDS: "1"
-          TEST_PG_SHARD_PARALLEL: "1"
+          TEST_PG_SHARD_PARALLEL: "2"
         with:
           postgres-version: "17"
           test-parallelism-packages: "8"
