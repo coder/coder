@@ -31,7 +31,7 @@ func applyGoogleCompatThinkingConfig(
 	if config.ProviderOptions != nil && config.ProviderOptions.Google != nil {
 		pinned = config.ProviderOptions.Google.ThinkingConfig
 	}
-	thinkingConfig := googleCompatThinkingConfig(model.ModelID(), config.Capabilities.Reasoning, effort, pinned)
+	thinkingConfig := googleCompatThinkingConfig(model.ModelID(), config.Capabilities, effort, pinned)
 	if thinkingConfig == nil {
 		return options
 	}
@@ -87,11 +87,11 @@ func googleCompatThinkingLevels(normalized string, reasoning *bool) []fantasygoo
 // thinking_level, which otherwise moves to the nearest level the model accepts.
 func googleCompatThinkingConfig(
 	modelID string,
-	reasoning *bool,
+	capabilities codersdk.ChatModelCapabilities,
 	effort *string,
 	pinned *codersdk.ChatModelGoogleThinkingConfig,
 ) map[string]any {
-	supported, capable := googleCompatThinkingSupport(modelID, reasoning)
+	supported, capable := googleCompatThinkingSupport(modelID, capabilities.Reasoning)
 	if !capable {
 		return nil
 	}
@@ -113,7 +113,7 @@ func googleCompatThinkingConfig(
 	case effort != nil:
 		thinkingConfig["thinking_budget"] = googleCompatThinkingBudget(*effort)
 	case pinnedLevel != nil && len(supported) > 0:
-		accepted := detectedReasoningEfforts(fantasyopenaicompat.Name, modelID, reasoning)
+		accepted := acceptedReasoningEfforts(fantasyopenaicompat.Name, modelID, capabilities)
 		level := nearestReasoningEffort(strings.ToLower(*pinnedLevel), accepted)
 		thinkingConfig["thinking_level"] = strings.ToLower(googleThinkingLevel(level))
 	}

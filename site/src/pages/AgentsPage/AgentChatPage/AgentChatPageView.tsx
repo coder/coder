@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ArchiveIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { UrlTransform } from "streamdown";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatMessagePart } from "#/api/typesGenerated";
@@ -9,6 +9,7 @@ import { useProxy } from "#/contexts/ProxyContext";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
 import { getAgentBrowserApp } from "#/modules/apps/apps";
+import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { generateConnectionSessionId, generateUUID } from "#/utils/random";
 import {
 	AgentChatInput,
@@ -29,6 +30,7 @@ import {
 import { QueuedForCapacityCallout } from "../components/ChatConversation/QueuedForCapacityCallout";
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { DesktopPanelContext } from "../components/ChatElements/tools/DesktopPanelContext";
+import { getPreviewAccess } from "../components/ChatElements/tools/OpenPreviewTool";
 import { ChatOverviewCard } from "../components/ChatOverviewCard";
 import { chatOverviewReserveClassName } from "../components/ChatOverviewCardShell";
 import type { OverviewTarget } from "../components/ChatOverviewCardView";
@@ -68,8 +70,9 @@ import {
 } from "../utils/rightPanelTabStorage";
 import {
 	isSingletonRightPanelTabId,
-	type NewPreviewTab,
+	openPreviewTab,
 	type PortSelection,
+	type RightPanelTabState,
 	type SingletonRightPanelTabId,
 	singletonRightPanelTabIds,
 	type UserRightPanelTab,
@@ -267,6 +270,8 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const canSubmitChatTurn = !isInputDisabled && !isSubmissionPending;
 
 	const [isRightPanelExpanded, setIsRightPanelExpanded] = useState(false);
+	const panelContentRef = useRef<HTMLDivElement>(null);
+	const lastPanelFocusTarget = useRef<EventTarget | null>(null);
 	const panelToggleFocusHandoffRef = useRef<HTMLButtonElement>(null);
 	// The turn already running when the page loaded must not anchor the
 	// scroller, even if its prompt is older than the newest messages page and
@@ -284,15 +289,25 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	// Expansion must never outlive the panel: when narrow-viewport
 	// suppression or an explicit close hides the panel, gate expansion
 	// off (rather than resetting it) so it is restored with the panel.
-	const visualExpanded =
-		showSidebarPanel && (dragVisualExpanded ?? isRightPanelExpanded);
+	const panelExpanded = dragVisualExpanded ?? isRightPanelExpanded;
+	const visualExpanded = showSidebarPanel && panelExpanded;
 
-	const [sidebarTabId, setSidebarTabIdState] = useState<string | null>(() =>
-		getPersistedSidebarTabId(agentId),
-	);
-	const [userRightPanelTabs, setUserRightPanelTabsState] = useState<
-		UserRightPanelTab[]
-	>(() => getPersistedRightPanelTabs(agentId));
+	const [
+		{ sidebarTabId, userRightPanelTabs, previewReloadCounts },
+		setPanelTabs,
+	] = useState<RightPanelTabState>(() => ({
+		sidebarTabId: getPersistedSidebarTabId(agentId),
+		userRightPanelTabs: getPersistedRightPanelTabs(agentId),
+		previewReloadCounts: {},
+	}));
+	const setUserRightPanelTabsState = (
+		update: (tabs: UserRightPanelTab[]) => UserRightPanelTab[],
+	) => {
+		setPanelTabs((state) => ({
+			...state,
+			userRightPanelTabs: update(state.userRightPanelTabs),
+		}));
+	};
 	const [defaultTerminalHidden, setDefaultTerminalHiddenState] =
 		useState<boolean>(() => getPersistedDefaultTerminalHidden(agentId));
 	// Falls back to the chat ID, which keeps existing sessions.
@@ -306,11 +321,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		SingletonRightPanelTabId[]
 	>(() => getPersistedVisibleSingletonTabs(agentId));
 	const [pendingTabId, setPendingTabId] = useState<string | null>(null);
-	// Counts how often each preview tab was opened again, so its frame
-	// reloads. Not persisted: after a page load each preview frame mounts fresh.
-	const [previewReloadCounts, setPreviewReloadCounts] = useState<
-		Record<string, number>
-	>({});
 	const [autoFocusBlockedTabId, setAutoFocusBlockedTabId] = useState<string>();
 	// One client session ID per page visit, shared by every terminal in this
 	// chat. It regenerates when this view remounts (switching chats or
@@ -318,12 +328,15 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const [clientSessionId] = useState(generateConnectionSessionId);
 
 	const setSidebarTabId = (tabId: string) => {
-		setSidebarTabIdState(tabId);
+		setPanelTabs((state) => ({ ...state, sidebarTabId: tabId }));
 		setAutoFocusBlockedTabId(undefined);
-		if (!isArchived) {
-			savePersistedSidebarTabId(agentId, tabId);
-		}
 	};
+
+	useEffect(() => {
+		if (!isArchived && sidebarTabId) {
+			savePersistedSidebarTabId(agentId, sidebarTabId);
+		}
+	}, [agentId, isArchived, sidebarTabId]);
 
 	useEffect(() => {
 		if (!isArchived) {
@@ -417,9 +430,13 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		...validatedUserRightPanelTabs,
 	]);
 
-	const activateRightPanelTab = (tabId: string) => {
+	const openPanelAndCancelPendingSelection = () => {
 		onSetShowSidebarPanel(true);
 		setPendingTabId(null);
+	};
+
+	const activateRightPanelTab = (tabId: string) => {
+		openPanelAndCancelPendingSelection();
 		setSidebarTabId(tabId);
 	};
 
@@ -588,48 +605,34 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		activateRightPanelTab(tab.id);
 	};
 
-	const openPreviewTab = (preview: NewPreviewTab) => {
-		setPanelFocusRequestId((id) => (id ?? 0) + 1);
-		const existingTab = validatedUserRightPanelTabs.find(
-			(tab): tab is Extract<UserRightPanelTab, { kind: "preview" }> =>
-				tab.kind === "preview" &&
-				tab.agentName === preview.agentName &&
-				tab.slug === preview.slug &&
-				tab.urlPath === preview.urlPath,
-		);
-		if (existingTab) {
-			// Opening a preview again renames its tab and reloads its frame, so
-			// the tab shows what the agent last opened.
-			setUserRightPanelTabsState((currentTabs) =>
-				currentTabs.map((tab) =>
-					tab.id === existingTab.id ? { ...tab, label: preview.label } : tab,
+	const previewAccess = getPreviewAccess({
+		enabled: openPreviewEnabled,
+		workspace,
+		agent: workspaceAgent,
+		userId: currentUser.id,
+		chatId: chat.id,
+		openTab: (preview, options) => {
+			const tab = { ...preview, id: createUserRightPanelTabId("preview") };
+			setPanelTabs((state) => openPreviewTab(state, tab, options));
+			if (options.activate) {
+				openPanelAndCancelPendingSelection();
+				setAutoFocusBlockedTabId(undefined);
+			}
+		},
+		requestFocus: () => setPanelFocusRequestId((id) => (id ?? 0) + 1),
+	});
+	const openLivePreviews = useEffectEvent(
+		(messages: readonly TypesGen.ChatMessage[]) =>
+			previewAccess?.openLivePreviews?.(
+				messages,
+				getAutoOpenOptions(
+					panelContentRef.current,
+					lastPanelFocusTarget.current,
+					panelExpanded,
 				),
-			);
-			setPreviewReloadCounts((counts) => ({
-				...counts,
-				[existingTab.id]: (counts[existingTab.id] ?? 0) + 1,
-			}));
-			activateRightPanelTab(existingTab.id);
-			return;
-		}
-
-		const tab: UserRightPanelTab = {
-			...preview,
-			id: createUserRightPanelTabId("preview"),
-		};
-		setUserRightPanelTabsState((currentTabs) => [...currentTabs, tab]);
-		activateRightPanelTab(tab.id);
-	};
-
-	const previewAccess =
-		!openPreviewEnabled || !workspace || !workspaceAgent
-			? undefined
-			: workspace.owner_id === currentUser.id
-				? { open: openPreviewTab }
-				: {
-						unavailableReason:
-							"Only the workspace owner can open this preview.",
-					};
+			),
+	);
+	useEffect(() => store.subscribeLiveMessages(openLivePreviews), [store]);
 
 	const handleCloseTab = (
 		tabId: string,
@@ -856,6 +859,10 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 						)}
 					</div>
 					<RightPanel
+						contentRef={panelContentRef}
+						onFocusCapture={(event) => {
+							lastPanelFocusTarget.current = event.target;
+						}}
 						isOpen={showSidebarPanel}
 						isExpanded={showSidebarPanel && isRightPanelExpanded}
 						onToggleExpanded={() => setIsRightPanelExpanded((prev) => !prev)}
@@ -1007,6 +1014,26 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		</TerminalClientSessionContext>
 	);
 };
+
+function getAutoOpenOptions(
+	panel: HTMLDivElement | null,
+	lastFocusTarget: EventTarget | null,
+	expanded: boolean,
+) {
+	if (
+		!panel ||
+		document.hidden ||
+		expanded ||
+		window.matchMedia(belowLgViewportMediaQuery).matches
+	) {
+		return undefined;
+	}
+	// The browser reports the outer iframe for focus inside a preview.
+	// React also sees focus in panel menus rendered outside the panel DOM.
+	const active = document.activeElement;
+	const panelHasFocus = panel.contains(active) || active === lastFocusTarget;
+	return { activate: !panelHasFocus };
+}
 
 type LabeledUserRightPanelTab = UserRightPanelTab & { label: string };
 

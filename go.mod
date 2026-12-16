@@ -581,6 +581,7 @@ require (
 	github.com/aymanbagabas/go-udiff v0.4.1
 	github.com/brianvoe/gofakeit/v7 v7.18.0
 	github.com/coder/boundary v0.11.0
+	github.com/coder/paralleltestctx v0.0.3-0.20261216060821-a785f52e55da
 	github.com/coder/preview v1.0.10-0.20261027154125-155f674f1c7b
 	github.com/coder/safedial v0.2.0
 	github.com/danieljoos/wincred v1.2.3
