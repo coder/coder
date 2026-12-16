@@ -11,6 +11,7 @@ import {
 	row,
 	scrollByWheel,
 	setupMessageScrollerLayout,
+	VisibleRows,
 	viewport,
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
@@ -124,6 +125,37 @@ const JumpOnCommit: React.FC<JumpOnCommitProps> = ({ messageId }) => {
 
 describe("following new messages", () => {
 	setupMessageScrollerLayout();
+
+	it.each([
+		["a short reply", 100],
+		["a reply that only overflows the reserved peek", 300],
+	] as const)(
+		"keeps the prompt in view while loading history above %s",
+		async (_, replyHeight) => {
+			const load = vi.fn();
+			const transcript = (hasMore: boolean) => (
+				<MessageScroller.Provider autoScroll scrollPreviousItemPeek={80}>
+					<VisibleRows />
+					<ChatMessageScroller
+						hasTranscriptRows
+						hasMoreMessages={hasMore}
+						isFetchingMoreMessages={false}
+						hasFetchMoreError={false}
+						onFetchMoreMessages={load}
+					>
+						{!hasMore && history}
+						{prompt}
+						{row("reply", replyHeight)}
+					</ChatMessageScroller>
+				</MessageScroller.Provider>
+			);
+			const { rerender } = render(transcript(true));
+			expect(await visibleRowsAfterLayout()).toEqual(["prompt", "reply"]);
+			expect(load).toHaveBeenCalledTimes(1);
+			rerender(transcript(false));
+			expect(await visibleRowsAfterLayout()).toEqual(["prompt", "reply"]);
+		},
+	);
 
 	it("resumes following if the focused transcript control disappears", async () => {
 		const controls = (

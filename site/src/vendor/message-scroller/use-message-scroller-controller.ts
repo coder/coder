@@ -144,9 +144,15 @@ function useMessageScrollerController({
     revealedItemRef,
   } = refs
 
-  // LOCAL CHANGE: track the pending row separately so its confirmation
-  // never overrides a jump the reader made in the meantime.
-  const pendingAnchorRef = React.useRef<HTMLElement | null>(null)
+  // LOCAL CHANGE: an interrupted jump can fire scrollend before the wheel's
+  // first scroll. Only end a return at a position observed during that return.
+  const returnScrollTopRef = React.useRef<number | null>(null)
+  // LOCAL CHANGE: a pending row borrows the pin. Edits can unmount the
+  // original row, so rollback needs its stable ID rather than its element.
+  const pendingAnchorRef = React.useRef<{
+    element: HTMLElement
+    previousPin?: { messageId: string; scrollMargin: number }
+  } | null>(null)
   // LOCAL CHANGE: a response can arrive after we have already pinned its
   // prompt and moved on to a later turn.
   const pinRequestRef = React.useRef<{
@@ -206,6 +212,9 @@ function useMessageScrollerController({
     (scrollable: MessageScrollerScrollable, towardEnd: boolean) => {
       const scrollTop = viewportRef.current?.scrollTop ?? 0
       const returning = followIntentRef.current === "returning" && towardEnd
+      if (returning) {
+        returnScrollTopRef.current = scrollTop
+      }
 
       // A state commit can observe grown content before follow catches up.
       // Growth without scrolling up must not release follow-output.
@@ -392,7 +401,7 @@ function useMessageScrollerController({
     })
   }, [capturePrependAnchor, flushPendingScrollToMessage])
 
-  const applyDefaultScrollPosition = React.useCallback(() => {
+  const applyDefaultScrollPosition = React.useCallback((items?: HTMLElement[]) => { // LOCAL CHANGE
     if (
       !defaultScrollPosition ||
       defaultScrollPositionAppliedRef.current ||
@@ -403,16 +412,16 @@ function useMessageScrollerController({
 
     let handled = false
 
-    if (defaultScrollPosition === "last-anchor") {
-      const content = contentRef.current
-      const viewport = viewportRef.current
-      const anchor =
-        content && viewport
-          ? getLastScrollAnchor(
-              getMessageScrollerItems(content, spacerRef.current)
-            )
-          : null
+    // LOCAL CHANGE: opening a transcript uses the last anchor, regardless of
+    // whether that row would trigger an automatic pin on append.
+    const content = contentRef.current
+    const viewport = viewportRef.current
+    const anchor =
+      content && viewport
+        ? getLastScrollAnchor(items ?? getMessageScrollerItems(content, spacerRef.current))
+        : null
 
+    if (defaultScrollPosition === "last-anchor") {
       if (!content || !viewport || !anchor) {
         handled = scrollToEnd({ behavior: "auto" })
       } else {
@@ -434,11 +443,18 @@ function useMessageScrollerController({
               { keepPreviousPeek: true }
             )
       }
+    } else if (defaultScrollPosition === "end") {
+      // LOCAL CHANGE: reserve only the space left below a saved turn.
+      // A pending first send in an empty chat starts in bottom-follow mode.
+      if (anchor && anchor.dataset.anchorKind !== "pending" && autoScrollRef.current) {
+        spacerTargetsRef.current.pin = {
+          element: anchor,
+          scrollMargin: scrollMarginRef.current + scrollPreviousItemPeekRef.current,
+        }
+      }
+      handled = scrollToEnd({ behavior: "auto" })
     } else {
-      handled =
-        defaultScrollPosition === "end"
-          ? scrollToEnd({ behavior: "auto" })
-          : scrollToStart({ behavior: "auto" })
+      handled = scrollToStart({ behavior: "auto" })
     }
 
     if (!handled) {
@@ -488,7 +504,7 @@ function useMessageScrollerController({
     )
     const pending = pendingAnchorRef.current
     let replacement: HTMLElement | undefined
-    if (pending && !content.contains(pending)) {
+    if (pending && !content.contains(pending.element)) {
       pendingAnchorRef.current = null
       if (newAnchors[0]?.dataset.anchorKind !== "pending") {
         replacement = newAnchors.shift()
@@ -499,12 +515,16 @@ function useMessageScrollerController({
     const lostPin = pin && !content.contains(pin.element)
     const lostJump = jump && !content.contains(jump.element)
     if (lostPin || lostJump) {
-      if (lostPin && pin.element === pending && replacement) {
+      const lostPending = lostPin && pin.element === pending?.element
+      if (lostPending && replacement) {
         pin.element = replacement
       } else if (lostPin) {
-        spacerTargetsRef.current.pin = undefined
+        const previous = lostPending ? pending.previousPin : undefined
+        const element = previous && messageElementsRef.current.get(previous.messageId)?.element
+        spacerTargetsRef.current.pin =
+          element ? { element, scrollMargin: previous.scrollMargin } : undefined
         if (
-          pin.element === pending &&
+          lostPending &&
           modeRef.current === "anchored-to-message" &&
           autoScrollRef.current &&
           followIntentRef.current === "live"
@@ -554,9 +574,21 @@ function useMessageScrollerController({
       (requested.pinOrder < request.latest.order ||
         (requested.pinOrder === request.latest.order && request.latest.pinned))
     const anchor = anchors[0] ?? (superseded ? undefined : requested?.element)
+    // A completed turn appended after a live pin ends that hold. An edit
+    // that removed the pin instead keeps the position chosen above.
+    if (following && !anchor && !lostPin && latest?.dataset.anchorKind === "replacement") {
+      clearTailSpacer()
+      modeRef.current = "following-bottom"
+    }
     const isPending = anchor?.dataset.anchorKind === "pending"
     if (isPending) {
-      pendingAnchorRef.current = anchor
+      const messageId = pin?.element.dataset.messageId
+      pendingAnchorRef.current = {
+        element: anchor,
+        previousPin: pin && messageId && pin.element !== pending?.element
+          ? { messageId, scrollMargin: pin.scrollMargin }
+          : pending?.previousPin,
+      }
     }
     if (requested || isPending) {
       pinRequestRef.current = null
@@ -593,7 +625,7 @@ function useMessageScrollerController({
       }
 
       if (previousItemCount === 0) {
-        if (applyDefaultScrollPosition()) {
+        if (applyDefaultScrollPosition(items)) { // LOCAL CHANGE
           return
         }
 
@@ -887,6 +919,7 @@ function useMessageScrollerController({
         : intent === "down" && isAtEnd(stateStore.getSnapshot())
       diagonalGestureRef.current = null
       cancelPinRequest()
+      returnScrollTopRef.current = null
       followIntentRef.current = intent === "up" ? "reading" : "returning"
       modeRef.current = "free-scrolling"
       return resume
@@ -1147,10 +1180,14 @@ function useMessageScrollerController({
         }
       },
       onViewportScrollEnd: () => { // LOCAL CHANGE
-        if (followIntentRef.current === "returning") {
+        if (
+          followIntentRef.current === "returning" &&
+          returnScrollTopRef.current === viewportRef.current?.scrollTop
+        ) {
           followIntentRef.current = "reading"
         }
       },
+      anchorOffset: scrollMargin + scrollPreviousItemPeek, // LOCAL CHANGE
       diagonalGestureRef, // LOCAL CHANGE
       handleContentChange,
       handleResize,
@@ -1194,6 +1231,8 @@ function useMessageScrollerController({
       observeVisibility,
       preparePin, // LOCAL CHANGE
       resetBrowserScrollAnchor, // LOCAL CHANGE
+      scrollMargin, // LOCAL CHANGE
+      scrollPreviousItemPeek, // LOCAL CHANGE
       scrollToEnd,
       scrollToMessage,
       scrollToStart,

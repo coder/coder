@@ -188,6 +188,7 @@ type DiagonalGesture = {
 
 // Internal context wiring the parts together. Not part of the public API.
 type MessageScrollerContextValue = {
+  anchorOffset: number // LOCAL CHANGE: scroll margin plus previous item peek.
   onViewportFocus: (focusVisible: boolean) => void // LOCAL CHANGE
   onViewportBlur: () => void // LOCAL CHANGE
   onViewportScrollEnd: () => void // LOCAL CHANGE

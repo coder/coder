@@ -29,9 +29,11 @@ function getMessageScrollerScrollable({
   }
 
   const contentBottom = getContentBottom({ content, spacer, viewport })
+  // LOCAL CHANGE: scrolling through the reserved peek does not hide history.
+  const startMargin = readCssPixel(window.getComputedStyle(content).marginBlockStart)
 
   return {
-    start: viewport.scrollTop > scrollEdgeThreshold,
+    start: viewport.scrollTop > startMargin + scrollEdgeThreshold,
     end:
       contentBottom - viewport.scrollTop - viewport.clientHeight >
       scrollEdgeThreshold,

@@ -5,6 +5,7 @@ import { Button } from "#/components/Button/Button";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
 	MessageScroller,
+	useMessageScrollerContext,
 	useMessageScrollerScrollable,
 } from "#/vendor/message-scroller";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
@@ -113,6 +114,7 @@ export const ChatMessageScroller: React.FC<ChatMessageScrollerProps> = ({
 	...earlierMessages
 }) => {
 	const [chatFullWidth] = useChatFullWidth();
+	const { anchorOffset } = useMessageScrollerContext();
 
 	return (
 		<MessageScroller.Root className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -120,6 +122,12 @@ export const ChatMessageScroller: React.FC<ChatMessageScrollerProps> = ({
 				<MessageScroller.Content
 					data-testid="conversation-timeline"
 					aria-busy={earlierMessages.isFetchingMoreMessages || undefined}
+					style={{
+						// Leave room for the previous turn before its page arrives.
+						marginBlockStart: earlierMessages.hasMoreMessages
+							? anchorOffset
+							: undefined,
+					}}
 					className={cn(
 						"mx-auto flex w-full flex-col gap-3 px-4 py-6",
 						chatWidthClass(chatFullWidth),

@@ -28,10 +28,15 @@ const sizeOf = (element: Element, dimension: "height" | "width") => {
 	return Number.parseFloat(declared) || 0;
 };
 
+const contentStart = (content: Element | null) =>
+	content instanceof HTMLElement
+		? Number.parseFloat(content.style.marginBlockStart) || 0
+		: 0;
+
 const contentHeight = (viewport: Element) =>
 	Array.from(viewport.firstElementChild?.children ?? []).reduce(
 		(sum, row) => sum + sizeOf(row, "height"),
-		0,
+		contentStart(viewport.firstElementChild),
 	);
 
 const maxScrollTop = (viewport: Element) =>
@@ -238,7 +243,10 @@ export const setupMessageScrollerLayout = ({
 				const rows = Array.from(content.children);
 				const top = rows
 					.slice(0, rows.indexOf(this))
-					.reduce((sum, row) => sum + sizeOf(row, "height"), 0);
+					.reduce(
+						(sum, row) => sum + sizeOf(row, "height"),
+						contentStart(content),
+					);
 				return new DOMRect(
 					0,
 					top - region.scrollTop,

@@ -811,6 +811,15 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	const renderWithVisibleRows = (messages = mockScrollHistory) =>
 		renderTimeline({ messages }, () => <VisibleRows />);
 
+	const renderReconnectedHistory = async () => {
+		const { rerenderStage } = renderWithVisibleRows(
+			mockScrollHistory.slice(0, 6),
+		);
+		await flushLayout();
+		rerenderStage({ messages: mockScrollHistory, chatStatus: "waiting" });
+		return rerenderStage;
+	};
+
 	it("keeps the reader's place when the first reply in an empty chat finishes", async () => {
 		const { rerenderStage } = renderWithVisibleRows([]);
 		rerenderStage({ messages: [mockPendingPrompt] });
@@ -885,6 +894,80 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(expected);
 	});
 
+	it.each([
+		[
+			"restores its pin after a failed send",
+			mockScrollHistory,
+			0,
+			["message:7", "message:8"],
+		],
+		[
+			"restores its pin after a failed edit",
+			mockScrollHistory.slice(0, 6),
+			0,
+			["message:7", "message:8"],
+		],
+		[
+			"keeps the reader just above it after a failed send",
+			mockScrollHistory,
+			-250,
+			["message:6", "message:7", "message:8"],
+		],
+	] as const)(
+		"opens on a short completed turn and %s",
+		async (_, history, delta, expected) => {
+			const completed: TimelineStage = {
+				messages: mockScrollHistory,
+				chatStatus: "waiting",
+			};
+			const { rerenderStage } = renderTimeline(completed, () => (
+				<VisibleRows />
+			));
+			expect(await visibleRowsAfterLayout()).toEqual([
+				"message:7",
+				"message:8",
+			]);
+
+			rerenderStage({ messages: [...history, mockPendingPrompt] });
+			expect(await visibleRowsAfterLayout()).toEqual([
+				`message:${mockPendingPrompt.id}`,
+			]);
+			if (delta) {
+				scrollByWheel(delta);
+				await flushLayout();
+			}
+			rerenderStage(completed);
+			expect(await visibleRowsAfterLayout()).toEqual(expected);
+		},
+	);
+
+	it("opens at the latest output when the last turn already overflows", async () => {
+		renderWithVisibleRows([...mockScrollHistory, ...mockLongReply]);
+		expect(await visibleRowsAfterLayout()).toContain(
+			`message:${mockLongReply.at(-1)?.id}`,
+		);
+	});
+
+	it("opens on the running prompt without jumping back to it on completion", async () => {
+		const messages = [...mockScrollHistory, mockSplitTurn[0], mockSplitTurn[5]];
+		const { rerenderStage } = renderTimeline(
+			{ messages, chatStatus: "running" },
+			() => <VisibleRows />,
+		);
+		expect(await visibleRowsAfterLayout()).toEqual([
+			"message:11",
+			"message:16",
+		]);
+
+		scrollByWheel(-300);
+		const reading = await visibleRowsAfterLayout();
+		rerenderStage({
+			messages: [...messages, ...mockLongReply],
+			chatStatus: "waiting",
+		});
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
 	it("keeps the reader in history when an incoming prompt precedes its running status", async () => {
 		const { rerenderStage } = renderWithVisibleRows();
 		await flushLayout();
@@ -908,7 +991,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 
 	it("restores prior messages and follows new output when a pending send disappears", async () => {
-		const { rerenderStage } = renderWithVisibleRows();
+		const rerenderStage = await renderReconnectedHistory();
 		const reading = await visibleRowsAfterLayout();
 		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
 		await flushLayout();
@@ -1114,6 +1197,11 @@ describe("ConversationTimeline in a MessageScroller", () => {
 			"message:7",
 		],
 		[
+			"resumes following when a wheel back to the bottom interrupts Previous",
+			"interrupt-previous",
+			"message:11",
+		],
+		[
 			"resumes following after Next and a wheel down at the bottom",
 			"next-then-wheel",
 			"message:11",
@@ -1126,7 +1214,14 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		if (navigation === "pan-then-next") {
 			fireEvent.wheel(viewport(), { deltaX: 100, deltaY: 1 });
 		}
-		if (navigation !== "previous") {
+		if (navigation === "interrupt-previous") {
+			const messages = viewport();
+			fireEvent.wheel(messages, { deltaY: 800 });
+			// Firefox can finish the jump before dispatching the wheel's scroll.
+			fireEvent(messages, new Event("scrollend"));
+			messages.scrollTop += 800;
+			fireEvent.scroll(messages);
+		} else if (navigation !== "previous") {
 			await act(() => user.click(latestPromptJump("next")));
 			fireEvent.scroll(viewport());
 			expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
@@ -1168,7 +1263,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 
 	const jumpBackDuringSend = async () => {
 		const user = userEvent.setup();
-		const { rerenderStage } = renderWithVisibleRows();
+		const rerenderStage = await renderReconnectedHistory();
 		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
 		await flushLayout();
 		const pinned = viewport().scrollTop;
@@ -1216,7 +1311,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 
 	it.each([
-		["in loaded history", false],
+		["after receiving a completed turn on reconnect", false],
 		["after a failed send", true],
 	] as const)(
 		"releases space for the previous jump %s",
@@ -1228,7 +1323,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 				await flushLayout();
 				expect(viewport().scrollTop).toBe(jumped);
 			} else {
-				renderWithVisibleRows();
+				await renderReconnectedHistory();
 				await flushLayout();
 				await act(() => user.click(latestPromptJump("next")));
 				expect((await visibleRowsAfterLayout())[0]).toBe("message:7");

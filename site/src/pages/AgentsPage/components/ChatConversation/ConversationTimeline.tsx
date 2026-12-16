@@ -408,10 +408,10 @@ type ConversationTimelineProps = {
 
 const NO_MESSAGE_ID = -1;
 
-// Only pending prompts and new prompts received after mount can pin automatically.
-// Truncation and failed edits can expose older prompts, which must not pin again.
-// Pending IDs exceed all server IDs, so they never raise the cutoff.
-function useNewPrompt(
+// The last prompt can pin on entry even if later steps already exist.
+// Keep the durable cutoff separate so paging, truncation and failed edits
+// cannot make an older prompt eligible. Pending IDs exceed all server IDs.
+function usePinnablePrompt(
 	prompt: TimelineMessageRow | undefined,
 	parsedMessages: readonly ParsedMessageEntry[],
 ) {
@@ -419,16 +419,16 @@ function useNewPrompt(
 		id:
 			parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
 				?.message.id ?? NO_MESSAGE_ID,
-		canAnchor: false,
+		anchorId: prompt?.entry.message.id,
 	}));
 	const id = prompt?.entry.message.id ?? NO_MESSAGE_ID;
 	const pending = isPendingRowID(id);
 	if (!pending && id > latest.id) {
-		setLatest({ id, canAnchor: true });
-	} else if (latest.canAnchor && id !== latest.id) {
-		setLatest({ ...latest, canAnchor: false });
+		setLatest({ id, anchorId: id });
+	} else if (latest.anchorId !== undefined && id !== latest.anchorId) {
+		setLatest({ ...latest, anchorId: undefined });
 	}
-	return pending || latest.canAnchor ? prompt : undefined;
+	return pending || id === latest.anchorId ? prompt : undefined;
 }
 
 function getPromptAnchor(
@@ -591,7 +591,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				latestPrompt = row;
 			}
 		}
-		const newPrompt = useNewPrompt(latestPrompt, parsedMessages);
+		const pinnablePrompt = usePinnablePrompt(latestPrompt, parsedMessages);
 		if (renderRows.length === 0) {
 			return null;
 		}
@@ -813,7 +813,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 								}
 								scrollAnchor={getPromptAnchor(
 									slice.key,
-									newPrompt,
+									pinnablePrompt,
 									isChatActive,
 								)}
 							>
