@@ -550,9 +550,20 @@ export const AttachmentThumbnailFocused: Story = {
 	},
 };
 
-/** Focus in a file's row shows its download, beside who added the file. */
+/** The file name and download still fit beside a long owner name. */
 export const AttachmentRowFocused: Story = {
-	...MixedAttachmentSources,
+	args: {
+		overview: {
+			...mockChatOverview,
+			attachments: [
+				{
+					...mockAttachment("migration-notes.md", "text/markdown", "team"),
+					authorName: "Alexandra Montgomery-Wellington",
+				},
+				mockAttachment("migration-report.html", "text/html"),
+			],
+		},
+	},
 	play: async ({ canvasElement }) => {
 		within(getAttachmentsSection(canvasElement))
 			.getByRole("button", { name: "migration-notes.md" })

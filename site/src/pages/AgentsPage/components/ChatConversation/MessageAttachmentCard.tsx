@@ -32,15 +32,21 @@ type AttachmentFile = MessageAttachment["file"];
  * A file's viewer, which puts focus back on the control that opened it when
  * it closes.
  */
-export const useAttachmentViewer = () => {
+export const useAttachmentViewer = (
+	onViewingChange?: (open: boolean) => void,
+) => {
 	const [isViewing, setIsViewing] = useState(false);
 	const { rememberTrigger, restoreFocus } = useDialogFocusReturn();
-	const close = () => setIsViewing(false);
+	const close = () => {
+		setIsViewing(false);
+		onViewingChange?.(false);
+	};
 	return {
 		isViewing,
 		open: (event: React.MouseEvent<HTMLButtonElement>) => {
 			rememberTrigger(event);
 			setIsViewing(true);
+			onViewingChange?.(true);
 		},
 		close,
 		dialogProps: { onClose: close, onCloseAutoFocus: restoreFocus },
@@ -249,8 +255,11 @@ export const getStoredTextFileId = (file: AttachmentFile) =>
  * and a load that fails closes the viewer. Inside a FileProbeProvider a 404
  * marks the file expired for the whole timeline.
  */
-export const useStoredTextPreview = (fileId: string) => {
-	const viewer = useAttachmentViewer();
+export const useStoredTextPreview = (
+	fileId: string,
+	onViewingChange?: (open: boolean) => void,
+) => {
+	const viewer = useAttachmentViewer(onViewingChange);
 	const { hasExpired, markExpired } = useFileProbes();
 	const textQuery = useQuery(chatFileText(fileId));
 

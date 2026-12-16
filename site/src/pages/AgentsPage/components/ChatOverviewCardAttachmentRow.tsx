@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { FileIcon } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import {
 	Tooltip,
 	TooltipContent,
@@ -28,6 +28,7 @@ import {
 
 type ChatOverviewCardAttachmentRowProps = {
 	attachment: OverviewAttachment;
+	onViewingChange: (open: boolean) => void;
 	/** Who added the file. Absent when every attachment has one source. */
 	sourceLabel: string | undefined;
 	/** The link of a row that downloads its file. */
@@ -57,8 +58,10 @@ const StoredTextAttachmentRow: React.FC<StoredTextAttachmentRowProps> = ({
 	fileId,
 	...props
 }) => {
-	const { viewer, content, isExpired, loadError, view } =
-		useStoredTextPreview(fileId);
+	const { viewer, content, isExpired, loadError, view } = useStoredTextPreview(
+		fileId,
+		props.onViewingChange,
+	);
 	return (
 		<>
 			<AttachmentRow
@@ -86,7 +89,7 @@ const InlineTextAttachmentRow: React.FC<InlineTextAttachmentRowProps> = ({
 	data,
 	...props
 }) => {
-	const viewer = useAttachmentViewer();
+	const viewer = useAttachmentViewer(props.onViewingChange);
 	return (
 		<>
 			<AttachmentRow {...props} onView={viewer.open} />
@@ -122,8 +125,8 @@ const rowControlClassName = cn(
 );
 
 /**
- * A file's name, who added it, and its download. A tooltip shows a name that
- * is cut off in full.
+ * A file's name, who added it, and its download. The tooltip gives the full
+ * names when the row cuts either one short.
  */
 const AttachmentRow: React.FC<AttachmentRowProps> = ({
 	attachment: { file, href },
@@ -134,6 +137,10 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 	status,
 }) => {
 	const { isTruncated, observe } = useIsTruncated();
+	const { isTruncated: isSourceTruncated, observe: observeSource } =
+		useIsTruncated();
+	const [tooltipOpen, setTooltipOpen] = useState(false);
+	const truncatedSource = isSourceTruncated && sourceLabel;
 	const statusId = useId();
 	const name = getAttachmentDisplayName(file);
 	const download = getAttachmentDownload(file, href);
@@ -145,7 +152,10 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 	const statusText = isExpired ? fileAttachmentFailureLabels.expired : status;
 
 	return (
-		<Tooltip open={isTruncated ? undefined : false}>
+		<Tooltip
+			open={tooltipOpen && (isTruncated || Boolean(truncatedSource))}
+			onOpenChange={setTooltipOpen}
+		>
 			<TooltipTrigger asChild>
 				<li
 					className={cn(
@@ -185,8 +195,12 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 						)}
 					</span>
 					{sourceLabel && (
-						<span className="shrink-0 text-xs text-content-secondary">
-							{sourceLabel}
+						<span
+							key={sourceLabel}
+							ref={observeSource}
+							className="max-w-2/5 shrink-0 text-xs text-content-secondary"
+						>
+							<span className="block truncate">{sourceLabel}</span>
 						</span>
 					)}
 					{/*
@@ -210,6 +224,9 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 			</TooltipTrigger>
 			<TooltipContent side="left" className="max-w-xs">
 				<p className="m-0 break-words">{name}</p>
+				{truncatedSource && (
+					<p className="m-0 break-words">{truncatedSource}</p>
+				)}
 			</TooltipContent>
 		</Tooltip>
 	);

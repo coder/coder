@@ -96,6 +96,7 @@ export const ChatOverviewCardAttachments: React.FC<
 	const [selectedFilter, setSelectedFilter] =
 		useState<OverviewAttachmentFilter>("all");
 	const [showAll, setShowAll] = useState(false);
+	const [previewKey, setPreviewKey] = useState<string | null>(null);
 	const [failedImageKeys, setFailedImageKeys] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -103,6 +104,10 @@ export const ChatOverviewCardAttachments: React.FC<
 	const focusPendingKey = useRef<string | null>(null);
 
 	const filter = filterOverviewAttachments(attachments, selectedFilter);
+	if (filter.active !== selectedFilter) {
+		setSelectedFilter(filter.active);
+	}
+
 	// An image that fails to load joins the files, where it can be downloaded.
 	const isGalleryImage = ({ key, file }: OverviewAttachment) =>
 		isRasterImageMediaType(file.media_type) && !failedImageKeys.has(key);
@@ -114,12 +119,38 @@ export const ChatOverviewCardAttachments: React.FC<
 		Math.max(images.length - OVERVIEW_MAX_THUMBNAILS, 0) +
 		Math.max(files.length - OVERVIEW_MAX_LIST_ROWS, 0);
 
+	// A live update can push the open preview's row past the cap. Keep
+	// the row mounted so the dialog stays open and can return focus.
+	if (previewKey !== null) {
+		const imageIndex = images.findIndex(({ key }) => key === previewKey);
+		const fileIndex = files.findIndex(({ key }) => key === previewKey);
+		if (imageIndex < 0 && fileIndex < 0) {
+			setPreviewKey(null);
+		} else if (
+			!showAll &&
+			(imageIndex >= OVERVIEW_MAX_THUMBNAILS ||
+				fileIndex >= OVERVIEW_MAX_LIST_ROWS)
+		) {
+			setShowAll(true);
+		}
+	}
+
+	const handleViewingChange = (key: string, open: boolean) => {
+		if (open) {
+			setPreviewKey(key);
+			return;
+		}
+		// A previous text request can fail after another preview opens.
+		setPreviewKey((current) => (current === key ? null : current));
+	};
+
 	const isComplete =
 		!earlierAttachmentsRequest?.isLoading && !earlierAttachmentsRequest?.error;
 	const count = attachments.length;
 	const countLabel = `${count.toLocaleString("en-US")} ${count === 1 ? "attachment" : "attachments"}`;
 
 	const handleImageError = (key: string, hadFocus: boolean) => {
+		handleViewingChange(key, false);
 		if (hadFocus) {
 			focusPendingKey.current = key;
 			// The row that takes the focus can fall past the cap.
@@ -158,6 +189,9 @@ export const ChatOverviewCardAttachments: React.FC<
 							<AttachmentThumbnail
 								key={attachment.key}
 								attachment={attachment}
+								onViewingChange={(open) =>
+									handleViewingChange(attachment.key, open)
+								}
 								onError={(hadFocus) =>
 									handleImageError(attachment.key, hadFocus)
 								}
@@ -173,6 +207,9 @@ export const ChatOverviewCardAttachments: React.FC<
 							<ChatOverviewCardAttachmentRow
 								key={attachment.key}
 								attachment={attachment}
+								onViewingChange={(open) =>
+									handleViewingChange(attachment.key, open)
+								}
 								sourceLabel={
 									filter.hasMixedSources
 										? getSourceLabel(attachment)
@@ -270,6 +307,7 @@ const SourceFilterMenu: React.FC<SourceFilterMenuProps> = ({
 
 type AttachmentThumbnailProps = {
 	attachment: OverviewAttachment;
+	onViewingChange: (open: boolean) => void;
 	/**
 	 * The image did not load, so the lightbox would show it broken too.
 	 * `hadFocus` says the focus was on the thumbnail, its download or in its
@@ -284,9 +322,10 @@ type AttachmentThumbnailProps = {
  */
 const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = ({
 	attachment: { file, href },
+	onViewingChange,
 	onError,
 }) => {
-	const viewer = useAttachmentViewer();
+	const viewer = useAttachmentViewer(onViewingChange);
 	const name = getAttachmentDisplayName(file);
 	return (
 		<li className={cn("relative aspect-square", downloadRevealClassName)}>

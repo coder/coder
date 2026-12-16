@@ -5,6 +5,13 @@ import { Skeleton } from "#/components/Skeleton/Skeleton";
 const OVERVIEW_CARD_MAX_HEIGHT = "36rem";
 const OVERVIEW_CARD_VIEWPORT_MAX_HEIGHT = "calc(100vh - 6rem)";
 
+// React capture follows the card's portals, which DOM containment misses.
+const pointerDownCards = new WeakMap<PointerEvent, HTMLElement>();
+
+/** The overview that received this press, including its menus and dialogs. */
+export const getPointerDownCard = (event: PointerEvent) =>
+	pointerDownCards.get(event);
+
 /**
  * The narrowest chat column that docks the card beside the transcript. A
  * narrower one shows the card on top of the transcript, and only on request.
@@ -51,6 +58,9 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 		<aside
 			ref={ref}
 			id={id}
+			onPointerDownCapture={(event) => {
+				pointerDownCards.set(event.nativeEvent, event.currentTarget);
+			}}
 			aria-labelledby={headingId}
 			aria-busy={isLoading}
 			className={cn(

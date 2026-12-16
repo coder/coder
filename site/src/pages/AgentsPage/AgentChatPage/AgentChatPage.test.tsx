@@ -20,6 +20,7 @@ import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
 	MockChat,
+	MockChatAttachment,
 	MockChatDiffStatus,
 	MockChatMessage,
 	MockChatQueuedMessage,
@@ -489,6 +490,49 @@ describe("AgentChatPage", () => {
 		await findOverviewToggle({ expanded: false });
 
 		expect(updatePreferences).not.toHaveBeenCalled();
+	});
+
+	it("keeps the overview overlay open through a filter choice and a press inside the preview", async () => {
+		mockChatPageApi(MockChat);
+		mockOlderMessages();
+		vi.spyOn(API.experimental, "getChatAttachments").mockResolvedValue({
+			attachments: [
+				MockChatAttachment,
+				{
+					...MockChatAttachment,
+					message_id: 2,
+					role: "assistant",
+					file: {
+						type: "file",
+						media_type: "image/png",
+						name: "chart.png",
+						file_id: "chart",
+					},
+				},
+			],
+		});
+		const user = userEvent.setup();
+		renderChatPage(MockChat);
+		await waitForLoadedChat();
+		await user.click(await findOverviewToggle({ expanded: false }));
+
+		const filter = await screen.findByRole("button", {
+			name: "Filter attachments: All",
+		});
+		await user.click(filter);
+		await user.click(
+			await screen.findByRole("menuitemradio", { name: /^Agent/ }),
+		);
+		await waitFor(() => expect(filter).toHaveFocus());
+		expect(filter).toHaveAccessibleName("Filter attachments: Agent");
+
+		const thumbnail = screen.getByRole("button", { name: "View chart.png" });
+		await user.click(thumbnail);
+		await user.click(
+			await screen.findByRole("img", { name: "Attachment preview" }),
+		);
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(thumbnail).toHaveFocus());
 	});
 
 	it("leaves Escape to an open menu, then closes the overview card on top of the chat and returns focus to its toggle", async () => {
