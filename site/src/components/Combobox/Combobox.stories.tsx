@@ -157,7 +157,7 @@ export const OpenCombobox: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
 
-		await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+		await screen.findByRole("dialog");
 	},
 };
 
