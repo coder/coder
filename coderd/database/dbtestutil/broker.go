@@ -203,7 +203,7 @@ func poolMax(parallel int) int {
 			return n
 		}
 	}
-	return parallel
+	return 0 // experiment: async drop only
 }
 
 // sendCleaner sends a request line to the cleaner process.
