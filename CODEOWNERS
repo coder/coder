@@ -47,7 +47,7 @@ codersdk/aiproviders_bedrock.go @ibetitsmike @johnstcn
 # which reasoning efforts chatd offers and sends, so every refresh needs a
 # review from someone who owns them.
 coderd/aibridge/prices/data/prices.json @ssncferreira @johnstcn @SasSwart
-coderd/x/chatd/modelcaps/data/capabilities.json @ssncferreira @johnstcn @SasSwart
+coderd/x/chatd/modelcaps/data/capabilities.json @ssncferreira @johnstcn @SasSwart @ethanndickson @ibetitsmike
 site/src/modules/aiModels/knownModels/knownModelsGenerated.json @ssncferreira @johnstcn @SasSwart
 
 # The documentation and the CI that checks, previews, and publishes it. Docs

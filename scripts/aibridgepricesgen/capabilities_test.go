@@ -38,6 +38,14 @@ func TestBuildCapabilities(t *testing.T) {
 						{"type": "budget_tokens", "min": 1024}
 					]
 				},
+				"gpt-unknown-level": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low", "ultra", "high"]}]
+				},
+				"gpt-unknown-option": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "summary"}, {"type": "effort", "values": ["low"]}]
+				},
 				"gpt-no-options": {"reasoning": true},
 				"gpt-plain": {"reasoning": false, "reasoning_options": null},
 				"gpt-not-described": {"name": "GPT Not Described"}
@@ -60,6 +68,13 @@ func TestBuildCapabilities(t *testing.T) {
 				"gemini-budget-no-minimum": {
 					"reasoning": true,
 					"reasoning_options": [{"type": "budget_tokens", "max": 8192}]
+				},
+				"gemini-no-known-level": {
+					"reasoning": true,
+					"reasoning_options": [
+						{"type": "effort", "values": ["default"]},
+						{"type": "budget_tokens", "min": 128}
+					]
 				}
 			}
 		},
@@ -77,6 +92,8 @@ func TestBuildCapabilities(t *testing.T) {
 			"gpt-levels":            {Reasoning: true, ReasoningEfforts: []string{"none", "low", "high"}},
 			"gpt-toggle":            {Reasoning: true, ReasoningEfforts: []string{"none", "low", "max"}},
 			"gpt-levels-and-budget": {Reasoning: true, ReasoningEfforts: []string{"low", "high"}},
+			"gpt-unknown-level":     {Reasoning: true, ReasoningEfforts: []string{"low", "high"}},
+			"gpt-unknown-option":    {Reasoning: true, ReasoningEfforts: []string{"low"}},
 			"gpt-no-options":        {Reasoning: true},
 			"gpt-plain":             {},
 		},
@@ -85,6 +102,7 @@ func TestBuildCapabilities(t *testing.T) {
 			"gemini-budget-toggle":     {Reasoning: true, ThinkingBudget: &modelcaps.TokenRange{Max: 24576}},
 			"gemini-budget-from-zero":  {Reasoning: true, ThinkingBudget: &modelcaps.TokenRange{}},
 			"gemini-budget-no-minimum": {Reasoning: true},
+			"gemini-no-known-level":    {Reasoning: true, ThinkingBudget: &modelcaps.TokenRange{Min: 128}},
 		},
 	}, got)
 }
@@ -97,20 +115,6 @@ func TestBuildCapabilitiesErrors(t *testing.T) {
 		upstream    string
 		errContains string
 	}{
-		{
-			name: "UnknownOptionType",
-			upstream: `{"openai": {"models": {
-				"gpt-x": {"reasoning": true, "reasoning_options": [{"type": "temperature"}]}
-			}}}`,
-			errContains: `openai/gpt-x: unknown reasoning option type "temperature"`,
-		},
-		{
-			name: "EffortOutsideTheScale",
-			upstream: `{"openai": {"models": {
-				"gpt-x": {"reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "ultra"]}]}
-			}}}`,
-			errContains: `openai/gpt-x: reasoning effort "ultra" is not one of`,
-		},
 		{
 			name: "IDsThatDifferOnlyInCase",
 			upstream: `{"openai": {"models": {
@@ -125,6 +129,14 @@ func TestBuildCapabilitiesErrors(t *testing.T) {
 				"gpt-x": {"name": "GPT X"}
 			}}}`,
 			errContains: `provider "openai" has no model with a reasoning field`,
+		},
+		{
+			name: "NoModelListsAReasoningEffort",
+			upstream: `{"openai": {"models": {
+				"gpt-x": {"reasoning": true, "reasoning_options": [{"type": "effort", "values": ["ultra"]}]},
+				"gpt-plain": {"reasoning": false}
+			}}}`,
+			errContains: "no model lists a reasoning effort",
 		},
 	}
 	for _, tt := range tests {

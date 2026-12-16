@@ -38,7 +38,8 @@ func TestCatalogLookup(t *testing.T) {
 			"host-only": host,
 		},
 		database.AIProviderTypeGoogle: {
-			"gemini-x": budget,
+			"gemini-x":         budget,
+			"gemini-y-preview": snapshot,
 		},
 		database.AIProviderTypeBedrock: {
 			"anthropic.claude-x-1": bedrock,
@@ -105,6 +106,20 @@ func TestCatalogLookup(t *testing.T) {
 			modelID:      "gpt-x-mini",
 		},
 		{
+			name:         "PreviewWithMonthAndYearTakesThePreviewRow",
+			providerType: database.AIProviderTypeGoogle,
+			modelID:      "gemini-y-preview-09-2025",
+			want:         snapshot,
+			wantOK:       true,
+		},
+		{
+			name:         "PreviewWithMonthAndDayTakesTheModelRow",
+			providerType: database.AIProviderTypeGoogle,
+			modelID:      "gemini-x-preview-06-17",
+			want:         budget,
+			wantOK:       true,
+		},
+		{
 			name:         "GoogleResourceName",
 			providerType: database.AIProviderTypeGoogle,
 			modelID:      "models/gemini-x",
@@ -116,6 +131,13 @@ func TestCatalogLookup(t *testing.T) {
 			providerType: database.AIProviderTypeBedrock,
 			modelID:      "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.vendor.model-v1:0",
 			want:         budget,
+			wantOK:       true,
+		},
+		{
+			name:         "BedrockRegionTakesTheBedrockRow",
+			providerType: database.AIProviderTypeBedrock,
+			modelID:      "apac.anthropic.claude-x-1",
+			want:         bedrock,
 			wantOK:       true,
 		},
 		{
@@ -161,9 +183,30 @@ func TestCatalogLookup(t *testing.T) {
 			wantOK:       true,
 		},
 		{
+			name:         "MakerRowForADatedSnapshotWithAPath",
+			providerType: database.AIProviderTypeOpenaiCompat,
+			modelID:      "vendor/gpt-x-2026-03-05",
+			want:         levels,
+			wantOK:       true,
+		},
+		{
 			name:         "MakerRowForABedrockClaudeWithNoBedrockRow",
 			providerType: database.AIProviderTypeBedrock,
 			modelID:      "claude-y",
+			want:         snapshot,
+			wantOK:       true,
+		},
+		{
+			name:         "MakerRowForABedrockRegionWithNoBedrockRow",
+			providerType: database.AIProviderTypeBedrock,
+			modelID:      "us-gov.anthropic.claude-y",
+			want:         snapshot,
+			wantOK:       true,
+		},
+		{
+			name:         "MakerRowForABedrockARNWithARegion",
+			providerType: database.AIProviderTypeBedrock,
+			modelID:      "arn:aws:bedrock:ap-southeast-2:123456789012:inference-profile/apac.anthropic.claude-y",
 			want:         snapshot,
 			wantOK:       true,
 		},
