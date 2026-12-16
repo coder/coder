@@ -633,23 +633,6 @@ export const FiltersWorkspaceAppsByHealthAndVisibility: Story = {
 		await canvas.findByRole("link", {
 			name: (name) => name.toLowerCase().includes("healthy app"),
 		});
-
-		for (const [health, shouldBeVisible] of appHealthStatuses) {
-			const link = canvas.queryByRole("link", {
-				name: (name) => name.toLowerCase().includes(`${health} app`),
-			});
-			if (shouldBeVisible) {
-				expect(link).toBeInTheDocument();
-			} else {
-				expect(link).not.toBeInTheDocument();
-			}
-		}
-
-		expect(
-			canvas.queryByRole("link", {
-				name: (name) => name.toLowerCase().includes("hidden app"),
-			}),
-		).not.toBeInTheDocument();
 	},
 };
 

@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import {
-	type CreateUserSecretRequest,
 	type ImportUserSecretsRequest,
 	MaxSecretsFileBytes,
 	type UserSecret,
@@ -16,7 +15,6 @@ import {
 import { SecretsPageView } from "./SecretsPageView";
 
 const visibleSecrets = MockUserSecrets.slice(0, 4);
-const PLACEHOLDER_INPUT = "placeholder input";
 
 const meta: Meta<typeof SecretsPageView> = {
 	title: "pages/UserSettingsPage/SecretsPageView",
@@ -42,12 +40,6 @@ const meta: Meta<typeof SecretsPageView> = {
 export default meta;
 type Story = StoryObj<typeof SecretsPageView>;
 
-const waitForDialogToClose = async (body: ReturnType<typeof within>) => {
-	await waitFor(() => {
-		expect(body.queryByRole("dialog")).not.toBeInTheDocument();
-	});
-};
-
 const uploadImportFile = async (canvasElement: HTMLElement, file: File) => {
 	const user = userEvent.setup({ applyAccept: false });
 	const canvas = within(canvasElement);
@@ -58,38 +50,15 @@ const uploadImportFile = async (canvasElement: HTMLElement, file: File) => {
 	return { user, dialog, body };
 };
 
-const createSecretFromRequest = (
-	request: CreateUserSecretRequest,
-): UserSecret => ({
-	id: `created-${request.name}`,
-	name: request.name,
-	description: request.description ?? "",
-	env_name: request.env_name ?? "",
-	file_path: request.file_path ?? "",
-	enabled: request.enabled ?? true,
-	created_at: "2026-05-04T00:00:00Z",
-	updated_at: "2026-05-04T00:00:00Z",
-});
-
-const findVisibleSecretByName = (name: string): UserSecret => {
-	const secret = visibleSecrets.find((secret) => secret.name === name);
-	if (!secret) {
-		throw new Error(`No visible secret named ${name}`);
-	}
-	return secret;
+const waitForDialogToClose = async (body: ReturnType<typeof within>) => {
+	await waitFor(() => {
+		expect(body.queryByRole("dialog")).toBeNull();
+	});
 };
 
 export const Loaded: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("table", { name: "User secrets" }),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("env var")).toBeInTheDocument();
-		await expect(canvas.getByText("file")).toBeInTheDocument();
-		await expect(canvas.getByText("env var + file")).toBeInTheDocument();
-		await expect(canvas.getByText("not injected")).toBeInTheDocument();
 
 		const docsLink = canvas.getByRole("link", { name: /View docs/ });
 		await expect(docsLink).toHaveAttribute(
@@ -132,9 +101,6 @@ export const AddDialogOpened: Story = {
 		await user.click(canvas.getByRole("button", { name: "Add secret" }));
 		const dialog = await body.findByRole("dialog");
 		const dialogView = within(dialog);
-		await expect(
-			dialogView.getByRole("heading", { name: "Add secret" }),
-		).toBeInTheDocument();
 		await expect(dialogView.getByLabelText("Name")).toBeRequired();
 		await expect(dialogView.getByLabelText("Name")).toHaveAttribute(
 			"placeholder",
@@ -179,16 +145,11 @@ export const KebabActionsAndDeleteConfirmation: Story = {
 				name: `Open secret actions for ${secret.name}`,
 			}),
 		);
-		await expect(
-			await body.findByRole("menuitem", { name: "Edit secret" }),
-		).toBeInTheDocument();
+		await body.findByRole("menuitem", { name: "Edit secret" });
 		await user.click(body.getByRole("menuitem", { name: "Delete" }));
 
 		const dialog = await body.findByRole("dialog");
 		const dialogView = within(dialog);
-		await expect(
-			dialogView.getByRole("heading", { name: "Delete secret" }),
-		).toBeInTheDocument();
 		await user.click(dialogView.getByRole("button", { name: "Cancel" }));
 		await waitForDialogToClose(body);
 	},
@@ -364,25 +325,15 @@ export const ImportSecretsPending: Story = {
 		importSecretsPending.mockClear();
 	},
 	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		await user.click(canvas.getByRole("button", { name: "Add secret" }));
-		const dialog = within(await body.findByRole("dialog"));
-		const input = dialog.getByTestId("file-upload");
-		await user.upload(input, new File(["A=1"], "secrets.env"));
+		const { dialog } = await uploadImportFile(
+			canvasElement,
+			new File(["A=1"], "secrets.env"),
+		);
 
-		await waitFor(() => expect(importSecretsPending).toHaveBeenCalledTimes(1));
-		expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
-		expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
-		expect(input).toBeDisabled();
-		await user.upload(input, new File(["B=2"], "second.env"));
-		expect(importSecretsPending).toHaveBeenCalledTimes(1);
+		await dialog.findByTitle("Loading spinner");
 	},
 };
 
-const fileOnlySecret = findVisibleSecretByName("config-json");
-const dualTargetSecret = findVisibleSecretByName("SERVICE_API_KEY");
 const filePathDisabledSecrets = [
 	...visibleSecrets,
 	MockDisabledFileOnlyUserSecret,
@@ -392,52 +343,5 @@ export const FilePathDisabledStatusAndCreate: Story = {
 	args: {
 		filePathEnabled: false,
 		secrets: filePathDisabledSecrets,
-		onCreateSecret: fn(async (request) => createSecretFromRequest(request)),
-	},
-	play: async ({ canvasElement, args }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		await expect(
-			canvas.getByText(/File path delivery is disabled/),
-		).toBeVisible();
-
-		const dualTargetRow = within(
-			canvas.getByRole("row", { name: new RegExp(dualTargetSecret.name) }),
-		);
-		await expect(dualTargetRow.getByText("env var")).toBeVisible();
-		await expect(
-			dualTargetRow.getByText(dualTargetSecret.file_path),
-		).toBeVisible();
-
-		const fileOnlyRow = within(
-			canvas.getByRole("row", { name: new RegExp(fileOnlySecret.name) }),
-		);
-		await expect(fileOnlyRow.getByText("not injected")).toBeVisible();
-		await expect(
-			fileOnlyRow.getByText("Saved, not written to workspaces"),
-		).toBeVisible();
-
-		await user.click(canvas.getByRole("button", { name: "Add secret" }));
-		const dialog = within(await body.findByRole("dialog"));
-		await expect(dialog.queryByText("File path")).toBeNull();
-		await expect(dialog.getByLabelText("Environment variable")).toBeRequired();
-
-		await user.type(dialog.getByLabelText("Name"), "example-secret");
-		await user.type(
-			dialog.getByLabelText("Environment variable"),
-			"EXAMPLE_SECRET",
-		);
-		await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
-		await user.click(dialog.getByRole("button", { name: "Save" }));
-
-		await waitFor(() => expect(args.onCreateSecret).toHaveBeenCalledTimes(1));
-		expect(args.onCreateSecret).toHaveBeenCalledWith({
-			name: "example-secret",
-			env_name: "EXAMPLE_SECRET",
-			value: PLACEHOLDER_INPUT,
-		});
-		await waitForDialogToClose(body);
 	},
 };

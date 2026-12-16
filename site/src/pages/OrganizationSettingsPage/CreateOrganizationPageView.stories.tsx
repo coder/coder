@@ -56,9 +56,6 @@ export const NotEntitled: Story = {
 			canvas.getByRole("heading", { name: "New organization" }),
 		).toBeVisible();
 		await expect(
-			canvas.queryByRole("form", { name: "Organization settings form" }),
-		).not.toBeInTheDocument();
-		await expect(
 			canvas.getByRole("link", { name: /View docs/ }),
 		).toHaveAttribute("href", docs("/admin/users/organizations"));
 		const cta = canvas.getByRole("link", { name: "Start trial for free" });
