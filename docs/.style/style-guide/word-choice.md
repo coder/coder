@@ -579,7 +579,7 @@ Both patterns predict the reader's reaction instead of describing the work.
 > The non-trivial process of authenticating with Coder requires running `coder login`.
 
 *Enforced by `Coder.AssumeDifficulty` at `suggestion` severity, except on the generated reference pages under `docs/reference/api/` and `docs/reference/cli/`.
-The rule skips the compound `just-in-time`.
+The rule skips the compound `just-in-time` and the protocol name "Simple Mail Transfer Protocol."
 The right fix depends on the sentence, and some uses are correct ("a simple string" describes data, not a task), so the rule suggests rather than warns.*
 
 ## Avoid weasel words

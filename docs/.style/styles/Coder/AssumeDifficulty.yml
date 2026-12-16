@@ -1,7 +1,9 @@
 # Coder.AssumeDifficulty - don't call a task easy, simple, or hard.
 # Refer to word-choice.md#dont-assume-simplicity-or-difficulty for the rule.
 #
-# "just" has correct uses ("just-in-time"), so the rule skips that compound.
+# The tokens skip two names that contain a flagged word: the compound
+# "just-in-time" and the protocol name "Simple Mail Transfer Protocol". Vale
+# tests `exceptions` against the matched word only, so the skips are lookaheads.
 # The rule runs at suggestion severity because the right fix depends on the
 # sentence: cut the word, or rewrite the sentence around the task.
 extends: existence
@@ -9,12 +11,10 @@ message: "Cut '%s' or rewrite the sentence; it predicts how hard the task is for
 link: https://github.com/coder/coder/blob/main/docs/.style/style-guide/word-choice.md#dont-assume-simplicity-or-difficulty
 level: suggestion
 ignorecase: true
-exceptions:
-  - '(?i)just-in-time'
 tokens:
   - '\bsimply\b'
-  - '\bsimple\b'
-  - '\bjust\b'
+  - '\bsimple\b(?! mail transfer protocol)'
+  - '\bjust\b(?!-in-time)'
   - '\beasy\b'
   - '\beasily\b'
   - '\bobviously\b'
