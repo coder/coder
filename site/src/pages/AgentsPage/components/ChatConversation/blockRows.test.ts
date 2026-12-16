@@ -2,20 +2,30 @@ import { describe, expect, it } from "vitest";
 import { prepareBlockRows } from "./blockRows";
 import type { MergedTool, RenderBlock } from "./types";
 
-const tool = (id: string, name = "execute"): MergedTool => ({
-	id,
-	name,
+const mockExecuteTool: MergedTool = {
+	id: "execute-1",
+	name: "execute",
 	isError: false,
 	status: "completed",
-});
+};
+const mockSecondExecuteTool: MergedTool = {
+	...mockExecuteTool,
+	id: "execute-2",
+};
+const mockBlocklessTool: MergedTool = { ...mockExecuteTool, id: "blockless" };
+const mockReadFileTool: MergedTool = {
+	...mockExecuteTool,
+	id: "read-1",
+	name: "read_file",
+};
+const mockSecondReadFileTool: MergedTool = {
+	...mockReadFileTool,
+	id: "read-2",
+};
+const mockThirdReadFileTool: MergedTool = { ...mockReadFileTool, id: "read-3" };
 
 describe("prepareBlockRows", () => {
 	it("renders reads as groups, skips blocks without a row, and appends block-less tools", () => {
-		const reads = [tool("read-1", "read_file"), tool("read-2", "read_file")];
-		const single = tool("read-3", "read_file");
-		const execute = tool("execute-1");
-		const blockless = tool("blockless");
-
 		const rows = prepareBlockRows(
 			[
 				{ type: "tool", id: "read-1" },
@@ -25,15 +35,25 @@ describe("prepareBlockRows", () => {
 				{ type: "tool", id: "execute-1" },
 				{ type: "tool", id: "unresolved" },
 			],
-			[...reads, single, execute, blockless],
+			[
+				mockReadFileTool,
+				mockSecondReadFileTool,
+				mockThirdReadFileTool,
+				mockExecuteTool,
+				mockBlocklessTool,
+			],
 			{ isStreaming: false },
 		);
 
 		expect(rows).toEqual([
-			{ type: "reads", key: "read-1", tools: reads },
-			{ type: "reads", key: "read-3", tools: [single] },
-			{ type: "tool", key: "execute-1", tool: execute },
-			{ type: "tool", key: "blockless", tool: blockless },
+			{
+				type: "reads",
+				key: "read-1",
+				tools: [mockReadFileTool, mockSecondReadFileTool],
+			},
+			{ type: "reads", key: "read-3", tools: [mockThirdReadFileTool] },
+			{ type: "tool", key: "execute-1", tool: mockExecuteTool },
+			{ type: "tool", key: "blockless", tool: mockBlocklessTool },
 		]);
 	});
 
@@ -57,7 +77,7 @@ describe("prepareBlockRows", () => {
 			[false, true],
 		],
 	])("streams reasoning only when %s", (_, blocks, streaming) => {
-		const rows = prepareBlockRows(blocks, [tool("execute-1")], {
+		const rows = prepareBlockRows(blocks, [mockExecuteTool], {
 			isStreaming: true,
 		});
 
@@ -66,23 +86,54 @@ describe("prepareBlockRows", () => {
 		).toEqual(streaming);
 	});
 
-	it("keeps unique row keys when the live turn persists as a message", () => {
-		const blocks: RenderBlock[] = [
-			{ type: "thinking", text: "plan" },
-			{ type: "response", text: "searching", beforeProviderTool: true },
-			{ type: "response", text: "found it" },
-			{ type: "tool", id: "execute-1" },
-			{ type: "thinking", text: "check" },
-			{ type: "tool", id: "execute-2" },
-			{ type: "thinking", text: "done" },
-		];
-		const keys = (tools: MergedTool[], isStreaming: boolean) =>
+	type Snapshot = { tools: MergedTool[]; isStreaming: boolean };
+	it.each<[string, RenderBlock[], Snapshot, Snapshot, string[]]>([
+		[
+			"the live turn persists as a message",
+			[
+				{ type: "thinking", text: "plan" },
+				{ type: "response", text: "searching", beforeProviderTool: true },
+				{ type: "response", text: "found it" },
+				{ type: "tool", id: "execute-1" },
+				{ type: "thinking", text: "check" },
+				{ type: "tool", id: "execute-2" },
+				{ type: "thinking", text: "done" },
+			],
+			{ tools: [mockExecuteTool], isStreaming: true },
+			{ tools: [mockExecuteTool, mockSecondExecuteTool], isStreaming: false },
+			[],
+		],
+		[
+			"the stream stops before a tool resolves",
+			[
+				{ type: "tool", id: "execute-1" },
+				{ type: "thinking", text: "check" },
+				{ type: "response", text: "found it" },
+			],
+			{ tools: [], isStreaming: true },
+			{ tools: [], isStreaming: false },
+			["execute-1"],
+		],
+		[
+			"a tool resolves as a read that joins a group",
+			[
+				{ type: "tool", id: "read-1" },
+				{ type: "tool", id: "read-2" },
+				{ type: "thinking", text: "check" },
+				{ type: "response", text: "found it" },
+			],
+			{ tools: [mockReadFileTool], isStreaming: true },
+			{ tools: [mockReadFileTool, mockSecondReadFileTool], isStreaming: true },
+			["read-2"],
+		],
+	])("keeps unique row keys when %s", (_, blocks, before, after, dropped) => {
+		const keys = ({ tools, isStreaming }: Snapshot) =>
 			prepareBlockRows(blocks, tools, { isStreaming }).map((row) => row.key);
 
-		const live = keys([tool("execute-1")], true);
-		const persisted = keys([tool("execute-1"), tool("execute-2")], false);
-
-		expect(persisted).toEqual(live);
-		expect(new Set(persisted).size).toBe(blocks.length);
+		const afterKeys = keys(after);
+		expect(afterKeys).toEqual(
+			keys(before).filter((key) => !dropped.includes(key)),
+		);
+		expect(new Set(afterKeys).size).toBe(afterKeys.length);
 	});
 });
