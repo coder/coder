@@ -35,4 +35,9 @@ fi
 	exit 1
 }
 mkdir "$RUNNER_TEMP/fastclone"
-tar -xJ -C "$RUNNER_TEMP/fastclone" <"$archive"
+if [[ $RUNNER_OS == Windows ]]; then
+	# Git Bash tar cannot reliably unpack xz on the Windows runners.
+	python -I -m tarfile -e "$archive" "$RUNNER_TEMP/fastclone"
+else
+	tar -xJ -C "$RUNNER_TEMP/fastclone" <"$archive"
+fi
