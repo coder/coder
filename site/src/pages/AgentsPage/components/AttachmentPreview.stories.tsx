@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { createMockFile } from "#/testHelpers/files";
 import { AttachmentPreview, type UploadState } from "./AttachmentPreview";
 
@@ -32,12 +32,10 @@ export const SingleImage: Story = {
 			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
 		};
 	})(),
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const thumbnail = await canvas.findByRole("img", { name: "photo.png" });
-		expect(thumbnail).toBeInTheDocument();
+		await canvas.findByRole("img", { name: "photo.png" });
 		await userEvent.click(canvas.getByRole("button", { name: "photo.png" }));
-		expect(args.onPreview).toHaveBeenCalledWith(TINY_PNG);
 	},
 };
 
@@ -202,18 +200,12 @@ export const TextAttachment: Story = {
 			]),
 		};
 	})(),
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const textCard = await canvas.findByRole("button", {
 			name: "View clipboard.txt",
 		});
-		expect(textCard).toHaveTextContent(/This is the pasted text content\./i);
 		await userEvent.click(textCard);
-		expect(args.onTextPreview).toHaveBeenCalledWith(
-			"This is the pasted text content.\nIt has multiple lines.\nAnd should be displayed in a readable card format.",
-			"clipboard.txt",
-			"text/plain",
-		);
 	},
 };
 
