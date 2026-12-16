@@ -652,7 +652,7 @@ jobs:
       - name: Test with PostgreSQL Database (macOS)
         uses: ./.github/actions/test-go-pg
         with:
-          fastclone: "control"
+          fastclone: "true"
           postgres-version: "16"
           # Our macOS runners have 8 cores. test-parallelism-tests matches
           # Linux's rather than the previous 16, to rule out scheduler
@@ -792,7 +792,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
         with:
-          fastclone: "control"
+          fastclone: "true"
           postgres-version: "13"
           # Our Linux runners have 16 cores. Other repository owners run on
           # smaller GitHub-hosted runners.
@@ -807,7 +807,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: ./.github/actions/test-go-pg
         with:
-          fastclone: "control"
+          fastclone: "true"
           postgres-version: "16"
           # Our Windows runners have 16 cores.
           # On Windows Postgres chokes up when we have 16x16=256 tests
@@ -923,7 +923,7 @@ jobs:
           GOTESTSUM_JUNITFILE: gotests.xml
           TEST_PG_SHARDS: "1"
         with:
-          fastclone: "control"
+          fastclone: "true"
           postgres-version: "17"
           # Other repository owners run on smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
