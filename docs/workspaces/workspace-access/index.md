@@ -129,10 +129,28 @@ Your workspace is now accessible via `ssh <workspace_name>.coder` (for example, 
 If your workspace has more than one agent, include the agent and owner: `ssh <agent>.<workspace_name>.<owner>.coder`.
 The **Connect via SSH** button on the workspace page shows the exact command for each agent.
 
-`coder` is the default hostname suffix.
-Your administrator can change it with [`CODER_WORKSPACE_HOSTNAME_SUFFIX`](../../reference/cli/server/index.md#--workspace-hostname-suffix).
-If the suffix isn't `coder`, `coder config-ssh` asks before it writes the suffix to your SSH config.
-To skip the question, pass `--hostname-suffix <suffix>` or `--yes`.
+The default hostname prefix is `coder.`, and the default suffix is `coder`.
+Your administrator can change the suffix with [`CODER_WORKSPACE_HOSTNAME_SUFFIX`](../../reference/cli/server/index.md#--workspace-hostname-suffix).
+`coder config-ssh` doesn't ask you to confirm the defaults or host patterns it already wrote to your SSH config.
+
+If your scripts run `coder config-ssh --yes`, review these settings before you upgrade:
+
+- If your deployment supplies a non-default prefix or suffix that requires confirmation, `--yes` alone fails without changing your SSH config.
+  Pin each value you trust with `--ssh-host-prefix <prefix>` or `--hostname-suffix <suffix>`.
+  If you reuse saved options, pass `--use-previous-options=false` so the CLI uses your new flags.
+- If your deployment asks to add `ForwardAgent yes` for the first time, `--yes` skips that setting and prints a warning.
+  To accept the request, run `coder config-ssh --yes --accept-forward-agent`.
+  This lets workspaces use your SSH keys while you're connected.
+
+`--accept-forward-agent` is equivalent to `--accept-forward-agent=true`.
+It doesn't enable forwarding unless the deployment requests it.
+The default, `--accept-forward-agent=false`, doesn't automatically accept new requests or revoke earlier approvals.
+To disable forwarding, pass `-o ForwardAgent=no` (`--ssh-option ForwardAgent=no`).
+This option takes precedence even if you pass `--accept-forward-agent`.
+
+Without `--yes`, you can confirm these settings interactively.
+Use `--dry-run` to preview the proposed changes without writing them.
+For scripts, use `--yes --dry-run` to preview changes under the same consent rules as `--yes`.
 
 > [!TIP]
 > If you use a third-party SSH client that discovers hosts by parsing `~/.ssh/config` (such as the VS Code Remote-SSH sidebar or scripts that enumerate known hosts), run `coder config-ssh --no-wildcard` instead.

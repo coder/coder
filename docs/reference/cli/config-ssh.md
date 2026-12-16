@@ -132,10 +132,19 @@ Generate an individual host entry for each workspace and its known agents instea
 
 By default, 'config-ssh' uses the os path separator when writing the ssh config. This might be an issue in Windows machine that use a unix-like shell. This flag forces the use of unix file paths (the forward slash '/').
 
+### --accept-forward-agent
+
+| Property | Value              |
+|----------|--------------------|
+| Type     | <code>bool</code>  |
+| Default  | <code>false</code> |
+
+Automatically accept ForwardAgent yes if the deployment requests it. This lets workspaces use your SSH keys while connected. To disable forwarding, pass --ssh-option ForwardAgent=no.
+
 ### -y, --yes
 
 | Property | Value             |
 |----------|-------------------|
 | Type     | <code>bool</code> |
 
-Bypass confirmation prompts.
+Approve file changes without prompting. For new deployment hostname patterns, pass --ssh-host-prefix or --hostname-suffix. To accept new deployment agent forwarding, pass --accept-forward-agent.
