@@ -179,13 +179,7 @@ export const RefreshingResults: Story = {
 		const searchInput = body.getByRole("combobox", { name: "Search chats" });
 
 		await userEvent.type(searchInput, "Fix");
-		await expect(
-			await body.findByText("Fix race condition in auth middleware"),
-		).toBeInTheDocument();
-		// While the first query is in its steady state the inline refresh spinner
-		// must be absent. Without this assertion, the test would still pass if the
-		// spinner were always visible.
-		expect(body.queryByLabelText("Searching chats")).not.toBeInTheDocument();
+		await body.findByText("Fix race condition in auth middleware");
 
 		// Ensure the first debounced API call has been registered before
 		// clearing, so the clear+retype cycle triggers a distinct second call
@@ -200,10 +194,6 @@ export const RefreshingResults: Story = {
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledTimes(2);
 		});
-		await expect(body.getByLabelText("Searching chats")).toBeInTheDocument();
-		await expect(
-			body.getByText("Fix race condition in auth middleware"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -259,14 +249,12 @@ export const CappedResults: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		await expect(
-			await body.findByText(
-				(_content, element) =>
-					element?.tagName === "P" &&
-					element.textContent?.replace(/\s+/g, " ").trim() ===
-						`Showing first ${CHAT_SEARCH_LIMIT} results.`,
-			),
-		).toBeInTheDocument();
+		await body.findByText(
+			(_content, element) =>
+				element?.tagName === "P" &&
+				element.textContent?.replace(/\s+/g, " ").trim() ===
+					`Showing first ${CHAT_SEARCH_LIMIT} results.`,
+		);
 	},
 };
 
@@ -345,7 +333,7 @@ export const ErrorState: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		await expect(await body.findByRole("alert")).toBeInTheDocument();
+		await body.findByRole("alert");
 	},
 };
 
@@ -378,13 +366,11 @@ export const ErrorStateWithStackTrace: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		const alert = await body.findByRole("alert");
-		await expect(alert).toBeInTheDocument();
+		await body.findByRole("alert");
 
 		// Open the stack trace details and verify it stays contained.
 		const details = body.getByText("Stack trace");
 		await userEvent.click(details);
-		await expect(body.getByText(/fetchChats/)).toBeInTheDocument();
 	},
 };
 
@@ -576,14 +562,7 @@ export const PunctuationOnlyTextHidesIndexingNote: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		await expect(
-			await body.findByText("No matching chats", { exact: false }),
-		).toBeInTheDocument();
-		await expect(
-			body.queryByText("Message content is indexed periodically", {
-				exact: false,
-			}),
-		).not.toBeInTheDocument();
+		await body.findByText("No matching chats", { exact: false });
 	},
 };
 

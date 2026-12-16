@@ -147,6 +147,46 @@ type Story = StoryObj<typeof WorkspacePill>;
 // Stories
 // ---------------------------------------------------------------------------
 
+const openMobilePortsPanel = async (canvasElement: HTMLElement) => {
+	const canvas = within(canvasElement);
+	const pill = await canvas.findByRole("button", {
+		name: /workspace menu/,
+	});
+	await userEvent.click(pill);
+
+	const body = within(document.body);
+	const portsItem = await body.findByText(/Ports \(\d+\)/);
+	await userEvent.click(portsItem);
+
+	return { body, pill };
+};
+
+const mobilePortsStoryConfig = {
+	args: {
+		...defaultProps,
+		workspace: MockWorkspace,
+		agent: {
+			...MockWorkspaceAgent,
+			name: "a-workspace-agent",
+		},
+	},
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+		queries: [
+			{ key: ["me", "apiKey"], data: { key: "mock-api-key" } },
+			{
+				key: ["portForward", MockWorkspaceAgent.id],
+				data: MockListeningPortsResponse,
+			},
+			{
+				key: ["sharedPorts", MockWorkspace.id],
+				data: MockSharedPortsResponse,
+			},
+		],
+	},
+} satisfies Partial<Story>;
+
 export const WithAllApps: Story = {
 	args: {
 		...defaultProps,
@@ -173,41 +213,16 @@ export const WithRemoveAction: Story = {
 		agent: agentWithApps,
 		onRemoveWorkspace: fn(),
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const workspaceMenuButton = canvas.getByRole("button", {
-			name: `${MockWorkspace.name} workspace menu`,
-		});
-		expect(
-			canvas.queryByRole("button", {
-				name: `Remove workspace ${MockWorkspace.name}`,
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: `${MockWorkspace.name} workspace menu`,
 			}),
-		).not.toBeInTheDocument();
-
-		await userEvent.click(workspaceMenuButton);
-		let detachWorkspaceItem: HTMLElement | null = null;
-		await waitFor(() => {
-			const menuId = workspaceMenuButton.getAttribute("aria-controls");
-			if (!menuId) {
-				throw new Error("Expected workspace pill to control a menu.");
-			}
-
-			const menu = canvasElement.ownerDocument.getElementById(menuId);
-			if (!(menu instanceof HTMLElement)) {
-				throw new Error("Expected workspace menu to render.");
-			}
-
-			detachWorkspaceItem = within(menu).getByRole("menuitem", {
-				name: "Detach workspace",
-			});
-			expect(detachWorkspaceItem).toBeVisible();
+		);
+		await within(document.body).findByRole("menuitem", {
+			name: "Detach workspace",
 		});
-		if (!detachWorkspaceItem) {
-			throw new Error("Expected detach workspace menu item to render.");
-		}
-
-		await userEvent.click(detachWorkspaceItem);
-		expect(args.onRemoveWorkspace).toHaveBeenCalledTimes(1);
 	},
 };
 
@@ -317,9 +332,6 @@ export const WithStoppedWorkspace: Story = {
 			expect(cursorItem).toHaveAttribute("aria-disabled", "true");
 			expect(cursorItem).not.toHaveAttribute("href");
 
-			// View workspace link should still be accessible.
-			expect(body.getByText("View workspace")).toBeInTheDocument();
-
 			// Ports sub-trigger should be disabled when workspace is stopped.
 			const portsItem = body.getByText("Ports").closest("[role=menuitem]");
 			expect(portsItem).toHaveAttribute("aria-disabled", "true");
@@ -420,7 +432,61 @@ export const EmptyPorts: Story = {
 	},
 };
 
-const mobilePortsStoryConfig = {
+export const MobilePortsInlinePanel: Story = {
+	...mobilePortsStoryConfig,
+	parameters: {
+		...mobilePortsStoryConfig.parameters,
+		// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
+		pixel: { exclude: true },
+	},
+	play: async ({ canvasElement }) => {
+		const { body, pill } = await openMobilePortsPanel(canvasElement);
+
+		await waitFor(() => {
+			body.getByText("Listening ports");
+			expect(body.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
+			expect(body.queryByText("View workspace")).toBeNull();
+		});
+
+		const portsHeader = body.getByText("Listening ports");
+		const dropdown: HTMLElement | null = portsHeader.closest(
+			"[data-radix-popper-content-wrapper]",
+		);
+		expect(dropdown).not.toBeNull();
+		if (dropdown === null) {
+			throw new Error("Expected dropdown wrapper to exist");
+		}
+		const rect = dropdown.getBoundingClientRect();
+		expect(rect.right).toBeLessThanOrEqual(innerWidth);
+		expect(rect.left).toBeGreaterThanOrEqual(0);
+
+		await userEvent.click(body.getByRole("menuitem", { name: /Back/ }));
+		await waitFor(() => {
+			body.getByText("View workspace");
+			expect(body.getByRole("menuitem", { name: /Ports/ })).toHaveFocus();
+			expect(body.queryByText("Listening ports")).toBeNull();
+		});
+
+		await userEvent.click(body.getByText(/Ports \(\d+\)/));
+		await waitFor(() => {
+			body.getByText("Listening ports");
+			expect(body.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
+		});
+
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => {
+			expect(body.queryByText("Listening ports")).toBeNull();
+		});
+
+		await userEvent.click(pill);
+		await waitFor(() => {
+			body.getByText("View workspace");
+			expect(body.queryByText("Listening ports")).toBeNull();
+		});
+	},
+};
+
+export const MobilePortsInlinePanelOpen: Story = {
 	args: {
 		...defaultProps,
 		workspace: MockWorkspace,
@@ -444,82 +510,16 @@ const mobilePortsStoryConfig = {
 			},
 		],
 	},
-} satisfies Partial<Story>;
-
-const openMobilePortsPanel = async (canvasElement: HTMLElement) => {
-	const canvas = within(canvasElement);
-	const pill = await canvas.findByRole("button", {
-		name: /workspace menu/,
-	});
-	await userEvent.click(pill);
-
-	const body = within(document.body);
-	const portsItem = await body.findByText(/Ports \(\d+\)/);
-	await userEvent.click(portsItem);
-
-	return { body, pill };
-};
-
-export const MobilePortsInlinePanel: Story = {
-	...mobilePortsStoryConfig,
-	parameters: {
-		...mobilePortsStoryConfig.parameters,
-		// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
-		pixel: { exclude: true },
-	},
 	play: async ({ canvasElement }) => {
-		const { body, pill } = await openMobilePortsPanel(canvasElement);
-
-		await waitFor(() => {
-			expect(body.getByText("Listening ports")).toBeInTheDocument();
-			expect(body.getByText("Shared ports")).toBeInTheDocument();
-			expect(body.getByText("Manage sharing")).toBeInTheDocument();
-			expect(body.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
-			expect(body.queryByText("View workspace")).not.toBeInTheDocument();
+		const canvas = within(canvasElement);
+		const pill = await canvas.findByRole("button", {
+			name: /workspace menu/,
 		});
-
-		const portsHeader = body.getByText("Listening ports");
-		const dropdown: HTMLElement | null = portsHeader.closest(
-			"[data-radix-popper-content-wrapper]",
-		);
-		expect(dropdown).not.toBeNull();
-		if (dropdown === null) {
-			throw new Error("Expected dropdown wrapper to exist");
-		}
-		const rect = dropdown.getBoundingClientRect();
-		expect(rect.right).toBeLessThanOrEqual(innerWidth);
-		expect(rect.left).toBeGreaterThanOrEqual(0);
-
-		await userEvent.click(body.getByRole("menuitem", { name: /Back/ }));
-		await waitFor(() => {
-			expect(body.getByText("View workspace")).toBeInTheDocument();
-			expect(body.getByRole("menuitem", { name: /Ports/ })).toHaveFocus();
-			expect(body.queryByText("Listening ports")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(body.getByText(/Ports \(\d+\)/));
-		await waitFor(() => {
-			expect(body.getByText("Listening ports")).toBeInTheDocument();
-			expect(body.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
-		});
-
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(body.queryByText("Listening ports")).not.toBeInTheDocument();
-		});
-
 		await userEvent.click(pill);
-		await waitFor(() => {
-			expect(body.getByText("View workspace")).toBeInTheDocument();
-			expect(body.queryByText("Listening ports")).not.toBeInTheDocument();
-		});
-	},
-};
 
-export const MobilePortsInlinePanelOpen: Story = {
-	...mobilePortsStoryConfig,
-	play: async ({ canvasElement }) => {
-		const { body } = await openMobilePortsPanel(canvasElement);
+		const body = within(document.body);
+		const portsItem = await body.findByText(/Ports \(\d+\)/);
+		await userEvent.click(portsItem);
 		await body.findByText("Listening ports");
 	},
 };

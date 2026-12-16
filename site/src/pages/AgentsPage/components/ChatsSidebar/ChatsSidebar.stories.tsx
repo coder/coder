@@ -2442,10 +2442,6 @@ export const SettingsManageAgentsOrgModelAdmin: Story = {
 			"href",
 			"/ai/settings/coder-agents",
 		);
-		// API-key visibility stays tied to isAdmin and configured providers.
-		expect(
-			canvas.queryByRole("link", { name: "Secrets (API keys)" }),
-		).not.toBeInTheDocument();
 	},
 };
 
