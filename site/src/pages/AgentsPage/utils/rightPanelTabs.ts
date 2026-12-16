@@ -93,6 +93,9 @@ export type RightPanelTabState = {
 	previewReloadCounts: Record<string, number>;
 };
 
+/** Whether to select the opened tab or leave it in the background. */
+export type OpenTabOptions = { activate: boolean };
+
 /**
  * Replaces and reloads a matching tab to show the latest preview. A background
  * open leaves the selected tab unchanged so it doesn't interrupt the user.
@@ -100,7 +103,7 @@ export type RightPanelTabState = {
 export function openPreviewTab(
 	state: RightPanelTabState,
 	preview: Extract<UserRightPanelTab, { kind: "preview" }>,
-	{ activate }: { activate: boolean },
+	{ activate }: OpenTabOptions,
 ): RightPanelTabState {
 	const existing = state.userRightPanelTabs.find(
 		(tab) =>

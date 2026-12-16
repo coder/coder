@@ -1323,6 +1323,16 @@ describe("AgentChatPage", () => {
 					),
 				).toEqual(["Live"]);
 				expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe("git");
+
+				if (target === "Add panel menu") {
+					await user.keyboard("{Escape}");
+				}
+				const composer = screen.getByRole("textbox", { name: "Chat message" });
+				await user.click(composer);
+				await publish(previewEvents(14, "Updated"));
+				const [tab] = getPersistedRightPanelTabs(mockPreviewChat.id);
+				expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe(tab.id);
+				expect(composer).toHaveFocus();
 			},
 		);
 

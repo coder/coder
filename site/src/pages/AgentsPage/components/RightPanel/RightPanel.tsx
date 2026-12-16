@@ -108,6 +108,7 @@ export const RightPanelToggle: React.FC<RightPanelToggleProps> = ({
 
 type RightPanelProps = {
 	contentRef?: React.Ref<HTMLDivElement>;
+	onFocusCapture?: React.FocusEventHandler<HTMLDivElement>;
 	isOpen: boolean;
 	isExpanded: boolean;
 	onToggleExpanded: () => void;
@@ -288,6 +289,7 @@ function useResizableDrag({
 
 export const RightPanel = ({
 	contentRef,
+	onFocusCapture,
 	isOpen,
 	isExpanded,
 	onToggleExpanded,
@@ -418,7 +420,11 @@ export const RightPanel = ({
 					visualExpanded && "-left-1",
 				)}
 			/>
-			<div ref={contentRef} className="flex min-h-0 flex-1 flex-col">
+			<div
+				ref={contentRef}
+				onFocusCapture={onFocusCapture}
+				className="flex min-h-0 flex-1 flex-col"
+			>
 				{children}
 			</div>
 		</div>

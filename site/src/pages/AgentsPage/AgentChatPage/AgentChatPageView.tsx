@@ -9,6 +9,7 @@ import { useProxy } from "#/contexts/ProxyContext";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
 import { getAgentBrowserApp } from "#/modules/apps/apps";
+import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { generateConnectionSessionId, generateUUID } from "#/utils/random";
 import {
 	AgentChatInput,
@@ -270,6 +271,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 
 	const [isRightPanelExpanded, setIsRightPanelExpanded] = useState(false);
 	const panelContentRef = useRef<HTMLDivElement>(null);
+	const lastPanelFocusTarget = useRef<EventTarget | null>(null);
 	const panelToggleFocusHandoffRef = useRef<HTMLButtonElement>(null);
 	// The turn already running when the page loaded must not anchor the
 	// scroller, even if its prompt is older than the newest messages page and
@@ -287,8 +289,8 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	// Expansion must never outlive the panel: when narrow-viewport
 	// suppression or an explicit close hides the panel, gate expansion
 	// off (rather than resetting it) so it is restored with the panel.
-	const visualExpanded =
-		showSidebarPanel && (dragVisualExpanded ?? isRightPanelExpanded);
+	const panelExpanded = dragVisualExpanded ?? isRightPanelExpanded;
+	const visualExpanded = showSidebarPanel && panelExpanded;
 
 	const [
 		{ sidebarTabId, userRightPanelTabs, previewReloadCounts },
@@ -609,7 +611,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		agent: workspaceAgent,
 		userId: currentUser.id,
 		chatId: chat.id,
-		panelExpanded: dragVisualExpanded ?? isRightPanelExpanded,
 		openTab: (preview, options) => {
 			const tab = { ...preview, id: createUserRightPanelTabId("preview") };
 			setPanelTabs((state) => openPreviewTab(state, tab, options));
@@ -622,7 +623,14 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	});
 	const openLivePreviews = useEffectEvent(
 		(messages: readonly TypesGen.ChatMessage[]) =>
-			previewAccess?.openLivePreviews?.(messages, panelContentRef.current),
+			previewAccess?.openLivePreviews?.(
+				messages,
+				getAutoOpenOptions(
+					panelContentRef.current,
+					lastPanelFocusTarget.current,
+					panelExpanded,
+				),
+			),
 	);
 	useEffect(() => store.subscribeLiveMessages(openLivePreviews), [store]);
 
@@ -852,6 +860,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 					</div>
 					<RightPanel
 						contentRef={panelContentRef}
+						onFocusCapture={(event) => {
+							lastPanelFocusTarget.current = event.target;
+						}}
 						isOpen={showSidebarPanel}
 						isExpanded={showSidebarPanel && isRightPanelExpanded}
 						onToggleExpanded={() => setIsRightPanelExpanded((prev) => !prev)}
@@ -1003,6 +1014,26 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		</TerminalClientSessionContext>
 	);
 };
+
+function getAutoOpenOptions(
+	panel: HTMLDivElement | null,
+	lastFocusTarget: EventTarget | null,
+	expanded: boolean,
+) {
+	if (
+		!panel ||
+		document.hidden ||
+		expanded ||
+		window.matchMedia(belowLgViewportMediaQuery).matches
+	) {
+		return undefined;
+	}
+	// The browser reports the outer iframe for focus inside a preview.
+	// React also sees focus in panel menus rendered outside the panel DOM.
+	const active = document.activeElement;
+	const panelHasFocus = panel.contains(active) || active === lastFocusTarget;
+	return { activate: !panelHasFocus };
+}
 
 type LabeledUserRightPanelTab = UserRightPanelTab & { label: string };
 

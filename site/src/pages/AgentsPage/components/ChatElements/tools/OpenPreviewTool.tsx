@@ -5,9 +5,11 @@ import type {
 	WorkspaceAgent,
 } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
-import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { useChatWorkspace } from "../../../context/ChatWorkspaceContext";
-import type { NewPreviewTab } from "../../../utils/rightPanelTabs";
+import type {
+	NewPreviewTab,
+	OpenTabOptions,
+} from "../../../utils/rightPanelTabs";
 import { parseMessageContent } from "../../ChatConversation/messageParsing";
 import { ToolCall } from "./ToolCall";
 import { asRecord, asString, parseArgs, type ToolStatus } from "./utils";
@@ -82,7 +84,6 @@ export function getPreviewAccess({
 	agent,
 	userId,
 	chatId,
-	panelExpanded,
 	openTab,
 	requestFocus,
 }: {
@@ -91,8 +92,7 @@ export function getPreviewAccess({
 	agent: WorkspaceAgent | undefined;
 	userId: string;
 	chatId: string;
-	panelExpanded: boolean;
-	openTab: (preview: NewPreviewTab, options: { activate: boolean }) => void;
+	openTab: (preview: NewPreviewTab, options: OpenTabOptions) => void;
 	requestFocus: () => void;
 }) {
 	if (!enabled || !workspace || !agent) {
@@ -110,27 +110,18 @@ export function getPreviewAccess({
 		},
 		openLivePreviews(
 			messages: readonly ChatMessage[],
-			panel: HTMLElement | null,
+			options: OpenTabOptions | undefined,
 		) {
-			if (
-				!panel ||
-				document.hidden ||
-				panelExpanded ||
-				window.matchMedia(belowLgViewportMediaQuery).matches
-			) {
+			if (!options) {
 				return;
 			}
-			// Portaled menus move focus outside the panel, so check their triggers too.
-			const activate =
-				!panel.contains(document.activeElement) &&
-				!panel.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
 			for (const preview of livePreviews(
 				messages,
 				chatId,
 				workspace.id,
 				agent.name,
 			)) {
-				openTab(preview, { activate });
+				openTab(preview, options);
 			}
 		},
 	};
