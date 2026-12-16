@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -24,10 +26,12 @@ type upstreamReasoningOption struct {
 
 // buildCapabilities converts the upstream reasoning fields into the model
 // capability catalog for the configured providers. A model with no reasoning
-// field gets no row. A provider with no row is an error, so an upstream
-// schema change does not ship an empty catalog.
+// field gets no row. A provider with no row is an error, and so is a catalog
+// in which no model lists a reasoning effort, so an upstream schema change
+// does not ship an empty catalog.
 func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []string) (modelcaps.Catalog, error) {
 	catalog := make(modelcaps.Catalog, len(providerIDs))
+	listsEffort := false
 	for _, providerID := range providerIDs {
 		rows := make(map[string]modelcaps.Capabilities)
 		for modelID, m := range upstream[providerID].Models {
@@ -36,12 +40,9 @@ func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []strin
 			}
 			var capabilities modelcaps.Capabilities
 			if *m.Reasoning {
-				var err error
-				capabilities, err = reasoningCapabilities(m.ReasoningOptions)
-				if err != nil {
-					return nil, xerrors.Errorf("%s/%s: %w", providerID, modelID, err)
-				}
+				capabilities = reasoningCapabilities(providerID+"/"+modelID, m.ReasoningOptions)
 			}
+			listsEffort = listsEffort || len(capabilities.ReasoningEfforts) > 0
 			// Lookups ignore case, so two IDs that differ only in case would
 			// share one row.
 			key := strings.ToLower(modelID)
@@ -55,13 +56,18 @@ func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []strin
 		}
 		catalog[database.AIProviderType(providerID)] = rows
 	}
+	if !listsEffort {
+		return nil, xerrors.New("no model lists a reasoning effort; upstream schema may have changed")
+	}
 	return catalog, nil
 }
 
 // reasoningCapabilities converts the reasoning options of a model that
 // reasons. Level names win over a token budget: Coder sends a level by name
-// when the model takes one.
-func reasoningCapabilities(options []upstreamReasoningOption) (modelcaps.Capabilities, error) {
+// when the model takes one. An option type or a level name that Coder does
+// not know is left out with a warning, as Coder cannot send it.
+func reasoningCapabilities(model string, options []upstreamReasoningOption) modelcaps.Capabilities {
+	scale := codersdk.ChatModelReasoningEffortValues()
 	var (
 		named  []string
 		budget *upstreamReasoningOption
@@ -70,23 +76,23 @@ func reasoningCapabilities(options []upstreamReasoningOption) (modelcaps.Capabil
 	for _, option := range options {
 		switch option.Type {
 		case "effort":
-			named = append(named, option.Values...)
+			for _, effort := range option.Values {
+				if !slices.Contains(scale, effort) {
+					_, _ = fmt.Fprintf(os.Stderr, "warning: %s: reasoning effort %q is not one of %v, leaving it out\n", model, effort, scale)
+					continue
+				}
+				named = append(named, effort)
+			}
 		case "budget_tokens":
 			budget = &option
 		case "toggle":
 			toggle = true
 		default:
-			return modelcaps.Capabilities{}, xerrors.Errorf("unknown reasoning option type %q", option.Type)
+			_, _ = fmt.Fprintf(os.Stderr, "warning: %s: unknown reasoning option type %q, leaving it out\n", model, option.Type)
 		}
 	}
 
 	capabilities := modelcaps.Capabilities{Reasoning: true}
-	scale := codersdk.ChatModelReasoningEffortValues()
-	for _, effort := range named {
-		if !slices.Contains(scale, effort) {
-			return modelcaps.Capabilities{}, xerrors.Errorf("reasoning effort %q is not one of %v", effort, scale)
-		}
-	}
 	switch {
 	case len(named) > 0:
 		if toggle {
@@ -102,5 +108,5 @@ func reasoningCapabilities(options []upstreamReasoningOption) (modelcaps.Capabil
 		// whether the model can turn thinking off.
 		capabilities.ThinkingBudget = &modelcaps.TokenRange{Min: *budget.Min, Max: ptr.NilToEmpty(budget.Max)}
 	}
-	return capabilities, nil
+	return capabilities
 }
