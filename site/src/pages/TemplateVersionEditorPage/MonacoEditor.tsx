@@ -10,13 +10,9 @@ import { MONOSPACE_FONT_FAMILY } from "#/theme/constants";
 import { useTheme } from "#/theme/context";
 import { getMonacoTheme } from "#/theme/monaco";
 
-// Monaco locates its core editor worker with a bare
-// `new URL("editorWebWorkerMain.js", import.meta.url)`. Vite treats that as a
-// static asset rather than a worker entry, so it ships the unbundled module
-// (inlined as a data: URL) and the worker fails to import its relative
-// dependencies. Building every worker with Vite's `?worker` suffix bundles
-// each one with its dependencies. Once `getWorker` is defined Monaco uses it
-// for the language workers too, so it must cover their labels as well.
+// Vite does not bundle Monaco's own `new URL(..., import.meta.url)` editor
+// worker reference, so build every worker with `?worker`. Monaco then calls
+// `getWorker` for every label, so the switch covers the language workers too.
 globalThis.MonacoEnvironment = {
 	getWorker(_workerId, label) {
 		switch (label) {

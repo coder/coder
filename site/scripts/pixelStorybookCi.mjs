@@ -6,11 +6,8 @@
 // package export map hides the internal modules, so they are imported by
 // file path. Drop this wrapper once the CLI can exit nonzero on failure.
 //
-// The wrapper also retries Pixel API calls that fail with a 5xx response or a
-// network error for longer than the runner's own ~6s of retries, because the
-// platform returns bursts of HTTP 500 while a build is starting. When the
-// build fails, it prints which snapshots failed and why, since the runner only
-// logs those details inline among thousands of progress lines.
+// Pixel API calls get a longer retry window than the runner's own because the
+// platform returns bursts of HTTP 500.
 import {
 	config,
 	configure,
@@ -115,7 +112,7 @@ await configure();
 try {
 	await run();
 } finally {
-	// Runs even when the runner throws so an aborted build still says why.
+	// Report the verdict even when the runner aborts.
 	if (buildStatus !== "complete") {
 		reportFailures();
 		process.exitCode = 1;
