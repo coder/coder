@@ -186,37 +186,45 @@ func (q *querier) authorizeWorkspaceByAgentID(ctx context.Context, agentID uuid.
 // skipping GetChatByID cannot hide a concurrent delete.
 type chatTxCache struct {
 	mu    sync.Mutex
-	chats map[uuid.UUID]rbac.Object
+	chats map[uuid.UUID]chatIdentity
+}
+
+// chatIdentity is the immutable part of a chat, so it can be reused for the
+// rest of a transaction. ACLs are left out on purpose: the lock queries read
+// the root chat's ACLs without locking the root row.
+type chatIdentity struct {
+	ID             uuid.UUID
+	OwnerID        uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+// RBACObject goes through database.Chat so it follows any change to how
+// chats are authorized.
+func (c chatIdentity) RBACObject() rbac.Object {
+	return database.Chat{ID: c.ID, OwnerID: c.OwnerID, OrganizationID: c.OrganizationID}.RBACObject()
 }
 
 func newChatTxCache() *chatTxCache {
-	return &chatTxCache{chats: make(map[uuid.UUID]rbac.Object)}
+	return &chatTxCache{chats: make(map[uuid.UUID]chatIdentity)}
 }
 
-// remember stores the chat's identity without ACLs, since sharing can
-// change while the row is locked.
-func (c *chatTxCache) remember(chat database.Chat) {
+func (c *chatTxCache) Store(chat database.Chat) {
 	if c == nil || chat.ID == uuid.Nil || chat.OwnerID == uuid.Nil || chat.OrganizationID == uuid.Nil {
 		return
 	}
-	obj := database.Chat{
-		ID:             chat.ID,
-		OwnerID:        chat.OwnerID,
-		OrganizationID: chat.OrganizationID,
-	}.RBACObject()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.chats[chat.ID] = obj
+	c.chats[chat.ID] = chatIdentity{ID: chat.ID, OwnerID: chat.OwnerID, OrganizationID: chat.OrganizationID}
 }
 
-func (c *chatTxCache) lookup(id uuid.UUID) (rbac.Object, bool) {
+func (c *chatTxCache) Load(id uuid.UUID) (chatIdentity, bool) {
 	if c == nil {
-		return rbac.Object{}, false
+		return chatIdentity{}, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	obj, ok := c.chats[id]
-	return obj, ok
+	identity, ok := c.chats[id]
+	return identity, ok
 }
 
 // authorizeChatByID authorizes an action against the chat with the given ID.
@@ -227,8 +235,8 @@ func (c *chatTxCache) lookup(id uuid.UUID) (rbac.Object, bool) {
 //
 // Slow path: fetch the chat and authorize against it.
 func (q *querier) authorizeChatByID(ctx context.Context, chatID uuid.UUID, action policy.Action) error {
-	if rbacObj, ok := q.chatTx.lookup(chatID); ok {
-		if err := q.authorizeContext(ctx, action, rbacObj); err == nil {
+	if identity, ok := q.chatTx.Load(chatID); ok {
+		if err := q.authorizeContext(ctx, action, identity); err == nil {
 			return nil
 		}
 		q.log.Debug(ctx, "fast path authorization failed for chat, using slow path",
@@ -246,14 +254,14 @@ func (q *querier) authorizeChatByID(ctx context.Context, chatID uuid.UUID, actio
 // rememberLockedChat remembers a chat that is row-locked or inserted by the
 // current transaction.
 func (q *querier) rememberLockedChat(chat database.Chat) {
-	q.chatTx.remember(chat)
+	q.chatTx.Store(chat)
 }
 
 // rememberSnapshotChat remembers an unlocked chat read, which is only safe
 // inside a read-only repeatable-read transaction.
 func (q *querier) rememberSnapshotChat(chat database.Chat) {
 	if q.snapshot {
-		q.chatTx.remember(chat)
+		q.chatTx.Store(chat)
 	}
 }
 

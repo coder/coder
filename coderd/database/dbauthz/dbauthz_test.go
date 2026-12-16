@@ -9137,8 +9137,9 @@ func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
 		dbm.EXPECT().GetChatByIDForUpdate(gomock.Any(), chat.ID).Return(shared, nil)
 		// Only the stranger and the shared user fall back to a read: the
 		// remembered chat has no ACLs and the actor is never cached.
-		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Times(2).Return(shared, nil)
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Times(3).Return(shared, nil)
 		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Times(2).Return(database.ChatQueuedMessage{}, nil)
+		dbm.EXPECT().UpdateChatStatus(gomock.Any(), gomock.Any()).Return(chat, nil)
 
 		err = q.InTx(func(tx database.Store) error {
 			_, err := tx.GetChatByIDForUpdate(member(ownerID), chat.ID)
@@ -9152,8 +9153,45 @@ func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
 
 			_, err = tx.GetChatQueuedMessageHead(member(sharedUserID), chat.ID)
 			require.NoError(t, err)
+
+			_, err = tx.UpdateChatStatus(member(ownerID), database.UpdateChatStatusParams{ID: chat.ID})
+			require.NoError(t, err)
+
+			// A read-only share must not grant update.
+			_, err = tx.UpdateChatStatus(member(sharedUserID), database.UpdateChatStatusParams{ID: chat.ID})
+			require.True(t, dbauthz.IsNotAuthorizedError(err), "want not authorized, got %v", err)
 			return nil
 		}, nil)
 		require.NoError(t, err)
+	})
+
+	t.Run("IdentityMatchesChatRBACObject", func(t *testing.T) {
+		t.Parallel()
+
+		// A fully populated chat fails this test if Chat.RBACObject starts
+		// depending on a field the cached identity drops.
+		var full database.Chat
+		require.NoError(t, gofakeit.New(0).Struct(&full))
+		full.UserACL, full.GroupACL = nil, nil
+
+		rec := &coderdtest.RecordingAuthorizer{Wrapped: (&coderdtest.FakeAuthorizer{}).AlwaysReturn(nil)}
+		q, dbm := newStore(t, rec)
+		ctx := dbauthz.As(context.Background(), actor)
+		dbm.EXPECT().GetChatByID(gomock.Any(), full.ID).Return(full, nil)
+		dbm.EXPECT().LockChatAndBumpSnapshotVersion(gomock.Any(), full.ID).Return(full, nil)
+		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), full.ID).Return(database.ChatQueuedMessage{}, nil)
+
+		err := q.InTx(func(tx database.Store) error {
+			if _, err := tx.LockChatAndBumpSnapshotVersion(ctx, full.ID); err != nil {
+				return err
+			}
+			_, err := tx.GetChatQueuedMessageHead(ctx, full.ID)
+			return err
+		}, nil)
+		require.NoError(t, err)
+
+		calls := rec.AllCalls(nil)
+		require.NotEmpty(t, calls)
+		require.Equal(t, full.RBACObject(), calls[len(calls)-1].Object)
 	})
 }
