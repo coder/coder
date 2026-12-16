@@ -31,6 +31,11 @@ VALUES (
 )
 RETURNING *;
 
+-- name: HasPendingWorkspaceBuildOrchestrations :one
+SELECT EXISTS (
+    SELECT 1 FROM workspace_build_orchestrations WHERE status = 'pending'
+);
+
 -- name: GetNextPendingWorkspaceBuildOrchestrationForUpdate :one
 -- Must be called from within a transaction. The row lock is released
 -- when the transaction ends.

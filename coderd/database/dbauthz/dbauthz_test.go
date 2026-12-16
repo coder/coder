@@ -4908,6 +4908,12 @@ func (s *MethodTestSuite) TestWorkspace() {
 			).
 			Returns(orchestration)
 	}))
+	s.Run("HasPendingWorkspaceBuildOrchestrations", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().HasPendingWorkspaceBuildOrchestrations(gomock.Any()).Return(true, nil).AnyTimes()
+		check.Args().
+			Asserts(rbac.ResourceWorkspaceBuildOrchestration.AnyOrganization(), policy.ActionRead).
+			Returns(true)
+	}))
 	s.Run("GetNextPendingWorkspaceBuildOrchestrationForUpdate", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		orchestration := testutil.Fake(s.T(), faker, database.WorkspaceBuildOrchestration{})
 		dbm.EXPECT().GetNextPendingWorkspaceBuildOrchestrationForUpdate(gomock.Any()).Return(orchestration, nil).AnyTimes()

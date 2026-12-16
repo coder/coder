@@ -85,7 +85,7 @@ func TestWorkspaceBuildOrchestratorRunProcessesOnWakeAndPoll(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitShort)
 			mClock := quartz.NewMock(t)
 			store := &runStore{
-				calls: make(chan struct{}),
+				calls: make(chan string),
 			}
 			o := New(Options{
 				Logger:   testutil.Logger(t),
@@ -95,22 +95,36 @@ func TestWorkspaceBuildOrchestratorRunProcessesOnWakeAndPoll(t *testing.T) {
 
 			go o.run(ctx)
 
-			// Drain the initial pass. run() creates the backup poll
-			// ticker and then processes (sends) once before
-			// waiting. So, receiving here also ensures the ticker
-			// exists before we advance the clock.
-			testutil.RequireReceive(ctx, t, store.calls)
+			// The initial empty pass must not start a transaction.
+			require.Equal(t, "probe", testutil.RequireReceive(ctx, t, store.calls))
 
+			// Either trigger must discover the first pending row.
 			tc.trigger(ctx, o, mClock)
-			// Now this pass can only come from the trigger.
-			testutil.RequireReceive(ctx, t, store.calls)
+			require.Equal(t, "probe", testutil.RequireReceive(ctx, t, store.calls))
+			require.Equal(t, "claim", testutil.RequireReceive(ctx, t, store.calls))
+
+			// Active workers should go straight to the claim.
+			tc.trigger(ctx, o, mClock)
+			require.Equal(t, "claim", testutil.RequireReceive(ctx, t, store.calls))
 		})
 	}
 }
 
 type runStore struct {
 	database.Store
-	calls chan struct{}
+	calls   chan string
+	pending bool
+}
+
+func (s *runStore) HasPendingWorkspaceBuildOrchestrations(ctx context.Context) (bool, error) {
+	select {
+	case s.calls <- "probe":
+		pending := s.pending
+		s.pending = true
+		return pending, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
 }
 
 func (s *runStore) InTx(fn func(database.Store) error, _ *database.TxOptions) error {
@@ -121,7 +135,7 @@ func (s *runStore) GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx contex
 	database.WorkspaceBuildOrchestration, error,
 ) {
 	select {
-	case s.calls <- struct{}{}:
+	case s.calls <- "claim":
 	case <-ctx.Done():
 		return database.WorkspaceBuildOrchestration{}, ctx.Err()
 	}
@@ -300,6 +314,10 @@ func TestWorkspaceBuildOrchestratorCancelsForCanceledParent(t *testing.T) {
 // idle.
 type emptyStore struct {
 	database.Store
+}
+
+func (emptyStore) HasPendingWorkspaceBuildOrchestrations(context.Context) (bool, error) {
+	return false, nil
 }
 
 func (s emptyStore) InTx(fn func(database.Store) error, _ *database.TxOptions) error {

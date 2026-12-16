@@ -8604,6 +8604,21 @@ func (mr *MockStoreMockRecorder) HasChatAutomationMCPSubscriptions(ctx any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasChatAutomationMCPSubscriptions", reflect.TypeOf((*MockStore)(nil).HasChatAutomationMCPSubscriptions), ctx)
 }
 
+// HasPendingWorkspaceBuildOrchestrations mocks base method.
+func (m *MockStore) HasPendingWorkspaceBuildOrchestrations(ctx context.Context) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasPendingWorkspaceBuildOrchestrations", ctx)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasPendingWorkspaceBuildOrchestrations indicates an expected call of HasPendingWorkspaceBuildOrchestrations.
+func (mr *MockStoreMockRecorder) HasPendingWorkspaceBuildOrchestrations(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasPendingWorkspaceBuildOrchestrations", reflect.TypeOf((*MockStore)(nil).HasPendingWorkspaceBuildOrchestrations), ctx)
+}
+
 // HasProvisionerDaemonMakingProgress mocks base method.
 func (m *MockStore) HasProvisionerDaemonMakingProgress(ctx context.Context, arg database.HasProvisionerDaemonMakingProgressParams) (bool, error) {
 	m.ctrl.T.Helper()

@@ -4560,6 +4560,14 @@ func (m queryMetricsStore) HasChatAutomationMCPSubscriptions(ctx context.Context
 	return r0, r1
 }
 
+func (m queryMetricsStore) HasPendingWorkspaceBuildOrchestrations(ctx context.Context) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.HasPendingWorkspaceBuildOrchestrations(ctx)
+	m.queryLatencies.WithLabelValues("HasPendingWorkspaceBuildOrchestrations").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasPendingWorkspaceBuildOrchestrations").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) HasProvisionerDaemonMakingProgress(ctx context.Context, arg database.HasProvisionerDaemonMakingProgressParams) (bool, error) {
 	start := time.Now()
 	r0, r1 := m.s.HasProvisionerDaemonMakingProgress(ctx, arg)

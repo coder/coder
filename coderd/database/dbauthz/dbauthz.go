@@ -6700,6 +6700,13 @@ func (q *querier) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, 
 	return q.db.HasChatAutomationMCPSubscriptions(ctx)
 }
 
+func (q *querier) HasPendingWorkspaceBuildOrchestrations(ctx context.Context) (bool, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceWorkspaceBuildOrchestration.AnyOrganization()); err != nil {
+		return false, err
+	}
+	return q.db.HasPendingWorkspaceBuildOrchestrations(ctx)
+}
+
 func (q *querier) HasProvisionerDaemonMakingProgress(ctx context.Context, arg database.HasProvisionerDaemonMakingProgressParams) (bool, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceProvisionerJobs); err != nil {
 		return false, err

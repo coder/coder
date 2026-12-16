@@ -1302,6 +1302,7 @@ type sqlcQuerier interface {
 	GetWorkspacesEligibleForLifecycleAction(ctx context.Context, now time.Time) ([]GetWorkspacesEligibleForLifecycleActionRow, error)
 	GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]GetWorkspacesForWorkspaceMetricsRow, error)
 	HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error)
+	HasPendingWorkspaceBuildOrchestrations(ctx context.Context) (bool, error)
 	// Returns true when any of the given daemons is making progress, using the
 	// progress rule from GetProvisionerJobsToBeReaped (keep the two in sync). It
 	// does not check heartbeat or eligibility, so callers must pass only online,

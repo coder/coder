@@ -43249,6 +43249,19 @@ func (q *sqlQuerier) GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx cont
 	return i, err
 }
 
+const hasPendingWorkspaceBuildOrchestrations = `-- name: HasPendingWorkspaceBuildOrchestrations :one
+SELECT EXISTS (
+    SELECT 1 FROM workspace_build_orchestrations WHERE status = 'pending'
+)
+`
+
+func (q *sqlQuerier) HasPendingWorkspaceBuildOrchestrations(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasPendingWorkspaceBuildOrchestrations)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertWorkspaceBuildOrchestration = `-- name: InsertWorkspaceBuildOrchestration :one
 INSERT INTO workspace_build_orchestrations (
     id,

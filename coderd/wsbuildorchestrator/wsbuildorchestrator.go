@@ -185,6 +185,23 @@ func (o *Orchestrator) run(ctx context.Context) {
 	ticker := o.clock.NewTicker(backupPollInterval)
 	defer ticker.Stop()
 
+	// Until the first pending orchestration, check the partial index instead
+	// of opening a transaction and joining builds and jobs on every wake.
+	// Never cache an empty result: the next wake may be the first restart.
+	seenPending := false
+	process := func() error {
+		if !seenPending {
+			//nolint:gocritic // The worker checks for pending work across all organizations.
+			exists, err := o.db.HasPendingWorkspaceBuildOrchestrations(dbauthz.AsSystemRestricted(ctx))
+			if err == nil && !exists {
+				return nil
+			}
+			// On error, fall back to the normal claim and retry the check next time.
+			seenPending = err == nil && exists
+		}
+		return o.processAll(ctx)
+	}
+
 	for {
 		// wakeCh can win the select below even when ctx is canceled,
 		// so re-check here. Once canceled, do not begin another
@@ -193,7 +210,7 @@ func (o *Orchestrator) run(ctx context.Context) {
 			return
 		}
 
-		err := o.processAll(ctx)
+		err := process()
 		if err != nil && ctx.Err() == nil {
 			o.logger.Error(ctx, "failed to process orchestrations", slog.Error(err))
 		}
