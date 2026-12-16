@@ -274,7 +274,11 @@ func (c *cleaner) drop(ctx context.Context, name string) {
 	}
 	// Acknowledge failures too: the broker only counts outstanding requests.
 	// The write fails once the parent has exited, which is harmless.
-	defer func() { _, _ = c.acks.Write([]byte{'.'}) }()
+	defer func() {
+		if _, err := c.acks.Write([]byte{'.'}); err != nil {
+			c.logger.Debug(ctx, "failed to acknowledge drop", slog.Error(err), slog.F("name", name))
+		}
+	}()
 	if _, err := c.db.ExecContext(ctx, "DROP DATABASE "+name); err != nil {
 		c.logger.Error(ctx, "error dropping database", slog.Error(err), slog.F("name", name))
 		return

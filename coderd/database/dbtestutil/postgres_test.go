@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,8 +66,11 @@ func TestOpen(t *testing.T) {
 // returns copies of the migrated template that the cleaner made ahead of time.
 func TestOpen_Pool(t *testing.T) {
 	t.Parallel()
-	if os.Getenv("CODER_TEST_DB_POOL_MAX") == "0" {
+	if n, err := strconv.Atoi(os.Getenv("CODER_TEST_DB_POOL_MAX")); err == nil && n == 0 {
 		t.Skip("the pool is disabled")
+	}
+	if os.Getenv("DB_FROM") != "" {
+		t.Skip("only copies of the default template are pooled")
 	}
 
 	connect, err := dbtestutil.Open(t)
