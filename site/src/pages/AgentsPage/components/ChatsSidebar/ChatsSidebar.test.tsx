@@ -35,6 +35,7 @@ import { COPY_FAILED_MESSAGE } from "#/hooks/useClipboard";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { createDeferred } from "#/testHelpers/deferred";
 import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import {
 	MockAppearanceConfig,
@@ -156,6 +157,7 @@ const {
 	ChatWithTurnSummary,
 	MobileHeaderActions,
 	RenameChatGenerateFillsInput,
+	ArchiveActionsFollowChatStatus,
 } = composeStories(stories);
 
 const defaultProps: React.ComponentProps<typeof ChatsSidebar> = {
@@ -3487,5 +3489,259 @@ describe("ChatsSidebar rename dialog", () => {
 		await waitFor(() => {
 			expect(screen.queryByRole("heading", { name: "Rename chat" })).toBeNull();
 		});
+	});
+
+	it("discards edits and skips onRenameTitle when cancelled", async () => {
+		const user = userEvent.setup();
+		const onRenameTitle = vi.fn(async () => {});
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[buildChat({ id: "rename-cancel", title: "Keep me" })]}
+					onRenameTitle={onRenameTitle}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Keep me" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+
+		const input = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		await user.clear(input);
+		await user.type(input, "Discarded edit");
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+		await waitFor(() => {
+			expect(screen.queryByRole("heading", { name: "Rename chat" })).toBeNull();
+		});
+		expect(onRenameTitle).not.toHaveBeenCalled();
+	});
+
+	it("cancels animated title generation and restores the original title on reopen", async () => {
+		const user = userEvent.setup();
+		const generatedTitle =
+			"AI suggested title for a complex workspace migration with focused follow up tasks";
+		const onRenameTitle = vi.fn(async () => {});
+		const onProposeTitle = vi.fn(async () => generatedTitle);
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[
+						buildChat({ id: "rename-generate-cancel", title: "Keep this one" }),
+					]}
+					onProposeTitle={onProposeTitle}
+					onRenameTitle={onRenameTitle}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Keep this one" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+
+		const input = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		await user.click(screen.getByRole("button", { name: "Generate" }));
+		await waitFor(() => {
+			expect(input.value.length).toBeGreaterThan(0);
+			expect(generatedTitle.startsWith(input.value)).toBe(true);
+			expect(input.value).not.toBe(generatedTitle);
+			expect(screen.getByRole("button", { name: "Generate" })).toBeDisabled();
+			expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+		});
+
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		await waitFor(() => {
+			expect(screen.queryByRole("heading", { name: "Rename chat" })).toBeNull();
+		});
+		expect(onRenameTitle).not.toHaveBeenCalled();
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Keep this one" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+		const reopenedInput = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		expect(reopenedInput).toHaveValue("Keep this one");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(reopenedInput).toHaveValue("Keep this one");
+	});
+
+	it("ignores a late title proposal after switching to another chat", async () => {
+		const user = userEvent.setup();
+		const deferredA = createDeferred<string>();
+		const onProposeTitle = vi.fn((chatId: string) =>
+			chatId === "rename-generate-a"
+				? deferredA.promise
+				: Promise.resolve(`Proposal for ${chatId}`),
+		);
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[
+						buildChat({ id: "rename-generate-a", title: "Chat A" }),
+						buildChat({ id: "rename-generate-b", title: "Chat B" }),
+					]}
+					onProposeTitle={onProposeTitle}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Chat A" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+		await screen.findByRole("textbox", { name: "Chat title" });
+		await user.click(screen.getByRole("button", { name: "Generate" }));
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Chat B" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+		const inputB = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		expect(inputB).toHaveValue("Chat B");
+		await user.clear(inputB);
+		await user.paste("User edit for B");
+
+		await act(async () => {
+			deferredA.resolve("Late suggestion for A");
+			await Promise.resolve();
+		});
+		expect(inputB).toHaveValue("User edit for B");
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("ignores a late title proposal after cancelling and reopening the same chat", async () => {
+		const user = userEvent.setup();
+		const deferred = createDeferred<string>();
+		const onProposeTitle = vi.fn(() => deferred.promise);
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[
+						buildChat({ id: "rename-generate-same", title: "Chat same" }),
+					]}
+					onProposeTitle={onProposeTitle}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Chat same" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+		await screen.findByRole("textbox", { name: "Chat title" });
+		await user.click(screen.getByRole("button", { name: "Generate" }));
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Chat same" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+		const input = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		expect(input).toHaveValue("Chat same");
+		await user.clear(input);
+		await user.paste("User edit");
+
+		await act(async () => {
+			deferred.resolve("Late suggestion");
+			await Promise.resolve();
+		});
+		expect(input).toHaveValue("User edit");
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});
+
+describe("ChatsSidebar archive actions status", () => {
+	it("reflects chat and subagent status on Archive menu items", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper>
+				<ArchiveActionsFollowChatStatus />
+			</Wrapper>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Running agent" }),
+		);
+		expect(
+			await screen.findByRole("menuitem", { name: "Archive agent" }),
+		).toHaveAttribute("aria-disabled", "true");
+		expect(
+			screen.getByRole("menuitem", { name: "Archive & delete workspace" }),
+		).toHaveAttribute("aria-disabled", "true");
+		await user.keyboard("{Escape}");
+		await waitFor(() => {
+			expect(screen.queryByRole("menu")).toBeNull();
+		});
+
+		fireEvent.contextMenu(
+			screen.getByTestId("agents-tree-node-running-archive-actions"),
+		);
+		expect(
+			await screen.findByRole("menuitem", { name: "Archive agent" }),
+		).toHaveAttribute("aria-disabled", "true");
+		expect(
+			screen.getByRole("menuitem", { name: "Archive & delete workspace" }),
+		).toHaveAttribute("aria-disabled", "true");
+		await user.keyboard("{Escape}");
+		await waitFor(() => {
+			expect(screen.queryByRole("menu")).toBeNull();
+		});
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Idle agent" }),
+		);
+		expect(
+			await screen.findByRole("menuitem", { name: "Archive agent" }),
+		).not.toHaveAttribute("aria-disabled", "true");
+		expect(
+			screen.getByRole("menuitem", { name: "Archive & delete workspace" }),
+		).not.toHaveAttribute("aria-disabled", "true");
+		await user.keyboard("{Escape}");
+		await waitFor(() => {
+			expect(screen.queryByRole("menu")).toBeNull();
+		});
+
+		await user.click(
+			screen.getByRole("button", {
+				name: "Open actions for Idle parent agent",
+			}),
+		);
+		const parentArchiveItem = await screen.findByRole("menuitem", {
+			name: "Archive agent",
+		});
+		const hint = "Interrupt or wait for the agent to finish first.";
+		expect(parentArchiveItem).toHaveAttribute("aria-disabled", "true");
+		expect(
+			screen.getByRole("menuitem", { name: "Archive & delete workspace" }),
+		).toHaveAttribute("aria-disabled", "true");
+		expect(parentArchiveItem).toHaveAccessibleDescription(hint);
 	});
 });
