@@ -309,9 +309,22 @@ func (e RejectedError) Error() string {
 	return string(e)
 }
 
-// rejectedOrOriginal returns err's text as a RejectedError for a rate-limit
-// status, or err otherwise. Call it after checkRateLimitError returns nil.
+// UnauthorizedError indicates an HTTP 401: the provider rejected the access
+// token, for example because the user revoked the OAuth authorization. The
+// user must reauthenticate with the provider.
+type UnauthorizedError string
+
+func (e UnauthorizedError) Error() string {
+	return string(e)
+}
+
+// rejectedOrOriginal returns err's text as an UnauthorizedError for a 401,
+// as a RejectedError for a rate-limit status, or err otherwise. Call it after
+// checkRateLimitError returns nil.
 func rejectedOrOriginal(resp *http.Response, err error) error {
+	if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+		return UnauthorizedError(err.Error())
+	}
 	if resp != nil && isRateLimitStatus(resp.StatusCode) {
 		return RejectedError(err.Error())
 	}
