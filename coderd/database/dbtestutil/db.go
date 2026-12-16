@@ -157,7 +157,7 @@ func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 		var err error
 		openOpts := []OpenOption{withDBSettings(o.fixedTimezone)}
 		if o.templateSeed != nil {
-			openOpts = append(openOpts, withTemplateSeed(*o.templateSeed))
+			openOpts = append(openOpts, withSeededTemplate(*o.templateSeed))
 		}
 		connectionURL, err = Open(t, openOpts...)
 		require.NoError(t, err)
