@@ -68,12 +68,9 @@ const renderForm = (
 	return onUpdateModel;
 };
 
-const renderEditForm = (editingModel: TypesGen.ChatModel) =>
-	renderForm({ editingModel });
-
 describe("ModelForm", () => {
 	it("submits a selected OpenAI reasoning mode", async () => {
-		const onUpdateModel = renderEditForm(mockGPT5);
+		const onUpdateModel = renderForm({ editingModel: mockGPT5 });
 		const user = userEvent.setup();
 
 		await user.click(
@@ -96,7 +93,7 @@ describe("ModelForm", () => {
 	});
 
 	it("saves the accepted reasoning efforts lowest first, whatever order they were picked in", async () => {
-		const onUpdateModel = renderEditForm(mockGPT5);
+		const onUpdateModel = renderForm({ editingModel: mockGPT5 });
 		const user = userEvent.setup();
 
 		await user.click(screen.getByRole("button", { name: /advanced/i }));
@@ -120,7 +117,9 @@ describe("ModelForm", () => {
 	});
 
 	it("keeps the stored accepted reasoning efforts that the admin does not remove", async () => {
-		const onUpdateModel = renderEditForm(mockGPT5WithAcceptedEfforts);
+		const onUpdateModel = renderForm({
+			editingModel: mockGPT5WithAcceptedEfforts,
+		});
 		const user = userEvent.setup();
 
 		await user.click(screen.getByRole("button", { name: /advanced/i }));
@@ -140,7 +139,9 @@ describe("ModelForm", () => {
 	});
 
 	it("still saves the accepted reasoning efforts while Reasoning is Off", async () => {
-		const onUpdateModel = renderEditForm(mockGPT5WithAcceptedEfforts);
+		const onUpdateModel = renderForm({
+			editingModel: mockGPT5WithAcceptedEfforts,
+		});
 		const user = userEvent.setup();
 
 		await user.click(screen.getByRole("button", { name: /advanced/i }));
@@ -168,7 +169,9 @@ describe("ModelForm", () => {
 	});
 
 	it("saves no accepted reasoning efforts once the admin clears them", async () => {
-		const onUpdateModel = renderEditForm(mockGPT5WithAcceptedEfforts);
+		const onUpdateModel = renderForm({
+			editingModel: mockGPT5WithAcceptedEfforts,
+		});
 		const user = userEvent.setup();
 
 		await user.click(screen.getByRole("button", { name: /advanced/i }));
