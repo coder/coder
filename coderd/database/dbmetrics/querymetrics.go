@@ -2864,6 +2864,14 @@ func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context) (
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerEventsPendingAge(ctx, eventType)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsPendingAge").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsPendingAge").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerProducerWorkspaceEventsAfter(ctx, arg)

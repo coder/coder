@@ -34,6 +34,17 @@ func (s *mcpProducerEventSource) Head(ctx context.Context) (mcp.EventHead, error
 	return mcp.EventHead{Cursor: mcp.EventCursor{Xid: row.Xmin, At: s.now()}, NextXid: row.Xmax}, nil
 }
 
+var _ mcp.EventLagSource = (*mcpProducerEventSource)(nil)
+
+func (s *mcpProducerEventSource) PendingAge(ctx context.Context, eventType string) (time.Duration, error) {
+	//nolint:gocritic // The stall monitor reads one row time of the cluster; it reveals no event.
+	secs, err := s.db.GetMCPServerProducerEventsPendingAge(dbauthz.AsSystemRestricted(ctx), eventType)
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(secs * float64(time.Second)), nil
+}
+
 // eventFilter holds the optional arguments of one event type, in the form
 // the page query takes: the resource ID, and the fields that the payload
 // must contain.
