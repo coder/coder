@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -15,6 +16,9 @@ import {
 import { render } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { TemplateBuilderPageView } from "./TemplateBuilderPageView";
+import * as stories from "./TemplateBuilderPageView.stories";
+
+const { ContinueShowsValidationError } = composeStories(stories);
 
 const mockBases: TemplateBuilderBasesResponse = {
 	bases: [
@@ -138,5 +142,37 @@ describe("TemplateBuilderPageView", () => {
 		expect(restoredId).toBeInvalid();
 		expect(restoredId).toHaveAccessibleDescription(message);
 		expect(restoredId).toHaveFocus();
+	});
+
+	it("shows a validation error when continuing without a base and clears it upon selection", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "getTemplateBuilderBases").mockResolvedValue(mockBases);
+		vi.spyOn(API, "getTemplateBuilderModules").mockResolvedValue({
+			modules: [],
+		});
+
+		render(<ContinueShowsValidationError />);
+
+		const continueButton = await screen.findByRole("button", {
+			name: "Continue",
+		});
+		expect(continueButton).toBeEnabled();
+
+		await user.click(continueButton);
+		expect(
+			screen.getByText("Select a base template to continue."),
+		).toHaveTextContent("Select a base template to continue.");
+		expect(
+			screen.getByRole("heading", { name: "Pick a base template" }),
+		).toHaveTextContent("Pick a base template");
+
+		const dockerRadio = await screen.findByRole("radio", { name: /Docker/ });
+		await user.click(dockerRadio);
+		expect(dockerRadio).toBeChecked();
+		await waitFor(() =>
+			expect(
+				screen.queryByText("Select a base template to continue."),
+			).toBeNull(),
+		);
 	});
 });
