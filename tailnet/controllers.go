@@ -181,7 +181,10 @@ func (c *BasicCoordinationController) New(client CoordinatorClient) CloserWaiter
 
 // NewCoordination creates a BasicCoordination
 func (c *BasicCoordinationController) NewCoordination(client CoordinatorClient) *BasicCoordination {
+	ctx, cancel := context.WithCancel(context.Background())
 	b := &BasicCoordination{
+		ctx:          ctx,
+		cancel:       cancel,
 		logger:       c.Logger,
 		errChan:      make(chan error, 1),
 		coordinatee:  c.Coordinatee,
@@ -224,7 +227,10 @@ func (c *BasicCoordinationController) NewCoordination(client CoordinatorClient) 
 // BasicCoordinationController with a more advanced controller.
 type BasicCoordination struct {
 	sync.Mutex
-	closed       bool
+	closed bool
+	// ctx is canceled when the coordination is closed.
+	ctx          context.Context
+	cancel       context.CancelFunc
 	errChan      chan error
 	coordinatee  Coordinatee
 	logger       slog.Logger
@@ -262,6 +268,7 @@ func (c *BasicCoordination) Close(ctx context.Context) (retErr error) {
 		return nil
 	}
 	c.closed = true
+	c.cancel()
 	err := c.client.Send(&proto.CoordinateRequest{Disconnect: &proto.CoordinateRequest_Disconnect{}})
 	c.Unlock()
 	if err != nil && !xerrors.Is(err, io.EOF) {
@@ -341,6 +348,7 @@ func (c *BasicCoordination) respLoop() {
 				"failed to close coordinate client after respLoop exit", slog.Error(cErr))
 		}
 		c.coordinatee.SetAllPeersLost()
+		c.cancel()
 		close(c.respLoopDone)
 	}()
 	for {
@@ -386,6 +394,9 @@ func (c *BasicCoordination) respLoop() {
 				rfh = append(rfh, &proto.CoordinateRequest_ReadyForHandshake{Id: peer.Id})
 			}
 			if len(rfh) > 0 {
+				if !c.awaitHomeDERP() {
+					continue
+				}
 				err := c.SendRequest(&proto.CoordinateRequest{
 					ReadyForHandshake: rfh,
 				})
@@ -398,6 +409,43 @@ func (c *BasicCoordination) respLoop() {
 			}
 		}
 	}
+}
+
+// homeDERPAwaiter is implemented by Coordinatees, such as Conn, that can report
+// when peers can reach them through their home DERP region.
+type homeDERPAwaiter interface {
+	AwaitHomeDERP(ctx context.Context) bool
+}
+
+// readyForHandshakeDERPTimeout bounds how long a tunnel destination delays
+// READY_FOR_HANDSHAKE acks while its home DERP connection comes up. It is
+// shorter than readyForHandshakeTimeout, after which the source handshakes
+// anyway.
+const readyForHandshakeDERPTimeout = 3 * time.Second
+
+// awaitHomeDERP waits, up to readyForHandshakeDERPTimeout, until peers can reach
+// the Coordinatee through its home DERP region. The source sends its first
+// WireGuard handshake initiation as soon as it gets our READY_FOR_HANDSHAKE, and
+// the DERP server drops it if we have not connected yet, which stalls the
+// connection for WireGuard's 5 second handshake retry. It returns false if the
+// coordination closed while waiting.
+func (c *BasicCoordination) awaitHomeDERP() bool {
+	awaiter, ok := c.coordinatee.(homeDERPAwaiter)
+	if !ok {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, readyForHandshakeDERPTimeout)
+	defer cancel()
+	if awaiter.AwaitHomeDERP(ctx) {
+		return true
+	}
+	if c.ctx.Err() != nil {
+		return false
+	}
+	c.logger.Debug(context.Background(),
+		"home DERP connection not ready, sending ready for handshake anyway",
+		slog.F("timeout", readyForHandshakeDERPTimeout))
+	return true
 }
 
 type TunnelSrcCoordController struct {
