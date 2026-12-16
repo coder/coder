@@ -2425,7 +2425,7 @@ func TestServer_GracefulShutdown(t *testing.T) {
 	// It's fair to assume `stopFunc` isn't nil here, because the server
 	// has started and access URL is propagated.
 	stopFunc()
-	stdout.ExpectMatch(ctx, "waiting for provisioner jobs to complete")
+	stdout.ExpectMatch(ctx, "Stop caught")
 	err := <-serverErr
 	require.NoError(t, err)
 }
@@ -2443,7 +2443,7 @@ func TestServer_AIGatewayRequestShutdown(t *testing.T) {
 		// canceled is closed if the request context ends before finish.
 		canceled <-chan struct{}
 		body     io.Reader
-		stdout   *expecter.Expecter
+		stdout   *testutil.WaitBuffer
 		server   *clitest.ErrorWaiter
 	}
 	// signalWithRequestInFlight runs a server and delivers the signals to it
@@ -2472,11 +2472,14 @@ func TestServer_AIGatewayRequestShutdown(t *testing.T) {
 		})})
 		require.NoError(t, err)
 		inv, cfg := clitest.NewWithCommand(t, cmd,
+			// Print when the provisioner daemon has shut down.
+			"--verbose",
 			"server",
 			dbArg(t),
 			"--http-address", "127.0.0.1:0",
 			"--access-url", "http://example.com",
 			"--cache-dir", t.TempDir(),
+			"--provisioner-daemons", "1",
 			// Keep the server from replacing the handler with its own daemon.
 			"--ai-gateway-embedded-enabled=false",
 		)
@@ -2488,7 +2491,9 @@ func TestServer_AIGatewayRequestShutdown(t *testing.T) {
 			}
 			return ctx, cancel
 		})
-		stdout := expecter.NewAttachedToInvocation(t, inv)
+		stdout := testutil.NewWaitBuffer()
+		inv.Stdout = stdout
+		inv.Stderr = stdout
 		server := clitest.StartWithWaiter(t, inv.WithContext(ctx))
 
 		accessURL := waitAccessURL(t, cfg)
@@ -2513,9 +2518,12 @@ func TestServer_AIGatewayRequestShutdown(t *testing.T) {
 
 		req := signalWithRequestInFlight(t, cli.StopSignalsNoInterrupt)
 		ctx := testutil.Context(t, testutil.WaitLong)
+		req.stdout.RequireWaitFor(ctx, t, "Waiting for AI Gateway requests to complete")
 		// The wait starts after the server stops accepting connections.
-		req.stdout.ExpectMatch(ctx, "Shutting down API server")
-		req.stdout.ExpectMatch(ctx, "Waiting for AI Gateway requests to complete")
+		require.Regexp(t, "(?s)Shutting down API server.*Waiting for AI Gateway requests to complete", req.stdout.String())
+		// A provisioner that shuts down after the wait can start a job
+		// during it, and the exit then cuts that job.
+		req.stdout.RequireWaitFor(ctx, t, "Gracefully shut down provisioner daemon 1")
 		req.finish()
 
 		body, err := io.ReadAll(req.body)

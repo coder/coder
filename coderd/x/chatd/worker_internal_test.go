@@ -147,6 +147,25 @@ func TestWorker_SkipsFreshlyOwnedChat(t *testing.T) {
 	require.Equal(t, otherRunner, latest.RunnerID.UUID)
 }
 
+func TestWorker_StopAcquisitionLeavesNewChatsAndKeepsRunners(t *testing.T) {
+	t.Parallel()
+	f := newWorkerTestFixture(t)
+	owned := f.createRunningChat(t)
+	starter := newBlockingTaskStarter(false)
+	worker := startWorker(t, testOptions(t, f, starter))
+	ownedCall := starter.waitCall(t, taskKindGeneration, owned.ID)
+
+	worker.StopAcquisition()
+	unowned := f.createRunningChat(t)
+	worker.Wake()
+
+	starter.assertNoCall(t)
+	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), unowned.ID)
+	require.NoError(t, err)
+	require.False(t, latest.WorkerID.Valid)
+	require.NoError(t, ownedCall.ctx.Err(), "the task of the owned chat was canceled")
+}
+
 func TestWorker_ReacquiresStaleOwnedChat(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)

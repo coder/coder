@@ -1412,7 +1412,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			case <-stopCtx.Done():
 				exitErr = stopCtx.Err()
 				waitForInFlightWork = true
-				_, _ = io.WriteString(inv.Stdout, cliui.Bold("Stop caught, waiting for provisioner jobs to complete and gracefully exiting. Use ctrl+\\ to force quit\n"))
+				_, _ = io.WriteString(inv.Stdout, cliui.Bold("Stop caught, waiting for provisioner jobs and AI Gateway requests to complete and gracefully exiting. Use ctrl+\\ to force quit\n"))
 			case <-interruptCtx.Done():
 				exitErr = interruptCtx.Err()
 				_, _ = io.WriteString(inv.Stdout, cliui.Bold("Interrupt caught, gracefully exiting. Use ctrl+\\ to force quit\n"))
@@ -1422,6 +1422,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				exitErr = xerrors.New("pubsub Watchdog timed out")
 			case exitErr = <-errCh:
 			}
+			shutdownStart := time.Now()
 			if exitErr != nil && !xerrors.Is(exitErr, context.Canceled) {
 				cliui.Errorf(inv.Stderr, "Unexpected error, shutting down server: %s\n", exitErr)
 			}
@@ -1438,54 +1439,16 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				cliui.Errorf(inv.Stderr, "Notify systemd failed: %s", err)
 			}
 
-			// Stop accepting new connections without interrupting
-			// in-flight requests, give in-flight requests 5 seconds to
-			// complete.
-			cliui.Info(inv.Stdout, "Shutting down API server..."+"\n")
-			err = shutdownWithTimeout(httpServer.Shutdown, 3*time.Second)
-			if err != nil {
-				cliui.Errorf(inv.Stderr, "API server shutdown took longer than 3s: %s\n", err)
-			} else {
-				cliui.Info(inv.Stdout, "Gracefully shut down API server\n")
-			}
-			// AI Gateway requests are long but end by themselves, and
-			// canceling one truncates its response. Wait for them here,
-			// while everything they depend on is still running.
-			if waitForInFlightWork && coderAPI.AIGatewayHandler() != nil {
-				cliui.Info(inv.Stdout, "Waiting for AI Gateway requests to complete..."+"\n")
-				err = shutdownWithTimeout(coderAPI.DrainAIGatewayRequests, aiGatewayDrainTimeout)
-				if err != nil {
-					cliui.Warnf(inv.Stderr, "AI Gateway requests did not complete within %s, canceling them: %s\n", aiGatewayDrainTimeout, err)
-				} else {
-					cliui.Info(inv.Stdout, "Done waiting for AI Gateway requests\n")
-				}
-			}
-			// Cancel any remaining in-flight requests.
-			shutdownConns()
-
-			if notificationsManager != nil {
-				// Stop the notification manager, which will cause any buffered updates to the store to be flushed.
-				// If the Stop() call times out, messages that were sent but not reflected as such in the store will have
-				// their leases expire after a period of time and will be re-queued for sending.
-				// See CODER_NOTIFICATIONS_LEASE_PERIOD.
-				cliui.Info(inv.Stdout, "Shutting down notifications manager..."+"\n")
-				err = shutdownWithTimeout(notificationsManager.Stop, 5*time.Second)
-				if err != nil {
-					cliui.Warnf(inv.Stderr, "Notifications manager shutdown took longer than 5s, "+
-						"this may result in duplicate notifications being sent: %s\n", err)
-				} else {
-					cliui.Info(inv.Stdout, "Gracefully shut down notifications manager\n")
-				}
-			}
-
-			// Shut down provisioners before waiting for WebSockets
-			// connections to close.
-			var wg sync.WaitGroup
+			// Stop taking new work before waiting for the work in flight.
+			// The exit would cut a chat or a provisioner job that this
+			// server picked up from here on.
+			coderAPI.StopChatAcquisition()
+			var provisionerShutdown sync.WaitGroup
 			for i, provisionerDaemon := range provisionerDaemons {
 				id := i + 1
-				wg.Add(1)
+				provisionerShutdown.Add(1)
 				go func() {
-					defer wg.Done()
+					defer provisionerShutdown.Done()
 
 					r.Verbosef(inv, "Shutting down provisioner daemon %d...", id)
 					timeout := 5 * time.Second
@@ -1510,7 +1473,50 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 					r.Verbosef(inv, "Gracefully shut down provisioner daemon %d", id)
 				}()
 			}
-			wg.Wait()
+
+			// Stop accepting new connections without interrupting
+			// in-flight requests, give in-flight requests 5 seconds to
+			// complete.
+			cliui.Info(inv.Stdout, "Shutting down API server..."+"\n")
+			err = shutdownWithTimeout(httpServer.Shutdown, 3*time.Second)
+			if err != nil {
+				cliui.Errorf(inv.Stderr, "API server shutdown took longer than 3s: %s\n", err)
+			} else {
+				cliui.Info(inv.Stdout, "Gracefully shut down API server\n")
+			}
+			// AI Gateway requests are long but end by themselves, and
+			// canceling one truncates its response. Wait for them here,
+			// while everything they depend on is still running.
+			if waitForInFlightWork && coderAPI.AIGatewayHandler() != nil {
+				cliui.Info(inv.Stdout, "Waiting for AI Gateway requests to complete..."+"\n")
+				err = shutdownWithTimeout(coderAPI.DrainAIGatewayRequests, time.Until(shutdownStart.Add(aiGatewayGracePeriod)))
+				if err != nil {
+					cliui.Warnf(inv.Stderr, "AI Gateway requests did not complete within %s of the stop signal, canceling them: %s\n", aiGatewayGracePeriod, err)
+				} else {
+					cliui.Info(inv.Stdout, "Done waiting for AI Gateway requests\n")
+				}
+			}
+			// Cancel any remaining in-flight requests.
+			shutdownConns()
+
+			if notificationsManager != nil {
+				// Stop the notification manager, which will cause any buffered updates to the store to be flushed.
+				// If the Stop() call times out, messages that were sent but not reflected as such in the store will have
+				// their leases expire after a period of time and will be re-queued for sending.
+				// See CODER_NOTIFICATIONS_LEASE_PERIOD.
+				cliui.Info(inv.Stdout, "Shutting down notifications manager..."+"\n")
+				err = shutdownWithTimeout(notificationsManager.Stop, 5*time.Second)
+				if err != nil {
+					cliui.Warnf(inv.Stderr, "Notifications manager shutdown took longer than 5s, "+
+						"this may result in duplicate notifications being sent: %s\n", err)
+				} else {
+					cliui.Info(inv.Stdout, "Gracefully shut down notifications manager\n")
+				}
+			}
+
+			// Provisioners must be shut down before the wait for WebSocket
+			// connections to close.
+			provisionerShutdown.Wait()
 
 			// The in-memory aibridge server participates in the websocket
 			// wait group, so close its client before waiting for that group.
@@ -1688,11 +1694,12 @@ func IsLocalURL(ctx context.Context, u *url.URL) (bool, error) {
 	return false, nil
 }
 
-// aiGatewayDrainTimeout bounds the wait for AI Gateway requests on a stop
-// signal. The wait and the shutdown steps after it must fit in the
-// terminationGracePeriodSeconds of the pod, which is 60 in
+// aiGatewayGracePeriod is how long AI Gateway requests may run after a stop
+// signal. It counts from the signal, so the shutdown steps before the wait
+// take from it, and the steps after the wait keep the rest of the pod's
+// terminationGracePeriodSeconds, which is 60 in
 // helm/libcoder/templates/_coder.yaml.
-const aiGatewayDrainTimeout = 30 * time.Second
+const aiGatewayGracePeriod = 30 * time.Second
 
 func shutdownWithTimeout(shutdown func(context.Context) error, timeout time.Duration) error {
 	// nolint:gocritic // The magic number is parameterized.

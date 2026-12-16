@@ -2467,6 +2467,15 @@ func chatDaemonPublishDiffStatusChangeFunc(chatDaemon *chatd.Server) gitsync.Pub
 	return chatDaemon.PublishDiffStatusChange
 }
 
+// StopChatAcquisition stops this replica from picking up more chats. Call it
+// when shutdown begins: Close interrupts the chats that the replica runs, and
+// another replica then has to run their current step again.
+func (api *API) StopChatAcquisition() {
+	if api.chatDaemon != nil {
+		api.chatDaemon.StopAcquisition()
+	}
+}
+
 // Close waits for all WebSocket connections to drain before returning.
 func (api *API) Close() error {
 	select {

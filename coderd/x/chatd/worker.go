@@ -22,6 +22,7 @@ type chatWorker struct {
 	started     bool
 	ctx         context.Context
 	cancel      context.CancelFunc
+	stopAcquire context.CancelFunc
 	manager     *runnerManager
 	unsubscribe func()
 	wakeCh      chan struct{}
@@ -76,9 +77,12 @@ func (w *chatWorker) Start(ctx context.Context) error {
 		return xerrors.Errorf("subscribe ownership hints: %w", err)
 	}
 
+	acquisitionCtx, stopAcquire := context.WithCancel(workerCtx)
+
 	w.started = true
 	w.ctx = workerCtx
 	w.cancel = cancel
+	w.stopAcquire = stopAcquire
 	w.manager = manager
 	w.unsubscribe = unsubscribe
 	w.wakeCh = wakeCh
@@ -103,7 +107,7 @@ func (w *chatWorker) Start(ctx context.Context) error {
 		if startup().HasChats {
 			wake(wakeCh)
 		}
-		w.acquisitionLoop(workerCtx, workerID, manager, wakeCh)
+		w.acquisitionLoop(acquisitionCtx, workerID, manager, wakeCh)
 	})
 	w.wg.Go(func() {
 		w.archiveLoop(workerCtx, startup())
@@ -131,6 +135,17 @@ func (w *chatWorker) Wake() {
 	}
 }
 
+// StopAcquisition stops the worker from acquiring more chats. The runners of
+// the chats it owns keep running until Close.
+func (w *chatWorker) StopAcquisition() {
+	w.mu.Lock()
+	stopAcquire := w.stopAcquire
+	w.mu.Unlock()
+	if stopAcquire != nil {
+		stopAcquire()
+	}
+}
+
 // Close stops the worker and waits for its loops to exit.
 func (w *chatWorker) Close() error {
 	w.mu.Lock()
@@ -143,6 +158,7 @@ func (w *chatWorker) Close() error {
 	manager := w.manager
 	w.started = false
 	w.cancel = nil
+	w.stopAcquire = nil
 	w.unsubscribe = nil
 	w.manager = nil
 	w.wakeCh = nil

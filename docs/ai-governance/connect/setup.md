@@ -246,9 +246,10 @@ Each log line includes a `record_type` field that indicates the kind of event ca
 ## Requests in progress at shutdown
 
 When `coderd` receives `SIGTERM` or `SIGHUP`, it stops accepting new connections.
-It then waits up to 30&nbsp;seconds for AI Gateway requests that are in progress to complete.
-If requests remain after 30&nbsp;seconds, `coderd` cancels them and continues to shut down.
-You can't change the wait time.
+It then waits for AI Gateway requests that are in progress to complete.
+The requests have 30&nbsp;seconds to complete, counted from the signal.
+If requests remain after that time, `coderd` cancels them and continues to shut down.
+You can't change the time limit.
 The wait doesn't cover requests from Coder Agents.
 `coderd` prints `Waiting for AI Gateway requests to complete...` when the wait starts.
 
@@ -257,8 +258,8 @@ When `coderd` receives `SIGINT` (for example, when you press <kbd>Ctrl</kbd>+<kb
 The signal depends on how you run `coderd`:
 
 - **Kubernetes:** Kubernetes stops a pod with `SIGTERM`, so `coderd` waits.
-  During a rollout, a pod that has requests in progress takes up to 30&nbsp;seconds longer to terminate.
-  The wait fits in the 60&nbsp;seconds that the `coder` Helm chart gives a pod to terminate.
+  During a rollout, a pod that has requests in progress takes longer to terminate.
+  The wait ends no later than 30&nbsp;seconds after the signal, which fits in the 60&nbsp;seconds that the `coder` Helm chart gives a pod to terminate.
 - **Docker:** `docker stop` stops the container with `SIGTERM`, so `coderd` waits.
   By default, Docker forces the container to stop after a [timeout](https://docs.docker.com/reference/cli/docker/container/stop/#timeout) of 10&nbsp;seconds.
   To give the requests more time, set a longer timeout, such as `docker stop --timeout 60` or `stop_grace_period: 1m` in a Compose file.
