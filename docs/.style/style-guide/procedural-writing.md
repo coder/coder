@@ -229,6 +229,20 @@ A warning that names no consequence reads as decoration, and the reader cannot w
 Documentation-only.
 No Vale rule.*
 
+## Keep a how-to under 5 minutes
+
+A how-to guide takes less than 5 minutes of the reader's active time.
+Active time is the time the reader spends reading, typing, and deciding.
+Time that an agent spends working for the reader doesn't count.
+
+If a how-to takes longer, split it into several how-to guides, each with its own outcome.
+
+Estimate the time while you write the page.
+Then have a member of the docs team run the procedure and time it.
+
+*Documentation-only.
+No Vale rule.*
+
 ## Learn more
 
 - [Style guide landing page](./README.md)

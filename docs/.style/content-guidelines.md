@@ -45,6 +45,17 @@ If any answer routes you away from the docs, refer to the [routing table](#routi
 
 ## Guiding principles
 
+### Organize the docs by task
+
+Organize the docs around what the reader is trying to do, the way Stripe's documentation does.
+Each page helps the reader accomplish a specific goal, and its title is an action phrase, such as "Configure single sign-on with Okta" rather than "Single sign-on."
+Generated reference pages keep the names their generators give them.
+
+For how a page's H1 and its sidebar title relate, refer to [Page title and sidebar title](./style-guide/accessibility-and-inclusion.md#page-title-and-sidebar-title).
+
+*Why:* Readers arrive with a goal.
+A task title tells them at a glance whether the page helps them reach it.
+
 ### Follow the Diátaxis framework
 
 The docs follow the [Diátaxis framework](https://diataxis.fr/).
@@ -55,7 +66,11 @@ Every page must be identifiable as one of the following:
 - A reference document.
 - An explanation.
 
-Avoid mixing those modes within a single page.
+Use Diátaxis to decide a page's purpose, and do not mix those modes within a single page.
+A README is the exception.
+
+Diátaxis decides what one page is for.
+Do not apply it rigidly to the information architecture: do not restructure a section to fit the framework without first consulting the docs team, as [How to use this guide](#how-to-use-this-guide) describes.
 
 *Why:* Diátaxis gives both writers and readers a predictable structure, and gives the team a vocabulary for detecting when a page has drifted out of its lane.
 
@@ -326,6 +341,9 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
 - **Moving or renaming a page requires link updates and a redirect.**
   If a page changes its position in the directory structure:
   1. Update every link that relies on its existing location.
+
+     Internal links never point to a redirect.
+     A link that resolves through a redirect is a link to update.
   2. Add a rule to `docs/redirects.json` in the same PR that moves the page.
 
      Each rule has a `source` and a `destination`, both routes relative to the docs root with no leading slash, and an optional `permanent` flag that defaults to `true`.
@@ -339,6 +357,8 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
 
      It fails when a route that worked on the base branch neither exists nor redirects.
      The failure prints a rule you can paste into the file.
+
+  The redirect serves readers who arrive from outside the docs, such as a bookmark or a search result, because a redirect beats a 404.
 
   The website reads `docs/redirects.json` at build time, and a change to the file starts a website rebuild.
   The redirect is therefore live in the build that the merge triggers.

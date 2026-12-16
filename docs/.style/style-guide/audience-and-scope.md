@@ -71,6 +71,11 @@ If the page has more than one outcome, split it.
 
 A page that helps the reader accomplish two unrelated outcomes hides each outcome from the readers who need the other.
 
+The reverse also holds: one purpose gets one page.
+When several pages serve the same purpose with overlapping procedures, merge them into one page, with [tabs](./formatting.md#tabs-for-parallel-content) for the parts that differ.
+For example, reverse proxy setup for Caddy, NGINX, and Apache is one page with a tab for each proxy, not three pages that repeat the shared steps.
+Generated reference pages stay separate.
+
 **Do**:
 
 ```md
@@ -97,6 +102,8 @@ No Vale rule.*
 
 Some pages exist to orient the reader and route them to the child page that owns the actual content.
 A hub page may have a broad title and a short body when its job is to direct the reader to a child page, not to teach.
+
+A landing or overview page lets the reader tell quickly, in a few words, whether the answer to their question is somewhere in the section.
 
 Hub pages aren't an exemption from the audience and outcome rules.
 The audience is the reader looking for the right child page.

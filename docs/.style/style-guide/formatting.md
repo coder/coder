@@ -305,6 +305,37 @@ curl -L https://coder.com/install.sh | sh
 *Documentation-only.
 No Vale rule.*
 
+### Input and output side by side
+
+When a page explains how an input produces an output, show both, one after the other: the input first, then the output it produces.
+The reader can compare their own result with the page, the way the Jsonnet and Sass documentation pair each example with its result.
+
+**Do**:
+
+````md
+```sh
+coder list --output json | jq -r '.[].name'
+```
+
+```txt
+dev
+docs-preview
+```
+````
+
+**Don't**:
+
+````md
+```sh
+coder list --output json | jq -r '.[].name'
+```
+
+This prints the name of each workspace.
+````
+
+*Documentation-only.
+No Vale rule.*
+
 ### Callouts
 
 Use the GitHub callout syntax for asides.
