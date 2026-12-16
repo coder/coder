@@ -4955,6 +4955,22 @@ func (q *querier) GetMCPServerConfigsByOrganization(ctx context.Context, organiz
 	return q.db.GetAuthorizedMCPServerConfigs(ctx, organizationID, prepared)
 }
 
+// The outbox is read as the system. Callers authorize each event against the
+// resource it names.
+func (q *querier) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetMCPServerProducerEventsAfter(ctx, arg)
+}
+
+func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return database.GetMCPServerProducerEventsHeadRow{}, err
+	}
+	return q.db.GetMCPServerProducerEventsHead(ctx)
+}
+
 func (q *querier) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
 	return fetchWithAction(q.log, q.auth, policy.ActionReadPersonal, q.db.GetMCPServerUserToken)(ctx, arg)
 }
@@ -7319,6 +7335,13 @@ func (q *querier) InsertMCPServerConfig(ctx context.Context, arg database.Insert
 		return database.MCPServerConfig{}, err
 	}
 	return q.db.InsertMCPServerConfig(ctx, arg)
+}
+
+func (q *querier) InsertMCPServerProducerEvent(ctx context.Context, arg database.InsertMCPServerProducerEventParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.InsertMCPServerProducerEvent(ctx, arg)
 }
 
 func (q *querier) InsertMemoryResourceMonitor(ctx context.Context, arg database.InsertMemoryResourceMonitorParams) (database.WorkspaceAgentMemoryResourceMonitor, error) {

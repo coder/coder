@@ -855,6 +855,15 @@ type sqlcQuerier interface {
 	GetMCPServerConfigByIDForUpdate(ctx context.Context, id uuid.UUID) (MCPServerConfig, error)
 	GetMCPServerConfigByOrganizationAndSlug(ctx context.Context, arg GetMCPServerConfigByOrganizationAndSlugParams) (MCPServerConfig, error)
 	GetMCPServerConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]MCPServerConfig, error)
+	// Rows after the cursor whose writing transaction is older than every
+	// transaction still in progress. A row of a transaction that is still open
+	// waits for the next read instead of being skipped.
+	GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error)
+	// xmin is the oldest transaction that may still commit. Every row with a
+	// smaller xid is visible or will never exist, so (xmin, 0) is a cursor for
+	// "now". xmax is the next xid to be assigned. A cursor past xmax comes from
+	// another cluster, for example before a restore from a dump.
+	GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error)
 	GetMCPServerUserToken(ctx context.Context, arg GetMCPServerUserTokenParams) (MCPServerUserToken, error)
 	GetMCPServerUserTokenByID(ctx context.Context, id uuid.UUID) (MCPServerUserToken, error)
 	GetMCPServerUserTokensByUserID(ctx context.Context, userID uuid.UUID) ([]MCPServerUserToken, error)
@@ -1457,6 +1466,12 @@ type sqlcQuerier interface {
 	InsertInboxNotification(ctx context.Context, arg InsertInboxNotificationParams) (InboxNotification, error)
 	InsertLicense(ctx context.Context, arg InsertLicenseParams) (License, error)
 	InsertMCPServerConfig(ctx context.Context, arg InsertMCPServerConfigParams) (MCPServerConfig, error)
+	// Writes one event. With skip_repeat, the row is not written when the latest
+	// event of the same type for the same resource has the same data, so a status
+	// that is set again does not produce a second event. Latest is in the order
+	// that readers deliver, (xid, id), so the check compares with the event that
+	// a reader saw last.
+	InsertMCPServerProducerEvent(ctx context.Context, arg InsertMCPServerProducerEventParams) error
 	InsertMemoryResourceMonitor(ctx context.Context, arg InsertMemoryResourceMonitorParams) (WorkspaceAgentMemoryResourceMonitor, error)
 	// Inserts any group by name that does not exist. All new groups are given
 	// a random uuid, are inserted into the same organization. They have the default
