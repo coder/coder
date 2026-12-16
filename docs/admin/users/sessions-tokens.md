@@ -42,10 +42,13 @@ Use a unique name for each token.
 
 #### UI
 
-1. Open your account settings and select **Tokens**.
-2. Select **Create token** to open the **New token** page.
-3. Enter a name, choose a lifetime, and select **Create token**.
-4. Copy the token before closing the dialog.
+1. Open your account settings.
+2. Select **Tokens**.
+3. Select **Create token** to open the **New token** page.
+4. Enter a name.
+5. Choose a lifetime.
+6. Select **Create token** to open the **Creation successful** dialog.
+7. Copy the token before closing the dialog.
 
 #### CLI
 

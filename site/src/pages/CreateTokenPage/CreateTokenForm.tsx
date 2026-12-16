@@ -55,7 +55,14 @@ export const CreateTokenForm: React.FC<CreateTokenFormProps> = ({
 	const [lifetimeDays, setLifetimeDays] = useState<number | string>(
 		determineDefaultLtValue(maxTokenLifetime),
 	);
-	const currentTime = dayjs(now ?? new Date());
+	const expirationDate = dayjs(now ?? new Date())
+		.add(form.values.lifetime * 24, "hours")
+		.utc()
+		.format(
+			form.values.lifetime < 1
+				? "MMMM DD, YYYY [at] HH:mm [UTC]"
+				: "MMMM DD, YYYY",
+		);
 
 	// Formik keeps setFieldValue stable across renders, unlike `form` itself.
 	const { setFieldValue } = form;
@@ -160,16 +167,7 @@ export const CreateTokenForm: React.FC<CreateTokenFormProps> = ({
 						{form.values.lifetime ? (
 							<>
 								The token will expire on{" "}
-								<span data-pixel="ignore">
-									{currentTime
-										.add(form.values.lifetime * 24, "hours")
-										.utc()
-										.format(
-											form.values.lifetime < 1
-												? "MMMM DD, YYYY [at] HH:mm [UTC]"
-												: "MMMM DD, YYYY",
-										)}
-								</span>
+								<span data-pixel="ignore">{expirationDate}</span>
 							</>
 						) : (
 							"Please set a token expiration."
