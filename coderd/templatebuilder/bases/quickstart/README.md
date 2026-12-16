@@ -61,4 +61,4 @@ Select a preset to auto-fill languages for common workflows:
 
 ## Editors
 
-VS Code Desktop is available on every workspace by default (Coder enables the VS Code Desktop display app automatically). To add more editors (VS Code in the browser, Cursor, JetBrains, Zed, Windsurf) or other tools, add them as modules in the next step of the template builder.
+VS Code Desktop is available on every workspace by default (Coder enables the VS Code Desktop display app automatically). To add more editors (VS Code in the browser, Grok Build, JetBrains, Zed, Windsurf) or other tools, add them as modules in the next step of the template builder.

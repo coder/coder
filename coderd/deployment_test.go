@@ -73,7 +73,7 @@ func TestDeploymentStats(t *testing.T) {
 	require.Equal(t, codersdk.SessionCountDeploymentStats{
 		Apps: map[string]codersdk.SessionCountApp{
 			"vscode":     {Count: 1, DisplayName: "VS Code", Icon: "/icon/code.svg", Family: codersdk.AppFamilyVSCode},
-			"cursor":     {Count: 2, DisplayName: "Cursor", Icon: "/icon/cursor.svg", Family: codersdk.AppFamilyVSCode},
+			"cursor":     {Count: 2, DisplayName: "Grok Build", Icon: "/icon/cursor.svg", Family: codersdk.AppFamilyVSCode},
 			"future_ide": {Count: 3, DisplayName: "future_ide", Family: codersdk.AppFamilyUnknown},
 		},
 		VSCode: 3,
