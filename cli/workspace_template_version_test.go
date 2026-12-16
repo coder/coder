@@ -24,6 +24,29 @@ import (
 func TestWorkspaceBuildTemplateVersion(t *testing.T) {
 	t.Parallel()
 
+	// Cases share one deployment and template. Each case gets its own
+	// workspace, seeded directly in the database at the active version,
+	// and no case changes the template's active version.
+	store, ps := dbtestutil.NewDB(t)
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true, Database: store, Pubsub: ps})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	target := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID,
+		prepareEchoResponses([]*proto.RichParameter{
+			{Name: "target_parameter", Type: "string", Mutable: true, DefaultValue: "target"},
+		}), func(req *codersdk.CreateTemplateVersionRequest) {
+			req.TemplateID = template.ID
+		})
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, target.ID)
+	stopTarget := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil,
+		func(req *codersdk.CreateTemplateVersionRequest) {
+			req.TemplateID = template.ID
+		})
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, stopTarget.ID)
+
 	for _, tc := range []struct {
 		name        string
 		command     string
@@ -58,38 +81,24 @@ func TestWorkspaceBuildTemplateVersion(t *testing.T) {
 			if tc.byID {
 				missingVersion = uuid.NewString()
 			}
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
-			version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
-			coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-			template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
-			workspace := coderdtest.CreateWorkspace(t, member, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
-				req.AutomaticUpdates = codersdk.AutomaticUpdatesAlways
-			})
-			coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+			transition := database.WorkspaceTransitionStart
 			if tc.stopped {
-				coderdtest.MustTransitionWorkspace(t, member, workspace.ID,
-					codersdk.WorkspaceTransitionStart, codersdk.WorkspaceTransitionStop)
+				transition = database.WorkspaceTransitionStop
 			}
-
-			target := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID,
-				prepareEchoResponses([]*proto.RichParameter{
-					{Name: "target_parameter", Type: "string", Mutable: true, DefaultValue: "target"},
-				}), func(req *codersdk.CreateTemplateVersionRequest) {
-					req.TemplateID = template.ID
-				})
-			coderdtest.AwaitTemplateVersionJobCompleted(t, client, target.ID)
-			stopTarget := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil,
-				func(req *codersdk.CreateTemplateVersionRequest) {
-					req.TemplateID = template.ID
-				})
-			coderdtest.AwaitTemplateVersionJobCompleted(t, client, stopTarget.ID)
+			seeded := dbfake.WorkspaceBuild(t, store, database.WorkspaceTable{
+				OwnerID:          memberUser.ID,
+				OrganizationID:   owner.OrganizationID,
+				TemplateID:       template.ID,
+				AutomaticUpdates: database.AutomaticUpdatesAlways,
+			}).Seed(database.WorkspaceBuild{
+				TemplateVersionID: version.ID,
+				Transition:        transition,
+			}).Do()
 
 			// Keep the workspace current so explicit update flags must bypass
 			// the up-to-date shortcut. Targets remain non-active.
 			ctx := testutil.Context(t, testutil.WaitLong)
-			workspace, err := client.Workspace(ctx, workspace.ID)
+			workspace, err := client.Workspace(ctx, seeded.Workspace.ID)
 			require.NoError(t, err)
 			require.False(t, workspace.Outdated)
 			before := workspace.LatestBuild.BuildNumber
@@ -190,23 +199,40 @@ func TestWorkspaceBuildTemplateVersion(t *testing.T) {
 
 func TestTemplateVersionClassicParameterContinuity(t *testing.T) {
 	t.Parallel()
+
+	// Cases share one deployment. Each value of required gets its own
+	// template, and each case its own workspace.
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	type fixture struct {
+		prior, stopTarget codersdk.TemplateVersion
+		template          codersdk.Template
+	}
+	fixtures := map[bool]fixture{}
+	for _, required := range []bool{false, true} {
+		prior := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID,
+			prepareEchoResponses([]*proto.RichParameter{{
+				Name: "disk_size", Type: "string", Required: required, DefaultValue: "64",
+			}}))
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, prior.ID)
+		template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, prior.ID,
+			func(req *codersdk.CreateTemplateRequest) {
+				classic := true
+				req.UseClassicParameterFlow = &classic
+			})
+		stopTarget := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil,
+			func(req *codersdk.CreateTemplateVersionRequest) { req.TemplateID = template.ID })
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, stopTarget.ID)
+		fixtures[required] = fixture{prior: prior, stopTarget: stopTarget, template: template}
+	}
+
 	for _, required := range []bool{false, true} {
 		for _, mode := range []string{"Update", "SeparateCommands", "InterruptedUpdate"} {
 			t.Run(fmt.Sprintf("%s/Required=%t", mode, required), func(t *testing.T) {
 				t.Parallel()
-				client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-				owner := coderdtest.CreateFirstUser(t, client)
-				member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
-				prior := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID,
-					prepareEchoResponses([]*proto.RichParameter{{
-						Name: "disk_size", Type: "string", Required: required, DefaultValue: "64",
-					}}))
-				coderdtest.AwaitTemplateVersionJobCompleted(t, client, prior.ID)
-				template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, prior.ID,
-					func(req *codersdk.CreateTemplateRequest) {
-						classic := true
-						req.UseClassicParameterFlow = &classic
-					})
+				f := fixtures[required]
+				prior, stopTarget, template := f.prior, f.stopTarget, f.template
 				workspace := coderdtest.CreateWorkspace(t, member, template.ID,
 					func(req *codersdk.CreateWorkspaceRequest) {
 						req.RichParameterValues = []codersdk.WorkspaceBuildParameter{
@@ -214,9 +240,6 @@ func TestTemplateVersionClassicParameterContinuity(t *testing.T) {
 						}
 					})
 				coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
-				stopTarget := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil,
-					func(req *codersdk.CreateTemplateVersionRequest) { req.TemplateID = template.ID })
-				coderdtest.AwaitTemplateVersionJobCompleted(t, client, stopTarget.ID)
 				run := func(args ...string) error {
 					inv, root := clitest.New(t, args...)
 					clitest.SetupConfig(t, member, root)
@@ -265,12 +288,14 @@ func TestTemplateVersionClassicParameterContinuity(t *testing.T) {
 
 func TestUpdateTemplateVersionApplyFailure(t *testing.T) {
 	t.Parallel()
+	// Cases share one deployment but not templates, since one case
+	// changes the active version.
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 	for _, pinned := range []bool{false, true} {
 		t.Run(fmt.Sprint(pinned), func(t *testing.T) {
 			t.Parallel()
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 			prior := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 			coderdtest.AwaitTemplateVersionJobCompleted(t, client, prior.ID)
 			template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, prior.ID)
@@ -329,13 +354,13 @@ func TestUpdateTemplateVersionApplyFailure(t *testing.T) {
 
 func TestStartTemplateVersionBuildInProgress(t *testing.T) {
 	t.Parallel()
+	store, ps := dbtestutil.NewDB(t)
+	client := coderdtest.New(t, &coderdtest.Options{Database: store, Pubsub: ps})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 	for _, starting := range []bool{false, true} {
 		t.Run(fmt.Sprint(starting), func(t *testing.T) {
 			t.Parallel()
-			store, ps := dbtestutil.NewDB(t)
-			client := coderdtest.New(t, &coderdtest.Options{Database: store, Pubsub: ps})
-			owner := coderdtest.CreateFirstUser(t, client)
-			member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 			builder := dbfake.WorkspaceBuild(t, store, database.WorkspaceTable{
 				OwnerID: memberUser.ID, OrganizationID: owner.OrganizationID,
 			})
@@ -408,9 +433,10 @@ func TestUpdateStopTemplateVersionFailedStop(t *testing.T) {
 func TestTemplateVersionNameOrID(t *testing.T) {
 	t.Parallel()
 
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	store, ps := dbtestutil.NewDB(t)
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true, Database: store, Pubsub: ps})
 	owner := coderdtest.CreateFirstUser(t, client)
-	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 	createVersion := func(mutators ...func(*codersdk.CreateTemplateVersionRequest)) codersdk.TemplateVersion {
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil, mutators...)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -467,10 +493,15 @@ func TestTemplateVersionNameOrID(t *testing.T) {
 				if command == "create" {
 					args = append(args, "--template", template.Name)
 				} else {
-					before = coderdtest.CreateWorkspace(t, member, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
-						req.Name = workspaceName
-					})
-					coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, before.LatestBuild.ID)
+					// Seed a running workspace at the active version.
+					// Only a successful command needs the provisioner.
+					seeded := dbfake.WorkspaceBuild(t, store, database.WorkspaceTable{
+						Name:           workspaceName,
+						OwnerID:        memberUser.ID,
+						OrganizationID: owner.OrganizationID,
+						TemplateID:     template.ID,
+					}).Do()
+					before = coderdtest.MustWorkspace(t, member, seeded.Workspace.ID)
 				}
 				if command != "stop" {
 					args = append(args, "--use-parameter-defaults")
