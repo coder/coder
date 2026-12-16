@@ -309,12 +309,12 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
   Do not add a feature-state suffix to the page title or H1.
 - **Deprecated features carry a state and a callout.**
   Add `deprecated` to the `state` front matter of the feature's page, which shows a Deprecated pill.
-  Add a callout at the beginning of the page that names the alternative when one exists:
+  Add a callout at the beginning of the page that names the alternative when one exists, as information rather than an instruction:
 
   ```md
   > [!IMPORTANT]
   > Example feature is deprecated and will be removed in a future release of Coder.
-  > Use replacement feature instead.
+  > [Replacement feature](../admin/example.md) replaces it.
   ```
 
   This callout is the one place where the docs refer to a future release.
