@@ -27,6 +27,12 @@ type SpacerTarget = { element: HTMLElement; scrollMargin: number }
 type SpacerTargets = { pin?: SpacerTarget; jump?: SpacerTarget }
 
 // LOCAL CHANGE
+type RegisteredMessage = { element: HTMLElement; pinOrder?: number }
+
+// LOCAL CHANGE
+type FollowIntent = "live" | "reading" | "returning" | "focus"
+
+// LOCAL CHANGE
 type RevealedItem = {
   element: HTMLElement
   // performance.now() time after which the row's growth no longer scrolls.
@@ -49,7 +55,7 @@ type MessageScrollerRefs = {
   firstItemRef: React.RefObject<HTMLElement | null>
   itemCountRef: React.RefObject<number>
   lastScrollTopRef: React.RefObject<number>
-  messageElementsRef: React.RefObject<Map<string, HTMLElement>>
+  messageElementsRef: React.RefObject<Map<string, RegisteredMessage>> // LOCAL CHANGE
   modeRef: React.RefObject<MessageScrollerMode>
   pendingScrollFrameRef: React.RefObject<number | null>
   pendingScrollToMessageRef: React.RefObject<{
@@ -76,10 +82,9 @@ type MessageScrollerRefs = {
   visibilityStore: MessageScrollerVisibilityStore
   visibleMessageIdsRef: React.RefObject<Set<string>>
   handledScrollAnchorsRef: React.RefObject<WeakSet<HTMLElement>>
-  // LOCAL CHANGE: a disclosure or a clamped view can reach the bottom without
-  // opting into following. User scrolls, scroll commands and new pins (true,
-  // "pending" or explicitly requested) clear suppression. Holding a pin does not.
-  followSuppressedRef: React.RefObject<boolean>
+  // LOCAL CHANGE: independent of which row the spacer holds. Only live
+  // readers resume on blur. A gesture can return to live until scrollend.
+  followIntentRef: React.RefObject<FollowIntent>
   // LOCAL CHANGE: the row whose end a toggle scrolled into view, and its
   // size then. scrollToElement and any scroll up clear it.
   revealedItemRef: React.RefObject<RevealedItem | null>
@@ -111,7 +116,7 @@ function useMessageScrollerRefs({
   const modeRef = React.useRef<MessageScrollerMode>(
     autoScroll ? "following-bottom" : "free-scrolling"
   )
-  const messageElementsRef = React.useRef(new Map<string, HTMLElement>())
+  const messageElementsRef = React.useRef(new Map<string, RegisteredMessage>()) // LOCAL CHANGE
   const pendingScrollToMessageRef = React.useRef<{
     messageId: string
     options?: MessageScrollerScrollOptions
@@ -144,7 +149,7 @@ function useMessageScrollerRefs({
   const handledScrollAnchorsRef = React.useRef(new WeakSet<HTMLElement>())
   // LOCAL CHANGE
   const diagonalGestureRef = React.useRef<DiagonalGesture | null>(null)
-  const followSuppressedRef = React.useRef(false)
+  const followIntentRef = React.useRef<FollowIntent>("live")
   const revealedItemRef = React.useRef<RevealedItem | null>(null)
 
   if (stateStoreRef.current === null) {
@@ -198,7 +203,7 @@ function useMessageScrollerRefs({
     handledScrollAnchorsRef,
     // LOCAL CHANGE
     diagonalGestureRef,
-    followSuppressedRef,
+    followIntentRef,
     revealedItemRef,
   }
 }

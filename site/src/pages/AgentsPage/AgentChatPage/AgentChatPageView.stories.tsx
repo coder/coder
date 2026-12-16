@@ -1451,7 +1451,11 @@ export const ErrorBelowViewport: Story = {
 	decorators: scrollStoryDecorators,
 	render: () => (
 		<StoryAgentChatPageView
-			store={buildStoreWithMessages(buildLongConversation(AGENT_ID, 20))}
+			chat={{ status: "error" }}
+			store={buildStoreWithMessages(
+				buildLongConversation(AGENT_ID, 20),
+				"error",
+			)}
 			persistedError={{ kind: "generic", message: "Message rejected." }}
 		/>
 	),

@@ -51,7 +51,7 @@ function useMessageScrollerCommands({
     viewportRef,
     // LOCAL CHANGE
     diagonalGestureRef,
-    followSuppressedRef,
+    followIntentRef,
     revealedItemRef,
   } = refs
 
@@ -151,7 +151,7 @@ function useMessageScrollerCommands({
         return false
       }
 
-      followSuppressedRef.current = false // LOCAL CHANGE
+      followIntentRef.current = "reading" // LOCAL CHANGE
       clearTailSpacer() // LOCAL CHANGE
       modeRef.current = "free-scrolling"
       scrollToPosition(0, { behavior })
@@ -228,7 +228,7 @@ function useMessageScrollerCommands({
         return false
       }
 
-      followSuppressedRef.current = false // LOCAL CHANGE
+      followIntentRef.current = "live" // LOCAL CHANGE
       // LOCAL CHANGE: a collapse can restore space below a short reply
       // even after the reply has filled the viewport.
       const { pin, jump } = spacerTargetsRef.current
@@ -296,6 +296,7 @@ function useMessageScrollerCommands({
         keepPreviousPeek ||
         (align === "start" && element.dataset.anchorKind === "pending")
       if (!keepSpacerTarget) {
+        followIntentRef.current = hold ? "live" : "reading" // LOCAL CHANGE
         const { pin } = spacerTargetsRef.current
         if (align !== "start") {
           spacerTargetsRef.current = {}
@@ -356,8 +357,7 @@ function useMessageScrollerCommands({
   // defaultScrollPosition does not override it.
   const scrollToMessage = React.useCallback(
     (messageId: string, options?: MessageScrollerScrollOptions) => {
-      followSuppressedRef.current = false // LOCAL CHANGE
-      const element = messageElementsRef.current.get(messageId)
+      const element = messageElementsRef.current.get(messageId)?.element // LOCAL CHANGE
 
       if (!element) {
         if (itemCountRef.current === 0) {
@@ -397,7 +397,7 @@ function useMessageScrollerCommands({
       return false
     }
 
-    const element = messageElementsRef.current.get(pending.messageId)
+    const element = messageElementsRef.current.get(pending.messageId)?.element // LOCAL CHANGE
 
     if (!element) {
       return false

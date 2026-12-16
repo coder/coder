@@ -5,6 +5,7 @@ import {
 	flushLayout,
 	history,
 	nextRow,
+	PROMPT_HEIGHT,
 	prompt,
 	renderTranscript,
 	row,
@@ -15,6 +16,7 @@ import {
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
 import { MessageScroller, useMessageScroller } from "#/vendor/message-scroller";
+import { DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK } from "#/vendor/message-scroller/types";
 import { FIXTURE_NOW, MockWorkingBlock } from "./storyFixtures";
 import {
 	didPrependIntoBlock,
@@ -367,8 +369,8 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toContain("prompt");
 	});
 
-	// The previous row's peek and the prompt leave exactly this much space.
-	const exactFitHeight = VIEWPORT_HEIGHT - 64 - 40;
+	const exactFitHeight =
+		VIEWPORT_HEIGHT - DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK - PROMPT_HEIGHT;
 
 	it("follows new output after the last block of an anchored turn expands to fill the view", async () => {
 		const user = userEvent.setup();
@@ -426,7 +428,7 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 
 	it.each([
 		["prompt", null],
-		// The note fits inside the 64px peek above a newly pinned prompt.
+		// The note fits inside the peek above a newly pinned prompt.
 		["note", row("note", 40)],
 	] as const)(
 		"preserves a jump to the %s when the expanded block collapses",

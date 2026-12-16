@@ -408,7 +408,7 @@ type ConversationTimelineProps = {
 
 const NO_MESSAGE_ID = -1;
 
-// Only pending prompts and new prompts received after mount can pin.
+// Only pending prompts and new prompts received after mount can pin automatically.
 // Truncation and failed edits can expose older prompts, which must not pin again.
 // Pending IDs exceed all server IDs, so they never raise the cutoff.
 function useNewPrompt(
@@ -806,9 +806,9 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 							<MessageScroller.Item
 								key={slice.key}
 								messageId={slice.key}
-								data-pin-key={
-									row.type === "message"
-										? row.entry.message.queued_message_id
+								pinOrder={
+									row.type === "message" && row.entry.message.role === "user"
+										? row.entry.message.id
 										: undefined
 								}
 								scrollAnchor={getPromptAnchor(

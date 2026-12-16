@@ -3241,8 +3241,16 @@ export const SendingFromHistory: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		const mockFollowUp: TypesGen.ChatMessage = {
+			...MockChatMessage,
+			id: 41,
+			chat_id: CHAT_ID,
+			content: [{ type: "text", text: "Follow-up question." }],
+		};
 		spyOn(API.experimental, "createChatMessage").mockResolvedValue({
 			queued: false,
+			message: mockFollowUp,
+			messages: [mockFollowUp],
 		});
 		const editor = await canvas.findByRole("textbox", { name: "Chat message" });
 		await userEvent.click(editor);

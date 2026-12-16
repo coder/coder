@@ -125,6 +125,69 @@ const JumpOnCommit: React.FC<JumpOnCommitProps> = ({ messageId }) => {
 describe("following new messages", () => {
 	setupMessageScrollerLayout();
 
+	it("resumes following if the focused transcript control disappears", async () => {
+		const controls = (
+			<MessageScroller.Item
+				key="controls"
+				messageId="controls"
+				data-height={100}
+			>
+				<input aria-label="Branch" />
+				<input aria-label="Commit message" />
+			</MessageScroller.Item>
+		);
+		const user = userEvent.setup();
+		const update = renderTranscript([history, controls]);
+		await flushLayout();
+		viewport().focus();
+		await user.tab();
+		const output = row("output", 500);
+		await update([history, controls, output]);
+		const reading = viewport().scrollTop;
+		await user.tab({ shift: true });
+		expect(viewport()).toHaveFocus();
+		expect(viewport().scrollTop).toBe(reading);
+		await user.tab();
+		await user.tab();
+		expect(await visibleRowsAfterLayout()).toContain("controls");
+
+		await update([history, output, nextRow]);
+		expect(await visibleRowsAfterLayout()).toContain("next");
+	});
+
+	it.each(["a long pinned reply", "history"])(
+		"keeps the reader in place after tabbing from %s to the final control",
+		async (from) => {
+			const user = userEvent.setup();
+			const update = renderTranscript([history]);
+			const rows = [
+				history,
+				from === "history" ? null : prompt,
+				row("reply", 700),
+				<MessageScroller.Item key="branch" messageId="branch" data-height={100}>
+					<input aria-label="Branch" />
+				</MessageScroller.Item>,
+			];
+			await update(rows);
+			await flushLayout();
+			if (from === "history") {
+				scrollByWheel(-600);
+			}
+			expect(await visibleRowsAfterLayout()).not.toContain("branch");
+			await user.tab();
+			await user.tab();
+			expect(screen.getByRole("textbox", { name: "Branch" })).toHaveFocus();
+			// jsdom does not scroll the focused control into view.
+			const messages = viewport();
+			messages.scrollTop = messages.scrollHeight;
+			fireEvent.scroll(messages);
+			await update([...rows, row("output", 500)]);
+			expect(await visibleRowsAfterLayout()).toContain("branch");
+			await user.tab();
+			expect(await visibleRowsAfterLayout()).toContain("branch");
+		},
+	);
+
 	it("keeps a jump made in the same commit that removes the pinned prompt", async () => {
 		const update = renderTranscript([history, nextRow]);
 		await update([history, nextRow, row("last", 500, true)]);
@@ -230,6 +293,56 @@ describe("following new messages", () => {
 		},
 	);
 
+	it.each([
+		["scroll anchoring keeps the code in place", -1, "incoming"],
+		["the pan ends without scrolling", -1, "incoming"],
+		["the viewport moves opposite the pan", 1, "incoming"],
+		["the viewport scrolls a frame later", -55, "history-9"],
+	] as const)(
+		"handles a diagonal gesture when %s",
+		async (action, deltaY, expected) => {
+			const update = renderTranscript([history]);
+			const reply = (
+				<MessageScroller.Item
+					key="reply"
+					messageId="reply"
+					data-height={100}
+					role="figure"
+					aria-label="Code"
+				/>
+			);
+			let rows = [...history, prompt, reply];
+			await update(rows);
+			await flushLayout();
+			const messages = viewport();
+			fireEvent.scroll(messages);
+			const code = screen.getByRole("figure", { name: "Code" });
+			fireEvent.wheel(code, { deltaX: 100, deltaY });
+			if (action === "scroll anchoring keeps the code in place") {
+				code.scrollLeft += 100;
+				fireEvent.scroll(code);
+				// Move 55px of content from above the code to below it. A browser
+				// adjusts scrollTop to keep the code at the same viewport position.
+				rows = [
+					...history.slice(0, -1),
+					row("history-9", 45),
+					prompt,
+					reply,
+					row("output", 55),
+				];
+				await update(rows);
+			} else if (action === "the pan ends without scrolling") {
+				await nextFrames();
+			} else if (action === "the viewport scrolls a frame later") {
+				await act(() => new Promise(requestAnimationFrame));
+			}
+			messages.scrollTop -= 55;
+			fireEvent.scroll(messages);
+			await update([...rows, row("incoming", 40, "follow")]);
+			expect((await visibleRowsAfterLayout())[0]).toBe(expected);
+		},
+	);
+
 	it.each(["reading history", "panning horizontally"])(
 		"stays put after a shorter turn replaces a tall one while %s",
 		async (action) => {
@@ -290,7 +403,7 @@ describe("following new messages", () => {
 
 	it.each([
 		["holds the prompt when a tall reply arrives at once", 600, "prompt"],
-		// 330px exceeds the reserved 296px by less than the 64px handoff band.
+		// The reply overflows the reserved space but stays within the handoff band.
 		["follows new output when the reply just overflows", 330, "next"],
 	])(
 		"after scrolling back to the prompt, %s",

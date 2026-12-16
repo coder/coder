@@ -1038,8 +1038,8 @@ describe("ConversationTimeline in a MessageScroller", () => {
 			fireEvent.touchStart(messages, {
 				touches: [{ clientX: 200, clientY: 100 }],
 			});
-			for (const touch of moves) {
-				fireEvent.touchMove(messages, { touches: [touch] });
+			for (const move of moves) {
+				fireEvent.touchMove(messages, { touches: [move] });
 			}
 		};
 
@@ -1072,10 +1072,11 @@ describe("ConversationTimeline in a MessageScroller", () => {
 			"message:7",
 		],
 		[
-			"keeps the reader's place after a diagonal wheel gesture that scrolls the transcript",
+			"keeps the reader's place when the viewport moves before the passive wheel handler",
 			(messages: HTMLElement) => {
-				fireEvent.wheel(messages, { deltaX: 100, deltaY: -55 });
+				fireEvent.scroll(messages);
 				messages.scrollTop -= 55;
+				fireEvent.wheel(messages, { deltaX: 100, deltaY: -55 });
 				fireEvent.scroll(messages);
 			},
 			"message:6",

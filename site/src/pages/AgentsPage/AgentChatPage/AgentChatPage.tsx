@@ -70,6 +70,7 @@ import {
 	useChatSelector,
 	useChatStore,
 } from "../components/ChatConversation/chatStore";
+import { queuedPromptKey } from "../components/ChatConversation/messageHelpers";
 import { submitChatTurn } from "../components/ChatConversation/submitChatTurn";
 import { useChatToolInvalidations } from "../components/ChatConversation/useChatToolInvalidations";
 import { useWorkspaceWatch } from "../components/ChatConversation/useWorkspaceWatch";
@@ -584,17 +585,22 @@ const AgentChatPage: React.FC = () => {
 		}
 	};
 
+	const { preparePin } = useMessageScrollerContext();
 	const requestPromoteQueuedMessage = async (id: number) => {
 		store.clearClientError();
 		clearChatErrorReason(agentId);
+		const finishPin = preparePin();
 		try {
 			await store.runPendingAction(
 				{ kind: "promoteQueued", queuedMessageID: id },
 				() => promoteQueuedMessage(id),
 			);
 		} catch (error) {
+			finishPin(undefined);
 			handleRequestError(error);
+			return;
 		}
+		finishPin(queuedPromptKey(id));
 	};
 
 	const saveQueuedMessage = (
@@ -726,7 +732,6 @@ const AgentChatPage: React.FC = () => {
 		return rewriteLocalhostURL(url, proxyHost, agentName, wsName, wsOwner);
 	};
 
-	const { preparePin } = useMessageScrollerContext();
 	const chatTurnDeps = {
 		preparePin,
 		isSubmissionPending,

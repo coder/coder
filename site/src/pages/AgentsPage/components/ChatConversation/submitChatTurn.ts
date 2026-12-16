@@ -29,7 +29,7 @@ import {
 	selectMessagesByID,
 	selectQueuedMessages,
 } from "./chatStore";
-import { getDisplayMessageKey } from "./messageHelpers";
+import { getDisplayMessageKey, queuedPromptKey } from "./messageHelpers";
 import { buildPendingContent } from "./pendingContent";
 import type { EditingTarget } from "./types";
 
@@ -208,7 +208,7 @@ const sendAndPin = async (
 	try {
 		const { queued_message, message } = await sendMessage(request);
 		if (queued_message) {
-			key = String(queued_message.id);
+			key = queuedPromptKey(queued_message.id);
 		} else if (message) {
 			key = getDisplayMessageKey({ message });
 		}

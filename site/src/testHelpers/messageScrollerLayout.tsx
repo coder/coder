@@ -37,6 +37,7 @@ const contentHeight = (viewport: Element) =>
 const maxScrollTop = (viewport: Element) =>
 	Math.max(0, contentHeight(viewport) - VIEWPORT_HEIGHT);
 
+/** A transcript row with a simulated pixel height and optional scroll anchor. */
 export const row = (
 	id: string,
 	height: number,
@@ -54,7 +55,9 @@ export const row = (
 export const history = Array.from({ length: 10 }, (_, index) =>
 	row(`history-${index}`, 100),
 );
-export const prompt = row("prompt", 40, true);
+/** Height in pixels of the pinned prompt fixture. */
+export const PROMPT_HEIGHT = 40;
+export const prompt = row("prompt", PROMPT_HEIGHT, true);
 export const nextRow = row("next", 100);
 
 let visibleRows: readonly string[] = [];
@@ -120,8 +123,7 @@ const Transcript: React.FC<TranscriptProps> = ({
 	</MessageScroller.Provider>
 );
 
-// The scroller sees row changes through a MutationObserver, which runs as a
-// microtask after React commits.
+/** Returns an async update function that waits for the scroller to observe new rows. */
 export const renderTranscript = (
 	children: React.ReactNode,
 	options?: TranscriptOptions,

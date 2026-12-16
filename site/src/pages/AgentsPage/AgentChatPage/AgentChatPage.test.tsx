@@ -64,7 +64,11 @@ import {
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import type { ChatStore } from "../components/ChatConversation/chatStore";
-import { buildLongConversation } from "../components/ChatConversation/storyFixtures";
+import {
+	buildLongConversation,
+	MockCollapsedStepsPreferences,
+	MockWorkingMessages,
+} from "../components/ChatConversation/storyFixtures";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
 import { parseStoredDraft } from "../utils/draftStorage";
 import {
@@ -318,15 +322,16 @@ describe("AgentChatPage", () => {
 				[expect.objectContaining({ behavior: "auto" })],
 			]);
 
+			const mockConfirmedMessage: TypesGen.ChatMessage = {
+				...MockChatMessage,
+				id: 9,
+				content: [{ type: "text", text: "Follow-up question." }],
+			};
 			await page.publish({
 				type: "message",
 				chat_id: MockChat.id,
 				snapshot_version: 2,
-				message: {
-					...MockChatMessage,
-					id: 9,
-					content: [{ type: "text", text: "Follow-up question." }],
-				},
+				message: mockConfirmedMessage,
 			});
 			await page.publish({
 				type: "status",
@@ -339,23 +344,46 @@ describe("AgentChatPage", () => {
 			await waitFor(() =>
 				expect(store?.getSnapshot().orderedMessageIDs.at(-1)).toBe(9),
 			);
-			send.resolve({ queued: false });
 			await flushLayout();
 			expect(scrollTo).toHaveBeenCalledTimes(1);
+
+			await page.publish({
+				type: "message",
+				chat_id: MockChat.id,
+				snapshot_version: 3,
+				message: { ...MockChatMessage, id: 10 },
+			});
+			await flushLayout();
+			const newerPrompt = viewport.scrollTop;
+			send.resolve({ queued: false, message: mockConfirmedMessage });
+			await flushLayout();
+			expect(viewport.scrollTop).toBe(newerPrompt);
 		});
 
 		const sendDuringTurn = async ({
 			lane = "steer",
 			from = "history",
+			withWorkingBlock = false,
 		}: {
+			withWorkingBlock?: boolean;
 			lane?: TypesGen.ChatBusyBehavior;
 			from?: "history" | "live" | "start";
 		} = {}) => {
 			const page = renderQueuedChat({
 				chat: { ...MockChat, status: "running" },
-				messages: buildLongConversation(MockChat.id, 12).slice(2),
+				messages: withWorkingBlock
+					? [
+							...MockWorkingMessages,
+							...buildLongConversation(MockChat.id, 12).slice(6),
+						]
+					: buildLongConversation(MockChat.id, 12).slice(2),
 				queuedMessages: [],
 			});
+			if (withWorkingBlock) {
+				vi.mocked(API.getUserPreferenceSettings).mockResolvedValue(
+					MockCollapsedStepsPreferences,
+				);
+			}
 			const send = createDeferred<TypesGen.CreateChatMessageResponse>();
 			const createMessage = vi
 				.spyOn(API.experimental, "createChatMessage")
@@ -413,9 +441,16 @@ describe("AgentChatPage", () => {
 				);
 				await flushLayout();
 			};
+			const updateQueue = (...queued_messages: TypesGen.ChatQueuedMessage[]) =>
+				page.publish({
+					type: "queue_update",
+					chat_id: MockChat.id,
+					queued_messages,
+				});
 			return {
-				user: page.user,
-				composer: page.composer,
+				...page,
+				mockQueuedMessage,
+				updateQueue,
 				viewport,
 				reading,
 				reject: send.reject,
@@ -449,27 +484,122 @@ describe("AgentChatPage", () => {
 			},
 		);
 
-		it.each(["response", "stream"])(
-			"pins this tab's correction before a later turn in the same batch (%s first)",
-			async (first) => {
-				const { viewport, reading, acknowledge, deliver, mockMessage } =
-					await sendDuringTurn();
+		it.each([
+			["history", "response", "running"],
+			["history", "stream", "running"],
+			["live", "response", "running"],
+			["live", "stream", "running"],
+			["live", "response", "completed"],
+			["live", "stream", "completed"],
+			["live", "response", "local only"],
+			["live", "stream", "local only"],
+		] as const)(
+			"pins the local correction unless following a newer turn in the same batch (%s, %s first, %s)",
+			async (from, first, batch) => {
+				const page = await sendDuringTurn({ from });
 				if (first === "response") {
-					await acknowledge();
+					await page.acknowledge();
 				}
-				await deliver(
-					mockMessage,
-					...buildLongConversation(MockChat.id, 16).slice(13),
+				if (batch !== "running") {
+					await page.publish({
+						type: "status",
+						chat_id: MockChat.id,
+						status: { status: "waiting" },
+					});
+				}
+				const [mockReply, mockNextPrompt, mockAnswer] = buildLongConversation(
+					MockChat.id,
+					16,
+				).slice(13);
+				await page.deliver(
+					page.mockMessage,
+					mockReply,
+					batch === "local only" ? { ...mockReply, id: 15 } : mockNextPrompt,
+					mockAnswer,
 				);
 				if (first === "stream") {
-					await acknowledge();
+					await page.acknowledge();
 					await flushLayout();
 				}
-				// Only the local prompt leaves more of the batch below the viewport.
-				const pinned = viewport.scrollTop;
-				expect(pinned).toBeGreaterThan(reading);
-				scrollByWheel(500);
-				expect(viewport.scrollTop).toBeGreaterThan(pinned);
+				const pinned = page.viewport.scrollTop;
+				expect(pinned).toBeGreaterThan(page.reading);
+				if (from === "live" && batch !== "local only") {
+					expectAtEnd(page.viewport);
+				} else {
+					// Only the local prompt leaves more of the batch below the viewport.
+					scrollByWheel(500);
+					expect(page.viewport.scrollTop).toBeGreaterThan(pinned);
+				}
+			},
+		);
+
+		it("follows the latest turn after Scroll to bottom supersedes a correction", async () => {
+			const { user, viewport, acknowledge, deliver, mockMessage } =
+				await sendDuringTurn();
+			await user.click(
+				screen.getByRole("button", { name: "Scroll to bottom" }),
+			);
+			await deliver(
+				mockMessage,
+				...buildLongConversation(MockChat.id, 16).slice(13),
+			);
+			await acknowledge();
+			await flushLayout();
+			expectAtEnd(viewport);
+		});
+
+		it("pins only the newest of two corrections awaiting delivery", async () => {
+			const page = await sendDuringTurn();
+			await page.acknowledge();
+			await page.updateQueue(page.mockQueuedMessage);
+			const mockNewerQueuedMessage = { ...page.mockQueuedMessage, id: 2 };
+			vi.mocked(API.experimental.createChatMessage).mockResolvedValueOnce({
+				queued: true,
+				queued_message: mockNewerQueuedMessage,
+			});
+			await page.type("Use the other file.");
+			await page.user.keyboard("{Enter}");
+			await waitFor(() =>
+				expect(API.experimental.createChatMessage).toHaveBeenCalledTimes(2),
+			);
+			await page.deliver(page.mockMessage);
+			expect(page.viewport.scrollTop).toBe(page.reading);
+			await page.deliver({
+				...page.mockMessage,
+				id: 14,
+				queued_message_id: mockNewerQueuedMessage.id,
+			});
+			expect(page.viewport.scrollTop).toBeGreaterThan(page.reading);
+		});
+
+		it.each(["before", "after"])(
+			"does not repin a correction acknowledged %s the next turn starts",
+			async (timing) => {
+				const { viewport, deliver, acknowledge, mockMessage } =
+					await sendDuringTurn({ from: "live" });
+				await deliver(mockMessage);
+				const mockReply: TypesGen.ChatMessage = {
+					...MockChatMessage,
+					role: "assistant",
+				};
+				for (const id of [14, 15, 16]) {
+					await deliver({ ...mockReply, id });
+				}
+				if (timing === "before") {
+					const reading = viewport.scrollTop;
+					await acknowledge();
+					await flushLayout();
+					expect(viewport.scrollTop).toBe(reading);
+				}
+				await deliver({ ...MockChatMessage, id: 17 });
+				const next = viewport.scrollTop;
+				if (timing === "after") {
+					await acknowledge();
+					await flushLayout();
+					expect(viewport.scrollTop).toBe(next);
+				}
+				await deliver({ ...mockReply, id: 18 });
+				expect(viewport.scrollTop).toBe(next);
 			},
 		);
 
@@ -505,7 +635,12 @@ describe("AgentChatPage", () => {
 			expectAtEnd(viewport);
 		});
 
-		it.each(["scrolling", "tabbing into history", "focus at the live end"])(
+		it.each([
+			"scrolling",
+			"focus on Messages",
+			"tabbing into history",
+			"focus at the live end",
+		])(
 			"respects %s after sending a correction but before delivery",
 			async (navigation) => {
 				const { user, viewport, acknowledge, deliver, mockMessage } =
@@ -518,7 +653,9 @@ describe("AgentChatPage", () => {
 					latestPromptJump("previous").focus();
 				} else {
 					viewport.focus();
-					await user.tab();
+					if (navigation === "tabbing into history") {
+						await user.tab();
+					}
 				}
 				const reading = viewport.scrollTop;
 				await acknowledge();
@@ -526,6 +663,58 @@ describe("AgentChatPage", () => {
 				expect(viewport.scrollTop).toBe(reading);
 			},
 		);
+
+		it.each(["jump", "toggle"])(
+			"respects a %s without button focus before delivery",
+			async (action) => {
+				const { viewport, reading, acknowledge, deliver, mockMessage } =
+					await sendDuringTurn({ withWorkingBlock: action === "toggle" });
+				await acknowledge();
+				// Some browsers activate a button without moving focus to it.
+				if (action === "jump") {
+					fireEvent.click(latestPromptJump("previous"));
+					expect(viewport.scrollTop).not.toBe(reading);
+				} else {
+					fireEvent.click(
+						within(viewport).getByRole("button", { name: /^Worked for/ }),
+					);
+				}
+				await flushLayout();
+				const position = viewport.scrollTop;
+				await deliver(mockMessage);
+				expect(viewport.scrollTop).toBe(position);
+			},
+		);
+
+		it("catches up after focus leaves the transcript unless the reader scrolled away", async () => {
+			const { viewport, reading, deliver, acknowledge, composer, mockMessage } =
+				await sendDuringTurn({ from: "live" });
+			latestPromptJump("previous").focus();
+			await acknowledge();
+			await deliver(mockMessage);
+			expect(viewport.scrollTop).toBe(reading);
+			composer().focus();
+			await flushLayout();
+			expectAtEnd(viewport);
+			latestPromptJump("previous").focus();
+			scrollByWheel(-300);
+			const history = viewport.scrollTop;
+			composer().focus();
+			await deliver({ ...MockChatMessage, id: 14 });
+			expect(viewport.scrollTop).toBe(history);
+		});
+
+		it("keeps following after a deleted correction and a focus round trip", async () => {
+			const page = await sendDuringTurn({ from: "live" });
+			await page.acknowledge();
+			await page.updateQueue(page.mockQueuedMessage);
+			await page.rowAction("Remove from queue");
+			await page.updateQueue();
+			latestPromptJump("previous").focus();
+			page.composer().focus();
+			await page.deliver({ ...MockChatMessage, id: 13, role: "assistant" });
+			expectAtEnd(page.viewport);
+		});
 
 		it("keeps following when focus returns to the composer after a rejected correction", async () => {
 			const { viewport, reject, deliver, composer } = await sendDuringTurn({
@@ -541,6 +730,38 @@ describe("AgentChatPage", () => {
 			expect(viewport.scrollTop).toBeGreaterThan(reading);
 			expectAtEnd(viewport);
 		});
+
+		it.each(["Send now", "empty Enter"])(
+			"pins a queued prompt promoted with %s",
+			async (action) => {
+				const page = await sendDuringTurn({ lane: "queue" });
+				await page.acknowledge();
+				await page.updateQueue(page.mockQueuedMessage);
+				const promote = createDeferred<undefined>();
+				page.promoteChatQueuedMessage.mockReturnValueOnce(promote.promise);
+				if (action === "Send now") {
+					await page.rowAction(action);
+					promote.resolve(undefined);
+				} else {
+					await page.user.keyboard("{Enter}");
+				}
+				await waitFor(() =>
+					expect(page.promoteChatQueuedMessage).toHaveBeenCalledWith(
+						MockChat.id,
+						page.mockQueuedMessage.id,
+					),
+				);
+				await page.updateQueue();
+				await page.deliver(page.mockMessage);
+				if (action === "empty Enter") {
+					expect(page.viewport.scrollTop).toBe(page.reading);
+					promote.resolve(undefined);
+					await flushLayout();
+				}
+				expect(page.viewport.scrollTop).toBeGreaterThan(page.reading);
+				expectAtEnd(page.viewport);
+			},
+		);
 
 		it("keeps the reader in history when a message queued for after the turn arrives", async () => {
 			const { viewport, reading, acknowledge, deliver, mockMessage } =
