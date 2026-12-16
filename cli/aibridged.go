@@ -68,10 +68,8 @@ type AIBridgeDaemonOptions struct {
 // here: the embedded daemon's connection is an in-memory pipe that comes up
 // immediately.
 //
-// It also registers the reloader on the API for
-// [coderd.API.ReloadAIGatewayProviders]. The caller registers the HTTP handler
-// afterwards with [coderd.API.RegisterInMemoryAIBridgedHTTPHandler], so the
-// reload can be available briefly before requests reach the daemon.
+// It also registers the reloader for [coderd.API.ReloadAIGatewayProviders],
+// before the caller registers the HTTP handler.
 func NewAIBridgeDaemon(ctx context.Context, opts AIBridgeDaemonOptions) (*aibridged.Server, func(), error) {
 	coderAPI, cfg, reg, metrics := opts.API, opts.Config, opts.Registerer, opts.BridgeMetrics
 	coderAPI.Logger.Debug(ctx, "starting in-memory aibridge daemon")
@@ -131,9 +129,8 @@ type providerRPCReloader struct {
 	aibridgeMetrics  *aibridge.Metrics
 	providerMetrics  *aibridged.Metrics
 
-	// reloadSlot runs one reload at a time, so a reload that fetched an older
-	// provider set cannot replace a newer snapshot. A channel rather than a
-	// mutex lets a waiting caller give up when its context ends.
+	// reloadSlot serializes reloads so an older fetch cannot replace a newer
+	// snapshot. It is a channel so a waiter can give up when its ctx ends.
 	reloadSlot chan struct{}
 }
 
@@ -177,8 +174,8 @@ func (r *providerRPCReloader) Reload(ctx context.Context) error {
 }
 
 // ReloadProviders fetches the provider set, publishes it, and returns each
-// provider's build outcome once requests use the new snapshot. It waits for
-// any reload already running, and returns ctx's error if ctx ends first.
+// provider's build outcome once requests use the new snapshot. It waits for a
+// running reload unless ctx ends first.
 func (r *providerRPCReloader) ReloadProviders(ctx context.Context) ([]aibridged.ProviderOutcome, error) {
 	select {
 	case r.reloadSlot <- struct{}{}:

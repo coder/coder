@@ -65,9 +65,6 @@ func TestProviderRPCReloaderPublication(t *testing.T) {
 	}
 }
 
-// TestProviderRPCReloaderReloadsDoNotOverlap pins that each reload publishes
-// before the next one fetches, so a reload that fetched an older provider set
-// can never replace a newer snapshot.
 func TestProviderRPCReloaderReloadsDoNotOverlap(t *testing.T) {
 	t.Parallel()
 
@@ -101,9 +98,6 @@ func TestProviderRPCReloaderReloadsDoNotOverlap(t *testing.T) {
 	require.False(t, overlapped.Load(), "reloads must run one at a time")
 }
 
-// TestProviderRPCReloaderWaitHonorsContext pins that a caller waiting behind a
-// running reload returns when its own context ends, rather than waiting for a
-// reload it does not control.
 func TestProviderRPCReloaderWaitHonorsContext(t *testing.T) {
 	t.Parallel()
 

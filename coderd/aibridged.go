@@ -48,23 +48,19 @@ func (api *API) RegisterInMemoryAIBridgedHTTPHandler(srv http.Handler) {
 	api.AIBridgeTransportFactory.Store(&asInterface)
 }
 
-// ErrAIGatewayNotRunning is returned by [API.ReloadAIGatewayProviders] when
-// this coderd has no embedded AI Gateway, for example when it is disabled with
-// CODER_AI_GATEWAY_EMBEDDED_ENABLED=false or has not started yet.
+// ErrAIGatewayNotRunning is returned by [API.ReloadAIGatewayProviders] when the
+// embedded AI Gateway is disabled or has not started.
 var ErrAIGatewayNotRunning = xerrors.New("embedded AI Gateway is not running")
 
-// RegisterAIGatewayProviderReload sets the function that
-// [API.ReloadAIGatewayProviders] calls. The embedded gateway registers it at
-// startup.
+// RegisterAIGatewayProviderReload sets the function behind
+// [API.ReloadAIGatewayProviders].
 func (api *API) RegisterAIGatewayProviderReload(reload func(context.Context) ([]aibridged.ProviderOutcome, error)) {
 	api.aiGatewayReloadProviders.Store(&reload)
 }
 
-// ReloadAIGatewayProviders makes this coderd's embedded AI Gateway fetch the
-// providers over its in-memory DRPC connection, which reads them from the
-// database. It returns each provider's build outcome once requests use the new
-// snapshot, so a caller can send a request that sees a just-saved provider.
-// Other replicas still pick up the change from the provider change event.
+// ReloadAIGatewayProviders reloads this replica's embedded AI Gateway providers
+// and returns each provider's build outcome once requests use the new snapshot.
+// Other replicas reload on the provider change event.
 func (api *API) ReloadAIGatewayProviders(ctx context.Context) ([]aibridged.ProviderOutcome, error) {
 	reload := api.aiGatewayReloadProviders.Load()
 	if reload == nil {

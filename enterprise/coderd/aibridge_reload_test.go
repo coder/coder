@@ -234,10 +234,6 @@ func TestAIBridgeProviderHotReload(t *testing.T) {
 	assert.Positive(t, promtest.ToFloat64(metrics.ProvidersLastReloadSuccessTimestampSeconds))
 }
 
-// TestAIGatewayReloadProviders pins that a coderd caller can make the embedded
-// gateway serve a just-saved provider without waiting for the change event.
-// The daemon runs on its own pubsub, so only the synchronous reload can deliver
-// the update.
 func TestAIGatewayReloadProviders(t *testing.T) {
 	t.Parallel()
 
@@ -263,6 +259,8 @@ func TestAIGatewayReloadProviders(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// A separate pubsub leaves the synchronous reload as the only way to deliver
+	// the provider update.
 	aibridgedtest.StartTestAIBridgeDaemonWithPubsub(ctx, t, api.AGPL, nil, pubsub.NewInMemory())
 
 	routedUpstream := func() string {
