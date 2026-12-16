@@ -1,12 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, spyOn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
+import { chatEntityKey } from "#/api/queries/chats";
 import type {
 	ChatDiffContents,
 	ChatDiffStatus,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
-import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
+import {
+	MockChat,
+	MockChatDiffExternalAuth,
+	MockChatDiffStatus,
+} from "#/testHelpers/chatEntities";
+import { MockUserMember, MockUserOwner } from "#/testHelpers/entities";
+import { withAuthProvider } from "#/testHelpers/storybook";
 import { generateLargeDiff } from "../DiffViewer/testHelpers";
 import { GitPanel } from "./GitPanel";
 
@@ -253,6 +260,68 @@ export const DraftPullRequest: Story = {
 			...mockDiffContents,
 			diff: sampleDiff,
 		});
+	},
+};
+
+/** The owner's git provider token was revoked, so the diff cannot load. */
+export const ExternalAuthRequired: Story = {
+	args: {
+		chatId: MockChat.id,
+		...singlePrArgs(),
+	},
+	decorators: [withAuthProvider],
+	parameters: {
+		user: MockUserOwner,
+		queries: [{ key: chatEntityKey(MockChat.id), data: MockChat }],
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			...mockDiffContents,
+			external_auth_required: MockChatDiffExternalAuth,
+		});
+	},
+};
+
+/** A viewer who does not own the chat cannot log in for the owner. */
+export const ExternalAuthRequiredNotOwner: Story = {
+	...ExternalAuthRequired,
+	parameters: {
+		...ExternalAuthRequired.parameters,
+		user: MockUserMember,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByText(
+			"The chat owner must log in with GitHub before this diff can be shown.",
+		);
+		expect(
+			canvas.queryByRole("button", { name: "Log in with GitHub" }),
+		).not.toBeInTheDocument();
+	},
+};
+
+/** The diff refetch after login failed, so the error shows above the prompt. */
+export const ExternalAuthRequiredRefetchError: Story = {
+	...ExternalAuthRequired,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValueOnce({
+				...mockDiffContents,
+				external_auth_required: MockChatDiffExternalAuth,
+			})
+			.mockRejectedValue(new Error("Failed to get chat diff."));
+		spyOn(window, "open").mockReturnValue(null);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "Log in with GitHub" }),
+		);
+		window.dispatchEvent(new FocusEvent("focus"));
+		await canvas.findByText("Failed to get chat diff.");
+		expect(
+			canvas.getByRole("button", { name: "Log in with GitHub" }),
+		).toBeInTheDocument();
 	},
 };
 
