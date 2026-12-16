@@ -50,10 +50,6 @@ const ReadFileTimelineBlock = memo<{
 	);
 });
 
-/**
- * What a block row renders with besides its own content: the chat, its
- * callbacks, and the reader's display preferences.
- */
 type BlockRowEnvironment = {
 	organizationId: string;
 	subagentTitles: Map<string, string>;
@@ -78,10 +74,12 @@ type BlockRowEnvironment = {
 	codeDiffDisplayMode: TypesGen.AgentDisplayMode;
 };
 
-const MergedToolRow: React.FC<{
+type MergedToolRowProps = {
 	tool: MergedTool;
 	environment: BlockRowEnvironment;
-}> = ({ tool, environment }) => (
+};
+
+const MergedToolRow: React.FC<MergedToolRowProps> = ({ tool, environment }) => (
 	<Tool
 		organizationId={environment.organizationId}
 		name={tool.name}
@@ -190,9 +188,10 @@ export type BlockListProps = Omit<
 	isStreaming: boolean;
 };
 
-// Shared block renderer for durable messages and the live assistant turn, so
-// both render each block through the same row. PascalCase so the React
-// Compiler auto-memoizes every element inside.
+// Shared block renderer for durable messages and the live assistant turn.
+// Encapsulates the response / thinking / tool / file / sources switch so both
+// consumers stay in sync. PascalCase so the React Compiler auto-memoizes every
+// element inside.
 export const BlockList: React.FC<BlockListProps> = ({
 	blocks,
 	tools,
