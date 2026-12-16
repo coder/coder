@@ -211,7 +211,6 @@ func TestWithExecerRunsGit(t *testing.T) {
 	git := gitPath(t)
 	commands := execer.recorded()
 	require.Contains(t, commands, git+" rev-parse --show-toplevel")
-	require.Contains(t, commands, git+" -C "+repoDir+" diff HEAD")
 	require.Contains(t, commands, git+" -C "+repoDir+" ls-files --others --exclude-standard")
 }
 
@@ -1792,4 +1791,25 @@ func TestFallbackPollSkipsWhenRecentlyScanned(t *testing.T) {
 
 	msg3 := recvMsg(ctx, t, ch)
 	require.Equal(t, codersdk.WorkspaceAgentGitServerMessageTypeChanges, msg3.Type)
+}
+
+func TestScanProducesVerifiableBlobDiff(t *testing.T) {
+	t.Parallel()
+
+	repoDir := initTestRepo(t)
+	path := filepath.Join(repoDir, "README.md")
+	gitCmd(t, repoDir, "config", "core.abbrev", "7")
+	gitCmd(t, repoDir, "config", "diff.converted.textconv", "echo converted")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".gitattributes"), []byte("README.md diff=converted\n"), 0o600))
+	gitCmd(t, repoDir, "add", ".gitattributes")
+	gitCmd(t, repoDir, "commit", "-m", "configure text conversion")
+	require.NoError(t, os.WriteFile(path, []byte("raw new text\n"), 0o600))
+	h := agentgit.NewHandler(slogtest.Make(t, nil))
+	h.Subscribe([]string{path})
+	msg := h.Scan(testutil.Context(t, testutil.WaitLong))
+	require.NotNil(t, msg)
+	require.Len(t, msg.Repositories, 1)
+	diff := msg.Repositories[0].UnifiedDiff
+	require.Contains(t, diff, "\n+raw new text\n")
+	require.Regexp(t, `(?m)^index [a-f0-9]{40}\.\.[a-f0-9]{40} 100644$`, diff)
 }

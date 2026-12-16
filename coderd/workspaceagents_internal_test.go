@@ -1144,3 +1144,64 @@ func TestWriteAgentError(t *testing.T) {
 		})
 	}
 }
+
+func TestChatDiffLocalFileOlderAgent(t *testing.T) {
+	t.Parallel()
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+	var (
+		mCtrl        = gomock.NewController(t)
+		mDB          = dbmock.NewMockStore(mCtrl)
+		mCoordinator = tailnettest.NewMockCoordinator(mCtrl)
+		workspaceID  = uuid.New()
+		agentID      = uuid.New()
+		r            = chi.NewMux()
+		api          = API{
+			ctx: t.Context(),
+			Options: &Options{
+				AgentInactiveDisconnectTimeout: testutil.WaitShort,
+				Database:                       mDB,
+				Logger:                         logger,
+				DeploymentValues:               &codersdk.DeploymentValues{},
+			},
+			HTTPAuth: &HTTPAuthorizer{
+				Authorizer: &mockAuthorizer{},
+				Logger:     logger,
+			},
+		}
+	)
+	chatID := uuid.New()
+	var tailnetCoordinator tailnet.Coordinator = mCoordinator
+	api.TailnetCoordinator.Store(&tailnetCoordinator)
+	mAgentConn := agentconnmock.NewMockAgentConn(mCtrl)
+	mAgentConn.EXPECT().ReadFileInRoot(gomock.Any(), "/repo", "main.go", gomock.Any(), gomock.Any()).
+		Return(nil, "", codersdk.NewError(http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: []codersdk.ValidationError{{Field: "root", Detail: `Query param "root" is not a valid query param`}},
+		}))
+	api.agentProvider = fakeAgentProvider{agentConn: func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+		return mAgentConn, func() {}, nil
+	}}
+
+	mDB.EXPECT().GetChatByID(gomock.Any(), chatID).Return(database.Chat{
+		ID:          chatID,
+		OwnerID:     uuid.New(),
+		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
+	}, nil).AnyTimes()
+	mDB.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID}, nil).AnyTimes()
+	mDB.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
+		Return([]database.WorkspaceAgent{{
+			ID:               agentID,
+			ResourceID:       uuid.New(),
+			LifecycleState:   database.WorkspaceAgentLifecycleStateReady,
+			FirstConnectedAt: sql.NullTime{Valid: true, Time: dbtime.Now()},
+			LastConnectedAt:  sql.NullTime{Valid: true, Time: dbtime.Now()},
+		}}, nil).AnyTimes()
+	mCoordinator.EXPECT().Node(gomock.Any()).Return(nil).AnyTimes()
+
+	r.With(injectSystemActor, httpmw.ExtractChatParam(mDB)).Get("/chats/{chat}/diff/local-file", api.getChatDiffLocalFile)
+	rw := httptest.NewRecorder()
+	r.ServeHTTP(rw, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/chats/"+chatID.String()+"/diff/local-file?repo_root=/repo&path=main.go", nil))
+	require.Equal(t, http.StatusConflict, rw.Code)
+	require.Contains(t, rw.Body.String(), "Restart the workspace")
+}
