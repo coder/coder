@@ -60,6 +60,24 @@ func hashAuthorizeCall(actor Subject, action policy.Action, object Object) [32]b
 	return hashOut
 }
 
+// hashPrepareCall guarantees a unique hash for a given Prepare call: the same
+// subject (including its expanded roles, groups and scope), action and object
+// type. Partial evaluation reads nothing else, so equal hashes yield equivalent
+// prepared authorizers.
+func hashPrepareCall(actor Subject, action policy.Action, objectType string) [32]byte {
+	var hashOut [32]byte
+	hash := sha256.New()
+
+	// See hashAuthorizeCall for why this uses JSON.
+	enc := json.NewEncoder(hash)
+	_ = enc.Encode(actor)
+	_ = enc.Encode(action)
+	_ = enc.Encode(objectType)
+
+	copy(hashOut[:], hash.Sum(nil))
+	return hashOut
+}
+
 // SubjectType represents the type of subject in the RBAC system.
 type SubjectType string
 
@@ -806,9 +824,21 @@ type authCache struct {
 	// call.
 	// deterministic function.
 	cache *tlru.Cache[[32]byte, error]
+	// prepareCache is a cache of hashed Prepare inputs to the prepared
+	// (partially evaluated) authorizer. Prepared authorizers are safe for
+	// concurrent use, so concurrent requests can share them.
+	prepareCache *tlru.Cache[[32]byte, PreparedAuthorized]
 
 	authz Authorizer
 }
+
+// prepareCacheSize bounds the number of prepared authorizers kept by Cacher.
+// A prepared authorizer used only for SQL filters holds its partial queries,
+// tens of KiB. One that has also authorized objects in memory holds compiled
+// rego queries, hundreds of KiB. So this is far smaller than the Authorize
+// cache. Entries expire after a minute, so the bound only matters when many
+// distinct subjects are active at once.
+const prepareCacheSize = 1024
 
 // Cacher returns an Authorizer that can use a cache to short circuit duplicate
 // calls to the Authorizer. This is useful when multiple calls are made to the
@@ -816,13 +846,18 @@ type authCache struct {
 // This is a GLOBAL cache shared between all requests.
 // If no cache is found on the context, the Authorizer is called as normal.
 //
+// Prepare results are cached the same way, so the wrapped Authorizer's Prepare
+// must depend only on its subject, action and object type, and return a
+// PreparedAuthorized that is safe for concurrent use.
+//
 // Cacher is safe for multiple actors.
 func Cacher(authz Authorizer) Authorizer {
 	return &authCache{
 		authz: authz,
 		// In practice, this cache should never come close to filling since the
 		// authorization calls are kept for a minute at most.
-		cache: tlru.New[[32]byte](tlru.ConstantCost[error], 64*1024),
+		cache:        tlru.New[[32]byte](tlru.ConstantCost[error], 64*1024),
+		prepareCache: tlru.New[[32]byte](tlru.ConstantCost[PreparedAuthorized], prepareCacheSize),
 	}
 }
 
@@ -844,11 +879,25 @@ func (c *authCache) Authorize(ctx context.Context, subject Subject, action polic
 	return err
 }
 
-// Prepare returns the underlying PreparedAuthorized. The cache does not apply
-// to prepared authorizations. These should be using a SQL filter, and
-// therefore the cache is not needed.
+// Prepare returns a PreparedAuthorized for the subject, action and object
+// type, reusing one built in the last minute for an identical call. Partial
+// evaluation depends only on those inputs, and it is costly enough that list
+// endpoints building SQL filters spend most of their authorization time in it.
+// Errors are never cached.
 func (c *authCache) Prepare(ctx context.Context, subject Subject, action policy.Action, objectType string) (PreparedAuthorized, error) {
-	return c.authz.Prepare(ctx, subject, action, objectType)
+	prepareCacheKey := hashPrepareCall(subject, action, objectType)
+	if prepared, _, ok := c.prepareCache.Get(prepareCacheKey); ok {
+		return prepared, nil
+	}
+
+	prepared, err := c.authz.Prepare(ctx, subject, action, objectType)
+	if err != nil {
+		return nil, err
+	}
+	// In case there is a caching bug, bound the TTL to 1 minute, the same as
+	// Authorize results.
+	c.prepareCache.Set(prepareCacheKey, prepared, time.Minute)
+	return prepared, nil
 }
 
 // setRBACAttributes attaches the attributes added to all spans created by the
