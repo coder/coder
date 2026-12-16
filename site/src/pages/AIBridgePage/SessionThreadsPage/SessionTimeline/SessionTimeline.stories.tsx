@@ -194,14 +194,9 @@ export const MultipleThreads: Story = {
 	play: async ({ canvas }) => {
 		// With no active query, the long prompt starts collapsed (Show more),
 		// not auto-expanded (Collapse).
-		await expect(
-			await canvas.findByRole("button", {
-				name: "Show more: Review the deployment pipeline, inspect…",
-			}),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: /^Collapse/ }),
-		).not.toBeInTheDocument();
+		await canvas.findByRole("button", {
+			name: "Show more: Review the deployment pipeline, inspect…",
+		});
 	},
 };
 

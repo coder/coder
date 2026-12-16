@@ -142,8 +142,6 @@ export const CreatesOrganization: Story = {
 			canvas.getByRole("button", { name: "Create organization" }),
 		);
 
-		await expect(
-			body.findByText('Organization "new-org" created successfully.'),
-		).resolves.toBeInTheDocument();
+		await body.findByText('Organization "new-org" created successfully.');
 	},
 };
