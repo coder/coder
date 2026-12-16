@@ -1158,6 +1158,14 @@ func mcpOAuth2GrantBindingOf(c database.MCPServerConfig) mcpOAuth2GrantBinding {
 	}
 }
 
+// digest returns a short value that two bindings share only when all their
+// fields are equal. %q quotes each field, so text cannot move between fields
+// without changing the result.
+func (b mcpOAuth2GrantBinding) digest() string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", b))
+	return hex.EncodeToString(sum[:])
+}
+
 // @Summary Delete MCP server config
 // @ID delete-mcp-server-config
 // @Security CoderSessionToken
@@ -1230,17 +1238,18 @@ func (api *API) deleteMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) mcpServerOAuth2Connect(rw http.ResponseWriter, r *http.Request) {
-	authURL, ok := api.startMCPServerOAuth2Connect(rw, r, httpmw.APIKey(r).UserID)
+	startURL, ok := api.startMCPServerOAuth2Connect(rw, r, httpmw.APIKey(r).UserID)
 	if !ok {
 		return
 	}
-	http.Redirect(rw, r, authURL, http.StatusTemporaryRedirect)
+	http.Redirect(rw, r, startURL, http.StatusTemporaryRedirect)
 }
 
 // Starts the OAuth2 flow that connects an MCP server for a user and returns
-// the MCP server's OAuth2 authorization URL. The response sets a cookie that
-// the callback needs, so the flow completes only in the browser that sent
-// this request.
+// a Coder URL that continues the flow. The URL must be opened in a browser
+// that is logged in to Coder as the user who sent this request. Opening it
+// sets a cookie that the callback needs and redirects the browser to the MCP
+// server's OAuth2 authorization URL.
 //
 // @Summary Start MCP server OAuth2 connect for user
 // @ID start-mcp-server-oauth2-connect-for-user
@@ -1254,16 +1263,16 @@ func (api *API) mcpServerOAuth2Connect(rw http.ResponseWriter, r *http.Request) 
 // @Router /api/v2/organizations/{organization}/members/{user}/mcp-servers/{mcpserverconfig}/oauth2/connect [post]
 // @x-apidocgen {"skip": true}
 func (api *API) userMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Request) {
-	authURL, ok := api.startMCPServerOAuth2Connect(rw, r, httpmw.OrganizationMemberParam(r).UserID)
+	startURL, ok := api.startMCPServerOAuth2Connect(rw, r, httpmw.OrganizationMemberParam(r).UserID)
 	if !ok {
 		return
 	}
-	httpapi.Write(r.Context(), rw, http.StatusOK, codersdk.MCPServerOAuth2ConnectResponse{URL: authURL})
+	httpapi.Write(r.Context(), rw, http.StatusOK, codersdk.MCPServerOAuth2ConnectResponse{URL: startURL})
 }
 
 // startMCPServerOAuth2Connect starts an OAuth2 flow whose token is stored for
-// accountID and returns the authorization URL. It writes the response when it
-// returns false.
+// accountID and returns the URL that continueMCPServerOAuth2Connect serves.
+// It writes the response when it returns false.
 func (api *API) startMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Request, accountID uuid.UUID) (string, bool) {
 	ctx := r.Context()
 	config := httpmw.MCPServerConfigParam(r)
@@ -1289,30 +1298,34 @@ func (api *API) startMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Requ
 		return "", false
 	}
 
-	// The dashboard navigates a window of its own origin to this URL, so a
-	// javascript: URL would run as the dashboard.
-	if authURL, err := url.Parse(config.OAuth2AuthURL); err != nil || (authURL.Scheme != "http" && authURL.Scheme != "https") {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "MCP server OAuth2 authorization URL must use http or https.",
-		})
-		return "", false
-	}
-
 	// Do not start an authorization flow when its grant cannot be persisted.
 	if _, ok := api.authorizeConnectionAccount(rw, r, accountID); !ok {
 		return "", false
 	}
+	// The caller can read the server, which says nothing about the account
+	// that gets the token.
+	if accountID != httpmw.APIKey(r).UserID {
+		account, _, err := httpmw.UserRBACSubject(ctx, api.Database, accountID, rbac.ScopeAll)
+		if err != nil {
+			httpapi.InternalServerError(rw, err)
+			return "", false
+		}
+		if !api.HTTPAuth.AuthorizeContext(dbauthz.As(ctx, account), policy.ActionRead, config) {
+			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				Message: "This account cannot use this MCP server.",
+				Detail:  "Grant the account access to the MCP server, then start the connection again.",
+			})
+			return "", false
+		}
+	}
 
-	// Build the authorization URL. The frontend opens this in a popup.
-	// The callback URL is on our server; after the exchange we store
-	// the token and close the popup.
 	state := uuid.New().String()
 	// PKCE (RFC 7636) is required by many OAuth2 providers (e.g.
 	// Linear). We always send it because it is harmless when the
 	// server ignores it and essential when it does not.
 	verifier := oauth2.GenerateVerifier()
 	now := api.Clock.Now()
-	encrypted, err := jwtutils.Encrypt(ctx, api.MCPOAuth2ConnectKeyCache, &mcpOAuth2FlowClaims{
+	sealed, err := jwtutils.Encrypt(ctx, api.MCPOAuth2ConnectKeyCache, &mcpOAuth2FlowClaims{
 		RegisteredClaims: jwtutils.RegisteredClaims{
 			Issuer:    api.DeploymentID,
 			Expiry:    jwt.NewNumericDate(now.Add(cryptokeys.MCPOAuth2ConnectTokenDuration)),
@@ -1325,16 +1338,43 @@ func (api *API) startMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Requ
 		MCPServerConfigID: config.ID,
 		State:             state,
 		Verifier:          verifier,
-		ResourceBinding:   mcpOAuth2ResourceBinding(config.OAuth2Resource),
+		GrantBinding:      mcpOAuth2GrantBindingOf(config).digest(),
 	})
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return "", false
 	}
+	query := url.Values{mcpOAuth2FlowParam: {sealed}}
+	return api.AccessURL.String() + mcpServerOAuth2CallbackPath(config.ID) + "?" + query.Encode(), true
+}
+
+// continueMCPServerOAuth2Connect serves the URL that
+// startMCPServerOAuth2Connect returned. It stores the flow in a cookie of
+// the browser that opened the URL and redirects that browser to the MCP
+// server's OAuth2 authorization URL. The provider sends the browser back to
+// the same path, where the exchange stores the token and closes the popup.
+func (api *API) continueMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Request, config database.MCPServerConfig) {
+	ctx := r.Context()
+	sealed := r.URL.Query().Get(mcpOAuth2FlowParam)
+	flow, ok := api.mcpOAuth2Flow(ctx, sealed, config.ID)
+	if !ok {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "This OAuth2 flow is invalid or has expired. Start it again.",
+		})
+		return
+	}
+	if _, ok := api.authorizeConnectionCallback(rw, r, flow.StartedBy, flow.AccountID); !ok {
+		return
+	}
+	if flow.GrantBinding != mcpOAuth2GrantBindingOf(config).digest() {
+		writeMCPConfigSupersededDuringAuth(ctx, rw)
+		return
+	}
+
 	callbackPath := mcpServerOAuth2CallbackPath(config.ID)
 	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
 		Name:     mcpOAuth2FlowCookie,
-		Value:    encrypted,
+		Value:    sealed,
 		Path:     callbackPath,
 		MaxAge:   int(cryptokeys.MCPOAuth2ConnectTokenDuration.Seconds()),
 		HttpOnly: true,
@@ -1355,14 +1395,17 @@ func (api *API) startMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Requ
 		scopes = strings.Split(config.OAuth2Scopes, " ")
 	}
 	oauth2Config.Scopes = scopes
-	authOpts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}
+	authOpts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(flow.Verifier)}
 	if config.OAuth2Resource != "" {
 		authOpts = append(authOpts, oauth2.SetAuthURLParam("resource", config.OAuth2Resource))
 	}
-	return oauth2Config.AuthCodeURL(state, authOpts...), true
+	http.Redirect(rw, r, oauth2Config.AuthCodeURL(flow.State, authOpts...), http.StatusTemporaryRedirect)
 }
 
-const mcpOAuth2FlowCookie = "mcp_oauth2_flow"
+const (
+	mcpOAuth2FlowCookie = "mcp_oauth2_flow"
+	mcpOAuth2FlowParam  = "flow"
+)
 
 type mcpOAuth2FlowClaims struct {
 	jwtutils.RegisteredClaims
@@ -1372,41 +1415,54 @@ type mcpOAuth2FlowClaims struct {
 	MCPServerConfigID uuid.UUID `json:"mcp_server_config_id"`
 	State             string    `json:"state"`
 	Verifier          string    `json:"verifier"`
-	ResourceBinding   string    `json:"resource_binding"`
+	GrantBinding      string    `json:"grant_binding"`
 }
 
 func (c *mcpOAuth2FlowClaims) Validate(e jwt.Expected) error {
 	return c.RegisteredClaims.Validate(e)
 }
 
-func (api *API) mcpOAuth2CallbackFlow(r *http.Request, configID uuid.UUID) (mcpOAuth2FlowClaims, bool) {
-	ctx := r.Context()
-	cookie, err := r.Cookie(mcpOAuth2FlowCookie)
-	if err != nil {
-		return mcpOAuth2FlowClaims{}, false
-	}
+// mcpOAuth2Flow opens a sealed flow that was started for the MCP server
+// configID.
+func (api *API) mcpOAuth2Flow(ctx context.Context, sealed string, configID uuid.UUID) (mcpOAuth2FlowClaims, bool) {
 	var claims mcpOAuth2FlowClaims
-	err = jwtutils.Decrypt(ctx, api.MCPOAuth2ConnectKeyCache, cookie.Value, &claims, jwtutils.WithDecryptExpected(jwt.Expected{
+	err := jwtutils.Decrypt(ctx, api.MCPOAuth2ConnectKeyCache, sealed, &claims, jwtutils.WithDecryptExpected(jwt.Expected{
 		Issuer: api.DeploymentID,
 		Time:   api.Clock.Now(),
 	}))
 	if err != nil {
-		api.Logger.Debug(ctx, "could not decrypt MCP OAuth2 flow cookie", slog.Error(err))
+		api.Logger.Debug(ctx, "could not decrypt MCP OAuth2 flow", slog.Error(err))
 		return mcpOAuth2FlowClaims{}, false
 	}
-	if claims.MCPServerConfigID != configID || claims.State != r.URL.Query().Get("state") {
+	if claims.MCPServerConfigID != configID {
 		return mcpOAuth2FlowClaims{}, false
 	}
 	return claims, true
 }
 
-// Exchanges the authorization code for tokens and stores them.
+func (api *API) mcpOAuth2CallbackFlow(r *http.Request, configID uuid.UUID) (mcpOAuth2FlowClaims, bool) {
+	cookie, err := r.Cookie(mcpOAuth2FlowCookie)
+	if err != nil {
+		return mcpOAuth2FlowClaims{}, false
+	}
+	claims, ok := api.mcpOAuth2Flow(r.Context(), cookie.Value, configID)
+	if !ok || claims.State != r.URL.Query().Get("state") {
+		return mcpOAuth2FlowClaims{}, false
+	}
+	return claims, true
+}
+
+// Exchanges the authorization code for tokens and stores them. A request
+// with the flow parameter comes from the URL that the connect endpoint
+// returned: it sets the flow cookie and redirects to the MCP server's OAuth2
+// authorization URL.
 //
 // @Summary Handle MCP server OAuth2 callback
 // @ID handle-mcp-server-oauth2-callback
 // @Security CoderSessionToken
 // @Tags MCP
 // @Param mcpServer path string true "MCP server config ID" format(uuid)
+// @Param flow query string false "Sealed flow issued by the connect endpoint. Present only in the URL that the connect endpoint returns."
 // @Param code query string false "Authorization code issued by the provider. Required together with state on success."
 // @Param state query string false "Opaque state issued by the connect endpoint. Required together with code on success."
 // @Param error query string false "Provider error code. Present instead of code when authorization fails."
@@ -1462,6 +1518,11 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if r.URL.Query().Has(mcpOAuth2FlowParam) {
+		api.continueMCPServerOAuth2Connect(rw, r, config)
+		return
+	}
+
 	// Check if the OAuth2 provider returned an error (e.g., user
 	// denied consent).
 	if oauthError := r.URL.Query().Get("error"); oauthError != "" {
@@ -1511,11 +1572,12 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// RFC 8707 binds the code to the resource named in the authorization
-	// request. When an admin changed the resource since connect, fail before
-	// the exchange so the code is never redeemed for a resource the user did
-	// not authorize.
-	if flow.ResourceBinding != mcpOAuth2ResourceBinding(config.OAuth2Resource) {
+	// The flow carries every config field that a grant is bound to. When an
+	// admin changed one of them since connect, fail before the exchange so
+	// the code, the verifier, and the client credentials are never sent to
+	// an endpoint, client, or resource other than the one the flow was
+	// started for.
+	if flow.GrantBinding != mcpOAuth2GrantBindingOf(config).digest() {
 		writeMCPConfigSupersededDuringAuth(ctx, rw)
 		return
 	}
@@ -2119,17 +2181,6 @@ func validateMCPOAuth2ResourceRequest(ctx context.Context, rw http.ResponseWrite
 		return false
 	}
 	return true
-}
-
-// mcpOAuth2ResourceBinding returns the flow cookie claim that ties an
-// authorization flow to the resource indicator it requested. A digest keeps
-// the cookie short for any URI. No resource maps to an empty value.
-func mcpOAuth2ResourceBinding(resource string) string {
-	if resource == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(resource))
-	return hex.EncodeToString(sum[:])
 }
 
 // mcpOAuth2ResourceIndicator picks the RFC 8707 resource indicator for

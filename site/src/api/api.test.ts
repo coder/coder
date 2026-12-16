@@ -697,7 +697,7 @@ describe("api.ts", () => {
 
 		it("starts an MCP server sign-in with a POST to the member-nested path", async () => {
 			const response: TypesGen.MCPServerOAuth2ConnectResponse = {
-				url: "https://auth.example.com/authorize",
+				url: "https://coder.example.com/mcp-connect",
 			};
 			vi.spyOn(axiosInstance, "post").mockResolvedValueOnce({ data: response });
 

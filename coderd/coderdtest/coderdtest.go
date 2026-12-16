@@ -1674,20 +1674,28 @@ func RequestExternalAuthCallback(t testing.TB, providerID string, client *coders
 }
 
 // StartMCPServerOAuth2Connect starts an MCP server OAuth2 connect flow for
-// userID. It returns the provider's authorization URL and the flow cookie
-// that the callback endpoint needs.
+// userID and opens the returned URL as client. It returns the provider's
+// authorization URL and the flow cookie that the callback endpoint needs.
 func StartMCPServerOAuth2Connect(t testing.TB, client *codersdk.Client, organizationID, configID, userID uuid.UUID) (*url.URL, *http.Cookie) {
 	t.Helper()
 
-	res, err := client.Request(context.Background(), http.MethodPost,
-		fmt.Sprintf("/api/v2/organizations/%s/members/%s/mcp-servers/%s/oauth2/connect", organizationID, userID, configID), nil)
+	ctx := context.Background()
+	resp, err := client.UserMCPServerOAuth2Connect(ctx, organizationID, userID.String(), configID)
+	require.NoError(t, err)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resp.URL, nil)
+	require.NoError(t, err)
+	req.Header.Set(codersdk.SessionTokenHeader, client.SessionToken())
+	browser := *client.HTTPClient
+	browser.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	res, err := browser.Do(req)
 	require.NoError(t, err)
 	defer res.Body.Close()
-	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
 
-	var resp codersdk.MCPServerOAuth2ConnectResponse
-	require.NoError(t, json.NewDecoder(res.Body).Decode(&resp))
-	authURL, err := url.Parse(resp.URL)
+	authURL, err := res.Location()
 	require.NoError(t, err)
 	for _, cookie := range res.Cookies() {
 		if cookie.Name == "mcp_oauth2_flow" {

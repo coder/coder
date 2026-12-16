@@ -279,13 +279,22 @@ Enable it only for first-party or trusted internal MCP servers.
 
 ## Permissions
 
-| Action                    | Required role                     |
-|---------------------------|-----------------------------------|
-| Create, update, or delete | Organization admin                |
-| View enabled servers      | Member granted through ACL        |
-| OAuth2 connect            | Member granted through ACL        |
-| OAuth2 disconnect         | Token owner, Owner, or User Admin |
-| Manage ACLs               | Organization admin                |
+| Action                               | Required role                     |
+|--------------------------------------|-----------------------------------|
+| Create, update, or delete            | Organization admin                |
+| View enabled servers                 | Member granted through ACL        |
+| OAuth2 connect                       | Member granted through ACL        |
+| OAuth2 connect for a service account | Owner or User Admin               |
+| OAuth2 disconnect                    | Token owner, Owner, or User Admin |
+| Manage ACLs                          | Organization admin                |
+
+An Owner, or a User Admin who can view the server, can connect a server for a [service account](../../admin/users/headless-auth.md) through the API: `POST /api/v2/organizations/{organization}/members/{user}/mcp-servers/{id}/oauth2/connect`, where `{user}` is the service account.
+The service account must be able to view the server, which [access control](#access-control) decides.
+Otherwise, the request returns a 400 status code.
+Open the `url` from the response in a browser that is logged in to Coder as the user who sent the request.
+The browser goes to the OAuth2 provider, and the service account gets the access of the provider account that logs in there.
+Finish the flow within 10&nbsp;minutes of the request.
+If the flow takes longer, send the request again.
 
 Disconnect only needs a valid session: users removed from the ACL or the organization can still delete their stored token and revoke the provider grant.
 An Owner, or a User Admin who can view the server, can remove an organization member's stored token through the API: `DELETE /api/v2/organizations/{organization}/members/{user}/mcp-servers/{id}/oauth2/disconnect`.

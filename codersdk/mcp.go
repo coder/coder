@@ -21,16 +21,15 @@ func (c *Client) MCPServerOAuth2ConnectURL(organizationID, id uuid.UUID) string 
 }
 
 type MCPServerOAuth2ConnectResponse struct {
-	// URL is the provider's authorization URL. The browser that visits it
-	// must hold the cookie set by this response.
+	// URL starts the flow in the browser that opens it. The browser must be
+	// logged in to Coder as the user who sent the request.
 	URL string `json:"url"`
 }
 
 // UserMCPServerOAuth2Connect starts the OAuth2 flow that connects an MCP
-// server for user, who must be the caller or a service account. The callback
-// needs the cookie that the response sets, so the flow completes only in the
-// HTTP client that sent this request. A browser that is handed the returned
-// URL fails at the callback.
+// server for user, who must be the caller or a service account. The flow
+// continues at the returned URL, in any browser that is logged in to Coder
+// as the caller.
 func (c *Client) UserMCPServerOAuth2Connect(ctx context.Context, organizationID uuid.UUID, user string, id uuid.UUID) (MCPServerOAuth2ConnectResponse, error) {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/members/%s/mcp-servers/%s/oauth2/connect", organizationID, user, id), nil)
 	if err != nil {

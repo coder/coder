@@ -449,6 +449,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Sealed flow issued by the connect endpoint. Present only in the URL that the connect endpoint returns.",
+                        "name": "flow",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Authorization code issued by the provider. Required together with state on success.",
                         "name": "code",
                         "in": "query"
@@ -30025,7 +30031,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "url": {
-                    "description": "URL is the provider's authorization URL. The browser that visits it\nmust hold the cookie set by this response.",
+                    "description": "URL starts the flow in the browser that opens it. The browser must be\nlogged in to Coder as the user who sent the request.",
                     "type": "string"
                 }
             }

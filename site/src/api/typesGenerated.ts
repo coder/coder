@@ -7628,8 +7628,8 @@ export const MCPServerOAuth2ClientRegistrations: MCPServerOAuth2ClientRegistrati
 // From codersdk/mcp.go
 export interface MCPServerOAuth2ConnectResponse {
 	/**
-	 * URL is the provider's authorization URL. The browser that visits it
-	 * must hold the cookie set by this response.
+	 * URL starts the flow in the browser that opens it. The browser must be
+	 * logged in to Coder as the user who sent the request.
 	 */
 	readonly url: string;
 }

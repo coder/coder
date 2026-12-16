@@ -12133,9 +12133,9 @@ Deprecated: Use `mapping` instead.|
 
 ### Properties
 
-| Name  | Type   | Required | Restrictions | Description                                                                                                    |
-|-------|--------|----------|--------------|----------------------------------------------------------------------------------------------------------------|
-| `url` | string | false    |              | URL is the provider's authorization URL. The browser that visits it must hold the cookie set by this response. |
+| Name  | Type   | Required | Restrictions | Description                                                                                                                |
+|-------|--------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------|
+| `url` | string | false    |              | URL starts the flow in the browser that opens it. The browser must be logged in to Coder as the user who sent the request. |
 
 ## codersdk.MCPServerOAuth2DisconnectResponse
 

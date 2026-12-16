@@ -23,14 +23,14 @@ const dispatchComplete = (
 };
 
 // jsdom navigates a window only to a fragment of its current URL, so the
-// popup starts on the provider's page.
-const providerURL = "https://auth.example.com/authorize";
+// popup starts on the page of the URL that the connect request returns.
+const popupURL = "https://coder.example.com/mcp-connect";
 
 // An iframe's window stands in for the popup so the hook sees a real
 // Window. jsdom does not implement Window.closed, so closing defines it.
 const createPopup = () => {
 	const iframe = document.createElement("iframe");
-	iframe.src = providerURL;
+	iframe.src = popupURL;
 	document.body.appendChild(iframe);
 	const popup = iframe.contentWindow;
 	if (!popup) {
@@ -45,7 +45,7 @@ const createPopup = () => {
 const mockConnect = () =>
 	vi
 		.spyOn(API.experimental, "connectMCPServerOAuth2")
-		.mockResolvedValue({ url: `${providerURL}#flow` });
+		.mockResolvedValue({ url: `${popupURL}#flow` });
 
 const renderFlow = () => {
 	const onAuthComplete = vi.fn();
