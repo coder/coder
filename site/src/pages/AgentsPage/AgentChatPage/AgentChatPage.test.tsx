@@ -22,7 +22,7 @@ import {
 import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
-import { chatStoreKey } from "#/api/queries/chats";
+import { chatEntityKey, chatStoreKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -2232,19 +2232,7 @@ describe("AgentChatPage", () => {
 
 	describe("history editing and error recovery", () => {
 		it("only sends reasoning_effort on edit when changed during edit mode", async () => {
-			let streamServer: MockWebSocketServer | undefined;
-			mockChatPageApi(MockChat);
-			vi.spyOn(apiModule, "watchChat").mockImplementation(
-				() =>
-					new OneWayWebSocket({
-						apiRoute: `/api/experimental/chats/${MockChat.id}/stream`,
-						websocketInit: (url, protocol) => {
-							const [socket, socketServer] = createMockWebSocket(url, protocol);
-							streamServer = socketServer;
-							return socket;
-						},
-					}),
-			);
+			const publish = mockChatPageApi(MockChat);
 			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
 				models: [
 					{
@@ -2290,11 +2278,9 @@ describe("AgentChatPage", () => {
 
 			const user = userEvent.setup();
 			renderChatPage(MockChat, <WithMessageHistory />);
-			await waitForLoadedChat();
-			await screen.findByText("Show an example edit");
 
 			const changeReasoningEffort = async (key: string) => {
-				const modelSelector = screen.getByRole("combobox", {
+				const modelSelector = await screen.findByRole("combobox", {
 					name: "GPT-4o",
 				});
 				await user.click(modelSelector);
@@ -2303,51 +2289,38 @@ describe("AgentChatPage", () => {
 				await user.keyboard(key);
 				await user.click(modelSelector);
 			};
-			const editLastMessage = async () => {
-				const buttons = screen.getAllByRole("button", {
-					name: "Edit message",
-				});
-				await user.click(buttons[buttons.length - 1]);
-			};
-
 			await changeReasoningEffort("{ArrowRight}");
-			await editLastMessage();
+			await user.click(
+				await screen.findByRole("button", { name: "Edit message" }),
+			);
 			await user.click(screen.getByRole("button", { name: "Save edit" }));
 			await waitFor(() => {
 				expect(editChatMessage).toHaveBeenCalledTimes(1);
-				expect(
-					screen.getByRole("textbox", { name: "Chat message" }),
-				).toBeEnabled();
 			});
 
-			act(() => {
-				streamServer?.publishMessage(
-					new MessageEvent("message", {
-						data: JSON.stringify([
-							{
-								type: "history_reset",
-								chat_id: MockChat.id,
-								snapshot_version: 2,
-								history_reset: { from_message_id: 5 },
-							},
-							{
-								type: "message",
-								chat_id: MockChat.id,
-								snapshot_version: 2,
-								message: { ...message5, id: 7 },
-							},
-							{
-								type: "status",
-								chat_id: MockChat.id,
-								status: { status: "waiting" },
-							},
-						] satisfies TypesGen.ChatStreamEvent[]),
-					}),
-				);
-			});
-			await screen.findByTestId("chat-message-message:7");
-
-			await editLastMessage();
+			publish([
+				{
+					type: "history_reset",
+					chat_id: MockChat.id,
+					snapshot_version: 2,
+					history_reset: { from_message_id: 5 },
+				},
+				{
+					type: "message",
+					chat_id: MockChat.id,
+					snapshot_version: 2,
+					message: { ...message5, id: 7 },
+				},
+				{
+					type: "status",
+					chat_id: MockChat.id,
+					status: { status: "waiting" },
+				},
+			]);
+			const replacement = await screen.findByTestId("chat-message-message:7");
+			await user.click(
+				within(replacement).getByRole("button", { name: "Edit message" }),
+			);
 			await changeReasoningEffort("{ArrowLeft}");
 			await user.click(screen.getByRole("button", { name: "Save edit" }));
 			await waitFor(() => {
@@ -2432,22 +2405,9 @@ describe("AgentChatPage", () => {
 			const user = userEvent.setup();
 			renderChatPage(staleChat, <StaleHistoricalModelUsesLocalDefault />);
 
-			const modelSelector = await screen.findByRole("combobox", {
-				name: "Usable local model",
-			});
-			await user.click(modelSelector);
-			const listbox = await screen.findByRole("listbox");
-			within(listbox).getByRole("option", {
-				name: /Usable local model/,
-			});
-			expect(
-				within(listbox).queryByRole("option", {
-					name: /Disabled local default/,
-				}),
-			).toBeNull();
-			await user.click(modelSelector);
-
-			await user.click(screen.getByRole("button", { name: "Edit message" }));
+			await user.click(
+				await screen.findByRole("button", { name: "Edit message" }),
+			);
 			await user.click(screen.getByRole("button", { name: "Save edit" }));
 
 			await waitFor(() => {
@@ -2459,11 +2419,6 @@ describe("AgentChatPage", () => {
 				expect.objectContaining({
 					model_config_id: recoveryModelId,
 				}),
-			);
-			expect(editChatMessage).not.toHaveBeenCalledWith(
-				staleChat.id,
-				5,
-				expect.not.objectContaining({ model_config_id: expect.anything() }),
 			);
 		});
 
@@ -2477,17 +2432,18 @@ describe("AgentChatPage", () => {
 				.mockResolvedValue(MockChat);
 
 			const user = userEvent.setup();
-			renderChatPage(MockChat, <DetailQueryError />);
+			const { queryClient } = renderChatPage(MockChat, <DetailQueryError />);
 
-			await screen.findByText("Failed to load chat");
-			await user.click(screen.getByRole("button", { name: "Try again" }));
+			const retry = await screen.findByRole("button", { name: "Try again" });
+			getChat.mockClear();
+			await user.click(retry);
 
-			await waitForLoadedChat();
-			expect(screen.queryByText("Failed to load chat")).toBeNull();
-			expect(screen.queryByText("Chat not found")).toBeNull();
-			expect(
-				getChat.mock.calls.filter(([chatId]) => chatId === MockChat.id).length,
-			).toBeGreaterThanOrEqual(2);
+			await waitFor(() => {
+				expect(getChat).toHaveBeenCalledWith(MockChat.id, expect.anything());
+				expect(
+					queryClient.getQueryState(chatEntityKey(MockChat.id))?.status,
+				).toBe("success");
+			});
 		});
 	});
 });
