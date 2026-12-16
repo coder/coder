@@ -9165,6 +9165,16 @@ func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("NoActorSkipsRead", func(t *testing.T) {
+		t.Parallel()
+
+		// No GetChatByID expectation: a missing actor must fail before the
+		// chat is read, so a missing chat cannot mask ErrNoActor.
+		q, _ := newStore(t, allowAll)
+		_, err := q.GetChatQueuedMessageHead(context.Background(), chat.ID)
+		require.ErrorIs(t, err, dbauthz.ErrNoActor)
+	})
+
 	t.Run("IdentityMatchesChatRBACObject", func(t *testing.T) {
 		t.Parallel()
 

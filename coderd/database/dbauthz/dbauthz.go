@@ -236,6 +236,9 @@ func (c *chatIdentityCache) Load(id uuid.UUID) (chatIdentity, bool) {
 //
 // Slow path: fetch the chat and authorize against it.
 func (q *querier) authorizeChatByID(ctx context.Context, chatID uuid.UUID, action policy.Action) error {
+	if _, ok := ActorFromContext(ctx); !ok {
+		return ErrNoActor
+	}
 	if identity, ok := q.txChatIdentities.Load(chatID); ok {
 		if err := q.authorizeContext(ctx, action, identity); err == nil {
 			return nil
@@ -248,8 +251,11 @@ func (q *querier) authorizeChatByID(ctx context.Context, chatID uuid.UUID, actio
 	if err != nil {
 		return err
 	}
+	if err := q.authorizeContext(ctx, action, chat); err != nil {
+		return err
+	}
 	q.rememberSnapshotChat(chat)
-	return q.authorizeContext(ctx, action, chat)
+	return nil
 }
 
 // rememberLockedChat remembers a chat that is row-locked or inserted by the
