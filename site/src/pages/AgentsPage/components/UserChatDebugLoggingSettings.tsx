@@ -45,7 +45,8 @@ export const UserChatDebugLoggingSettings: React.FC<
 						<p className="m-0">
 							Save a detailed trace of your chats: each turn plus the raw API
 							requests and responses sent to the model provider. Useful for
-							troubleshooting unexpected model behavior.
+							troubleshooting unexpected model behavior. Model errors without a
+							known cause are recorded even when this is off.
 						</p>
 					)}
 				</div>
