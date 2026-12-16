@@ -149,6 +149,7 @@ func TestConfigSSH(t *testing.T) {
 	matches := []struct {
 		match, write string
 	}{
+		{match: `"test-coder.*"`, write: "yes"},
 		{match: "Continue?", write: "yes"},
 	}
 	for _, m := range matches {
@@ -339,6 +340,25 @@ func TestConfigSSH_RejectsUnsafeServerConfig(t *testing.T) {
 	}
 }
 
+func TestConfigSSH_OverrideLegacyHostnames(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{HostnamePrefix: "old+", HostnameSuffix: "old,internal"},
+	})
+	_ = coderdtest.CreateFirstUser(t, client)
+	path := sshConfigFileName(t)
+	for _, args := range [][]string{{"--ssh-host-prefix=", "--hostname-suffix=work.example"}, {"--use-previous-options"}} {
+		inv, root := clitest.New(t, append([]string{"config-ssh", "--yes", "--ssh-config-file", path}, args...)...)
+		clitest.SetupConfig(t, client, root)
+		require.NoError(t, inv.Run())
+		config := sshConfigFileRead(t, path)
+		require.Contains(t, config, "Host *.work.example\n")
+		require.NotContains(t, config, "old+")
+		require.NotContains(t, config, "old,internal")
+	}
+}
+
 func TestConfigSSH_DeploymentOptions(t *testing.T) {
 	t.Parallel()
 
@@ -392,6 +412,100 @@ func TestConfigSSH_DeploymentOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfigSSH_DeploymentHostnameSuffix(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("See coder/internal#117")
+	}
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{HostnameSuffix: "com"},
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+		Name:           "dev",
+	}).WithAgent().Do()
+
+	run := func(t *testing.T, sshConfigPath string, args []string, matches ...string) {
+		t.Helper()
+		inv, root := clitest.New(t, append([]string{"config-ssh", "--ssh-config-file", sshConfigPath}, args...)...)
+		clitest.SetupConfig(t, client, root)
+		var stdin, stdout bytes.Buffer
+		for i := 1; i < len(matches); i += 2 {
+			_, _ = fmt.Fprintln(&stdin, matches[i])
+		}
+		inv.Stdin, inv.Stdout = &stdin, &stdout
+		require.NoError(t, inv.Run())
+		require.Zero(t, stdin.Len(), "not all answers were consumed: %s", stdout.String())
+		if len(matches) == 0 {
+			require.NotContains(t, stdout.String(), "Allow?")
+		}
+		for i := 0; i < len(matches); i += 2 {
+			require.Contains(t, stdout.String(), matches[i])
+		}
+	}
+
+	t.Run("Decline", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		run(t, path, nil, `"*.com"`, "no", "Continue?", "yes")
+		require.NotContains(t, sshConfigFileRead(t, path), "*.com")
+	})
+
+	t.Run("AllowThenNoPrompt", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		run(t, path, nil, `"*.com"`, "yes", "Continue?", "yes")
+		require.Contains(t, sshConfigFileRead(t, path), "Host *.com\n")
+		// Each run uses a new global config path, so the section still changes.
+		run(t, path, nil, "Continue?", "yes")
+		require.Contains(t, sshConfigFileRead(t, path), "Host *.com\n")
+	})
+
+	t.Run("IndividualHostDoesNotApproveWildcard", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		run(t, path, []string{"--no-wildcard", "--yes"})
+		require.Contains(t, sshConfigFileRead(t, path), "Host dev.com\n")
+		run(t, path, nil, "Use new options?", "yes", `"*.com"`, "no", "Continue?", "yes")
+		require.NotContains(t, sshConfigFileRead(t, path), "Host *.com\n")
+	})
+
+	t.Run("IndividualPrefixDoesNotApproveSuffix", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		// A previous prefix entry for workspace com has the same name
+		// as the proposed suffix entry for workspace dev.
+		sshConfigFileCreate(t, path, strings.NewReader(`# ------------START-CODER-----------
+# :no-wildcard=true
+Host dev.com
+	ProxyCommand coder ssh --stdio --ssh-host-prefix dev. %h
+# ------------END-CODER------------
+`))
+		run(t, path, []string{"--no-wildcard"}, `"dev.com"`, "no", "Continue?", "yes")
+		require.NotContains(t, sshConfigFileRead(t, path), "--hostname-suffix com")
+	})
+
+	t.Run("IndividualHostWithoutProxy", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		args := []string{"--no-wildcard", "--skip-proxy-command"}
+		run(t, path, args, `"dev.com"`, "yes", "Continue?", "yes")
+		run(t, path, args)
+		require.Contains(t, sshConfigFileRead(t, path), "Host dev.com\n")
+	})
+
+	t.Run("FlagNoPrompt", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		run(t, path, []string{"--hostname-suffix", "com"}, "Continue?", "yes")
+		require.Contains(t, sshConfigFileRead(t, path), "Host *.com\n")
+	})
 }
 
 func TestConfigSSH_MissingDirectory(t *testing.T) {
