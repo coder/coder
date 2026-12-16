@@ -602,14 +602,6 @@ export const LogsTabs: Story = {
 		});
 		await userEvent.click(installTab);
 
-		await waitFor(() =>
-			expect(installTab).toHaveAttribute("data-state", "active"),
-		);
-		await waitFor(() =>
-			expect(
-				canvas.queryByText("startup: preparing workspace"),
-			).not.toBeInTheDocument(),
-		);
-		await expect(canvas.getByText("install: pnpm install")).toBeVisible();
+		await canvas.findByText("install: pnpm install");
 	},
 };

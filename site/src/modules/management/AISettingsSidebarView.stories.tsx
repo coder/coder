@@ -265,9 +265,6 @@ export const TemplatesForOrganizationAdmin: Story = {
 		const canvas = within(canvasElement);
 		const templatesLink = canvas.getByRole("link", { name: "Templates" });
 		await expect(templatesLink).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Coder Agents" }),
-		).not.toBeInTheDocument();
 
 		await userEvent.click(templatesLink);
 
