@@ -47,6 +47,20 @@ func newMetricsCache(t *testing.T, log slog.Logger, clock quartz.Clock, interval
 	return cache, db
 }
 
+func TestCache_ZeroValue(t *testing.T) {
+	t.Parallel()
+
+	var cache metricscache.Cache
+	id := uuid.New()
+	_, ok := cache.DeploymentStats()
+	require.False(t, ok)
+	owners, ok := cache.TemplateWorkspaceOwners(id)
+	require.False(t, ok)
+	require.Equal(t, -1, owners)
+	requireBuildTimeStatsEmpty(t, cache.TemplateBuildTimeStats(id))
+	require.NoError(t, cache.Close())
+}
+
 func TestCache_TemplateWorkspaceOwners(t *testing.T) {
 	t.Parallel()
 
