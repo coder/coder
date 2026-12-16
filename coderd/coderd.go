@@ -2358,11 +2358,9 @@ type API struct {
 	// providers directly. Registered by coderd at startup once aibridged is
 	// wired in-memory.
 	AIBridgeTransportFactory atomic.Pointer[aibridge.TransportFactory]
-	// AIGatewayReloadProviders, when non-nil, reloads the embedded AI
-	// Gateway's providers from the database and returns once requests use
-	// them, so a caller can send a request that sees a just-saved provider.
-	// Registered by the embedded gateway at startup.
-	AIGatewayReloadProviders atomic.Pointer[aibridged.ProviderReloadFunc]
+	// aiGatewayReloadProviders backs ReloadAIGatewayProviders. Set by
+	// RegisterAIGatewayProviderReload once the embedded gateway starts.
+	aiGatewayReloadProviders atomic.Pointer[func(context.Context) ([]aibridged.ProviderOutcome, error)]
 	// aiGatewayHandler is the in-memory AI Gateway HTTP handler
 	// (no prefix stripping). Set by RegisterInMemoryAIBridgedHTTPHandler,
 	// used by the enterprise /api/v2/aibridge and /api/v2/ai-gateway

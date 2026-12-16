@@ -22,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridged/aibridgedmock"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func TestProviderRPCReloaderPublication(t *testing.T) {
@@ -98,4 +99,40 @@ func TestProviderRPCReloaderReloadsDoNotOverlap(t *testing.T) {
 	}
 	wg.Wait()
 	require.False(t, overlapped.Load(), "reloads must run one at a time")
+}
+
+// TestProviderRPCReloaderWaitHonorsContext pins that a caller waiting behind a
+// running reload returns when its own context ends, rather than waiting for a
+// reload it does not control.
+func TestProviderRPCReloaderWaitHonorsContext(t *testing.T) {
+	t.Parallel()
+
+	fetchStarted := make(chan struct{})
+	releaseFetch := make(chan struct{})
+	client := aibridgedmock.NewMockDRPCClient(gomock.NewController(t))
+	client.EXPECT().GetAIProviders(gomock.Any(), gomock.Any()).Times(1).DoAndReturn(
+		func(context.Context, *proto.GetAIProvidersRequest) (*proto.GetAIProvidersResponse, error) {
+			close(fetchStarted)
+			<-releaseFetch
+			return &proto.GetAIProvidersResponse{}, nil
+		})
+	reloader := makeProviderRPCReloader(func(context.Context, []aibridge.Provider) error {
+		return nil
+	}, func(context.Context) (aibridged.DRPCClient, error) {
+		return client, nil
+	}, codersdk.AIBridgeConfig{}, slogtest.Make(t, nil), nil, nil)
+
+	runningReloadErr := make(chan error, 1)
+	go func() {
+		runningReloadErr <- reloader.Reload(t.Context())
+	}()
+	testutil.TryReceive(testutil.Context(t, testutil.WaitShort), t, fetchStarted)
+
+	waitCtx, cancelWait := context.WithCancel(t.Context())
+	cancelWait()
+	_, err := reloader.ReloadProviders(waitCtx)
+	require.ErrorIs(t, err, context.Canceled)
+
+	close(releaseFetch)
+	require.NoError(t, testutil.RequireReceive(testutil.Context(t, testutil.WaitShort), t, runningReloadErr))
 }

@@ -264,8 +264,6 @@ func TestAIGatewayReloadProviders(t *testing.T) {
 	require.NoError(t, err)
 
 	aibridgedtest.StartTestAIBridgeDaemonWithPubsub(ctx, t, api.AGPL, nil, pubsub.NewInMemory())
-	reloadProviders := api.AGPL.AIGatewayReloadProviders.Load()
-	require.NotNil(t, reloadProviders, "the embedded gateway should register its provider reload")
 
 	routedUpstream := func() string {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, client.URL.String()+"/api/v2/ai-gateway/primary/v1/models", nil)
@@ -286,7 +284,7 @@ func TestAIGatewayReloadProviders(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, upstreamA.name, routedUpstream(), "the gateway must not see the update before it reloads")
 
-	outcomes, err := (*reloadProviders)(ctx)
+	outcomes, err := api.AGPL.ReloadAIGatewayProviders(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []aibridged.ProviderOutcome{{
 		Name:   "primary",

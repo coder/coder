@@ -40,7 +40,8 @@ func StartTestAIBridgeDaemon(
 // StartTestAIBridgeDaemonWithPubsub is StartTestAIBridgeDaemon with an
 // explicit pubsub for the provider-reload subscription. A pubsub that is
 // disconnected from api.Pubsub cuts the daemon off from provider change
-// events, leaving the initial synchronous load as its only route source.
+// events, leaving the initial load and [coderd.API.ReloadAIGatewayProviders]
+// as its only route sources.
 func StartTestAIBridgeDaemonWithPubsub(
 	ctx context.Context,
 	t testing.TB,
