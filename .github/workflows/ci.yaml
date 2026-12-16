@@ -1028,8 +1028,6 @@ jobs:
         env:
           PG_WORKERS: ${{ github.repository_owner == 'coder' && '8' || '2' }}
           PG_SOCKETS: ${{ runner.temp }}/pg-sockets
-          TEST_PG_SHARDS: "1"
-          TEST_PG_SHARD_PARALLEL: "1"
         with:
           postgres-version: "17"
           test-parallelism-packages: "8"
@@ -1106,8 +1104,6 @@ jobs:
         env:
           PG_WORKERS: ${{ github.repository_owner == 'coder' && '4' || '2' }}
           PG_SOCKETS: ${{ runner.temp }}/pg-sockets
-          TEST_PG_SHARDS: "1"
-          TEST_PG_SHARD_PARALLEL: "1"
         with:
           postgres-version: "17"
           test-parallelism-packages: "8"
