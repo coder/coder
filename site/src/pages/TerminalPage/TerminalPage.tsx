@@ -37,14 +37,13 @@ const commandFromLink = (searchParams: URLSearchParams): string | undefined =>
 	isFramed() ? undefined : searchParams.get("command") || undefined;
 
 type TerminalPageHeadProps = {
-	workspace: Workspace | undefined;
+	workspace: Workspace;
 	agent: WorkspaceAgent | undefined;
 	containerName: string | undefined;
 	app: WorkspaceApp | undefined;
 	shellTitle: string;
 };
 
-// Sets the page's title and, for an app's terminal, its icon.
 const TerminalPageHead: React.FC<TerminalPageHeadProps> = ({
 	workspace,
 	agent,
@@ -77,11 +76,8 @@ const TerminalPageHead: React.FC<TerminalPageHeadProps> = ({
 		};
 	}, [appIcon]);
 
-	if (!workspace) {
-		return null;
-	}
-	// A title set by the shell wins. Otherwise name the agent only when the
-	// workspace has several, so the common single-agent title stays short.
+	// Name the agent only when the workspace has several, so the common
+	// single-agent title stays short.
 	const context = [
 		getWorkspaceAgents(workspace).length > 1 ? agent?.name : undefined,
 		containerName,
@@ -250,13 +246,15 @@ const TerminalPage: React.FC = () => {
 
 	return (
 		<ThemeOverride theme={theme}>
-			<TerminalPageHead
-				workspace={workspace.data}
-				agent={workspaceAgent}
-				containerName={containerName}
-				app={app}
-				shellTitle={shellTitle}
-			/>
+			{workspace.data && (
+				<TerminalPageHead
+					workspace={workspace.data}
+					agent={workspaceAgent}
+					containerName={containerName}
+					app={app}
+					shellTitle={shellTitle}
+				/>
+			)}
 
 			<div className="flex flex-col h-screen" data-status={connectionStatus}>
 				<WorkspaceTerminal
