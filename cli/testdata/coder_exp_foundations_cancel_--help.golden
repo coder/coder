@@ -1,0 +1,23 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations cancel [flags] <name> <build>
+
+  Cancel a build of a foundation
+
+  The build is named by its number or ID. Without --force, a build that a
+  provisioner holds ends when the provisioner returns. Canceling a Plan needs
+  the update permission on the foundation; an Apply or a Destroy needs apply.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --force bool
+          End the build at once, and have its provisioner kill Terraform.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

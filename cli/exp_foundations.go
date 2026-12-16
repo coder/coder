@@ -33,6 +33,8 @@ func (r *RootCmd) foundationsCommand() *serpent.Command {
 			r.foundationsPlan(),
 			r.foundationsApply(),
 			r.foundationsDestroy(),
+			r.foundationsBuilds(),
+			r.foundationsCancel(),
 		},
 	}
 }

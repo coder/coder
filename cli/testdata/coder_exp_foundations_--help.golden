@@ -10,6 +10,8 @@ USAGE:
 
 SUBCOMMANDS:
     apply       Apply a plan of a foundation
+    builds      List the builds of a foundation, newest first
+    cancel      Cancel a build of a foundation
     create      Create a foundation
     delete      Delete a foundation
     destroy     Destroy the resources of a foundation
