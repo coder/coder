@@ -550,7 +550,7 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 
 	setup := func(t *testing.T) (
 		context.Context, tailnet.CloserWaiter, *homeDERPCoordinatee,
-		chan *proto.CoordinateRequest, chan *proto.CoordinateResponse,
+		chan *proto.CoordinateRequest, func(id uuid.UUID),
 	) {
 		ctx := testutil.Context(t, testutil.WaitShort)
 		logger := testutil.Logger(t)
@@ -562,37 +562,56 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 		mCoord.EXPECT().Coordinate(gomock.Any(), agentID, gomock.Any(), auth).
 			Times(1).Return(reqs, resps)
 		fConn := &homeDERPCoordinatee{
-			awaiting: make(chan context.Context, 1),
+			awaiting: make(chan context.Context, 10),
 			ready:    make(chan bool),
 		}
 		ctrl := tailnet.NewAgentCoordinationController(logger, fConn)
 		uut := ctrl.New(tailnet.NewInMemoryCoordinatorClient(logger, agentID, auth, mCoord))
 		t.Cleanup(func() { _ = uut.Close(context.Background()) })
 
-		nk, err := key.NewNode().Public().MarshalBinary()
-		require.NoError(t, err)
-		dk, err := key.NewDisco().Public().MarshalText()
-		require.NoError(t, err)
-		clientID := uuid.UUID{1}
-		testutil.RequireSend(ctx, t, resps, &proto.CoordinateResponse{
-			PeerUpdates: []*proto.CoordinateResponse_PeerUpdate{{
-				Id:   clientID[:],
-				Kind: proto.CoordinateResponse_PeerUpdate_NODE,
-				Node: &proto.Node{Id: 3, Key: nk, Disco: string(dk)},
-			}},
-		})
-		return ctx, uut, fConn, reqs, resps
+		sendNode := func(id uuid.UUID) {
+			nk, err := key.NewNode().Public().MarshalBinary()
+			require.NoError(t, err)
+			dk, err := key.NewDisco().Public().MarshalText()
+			require.NoError(t, err)
+			testutil.RequireSend(ctx, t, resps, &proto.CoordinateResponse{
+				PeerUpdates: []*proto.CoordinateResponse_PeerUpdate{{
+					Id:   id[:],
+					Kind: proto.CoordinateResponse_PeerUpdate_NODE,
+					Node: &proto.Node{Id: 3, Key: nk, Disco: string(dk)},
+				}},
+			})
+		}
+		return ctx, uut, fConn, reqs, sendNode
 	}
 
 	t.Run("SendsOnceReady", func(t *testing.T) {
 		t.Parallel()
-		ctx, uut, fConn, reqs, _ := setup(t)
+		ctx, uut, fConn, reqs, sendNode := setup(t)
+		client1, client2, client3 := uuid.UUID{1}, uuid.UUID{3}, uuid.UUID{4}
 
+		sendNode(client1)
 		testutil.TryReceive(ctx, t, fConn.awaiting)
+		// Peer updates are applied while the acks wait for home DERP.
+		sendNode(client2)
+		sendNode(client3)
+		require.Eventually(t, func() bool {
+			fConn.Lock()
+			defer fConn.Unlock()
+			return len(fConn.updates) == 3
+		}, testutil.WaitShort, testutil.IntervalFast)
 		require.Empty(t, reqs, "ready for handshake sent before home DERP was ready")
+
 		testutil.RequireSend(ctx, t, fConn.ready, true)
 		req := testutil.TryReceive(ctx, t, reqs)
-		require.Len(t, req.GetReadyForHandshake(), 1)
+		require.Equal(t, [][]byte{client1[:], client2[:], client3[:]}, ackIDs(req))
+
+		// Later acks do not wait again.
+		client4 := uuid.UUID{5}
+		sendNode(client4)
+		req = testutil.TryReceive(ctx, t, reqs)
+		require.Equal(t, [][]byte{client4[:]}, ackIDs(req))
+		require.Empty(t, fConn.awaiting, "waited for home DERP more than once")
 
 		go uut.Close(ctx)
 		req = testutil.TryReceive(ctx, t, reqs)
@@ -601,14 +620,23 @@ func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.
 
 	t.Run("CloseWhileWaiting", func(t *testing.T) {
 		t.Parallel()
-		ctx, uut, fConn, reqs, _ := setup(t)
+		ctx, uut, fConn, reqs, sendNode := setup(t)
 
+		sendNode(uuid.UUID{1})
 		awaitCtx := testutil.TryReceive(ctx, t, fConn.awaiting)
 		go uut.Close(ctx)
 		req := testutil.TryReceive(ctx, t, reqs)
 		require.NotNil(t, req.GetDisconnect())
 		testutil.TryReceive(ctx, t, awaitCtx.Done())
 	})
+}
+
+func ackIDs(req *proto.CoordinateRequest) [][]byte {
+	var ids [][]byte
+	for _, rfh := range req.GetReadyForHandshake() {
+		ids = append(ids, rfh.GetId())
+	}
+	return ids
 }
 
 // homeDERPCoordinatee is a fakeCoordinatee whose home DERP connection becomes
