@@ -465,6 +465,23 @@
 			"rules": { "no-restricted-properties": "off" }
 		},
 		{
+			// Stories run in Storybook/Vitest (Chromium), not older browserslist
+			// targets. Ban toBeInTheDocument() in stories: Pixel screenshots verify
+			// rendered state, and play functions should drive UI state rather than
+			// assert presence/absence (use findBy* to wait for async UI, or move
+			// behavioral assertions to a Vitest test).
+			"files": ["**/*.stories.ts", "**/*.stories.tsx"],
+			"rules": {
+				"no-restricted-properties": [
+					"error",
+					{
+						"property": "toBeInTheDocument",
+						"message": "Do not assert toBeInTheDocument() in stories; Pixel screenshots verify rendered state. Use findBy* to wait for async UI, or move behavioral assertions to a Vitest test."
+					}
+				]
+			}
+		},
+		{
 			"files": ["src/components/**/*.ts", "src/components/**/*.tsx"],
 			"rules": {
 				"no-restricted-imports": [
