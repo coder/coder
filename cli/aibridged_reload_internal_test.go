@@ -4,10 +4,14 @@ package cli
 
 import (
 	"context"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
 	promtest "github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	"golang.org/x/xerrors"
@@ -18,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridged/aibridgedmock"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func TestProviderRPCReloaderPublication(t *testing.T) {
@@ -58,4 +63,70 @@ func TestProviderRPCReloaderPublication(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProviderRPCReloaderReloadsDoNotOverlap(t *testing.T) {
+	t.Parallel()
+
+	const reloads = 20
+	var inReload atomic.Int32
+	var overlapped atomic.Bool
+	client := aibridgedmock.NewMockDRPCClient(gomock.NewController(t))
+	client.EXPECT().GetAIProviders(gomock.Any(), gomock.Any()).Times(reloads).DoAndReturn(
+		func(context.Context, *proto.GetAIProvidersRequest) (*proto.GetAIProvidersResponse, error) {
+			if inReload.Add(1) > 1 {
+				overlapped.Store(true)
+			}
+			runtime.Gosched()
+			return &proto.GetAIProvidersResponse{}, nil
+		})
+	reloader := NewProviderRPCReloader(func(context.Context, []aibridge.Provider) error {
+		runtime.Gosched()
+		inReload.Add(-1)
+		return nil
+	}, func(context.Context) (aibridged.DRPCClient, error) {
+		return client, nil
+	}, codersdk.AIBridgeConfig{}, slogtest.Make(t, nil), nil, nil)
+
+	var wg sync.WaitGroup
+	for range reloads {
+		wg.Go(func() {
+			assert.NoError(t, reloader.Reload(t.Context()))
+		})
+	}
+	wg.Wait()
+	require.False(t, overlapped.Load(), "reloads must run one at a time")
+}
+
+func TestProviderRPCReloaderWaitHonorsContext(t *testing.T) {
+	t.Parallel()
+
+	fetchStarted := make(chan struct{})
+	releaseFetch := make(chan struct{})
+	client := aibridgedmock.NewMockDRPCClient(gomock.NewController(t))
+	client.EXPECT().GetAIProviders(gomock.Any(), gomock.Any()).Times(1).DoAndReturn(
+		func(context.Context, *proto.GetAIProvidersRequest) (*proto.GetAIProvidersResponse, error) {
+			close(fetchStarted)
+			<-releaseFetch
+			return &proto.GetAIProvidersResponse{}, nil
+		})
+	reloader := makeProviderRPCReloader(func(context.Context, []aibridge.Provider) error {
+		return nil
+	}, func(context.Context) (aibridged.DRPCClient, error) {
+		return client, nil
+	}, codersdk.AIBridgeConfig{}, slogtest.Make(t, nil), nil, nil)
+
+	runningReloadErr := make(chan error, 1)
+	go func() {
+		runningReloadErr <- reloader.Reload(t.Context())
+	}()
+	testutil.TryReceive(testutil.Context(t, testutil.WaitShort), t, fetchStarted)
+
+	waitCtx, cancelWait := context.WithCancel(t.Context())
+	cancelWait()
+	_, err := reloader.ReloadProviders(waitCtx)
+	require.ErrorIs(t, err, context.Canceled)
+
+	close(releaseFetch)
+	require.NoError(t, testutil.RequireReceive(testutil.Context(t, testutil.WaitShort), t, runningReloadErr))
 }

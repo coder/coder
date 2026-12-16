@@ -16,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridged"
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
 	"github.com/coder/coder/v2/enterprise/coderd/license"
@@ -231,4 +232,62 @@ func TestAIBridgeProviderHotReload(t *testing.T) {
 	// Both timestamp gauges must have advanced during this test.
 	assert.Positive(t, promtest.ToFloat64(metrics.ProvidersLastReloadTimestampSeconds))
 	assert.Positive(t, promtest.ToFloat64(metrics.ProvidersLastReloadSuccessTimestampSeconds))
+}
+
+func TestAIGatewayReloadProviders(t *testing.T) {
+	t.Parallel()
+
+	upstreamA := newMockUpstream(t, "a")
+	upstreamB := newMockUpstream(t, "b")
+
+	dv := coderdtest.DeploymentValues(t)
+	dv.AI.BridgeConfig.Enabled = serpent.Bool(true)
+	client, _, api, _ := coderdenttest.NewWithAPI(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{DeploymentValues: dv},
+		LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{codersdk.FeatureAIBridge: 1},
+		},
+	})
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+		Type:    codersdk.AIProviderTypeOpenAI,
+		Name:    "primary",
+		Enabled: true,
+		BaseURL: upstreamA.server.URL,
+		APIKeys: []string{"sk-primary-key"},
+	})
+	require.NoError(t, err)
+
+	// A separate pubsub leaves the synchronous reload as the only way to deliver
+	// the provider update.
+	aibridgedtest.StartTestAIBridgeDaemonWithPubsub(ctx, t, api.AGPL, nil, pubsub.NewInMemory())
+
+	routedUpstream := func() string {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, client.URL.String()+"/api/v2/ai-gateway/primary/v1/models", nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+client.SessionToken())
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var decoded map[string]string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&decoded))
+		return decoded["upstream"]
+	}
+	require.Equal(t, upstreamA.name, routedUpstream())
+
+	newBaseURL := upstreamB.server.URL
+	_, err = client.UpdateAIProvider(ctx, "primary", codersdk.UpdateAIProviderRequest{BaseURL: &newBaseURL})
+	require.NoError(t, err)
+	require.Equal(t, upstreamA.name, routedUpstream(), "the gateway must not see the update before it reloads")
+
+	outcomes, err := api.AGPL.ReloadAIGatewayProviders(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []aibridged.ProviderOutcome{{
+		Name:   "primary",
+		Type:   string(codersdk.AIProviderTypeOpenAI),
+		Status: aibridged.ProviderStatusEnabled,
+	}}, outcomes)
+	require.Equal(t, upstreamB.name, routedUpstream(), "requests must use the reloaded provider as soon as the reload returns")
 }

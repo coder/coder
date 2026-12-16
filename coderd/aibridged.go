@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"golang.org/x/xerrors"
 	"storj.io/drpc/drpcmux"
 	"storj.io/drpc/drpcserver"
 
@@ -45,6 +46,27 @@ func (api *API) RegisterInMemoryAIBridgedHTTPHandler(srv http.Handler) {
 	factory := aibridged.NewTransportFactory(http.StripPrefix(agplaibridge.AIGatewayRootPath, srv))
 	asInterface := factory
 	api.AIBridgeTransportFactory.Store(&asInterface)
+}
+
+// ErrAIGatewayNotRunning is returned by [API.ReloadAIGatewayProviders] when the
+// embedded AI Gateway is disabled or has not started.
+var ErrAIGatewayNotRunning = xerrors.New("embedded AI Gateway is not running")
+
+// RegisterAIGatewayProviderReload sets the function behind
+// [API.ReloadAIGatewayProviders].
+func (api *API) RegisterAIGatewayProviderReload(reload func(context.Context) ([]aibridged.ProviderOutcome, error)) {
+	api.aiGatewayReloadProviders.Store(&reload)
+}
+
+// ReloadAIGatewayProviders reloads this replica's embedded AI Gateway providers
+// and returns each provider's build outcome once requests use the new snapshot.
+// Other replicas reload on the provider change event.
+func (api *API) ReloadAIGatewayProviders(ctx context.Context) ([]aibridged.ProviderOutcome, error) {
+	reload := api.aiGatewayReloadProviders.Load()
+	if reload == nil {
+		return nil, ErrAIGatewayNotRunning
+	}
+	return (*reload)(ctx)
 }
 
 // CreateInMemoryAIBridgeServer creates a [aibridged.DRPCServer] and returns a
