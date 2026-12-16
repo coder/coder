@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -8,6 +9,7 @@ import {
 	FilterCombobox,
 	SEARCHABLE_OPTION_COUNT,
 } from "./FilterCombobox";
+import * as stories from "./FilterCombobox.stories";
 import { SEARCH_DEBOUNCE_MS } from "./queries";
 import type { FilterCategory, FilterOption } from "./types";
 import {
@@ -3346,6 +3348,54 @@ describe("FilterCombobox", () => {
 			expect(input).toHaveFocus();
 		},
 	);
+
+	it("returns to the category list then closes when Filters is clicked inside a category", async () => {
+		const { TypeFacetPrefix } = composeStories(stories);
+		const user = userEvent.setup();
+		render(<TypeFacetPrefix />);
+		const input = screen.getByRole("combobox", { name: "Search and filter…" });
+		const filtersButton = screen.getByRole("button", { name: "Filters" });
+
+		await user.click(input);
+		await user.type(input, "status:");
+		await screen.findByRole("option", { name: "Running" });
+
+		await user.click(filtersButton);
+		await screen.findByRole("option", { name: /^Status/ });
+		expect(screen.queryByText("status:")).toBeNull();
+
+		await user.click(filtersButton);
+		await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+	});
+
+	it("opens the highlighted category on Enter instead of the first category", async () => {
+		const nonInlineStatus: FilterCategory = {
+			...statusCategory,
+			inlineOptions: false,
+		};
+		const templateCategory: FilterCategory = {
+			key: "template",
+			optionsKey: "template",
+			label: "Template",
+			getOptions: async () => [{ label: "docker", value: "docker" }],
+		};
+		const { user, input, onChange } = setup([
+			nonInlineStatus,
+			templateCategory,
+			ownerCategory,
+		]);
+
+		await user.click(input);
+		await screen.findByRole("option", { name: "Template" });
+		await user.keyboard("{ArrowDown}");
+		await waitFor(() => expectHighlighted("Template"));
+		await user.keyboard("{Enter}");
+
+		await user.click(await screen.findByRole("option", { name: "docker" }));
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith("template:docker"),
+		);
+	});
 
 	describe("on a mobile viewport", () => {
 		const originalMatchMedia = window.matchMedia;
