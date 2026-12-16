@@ -354,9 +354,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			copySelection();
 		});
 
-		nextTerminal.onTitleChange((title) => {
-			handleTitleChange(title);
-		});
+		nextTerminal.onTitleChange(handleTitleChange);
 
 		nextTerminal.open(mountNode);
 		refit();
