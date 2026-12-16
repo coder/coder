@@ -75,7 +75,8 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 	// failures earn a badge. The label verb carries the rest.
 	const isFailed = exitCode !== null && exitCode !== 0;
 	const hasOutput = output.length > 0;
-	const hasBadges = Boolean(killedBySignal) || isFailed;
+	const shownSignal = isRunning ? undefined : killedBySignal;
+	const hasBadges = Boolean(shownSignal) || isFailed;
 
 	return (
 		<ToolCall.Row
@@ -98,11 +99,11 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 			badges={
 				hasBadges ? (
 					<>
-						{killedBySignal && !isRunning && (
+						{shownSignal && (
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<span
-										aria-label={signalTooltipLabel(killedBySignal)}
+										aria-label={signalTooltipLabel(shownSignal)}
 										role="img"
 										className="flex shrink-0 items-center text-content-secondary"
 									>
@@ -110,7 +111,7 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 									</span>
 								</TooltipTrigger>
 								<TooltipContent>
-									{signalTooltipLabel(killedBySignal)}
+									{signalTooltipLabel(shownSignal)}
 								</TooltipContent>
 							</Tooltip>
 						)}
