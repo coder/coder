@@ -209,7 +209,7 @@ func (s *EnterpriseTemplateScheduleStore) Set(ctx context.Context, db database.S
 			}
 			if err = tx.UpdateWorkspacesTTLByTemplateID(ctx, database.UpdateWorkspacesTTLByTemplateIDParams{
 				TemplateID: template.ID,
-				Ttl:        ttl,
+				TTL:        ttl,
 			}); err != nil {
 				return xerrors.Errorf("update workspaces ttl by template id %q: %w", template.ID, err)
 			}

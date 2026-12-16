@@ -48,6 +48,7 @@ import {
 	createMockWebSocket,
 	type MockWebSocketServer,
 } from "#/testHelpers/websockets";
+import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
@@ -79,17 +80,36 @@ const outletContext: Partial<AgentsPageOutletContext> = {
 	onChatReady: vi.fn(),
 };
 
-const mockChatPageApi = (
-	chat: Chat,
-	queuedMessages: readonly TypesGen.ChatQueuedMessage[] = [],
-) => {
+const mockChatStream = (chat: Chat) => {
+	let server: MockWebSocketServer | undefined;
 	vi.spyOn(apiModule, "watchChat").mockImplementation(
 		() =>
 			new OneWayWebSocket({
 				apiRoute: `/api/experimental/chats/${chat.id}/stream`,
-				websocketInit: (url, protocol) => createMockWebSocket(url, protocol)[0],
+				websocketInit: (url, protocol) => {
+					const [socket, socketServer] = createMockWebSocket(url, protocol);
+					server = socketServer;
+					return socket;
+				},
 			}),
 	);
+	// Deliver all frames before React commits the first frame's updates.
+	return (
+		...frames: (TypesGen.ChatStreamEvent | TypesGen.ChatStreamEvent[])[]
+	) =>
+		act(() => {
+			for (const frame of frames) {
+				const data = JSON.stringify(Array.isArray(frame) ? frame : [frame]);
+				server?.publishMessage(new MessageEvent("message", { data }));
+			}
+		});
+};
+
+const mockChatPageApi = (
+	chat: Chat,
+	queuedMessages: readonly TypesGen.ChatQueuedMessage[] = [],
+) => {
+	const publish = mockChatStream(chat);
 	vi.spyOn(API.experimental, "getChat").mockResolvedValue(chat);
 	vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
 		messages: [],
@@ -116,6 +136,7 @@ const mockChatPageApi = (
 		Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
 	);
 	vi.spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([]);
+	return publish;
 };
 
 /** The transcript has messages before the loaded page. */
@@ -178,18 +199,7 @@ const renderQueuedChat = ({
 	chat?: TypesGen.Chat;
 	models?: readonly TypesGen.ChatModel[];
 }) => {
-	let server: MockWebSocketServer | undefined;
-	vi.spyOn(apiModule, "watchChat").mockImplementation(
-		() =>
-			new OneWayWebSocket({
-				apiRoute: `/api/experimental/chats/${chat.id}/stream`,
-				websocketInit: (url, protocol) => {
-					const [socket, socketServer] = createMockWebSocket(url, protocol);
-					server = socketServer;
-					return socket;
-				},
-			}),
-	);
+	const publish = mockChatStream(chat);
 	vi.spyOn(API.experimental, "getChat").mockResolvedValue(chat);
 	vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
 		messages: [],
@@ -246,12 +256,7 @@ const renderQueuedChat = ({
 	const rowAction = async (action: string) => {
 		await user.click(await view.findByRole("button", { name: action }));
 	};
-	const publish = (event: TypesGen.ChatStreamEvent) =>
-		act(() =>
-			server?.publishMessage(
-				new MessageEvent("message", { data: JSON.stringify([event]) }),
-			),
-		);
+
 	return {
 		user,
 		view,
@@ -548,6 +553,76 @@ describe("AgentChatPage", () => {
 
 		await user.keyboard("{Enter}");
 		expect(await findPanelToggle(false)).toHaveFocus();
+	});
+
+	it("opens a pull request row's diff in the Git tab", async () => {
+		const mockOtherRef = {
+			...MockChatDiffStatus,
+			git_branch: "feat/other",
+			pr_number: 23020,
+			url: "https://github.com/coder/coder/pull/23020",
+		};
+		const mockTwoPullRequestsChat = {
+			...MockChat,
+			diff_status: MockChatDiffStatus,
+			diff_statuses: [mockOtherRef, MockChatDiffStatus],
+		};
+		mockChatPageApi(mockTwoPullRequestsChat);
+		mockWideChat();
+		const getDiff = vi
+			.spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValue({ chat_id: mockTwoPullRequestsChat.id });
+		const user = userEvent.setup();
+		renderChatPage(mockTwoPullRequestsChat);
+		await waitForLoadedChat();
+
+		const card = await screen.findByRole("complementary", {
+			name: "Overview",
+		});
+		await user.click(within(card).getByRole("button", { name: /#23020/ }));
+
+		await waitFor(() =>
+			expect(getDiff).toHaveBeenLastCalledWith(
+				mockTwoPullRequestsChat.id,
+				expect.objectContaining({
+					remote_origin: mockOtherRef.remote_origin,
+					git_branch: mockOtherRef.git_branch,
+				}),
+				expect.any(AbortSignal),
+			),
+		);
+		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
+			"href",
+			mockOtherRef.url,
+		);
+	});
+
+	it("leaves a pull request row the Git panel cannot select as text", async () => {
+		const mockLegacyRef = {
+			...MockChatDiffStatus,
+			remote_origin: "",
+			git_branch: "",
+			pr_number: 23019,
+			url: "https://github.com/coder/coder/pull/23019",
+		};
+		const mockLegacyRefChat = {
+			...MockChat,
+			diff_status: MockChatDiffStatus,
+			diff_statuses: [mockLegacyRef, MockChatDiffStatus],
+		};
+		mockChatPageApi(mockLegacyRefChat);
+		mockWideChat();
+		const user = userEvent.setup();
+		renderChatPage(mockLegacyRefChat);
+		await waitForLoadedChat();
+
+		const card = await screen.findByRole("complementary", {
+			name: "Overview",
+		});
+		await user.click(within(card).getByText(/#23019/));
+
+		expect(screen.getByRole("tab", { name: "Git" })).not.toHaveFocus();
+		screen.getByRole("button", { name: "Toggle panel", expanded: false });
 	});
 
 	it("retries the overview card's earlier attachments after a failure", async () => {
@@ -1024,6 +1099,7 @@ describe("AgentChatPage", () => {
 		const previewExchange = (
 			id: number,
 			result: { title: string } & Record<string, unknown>,
+			mcpServerConfigId?: string,
 		): TypesGen.ChatMessage[] => [
 			{
 				...MockChatMessage,
@@ -1035,6 +1111,7 @@ describe("AgentChatPage", () => {
 						type: "tool-call",
 						tool_call_id: `call-${id}`,
 						tool_name: "open_preview",
+						mcp_server_config_id: mcpServerConfigId,
 						args: { title: result.title },
 					},
 				],
@@ -1049,20 +1126,43 @@ describe("AgentChatPage", () => {
 						type: "tool-result",
 						tool_call_id: `call-${id}`,
 						tool_name: "open_preview",
+						mcp_server_config_id: mcpServerConfigId,
 						result,
 					},
 				],
 			},
 		];
 
+		const previewEvents = (
+			id: number,
+			title: string,
+			overrides: Record<string, unknown> = {},
+			mcpServerConfigId?: string,
+		): TypesGen.ChatStreamEvent[] =>
+			previewExchange(
+				id,
+				{
+					...MockOpenPreviewResult,
+					title,
+					...overrides,
+				},
+				mcpServerConfigId,
+			).map((message) => ({
+				type: "message",
+				chat_id: mockPreviewChat.id,
+				message,
+			}));
+
 		const renderPreviewChat = ({
 			messages = [],
+			showTerminal = false,
 			chat = mockPreviewChat,
 			workspace = MockWorkspace,
 			experiments = ["open-preview"],
 			collapseAssistantSteps = false,
 		}: {
 			messages?: readonly TypesGen.ChatMessage[];
+			showTerminal?: boolean;
 			chat?: Chat;
 			workspace?: TypesGen.Workspace;
 			experiments?: readonly string[];
@@ -1071,7 +1171,7 @@ describe("AgentChatPage", () => {
 			server.use(
 				http.get("/api/v2/experiments", () => HttpResponse.json(experiments)),
 			);
-			mockChatPageApi(chat);
+			const publish = mockChatPageApi(chat);
 			vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue({
 				...MockUserPreferenceSettings,
 				collapse_assistant_steps: collapseAssistantSteps,
@@ -1097,14 +1197,161 @@ describe("AgentChatPage", () => {
 			const signIn = vi
 				.spyOn(API.experimental, "signInToPreview")
 				.mockResolvedValue(MockPreviewSignInResponse);
-			savePersistedDefaultTerminalHidden(chat.id, true);
+			savePersistedDefaultTerminalHidden(chat.id, !showTerminal);
 			renderChatPage(chat);
-			return { user: userEvent.setup(), getAddress, signIn };
+			return { user: userEvent.setup(), getAddress, signIn, publish };
 		};
 
 		// The dashboard's frame for a preview tab, which a reload replaces.
 		const previewFrame = (label: string) =>
 			within(screen.getByRole("tabpanel", { name: label })).getByTitle(label);
+
+		const mockRunningStatus = {
+			type: "status",
+			chat_id: mockPreviewChat.id,
+			status: { status: "running" },
+		} satisfies TypesGen.ChatStreamEvent;
+		const renderLiveChat = async (showTerminal = false) => {
+			const page = renderPreviewChat({
+				messages: previewExchange(10, MockOpenPreviewResult),
+				showTerminal,
+			});
+			await screen.findByRole("button", { name: "Open preview" });
+			await page.publish(mockRunningStatus);
+			return page;
+		};
+
+		it("auto-opens only previews received while viewing the chat", async () => {
+			const { publish, getAddress } = renderPreviewChat({
+				messages: previewExchange(10, MockOpenPreviewResult),
+			});
+			await screen.findByRole("button", { name: "Open preview" });
+			await publish(previewEvents(12, "Replayed"), mockRunningStatus);
+			await screen.findByText("Replayed");
+			const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+			await publish(previewEvents(14, "Background"));
+			await screen.findByText("Background");
+			hidden.mockRestore();
+			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([]);
+			expect(getAddress).not.toHaveBeenCalled();
+
+			const composer = screen.getByRole("textbox", { name: "Chat message" });
+			composer.focus();
+			await publish(previewEvents(16, "Live"));
+			await waitFor(() => expect(getAddress).toHaveBeenCalledOnce());
+			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([
+				expect.objectContaining({ kind: "preview", label: "Live" }),
+			]);
+			expect(composer).toHaveFocus();
+		});
+
+		it("keeps the focused preview mounted when the same URL arrives again", async () => {
+			const { publish } = await renderLiveChat();
+			await publish(previewEvents(12, "Live"));
+			const frame = await waitFor(() => previewFrame("Live"));
+			frame.focus();
+			await publish(previewEvents(14, "Updated"));
+			await screen.findAllByText("Updated");
+			expect(frame).toHaveFocus();
+		});
+
+		it("relabels one preview when two WebSocket messages open the same URL before a render", async () => {
+			const { publish } = await renderLiveChat();
+			await publish(previewEvents(12, "First"), previewEvents(14, "Second"));
+			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
+			expect(tabs.map((tab) => tab.label)).toEqual(["Second"]);
+			expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe(tabs[0].id);
+		});
+
+		it("opens matching URLs from one WebSocket message and selects the last matching preview", async () => {
+			const { publish } = await renderLiveChat();
+			await publish([
+				...previewEvents(12, "First"),
+				...previewEvents(14, "Second", { url_path: "/admin" }),
+				...previewEvents(16, "Other workspace", {
+					workspace_id: "other-workspace",
+				}),
+				...previewEvents(18, "Other agent", { agent_name: "other-agent" }),
+				...previewEvents(20, "MCP preview", { url_path: "/mcp" }, "mcp-server"),
+			]);
+			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
+			expect(tabs.map((tab) => tab.label)).toEqual(["First", "Second"]);
+			expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe(tabs[1].id);
+		});
+
+		it.each(["narrow", "expanded"])(
+			"skips live previews when the %s layout would hide the chat",
+			async (mode) => {
+				if (mode === "narrow") {
+					const matchMedia = window.matchMedia.bind(window);
+					vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+						query === belowLgViewportMediaQuery
+							? { ...matchMedia(query), matches: true }
+							: matchMedia(query),
+					);
+				}
+				localStorage.setItem(RIGHT_PANEL_OPEN_KEY, String(mode === "expanded"));
+				const { publish, user } = await renderLiveChat();
+				if (mode === "expanded") {
+					await user.click(await screen.findByLabelText("Expand panel"));
+					await user.click(screen.getByLabelText("Toggle panel"));
+				}
+				await publish(previewEvents(12, "Live"));
+				await screen.findAllByText("Live");
+				expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([]);
+				expect(localStorage.getItem(RIGHT_PANEL_OPEN_KEY)).toBe("false");
+			},
+		);
+
+		it.each(["tab bar", "Add panel menu"])(
+			"keeps the selected tab while the %s has focus",
+			async (target) => {
+				localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+				const { publish, user } = await renderLiveChat();
+				const gitTab = screen.getByRole("tab", { name: "Git" });
+				await user.click(gitTab);
+				expect(gitTab).toHaveFocus();
+				if (target === "Add panel menu") {
+					await user.click(screen.getByRole("button", { name: "Add panel" }));
+					await user.keyboard("{ArrowDown}");
+					await screen.findByRole("menu");
+				}
+				await publish(previewEvents(12, "Live"));
+				expect(
+					getPersistedRightPanelTabs(mockPreviewChat.id).map(
+						(tab) => tab.label,
+					),
+				).toEqual(["Live"]);
+				expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe("git");
+
+				if (target === "Add panel menu") {
+					await user.keyboard("{Escape}");
+				}
+				const composer = screen.getByRole("textbox", { name: "Chat message" });
+				await user.click(composer);
+				await publish(previewEvents(14, "Updated"));
+				const [tab] = getPersistedRightPanelTabs(mockPreviewChat.id);
+				expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe(tab.id);
+				expect(composer).toHaveFocus();
+			},
+		);
+
+		it("adds a live preview without switching away from a focused terminal", async () => {
+			mockWebSocketServer(
+				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/pty`,
+			);
+			localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+			savePersistedSidebarTabId(mockPreviewChat.id, "terminal");
+			const { publish } = await renderLiveChat(true);
+			const input = await screen.findByLabelText("Terminal input");
+			input.focus();
+			await publish(previewEvents(12, "Live"));
+			expect(
+				getPersistedRightPanelTabs(mockPreviewChat.id).map((tab) => tab.label),
+			).toEqual(["Live"]);
+			expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe("terminal");
+			expect(input).toHaveFocus();
+		});
 
 		it("opens a result's tab from its row once", async () => {
 			const tab: NewPreviewTab = {
@@ -1244,7 +1491,7 @@ describe("AgentChatPage", () => {
 			});
 			// Both rows settle once the chat's workspace and agent load.
 			await screen.findAllByText(
-				"This preview belongs to a different workspace.",
+				"This preview belongs to a different workspace or agent.",
 			);
 
 			for (const button of screen.queryAllByRole("button", {
@@ -1278,7 +1525,9 @@ describe("AgentChatPage", () => {
 			});
 			// The other workspace's row settles once the chat's workspace loads,
 			// whoever views it, so the owner check has run by then.
-			await screen.findByText("This preview belongs to a different workspace.");
+			await screen.findByText(
+				"This preview belongs to a different workspace or agent.",
+			);
 
 			for (const button of screen.queryAllByRole("button", {
 				name: "Open preview",

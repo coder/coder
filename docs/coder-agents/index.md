@@ -34,7 +34,7 @@ There is no SaaS or managed component, and your code never passes through Coder'
 
 Coder Agents isn't a replacement for your IDE.
 It's where developers start, steer, and review agent work.
-Developers can still open the workspace in VS Code, Cursor, JetBrains, or another editor to refine and finish what the agent produces.
+Developers can still open the workspace in VS Code, Grok Build, JetBrains, or another editor to refine and finish what the agent produces.
 
 ## Who Coder Agents is for
 
@@ -194,6 +194,7 @@ Where the card appears depends on the room the chat has:
   Coder doesn't save this choice.
 
 Select a row to open the matching tab in the right panel, or select a sub-agent to open its chat.
+A pull request row opens that pull request's diff in the **Git** tab, and a repository row with uncommitted changes opens those changes.
 What the card does when a row opens the right panel depends on where the card is:
 
 - A card beside the conversation stays if the chat still has room for it.
@@ -204,9 +205,10 @@ What the card does when a row opens the right panel depends on where the card is
 Select a section's heading to collapse or expand that section.
 Your browser remembers the collapsed sections of each chat.
 
-To reorder the sections, point to a section and use the controls that appear at the right of its heading.
-Select the up or down arrow to move the section one place, or drag the handle to move it to any place.
-With the keyboard, move focus from the heading to the handle, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
+To reorder the sections, point to a section and use the handle that appears at the right of its heading.
+Drag the handle to move the section to any place, or select the handle and then **Move up** or **Move down** to move it one place.
+With the keyboard, move focus from the heading to the handle and press <kbd>Enter</kbd> to open the same menu.
+To drag with the keyboard instead, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
 Coder saves the order to your account and uses it for every chat.
 
 ## Security benefits of the control plane architecture

@@ -13,21 +13,23 @@ import (
 // Close waits for the same tracked work, but also stops the server. It returns
 // an error if ctx ends first.
 func WaitUntilIdleForTest(ctx context.Context, server *Server) error {
-	idle := func() bool {
-		if server.chatWorker == nil {
-			return true
-		}
-		server.chatWorker.mu.Lock()
-		manager := server.chatWorker.manager
-		server.chatWorker.mu.Unlock()
-		return manager == nil || manager.idle()
-	}
-	// A real ticker rather than the server clock, because tests often run the
-	// server on a mock clock that never fires on its own.
+	// Close can detach the manager without an idle transition. Recheck on
+	// real time as a fallback, since tests may not advance the server clock.
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	for !idle() {
+	for worker := server.chatWorker; worker != nil; {
+		worker.mu.Lock()
+		manager := worker.manager
+		worker.mu.Unlock()
+		if manager == nil {
+			break
+		}
+		idle := manager.idleWait()
+		if idle == nil {
+			break
+		}
 		select {
+		case <-idle:
 		case <-ticker.C:
 		case <-ctx.Done():
 			return xerrors.Errorf("wait for the chat worker to go idle: %w", ctx.Err())

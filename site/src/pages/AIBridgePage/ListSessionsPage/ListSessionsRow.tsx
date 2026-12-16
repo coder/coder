@@ -50,7 +50,7 @@ export const ListSessionsRow: React.FC<ListSessionsRowProps> = ({
 						<p className="m-0 line-clamp-2 wrap-anywhere">{promptPreview}</p>
 					</TooltipTrigger>
 					<TooltipContent
-						className="max-w-64 max-h-80 overflow-y-auto"
+						className="max-w-64 max-h-[min(20rem,var(--radix-popper-available-height))]"
 						side="top"
 						align="start"
 						// The portal still bubbles React clicks up to the row.
@@ -78,14 +78,10 @@ export const ListSessionsRow: React.FC<ListSessionsRowProps> = ({
 				</div>
 			</TableCell>
 			<TableCell className="w-40 max-w-40">
-				<div className="min-w-0 overflow-hidden">
-					<ProvidersBadge providers={session.providers} />
-				</div>
+				<ProvidersBadge providers={session.providers} />
 			</TableCell>
 			<TableCell className="w-40 max-w-40">
-				<div className="min-w-0 overflow-hidden">
-					<ClientsBadge clients={[session.client ?? "Unknown"]} />
-				</div>
+				<ClientsBadge clients={[session.client ?? "Unknown"]} />
 			</TableCell>
 			<TableCell className="w-32">
 				<div className="flex items-center">

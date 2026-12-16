@@ -1,11 +1,13 @@
 package coderd
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
@@ -14,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/schedule/cron"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -60,4 +63,97 @@ func (api *API) userDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	httpapi.Write(ctx, rw, http.StatusOK, sched)
+}
+
+// @Summary Update user default workspace schedule
+// @Description Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.
+// @ID update-user-default-workspace-schedule
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags Users
+// @Param user path string true "User ID, name, or me"
+// @Param request body codersdk.UpdateUserDefaultWorkspaceScheduleRequest true "New default workspace schedule"
+// @Success 200 {object} codersdk.UserDefaultWorkspaceSchedule
+// @Router /api/v2/users/{user}/workspace-schedule [put]
+func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx  = r.Context()
+		user = httpmw.UserParam(r)
+	)
+
+	var req defaultWorkspaceScheduleRequestBody
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+
+	if _, err := validWorkspaceSchedule(&req.AutostartSchedule); err != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid autostart schedule.",
+			Validations: []codersdk.ValidationError{{Field: "autostart_schedule", Detail: err.Error()}},
+		})
+		return
+	}
+	// Save the timezone explicitly. A schedule without one runs in UTC, and
+	// a client that fills in a missing timezone would otherwise move it.
+	if req.AutostartSchedule != "" {
+		sched, err := cron.Weekly(req.AutostartSchedule)
+		if err != nil {
+			httpapi.InternalServerError(rw, err)
+			return
+		}
+		req.AutostartSchedule = sched.String()
+	}
+	// A zero default keeps an omitted TTL unset, so each template's default applies.
+	ttl, err := validWorkspaceTTLMillis(req.TTLMillis, 0)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid time until shutdown.",
+			Validations: []codersdk.ValidationError{{Field: "ttl_ms", Detail: err.Error()}},
+		})
+		return
+	}
+	sched := codersdk.UserDefaultWorkspaceSchedule{AutostartSchedule: req.AutostartSchedule}
+	if ttl.Valid {
+		millis := time.Duration(ttl.Int64).Milliseconds()
+		sched.TTLMillis = &millis
+	}
+
+	value, err := json.Marshal(sched)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error encoding default workspace schedule.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	_, err = api.Database.UpdateUserDefaultWorkspaceSchedule(ctx, database.UpdateUserDefaultWorkspaceScheduleParams{
+		UserID:                   user.ID,
+		DefaultWorkspaceSchedule: string(value),
+	})
+	if dbauthz.IsNotAuthorizedError(err) {
+		httpapi.Forbidden(rw)
+		return
+	}
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error updating default workspace schedule.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, sched)
+}
+
+// defaultWorkspaceScheduleRequestBody rejects a null body, which would
+// otherwise decode to an empty request and clear the saved default.
+type defaultWorkspaceScheduleRequestBody struct {
+	codersdk.UpdateUserDefaultWorkspaceScheduleRequest
+}
+
+func (b *defaultWorkspaceScheduleRequestBody) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return xerrors.New("request body must be an object, not null")
+	}
+	return json.Unmarshal(data, &b.UpdateUserDefaultWorkspaceScheduleRequest)
 }

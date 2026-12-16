@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
 
-# This script signs a given binary using GPG.
-# It expects the binary to be signed as the first argument.
+# This script signs a given file with the release GPG key, which is held in
+# Google Cloud KMS (see scripts/gpgkms.sh).
+# It expects the file to be signed as the first argument.
 #
 # Usage: ./sign_with_gpg.sh path/to/binary
 #
-# On success, the input file will be signed using the GPG key and the signature output file will moved to /site/out/bin/ (happens in the Makefile)
+# On success, the detached signature is written next to the input file as
+# <file>.v2.asc, and its path is printed. For slim binaries, the Makefile
+# copies it to /site/out/bin/.
 #
 # Depends on the GPG utility. Requires the following environment variables to be set:
-#  - $CODER_GPG_RELEASE_KEY_BASE64: The base64 encoded private key to use.
-#
-# Optionally, the file is also signed with a release key held in Google Cloud
-# KMS (see scripts/gpgkms.sh). That signature goes in a separate .v2.asc file, so
-# the .asc file and every client that verifies it stay unchanged. Set both of
-# these to enable it:
 #  - $CODER_GPG_KMS_KEY: The Cloud KMS CryptoKeyVersion resource name.
 #  - $CODER_GPG_KMS_CREDENTIALS_FILE: Google credentials for the KMS signer.
 #    Only gpgkms sees them, so they don't replace the job's default credentials.
@@ -22,9 +19,13 @@ set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-requiredenvs CODER_GPG_RELEASE_KEY_BASE64
+# Fingerprint of the release signing key. Must match the -fingerprint flag in
+# scripts/gpgkms.sh.
+readonly RELEASE_KEY_FINGERPRINT="0F685EFE0AE5A8182A473DD86E3A8E5613707520"
 
-FILE_TO_SIGN="$1"
+requiredenvs CODER_GPG_KMS_KEY CODER_GPG_KMS_CREDENTIALS_FILE
+
+FILE_TO_SIGN="${1:-}"
 
 if [[ -z "$FILE_TO_SIGN" ]]; then
 	error "Usage: $0 <file_to_sign>"
@@ -34,66 +35,58 @@ if [[ ! -f "$FILE_TO_SIGN" ]]; then
 	error "File not found: $FILE_TO_SIGN"
 fi
 
-# Import the GPG key.
-old_gnupg_home="${GNUPGHOME:-}"
+# Never leave a signature from an earlier build next to a newly built file.
+rm -f "${FILE_TO_SIGN}.v2.asc"
+
 gnupg_home_temp="$(mktemp -d)"
-export GNUPGHOME="$gnupg_home_temp"
-# Remove the temporary keyring (which holds the private key) even if a step
-# below fails.
 trap 'rm -rf "$gnupg_home_temp"' EXIT
 
-# Ensure GPG uses the temporary directory
-echo "$CODER_GPG_RELEASE_KEY_BASE64" | base64 -d | gpg --homedir "$gnupg_home_temp" --import 1>&2
+gpgkms() {
+	GOOGLE_APPLICATION_CREDENTIALS="$CODER_GPG_KMS_CREDENTIALS_FILE" "$PROJECT_ROOT/scripts/gpgkms.sh" "$@"
+}
 
-# Mark the imported key as ultimately trusted so GPG does not emit an
-# "untrusted key" warning during signature verification. We derive the
-# fingerprint from the keyring rather than hard-coding it so this works
-# regardless of which key is supplied.
-fingerprint="$(gpg --homedir "$gnupg_home_temp" --with-colons --fingerprint | awk -F: '/^fpr/ { print $10; exit }')"
-echo "${fingerprint}:6:" | gpg --homedir "$gnupg_home_temp" --import-ownertrust 1>&2
-
-# Sign the binary. This generates a file in the same directory and
-# with the same name as the binary but ending in ".asc".
-#
-# We pipe `true` into `gpg` so that it never tries to be interactive (i.e.
-# ask for a passphrase). The key we import above is not password protected.
-true | gpg --homedir "$gnupg_home_temp" --detach-sign --armor "$FILE_TO_SIGN" 1>&2
-
-# Verify the signature and capture the exit status
-gpg --homedir "$gnupg_home_temp" --verify "${FILE_TO_SIGN}.asc" "$FILE_TO_SIGN" 1>&2
-verification_result=$?
-
-# Never leave a .v2.asc from an earlier build next to a newly built file.
-rm -f "${FILE_TO_SIGN}.v2.asc"
-if [[ "${CODER_GPG_KMS_KEY:-}" != "" ]]; then
-	requiredenvs CODER_GPG_KMS_CREDENTIALS_FILE
-	gpgkms() {
-		GOOGLE_APPLICATION_CREDENTIALS="$CODER_GPG_KMS_CREDENTIALS_FILE" "$PROJECT_ROOT/scripts/gpgkms.sh" "$@"
-	}
-
-	kms_signature="$gnupg_home_temp/kms.asc"
-	gpgkms sign -key "$CODER_GPG_KMS_KEY" -out "$kms_signature" "$FILE_TO_SIGN" 1>&2
-
-	# Verify against a keyring holding only the KMS key, so the file must
-	# contain exactly one signature, made by that key.
-	kms_gnupg_home="$gnupg_home_temp/kms"
-	mkdir -m 700 "$kms_gnupg_home"
-	gpgkms public-key -key "$CODER_GPG_KMS_KEY" | gpg --homedir "$kms_gnupg_home" --import 1>&2
-	gpg --homedir "$kms_gnupg_home" --verify "$kms_signature" "$FILE_TO_SIGN" 1>&2 || verification_result=$?
-	if [[ $verification_result -eq 0 ]]; then
-		mv "$kms_signature" "${FILE_TO_SIGN}.v2.asc"
+# assert_signer fails unless the given detached signature for FILE_TO_SIGN holds
+# exactly one valid signature, made by the release signing key. The keyring
+# holds only that key, so a signature from any other key cannot verify.
+assert_signer() {
+	local signature="$1"
+	local status
+	if ! status="$(gpg --homedir "$gnupg_home_temp" --batch --status-fd 1 --verify "$signature" "$FILE_TO_SIGN" 2>/dev/null)"; then
+		error "Signature verification failed: $signature"
 	fi
-fi
 
-# Clean up the temporary GPG home
-rm -rf "$gnupg_home_temp"
-unset GNUPGHOME
-if [[ "$old_gnupg_home" != "" ]]; then
-	export GNUPGHOME="$old_gnupg_home"
-fi
+	local -a valid=()
+	local line
+	while IFS= read -r line; do
+		if [[ "$line" == "[GNUPG:] VALIDSIG "* ]]; then
+			valid+=("$line")
+		fi
+	done <<<"$status"
+	if [[ ${#valid[@]} -ne 1 ]]; then
+		error "Expected exactly one valid signature in $signature, found ${#valid[@]}"
+	fi
 
-if [[ $verification_result -eq 0 ]]; then
-	echo "${FILE_TO_SIGN}.asc"
-else
-	error "Signature verification failed!"
-fi
+	# VALIDSIG fields: the signing key fingerprint is the first, the primary
+	# key fingerprint the last.
+	local -a fields
+	read -r -a fields <<<"${valid[0]}"
+	local signing_fingerprint="${fields[2]}"
+	local primary_fingerprint="${fields[${#fields[@]} - 1]}"
+	if [[ "$signing_fingerprint" != "$RELEASE_KEY_FINGERPRINT" || "$primary_fingerprint" != "$RELEASE_KEY_FINGERPRINT" ]]; then
+		error "Signature $signature was made by $signing_fingerprint, expected $RELEASE_KEY_FINGERPRINT"
+	fi
+}
+
+# -fingerprint makes gpgkms itself fail when the key it derives doesn't match,
+# before anything is signed. scripts/gpgkms.sh passes its own copy as well; the
+# one given here comes later on the command line, so it is the one that applies.
+gpgkms public-key -key "$CODER_GPG_KMS_KEY" -fingerprint "$RELEASE_KEY_FINGERPRINT" | gpg --homedir "$gnupg_home_temp" --batch --import 1>&2
+
+signature="$gnupg_home_temp/signature.v2.asc"
+gpgkms sign -key "$CODER_GPG_KMS_KEY" -fingerprint "$RELEASE_KEY_FINGERPRINT" -out "$signature" "$FILE_TO_SIGN" 1>&2
+assert_signer "$signature"
+
+# Install the signature only after it has been verified.
+mv "$signature" "${FILE_TO_SIGN}.v2.asc"
+
+echo "${FILE_TO_SIGN}.v2.asc"

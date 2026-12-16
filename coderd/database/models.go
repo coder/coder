@@ -624,6 +624,9 @@ const (
 	ApiKeyScopeAIModelConfigRead                   APIKeyScope = "ai_model_config:read"
 	ApiKeyScopeAIModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
 	ApiKeyScopeAIModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
+	ApiKeyScopeDatabaseMigrationAttempt            APIKeyScope = "database_migration_attempt:*"
+	ApiKeyScopeDatabaseMigrationAttemptRead        APIKeyScope = "database_migration_attempt:read"
+	ApiKeyScopeDatabaseMigrationAttemptUpdate      APIKeyScope = "database_migration_attempt:update"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -938,7 +941,10 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeAIModelConfigCreate,
 		ApiKeyScopeAIModelConfigRead,
 		ApiKeyScopeAIModelConfigUpdate,
-		ApiKeyScopeAIModelConfigDelete:
+		ApiKeyScopeAIModelConfigDelete,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate:
 		return true
 	}
 	return false
@@ -1222,6 +1228,9 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeAIModelConfigRead,
 		ApiKeyScopeAIModelConfigUpdate,
 		ApiKeyScopeAIModelConfigDelete,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate,
 	}
 }
 
@@ -4261,54 +4270,56 @@ func AllProvisionerTypeValues() []ProvisionerType {
 type ResourceType string
 
 const (
-	ResourceTypeOrganization                 ResourceType = "organization"
-	ResourceTypeTemplate                     ResourceType = "template"
-	ResourceTypeTemplateVersion              ResourceType = "template_version"
-	ResourceTypeUser                         ResourceType = "user"
-	ResourceTypeWorkspace                    ResourceType = "workspace"
-	ResourceTypeGitSshKey                    ResourceType = "git_ssh_key"
-	ResourceTypeApiKey                       ResourceType = "api_key"
-	ResourceTypeGroup                        ResourceType = "group"
-	ResourceTypeWorkspaceBuild               ResourceType = "workspace_build"
-	ResourceTypeLicense                      ResourceType = "license"
-	ResourceTypeWorkspaceProxy               ResourceType = "workspace_proxy"
-	ResourceTypeConvertLogin                 ResourceType = "convert_login"
-	ResourceTypeHealthSettings               ResourceType = "health_settings"
-	ResourceTypeOauth2ProviderApp            ResourceType = "oauth2_provider_app"
-	ResourceTypeOauth2ProviderAppSecret      ResourceType = "oauth2_provider_app_secret"
-	ResourceTypeCustomRole                   ResourceType = "custom_role"
-	ResourceTypeOrganizationMember           ResourceType = "organization_member"
-	ResourceTypeNotificationsSettings        ResourceType = "notifications_settings"
-	ResourceTypeNotificationTemplate         ResourceType = "notification_template"
-	ResourceTypeIdpSyncSettingsOrganization  ResourceType = "idp_sync_settings_organization"
-	ResourceTypeIdpSyncSettingsGroup         ResourceType = "idp_sync_settings_group"
-	ResourceTypeIdpSyncSettingsRole          ResourceType = "idp_sync_settings_role"
-	ResourceTypeWorkspaceAgent               ResourceType = "workspace_agent"
-	ResourceTypeWorkspaceApp                 ResourceType = "workspace_app"
-	ResourceTypePrebuildsSettings            ResourceType = "prebuilds_settings"
-	ResourceTypeTask                         ResourceType = "task"
-	ResourceTypeAISeat                       ResourceType = "ai_seat"
-	ResourceTypeChat                         ResourceType = "chat"
-	ResourceTypeUserSecret                   ResourceType = "user_secret"
-	ResourceTypeAIProvider                   ResourceType = "ai_provider"
-	ResourceTypeAIProviderKey                ResourceType = "ai_provider_key"
-	ResourceTypeGroupAIBudget                ResourceType = "group_ai_budget"
-	ResourceTypeUserSkill                    ResourceType = "user_skill"
-	ResourceTypeAIGatewayKey                 ResourceType = "ai_gateway_key"
-	ResourceTypeUserAIBudgetOverride         ResourceType = "user_ai_budget_override"
-	ResourceTypeOauth2ProviderSettings       ResourceType = "oauth2_provider_settings"
-	ResourceTypeChatInstructionSettings      ResourceType = "chat_instruction_settings"
-	ResourceTypeMCPServerConfig              ResourceType = "mcp_server_config"
-	ResourceTypeChatModelConfig              ResourceType = "chat_model_config"
-	ResourceTypeChatOperationalSettings      ResourceType = "chat_operational_settings"
-	ResourceTypeExperimentRule               ResourceType = "experiment_rule"
-	ResourceTypeChatProject                  ResourceType = "chat_project"
-	ResourceTypeChatAutomation               ResourceType = "chat_automation"
-	ResourceTypeChatProjectMemory            ResourceType = "chat_project_memory"
-	ResourceTypeChatOrganizationSystemPrompt ResourceType = "chat_organization_system_prompt"
-	ResourceTypeChatProjectInstructions      ResourceType = "chat_project_instructions"
-	ResourceTypeOrganizationSkill            ResourceType = "organization_skill"
-	ResourceTypeChatProjectSkill             ResourceType = "chat_project_skill"
+	ResourceTypeOrganization                  ResourceType = "organization"
+	ResourceTypeTemplate                      ResourceType = "template"
+	ResourceTypeTemplateVersion               ResourceType = "template_version"
+	ResourceTypeUser                          ResourceType = "user"
+	ResourceTypeWorkspace                     ResourceType = "workspace"
+	ResourceTypeGitSshKey                     ResourceType = "git_ssh_key"
+	ResourceTypeApiKey                        ResourceType = "api_key"
+	ResourceTypeGroup                         ResourceType = "group"
+	ResourceTypeWorkspaceBuild                ResourceType = "workspace_build"
+	ResourceTypeLicense                       ResourceType = "license"
+	ResourceTypeWorkspaceProxy                ResourceType = "workspace_proxy"
+	ResourceTypeConvertLogin                  ResourceType = "convert_login"
+	ResourceTypeHealthSettings                ResourceType = "health_settings"
+	ResourceTypeOauth2ProviderApp             ResourceType = "oauth2_provider_app"
+	ResourceTypeOauth2ProviderAppSecret       ResourceType = "oauth2_provider_app_secret"
+	ResourceTypeCustomRole                    ResourceType = "custom_role"
+	ResourceTypeOrganizationMember            ResourceType = "organization_member"
+	ResourceTypeNotificationsSettings         ResourceType = "notifications_settings"
+	ResourceTypeNotificationTemplate          ResourceType = "notification_template"
+	ResourceTypeIdpSyncSettingsOrganization   ResourceType = "idp_sync_settings_organization"
+	ResourceTypeIdpSyncSettingsGroup          ResourceType = "idp_sync_settings_group"
+	ResourceTypeIdpSyncSettingsRole           ResourceType = "idp_sync_settings_role"
+	ResourceTypeWorkspaceAgent                ResourceType = "workspace_agent"
+	ResourceTypeWorkspaceApp                  ResourceType = "workspace_app"
+	ResourceTypePrebuildsSettings             ResourceType = "prebuilds_settings"
+	ResourceTypeTask                          ResourceType = "task"
+	ResourceTypeAISeat                        ResourceType = "ai_seat"
+	ResourceTypeChat                          ResourceType = "chat"
+	ResourceTypeUserSecret                    ResourceType = "user_secret"
+	ResourceTypeAIProvider                    ResourceType = "ai_provider"
+	ResourceTypeAIProviderKey                 ResourceType = "ai_provider_key"
+	ResourceTypeGroupAIBudget                 ResourceType = "group_ai_budget"
+	ResourceTypeUserSkill                     ResourceType = "user_skill"
+	ResourceTypeAIGatewayKey                  ResourceType = "ai_gateway_key"
+	ResourceTypeUserAIBudgetOverride          ResourceType = "user_ai_budget_override"
+	ResourceTypeOauth2ProviderSettings        ResourceType = "oauth2_provider_settings"
+	ResourceTypeChatInstructionSettings       ResourceType = "chat_instruction_settings"
+	ResourceTypeMCPServerConfig               ResourceType = "mcp_server_config"
+	ResourceTypeChatModelConfig               ResourceType = "chat_model_config"
+	ResourceTypeChatOperationalSettings       ResourceType = "chat_operational_settings"
+	ResourceTypeExperimentRule                ResourceType = "experiment_rule"
+	ResourceTypeChatProject                   ResourceType = "chat_project"
+	ResourceTypeChatAutomation                ResourceType = "chat_automation"
+	ResourceTypeChatProjectMemory             ResourceType = "chat_project_memory"
+	ResourceTypeChatOrganizationSystemPrompt  ResourceType = "chat_organization_system_prompt"
+	ResourceTypeChatProjectInstructions       ResourceType = "chat_project_instructions"
+	ResourceTypeOrganizationSkill             ResourceType = "organization_skill"
+	ResourceTypeChatProjectSkill              ResourceType = "chat_project_skill"
+	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
+	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -4395,7 +4406,9 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeChatOrganizationSystemPrompt,
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
-		ResourceTypeChatProjectSkill:
+		ResourceTypeChatProjectSkill,
+		ResourceTypeChatOrganizationModelOverride,
+		ResourceTypeChatUserModelOverride:
 		return true
 	}
 	return false
@@ -4451,6 +4464,8 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
 		ResourceTypeChatProjectSkill,
+		ResourceTypeChatOrganizationModelOverride,
+		ResourceTypeChatUserModelOverride,
 	}
 }
 
@@ -6370,6 +6385,37 @@ type DBCryptKey struct {
 	Test string `db:"test" json:"test"`
 }
 
+// One row per Coder start that applied database migrations. Written outside the migration transaction, so failed attempts are kept. An empty finished_at means the instance was stopped during the attempt.
+type DatabaseMigrationAttempt struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	CoderVersion string    `db:"coder_version" json:"coder_version"`
+	// Schema version before the attempt, 0 on an empty database.
+	InitialSchemaVersion int64 `db:"initial_schema_version" json:"initial_schema_version"`
+	TargetSchemaVersion  int64 `db:"target_schema_version" json:"target_schema_version"`
+	// Schema version saved in PostgreSQL after the attempt. NULL when unknown.
+	FinalSchemaVersion sql.NullInt64  `db:"final_schema_version" json:"final_schema_version"`
+	StartedAt          time.Time      `db:"started_at" json:"started_at"`
+	FinishedAt         sql.NullTime   `db:"finished_at" json:"finished_at"`
+	LockWaitMs         int64          `db:"lock_wait_ms" json:"lock_wait_ms"`
+	Applied            int32          `db:"applied" json:"applied"`
+	FailedVersion      sql.NullInt64  `db:"failed_version" json:"failed_version"`
+	FailedSqlstate     sql.NullString `db:"failed_sqlstate" json:"failed_sqlstate"`
+	// ID of the migration transaction, used to find out how an interrupted attempt ended.
+	TransactionID interface{} `db:"transaction_id" json:"transaction_id"`
+	// pg_xact_status of the migration transaction. NULL until known.
+	TransactionStatus sql.NullString `db:"transaction_status" json:"transaction_status"`
+	// pg_control_system().system_identifier of the server that ran the migration. transaction_id is only looked up on that server.
+	SystemIdentifier int64 `db:"system_identifier" json:"system_identifier"`
+}
+
+// Duration of each migration that a committed attempt applied.
+type DatabaseMigrationVersion struct {
+	AttemptID  uuid.UUID `db:"attempt_id" json:"attempt_id"`
+	Version    int64     `db:"version" json:"version"`
+	Name       string    `db:"name" json:"name"`
+	DurationMs int64     `db:"duration_ms" json:"duration_ms"`
+}
+
 type ExternalAuthLink struct {
 	ProviderID        string    `db:"provider_id" json:"provider_id"`
 	UserID            uuid.UUID `db:"user_id" json:"user_id"`
@@ -7368,7 +7414,7 @@ type Workspace struct {
 	Deleted                 bool                    `db:"deleted" json:"deleted"`
 	Name                    string                  `db:"name" json:"name"`
 	AutostartSchedule       sql.NullString          `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl                     sql.NullInt64           `db:"ttl" json:"ttl"`
+	TTL                     sql.NullInt64           `db:"ttl" json:"ttl"`
 	LastUsedAt              time.Time               `db:"last_used_at" json:"last_used_at"`
 	DormantAt               sql.NullTime            `db:"dormant_at" json:"dormant_at"`
 	DeletingAt              sql.NullTime            `db:"deleting_at" json:"deleting_at"`
@@ -7826,6 +7872,14 @@ type WorkspaceProxy struct {
 	Version  string `db:"version" json:"version"`
 }
 
+// One row per owner and organization that orders concurrent workspace quota commits. Quota commits lock the row, and triggers on workspace_builds and workspaces bump it whenever a build cost or a workspace owner changes.
+type WorkspaceQuotaFence struct {
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	// Incremented on every update. Only the update itself matters; the value is informational.
+	Version int64 `db:"version" json:"version"`
+}
+
 type WorkspaceResource struct {
 	ID           uuid.UUID           `db:"id" json:"id"`
 	CreatedAt    time.Time           `db:"created_at" json:"created_at"`
@@ -7873,7 +7927,7 @@ type WorkspaceTable struct {
 	Deleted           bool             `db:"deleted" json:"deleted"`
 	Name              string           `db:"name" json:"name"`
 	AutostartSchedule sql.NullString   `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl               sql.NullInt64    `db:"ttl" json:"ttl"`
+	TTL               sql.NullInt64    `db:"ttl" json:"ttl"`
 	LastUsedAt        time.Time        `db:"last_used_at" json:"last_used_at"`
 	DormantAt         sql.NullTime     `db:"dormant_at" json:"dormant_at"`
 	DeletingAt        sql.NullTime     `db:"deleting_at" json:"deleting_at"`

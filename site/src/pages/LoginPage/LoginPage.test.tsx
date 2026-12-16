@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { createMemoryRouter } from "react-router";
 import { MockUserOwner } from "#/testHelpers/entities";
+import { captureLocationHref } from "#/testHelpers/location";
 import {
 	render,
 	renderWithRouter,
@@ -12,10 +13,7 @@ import { server } from "#/testHelpers/server";
 import LoginPage from "./LoginPage";
 
 describe("LoginPage", () => {
-	// Capture original values before any test stubs take effect.
-	const origLocationOrigin = location.origin;
-	const origLocationHref = location.href;
-	const locationHrefSpy = vi.fn();
+	let locationHrefSpy: ReturnType<typeof captureLocationHref>;
 
 	beforeEach(() => {
 		server.use(
@@ -24,22 +22,7 @@ describe("LoginPage", () => {
 				return HttpResponse.json({ message: "no user here" }, { status: 401 });
 			}),
 		);
-		// Stub the location global so tests can intercept server-side redirects
-		// without actually navigating away.
-		vi.stubGlobal("location", {
-			origin: origLocationOrigin,
-			get href() {
-				return origLocationHref;
-			},
-			set href(url: string) {
-				locationHrefSpy(url);
-			},
-		});
-	});
-
-	afterEach(() => {
-		vi.unstubAllGlobals();
-		locationHrefSpy.mockReset();
+		locationHrefSpy = captureLocationHref();
 	});
 
 	it("shows an error message if SignIn fails", async () => {

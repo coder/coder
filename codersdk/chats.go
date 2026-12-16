@@ -1809,9 +1809,13 @@ type ChatModel struct {
 	ContextLimit         int64                `json:"context_limit"`
 	CompressionThreshold int32                `json:"compression_threshold"`
 	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
-	// Lists selectable reasoning effort values through the model's configured
-	// maximum.
+	// Lists the reasoning effort levels a user can select: the levels the model
+	// accepts, up to the model's configured maximum. When every accepted level is
+	// above the maximum, it lists the lowest accepted level alone.
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+	// The level a request uses when the user selects no level. It is one of
+	// `reasoning_efforts`.
+	DefaultReasoningEffort string `json:"default_reasoning_effort,omitempty"`
 	// Names the computer use tool that Coder sends for this model. It is omitted
 	// when computer use can't run on the model.
 	ComputerUseProvider ChatComputerUseProvider `json:"computer_use_provider,omitempty"`
@@ -2020,6 +2024,9 @@ type ChatModelCallConfig struct {
 // ChatModelCapabilities overrides what Coder detects a model supports.
 type ChatModelCapabilities struct {
 	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" unset_label:"Auto" description:"Whether this is a reasoning model (Auto detects it from the model identifier)"`
+	// Lists the reasoning effort levels the model accepts. When the list is
+	// empty, Coder detects them from the model identifier.
+	ReasoningEfforts []string `json:"reasoning_efforts,omitempty" label:"Accepted Reasoning Efforts" unset_label:"Auto" description:"Reasoning effort levels this model accepts (Auto detects them from the model identifier)" enum:"none,minimal,low,medium,high,xhigh,max"`
 }
 
 // ChatModelOpenAIConfig holds settings applied once when the OpenAI client

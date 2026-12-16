@@ -919,6 +919,9 @@ export type APIKeyScope =
 	| "crypto_key:delete"
 	| "crypto_key:read"
 	| "crypto_key:update"
+	| "database_migration_attempt:*"
+	| "database_migration_attempt:read"
+	| "database_migration_attempt:update"
 	| "debug_info:*"
 	| "debug_info:read"
 	| "deployment_config:*"
@@ -1199,6 +1202,9 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"crypto_key:delete",
 	"crypto_key:read",
 	"crypto_key:update",
+	"database_migration_attempt:*",
+	"database_migration_attempt:read",
+	"database_migration_attempt:update",
 	"debug_info:*",
 	"debug_info:read",
 	"deployment_config:*",
@@ -1952,6 +1958,24 @@ export interface AppPreviewSignInResponse {
 	 * Sandbox is the iframe sandbox to frame the preview with.
 	 */
 	readonly sandbox: string;
+}
+
+// From codersdk/apppreviews.go
+/**
+ * AppPreviewWatchEvent is sent over the preview watch WebSocket on connect
+ * and after filesystem changes that may affect the preview.
+ */
+export interface AppPreviewWatchEvent {
+	/**
+	 * Compare revisions only for equality. A new watcher starts with a fresh
+	 * revision even if the files have not changed.
+	 */
+	readonly revision: string;
+	/**
+	 * Some served paths may not trigger updates because of exclusions,
+	 * symlinks, directory limits, or watch errors.
+	 */
+	readonly truncated?: boolean;
 }
 
 // From codersdk/deployment.go
@@ -3546,10 +3570,16 @@ export interface ChatModel {
 	readonly compression_threshold: number;
 	readonly model_config?: ChatModelCallConfig;
 	/**
-	 * Lists selectable reasoning effort values through the model's configured
-	 * maximum.
+	 * Lists the reasoning effort levels a user can select: the levels the model
+	 * accepts, up to the model's configured maximum. When every accepted level is
+	 * above the maximum, it lists the lowest accepted level alone.
 	 */
 	readonly reasoning_efforts?: readonly string[];
+	/**
+	 * The level a request uses when the user selects no level. It is one of
+	 * `reasoning_efforts`.
+	 */
+	readonly default_reasoning_effort?: string;
 	/**
 	 * Names the computer use tool that Coder sends for this model. It is omitted
 	 * when computer use can't run on the model.
@@ -3616,6 +3646,11 @@ export interface ChatModelCallConfig {
  */
 export interface ChatModelCapabilities {
 	readonly reasoning?: boolean;
+	/**
+	 * Lists the reasoning effort levels the model accepts. When the list is
+	 * empty, Coder detects them from the model identifier.
+	 */
+	readonly reasoning_efforts?: readonly string[];
 }
 
 // From codersdk/chats.go
@@ -6057,6 +6092,7 @@ export interface DeploymentValues {
 	readonly pg_auth?: string;
 	readonly pg_conn_max_open?: number;
 	readonly pg_conn_max_idle?: string;
+	readonly workspace_quota_serializable_commits?: boolean;
 	readonly oauth2?: OAuth2Config;
 	readonly oidc?: OIDCConfig;
 	readonly telemetry?: TelemetryConfig;
@@ -7702,6 +7738,21 @@ export const MaxInlineMCPServersBytes = 24576;
  */
 export const MaxSecretsFileBytes = 1048576; // 1 MiB
 
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillContentBytes is the maximum size of a SKILL.md file. Larger
+ * content is rejected for a skill that Coder stores, and a larger
+ * workspace skill file is read only up to this size.
+ */
+export const MaxSkillContentBytes = 65536;
+
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillDescriptionBytes is the maximum frontmatter description size of
+ * a skill that Coder stores.
+ */
+export const MaxSkillDescriptionBytes = 4096;
+
 // From codersdk/skills.go
 /**
  * MaxSkillDisplayNameLength is the maximum length of a skill display name,
@@ -7709,6 +7760,13 @@ export const MaxSecretsFileBytes = 1048576; // 1 MiB
  * in bytes or UTF-16 units.
  */
 export const MaxSkillDisplayNameLength = 64;
+
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillNameBytes is the maximum name length of a skill that Coder
+ * stores. Skill names are also used in URL paths.
+ */
+export const MaxSkillNameBytes = 256;
 
 // From codersdk/usersecretvalidation.go
 /**
@@ -8511,6 +8569,13 @@ export interface OAuthConversionResponse {
 	readonly to_type: LoginType;
 	readonly user_id: string;
 }
+
+// From codersdk/client.go
+/**
+ * OAuthConvertCookie is the name of the cookie that stores the signed
+ * JWT for converting a user's login type to OAuth2.
+ */
+export const OAuthConvertCookie = "coder_oauth_convert_jwt";
 
 // From codersdk/users.go
 export interface OIDCAuthMethod extends AuthMethod {
@@ -9565,6 +9630,15 @@ export interface PreviewParameterValidation {
  */
 export const PreviewSessionTokenCookie = "coder_preview_session_token";
 
+// From codersdk/apppreviews.go
+/**
+ * PreviewWatchUnavailableCloseCode is the WebSocket close status code sent by
+ * coderd when a preview cannot be watched: it is not a published file
+ * preview, or the workspace agent does not support watching. Clients should
+ * not reconnect after receiving this code.
+ */
+export const PreviewWatchUnavailableCloseCode = 4004;
+
 // From codersdk/deployment.go
 export interface PrometheusConfig {
 	readonly enable: boolean;
@@ -9989,6 +10063,7 @@ export type RBACResource =
 	| "chat_project_memory"
 	| "connection_log"
 	| "crypto_key"
+	| "database_migration_attempt"
 	| "debug_info"
 	| "deployment_config"
 	| "deployment_stats"
@@ -10049,6 +10124,7 @@ export const RBACResources: RBACResource[] = [
 	"chat_project_memory",
 	"connection_log",
 	"crypto_key",
+	"database_migration_attempt",
 	"debug_info",
 	"deployment_config",
 	"deployment_stats",
@@ -10217,11 +10293,13 @@ export type ResourceType =
 	| "chat_instruction_settings"
 	| "chat_model_config"
 	| "chat_operational_settings"
+	| "chat_organization_model_override"
 	| "chat_organization_system_prompt"
 	| "chat_project"
 	| "chat_project_instructions"
 	| "chat_project_memory"
 	| "chat_project_skill"
+	| "chat_user_model_override"
 	| "convert_login"
 	| "custom_role"
 	| "experiment_rule"
@@ -10267,11 +10345,13 @@ export const ResourceTypes: ResourceType[] = [
 	"chat_instruction_settings",
 	"chat_model_config",
 	"chat_operational_settings",
+	"chat_organization_model_override",
 	"chat_organization_system_prompt",
 	"chat_project",
 	"chat_project_instructions",
 	"chat_project_memory",
 	"chat_project_skill",
+	"chat_user_model_override",
 	"convert_login",
 	"custom_role",
 	"experiment_rule",
@@ -10864,6 +10944,12 @@ export interface SkillMetadata {
 	readonly created_at: string;
 	readonly updated_at: string;
 }
+
+// From codersdk/skillcontent.go
+/**
+ * SkillNameRegex is the regular expression used to validate kebab-case skill names.
+ */
+export const SkillNameRegex = "^[a-z0-9]+(-[a-z0-9]+)*$";
 
 // From codersdk/roles.go
 /**
@@ -12457,6 +12543,16 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 	readonly reasoning_effort?: string;
 }
 
+// From codersdk/userworkspaceschedule.go
+/**
+ * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
+ * schedule. Both fields follow UserDefaultWorkspaceSchedule.
+ */
+export interface UpdateUserDefaultWorkspaceScheduleRequest {
+	readonly autostart_schedule: string;
+	readonly ttl_ms?: number;
+}
+
 // From codersdk/users.go
 /**
  * UpdateUserEmailRequest changes a user's email by matching their current
@@ -12968,8 +13064,8 @@ export interface UserDefaultWorkspaceSchedule {
 	 */
 	readonly autostart_schedule: string;
 	/**
-	 * TTLMillis is how long a workspace runs after it starts. Nil means the
-	 * workspace uses the template's default TTL.
+	 * TTLMillis is how long a workspace runs after it starts. Zero or nil
+	 * means the workspace uses the template's default TTL.
 	 */
 	readonly ttl_ms?: number;
 }

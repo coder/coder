@@ -15,6 +15,7 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 		name      string
 		modelID   string
 		reasoning *bool
+		accepted  []string
 		effort    *string
 		pinned    *codersdk.ChatModelGoogleThinkingConfig
 		want      map[string]any
@@ -26,12 +27,6 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			want:    map[string]any{"include_thoughts": true, "thinking_level": "medium"},
 		},
 		{
-			name:    "Gemini3ProClampsUnsupportedLevel",
-			modelID: "gemini-3.0-pro",
-			effort:  new("minimal"),
-			want:    map[string]any{"include_thoughts": true, "thinking_level": "low"},
-		},
-		{
 			name:    "PreGemini3EffortBecomesThinkingBudget",
 			modelID: "gemini-2.5-flash-preview-09-2025",
 			effort:  new("medium"),
@@ -40,23 +35,14 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 		{
 			name:    "PreGemini3ProEffortBecomesThinkingBudget",
 			modelID: "gemini-2.5-pro-preview-06-05",
-			effort:  new("xhigh"),
+			effort:  new("high"),
 			want:    map[string]any{"include_thoughts": true, "thinking_budget": 24576},
 		},
 		{
-			// Flash can disable thinking; Pro rejects budget 0 ("This model
-			// only works in thinking mode", verified live) so none clamps to
-			// low.
-			name:    "EffortNoneBudgetFlash",
+			name:    "EffortNoneDisablesThinkingBudget",
 			modelID: "gemini-2.5-flash",
 			effort:  new("none"),
 			want:    map[string]any{"include_thoughts": true, "thinking_budget": 0},
-		},
-		{
-			name:    "EffortNoneBudgetPro",
-			modelID: "gemini-2.5-pro",
-			effort:  new("none"),
-			want:    map[string]any{"include_thoughts": true, "thinking_budget": 1024},
 		},
 		{
 			name:    "NoEffortStillIncludesThoughts",
@@ -75,10 +61,17 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			effort:  new("high"),
 		},
 		{
-			name:    "PinnedLevelClampedWithThoughtsDefaultOn",
+			name:    "PinnedLevelMovesToAcceptedLevel",
 			modelID: "gemini-3.0-pro",
 			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("minimal")},
 			want:    map[string]any{"include_thoughts": true, "thinking_level": "low"},
+		},
+		{
+			name:     "PinnedLevelMovesToListedLevel",
+			modelID:  "gemini-3.0-pro",
+			accepted: []string{"medium", "high"},
+			pinned:   &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("minimal")},
+			want:     map[string]any{"include_thoughts": true, "thinking_level": "medium"},
 		},
 		{
 			name:    "PinnedBudgetWithExplicitThoughtsOff",
@@ -125,27 +118,11 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			want:    map[string]any{"include_thoughts": true, "thinking_budget": 8192},
 		},
 		{
-			// A model the name rules do not know takes the levels every
-			// thinking Gemini 3+ model accepts, which leaves out minimal.
-			name:      "ReasoningOnUnknownModelClampsToLow",
-			modelID:   "gemini-robotics-er-2-preview",
-			reasoning: new(true),
-			effort:    new("none"),
-			want:      map[string]any{"include_thoughts": true, "thinking_level": "low"},
-		},
-		{
-			name:      "ReasoningOnUnknownModelKeepsMedium",
+			name:      "ReasoningOnUnknownModelTakesThinkingLevel",
 			modelID:   "gemini-robotics-er-2-preview",
 			reasoning: new(true),
 			effort:    new("medium"),
 			want:      map[string]any{"include_thoughts": true, "thinking_level": "medium"},
-		},
-		{
-			name:      "ReasoningOnUnknownModelClampsToHigh",
-			modelID:   "gemini-robotics-er-2-preview",
-			reasoning: new(true),
-			effort:    new("max"),
-			want:      map[string]any{"include_thoughts": true, "thinking_level": "high"},
 		},
 		{
 			name:      "ReasoningOnNonGeminiNil",
@@ -165,7 +142,8 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := googleCompatThinkingConfig(tt.modelID, tt.reasoning, tt.effort, tt.pinned)
+			capabilities := codersdk.ChatModelCapabilities{Reasoning: tt.reasoning, ReasoningEfforts: tt.accepted}
+			got := googleCompatThinkingConfig(tt.modelID, capabilities, tt.effort, tt.pinned)
 			require.Equal(t, tt.want, got)
 		})
 	}
@@ -197,8 +175,8 @@ func TestGoogleCompatThinkingConfig_NonThinkingModelsUntouched(t *testing.T) {
 		t.Run(modelID, func(t *testing.T) {
 			t.Parallel()
 
-			require.Nil(t, googleCompatThinkingConfig(modelID, nil, nil, nil))
-			require.Nil(t, googleCompatThinkingConfig(modelID, nil, new("low"), nil))
+			require.Nil(t, googleCompatThinkingConfig(modelID, codersdk.ChatModelCapabilities{}, nil, nil))
+			require.Nil(t, googleCompatThinkingConfig(modelID, codersdk.ChatModelCapabilities{}, new("low"), nil))
 		})
 	}
 }
