@@ -2,18 +2,22 @@ package aibridgeproxyd
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/base64"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/elazarl/goproxy"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/testutil"
 )
 
 // TestHandleRequestRejectsOtherAuthorities verifies that a decrypted
@@ -78,6 +82,56 @@ func TestHandleRequestRejectsOtherAuthorities(t *testing.T) {
 			defer resp.Body.Close()
 			require.Equal(t, tt.wantStatus, resp.StatusCode)
 			require.NotEqual(t, "gateway.test", got.URL.Host)
+		})
+	}
+}
+
+// TestBridgedTransportDialsOnlyGateway verifies that the bridged transport
+// reaches only the configured AI Gateway host and port, independently of the
+// request handler.
+func TestBridgedTransportDialsOnlyGateway(t *testing.T) {
+	t.Parallel()
+
+	var reached sync.Map // request path -> struct{}
+	handler := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { reached.Store(r.URL.Path, struct{}{}) })
+	gateway, other := httptest.NewServer(handler), httptest.NewServer(handler)
+	t.Cleanup(gateway.Close)
+	t.Cleanup(other.Close)
+	gatewayURL, err := url.Parse(gateway.URL)
+	require.NoError(t, err)
+	gatewayPort := gatewayURL.Port()
+
+	for _, tc := range []struct {
+		name, dialHost, host string
+		wantErr              bool
+	}{
+		// The gateway listens on a private loopback address and a port
+		// outside the default allowed passthrough ports.
+		{name: "Gateway", dialHost: gatewayURL.Hostname(), host: gatewayURL.Host},
+		{name: "WrongPort", dialHost: gatewayURL.Hostname(), host: other.Listener.Addr().String(), wantErr: true},
+		{name: "WrongHost", dialHost: gatewayURL.Hostname(), host: net.JoinHostPort("localhost", gatewayPort), wantErr: true},
+		{name: "EmptyGatewayHost", host: net.JoinHostPort("", gatewayPort), wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := &Server{gatewayDialHost: tc.dialHost, gatewayPort: gatewayPort}
+			transport := s.newGatewayTransport(&tls.Config{MinVersion: tls.VersionTLS12})
+			t.Cleanup(transport.CloseIdleConnections)
+
+			path := "/api/v2/aibridge/" + tc.name
+			req, err := http.NewRequestWithContext(testutil.Context(t, testutil.WaitShort), http.MethodGet, "http://"+tc.host+path, nil)
+			require.NoError(t, err)
+			resp, err := transport.RoundTrip(req)
+			_, ok := reached.Load(path)
+			if tc.wantErr {
+				require.ErrorContains(t, err, "not the configured AI Gateway")
+				require.False(t, ok, "bridged transport must not reach a destination other than AI Gateway")
+				return
+			}
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			require.True(t, ok, "bridged transport must reach AI Gateway")
 		})
 	}
 }

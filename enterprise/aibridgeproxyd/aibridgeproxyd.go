@@ -21,10 +21,12 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/elazarl/goproxy"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"golang.org/x/net/idna"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
@@ -127,9 +129,12 @@ type Server struct {
 	httpServer *http.Server
 	listener   net.Listener
 	tlsEnabled bool
+	// gatewayURL is the configured base URL for requests forwarded to AI Gateway.
 	gatewayURL *url.URL
-	// gatewayPort is the resolved port for the AI Gateway URL.
-	gatewayPort string
+	// gatewayDialHost and gatewayPort are derived from gatewayURL and identify
+	// the only destination the bridged transport may dial.
+	gatewayDialHost string
+	gatewayPort     string
 	// refreshProviders fetches the live provider snapshot on Reload.
 	// Nil disables hot-reload.
 	refreshProviders RefreshProvidersFunc
@@ -282,6 +287,14 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 			gatewayPort = "80"
 		}
 	}
+	gatewayDialHost := gatewayURL.Hostname()
+	// net/http uses the IDNA lookup form when dialing a non-ASCII hostname.
+	if strings.IndexFunc(gatewayDialHost, func(r rune) bool { return r > unicode.MaxASCII }) != -1 {
+		gatewayDialHost, err = idna.Lookup.ToASCII(gatewayDialHost)
+		if err != nil {
+			return nil, xerrors.Errorf("invalid AI Gateway hostname: %w", err)
+		}
+	}
 
 	// MITM cert and key are required to intercept and decrypt HTTPS traffic.
 	if opts.MITMCertFile == "" || opts.MITMKeyFile == "" {
@@ -319,20 +332,14 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 		proxy.CertStore = NewCertCache()
 	}
 
-	// Override goproxy's default transport, which has InsecureSkipVerify: true.
-	// This applies to all proxy.Tr traffic: MITM'd requests forwarded to AI Gateway,
-	// passthrough requests, and HTTPS upstream proxy connections. Proxy is
-	// intentionally unset so MITM'd requests go directly to AI Gateway, never
-	// through an upstream proxy or HTTPS_PROXY env var.
+	// TLS settings for connections to AI Gateway and to HTTPS upstream proxies.
 	rootCAs, err := x509.SystemCertPool()
 	if err != nil {
 		return nil, xerrors.Errorf("failed to load system certificate pool: %w", err)
 	}
-	proxy.Tr = &http.Transport{
-		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			RootCAs:    rootCAs,
-		},
+	tlsConfig := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    rootCAs,
 	}
 
 	srv := &Server{
@@ -341,6 +348,7 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 		proxy:                proxy,
 		tlsEnabled:           opts.TLSCertFile != "",
 		gatewayURL:           gatewayURL,
+		gatewayDialHost:      gatewayDialHost,
 		gatewayPort:          gatewayPort,
 		refreshProviders:     opts.RefreshProviders,
 		allowedPorts:         allowedPorts,
@@ -353,6 +361,18 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 	// the configured provider source. The proxy fails closed (no MITM)
 	// until that happens.
 	srv.providerRouter.Store(emptyProviderRouter)
+
+	// Override goproxy's default transport, which has InsecureSkipVerify: true.
+	// proxy.Tr carries MITM'd requests forwarded to AI Gateway and dials only
+	// AI Gateway. Proxy is intentionally unset so MITM'd requests go directly
+	// to AI Gateway, never through an upstream proxy or HTTPS_PROXY env var.
+	proxy.Tr = srv.newGatewayTransport(tlsConfig)
+
+	// Both environment and explicit upstream dialers use their creating
+	// instance's transport. Keep that hop separate from the gateway dialer.
+	upstreamDialer := goproxy.NewProxyHttpServer()
+	upstreamDialer.Tr = &http.Transport{TLSClientConfig: tlsConfig}
+	proxy.ConnectDial = upstreamDialer.ConnectDial
 
 	// Configure upstream proxy for tunneled (non-provider-host) CONNECT requests.
 	// Provider-host domains are MITM'd and forwarded to AI Gateway directly,
@@ -396,7 +416,7 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 			}
 		}
 
-		connectDialer := proxy.NewConnectDialToProxyWithHandler(opts.UpstreamProxy, connectReqHandler)
+		connectDialer := upstreamDialer.NewConnectDialToProxyWithHandler(opts.UpstreamProxy, connectReqHandler)
 		proxy.ConnectDial = func(network, addr string) (net.Conn, error) {
 			// Block CONNECT tunnels to private/reserved IP ranges.
 			// addr is the CONNECT target, not the upstream proxy address.
@@ -908,6 +928,28 @@ func (s *Server) checkBlockedIPAndDial(ctx context.Context, network, addr string
 			return nil
 		},
 	}
+	return dialer.DialContext(ctx, network, addr)
+}
+
+// newGatewayTransport returns the transport for bridged requests. It uses
+// tlsConfig and dials only the configured AI Gateway host and port.
+func (s *Server) newGatewayTransport(tlsConfig *tls.Config) *http.Transport {
+	return &http.Transport{
+		TLSClientConfig: tlsConfig,
+		DialContext:     s.dialGateway,
+	}
+}
+
+// dialGateway dials only the configured AI Gateway host and port.
+func (s *Server) dialGateway(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, xerrors.Errorf("invalid address %q: %w", addr, err)
+	}
+	if s.gatewayDialHost == "" || port != s.gatewayPort || !strings.EqualFold(host, s.gatewayDialHost) {
+		return nil, xerrors.New("bridged destination is not the configured AI Gateway")
+	}
+	var dialer net.Dialer
 	return dialer.DialContext(ctx, network, addr)
 }
 

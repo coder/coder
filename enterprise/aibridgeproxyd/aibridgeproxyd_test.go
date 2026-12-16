@@ -782,6 +782,27 @@ func TestNew(t *testing.T) {
 		require.NotNil(t, srv)
 	})
 
+	t.Run("GatewayURLUnicodeHostname", func(t *testing.T) {
+		t.Parallel()
+
+		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(gateway.Close)
+		_, port, err := net.SplitHostPort(gateway.Listener.Addr().String())
+		require.NoError(t, err)
+
+		// The fullwidth 'l' in the gateway URL maps to localhost when dialing.
+		srv := newTestProxy(t, withGatewayURL("http://\uff4cocalhost:"+port))
+		client := newProxyClient(t, srv, makeProxyAuthHeader("token"), getProxyCertPool(t), false)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost/", nil)
+		require.NoError(t, err)
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	})
+
 	t.Run("GatewayURLDefaultHTTPPort", func(t *testing.T) {
 		t.Parallel()
 
@@ -2191,6 +2212,32 @@ func TestUpstreamProxy(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAmbientUpstreamProxy verifies that tunneled CONNECT requests still use
+// an upstream proxy configured through HTTPS_PROXY.
+//
+//nolint:paralleltest // t.Setenv
+func TestAmbientUpstreamProxy(t *testing.T) {
+	connectHosts := make(chan string, 1)
+	upstreamProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		connectHosts <- r.Host
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(upstreamProxy.Close)
+	t.Setenv("HTTPS_PROXY", upstreamProxy.URL)
+	t.Setenv("https_proxy", "")
+
+	srv := newTestProxy(t)
+	const target = "passthrough.example:443"
+	resp := sendConnect(t, srv.Addr(), target, "")
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, target, testutil.RequireReceive(testutil.Context(t, testutil.WaitShort), t, connectHosts))
 }
 
 // TestProxy_MITM_CustomProvider verifies that a non-builtin provider
