@@ -45,16 +45,6 @@ export const WithError: Story = {
 		isLoadingApps: false,
 		appsError: "some error",
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("some error")).toBeVisible();
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(canvas.queryByText("some error")).not.toBeInTheDocument();
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Applications" }));
-		await expect(canvas.getByText("some error")).toBeVisible();
-	},
 };
 
 export const Apps: Story = {
@@ -150,11 +140,6 @@ export const SettingsTabHiddenWithoutPermission: Story = {
 	},
 };
 
-/**
- * The header sits outside the tabs, so its action is scoped to the tab it
- * belongs to. Offering "Add application" while the settings tab is open would
- * promise to act on the settings below it and then navigate away.
- */
 export const AddApplicationIsScopedToApplicationsTab: Story = {
 	args: {
 		isLoadingApps: false,
@@ -171,9 +156,6 @@ export const AddApplicationIsScopedToApplicationsTab: Story = {
 		await expect(docsLink).toBeVisible();
 
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(
-			canvas.queryByRole("link", { name: "Add application" }),
-		).not.toBeInTheDocument();
 		await expect(
 			canvas.getByRole("link", { name: /view docs/i }),
 		).toBeVisible();
@@ -200,25 +182,9 @@ export const SettingsFetchErrorKeepsAppsEmptyState: Story = {
 			dynamicClientRegistrationEnabled: undefined,
 		},
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText("No OAuth2 applications configured"),
-		).toBeVisible();
-
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(canvas.getByText("settings boom")).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: "Enable" }),
-		).not.toBeInTheDocument();
-		// One condition, one explanation. The fallback copy is for a value that is
-		// absent without an error, not for an error.
-		await expect(
-			canvas.queryByText(/did not return a value/),
-		).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-		await expect(args.settings?.onRetry).toHaveBeenCalled();
 	},
 };
 

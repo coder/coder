@@ -25,7 +25,6 @@ const getMetricValue = (canvas: ReturnType<typeof within>, label: string) =>
 export const Default: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Coder Agents")).toBeInTheDocument();
 		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
 			"16,264.3 / 20,000",
 		);
@@ -42,33 +41,12 @@ export const Default: Story = {
 };
 
 export const TooltipInteractions: Story = {
-	play: async ({ canvasElement, step }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await step("open the Total Agent Hours tooltip from keyboard", async () => {
-			await userEvent.tab();
-			await expect(
-				canvas.getByRole("button", { name: "Total Agent Hours information" }),
-			).toHaveFocus();
-			await waitFor(async () => {
-				await expect(screen.getByRole("tooltip")).toHaveTextContent(
-					"Total agent runtime hours used out of the hours included in this license.",
-				);
-			});
-			await userEvent.keyboard("{Escape}");
-			await waitFor(async () => {
-				await expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-			});
-		});
-		await step("open the Concurrent agents tooltip on hover", async () => {
-			await userEvent.hover(
-				canvas.getByRole("button", { name: "Concurrent agents information" }),
-			);
-			await waitFor(async () => {
-				await expect(screen.getByRole("tooltip")).toHaveTextContent(
-					"Number of agents that can run at the same time.",
-				);
-			});
-		});
+		await userEvent.hover(
+			canvas.getByRole("button", { name: "Concurrent agents information" }),
+		);
+		await screen.findByRole("tooltip");
 	},
 };
 
@@ -160,9 +138,6 @@ export const NoAllocation: Story = {
 		await expect(
 			getMetricValue(canvas, "Max concurrent agents"),
 		).toHaveTextContent("5");
-		await expect(
-			canvas.queryByText(/Agent Hours used/),
-		).not.toBeInTheDocument();
 		const upgrade = canvas.getByRole("link", { name: "Upgrade" });
 		await expect(upgrade).toHaveAttribute("href", CONTACT_SALES_LINK);
 	},

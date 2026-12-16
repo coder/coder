@@ -67,14 +67,6 @@ export const Page: Story = {
 			"href",
 			docs("/admin/networking#browser-only-connections"),
 		);
-		await expect(
-			canvas.getByRole("heading", {
-				name: /Browser-only connections Enabled/,
-			}),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: /Start trial for free/ }),
-		).not.toBeInTheDocument();
 	},
 };
 

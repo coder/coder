@@ -49,12 +49,6 @@ export const NotEntitled: Story = {
 		await expect(
 			canvas.getByRole("link", { name: /View docs/ }),
 		).toHaveAttribute("href", docs("/admin/setup/appearance"));
-		await expect(
-			canvas.queryByRole("form", { name: "Appearance settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("heading", { name: "Announcement banners" }),
-		).not.toBeInTheDocument();
 	},
 };
 

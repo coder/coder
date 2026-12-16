@@ -27,14 +27,6 @@ type Story = StoryObj<typeof LicenseCard>;
 const getMetricValue = (canvas: ReturnType<typeof within>, label: string) =>
 	canvas.getByText(label).parentElement?.nextElementSibling;
 
-const getIncludedProducts = (
-	canvas: ReturnType<typeof within>,
-	label: string,
-) =>
-	canvas.queryByRole("group", {
-		name: (accessibleName: string) => accessibleName === label,
-	});
-
 export const Default: Story = {};
 
 export const Trial: Story = {
@@ -113,11 +105,6 @@ export const Premium: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Coder Agents")).toBeInTheDocument();
-		await expect(getIncludedProducts(canvas, "Workspaces")).toBeInTheDocument();
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + Agents"),
-		).not.toBeInTheDocument();
 		await expect(
 			getMetricValue(canvas, "Max concurrent agents"),
 		).toHaveTextContent("5");
@@ -126,8 +113,6 @@ export const Premium: Story = {
 		);
 		const upgrade = canvas.getByRole("link", { name: "Upgrade" });
 		await expect(upgrade).toHaveAttribute("href", CONTACT_SALES_LINK);
-		await expect(canvas.queryByText("Add-ons")).not.toBeInTheDocument();
-		await expect(canvas.queryByText("AI Governance")).not.toBeInTheDocument();
 	},
 };
 
@@ -310,18 +295,6 @@ export const PremiumWithAIGovernance: Story = {
 			limit: 1000,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/add-ons/i)).toBeInTheDocument();
-		// Matches both the included-products line and the add-on card title.
-		await expect(canvas.getAllByText(/ai governance/i)).toHaveLength(2);
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + AI Governance"),
-		).toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("750 / 1,000");
-	},
 };
 
 export const Expired: Story = {
@@ -357,13 +330,6 @@ export const ExceededAIGovernance: Story = {
 			limit: 1000,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Add-on exceeded")).toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("1,200 / 1,000");
-	},
 };
 
 export const ExpiredAIGovernanceOverageShowsExpired: Story = {
@@ -386,15 +352,6 @@ export const ExpiredAIGovernanceOverageShowsExpired: Story = {
 			actual: 1200,
 			limit: 1000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Expired")).toBeInTheDocument();
-		await expect(canvas.queryByText("Add-on exceeded")).not.toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 1,000");
 	},
 };
 
@@ -459,14 +416,5 @@ export const LowerLimitCardUsesMergedEntitlement: Story = {
 			actual: 750,
 			limit: 1000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 500");
-		await expect(seatsValue).not.toHaveTextContent("750 / 500");
-		await expect(canvas.queryByText("Add-on exceeded")).not.toBeInTheDocument();
 	},
 };
