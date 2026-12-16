@@ -349,8 +349,16 @@ func TestServer(t *testing.T) {
 		// Wait for startup
 		_ = waitAccessURL(t, cfg)
 
-		// Wait a bit for more logs to be printed.
-		time.Sleep(testutil.WaitShort)
+		// Wait for the AI gateway pool to load. It needs the HTTP server to
+		// be serving and is the last startup step that logs.
+		// Poll ReadAll rather than ExpectMatch so that no output is
+		// buffered away from the final ReadAll.
+		ctx := testutil.Context(t, testutil.WaitLong)
+		var out string
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			out += string(pty.ReadAll())
+			return strings.Contains(out, "request bridge pool reloaded")
+		}, testutil.IntervalFast)
 
 		// Lines containing these strings are printed because we're
 		// running the server with a test config. They wouldn't be
@@ -386,8 +394,8 @@ func TestServer(t *testing.T) {
 			return countByWidth
 		}
 
-		out := pty.ReadAll()
-		numLines := countLines(string(out))
+		out += string(pty.ReadAll())
+		numLines := countLines(out)
 		t.Logf("numLines: %d", numLines)
 		// The OAuth2 provider state line is logged on every start and wraps
 		// to two rows at this width.
