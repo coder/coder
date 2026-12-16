@@ -545,12 +545,10 @@ const Row: React.FC<ToolCallRowProps> = ({
 						/>
 						<Chevron />
 					</HeaderButton>
-					{(badges || actions) && (
-						<HeaderActions>
-							{badges}
-							{actions}
-						</HeaderActions>
-					)}
+					<HeaderActions className="empty:hidden">
+						{badges}
+						{actions}
+					</HeaderActions>
 				</HeaderLayout>
 				{detail}
 				<Content>{children}</Content>

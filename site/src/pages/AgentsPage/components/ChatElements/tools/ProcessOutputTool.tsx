@@ -75,8 +75,6 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 	// failures earn a badge. The label verb carries the rest.
 	const isFailed = exitCode !== null && exitCode !== 0;
 	const hasOutput = output.length > 0;
-	const shownSignal = isRunning ? undefined : killedBySignal;
-	const hasBadges = Boolean(shownSignal) || isFailed;
 
 	return (
 		<ToolCall.Row
@@ -97,31 +95,29 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 				isFailed,
 			})}
 			badges={
-				hasBadges && (
-					<>
-						{shownSignal && (
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<span
-										aria-label={signalTooltipLabel(shownSignal)}
-										role="img"
-										className="flex shrink-0 items-center text-content-secondary"
-									>
-										<OctagonXIcon aria-hidden className="size-3.5 shrink-0" />
-									</span>
-								</TooltipTrigger>
-								<TooltipContent>
-									{signalTooltipLabel(shownSignal)}
-								</TooltipContent>
-							</Tooltip>
-						)}
-						{isFailed && (
-							<span className="rounded px-1.5 py-0.5 font-mono text-2xs leading-none bg-surface-red text-content-destructive">
-								exit {exitCode}
-							</span>
-						)}
-					</>
-				)
+				<>
+					{killedBySignal && !isRunning && (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<span
+									aria-label={signalTooltipLabel(killedBySignal)}
+									role="img"
+									className="flex shrink-0 items-center text-content-secondary"
+								>
+									<OctagonXIcon aria-hidden className="size-3.5 shrink-0" />
+								</span>
+							</TooltipTrigger>
+							<TooltipContent>
+								{signalTooltipLabel(killedBySignal)}
+							</TooltipContent>
+						</Tooltip>
+					)}
+					{isFailed && (
+						<span className="rounded px-1.5 py-0.5 font-mono text-2xs leading-none bg-surface-red text-content-destructive">
+							exit {exitCode}
+						</span>
+					)}
+				</>
 			}
 			actions={
 				hasOutput && (
