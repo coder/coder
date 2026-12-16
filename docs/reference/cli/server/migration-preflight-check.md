@@ -43,4 +43,4 @@ Type of auth to use when connecting to postgres.
 | Environment | <code>$CODER_TELEMETRY_ENABLE</code> |
 | Default     | <code>true</code>                    |
 
-Send the result of the check to Coder. It is sent only when the deployment has telemetry enabled.
+Send the result of the check to Coder when the deployment has telemetry turned on.

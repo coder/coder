@@ -15,7 +15,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/telemetry"
-	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -76,12 +75,12 @@ func TestServerMigrationPreflightCheckTelemetry(t *testing.T) {
 		return connectionURL, sqlDB, deploymentID
 	}
 
-	t.Run("OK", func(t *testing.T) {
+	t.Run("Pending", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		connectionURL, sqlDB, deploymentID := setup(ctx, t, "true")
-		var version int64
-		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT version FROM schema_migrations`).Scan(&version))
+		var latest int64
+		require.NoError(t, sqlDB.QueryRowContext(ctx, `UPDATE schema_migrations SET version = version - 1 RETURNING version + 1`).Scan(&latest))
 		telemetryURL, _, snapshots := mockTelemetryServer(t)
 
 		inv, _ := clitest.New(t, "server", "migration-preflight-check", "--postgres-url", connectionURL, "--telemetry", "--telemetry-url", telemetryURL.String())
@@ -91,12 +90,12 @@ func TestServerMigrationPreflightCheckTelemetry(t *testing.T) {
 			MigrationPreflightChecks: []telemetry.MigrationPreflightCheck{{
 				CoderVersion:  buildinfo.Version(),
 				Result:        telemetry.MigrationPreflightResultOK,
-				FromVersion:   ptr.Ref(version),
-				TargetVersion: ptr.Ref(version),
-				PendingCount:  ptr.Ref(int64(0)),
+				FromVersion:   new(latest - 1),
+				TargetVersion: new(latest),
+				PendingCount:  new(int64(1)),
 				Conditions: telemetry.MigrationPreflightConditions{
-					MigrationLockHeld:       ptr.Ref(false),
-					VersionMismatchDetected: ptr.Ref(false),
+					MigrationLockHeld:       new(false),
+					VersionMismatchDetected: new(false),
 				},
 			}},
 		}, testutil.RequireReceive(ctx, t, snapshots))
@@ -117,10 +116,30 @@ func TestServerMigrationPreflightCheckTelemetry(t *testing.T) {
 			MigrationPreflightChecks: []telemetry.MigrationPreflightCheck{{
 				CoderVersion: buildinfo.Version(),
 				Result:       telemetry.MigrationPreflightResultDirty,
-				FromVersion:  ptr.Ref(int64(546)),
+				FromVersion:  new(int64(546)),
 				Conditions: telemetry.MigrationPreflightConditions{
-					MigrationLockHeld: ptr.Ref(false),
+					MigrationLockHeld: new(false),
 				},
+			}},
+		}, testutil.RequireReceive(ctx, t, snapshots))
+	})
+
+	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		connectionURL, sqlDB, deploymentID := setup(ctx, t, "true")
+		// A version this binary doesn't know fails the check.
+		_, err := sqlDB.ExecContext(ctx, `UPDATE schema_migrations SET version = 999999`)
+		require.NoError(t, err)
+		telemetryURL, _, snapshots := mockTelemetryServer(t)
+
+		inv, _ := clitest.New(t, "server", "migration-preflight-check", "--postgres-url", connectionURL, "--telemetry", "--telemetry-url", telemetryURL.String())
+		require.ErrorContains(t, inv.WithContext(ctx).Run(), "999999")
+		require.Equal(t, &telemetry.Snapshot{
+			DeploymentID: deploymentID,
+			MigrationPreflightChecks: []telemetry.MigrationPreflightCheck{{
+				CoderVersion: buildinfo.Version(),
+				Result:       telemetry.MigrationPreflightResultError,
 			}},
 		}, testutil.RequireReceive(ctx, t, snapshots))
 	})

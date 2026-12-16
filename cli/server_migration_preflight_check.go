@@ -18,7 +18,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database/awsiamrds"
 	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/coder/v2/coderd/telemetry"
-	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/serpent"
 )
@@ -98,7 +97,7 @@ func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 		},
 		serpent.Option{
 			Name:        "Telemetry Enable",
-			Description: "Send the result of the check to Coder. It is sent only when the deployment has telemetry enabled.",
+			Description: "Send the result of the check to Coder when the deployment has telemetry turned on.",
 			Flag:        "telemetry",
 			Env:         "CODER_TELEMETRY_ENABLE",
 			Default:     "true",
@@ -126,19 +125,19 @@ func preflightTelemetry(check migrations.PreflightCheck, checkErr error) telemet
 		record.Result = telemetry.MigrationPreflightResultError
 	case check.Conditions.MigrationLockHeld:
 		record.Result = telemetry.MigrationPreflightResultLockHeld
-		record.Conditions.MigrationLockHeld = ptr.Ref(true)
+		record.Conditions.MigrationLockHeld = new(true)
 	case check.Dirty:
 		record.Result = telemetry.MigrationPreflightResultDirty
-		record.FromVersion = ptr.Ref(int64(check.FromVersion))
-		record.Conditions.MigrationLockHeld = ptr.Ref(false)
+		record.FromVersion = new(int64(check.FromVersion))
+		record.Conditions.MigrationLockHeld = new(false)
 	default:
 		record.Result = telemetry.MigrationPreflightResultOK
 		// 0 for an empty database, as in the migration attempts.
-		record.FromVersion = ptr.Ref(int64(max(check.FromVersion, 0)))
-		record.TargetVersion = ptr.Ref(int64(check.TargetVersion))
-		record.PendingCount = ptr.Ref(int64(check.PendingCount))
-		record.Conditions.MigrationLockHeld = ptr.Ref(false)
-		record.Conditions.VersionMismatchDetected = ptr.Ref(len(check.Conditions.ConnectedVersions) > 1)
+		record.FromVersion = new(int64(max(check.FromVersion, 0)))
+		record.TargetVersion = new(int64(check.TargetVersion))
+		record.PendingCount = new(int64(check.PendingCount))
+		record.Conditions.MigrationLockHeld = new(false)
+		record.Conditions.VersionMismatchDetected = new(len(check.Conditions.ConnectedVersions) > 1)
 	}
 	return record
 }
@@ -151,8 +150,12 @@ func sendPreflightTelemetry(ctx context.Context, logger slog.Logger, sqlDB *sql.
 
 	db := database.New(sqlDB)
 	item, err := db.GetTelemetryItem(ctx, string(telemetry.TelemetryItemKeyTelemetryEnabled))
-	if err != nil || item.Value != "true" {
-		logger.Debug(ctx, "telemetry is not enabled for the deployment", slog.Error(err))
+	if err != nil {
+		logger.Debug(ctx, "read telemetry enabled item", slog.Error(err))
+		return
+	}
+	if item.Value != "true" {
+		logger.Debug(ctx, "telemetry is not enabled for the deployment")
 		return
 	}
 	deploymentID, err := db.GetDeploymentID(ctx)
