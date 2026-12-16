@@ -545,6 +545,90 @@ func coordinationTest(
 	require.Equal(t, 1, fConn.setAllPeersLostCalls)
 }
 
+func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T) (
+		context.Context, tailnet.CloserWaiter, *homeDERPCoordinatee,
+		chan *proto.CoordinateRequest, chan *proto.CoordinateResponse,
+	) {
+		ctx := testutil.Context(t, testutil.WaitShort)
+		logger := testutil.Logger(t)
+		agentID := uuid.UUID{2}
+		mCoord := tailnettest.NewMockCoordinator(gomock.NewController(t))
+		reqs := make(chan *proto.CoordinateRequest, 100)
+		resps := make(chan *proto.CoordinateResponse, 100)
+		auth := tailnet.AgentCoordinateeAuth{ID: agentID}
+		mCoord.EXPECT().Coordinate(gomock.Any(), agentID, gomock.Any(), auth).
+			Times(1).Return(reqs, resps)
+		fConn := &homeDERPCoordinatee{
+			awaiting: make(chan context.Context, 1),
+			ready:    make(chan bool),
+		}
+		ctrl := tailnet.NewAgentCoordinationController(logger, fConn)
+		uut := ctrl.New(tailnet.NewInMemoryCoordinatorClient(logger, agentID, auth, mCoord))
+		t.Cleanup(func() { _ = uut.Close(context.Background()) })
+
+		nk, err := key.NewNode().Public().MarshalBinary()
+		require.NoError(t, err)
+		dk, err := key.NewDisco().Public().MarshalText()
+		require.NoError(t, err)
+		clientID := uuid.UUID{1}
+		testutil.RequireSend(ctx, t, resps, &proto.CoordinateResponse{
+			PeerUpdates: []*proto.CoordinateResponse_PeerUpdate{{
+				Id:   clientID[:],
+				Kind: proto.CoordinateResponse_PeerUpdate_NODE,
+				Node: &proto.Node{Id: 3, Key: nk, Disco: string(dk)},
+			}},
+		})
+		return ctx, uut, fConn, reqs, resps
+	}
+
+	t.Run("SendsOnceReady", func(t *testing.T) {
+		t.Parallel()
+		ctx, uut, fConn, reqs, _ := setup(t)
+
+		testutil.TryReceive(ctx, t, fConn.awaiting)
+		require.Empty(t, reqs, "ready for handshake sent before home DERP was ready")
+		testutil.RequireSend(ctx, t, fConn.ready, true)
+		req := testutil.TryReceive(ctx, t, reqs)
+		require.Len(t, req.GetReadyForHandshake(), 1)
+
+		go uut.Close(ctx)
+		req = testutil.TryReceive(ctx, t, reqs)
+		require.NotNil(t, req.GetDisconnect())
+	})
+
+	t.Run("CloseWhileWaiting", func(t *testing.T) {
+		t.Parallel()
+		ctx, uut, fConn, reqs, _ := setup(t)
+
+		awaitCtx := testutil.TryReceive(ctx, t, fConn.awaiting)
+		go uut.Close(ctx)
+		req := testutil.TryReceive(ctx, t, reqs)
+		require.NotNil(t, req.GetDisconnect())
+		testutil.TryReceive(ctx, t, awaitCtx.Done())
+	})
+}
+
+// homeDERPCoordinatee is a fakeCoordinatee whose home DERP connection becomes
+// ready when the test sends to ready.
+type homeDERPCoordinatee struct {
+	fakeCoordinatee
+	awaiting chan context.Context
+	ready    chan bool
+}
+
+func (f *homeDERPCoordinatee) AwaitHomeDERP(ctx context.Context) bool {
+	f.awaiting <- ctx
+	select {
+	case r := <-f.ready:
+		return r
+	case <-ctx.Done():
+		return false
+	}
+}
+
 type fakeCoordinatee struct {
 	sync.Mutex
 	callback             func(*tailnet.Node)

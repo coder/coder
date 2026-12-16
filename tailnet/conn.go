@@ -215,7 +215,8 @@ func NewConn(options *Options) (conn *Conn, err error) {
 		Logf: Logger(options.Logger.Named("net.tsdial")),
 	}
 	sys := new(tsd.System)
-	wireguardEngine, err := wgengine.NewUserspaceEngine(Logger(options.Logger.Named("net.wgengine")), wgengine.Config{
+	homeDERP := newHomeDERPTracker()
+	wireguardEngine, err := wgengine.NewUserspaceEngine(homeDERP.wrapLogf(Logger(options.Logger.Named("net.wgengine"))), wgengine.Config{
 		NetMon:       options.WireguardMonitor,
 		Dialer:       dialer,
 		ListenPort:   options.ListenPort,
@@ -313,6 +314,7 @@ func NewConn(options *Options) (conn *Conn, err error) {
 	cfgMaps.setAddresses(options.Addresses)
 	if options.DERPMap != nil {
 		cfgMaps.setDERPMap(options.DERPMap)
+		homeDERP.setDERPMap(options.DERPMap)
 	}
 	cfgMaps.setBlockEndpoints(options.BlockEndpoints)
 
@@ -343,6 +345,7 @@ func NewConn(options *Options) (conn *Conn, err error) {
 		wireguardEngine: wireguardEngine,
 		configMaps:      cfgMaps,
 		nodeUpdater:     nodeUp,
+		homeDERP:        homeDERP,
 		telemetrySink:   options.TelemetrySink,
 		dnsConfigurator: options.DNSConfigurator,
 		telemetryStore:  telemetryStore,
@@ -363,6 +366,7 @@ func NewConn(options *Options) (conn *Conn, err error) {
 			server.mutex.Unlock()
 			server.telemetryStore.setNetInfo(ni)
 			nodeUp.setNetInfo(ni)
+			homeDERP.setNetInfo(ni)
 			server.telemetryStore.pingPeer(server)
 		})
 		server.wireguardEngine.AddNetworkMapCallback(func(nm *netmap.NetworkMap) {
@@ -376,6 +380,7 @@ func NewConn(options *Options) (conn *Conn, err error) {
 			server.lastNetInfo = ni.Clone()
 			server.mutex.Unlock()
 			nodeUp.setNetInfo(ni)
+			homeDERP.setNetInfo(ni)
 		})
 	}
 	server.wireguardEngine.SetStatusCallback(nodeUp.setStatus)
@@ -458,6 +463,7 @@ type Conn struct {
 	tunDevice        *tstun.Wrapper
 	configMaps       *configMaps
 	nodeUpdater      *nodeUpdater
+	homeDERP         *homeDERPTracker
 	netStack         *netstack.Impl
 	magicConn        *magicsock.Conn
 	wireguardMonitor *netmon.Monitor
@@ -532,9 +538,18 @@ func (c *Conn) SetNodeCallback(callback func(node *Node)) {
 
 // SetDERPMap updates the DERPMap of a connection.
 func (c *Conn) SetDERPMap(derpMap *tailcfg.DERPMap) {
+	c.homeDERP.setDERPMap(derpMap)
 	if c.configMaps.setDERPMap(derpMap) && c.telemetryStore != nil {
 		c.telemetryStore.updateDerpMap(derpMap)
 	}
+}
+
+// AwaitHomeDERP blocks until peers can reach this Conn through its home DERP
+// region, and returns true. That is when the home DERP connection is up, has
+// failed, or there is no home DERP region. It returns false if ctx expires or
+// the Conn closes first.
+func (c *Conn) AwaitHomeDERP(ctx context.Context) bool {
+	return c.homeDERP.wait(ctx, c.closed)
 }
 
 func (c *Conn) SetDERPForceWebSockets(v bool) {
