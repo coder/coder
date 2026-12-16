@@ -588,8 +588,9 @@ func (g *gitlabProvider) BuildPullRequestURL(ref PRRef) string {
 }
 
 // wrapError returns a RateLimitError for an SDK 403 or 429 with a usable
-// retry time, and a RejectedError, which wraps no error, for one without.
-// Otherwise it wraps err with the GitLab action.
+// retry time, a RejectedError for one without, and an UnauthorizedError for
+// an SDK 401. The latter two wrap no error. Otherwise it wraps err with the
+// GitLab action.
 func (g *gitlabProvider) wrapError(err error, action string) error {
 	errResp, isSDKError := errors.AsType[*gitlab.ErrorResponse](err)
 	if isSDKError {
