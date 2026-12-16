@@ -222,13 +222,12 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *previewWatch) run(p preview, logger slog.Logger) error {
-	var earliest time.Time
 	for {
 		watcher, err := fsnotify.NewWatcher()
 		if err != nil {
 			return xerrors.Errorf("create fsnotify watcher (check fs.inotify.max_user_instances): %w", err)
 		}
-		err = w.watchTree(p, watcher, logger, earliest)
+		err = w.watchTree(p, watcher, logger)
 		_ = watcher.Close()
 		if err != nil {
 			if w.event.Revision != "" {
@@ -240,7 +239,6 @@ func (w *previewWatch) run(p preview, logger slog.Logger) error {
 		case <-w.stop:
 			return net.ErrClosed
 		default:
-			earliest = time.Now().Add(watchMinInterval)
 		}
 	}
 }
@@ -293,7 +291,7 @@ func resolveWatchRoot(dir string) (string, error) {
 	return "", err
 }
 
-func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger slog.Logger, earliest time.Time) error {
+func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger slog.Logger) error {
 	// kqueue can register a symlink as a file when watching its parent.
 	resolved, err := resolveWatchRoot(p.dir)
 	root := resolved
@@ -321,7 +319,7 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 		return target != resolved
 	}
 	var checkLink <-chan time.Time
-	pending := pendingChange{earliest: earliest}
+	var pending pendingChange
 	for {
 		stop, flush := w.stop, pending.flushAt
 		if registered != nil {
@@ -344,8 +342,11 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 			if resolved != p.dir {
 				checkLink = time.After(watchMinInterval)
 			}
+			// Registration can be slow, so start the interval at this publish.
+			earliest := time.Now().Add(watchMinInterval)
 			// The initial revision covers writes, but not a changed directory tree.
 			if pending.needsResync {
+				pending.earliest = earliest
 				pending.add(true)
 			} else {
 				pending = pendingChange{earliest: earliest}
