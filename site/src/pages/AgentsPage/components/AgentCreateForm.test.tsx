@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -75,6 +76,7 @@ import {
 	selectedOrganizationIdStorageKey,
 	selectedWorkspaceIdStorageKey,
 } from "./AgentCreateForm";
+import * as stories from "./AgentCreateForm.stories";
 import { serializeMessageDraft } from "./ChatMessageInput/SkillInvocationNode";
 
 const dashboard = vi.hoisted((): { showOrganizations: boolean } => ({
@@ -195,9 +197,18 @@ const createQueryClient = () => {
 
 type FormProps = React.ComponentProps<typeof AgentCreateForm>;
 
+const {
+	Default,
+	ManualSelectionOverridesRootChatDefault,
+	PersistedReasoningEffortOutranksRootOverride,
+} = composeStories(stories);
+
 const renderForm = (
 	props: Partial<FormProps> = {},
-	{ queryClient = createQueryClient() } = {},
+	{
+		queryClient = createQueryClient(),
+		Form = AgentCreateForm,
+	}: { queryClient?: QueryClient; Form?: React.ComponentType<FormProps> } = {},
 ) => {
 	const onCreateChat = vi
 		.fn<FormProps["onCreateChat"]>()
@@ -205,7 +216,7 @@ const renderForm = (
 	const renderTree = (overrides: Partial<FormProps>) => (
 		<AppProviders queryClient={queryClient}>
 			<MemoryRouter>
-				<AgentCreateForm
+				<Form
 					onCreateChat={onCreateChat}
 					isCreating={false}
 					createError={undefined}
@@ -1207,5 +1218,237 @@ describe("AgentCreateForm reasoning effort", () => {
 		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
 		expect(submittedOptions(onCreateChat).reasoningEffort).toBe("high");
 		expect(getReasoningEffortForModel(mockReasoningModel.id)).toBe("max");
+	});
+});
+
+describe("AgentCreateForm model overrides and reasoning effort", () => {
+	const modelID = "model-config-1";
+	const claudeModelConfigID = "model-config-claude";
+
+	const buildModelConfig = (
+		overrides: Partial<TypesGen.ChatModel> = {},
+	): TypesGen.ChatModel => ({
+		...MockChatModel,
+		id: modelID,
+		organization_id: MockDefaultOrganization.id,
+		model: "gpt-4o",
+		display_name: "GPT-4o",
+		...overrides,
+	});
+
+	const twoModelCatalog: TypesGen.OrganizationChatModelsResponse = {
+		models: [
+			buildModelConfig({ is_default: true }),
+			buildModelConfig({
+				id: claudeModelConfigID,
+				ai_provider_id: "provider-anthropic",
+				model: "claude-sonnet-4",
+				display_name: "Claude Sonnet 4",
+				context_limit: 200_000,
+			}),
+		],
+		providers: [
+			MockChatModelProviderDescriptor,
+			{
+				...MockChatModelProviderDescriptor,
+				id: "provider-anthropic",
+				type: "anthropic",
+				display_name: "Anthropic",
+			},
+		],
+		unsupported_providers: [],
+	};
+
+	const effortModelCatalog: TypesGen.OrganizationChatModelsResponse = {
+		...twoModelCatalog,
+		models: [
+			buildModelConfig({
+				is_default: true,
+				model_config: { reasoning_effort: { default: "medium" } },
+				reasoning_efforts: [
+					"none",
+					"minimal",
+					"low",
+					"medium",
+					"high",
+					"xhigh",
+					"max",
+				],
+				default_reasoning_effort: "medium",
+			}),
+			buildModelConfig({
+				id: claudeModelConfigID,
+				ai_provider_id: "provider-anthropic",
+				model: "claude-sonnet-4",
+				display_name: "Claude Sonnet 4",
+				context_limit: 200_000,
+				model_config: { reasoning_effort: { default: "low" } },
+				reasoning_efforts: ["low", "medium"],
+				default_reasoning_effort: "low",
+			}),
+		],
+	};
+
+	const buildRootOverrideResponse = (
+		root: Partial<TypesGen.ChatPersonalModelOverride> = {},
+	): TypesGen.UserChatPersonalModelOverridesResponse => ({
+		...MockUnsetUserChatPersonalModelOverrides,
+		root: {
+			context: "root",
+			mode: "chat_default",
+			model_config_id: "",
+			is_set: true,
+			...root,
+		},
+	});
+
+	const createModelQueryClient = ({
+		catalog = twoModelCatalog,
+		overrides = buildRootOverrideResponse({ is_set: false }),
+	}: {
+		catalog?: TypesGen.OrganizationChatModelsResponse;
+		overrides?: TypesGen.UserChatPersonalModelOverridesResponse;
+	} = {}) => {
+		const queryClient = createQueryClient();
+		queryClient.setQueryData(
+			organizationChatModelsKey(MockDefaultOrganization.id),
+			catalog,
+		);
+		queryClient.setQueryData(
+			userChatPersonalModelOverrides(MockDefaultOrganization.id).queryKey,
+			overrides,
+		);
+		return queryClient;
+	};
+
+	it("submits the root personal model override when mode is model", async () => {
+		const queryClient = createModelQueryClient({
+			overrides: buildRootOverrideResponse({
+				mode: "model",
+				model_config_id: claudeModelConfigID,
+			}),
+		});
+		const { onCreateChat } = renderForm({}, { queryClient, Form: Default });
+
+		await screen.findByRole("combobox", { name: "Claude Sonnet 4" });
+		await submitMessage("create with saved root model");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).model).toBe(claudeModelConfigID);
+	});
+
+	it("submits the organization default model when root override mode is chat_default", async () => {
+		const queryClient = createModelQueryClient({
+			overrides: buildRootOverrideResponse({
+				mode: "chat_default",
+				model_config_id: "",
+			}),
+		});
+		const { onCreateChat } = renderForm(
+			{},
+			{ queryClient, Form: ManualSelectionOverridesRootChatDefault },
+		);
+
+		await screen.findByRole("combobox", { name: "GPT-4o" });
+		await submitMessage("create with chat default");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).model).toBe(modelID);
+	});
+
+	it("falls back to the organization default model when the root override is missing from the catalog", async () => {
+		const queryClient = createModelQueryClient({
+			overrides: buildRootOverrideResponse({
+				mode: "model",
+				model_config_id: "model-does-not-exist",
+				is_set: true,
+			}),
+		});
+		const { onCreateChat } = renderForm({}, { queryClient, Form: Default });
+
+		await screen.findByRole("combobox", { name: "GPT-4o" });
+		await submitMessage("create with missing root model");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).model).toBe(modelID);
+	});
+
+	it("submits the organization default model when no root override is set", async () => {
+		const queryClient = createModelQueryClient();
+		const { onCreateChat } = renderForm({}, { queryClient, Form: Default });
+
+		await screen.findByRole("combobox", { name: "GPT-4o" });
+		await submitMessage("create with the default model");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).model).toBe(modelID);
+	});
+
+	it("remembers reasoning effort independently per model and persists slider changes", async () => {
+		saveReasoningEffortForModel(modelID, "high");
+		saveReasoningEffortForModel(claudeModelConfigID, "medium");
+		const queryClient = createModelQueryClient({ catalog: effortModelCatalog });
+		renderForm(
+			{},
+			{ queryClient, Form: PersistedReasoningEffortOutranksRootOverride },
+		);
+
+		await user().click(screen.getByRole("combobox", { name: "GPT-4o" }));
+		expect(await screen.findByRole("slider")).toHaveAttribute(
+			"aria-valuenow",
+			"4",
+		);
+		await user().click(
+			await screen.findByRole("option", { name: /Claude Sonnet 4/i }),
+		);
+
+		await user().keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		await user().click(
+			screen.getByRole("combobox", { name: "Claude Sonnet 4" }),
+		);
+		expect(await screen.findByRole("slider")).toHaveAttribute(
+			"aria-valuenow",
+			"1",
+		);
+		await user().click(await screen.findByRole("option", { name: /GPT-4o/i }));
+
+		await user().keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		await user().click(screen.getByRole("combobox", { name: "GPT-4o" }));
+		const restoredSlider = await screen.findByRole("slider");
+		expect(restoredSlider).toHaveAttribute("aria-valuenow", "4");
+		act(() => restoredSlider.focus());
+		await user().keyboard("{ArrowRight}");
+		await waitFor(() => {
+			expect(getReasoningEffortForModel(modelID)).toBe("xhigh");
+		});
+		await user().keyboard("{Escape}");
+	});
+
+	it("keeps the root override reasoning effort when re-selecting the override model", async () => {
+		const queryClient = createModelQueryClient({
+			catalog: effortModelCatalog,
+			overrides: buildRootOverrideResponse({
+				mode: "model",
+				model_config_id: modelID,
+				reasoning_effort: "high",
+			}),
+		});
+		renderForm(
+			{},
+			{ queryClient, Form: PersistedReasoningEffortOutranksRootOverride },
+		);
+
+		await user().click(screen.getByRole("combobox", { name: "GPT-4o" }));
+		await user().click(await screen.findByRole("option", { name: /GPT-4o/i }));
+		await user().keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		await user().click(screen.getByRole("combobox", { name: "GPT-4o" }));
+		expect(await screen.findByRole("slider")).toHaveAttribute(
+			"aria-valuenow",
+			"4",
+		);
+		await user().keyboard("{Escape}");
 	});
 });
