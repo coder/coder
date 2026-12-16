@@ -51,19 +51,35 @@ type ToolCallContextValue = {
 
 const ToolCallContext = createContext<ToolCallContextValue | null>(null);
 
-const ToolPolicyContext = createContext<{ hookRewritten: boolean }>({
-	hookRewritten: false,
-});
+type ToolPolicy = { hookRewritten: boolean };
 
-// Some renderer branches render no `ToolCall.Header`, so emitting the
-// badge here rather than in the header keeps attribution on those cards.
+const notRewritten: ToolPolicy = { hookRewritten: false };
+
+const ToolPolicyContext = createContext<ToolPolicy>(notRewritten);
+
+/**
+ * Marks the tool call rendered inside as modified by a policy hook. The
+ * nearest {@link ToolCall.Row} or {@link ToolCall.PolicyBadge} shows the
+ * attribution.
+ */
 const PolicyProvider: React.FC<{
+	hookRewritten: boolean;
+	children: React.ReactNode;
+}> = ({ hookRewritten, children }) => (
+	<ToolPolicyContext.Provider value={{ hookRewritten }}>
+		{children}
+	</ToolPolicyContext.Provider>
+);
+
+// The attribution belongs to one row, so rows nested in its body, such as
+// an ACP agent's thinking, do not repeat it.
+const PolicyAttribution: React.FC<{
 	hookRewritten: boolean;
 	children: React.ReactNode;
 }> = ({ hookRewritten, children }) => {
 	const badgeId = useId();
 	return (
-		<ToolPolicyContext.Provider value={{ hookRewritten }}>
+		<ToolPolicyContext.Provider value={notRewritten}>
 			{hookRewritten ? (
 				<div role="group" aria-labelledby={badgeId}>
 					<span
@@ -79,6 +95,20 @@ const PolicyProvider: React.FC<{
 				children
 			)}
 		</ToolPolicyContext.Provider>
+	);
+};
+
+/**
+ * Shows the policy attribution above a card that composes the lower-level
+ * primitives instead of {@link ToolCall.Row}, including cards with no
+ * header line.
+ */
+const PolicyBadge: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+	const { hookRewritten } = useContext(ToolPolicyContext);
+	return (
+		<PolicyAttribution hookRewritten={hookRewritten}>
+			{children}
+		</PolicyAttribution>
 	);
 };
 
@@ -207,19 +237,21 @@ type ToolCallHeaderButtonProps = {
 	children: React.ReactNode;
 	className?: string;
 	alwaysButton?: boolean;
+	/** Appends the policy attribution to the button's accessible name. */
+	modifiedByPolicy?: boolean;
 };
 
 const HeaderButton: React.FC<ToolCallHeaderButtonProps> = ({
 	children,
 	className,
 	alwaysButton = false,
+	modifiedByPolicy = false,
 }) => {
 	const { ariaLabel, collapsible, expanded, onToggle } = useToolCallContext();
-	const { hookRewritten } = useContext(ToolPolicyContext);
 	const resolvedAriaLabel =
 		typeof ariaLabel === "function" ? ariaLabel(expanded) : ariaLabel;
 	const buttonAriaLabel =
-		resolvedAriaLabel && hookRewritten
+		resolvedAriaLabel && modifiedByPolicy
 			? `${resolvedAriaLabel}, modified by policy`
 			: resolvedAriaLabel;
 	if (!collapsible && !alwaysButton) {
@@ -476,7 +508,8 @@ type ToolCallRowProps = Omit<ToolCallRootProps, "children"> &
  * A tool call row built from parts. The line (icon, label, secondary
  * label, duration and status) sits in a toggle button with the chevron,
  * badges and then actions sit at the right edge, the detail follows the
- * line, and the body follows the detail while the row is expanded.
+ * line, and the body follows the detail while the row is expanded. A
+ * policy-modified call gets its attribution above the row.
  */
 const Row: React.FC<ToolCallRowProps> = ({
 	iconName,
@@ -494,32 +527,38 @@ const Row: React.FC<ToolCallRowProps> = ({
 	alwaysButton,
 	...rootProps
 }) => {
+	const { hookRewritten } = useContext(ToolPolicyContext);
 	return (
-		<Root {...rootProps}>
-			<HeaderLayout>
-				<HeaderButton alwaysButton={alwaysButton}>
-					<Line
-						iconName={iconName}
-						iconUrl={iconUrl}
-						serverName={serverName}
-						icon={icon}
-						label={label}
-						secondaryLabel={secondaryLabel}
-						duration={duration}
-						showStatus={showStatus}
-					/>
-					<Chevron />
-				</HeaderButton>
-				{(badges || actions) && (
-					<HeaderActions>
-						{badges}
-						{actions}
-					</HeaderActions>
-				)}
-			</HeaderLayout>
-			{detail}
-			<Content>{children}</Content>
-		</Root>
+		<PolicyAttribution hookRewritten={hookRewritten}>
+			<Root {...rootProps}>
+				<HeaderLayout>
+					<HeaderButton
+						alwaysButton={alwaysButton}
+						modifiedByPolicy={hookRewritten}
+					>
+						<Line
+							iconName={iconName}
+							iconUrl={iconUrl}
+							serverName={serverName}
+							icon={icon}
+							label={label}
+							secondaryLabel={secondaryLabel}
+							duration={duration}
+							showStatus={showStatus}
+						/>
+						<Chevron />
+					</HeaderButton>
+					{(badges || actions) && (
+						<HeaderActions>
+							{badges}
+							{actions}
+						</HeaderActions>
+					)}
+				</HeaderLayout>
+				{detail}
+				<Content>{children}</Content>
+			</Root>
+		</PolicyAttribution>
 	);
 };
 
@@ -609,6 +648,7 @@ export const ToolCall = {
 	Root,
 	Row,
 	PolicyProvider,
+	PolicyBadge,
 	HeaderRow,
 	HeaderButton,
 	LeadingIcon,

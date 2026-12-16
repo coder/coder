@@ -685,16 +685,18 @@ const AskUserQuestionRenderer: React.FC<ToolRendererProps> = ({
 				: (questionsFromArgs ?? questionsFromResult ?? []);
 
 	return (
-		<AskUserQuestionTool
-			questions={questions}
-			status={status}
-			isError={isError}
-			errorMessage={getResultErrorMessage(result, isError)}
-			onSubmitAnswer={onSendAskUserQuestionResponse}
-			isChatCompleted={isChatCompleted}
-			isLatestAskUserQuestion={isLatestAskUserQuestion}
-			previousResponseText={previousResponseText}
-		/>
+		<ToolCall.PolicyBadge>
+			<AskUserQuestionTool
+				questions={questions}
+				status={status}
+				isError={isError}
+				errorMessage={getResultErrorMessage(result, isError)}
+				onSubmitAnswer={onSendAskUserQuestionResponse}
+				isChatCompleted={isChatCompleted}
+				isLatestAskUserQuestion={isLatestAskUserQuestion}
+				previousResponseText={previousResponseText}
+			/>
+		</ToolCall.PolicyBadge>
 	);
 };
 
@@ -715,15 +717,17 @@ const ProposePlanRenderer: React.FC<ToolRendererProps> = ({
 		: undefined;
 
 	return (
-		<ProposePlanTool
-			content={content}
-			fileID={fileID}
-			path={path}
-			status={status}
-			isError={isError}
-			errorMessage={errorMessage}
-			onImplementPlan={onImplementPlan}
-		/>
+		<ToolCall.PolicyBadge>
+			<ProposePlanTool
+				content={content}
+				fileID={fileID}
+				path={path}
+				status={status}
+				isError={isError}
+				errorMessage={errorMessage}
+				onImplementPlan={onImplementPlan}
+			/>
+		</ToolCall.PolicyBadge>
 	);
 };
 
@@ -1093,6 +1097,12 @@ const WebSearchRenderer: React.FC<ToolRendererProps> = (props) =>
 		<GenericToolRenderer {...props} />
 	);
 
+const OpenPreviewRenderer: React.FC<ToolRendererProps> = (props) => (
+	<ToolCall.PolicyBadge>
+		<OpenPreviewTool {...props} />
+	</ToolCall.PolicyBadge>
+);
+
 // ---------------------------------------------------------------------------
 // Renderer lookup map for tool names and specialized renderers.
 // ---------------------------------------------------------------------------
@@ -1130,7 +1140,7 @@ export const toolRenderers: Record<string, React.FC<ToolRendererProps>> = {
 	advisor: AdvisorRenderer,
 	computer: ComputerRenderer,
 	web_search: WebSearchRenderer,
-	open_preview: OpenPreviewTool,
+	open_preview: OpenPreviewRenderer,
 };
 
 // Exported so tests can assert cross-cutting affordances across every
