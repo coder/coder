@@ -162,6 +162,9 @@ type Options struct {
 	// OneTimePasscodeValidityPeriod specifies how long a one time passcode should be valid for.
 	OneTimePasscodeValidityPeriod time.Duration
 
+	// SeedAIModelPrices loads the embedded price book at startup, as in production.
+	// Most tests don't need to parse and upsert the entire book.
+	SeedAIModelPrices bool
 	// IncludeProvisionerDaemon when true means to start an in-memory provisionerD
 	IncludeProvisionerDaemon bool
 	// ChatWorkerDisabled skips starting the chat daemon's background
@@ -642,6 +645,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			AgentInactiveDisconnectTimeout: testutil.WaitShort,
 			MCPAllowedPrivateCIDRs:         options.MCPAllowedPrivateCIDRs,
 			ChatWorkerDisabled:             options.ChatWorkerDisabled,
+			SkipAIModelPriceSeed:           !options.SeedAIModelPrices,
 			AccessURL:                      accessURL,
 			SetupToken:                     options.SetupToken,
 			AppHostname:                    options.AppHostname,
