@@ -384,12 +384,16 @@ func TestStartParameterFlags(t *testing.T) {
 	t.Run("RunningWorkspace", func(t *testing.T) {
 		t.Parallel()
 
+		parameterFile := filepath.Join(t.TempDir(), "params.yaml")
+		require.NoError(t, os.WriteFile(parameterFile, []byte(mutableParameterName+": xyz\n"), 0o600))
+
 		for _, tc := range []struct {
 			name      string
 			args      []string
 			parameter string
 		}{
 			{name: "Parameter", args: []string{"--parameter", mutableParameterName + "=xyz"}, parameter: mutableParameterName},
+			{name: "ParameterFile", args: []string{"--rich-parameter-file", parameterFile}, parameter: mutableParameterName},
 			{name: "EphemeralParameter", args: []string{"--ephemeral-parameter", "reset=true"}, parameter: "reset"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
