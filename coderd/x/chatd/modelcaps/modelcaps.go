@@ -68,10 +68,13 @@ var makers = []database.AIProviderType{
 
 // A leading decoration says where a model runs: a path, or one dotted label
 // such as a Bedrock region or a vendor. A label holds no digit, so gpt-5.4
-// keeps its "gpt-5.". A trailing decoration picks a release of the model.
+// keeps its "gpt-5.". A trailing decoration picks a release or a variant of
+// the model: a number such as a build number or one part of a date, -preview,
+// or a variant such as :free. A number has two digits or more, so
+// claude-x-4-5 keeps its "-5".
 var (
 	leadingDecoration  = regexp.MustCompile(`^(.*/|[a-z-]+\.)`)
-	trailingDecoration = regexp.MustCompile(`(-\d{4}-?\d{2}-?\d{2}|-\d{2}-\d{4}|-\d{2}-\d{2}|-preview)$`)
+	trailingDecoration = regexp.MustCompile(`(-\d{2,}|-preview|:[a-z]+)$`)
 )
 
 // names returns a model ID as written, then with its decorations removed one
