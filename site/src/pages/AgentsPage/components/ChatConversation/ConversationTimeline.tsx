@@ -140,6 +140,8 @@ const ChatMessageItem = memo<{
 	hasActiveStream?: boolean;
 	isAwaitingFirstStreamChunk?: boolean;
 	isLastMessage?: boolean;
+	/** The last message, with no live row after it. */
+	isNewestRow?: boolean;
 	onImplementPlan?: () => Promise<void> | void;
 	urlTransform: UrlTransform;
 	mcpServers: readonly TypesGen.MCPServerConfig[];
@@ -176,6 +178,7 @@ const ChatMessageItem = memo<{
 		hasActiveStream = false,
 		isAwaitingFirstStreamChunk = false,
 		isLastMessage = false,
+		isNewestRow = false,
 		onImplementPlan,
 		onSendAskUserQuestionResponse,
 		isChatCompleted,
@@ -359,6 +362,7 @@ const ChatMessageItem = memo<{
 					<UserMessageActions
 						message={message}
 						copyText={copyText}
+						isTimestampAlwaysVisible={isNewestRow}
 						onEditUserMessage={
 							isPendingRowID(message.id) ? undefined : onEditUserMessage
 						}
@@ -369,6 +373,8 @@ const ChatMessageItem = memo<{
 				) : (
 					<AssistantMessageActions
 						copyText={copyText}
+						createdAt={message?.created_at}
+						isTimestampAlwaysVisible={isNewestRow}
 						turnAttachments={sliceTurnAttachments}
 						sources={hideSliceActions ? undefined : turnSources}
 						keepsSpacing={
@@ -678,6 +684,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 					hasActiveStream={hasActiveStream}
 					isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
 					isLastMessage={row.isLastMessage}
+					isNewestRow={row.isLastMessage && !hasLiveAssistant}
 					mcpServers={mcpServers}
 					subagentTitles={subagentTitles}
 					subagentVariants={subagentVariants}

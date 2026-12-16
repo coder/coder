@@ -127,11 +127,14 @@ export function relativeTime(date: DateTimeInput) {
 
 /**
  * Returns a compact relative time string like "now", "5m", "2h",
- * "3d", "1w", "2mo", or "1y". Useful for tight UI spaces like
- * sidebar timestamps.
+ * "3d", "1w", "2mo", or "1y", measured from `referenceDate`. Useful
+ * for tight UI spaces like list rows.
  */
-export function shortRelativeTime(date: DateTimeInput): string {
-	const now = dayjs();
+export function shortRelativeTime(
+	date: DateTimeInput,
+	referenceDate: DateTimeInput = new Date(),
+): string {
+	const now = dayjs(referenceDate);
 	const then = dayjs(date);
 	const diffSeconds = now.diff(then, "second");
 

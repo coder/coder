@@ -29,6 +29,12 @@ describe("shortRelativeTime", () => {
 		vi.useRealTimers();
 	});
 
+	it("measures from the reference date when given one", () => {
+		const date = new Date(NOW.getTime() - 3 * 60 * 60 * 1000);
+		const reference = new Date(NOW.getTime() - 60 * 60 * 1000);
+		expect(shortRelativeTime(date, reference)).toBe("2h");
+	});
+
 	it('returns "now" for 0 seconds ago', () => {
 		expect(shortRelativeTime(NOW)).toBe("now");
 	});
