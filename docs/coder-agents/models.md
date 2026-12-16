@@ -319,6 +319,18 @@ To override the detection for a model, expand **Advanced** in the model form and
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder sends **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_tokens`.
 
+Coder also detects whether a model takes images as input.
+The detection reads the same model data as the reasoning effort detection, and Coder finds a model in the data in the same way.
+Coder treats a model that isn't in the data as a model that takes images.
+When a model takes no images, the model receives a short note in place of each image.
+This rule applies to an image that a user attaches and to an image that a tool returns.
+To override the detection for a model, expand **Advanced** in the model form and set **Image Input** to one of these values:
+
+- **Auto**: Coder uses its own detection.
+- **On**: Select this value for a model that takes images when the model data says that the model takes none.
+- **Off**: Select this value for a model that takes no images when the detection says that the model takes images.
+  For example, select **Off** for a text-only model on an OpenAI Compatible provider.
+
 ### Provider-specific options
 
 Each provider type exposes additional options relevant to its models.

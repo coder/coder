@@ -1813,6 +1813,9 @@ type ChatModel struct {
 	// The level a request uses when the user selects no level. It is one of
 	// `reasoning_efforts`.
 	DefaultReasoningEffort string `json:"default_reasoning_effort,omitempty"`
+	// Whether the model takes images as input. When false, Coder sends the model
+	// a text note in place of each image.
+	ImageInput bool `json:"image_input"`
 	// Names the computer use tool that Coder sends for this model. It is omitted
 	// when computer use can't run on the model.
 	ComputerUseProvider ChatComputerUseProvider `json:"computer_use_provider,omitempty"`
@@ -2024,6 +2027,9 @@ type ChatModelCapabilities struct {
 	// Lists the reasoning effort levels the model accepts. When the list is
 	// empty, Coder detects them from the model identifier.
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty" label:"Accepted Reasoning Efforts" unset_label:"Auto" description:"Reasoning effort levels this model accepts (Auto detects them from the model identifier)" enum:"none,minimal,low,medium,high,xhigh,max"`
+	// Whether the model takes images as input. When unset, Coder detects it
+	// from the model identifier.
+	ImageInput *bool `json:"image_input,omitempty" label:"Image Input" unset_label:"Auto" description:"Whether this model takes images as input (Auto detects it from the model identifier)"`
 }
 
 // ChatModelOpenAIConfig holds settings applied once when the OpenAI client

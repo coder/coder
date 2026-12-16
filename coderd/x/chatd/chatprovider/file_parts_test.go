@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/codersdk"
@@ -42,12 +44,12 @@ func TestRouteMedia(t *testing.T) {
 			imageCap: anthropicCap,
 		},
 		{
-			name: "BedrockMantleResponses", transport: "openai", provider: "bedrock", modelID: "openai.gpt-oss-120b", override: &forceResponses,
+			name: "BedrockMantleResponses", transport: "openai", provider: "bedrock", override: &forceResponses,
 			accepts: []string{"image/gif", "application/pdf"},
 			rejects: []string{"image/heic", "text/plain", "audio/mpeg"},
 		},
 		{
-			name: "BedrockMantleChatCompletions", transport: "openai", provider: "bedrock", modelID: "openai.gpt-oss-120b", override: &forceCompletions,
+			name: "BedrockMantleChatCompletions", transport: "openai", provider: "bedrock", override: &forceCompletions,
 			accepts: []string{"image/png", "application/pdf", "audio/mpeg"},
 			rejects: []string{"image/heic", "text/plain", "application/json"},
 		},
@@ -139,5 +141,102 @@ func TestRouteMedia(t *testing.T) {
 			require.Equal(t, tc.imageCap, imageCap)
 			require.Equal(t, tc.imageCap > 0, hasImageCap)
 		})
+	}
+}
+
+// modelWithImageInput builds the model that chatd builds for a model config
+// with the given capabilities.image_input on an AI provider of the given type.
+func modelWithImageInput(t *testing.T, providerType database.AIProviderType, modelID string, imageInput *bool) chatprovider.Model {
+	t.Helper()
+
+	client := chatprovider.ClientProvider(providerType, modelID)
+	model, err := chatprovider.ModelFromConfig(
+		client,
+		modelID,
+		chatprovider.ProviderAPIKeys{ByProvider: map[string]string{client: "test-key"}},
+		chatprovider.UserAgent(),
+		nil,
+		nil,
+		&codersdk.ChatModelCallConfig{Capabilities: codersdk.ChatModelCapabilities{ImageInput: imageInput}},
+	)
+	require.NoError(t, err)
+	return model.WithConfiguredProvider(string(providerType))
+}
+
+// TestModelImageInput covers the media a model takes when its config says
+// whether it takes images. The model ID is made up, so the model capability
+// data has no row for it.
+func TestModelImageInput(t *testing.T) {
+	t.Parallel()
+
+	const anthropicCap = codersdk.AnthropicInlineImageCapBytes
+
+	for _, tc := range []struct {
+		name         string
+		providerType database.AIProviderType
+		imageInput   *bool
+		accepts      []string
+		rejects      []string
+		imageCap     int
+	}{
+		{
+			name: "AutoOnAModelWithNoData", providerType: database.AIProviderTypeAnthropic,
+			accepts:  []string{"image/png", "application/pdf"},
+			imageCap: anthropicCap,
+		},
+		{
+			name: "On", providerType: database.AIProviderTypeAnthropic, imageInput: ptr.Ref(true),
+			accepts:  []string{"image/png", "application/pdf"},
+			imageCap: anthropicCap,
+		},
+		{
+			name: "Off", providerType: database.AIProviderTypeAnthropic, imageInput: ptr.Ref(false),
+			accepts: []string{"application/pdf", "text/plain"},
+			rejects: []string{"image/png", "image/webp"},
+		},
+		{
+			name: "OffOnARouteThatTakesAnyImage", providerType: database.AIProviderTypeOpenaiCompat, imageInput: ptr.Ref(false),
+			accepts: []string{"application/pdf", "audio/mpeg"},
+			rejects: []string{"image/png", "image/bmp"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			model := modelWithImageInput(t, tc.providerType, "image-input-test-model", tc.imageInput)
+
+			for _, mediaType := range tc.accepts {
+				require.True(t, model.AcceptsFilePartMediaType(mediaType), "accepts %q", mediaType)
+			}
+			for _, mediaType := range tc.rejects {
+				require.False(t, model.AcceptsFilePartMediaType(mediaType), "rejects %q", mediaType)
+			}
+			imageCap, hasImageCap := model.InlineImageCapBytes()
+			require.Equal(t, tc.imageCap, imageCap)
+			require.Equal(t, tc.imageCap > 0, hasImageCap)
+		})
+	}
+}
+
+// TestModelImageInput_ModelData checks that each model in the model capability
+// data takes images unless the data says it does not, and that
+// capabilities.image_input wins over the data.
+func TestModelImageInput_ModelData(t *testing.T) {
+	t.Parallel()
+
+	for providerType, models := range modelCapabilityData(t) {
+		if !chatprovider.AgentsSupportsProvider(string(providerType)) {
+			continue
+		}
+		for modelID, capabilities := range models {
+			name := string(providerType) + "/" + modelID
+			want := capabilities.ImageInput == nil || *capabilities.ImageInput
+
+			model := modelWithImageInput(t, providerType, modelID, nil)
+			require.Equal(t, want, model.AcceptsFilePartMediaType("image/png"), name)
+
+			overridden := modelWithImageInput(t, providerType, modelID, ptr.Ref(!want))
+			require.Equal(t, !want, overridden.AcceptsFilePartMediaType("image/png"), name)
+		}
 	}
 }

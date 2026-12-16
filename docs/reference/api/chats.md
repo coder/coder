@@ -5098,10 +5098,12 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
       "display_name": "string",
       "enabled": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "image_input": true,
       "is_default": true,
       "model": "string",
       "model_config": {
         "capabilities": {
+          "image_input": true,
           "reasoning": true,
           "reasoning_efforts": [
             "string"
@@ -5330,6 +5332,7 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
+      "image_input": true,
       "reasoning": true,
       "reasoning_efforts": [
         "string"
@@ -5514,10 +5517,12 @@ Requires permission to create chat model configurations in the organization. The
   "display_name": "string",
   "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "image_input": true,
   "is_default": true,
   "model": "string",
   "model_config": {
     "capabilities": {
+      "image_input": true,
       "reasoning": true,
       "reasoning_efforts": [
         "string"
