@@ -12,26 +12,23 @@ import { getMonacoTheme } from "#/theme/monaco";
 
 // Vite does not bundle Monaco's own `new URL(..., import.meta.url)` editor
 // worker reference, so build every worker with `?worker`. Monaco then calls
-// `getWorker` for every label, so the switch covers the language workers too.
+// `getWorker` for every label, so the map covers the language workers too.
+const workersByLabel: Record<string, new () => Worker> = {
+	json: JsonWorker,
+	css: CssWorker,
+	scss: CssWorker,
+	less: CssWorker,
+	html: HtmlWorker,
+	handlebars: HtmlWorker,
+	razor: HtmlWorker,
+	typescript: TsWorker,
+	javascript: TsWorker,
+};
+
 globalThis.MonacoEnvironment = {
 	getWorker(_workerId, label) {
-		switch (label) {
-			case "json":
-				return new JsonWorker();
-			case "css":
-			case "scss":
-			case "less":
-				return new CssWorker();
-			case "html":
-			case "handlebars":
-			case "razor":
-				return new HtmlWorker();
-			case "typescript":
-			case "javascript":
-				return new TsWorker();
-			default:
-				return new EditorWorker();
-		}
+		const LabelWorker = workersByLabel[label] ?? EditorWorker;
+		return new LabelWorker();
 	},
 };
 
