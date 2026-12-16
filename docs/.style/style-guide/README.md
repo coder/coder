@@ -23,8 +23,8 @@ The doctrine for adding Vale rules lives in the [Vale doctrine README](../README
 
 A clean `make lint/prose` run is not evidence that a page follows this guide.
 The guide documents 101 rules.
-Automated tooling checks 25 of them, and 1 of those 25 doesn't run on published pages.
-The other 76 are yours to apply by reading, 77 on published pages, where the one-sentence-per-line rule is off.
+Automated tooling checks 29 of them, and 1 of those 29 doesn't run on published pages.
+The other 72 are yours to apply by reading, 73 on published pages, where the one-sentence-per-line rule is off.
 
 Open the section that matches what you're writing and work through it.
 The linters catch a narrow band of mechanical errors; they can't tell you that a page serves 2 audiences, buries a required step in a `NOTE`, or wraps every paragraph at 80 columns.
@@ -54,6 +54,10 @@ The linters catch a narrow band of mechanical errors; they can't tell you that a
 | `Coder.EmptyHeading`                         | Vale                      | `error`      | `docs/**` except `docs/.style/style-guide/**`                                                                                                                                   | Headings with no text, in Markdown and raw HTML                                                                                                       |
 | `Coder.VagueHeading`                         | Vale                      | `warning`    | `docs/**` except `docs/.style/style-guide/**`                                                                                                                                   | H2 and H3 headings that are only a generic word, such as `Overview`                                                                                   |
 | `Coder.LinkName`                             | Vale                      | `error`      | `docs/**` except `docs/.style/style-guide/**`                                                                                                                                   | Links with no text, including links around an image with empty alt text                                                                               |
+| `Coder.Tutorial`                             | Vale                      | `warning`    | `docs/**` except `docs/.style/style-guide/**`                                                                                                                                   | `walkthrough` and the verb `walk through`                                                                                                             |
+| `Coder.LearnMore`                            | Vale                      | `suggestion` | `docs/**` except `docs/.style/style-guide/**`                                                                                                                                   | A **Next steps** heading                                                                                                                              |
+| `Coder.Idioms`                               | Vale                      | `suggestion` | `docs/**` except `docs/.style/style-guide/**`                                                                                                                                   | The idioms the style guide names, such as `out of the box` and `from scratch`                                                                         |
+| `Coder.AssumeDifficulty`                     | Vale                      | `suggestion` | `docs/**` except `docs/.style/style-guide/**` and `docs/reference/{api,cli}/*.md`                                                                                               | Words that predict difficulty, such as `simply`, `just`, and `easy`                                                                                   |
 | `MD001`, `MD025`, `MD040`, `MD045`           | markdownlint              | `error`      | All Markdown                                                                                                                                                                    | Heading increments, single H1, fence language, missing alt text                                                                                       |
 | `scripts/check_emdash.sh`                    | `make lint/emdash`        | `error`      | Repository                                                                                                                                                                      | Em-dash, en-dash, and `--` as punctuation                                                                                                             |
 | `empty-table-header`                         | `make lint/docs-html`     | `error`      | `docs/**`, including generated pages                                                                                                                                            | Table header cells with no text, in Markdown and HTML tables                                                                                          |
@@ -75,12 +79,12 @@ The markdownlint, emdash, docs HTML, and docs-manifest checks do fail the build.
 | [Audience and scope](./audience-and-scope.md)                         | 8     | 0            | 0       | 8                  |
 | [Voice and tone](./voice-and-tone.md)                                 | 16    | 2            | 3       | 11                 |
 | [Procedural writing](./procedural-writing.md)                         | 8     | 1            | 0       | 7                  |
-| [Word choice](./word-choice.md)                                       | 20    | 5            | 9       | 6                  |
-| [Accessibility and inclusion](./accessibility-and-inclusion.md)       | 17    | 9            | 1       | 7                  |
+| [Word choice](./word-choice.md)                                       | 20    | 8            | 6       | 6                  |
+| [Accessibility and inclusion](./accessibility-and-inclusion.md)       | 17    | 10           | 1       | 6                  |
 | [Capitalization and punctuation](./capitalization-and-punctuation.md) | 12    | 4            | 6       | 2                  |
 | [Formatting](./formatting.md)                                         | 15    | 3            | 0       | 12                 |
 | [Numbers, units, and dates](./numbers-units-and-dates.md)             | 5     | 1            | 4       | 0                  |
-| **Total**                                                             | 101   | 25           | 23      | 53                 |
+| **Total**                                                             | 101   | 29           | 20      | 52                 |
 
 Every column counts rule sections, not linter rule names.
 A rule section is a heading that carries an enforcement footer, the italic line that names the section's enforcement status.
