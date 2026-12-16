@@ -235,11 +235,7 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 const meta: Meta<typeof AgentChatPageView> = {
 	title: "pages/AgentsPage/AgentChatPageView",
 	component: AgentChatPageView,
-	// Summary is the default tab and reads the chat, so mock it for the sidebar.
-	// Cost needs no mock: these stories leave the aibridge feature off, so the
-	// summary panel never requests it.
 	beforeEach: () => {
-		spyOn(API.experimental, "getChat").mockResolvedValue(buildChat());
 		spyOn(API, "checkAuthorization").mockResolvedValue({
 			canShareChat: false,
 		});
@@ -573,9 +569,6 @@ index abc1234..def5678 100644
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-
-		// Summary is the default tab; switch to Git to view the PR diff.
-		await userEvent.click(canvas.getByRole("tab", { name: "Git" }));
 
 		// Wait for the initial diff fetch triggered by React Query.
 		await waitFor(() => {
@@ -1820,7 +1813,6 @@ export const TerminalFocusOnTabSwitch: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		// Sidebar defaults to Summary; this story drives the Terminal tab instead.
 		const terminalTab = await canvas.findByRole("tab", { name: "Terminal" });
 
 		// 1. Click the Terminal tab.
@@ -1864,19 +1856,21 @@ const sidebarTabStorageKey = `${lastActiveSidebarTabStorageKeyPrefix}${AGENT_ID}
 
 /**
  * When localStorage contains a persisted tab ID for this chat, the sidebar
- * should restore it on mount. Seed localStorage with "git" and verify that
- * the Git tab is selected instead of the default Summary tab.
+ * should restore it on mount.
  */
 export const RestoresPersistedSidebarTab: Story = {
 	beforeEach: () => {
-		localStorage.setItem(sidebarTabStorageKey, "git");
+		const clearSingletonTabs = seedVisibleSingletonTabs(["debug"]);
+		localStorage.setItem(sidebarTabStorageKey, "debug");
 		return () => {
+			clearSingletonTabs();
 			localStorage.removeItem(sidebarTabStorageKey);
 		};
 	},
 	render: () => (
 		<StoryAgentChatPageView
 			showSidebarPanel
+			debugLoggingEnabled
 			workspace={MockWorkspace}
 			workspaceAgent={MockWorkspaceAgent}
 		/>
@@ -1889,14 +1883,17 @@ export const RestoresPersistedSidebarTab: Story = {
  */
 export const PersistsSidebarTabClick: Story = {
 	beforeEach: () => {
+		const clearSingletonTabs = seedVisibleSingletonTabs(["debug"]);
 		localStorage.removeItem(sidebarTabStorageKey);
 		return () => {
+			clearSingletonTabs();
 			localStorage.removeItem(sidebarTabStorageKey);
 		};
 	},
 	render: () => (
 		<StoryAgentChatPageView
 			showSidebarPanel
+			debugLoggingEnabled
 			workspace={MockWorkspace}
 			workspaceAgent={MockWorkspaceAgent}
 		/>
@@ -1905,25 +1902,25 @@ export const PersistsSidebarTabClick: Story = {
 		const canvas = within(canvasElement);
 
 		await waitFor(() => {
-			const summaryTab = canvas.getByRole("tab", { name: "Summary" });
-			expect(summaryTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		const gitTab = canvas.getByRole("tab", { name: "Git" });
-		await userEvent.click(gitTab);
-
-		await waitFor(() => {
+			const gitTab = canvas.getByRole("tab", { name: "Git" });
 			expect(gitTab).toHaveAttribute("aria-selected", "true");
 		});
 
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBe("git");
+		const debugTab = canvas.getByRole("tab", { name: "Debug" });
+		await userEvent.click(debugTab);
+
+		await waitFor(() => {
+			expect(debugTab).toHaveAttribute("aria-selected", "true");
+		});
+
+		expect(localStorage.getItem(sidebarTabStorageKey)).toBe("debug");
 	},
 };
 
 /**
  * When localStorage holds an unavailable tab ID (e.g. `"terminal"` while the
  * workspace is stopped), the sidebar falls back to the first available tab
- * (Summary) while preserving the stored value for when the tab reappears.
+ * (Git) while preserving the stored value for when the tab reappears.
  * Guards the `getEffectiveTabId` contract: it only reads `sidebarTabId`, never
  * writes back, so restore-after-recovery cannot silently break.
  */
@@ -1939,8 +1936,8 @@ export const PreservesUnavailableSidebarTab: Story = {
 		const canvas = within(canvasElement);
 
 		await waitFor(() => {
-			const summaryTab = canvas.getByRole("tab", { name: "Summary" });
-			expect(summaryTab).toHaveAttribute("aria-selected", "true");
+			const gitTab = canvas.getByRole("tab", { name: "Git" });
+			expect(gitTab).toHaveAttribute("aria-selected", "true");
 		});
 
 		expect(canvas.queryByRole("tab", { name: "Terminal" })).toBeNull();
@@ -2089,8 +2086,8 @@ export const PreservesUnavailableBrowserTab: Story = {
 		const canvas = within(canvasElement);
 
 		await waitFor(() => {
-			const summaryTab = canvas.getByRole("tab", { name: "Summary" });
-			expect(summaryTab).toHaveAttribute("aria-selected", "true");
+			const gitTab = canvas.getByRole("tab", { name: "Git" });
+			expect(gitTab).toHaveAttribute("aria-selected", "true");
 		});
 
 		expect(canvas.queryByRole("tab", { name: "Browser" })).toBeNull();
@@ -2116,7 +2113,7 @@ export const SingletonPanelsHiddenByDefault: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 
 		await openAddPanelMenu(canvas);
 		for (const label of ["Browser", "Desktop", "Debug"]) {
@@ -2132,7 +2129,7 @@ export const TogglesSingletonPanelFromDropdown: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 
 		await openAddPanelMenu(canvas);
 		await userEvent.click(
@@ -2185,13 +2182,7 @@ export const ClosesActiveSingletonPanel: Story = {
 
 		const debugTab = await canvas.findByRole("tab", { name: "Debug" });
 		const tabLabels = canvas.getAllByRole("tab").map((tab) => tab.textContent);
-		expect(tabLabels).toEqual([
-			"Summary",
-			"Git",
-			"Debug",
-			"Browser",
-			"Terminal",
-		]);
+		expect(tabLabels).toEqual(["Git", "Debug", "Browser", "Terminal"]);
 
 		await userEvent.click(debugTab);
 		await waitFor(() => {
@@ -2262,7 +2253,7 @@ export const DoesNotPersistSingletonTabsForArchivedChat: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 
 		await openAddPanelMenu(canvas);
 		await userEvent.click(
@@ -2296,9 +2287,9 @@ export const HidesUnsupportedSingletonPanels: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 		const tabLabels = canvas.getAllByRole("tab").map((tab) => tab.textContent);
-		expect(tabLabels).toEqual(["Summary", "Git", "Terminal"]);
+		expect(tabLabels).toEqual(["Git", "Terminal"]);
 
 		await openAddPanelMenu(canvas);
 		await body.findByText("New terminal");
@@ -2323,8 +2314,10 @@ export const HidesUnsupportedSingletonPanels: Story = {
  */
 export const DoesNotPersistForArchivedChat: Story = {
 	beforeEach: () => {
+		const clearSingletonTabs = seedVisibleSingletonTabs(["debug"]);
 		localStorage.removeItem(sidebarTabStorageKey);
 		return () => {
+			clearSingletonTabs();
 			localStorage.removeItem(sidebarTabStorageKey);
 		};
 	},
@@ -2333,6 +2326,7 @@ export const DoesNotPersistForArchivedChat: Story = {
 			showSidebarPanel
 			chat={{ archived: true }}
 			isInputDisabled
+			debugLoggingEnabled
 			workspace={MockWorkspace}
 			workspaceAgent={MockWorkspaceAgent}
 		/>
@@ -2341,15 +2335,15 @@ export const DoesNotPersistForArchivedChat: Story = {
 		const canvas = within(canvasElement);
 
 		await waitFor(() => {
-			const summaryTab = canvas.getByRole("tab", { name: "Summary" });
-			expect(summaryTab).toHaveAttribute("aria-selected", "true");
+			const gitTab = canvas.getByRole("tab", { name: "Git" });
+			expect(gitTab).toHaveAttribute("aria-selected", "true");
 		});
 
-		const gitTab = canvas.getByRole("tab", { name: "Git" });
-		await userEvent.click(gitTab);
+		const debugTab = canvas.getByRole("tab", { name: "Debug" });
+		await userEvent.click(debugTab);
 
 		await waitFor(() => {
-			expect(gitTab).toHaveAttribute("aria-selected", "true");
+			expect(debugTab).toHaveAttribute("aria-selected", "true");
 		});
 
 		expect(localStorage.getItem(sidebarTabStorageKey)).toBeNull();
