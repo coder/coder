@@ -132,6 +132,7 @@ jobs:
             ci:
               - ".github/scripts/pg-test-shards/**"
               - ".github/scripts/start-postgres.sh"
+              - ".github/scripts/*fastclone*"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -651,7 +652,8 @@ jobs:
       - name: Test with PostgreSQL Database (macOS)
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "13"
+          fastclone: "true"
+          postgres-version: "16"
           # Our macOS runners have 8 cores. test-parallelism-tests matches
           # Linux's rather than the previous 16, to rule out scheduler
           # contention as a contributor to the macOS test-go-pg timeouts
@@ -667,7 +669,7 @@ jobs:
           test-timeout: "15m"
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          test-count: "1" # Trial: compare uncached runs with main.
           # Only the CLI and Agent are officially supported on macOS; the rest are too flaky.
           test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
           embedded-pg-path: "/tmp/tmpfs/embedded-pg"
@@ -790,6 +792,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
         with:
+          fastclone: "true"
           postgres-version: "13"
           # Our Linux runners have 16 cores. Other repository owners run on
           # smaller GitHub-hosted runners.
@@ -797,14 +800,15 @@ jobs:
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          test-count: "1" # Trial: compare uncached runs with main.
           gotestsum-json-file: default
 
       - name: Test with PostgreSQL Database (Windows)
         if: runner.os == 'Windows'
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "13"
+          fastclone: "true"
+          postgres-version: "16"
           # Our Windows runners have 16 cores.
           # On Windows Postgres chokes up when we have 16x16=256 tests
           # running in parallel, and dbtestutil.NewDB starts to take more than
@@ -814,7 +818,7 @@ jobs:
           test-parallelism-tests: "16"
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          test-count: "1" # Trial: compare uncached runs with main.
           # Only the CLI and Agent are officially supported on Windows; the rest are too flaky.
           test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
           embedded-pg-path: "R:/temp/embedded-pg"
@@ -919,16 +923,17 @@ jobs:
           GOTESTSUM_JUNITFILE: gotests.xml
           TEST_PG_SHARDS: "1"
         with:
+          fastclone: "true"
           postgres-version: "17"
           # Other repository owners run on smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
           # Keep the existing PR parallelism for whole packages so their cache keys still match.
           # The shard runner caps concurrency within each shard separately.
           # See https://github.com/coder/coder/pull/33129 for the tuning rationale.
-          test-parallelism-tests: ${{ github.ref == 'refs/heads/main' && '3' || (github.repository_owner == 'coder' && '16' || '8') }}
+          test-parallelism-tests: "3" # Trial: match main.
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          test-count: "1" # Trial: compare uncached runs with main.
           test-packages: ./...
           gotestsum-json-file: default
 
