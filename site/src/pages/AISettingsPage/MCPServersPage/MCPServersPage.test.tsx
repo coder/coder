@@ -1,5 +1,5 @@
 import { composeStories } from "@storybook/react-vite";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,8 +20,11 @@ import { orgSearchParam } from "./organizationParam";
 import { MockCoderMCPServer, MockGitHubMCPServer } from "./testFixtures";
 import UpdateMCPServerPage from "./UpdateMCPServerPage/UpdateMCPServerPage";
 
-const { ListUsesDefaultOrganization, OrgAdminCanViewMCPServers } =
-	composeStories(stories);
+const {
+	ListUsesDefaultOrganization,
+	OrgAdminCanViewMCPServers,
+	ListSwitchesOrganization,
+} = composeStories(stories);
 
 const mockAuthState = vi.hoisted(
 	(): {
@@ -184,4 +187,177 @@ describe("MCPServersPage", () => {
 			new URLSearchParams(router.state.location.search).get(orgSearchParam),
 		).toBe(MockOrganization2.name);
 	});
+
+	it("skips filtered servers in keyboard navigation and restores them when search clears", async () => {
+		vi.spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([
+			MockCoderMCPServer,
+			MockGitHubMCPServer,
+		]);
+		const user = userEvent.setup();
+		renderMCPServersRoutes("/ai/settings/mcp-servers", {
+			list: <ListUsesDefaultOrganization />,
+			organizations: [MockDefaultOrganization],
+		});
+
+		const search = screen.getByRole("searchbox", { name: "Search servers" });
+		await user.type(search, "github");
+		await user.tab();
+		expect(screen.getByRole("button", { name: /GitHub/ })).toHaveFocus();
+
+		await user.type(search, "-no-match");
+		await user.tab();
+		expect(document.body).toHaveFocus();
+
+		await user.clear(search);
+		await user.tab();
+		expect(screen.getByRole("button", { name: /Coder/ })).toHaveFocus();
+		await user.tab();
+		expect(screen.getByRole("button", { name: /GitHub/ })).toHaveFocus();
+	});
+
+	it("switches organizations and refetches servers for the newly selected organization", async () => {
+		const getServers = vi
+			.spyOn(API.experimental, "getMCPServerConfigs")
+			.mockImplementation(async (organization) =>
+				organization === MockOrganization2.id
+					? [MockOrganization2MCPServer]
+					: [MockCoderMCPServer],
+			);
+		const user = userEvent.setup();
+		const { router } = renderMCPServersRoutes("/ai/settings/mcp-servers", {
+			list: <ListSwitchesOrganization />,
+		});
+
+		await user.type(
+			screen.getByRole("searchbox", { name: "Search servers" }),
+			"coder",
+		);
+		expect(getServers).toHaveBeenCalledExactlyOnceWith(
+			MockDefaultOrganization.id,
+		);
+		await user.click(
+			screen.getByRole("combobox", {
+				name: `Organization ${MockDefaultOrganization.display_name}`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("option", {
+				name: new RegExp(MockOrganization2.display_name),
+			}),
+		);
+
+		await waitFor(() => {
+			expect(getServers).toHaveBeenLastCalledWith(MockOrganization2.id);
+		});
+		expect(
+			new URLSearchParams(router.state.location.search).get(orgSearchParam),
+		).toBe(MockOrganization2.name);
+		expect(
+			screen.getByRole("searchbox", { name: "Search servers" }),
+		).toHaveValue("");
+	});
+
+	it("lets a create-only org admin create a server and resets the form in place", async () => {
+		vi.spyOn(API, "checkAuthorization").mockImplementation(
+			mcpPermissions({
+				[MockDefaultOrganization.id]: ["create"],
+				[MockOrganization2.id]: ["create"],
+			}),
+		);
+		const createServer = vi
+			.spyOn(API.experimental, "createMCPServerConfig")
+			.mockResolvedValue(MockOrganization2MCPServer);
+		const user = userEvent.setup();
+		const { router } = renderMCPServersRoutes("/ai/settings/mcp-servers/add", {
+			permissions: { createAnyMCPServerConfig: true },
+		});
+
+		await user.click(
+			await screen.findByRole("combobox", {
+				name: `Organization ${MockDefaultOrganization.display_name}`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("option", {
+				name: new RegExp(MockOrganization2.display_name),
+			}),
+		);
+		await user.type(await screen.findByLabelText(/display name/i), "GitHub");
+		await user.type(
+			screen.getByLabelText(/server url/i),
+			MockGitHubMCPServer.url,
+		);
+		await user.click(screen.getByRole("button", { name: "Add server" }));
+
+		await waitFor(() => {
+			expect(screen.getByLabelText(/display name/i)).toHaveValue("");
+		});
+		expect(createServer).toHaveBeenCalledExactlyOnceWith(
+			MockOrganization2.id,
+			expect.objectContaining({
+				display_name: "GitHub",
+				slug: "github",
+				url: MockGitHubMCPServer.url,
+			}),
+		);
+		expect(screen.getByLabelText(/^slug/i)).toHaveValue("");
+		expect(screen.getByLabelText(/server url/i)).toHaveValue("");
+		expect(screen.getByRole("button", { name: "Add server" })).toBeDisabled();
+		expect(router.state.location.pathname).toBe("/ai/settings/mcp-servers/add");
+		expect(
+			new URLSearchParams(router.state.location.search).get(orgSearchParam),
+		).toBe(MockOrganization2.name);
+	});
+
+	it.each([
+		{
+			selection: "explicit",
+			search: `?${orgSearchParam}=${MockOrganization2.name}`,
+			selected: MockOrganization2,
+			other: MockDefaultOrganization,
+		},
+		{
+			selection: "implicit",
+			search: "",
+			selected: MockDefaultOrganization,
+			other: MockOrganization2,
+		},
+	])(
+		"keeps the $selection add organization pinned and moves focus to access denial after revocation",
+		async ({ search, selected, other }) => {
+			vi.spyOn(API, "checkAuthorization")
+				.mockImplementationOnce(
+					mcpPermissions({
+						[selected.id]: ["create"],
+						[other.id]: ["create"],
+					}),
+				)
+				.mockImplementation(mcpPermissions({ [other.id]: ["create"] }));
+			const user = userEvent.setup();
+			const { queryClient, router } = renderMCPServersRoutes(
+				`/ai/settings/mcp-servers/add${search}`,
+				{
+					permissions: { createAnyMCPServerConfig: true },
+				},
+			);
+
+			await user.type(
+				await screen.findByLabelText(/display name/i),
+				"Draft server",
+			);
+			expect(
+				new URLSearchParams(router.state.location.search).get(orgSearchParam),
+			).toBe(selected.name);
+			await act(() => queryClient.refetchQueries({ type: "active" }));
+
+			await waitFor(() => {
+				expect(
+					screen.getByRole("dialog", { name: /don't have permission/i }),
+				).toHaveFocus();
+			});
+			expect(
+				new URLSearchParams(router.state.location.search).get(orgSearchParam),
+			).toBe(selected.name);
+		},
+	);
 });
