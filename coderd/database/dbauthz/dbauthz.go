@@ -2954,6 +2954,13 @@ func (q *querier) DeleteOldConnectionLogs(ctx context.Context, arg database.Dele
 	return q.db.DeleteOldConnectionLogs(ctx, arg)
 }
 
+func (q *querier) DeleteOldMCPServerProducerEvents(ctx context.Context, arg database.DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.DeleteOldMCPServerProducerEvents(ctx, arg)
+}
+
 func (q *querier) DeleteOldNotificationMessages(ctx context.Context) error {
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceNotificationMessage); err != nil {
 		return err

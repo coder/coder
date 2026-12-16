@@ -129,3 +129,16 @@ ORDER BY
     e.xid, e.id
 LIMIT
     @limit_count::int;
+
+-- name: DeleteOldMCPServerProducerEvents :execrows
+-- Deletes up to limit_count events created before before_time. Readers never
+-- deliver an event older than one day, so older rows only serve the
+-- truncated check and the repeat check of the insert.
+DELETE FROM mcp_server_producer_events
+WHERE id IN (
+    SELECT id
+    FROM mcp_server_producer_events
+    WHERE created_at < @before_time::timestamptz
+    ORDER BY id
+    LIMIT @limit_count::int
+);

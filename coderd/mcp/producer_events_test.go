@@ -228,6 +228,20 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	var eventsErr *mcpclient.EventsError
 	require.ErrorAs(t, err, &eventsErr)
 	require.EqualValues(t, -32602, eventsErr.Code)
+
+	t.Log("Step: a cursor older than the retention reports truncated")
+	current, err := mcpserver.DecodeEventCursor(*cursor)
+	require.NoError(t, err)
+	// Its rows can have been purged, so the first row after it proves
+	// nothing.
+	current.At = current.At.Add(-database.MCPServerProducerEventsRetention - time.Hour)
+	stale := current.Encode()
+	res, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: &stale})
+	require.NoError(t, err)
+	require.True(t, res.Truncated)
+	res, err = session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: res.Cursor})
+	require.NoError(t, err)
+	require.False(t, res.Truncated, "the cursor returned with truncated is current")
 }
 
 func TestMCPHTTP_ProducerEvents_PollRequiresMcpName(t *testing.T) {

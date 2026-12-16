@@ -920,6 +920,14 @@ func (m queryMetricsStore) DeleteOldConnectionLogs(ctx context.Context, arg data
 	return r0, r1
 }
 
+func (m queryMetricsStore) DeleteOldMCPServerProducerEvents(ctx context.Context, arg database.DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.DeleteOldMCPServerProducerEvents(ctx, arg)
+	m.queryLatencies.WithLabelValues("DeleteOldMCPServerProducerEvents").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteOldMCPServerProducerEvents").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) DeleteOldNotificationMessages(ctx context.Context) error {
 	start := time.Now()
 	r0 := m.s.DeleteOldNotificationMessages(ctx)
