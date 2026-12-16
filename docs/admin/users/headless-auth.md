@@ -58,4 +58,7 @@ A provider that doesn't use the device flow needs a browser.
 The flow completes only in the browser that sent the request.
 If you send the request with a tool such as `curl` and then open the URL in a browser, the callback fails.
 
+Before you open the URL, log in to the provider in that browser as the account that the service account must use.
+Otherwise, Coder might connect your own provider account to the service account.
+
 To remove the connection, send `DELETE /api/v2/users/{user}/external-auth/{externalauth}`.

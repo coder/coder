@@ -151,7 +151,8 @@ func OAuth2(r *http.Request) OAuth2State {
 // By default the middleware always generates the OAuth2 state and rejects
 // callbacks whose state carries OAuth2MergeStatePrefix or
 // OAuth2ConnectStatePrefix. WithOAuth2MergeState and WithOAuth2ConnectState
-// change both for their prefix.
+// change both for their prefix. A route takes at most one of the two: the
+// last one given replaces the other.
 func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg codersdk.HTTPCookieConfig, authURLOpts map[string]string, pkceMethods []promoauth.Oauth2PKCEChallengeMethod, redirectAllowedHosts []string, redirectDefaultScheme string, extractOpts ...ExtractOAuth2Option) func(http.Handler) http.Handler {
 	var o extractOAuth2Options
 	for _, opt := range extractOpts {

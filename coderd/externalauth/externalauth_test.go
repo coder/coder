@@ -2204,7 +2204,7 @@ func TestConvertYAML(t *testing.T) {
 		require.Equal(t, 10*time.Second, configs[0].RevokeTimeout)
 	})
 
-	t.Run("GitHubRevokesOneToken", func(t *testing.T) {
+	t.Run("GitHubDefaultRevokeURL", func(t *testing.T) {
 		t.Parallel()
 		configs, err := externalauth.ConvertConfig(context.Background(), testutil.Logger(t), instrument, []codersdk.ExternalAuthConfig{{
 			Type:         string(codersdk.EnhancedExternalAuthProviderGitHub),
