@@ -72,7 +72,12 @@ func (b *Broker) Create(t TBSubset, opts ...OpenOption) (ConnectionParams, error
 	if openOptions.DBFrom != nil {
 		templateDBName = *openOptions.DBFrom
 	}
-	if err = createDatabaseFromTemplate(t, defaultConnectionParams, b.coderTestingDB, dbName, templateDBName); err != nil {
+	if templateDBName == "" && openOptions.templateSeed != nil {
+		err = createDatabaseFromSeededTemplate(t, defaultConnectionParams, b.coderTestingDB, dbName, *openOptions.templateSeed)
+	} else {
+		err = createDatabaseFromTemplate(t, defaultConnectionParams, b.coderTestingDB, dbName, templateDBName)
+	}
+	if err != nil {
 		return ConnectionParams{}, xerrors.Errorf("create database: %w", err)
 	}
 

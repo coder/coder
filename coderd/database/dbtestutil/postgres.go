@@ -23,6 +23,7 @@ import (
 	"github.com/ory/dockertest/v3/docker"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/retry"
 )
@@ -200,6 +201,23 @@ type OpenOptions struct {
 	// timezone, when set, makes the broker apply the NewDB settings to the
 	// new database through its own connection.
 	timezone string
+	// templateSeed, when set and no template is chosen with DBFrom or DB_FROM,
+	// makes the broker copy a seeded template, see WithTemplateSeed.
+	templateSeed *templateSeed
+}
+
+// templateSeed describes a template that is the migrated template plus the
+// rows written by seed.
+type templateSeed struct {
+	name string
+	seed func(ctx context.Context, db database.Store) error
+}
+
+// withTemplateSeed makes Open copy the template described by seed.
+func withTemplateSeed(seed templateSeed) OpenOption {
+	return func(o *OpenOptions) {
+		o.templateSeed = &seed
+	}
 }
 
 // withDBSettings makes Open apply the settings of NewDB, with the given time
@@ -283,6 +301,46 @@ func createDatabaseFromTemplate(t TBSubset, connParams ConnectionParams, db *sql
 	// Try to create the database again now that a template exists.
 	if err = copyDatabaseFromTemplate(t, db, newDBName, templateDBName); err != nil {
 		return xerrors.Errorf("create db with template after migrations: %w", err)
+	}
+	return nil
+}
+
+// seedTemplateTimeout bounds building a seeded template, which runs every
+// migration and then the seed.
+const seedTemplateTimeout = 2 * time.Minute
+
+// createDatabaseFromSeededTemplate creates newDBName as a copy of the
+// template that seed describes, building the template first if it does not
+// exist yet.
+func createDatabaseFromSeededTemplate(t TBSubset, connParams ConnectionParams, db *sql.DB, newDBName string, seed templateSeed) error {
+	t.Helper()
+
+	templateDBName := fmt.Sprintf("tpl_%s_%s", migrations.GetMigrationsHash()[:32], seed.name)
+	err := copyDatabaseFromTemplate(t, db, newDBName, templateDBName)
+	if err == nil {
+		return nil
+	}
+	if !strings.Contains(err.Error(), "template database") || !strings.Contains(err.Error(), "does not exist") {
+		return xerrors.Errorf("create db with seeded template: %w", err)
+	}
+
+	err = createAndInitDatabase(t, connParams, db, templateDBName, func(tplDB *sql.DB) error {
+		if err := migrations.Up(tplDB); err != nil {
+			return xerrors.Errorf("migrate seeded template db: %w", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), seedTemplateTimeout)
+		defer cancel()
+		if err := seed.seed(ctx, database.New(tplDB)); err != nil {
+			return xerrors.Errorf("seed template db %q: %w", seed.name, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return xerrors.Errorf("create seeded template database: %w", err)
+	}
+
+	if err = copyDatabaseFromTemplate(t, db, newDBName, templateDBName); err != nil {
+		return xerrors.Errorf("create db with seeded template after seeding: %w", err)
 	}
 	return nil
 }

@@ -32,6 +32,7 @@ type options struct {
 	logger        slog.Logger
 	url           string
 	lazyPubsub    bool
+	templateSeed  *templateSeed
 }
 
 type Option func(*options)
@@ -67,6 +68,18 @@ func WithURL(u string) Option {
 func WithLazyPubsub() Option {
 	return func(o *options) {
 		o.lazyPubsub = true
+	}
+}
+
+// WithTemplateSeed makes NewDB copy the database from a template that holds
+// the migrated schema plus the rows seed writes, instead of running the same
+// writes in every test. The template is built once per PostgreSQL server
+// under a name derived from the migrations and name, so name must change
+// whenever seed would write different rows. NewDB ignores the seed when the
+// database comes from CODER_PG_CONNECTION_URL, WithURL or DB_FROM.
+func WithTemplateSeed(name string, seed func(ctx context.Context, db database.Store) error) Option {
+	return func(o *options) {
+		o.templateSeed = &templateSeed{name: name, seed: seed}
 	}
 }
 
@@ -142,7 +155,11 @@ func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 		// The broker applies the settings through the connection it created
 		// the database with, which saves a connection per test.
 		var err error
-		connectionURL, err = Open(t, withDBSettings(o.fixedTimezone))
+		openOpts := []OpenOption{withDBSettings(o.fixedTimezone)}
+		if o.templateSeed != nil {
+			openOpts = append(openOpts, withTemplateSeed(*o.templateSeed))
+		}
+		connectionURL, err = Open(t, openOpts...)
 		require.NoError(t, err)
 	} else {
 		dbName := dbNameFromConnectionURL(t, connectionURL)
