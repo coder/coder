@@ -22,11 +22,11 @@
 import globalAxios, { type AxiosInstance, isAxiosError } from "axios";
 import type dayjs from "dayjs";
 import userAgentParser from "ua-parser-js";
+import { openBrowserWebSocket } from "../utils/browserWebSocket";
 import { delay } from "../utils/delay";
 import {
 	OneWayWebSocket,
 	type OneWayWebSocketApi,
-	openBrowserWebSocket,
 } from "../utils/OneWayWebSocket";
 import { encodePathSegment } from "./encodePathSegment";
 import { type FieldError, isApiError } from "./errors";
@@ -39,7 +39,16 @@ import type {
 	UsersRequest,
 } from "./typesGenerated";
 import * as TypesGen from "./typesGenerated";
-import { type InboxFilters, logRequest, streamRequests } from "./webSocketApi";
+import {
+	agentContainersWatchRequest,
+	agentLogsPath,
+	agentMetadataWatchRequest,
+	buildLogStreamRequest,
+	buildLogsPath,
+	type InboxFilters,
+	inboxWatchRequest,
+	workspaceWatchRequest,
+} from "./webSocketApi";
 
 export { encodePathSegment };
 
@@ -51,16 +60,16 @@ export const SessionTokenCookie = "coder_session_token";
 
 /** Watch the current workspace and subsequent changes as full workspace snapshots. */
 export const watchWorkspace = (id: string) =>
-	new OneWayWebSocket<TypesGen.ServerSentEvent>(streamRequests.workspace(id));
+	new OneWayWebSocket<TypesGen.ServerSentEvent>(workspaceWatchRequest(id));
 
 /** Each data event contains the agent's complete metadata list. */
 export const watchAgentMetadata = (id: string) =>
-	new OneWayWebSocket<TypesGen.ServerSentEvent>(streamRequests.metadata(id));
+	new OneWayWebSocket<TypesGen.ServerSentEvent>(agentMetadataWatchRequest(id));
 
 /** Each frame contains the connected agent's complete container list. */
 export const watchAgentContainers = (id: string) =>
 	new OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse>(
-		streamRequests.containers(id),
+		agentContainersWatchRequest(id),
 	);
 
 /** Follow batches of agent logs after the supplied log ID. */
@@ -70,11 +79,11 @@ export const watchWorkspaceAgentLogs = (
 ) =>
 	new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>(
 		// Safari 16.5 can drop large compressed agent log batches.
-		logRequest(
-			streamRequests.agentLogPath(agentId),
-			options?.after,
-			userAgentParser(navigator.userAgent).browser.name === "Safari",
-		),
+		buildLogStreamRequest(agentLogsPath(agentId), {
+			after: options?.after,
+			noCompression:
+				userAgentParser(navigator.userAgent).browser.name === "Safari",
+		}),
 	);
 
 export const watchChat = (
@@ -234,9 +243,9 @@ export const watchBuildLogsByBuildId = (
 	buildId: string,
 	{ onMessage, onDone, onError, after }: WatchBuildLogsByBuildIdOptions,
 ) => {
-	const { apiRoute, searchParams } = logRequest(
-		streamRequests.buildLogPath(buildId),
-		after,
+	const { apiRoute, searchParams } = buildLogStreamRequest(
+		buildLogsPath(buildId),
+		{ after },
 	);
 	const socket = createWebSocket(
 		apiRoute,
@@ -3161,7 +3170,7 @@ class ApiMethods {
 		filters?: Pick<InboxFilters, "read_status">,
 	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> =>
 		new OneWayWebSocket<TypesGen.GetInboxNotificationResponse>(
-			streamRequests.inbox(filters),
+			inboxWatchRequest(filters),
 		);
 
 	getInboxNotifications = async (startingBeforeId?: string) => {

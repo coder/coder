@@ -6,11 +6,13 @@ import {
 } from "../utils/webSocketReconnectController";
 import { encodePathSegment } from "./encodePathSegment";
 import {
+	type FollowLogsOptions,
 	followLogs,
-	type LogReader,
-	type LogSubscriptionOptions,
+	type LogRecovery,
 } from "./followLogs";
 import {
+	isAgentLog,
+	isBuildLog,
 	isMetadataSnapshot,
 	isRecord,
 	isWorkspaceSnapshot,
@@ -32,7 +34,7 @@ type WebSocketRequest = {
 	onText: (text: string) => void;
 };
 
-/** Install onText before returning the connecting socket, even after asynchronous setup. */
+/** Install onText before returning the connecting socket. Async transports own errors until handoff. */
 export type WebSocketTransport = (request: WebSocketRequest) => SocketResult;
 
 type WatchOptions<T> = SubscriptionOptions & {
@@ -48,11 +50,10 @@ export type InboxFilters = {
 	targets?: readonly string[];
 };
 
-/** Follow a log stream after an exclusive ID, optionally disabling compression. */
-export function logRequest(
+/** Construct a request to follow agent or build logs after an exclusive ID. */
+export function buildLogStreamRequest(
 	apiRoute: string,
-	after?: number,
-	noCompression?: boolean,
+	{ after, noCompression }: { after?: number; noCompression?: boolean },
 ) {
 	const searchParams: Record<string, string> = { follow: "true" };
 	if (after !== undefined) searchParams.after = String(after);
@@ -60,58 +61,71 @@ export function logRequest(
 	return { apiRoute, searchParams };
 }
 
-/** Build relative API paths and query parameters without opening a connection. */
-export const streamRequests = {
-	workspace: (id: string) => ({
-		apiRoute: `/api/v2/workspaces/${encodePathSegment(id)}/watch-ws`,
-	}),
-	metadata: (id: string) => ({
-		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(id)}/watch-metadata-ws`,
-	}),
-	containers: (id: string) => ({
-		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(id)}/containers/watch`,
-	}),
-	inbox({ read_status, format, templates, targets }: InboxFilters = {}) {
-		const searchParams: Record<string, string> = {};
-		if (read_status) searchParams.read_status = read_status;
-		if (format) searchParams.format = format;
-		if (templates) searchParams.templates = templates.join(",");
-		if (targets) searchParams.targets = targets.join(",");
-		return { apiRoute: "/api/v2/notifications/inbox/watch", searchParams };
-	},
-	agentLogPath: (id: string) =>
-		`/api/v2/workspaceagents/${encodePathSegment(id)}/logs`,
-	buildLogPath: (id: string) =>
-		`/api/v2/workspacebuilds/${encodePathSegment(id)}/logs`,
-};
+/** Request workspace snapshots as WebSocket event envelopes. */
+export const workspaceWatchRequest = (id: string) => ({
+	apiRoute: `/api/v2/workspaces/${encodePathSegment(id)}/watch-ws`,
+});
+
+/** Request agent metadata as WebSocket event envelopes. */
+export const agentMetadataWatchRequest = (id: string) => ({
+	apiRoute: `/api/v2/workspaceagents/${encodePathSegment(id)}/watch-metadata-ws`,
+});
+
+/** Request complete container lists for a connected agent. */
+export const agentContainersWatchRequest = (id: string) => ({
+	apiRoute: `/api/v2/workspaceagents/${encodePathSegment(id)}/containers/watch`,
+});
+
+/** Request new inbox notifications matching the supplied filters. */
+export function inboxWatchRequest({
+	read_status,
+	format,
+	templates,
+	targets,
+}: InboxFilters = {}) {
+	const searchParams: Record<string, string> = {};
+	if (read_status) searchParams.read_status = read_status;
+	if (format) searchParams.format = format;
+	if (templates) searchParams.templates = templates.join(",");
+	if (targets) searchParams.targets = targets.join(",");
+	return { apiRoute: "/api/v2/notifications/inbox/watch", searchParams };
+}
+
+/** API path for batches of workspace agent logs. */
+export const agentLogsPath = (id: string) =>
+	`/api/v2/workspaceagents/${encodePathSegment(id)}/logs`;
+
+/** API path for the provisioner logs of a workspace build. */
+export const buildLogsPath = (id: string) =>
+	`/api/v2/workspacebuilds/${encodePathSegment(id)}/logs`;
 
 type Route = Pick<WebSocketRequest, "apiRoute" | "searchParams">;
 
-function requireReader<T>(reader: LogReader<T> | undefined) {
-	if (!reader)
-		throw new Error("Configure a log recovery reader before following logs");
-	return reader;
+function requireLogRecovery<T>(recovery: LogRecovery<T> | undefined) {
+	if (!recovery)
+		throw new Error("Configure log recovery before following logs");
+	return recovery;
 }
 
-type LogReaders = {
-	buildLogs?: LogReader<ProvisionerJobLog>;
-	agentLogs?: LogReader<WorkspaceAgentLog>;
+type LogRecoveryOptions = {
+	buildLogs?: LogRecovery<ProvisionerJobLog>;
+	agentLogs?: LogRecovery<WorkspaceAgentLog>;
 };
 
 /** Watch live data with automatic recovery. Only log followers need status and final-read callbacks. */
 export class WebSocketApi {
 	constructor(
 		private readonly open: WebSocketTransport,
-		private readonly readers: LogReaders = {},
+		private readonly recovery: LogRecoveryOptions = {},
 	) {}
 
-	private connect<T>(
+	private connect(
 		route: Route,
 		signal: AbortSignal,
 		onError: (error: unknown) => void,
-		receive: (data: T) => void,
+		receive: (data: unknown) => void,
 	) {
-		const messages = new OneWayMessages<T>(signal);
+		const messages = new OneWayMessages<unknown>(signal);
 		messages.add(({ parsedMessage, parseError }) => {
 			if (parseError) onError(parseError);
 			else receive(parsedMessage);
@@ -139,10 +153,10 @@ export class WebSocketApi {
 	/** Receive the current workspace on connection and after each change. */
 	watchWorkspace(id: string, options: WatchOptions<Workspace>) {
 		return this.watch(
-			streamRequests.workspace(id),
+			workspaceWatchRequest(id),
 			options,
 			eventData(options.onError, (data) =>
-				isWorkspaceSnapshot(data) && data.id === id ? data : undefined,
+				isWorkspaceSnapshot(data, id) ? data : undefined,
 			),
 		);
 	}
@@ -153,7 +167,7 @@ export class WebSocketApi {
 		options: WatchOptions<WorkspaceAgentMetadata[]>,
 	) {
 		return this.watch(
-			streamRequests.metadata(id),
+			agentMetadataWatchRequest(id),
 			options,
 			eventData(options.onError, (data) =>
 				isMetadataSnapshot(data) ? data : undefined,
@@ -166,7 +180,7 @@ export class WebSocketApi {
 		id: string,
 		options: WatchOptions<WorkspaceAgentListContainersResponse>,
 	) {
-		return this.watch(streamRequests.containers(id), options, (data) => {
+		return this.watch(agentContainersWatchRequest(id), options, (data) => {
 			if (isRecord(data)) {
 				// Go encodes nil slices as null when the last container disappears.
 				const containers = data.containers === null ? [] : data.containers;
@@ -184,7 +198,7 @@ export class WebSocketApi {
 	watchInboxNotifications(
 		options: InboxFilters & WatchOptions<GetInboxNotificationResponse>,
 	) {
-		return this.watch(streamRequests.inbox(options), options, (data) => {
+		return this.watch(inboxWatchRequest(options), options, (data) => {
 			if (isNotification(data)) return data;
 			options.onError(new Error("Invalid notification payload"));
 		});
@@ -193,42 +207,41 @@ export class WebSocketApi {
 	/** Resume agent log batches by ID until the agent leaves the latest build. */
 	followWorkspaceAgentLogs(
 		id: string,
-		options: LogSubscriptionOptions<WorkspaceAgentLog> & {
+		options: FollowLogsOptions<WorkspaceAgentLog> & {
 			noCompression?: boolean;
 		},
 	) {
-		const path = streamRequests.agentLogPath(id);
+		const path = agentLogsPath(id);
+		const { noCompression, onError } = options;
 		return followLogs(options, {
 			id,
-			reader: requireReader(this.readers.agentLogs),
+			isLog: isAgentLog,
+			recovery: requireLogRecovery(this.recovery.agentLogs),
 			initialAfter: options.after ?? 0,
-			connect: (signal, after, receive) =>
-				this.connect(
-					logRequest(path, after, options.noCompression),
-					signal,
-					options.onError,
-					receive,
-				),
+			connect: (signal, after, onBatch) => {
+				const request = buildLogStreamRequest(path, { after, noCompression });
+				return this.connect(request, signal, onError, onBatch);
+			},
 		});
 	}
 
 	/** Deliver build logs once per ID, reconciling the tail after completion. */
 	followWorkspaceBuildLogs(
 		id: string,
-		options: LogSubscriptionOptions<ProvisionerJobLog>,
+		options: FollowLogsOptions<ProvisionerJobLog>,
 	) {
-		const path = streamRequests.buildLogPath(id);
+		const path = buildLogsPath(id);
 		return followLogs(options, {
 			id,
-			reader: requireReader(this.readers.buildLogs),
+			isLog: isBuildLog,
+			recovery: requireLogRecovery(this.recovery.buildLogs),
 			initialAfter: options.after ?? -1,
-			connect: (signal, after, receive) =>
-				this.connect<ProvisionerJobLog>(
-					logRequest(path, after),
-					signal,
-					options.onError,
-					(log) => receive([log]),
-				),
+			connect: (signal, after, onBatch) => {
+				const request = buildLogStreamRequest(path, { after });
+				return this.connect(request, signal, options.onError, (log) =>
+					onBatch([log]),
+				);
+			},
 		});
 	}
 }

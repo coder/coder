@@ -1,13 +1,42 @@
-import type { Workspace, WorkspaceAgentMetadata } from "./typesGenerated";
+import type {
+	ProvisionerJobLog,
+	Workspace,
+	WorkspaceAgentLog,
+	WorkspaceAgentMetadata,
+} from "./typesGenerated";
 
 /** Recognize a JSON object, excluding null and arrays. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Validates workspace identity and essential build fields, not the full API schema. */
-export function isWorkspaceSnapshot(data: unknown): data is Workspace {
-	if (!isRecord(data) || typeof data.id !== "string") return false;
+// Unlike isUUID, the Go API accepts all UUID versions and variants.
+const canonicalUUID =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function matchesWorkspaceId(requested: string, actual: string) {
+	if (requested === actual) return true;
+	if (!canonicalUUID.test(actual)) return false;
+	const id = requested.toLowerCase();
+	return (
+		id === actual ||
+		id === actual.replaceAll("-", "") ||
+		id === `{${actual}}` ||
+		id === `urn:uuid:${actual}`
+	);
+}
+
+/** Check the watched workspace identity and essential build fields, not the full API schema. */
+export function isWorkspaceSnapshot(
+	data: unknown,
+	workspaceId: string,
+): data is Workspace {
+	if (
+		!isRecord(data) ||
+		typeof data.id !== "string" ||
+		!matchesWorkspaceId(workspaceId, data.id)
+	)
+		return false;
 	const build = data.latest_build;
 	return (
 		isRecord(build) &&
@@ -16,6 +45,34 @@ export function isWorkspaceSnapshot(data: unknown): data is Workspace {
 		isRecord(build.job) &&
 		typeof build.job.status === "string" &&
 		Array.isArray(build.resources)
+	);
+}
+
+function hasLogFields(value: unknown): value is Record<string, unknown> {
+	return (
+		isRecord(value) &&
+		Number.isSafeInteger(value.id) &&
+		typeof value.output === "string" &&
+		typeof value.created_at === "string"
+	);
+}
+
+/** Check the fields used to group and display a build log before advancing its cursor. */
+export function isBuildLog(value: unknown): value is ProvisionerJobLog {
+	return (
+		hasLogFields(value) &&
+		typeof value.stage === "string" &&
+		typeof value.log_level === "string" &&
+		typeof value.log_source === "string"
+	);
+}
+
+/** Check an agent log entry, including its source and severity. */
+export function isAgentLog(value: unknown): value is WorkspaceAgentLog {
+	return (
+		hasLogFields(value) &&
+		typeof value.level === "string" &&
+		typeof value.source_id === "string"
 	);
 }
 

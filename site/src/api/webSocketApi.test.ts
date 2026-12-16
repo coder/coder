@@ -74,6 +74,29 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	]);
 });
 
+const uuid = "4aa23000-526a-481f-a007-0f20b98b1e12";
+it.each([
+	uuid.toUpperCase(),
+	uuid.replaceAll("-", ""),
+	`{${uuid}}`,
+	`urn:uuid:${uuid}`,
+])("accepts only the watched workspace for UUID %s", (alias) => {
+	const { open, servers } = mockTransport();
+	const mockWorkspace = { ...MockWorkspace, id: uuid };
+	const onMessage = vi.fn();
+	const watch = new WebSocketApi(open).watchWorkspace(alias, {
+		onMessage,
+		onError: vi.fn(),
+	});
+	servers[0].publishJson({ type: "data", data: mockWorkspace });
+	servers[0].publishJson({
+		type: "data",
+		data: { ...mockWorkspace, id: "4aa23000-526a-481f-a007-0f20b98b1e13" },
+	});
+	watch.dispose();
+	expect(onMessage).toHaveBeenCalledExactlyOnceWith(mockWorkspace);
+});
+
 it("unwraps agent metadata events but keeps bare container lists intact", ({
 	onTestFinished,
 }) => {
@@ -175,8 +198,13 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 	const [build, agent] = servers;
 	build.publishJson([MockWorkspaceBuildLogs[1]]);
 	agent.publishJson(MockWorkspaceAgentLogs[2]);
-	agent.publishJson([{ id: 1.5 }]);
-	expect(onError).toHaveBeenCalledTimes(3);
+	agent.publishJson([{ ...MockWorkspaceAgentLogs[0], id: 1.5 }]);
+	build.publishJson({ id: MockWorkspaceBuildLogs[1].id });
+	agent.publishJson([
+		MockWorkspaceAgentLogs[2],
+		{ id: MockWorkspaceAgentLogs[3].id },
+	]);
+	expect(onError).toHaveBeenCalledTimes(5);
 	onError.mockClear();
 	build.publishJson(MockWorkspaceBuildLogs[0]);
 	agent.publishJson(MockWorkspaceAgentLogs.slice(0, 2));

@@ -7,7 +7,10 @@ import {
 
 export type { ReconnectSchedule };
 
-type BrowserWatch<TSocket> = Omit<RetryPolicy, "onRetryScheduled"> & {
+type ReconnectingWebSocketOptions<TSocket> = Omit<
+	RetryPolicy,
+	"onRetryScheduled"
+> & {
 	connect: () => TSocket;
 	onOpen?: (socket: TSocket) => void;
 	onDisconnect?: (schedule: ReconnectSchedule) => void;
@@ -17,7 +20,7 @@ type BrowserWatch<TSocket> = Omit<RetryPolicy, "onRetryScheduled"> & {
 export function createReconnectingWebSocket<TSocket extends ReconnectSocket>({
 	onDisconnect,
 	...options
-}: BrowserWatch<TSocket>): () => void {
+}: ReconnectingWebSocketOptions<TSocket>): () => void {
 	return createWebSocketReconnectController({
 		...options,
 		onRetryScheduled: onDisconnect,
