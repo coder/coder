@@ -200,6 +200,9 @@ type OpenOptions struct {
 	// timezone, when set, makes the broker apply the NewDB settings to the
 	// new database through its own connection.
 	timezone string
+	// migrationVersion, when set, makes the broker copy a template migrated
+	// to this version, see WithMigrationVersion.
+	migrationVersion *uint
 }
 
 // withDBSettings makes Open apply the settings of NewDB, with the given time
@@ -354,7 +357,19 @@ func copyStrategyClauseForVersion(versionNum int) string {
 	return ""
 }
 
+// templateCreateLockID is the advisory lock held while creating a database
+// with createAndInitDatabase. 2137 is an arbitrary number.
+const templateCreateLockID = 2137
+
 func createAndInitDatabase(t TBSubset, connParams ConnectionParams, db *sql.DB, name string, initialize func(*sql.DB) error) error {
+	return createAndInitDatabaseFrom(t, connParams, db, templateCreateLockID, name, "", initialize)
+}
+
+// createAndInitDatabaseFrom creates the database name, if it does not exist
+// yet, as a copy of templateName (or the server default template when empty)
+// and runs initialize on it. lockID is the advisory lock that serializes the
+// creation across tests and processes.
+func createAndInitDatabaseFrom(t TBSubset, connParams ConnectionParams, db *sql.DB, lockID int64, name, templateName string, initialize func(*sql.DB) error) error {
 	// We will use a tx to obtain a lock, so another test or process doesn't race with us.
 	tx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
@@ -367,9 +382,7 @@ func createAndInitDatabase(t TBSubset, connParams ConnectionParams, db *sql.DB, 
 			t.Logf("create database: failed to rollback tx: %s\n", err.Error())
 		}
 	}()
-	// 2137 is an arbitrary number. We just need a lock that is unique to creating
-	// the database.
-	_, err = tx.Exec("SELECT pg_advisory_xact_lock(2137)")
+	_, err = tx.Exec("SELECT pg_advisory_xact_lock($1)", lockID)
 	if err != nil {
 		return xerrors.Errorf("acquire lock: %w", err)
 	}
@@ -398,7 +411,11 @@ func createAndInitDatabase(t TBSubset, connParams ConnectionParams, db *sql.DB, 
 	if _, err := db.Exec("DROP DATABASE IF EXISTS " + tmpDBName); err != nil {
 		return xerrors.Errorf("drop tmp db: %w", err)
 	}
-	if _, err := db.Exec("CREATE DATABASE " + tmpDBName); err != nil {
+	createSQL := "CREATE DATABASE " + tmpDBName
+	if templateName != "" {
+		createSQL += " WITH TEMPLATE " + templateName + copyStrategyClause(t, db)
+	}
+	if _, err := db.Exec(createSQL); err != nil {
 		return xerrors.Errorf("create tmp db: %w", err)
 	}
 	tmpDBURL := ConnectionParams{

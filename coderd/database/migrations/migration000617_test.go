@@ -32,9 +32,8 @@ func TestMigration000617ConnectionLogsMethodInSingleTxn(t *testing.T) {
 		t.SkipNow()
 	}
 
-	sqlDB := testSQLDB(t)
+	sqlDB := testSQLDBAt(t, 556)
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
-	applyMigrationsInTxn(ctx, t, sqlDB, 1, 556)
 	orgID, ownerID, templateID, workspaceID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	_, err := sqlDB.ExecContext(ctx, `
 		INSERT INTO organizations (id, name, description, display_name, created_at, updated_at, default_org_member_roles)
@@ -75,8 +74,7 @@ func TestMigration000617ConnectionLogsMethod(t *testing.T) {
 		t.SkipNow()
 	}
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 616)
+	sqlDB := testSQLDBAt(t, 616)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	db := database.New(sqlDB)

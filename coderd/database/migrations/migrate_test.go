@@ -89,10 +89,35 @@ func TestMigrate(t *testing.T) {
 func testSQLDB(t testing.TB) *sql.DB {
 	t.Helper()
 
-	// dbtestutil.Open clones an already migrated template database, but this
-	// package tests the migrations themselves, so start from Postgres' stock
-	// empty template instead.
-	connection, err := dbtestutil.Open(t, dbtestutil.WithDBFrom("template1"))
+	return testSQLDBAt(t, 0)
+}
+
+// testSQLDBAt returns a database migrated up to and including version, so
+// a test can step on from there with migrations.Stepper. Version 0 is an
+// empty database.
+func testSQLDBAt(t testing.TB, version uint) *sql.DB {
+	t.Helper()
+
+	// dbtestutil.Open clones a fully migrated template database by default,
+	// but this package tests the migrations themselves, so clone a template
+	// stepped to the requested version instead.
+	return openSQLDB(t, dbtestutil.WithMigrationVersion(version))
+}
+
+// testMigratedSQLDB returns a database with every migration applied.
+func testMigratedSQLDB(t testing.TB) *sql.DB {
+	t.Helper()
+
+	// The default template is already migrated, so Up is normally a no-op.
+	db := openSQLDB(t)
+	require.NoError(t, migrations.Up(db))
+	return db
+}
+
+func openSQLDB(t testing.TB, opts ...dbtestutil.OpenOption) *sql.DB {
+	t.Helper()
+
+	connection, err := dbtestutil.Open(t, opts...)
 	require.NoError(t, err)
 
 	db, err := sql.Open("postgres", connection)
@@ -373,22 +398,6 @@ func TestMigrationChain(t *testing.T) {
 		return
 	}
 
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-
-	stepTo := func(target uint) {
-		t.Helper()
-		for {
-			version, more, err := next()
-			require.NoError(t, err)
-			require.Truef(t, more, "migration %d not found", target)
-			if version == target {
-				return
-			}
-		}
-	}
-
 	steps := []struct {
 		name    string
 		version uint
@@ -412,8 +421,29 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
 		{"Migration000656AIModelConfigCustomRoles", 656, testMigration000656AIModelConfigCustomRoles},
 	}
-	for _, step := range steps {
-		stepTo(step.version - 1)
+
+	// The chain starts from a database already migrated to just before the
+	// first step.
+	sqlDB := testSQLDBAt(t, steps[0].version-1)
+	next, err := migrations.Stepper(sqlDB)
+	require.NoError(t, err)
+
+	stepTo := func(target uint) {
+		t.Helper()
+		for {
+			version, more, err := next()
+			require.NoError(t, err)
+			require.Truef(t, more, "migration %d not found", target)
+			if version == target {
+				return
+			}
+		}
+	}
+
+	for i, step := range steps {
+		if i > 0 {
+			stepTo(step.version - 1)
+		}
 		if !t.Run(step.name, func(t *testing.T) {
 			step.run(t, sqlDB, next)
 		}) {
@@ -1202,19 +1232,9 @@ func TestMigration000593RemoveHasAITaskAndTaskBuildReasons(t *testing.T) {
 	t.Parallel()
 
 	const migrationVersion = 593
-	sqlDB := testSQLDB(t)
+	sqlDB := testSQLDBAt(t, migrationVersion-1)
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -1329,19 +1349,9 @@ func TestMigration000593TaskBuildReasonRewriteTiming(t *testing.T) {
 		taskReasonBuilds   = 3 * buildCount / 10
 	)
 
-	sqlDB := testSQLDB(t)
+	sqlDB := testSQLDBAt(t, migrationVersion-1)
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2028,20 +2038,10 @@ func TestMigration000504AIProvidersBackfill(t *testing.T) {
 
 	const migrationVersion = 504
 
-	sqlDB := testSQLDB(t)
+	sqlDB := testSQLDBAt(t, migrationVersion-1)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2260,20 +2260,10 @@ func TestMigration000504AIProvidersBackfillOverridesNameConflict(t *testing.T) {
 
 	const migrationVersion = 504
 
-	sqlDB := testSQLDB(t)
+	sqlDB := testSQLDBAt(t, migrationVersion-1)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2351,13 +2341,11 @@ func TestMigration000504AIProvidersBackfillOverridesNameConflict(t *testing.T) {
 func TestMigration000504AIProvidersBackfillEnumInSingleTxn(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	ctx := testutil.Context(t, testutil.WaitSuperLong)
-
-	// Apply everything through 498 and commit, so chat_providers exists and is
+	// Start with everything through 498 committed, so chat_providers exists and is
 	// populated before the batch under test runs, matching a deployment that
 	// ran an earlier migration batch before this one.
-	applyMigrationsInTxn(ctx, t, sqlDB, 1, 498)
+	sqlDB := testSQLDBAt(t, 498)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	providerID := uuid.New()
@@ -2423,17 +2411,7 @@ func TestMigration000542ChatReasoningEffortBackfill(t *testing.T) {
 
 	const priorMigrationVersion = 539
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB := testSQLDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2541,17 +2519,7 @@ func TestMigration000555LegacyNoneLoginToPassword(t *testing.T) {
 
 	const priorMigrationVersion = 554
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB := testSQLDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2563,7 +2531,7 @@ func TestMigration000555LegacyNoneLoginToPassword(t *testing.T) {
 
 	// A legacy machine user: login_type 'none', not a service account, not a
 	// system user. This is the only row the migration should convert.
-	_, err = sqlDB.ExecContext(ctx,
+	_, err := sqlDB.ExecContext(ctx,
 		`INSERT INTO users (id, username, email, hashed_password, created_at, updated_at, status, rbac_roles, login_type, is_service_account, is_system)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		legacyNoneID, "legacy-none", "legacy-none@test.com", []byte{}, now, now, "active", pq.StringArray{}, "none", false, false)
@@ -2632,13 +2600,11 @@ func TestMigration000555LegacyNoneLoginToPassword(t *testing.T) {
 func TestMigration000558AuditOAuth2ProviderSettingsEnumInSingleTxn(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	ctx := testutil.Context(t, testutil.WaitSuperLong)
-
-	// Apply everything through 557 and commit, simulating a deployment
+	// Start with everything through 557 committed, simulating a deployment
 	// that was already running the previous release, with real
 	// pre-existing audit data, before the upgrade that adds 558.
-	applyMigrationsInTxn(ctx, t, sqlDB, 1, 557)
+	sqlDB := testSQLDBAt(t, 557)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	preUpgradeLogID := uuid.New()
@@ -2881,19 +2847,7 @@ func setupMigration000563Templates(t *testing.T) (
 
 	const migrationVersion = 562
 
-	sqlDB = testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB = testSQLDBAt(t, migrationVersion-1)
 
 	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2901,7 +2855,7 @@ func setupMigration000563Templates(t *testing.T) (
 	userID = uuid.New()
 	templateIDs = []uuid.UUID{uuid.New(), uuid.New()}
 
-	_, err = sqlDB.ExecContext(ctx, `
+	_, err := sqlDB.ExecContext(ctx, `
 		INSERT INTO organizations (id, name, display_name, description, created_at, updated_at, default_org_member_roles)
 		VALUES ($1, $2, $3, $4, $5, $5, '{}')
 	`, orgID, "agents-allowed-org", "Agents Allowed Org", "Migration test", now)
@@ -3380,8 +3334,7 @@ func TestMigration000585ChatSearchEnglishConfigDown(t *testing.T) {
 		t.SkipNow()
 	}
 
-	sqlDB := testSQLDB(t)
-	require.NoError(t, migrations.Up(sqlDB))
+	sqlDB := testMigratedSQLDB(t)
 	db := database.New(sqlDB)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -3564,17 +3517,7 @@ func TestMigration000562OAuth2PublicClientTokensBackfill(t *testing.T) {
 
 	const priorMigrationVersion = 561
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB := testSQLDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -3652,19 +3595,7 @@ func setupMigration000565Apps(t *testing.T) (*sql.DB, context.Context, map[strin
 
 	const priorMigrationVersion = 564
 
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", priorMigrationVersion)
-		}
-		if version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB := testSQLDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -4030,21 +3961,11 @@ func TestMigration000580ChatModelConfigOrganization(t *testing.T) {
 	const migrationVersion = 580
 	const previousMigrationVersion = 579
 
-	sqlDB := testSQLDB(t)
+	sqlDB := testSQLDBAt(t, previousMigrationVersion)
 
 	// Migrate up to the migration before the org-scoping migration.
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", previousMigrationVersion)
-		}
-		if version == previousMigrationVersion {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
@@ -4417,20 +4338,10 @@ func TestMigration000599OAuth2RedirectURIsPrimary(t *testing.T) {
 
 	const migrationVersion = 599
 
-	sqlDB := testSQLDB(t)
+	sqlDB := testSQLDBAt(t, migrationVersion-1)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -4610,8 +4521,7 @@ func TestMigration000627WorkspaceAgentScriptTimingSkippedCanceled(t *testing.T) 
 		t.SkipNow()
 	}
 
-	sqlDB := testSQLDB(t)
-	require.NoError(t, migrations.Up(sqlDB))
+	sqlDB := testMigratedSQLDB(t)
 	db := database.New(sqlDB)
 	ctx := testutil.Context(t, testutil.WaitLong)
 

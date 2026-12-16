@@ -62,8 +62,7 @@ func sessionRows(t *testing.T, tx *sql.Tx) []sessionAppRow {
 func TestMigration000596TemplateUsageStatsSessionUsage(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 595)
+	sqlDB := testSQLDBAt(t, 595)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	migrationSQL, err := os.ReadFile("000596_template_usage_stats_session_usage.up.sql")
@@ -201,8 +200,7 @@ func TestMigration000596TemplateUsageStatsSessionUsage(t *testing.T) {
 func TestMigration000596ChainFrom589(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 589)
+	sqlDB := testSQLDBAt(t, 589)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	up590, err := os.ReadFile("000590_workspace_agent_session_counts.up.sql")
@@ -365,8 +363,7 @@ func TestMigration000596ChainFrom589(t *testing.T) {
 func TestMigration000596DownOverlap(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 596)
+	sqlDB := testSQLDBAt(t, 596)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	down596, err := os.ReadFile("000596_template_usage_stats_session_usage.down.sql")

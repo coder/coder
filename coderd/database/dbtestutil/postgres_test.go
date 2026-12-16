@@ -129,6 +129,37 @@ func TestOpen_ValidDBFrom(t *testing.T) {
 	require.NoError(t, rows.Close())
 }
 
+func TestOpen_WithMigrationVersion(t *testing.T) {
+	t.Parallel()
+
+	// 60 is past a checkpoint, so the template is stepped from another one.
+	for _, version := range []uint{10, 60} {
+		dsn, err := dbtestutil.Open(t, dbtestutil.WithMigrationVersion(version))
+		require.NoError(t, err)
+		db, err := sql.Open("postgres", dsn)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			require.NoError(t, db.Close())
+		})
+
+		var (
+			got   uint
+			dirty bool
+		)
+		require.NoError(t, db.QueryRow("SELECT version, dirty FROM schema_migrations").Scan(&got, &dirty))
+		require.Equal(t, version, got)
+		require.False(t, dirty)
+
+		// Stepping continues with the next migration.
+		next, err := migrations.Stepper(db)
+		require.NoError(t, err)
+		got, more, err := next()
+		require.NoError(t, err)
+		require.True(t, more)
+		require.Equal(t, version+1, got)
+	}
+}
+
 func TestOpen_Panic(t *testing.T) {
 	t.Skip("unskip this to manually test that we don't leak a database into postgres")
 	t.Parallel()
