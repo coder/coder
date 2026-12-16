@@ -42,18 +42,17 @@ const validationSchema = Yup.object(
 	),
 );
 
-const toFormValues = (price: AIModelTokenPrices | null): PriceFormValues => {
-	const value = (micros: number | null | undefined) =>
-		micros === null || micros === undefined
-			? ""
-			: String(micros / MICROS_PER_DOLLAR);
-	return {
-		input_price: value(price?.input_price),
-		output_price: value(price?.output_price),
-		cache_read_price: value(price?.cache_read_price),
-		cache_write_price: value(price?.cache_write_price),
-	};
-};
+const toDollars = (micros: number | null | undefined): string =>
+	micros === null || micros === undefined
+		? ""
+		: String(micros / MICROS_PER_DOLLAR);
+
+const toFormValues = (price: AIModelTokenPrices | null): PriceFormValues => ({
+	input_price: toDollars(price?.input_price),
+	output_price: toDollars(price?.output_price),
+	cache_read_price: toDollars(price?.cache_read_price),
+	cache_write_price: toDollars(price?.cache_write_price),
+});
 
 const toMicros = (dollars: string): number | null =>
 	dollars.trim() === "" ? null : dollarsToMicros(dollars);
@@ -74,6 +73,11 @@ const samePrice = (
 export type ModelPriceFormProps = {
 	/** The organization's price, or null when it has none. */
 	orgPrice: AIModelTokenPrices | null;
+	/**
+	 * The site-wide price, shown as placeholders while there's no organization
+	 * price. It's never copied into the form.
+	 */
+	siteWidePrice: AIModelTokenPrices | null;
 	onSave: (price: AIModelTokenPrices) => void;
 	/** Removes the organization price, so the site-wide price, if any, applies. */
 	onRemove: () => void;
@@ -89,6 +93,7 @@ export type ModelPriceFormProps = {
  */
 export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	orgPrice,
+	siteWidePrice,
 	onSave,
 	onRemove,
 	isSaving,
@@ -157,6 +162,9 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 									name={key}
 									inputMode="decimal"
 									value={form.values[key]}
+									placeholder={
+										orgPrice ? undefined : toDollars(siteWidePrice?.[key])
+									}
 									onChange={form.handleChange}
 									onBlur={form.handleBlur}
 									disabled={isBusy}
@@ -218,7 +226,8 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 						</Button>
 					</>
 				)}
-				{orgPrice && (
+				{/* Removing is part of editing the price, so it shows with Save and Cancel. */}
+				{orgPrice && (showEditActions || isRemoving) && (
 					<Button
 						type="button"
 						variant="outline"

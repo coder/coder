@@ -5,7 +5,10 @@ import { type ModelPricing, priceFields } from "../modelPricing";
 import { ModelPriceForm, type ModelPriceFormProps } from "./ModelPriceForm";
 
 /** Everything the price form needs except the current price. */
-export type ModelPriceEditing = Omit<ModelPriceFormProps, "orgPrice">;
+export type ModelPriceEditing = Omit<
+	ModelPriceFormProps,
+	"orgPrice" | "siteWidePrice"
+>;
 
 type ModelPricingSectionProps = {
 	pricing: ModelPricing;
@@ -36,6 +39,13 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 			)}
 			<ModelPriceForm
 				orgPrice={pricing.kind === "organization" ? pricing.price : null}
+				siteWidePrice={
+					pricing.kind === "organization"
+						? pricing.siteWidePrice
+						: pricing.kind === "siteWide"
+							? pricing.price
+							: null
+				}
 				{...priceEditing}
 			/>
 		</div>
