@@ -106,6 +106,11 @@ func TestCatalogLookup(t *testing.T) {
 			modelID:      "gpt-x-mini",
 		},
 		{
+			name:         "VersionDigitIsAnotherModel",
+			providerType: database.AIProviderTypeAnthropic,
+			modelID:      "claude-y-5",
+		},
+		{
 			name:         "PreviewWithMonthAndYearTakesThePreviewRow",
 			providerType: database.AIProviderTypeGoogle,
 			modelID:      "gemini-y-preview-09-2025",
@@ -117,6 +122,20 @@ func TestCatalogLookup(t *testing.T) {
 			providerType: database.AIProviderTypeGoogle,
 			modelID:      "gemini-x-preview-06-17",
 			want:         budget,
+			wantOK:       true,
+		},
+		{
+			name:         "BuildNumberTakesTheModelRow",
+			providerType: database.AIProviderTypeGoogle,
+			modelID:      "gemini-x-001",
+			want:         budget,
+			wantOK:       true,
+		},
+		{
+			name:         "VariantTakesTheModelRow",
+			providerType: database.AIProviderTypeOpenrouter,
+			modelID:      "google/gemini-x:free",
+			want:         host,
 			wantOK:       true,
 		},
 		{
