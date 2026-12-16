@@ -255,6 +255,30 @@ runs:
         { grep -E '"Action":"(pass|fail|skip)"' "${GOTESTSUM_JSONFILE}" || [[ $? -eq 1 ]]; } |
           jq -c '{Package, Test, Action, Elapsed}' > "${RUNNER_TEMP}/go-test-timings.json"
 
+    - name: Measure the last packages on the benchmark branch
+      if: success() && github.event.pull_request.number == 33565 && inputs.fastclone == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        grep -E '"Action":"(start|pass)"' "${RUNNER_TEMP}/go-test.json" |
+          python3 -c '
+        import datetime, json, re, sys
+        events = []
+        for line in sys.stdin:
+            e = json.loads(line)
+            p = e.get("Package", "").removeprefix("github.com/coder/coder/v2/")
+            if not re.fullmatch(r"[a-zA-Z0-9_./-]+", p) or not e.get("Time"): continue
+            t = e.get("Test", "")
+            if not re.fullmatch(r"[a-zA-Z0-9_]*",t): continue
+            events.append((datetime.datetime.fromisoformat(e["Time"].replace("Z","+00:00")).timestamp(),p,t,float(e.get("Elapsed") or 0),e["Action"]))
+        ends = sorted(x for x in events if x[4]=="pass" and not x[2])
+        if ends:
+            start = min(x[0] for x in events)
+            end = ends[-1][0]
+            print(f"::notice::span={end-start:.1f} packages={len(ends)} last (seconds before finish, duration) " + " ".join(f"{p}={end-s:.1f},{v:.1f}" for s,p,t,v,a in ends[-18:]))
+            print("::notice::late tests (seconds before finish, duration) " + " ".join(f"{p}/{t}={end-s:.1f},{v:.1f}" for s,p,t,v,a in sorted(events,reverse=True) if t and v>=3 and end-s<25)[:1800])
+        '
+
     - name: Upload gotestsum timings
       if: success() && inputs.gotestsum-json-file != ''
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
