@@ -864,6 +864,14 @@ type sqlcQuerier interface {
 	// "now". xmax is the next xid to be assigned. A cursor past xmax comes from
 	// another cluster, for example before a restore from a dump.
 	GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error)
+	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
+	// read, after the optional filters: resource_id (the nil UUID matches every
+	// workspace) and data_match, a JSON object that the payload must contain.
+	// dbauthz injects the workspace read filter. A deleted workspace is still
+	// readable, so the build that deleted it is still delivered. The subquery
+	// leaves out the outbox owner_id and organization_id columns, because the
+	// injected filter names owner_id without a table.
+	GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error)
 	GetMCPServerUserToken(ctx context.Context, arg GetMCPServerUserTokenParams) (MCPServerUserToken, error)
 	GetMCPServerUserTokenByID(ctx context.Context, id uuid.UUID) (MCPServerUserToken, error)
 	GetMCPServerUserTokensByUserID(ctx context.Context, userID uuid.UUID) ([]MCPServerUserToken, error)

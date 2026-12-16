@@ -60,3 +60,40 @@ ORDER BY
     xid, id
 LIMIT
     @limit_count::int;
+
+-- name: GetMCPServerProducerWorkspaceEventsAfter :many
+-- The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
+-- read, after the optional filters: resource_id (the nil UUID matches every
+-- workspace) and data_match, a JSON object that the payload must contain.
+-- dbauthz injects the workspace read filter. A deleted workspace is still
+-- readable, so the build that deleted it is still delivered. The subquery
+-- leaves out the outbox owner_id and organization_id columns, because the
+-- injected filter names owner_id without a table.
+SELECT
+    e.id,
+    e.xid,
+    e.event_type,
+    e.resource_id,
+    e.data,
+    e.created_at
+FROM (
+    SELECT id, xid, event_type, resource_id, data, created_at
+    FROM mcp_server_producer_events
+    WHERE
+        event_type = @event_type
+        AND (xid, id) > (@after_xid::bigint, @after_id::bigint)
+        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND created_at >= @created_after::timestamptz
+        AND (@resource_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = @resource_id::uuid)
+        AND data @> @data_match::jsonb
+) AS e
+JOIN workspaces_expanded AS workspaces ON workspaces.id = e.resource_id
+WHERE
+    true
+    -- Authorize Filter clause will be injected below in
+    -- GetAuthorizedMCPServerProducerWorkspaceEventsAfter.
+    -- @authorize_filter
+ORDER BY
+    e.xid, e.id
+LIMIT
+    @limit_count::int;

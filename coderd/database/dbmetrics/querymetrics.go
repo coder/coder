@@ -2848,6 +2848,14 @@ func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context) (
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerWorkspaceEventsAfter(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerWorkspaceEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerWorkspaceEventsAfter").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerUserToken(ctx, arg)
@@ -7942,5 +7950,13 @@ func (m queryMetricsStore) GetAuthorizedOrganizationSkillMetadata(ctx context.Co
 	r0, r1 := m.s.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
 	m.queryLatencies.WithLabelValues("GetAuthorizedOrganizationSkillMetadata").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedOrganizationSkillMetadata").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams, prepared rbac.PreparedAuthorized) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("GetAuthorizedMCPServerProducerWorkspaceEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedMCPServerProducerWorkspaceEventsAfter").Inc()
 	return r0, r1
 }
