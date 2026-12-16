@@ -9,10 +9,12 @@ USAGE:
   workspaces of its templates read.
 
 SUBCOMMANDS:
-    create    Create a foundation
-    delete    Delete a foundation
-    edit      Edit the settings of a foundation
-    list      List the foundations of the organization
+    create      Create a foundation
+    delete      Delete a foundation
+    edit        Edit the settings of a foundation
+    list        List the foundations of the organization
+    push        Push a directory as a new version of a foundation
+    versions    List the versions of a foundation, newest first
 
 ———
 Run `coder --help` for a list of global options.

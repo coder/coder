@@ -1,0 +1,32 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations push [flags] <name>
+
+  Push a directory as a new version of a foundation
+
+  Needs the update permission on the foundation.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+  -d, --directory string (default: .)
+          The directory to push. With -, or without this flag while stdin is not
+          a terminal, a tar is read from stdin.
+
+      --ignore-lockfile bool
+          Leave out the warning when the directory has no .terraform.lock.hcl
+          file.
+
+  -m, --message string
+          A message that describes the version.
+
+      --name string
+          The name of the version. Without it, the server generates one.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

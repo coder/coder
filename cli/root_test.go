@@ -123,6 +123,14 @@ func TestCommandHelp(t *testing.T) {
 			Name: "coder exp foundations delete --help",
 			Cmd:  []string{"exp", "foundations", "delete", "--help"},
 		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations push --help",
+			Cmd:  []string{"exp", "foundations", "push", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations versions --help",
+			Cmd:  []string{"exp", "foundations", "versions", "--help"},
+		},
 	))
 }
 
