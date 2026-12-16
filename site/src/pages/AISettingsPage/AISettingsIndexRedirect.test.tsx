@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { API, withDefaultFeatures } from "#/api/api";
 import type { Permissions } from "#/modules/permissions";
 import {
@@ -32,6 +32,10 @@ vi.mock("#/modules/dashboard/useDashboard", () => ({
 beforeEach(() => {
 	permissions = MockNoPermissions;
 	entitlements = MockEntitlements;
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
 });
 
 it("redirects a deployment administrator to Coder Agents", async () => {
@@ -124,4 +128,109 @@ it("redirects an organization skills reader to Skills", async () => {
 
 	await screen.findByText("Skills");
 	expect(router.state.location.pathname).toBe("/ai/settings/skills");
+});
+
+it("redirects an organization MCP sharer to MCP servers", async () => {
+	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+		models: [],
+		providers: [],
+		unsupported_providers: [],
+	});
+	vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+		[`${MockDefaultOrganization.id}.shareMCPServerConfig`]: true,
+	});
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const router = createMemoryRouter(
+		[
+			{ path: "/ai/settings", element: <AISettingsIndexRedirect /> },
+			{
+				path: "/ai/settings/mcp-servers",
+				element: <div>Organization MCP servers</div>,
+			},
+			{ path: "/ai/settings/providers", element: <div>AI providers</div> },
+		],
+		{ initialEntries: ["/ai/settings"] },
+	);
+
+	render(
+		<QueryClientProvider client={queryClient}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>,
+	);
+
+	await screen.findByText("Organization MCP servers");
+	expect(router.state.location.pathname).toBe("/ai/settings/mcp-servers");
+});
+
+it("falls back to AI providers when the member cannot share MCP servers", async () => {
+	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+		models: [],
+		providers: [],
+		unsupported_providers: [],
+	});
+	vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+		[`${MockDefaultOrganization.id}.shareMCPServerConfig`]: false,
+	});
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const router = createMemoryRouter(
+		[
+			{ path: "/ai/settings", element: <AISettingsIndexRedirect /> },
+			{
+				path: "/ai/settings/mcp-servers",
+				element: <div>Organization MCP servers</div>,
+			},
+			{ path: "/ai/settings/providers", element: <div>AI providers</div> },
+		],
+		{ initialEntries: ["/ai/settings"] },
+	);
+
+	render(
+		<QueryClientProvider client={queryClient}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>,
+	);
+
+	await screen.findByText("AI providers");
+	expect(router.state.location.pathname).toBe("/ai/settings/providers");
+});
+
+it("shows an error without redirecting when MCP sharing permission lookup fails", async () => {
+	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+		models: [],
+		providers: [],
+		unsupported_providers: [],
+	});
+	vi.spyOn(API, "checkAuthorization").mockRejectedValue(
+		new Error("Unable to load organization permissions"),
+	);
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const router = createMemoryRouter(
+		[
+			{ path: "/ai/settings", element: <AISettingsIndexRedirect /> },
+			{
+				path: "/ai/settings/mcp-servers",
+				element: <div>Organization MCP servers</div>,
+			},
+			{ path: "/ai/settings/providers", element: <div>AI providers</div> },
+		],
+		{ initialEntries: ["/ai/settings"] },
+	);
+
+	render(
+		<QueryClientProvider client={queryClient}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>,
+	);
+
+	await screen.findByRole("alert");
+	expect(screen.getByRole("alert")).toHaveTextContent(
+		"Unable to load organization permissions",
+	);
+	expect(router.state.location.pathname).toBe("/ai/settings");
 });
