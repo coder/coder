@@ -2832,6 +2832,14 @@ func (m queryMetricsStore) GetMCPServerConfigsByOrganization(ctx context.Context
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerChatEventsAfter(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerChatEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerChatEventsAfter").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerProducerEventsAfter(ctx, arg)
@@ -7950,6 +7958,14 @@ func (m queryMetricsStore) GetAuthorizedOrganizationSkillMetadata(ctx context.Co
 	r0, r1 := m.s.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
 	m.queryLatencies.WithLabelValues("GetAuthorizedOrganizationSkillMetadata").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedOrganizationSkillMetadata").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams, prepared rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAuthorizedMCPServerProducerChatEventsAfter(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("GetAuthorizedMCPServerProducerChatEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedMCPServerProducerChatEventsAfter").Inc()
 	return r0, r1
 }
 
