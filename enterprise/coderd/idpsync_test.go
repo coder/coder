@@ -360,7 +360,7 @@ func TestRoleSyncAssignmentPermissions(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	denied := func(err error) {
+	denied := func(err error) string {
 		t.Helper()
 		var apiErr *codersdk.Error
 		require.ErrorAs(t, err, &apiErr)
@@ -368,6 +368,7 @@ func TestRoleSyncAssignmentPermissions(t *testing.T) {
 		got, err := admin.RoleIDPSyncSettings(ctx, org)
 		require.NoError(t, err)
 		require.Equal(t, initial, got)
+		return apiErr.Message
 	}
 	_, err = orgUsers.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{
 		Field:   initial.Field,
@@ -377,11 +378,11 @@ func TestRoleSyncAssignmentPermissions(t *testing.T) {
 	_, err = siteUsers.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{
 		Add: []codersdk.IDPSyncMapping[string]{{Given: "other", Gets: rbac.RoleOrgAdmin()}},
 	})
-	denied(err)
+	require.Equal(t, `You do not have permission to assign the role "organization-admin".`, denied(err))
 	_, err = orgUsers.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{
 		Remove: []codersdk.IDPSyncMapping[string]{{Given: "leads", Gets: rbac.RoleOrgAdmin()}},
 	})
-	denied(err)
+	require.Equal(t, `You do not have permission to unassign the role "organization-admin".`, denied(err))
 	_, err = orgUsers.PatchRoleIDPSyncConfig(ctx, org, codersdk.PatchRoleIDPSyncConfigRequest{Field: "email"})
 	denied(err)
 

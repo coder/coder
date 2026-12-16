@@ -147,7 +147,7 @@ func (s AGPLIDPSync) authorizeRoleSyncChange(ctx context.Context, orgID uuid.UUI
 			return nil
 		}
 		if err := s.authorizer.Authorize(ctx, actor, action, rbac.ResourceAssignOrgRole.InOrg(orgID)); err != nil {
-			return HTTPError{Code: http.StatusForbidden, Msg: fmt.Sprintf("Not authorized to %s organization roles.", action)}
+			return HTTPError{Code: http.StatusForbidden, Msg: fmt.Sprintf("You do not have permission to %s organization roles.", action)}
 		}
 		for _, name := range changes {
 			role := rbac.RoleIdentifier{Name: name, OrganizationID: orgID}
@@ -156,7 +156,7 @@ func (s AGPLIDPSync) authorizeRoleSyncChange(ctx context.Context, orgID uuid.UUI
 				role = rbac.CustomOrganizationRole(orgID)
 			}
 			if !rbac.CanAssignRole(actor.Roles, role) {
-				return HTTPError{Code: http.StatusForbidden, Msg: fmt.Sprintf("Not authorized to %s role %q.", action, name)}
+				return HTTPError{Code: http.StatusForbidden, Msg: fmt.Sprintf("You do not have permission to %s the role %q.", action, name)}
 			}
 		}
 		return nil
