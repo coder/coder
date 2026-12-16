@@ -1,20 +1,23 @@
 import { composeStories } from "@storybook/react-vite";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type {
-	CreateUserSecretRequest,
-	UpdateUserSecretRequest,
-	UserSecret,
+import {
+	type CreateUserSecretRequest,
+	MaxSecretsFileBytes,
+	type UpdateUserSecretRequest,
+	type UserSecret,
 } from "#/api/typesGenerated";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockImportedUserSecrets,
 	MockUserSecrets,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { renderComponent } from "#/testHelpers/renderHelpers";
+import { SAVED_SECRET_VALUE_DISPLAY } from "./SecretDialog";
 import * as stories from "./SecretsPageView.stories";
 
-const { Loaded } = composeStories(stories);
+const { Loaded, EditDialogOpened } = composeStories(stories);
 
 const visibleSecrets = MockUserSecrets.slice(0, 4);
 const PLACEHOLDER_INPUT = "placeholder input";
@@ -78,6 +81,34 @@ const renderSecretsPageView = ({
 		onDeleteSecret,
 		onToggleSecretEnabled,
 	};
+};
+
+const openEditDialog = async (
+	user: ReturnType<typeof userEvent.setup>,
+	secretName: string,
+) => {
+	await user.click(
+		screen.getByRole("button", {
+			name: `Open secret actions for ${secretName}`,
+		}),
+	);
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Edit secret" }),
+	);
+	return within(await screen.findByRole("dialog"));
+};
+
+const openDeleteDialog = async (
+	user: ReturnType<typeof userEvent.setup>,
+	secretName: string,
+) => {
+	await user.click(
+		screen.getByRole("button", {
+			name: `Open secret actions for ${secretName}`,
+		}),
+	);
+	await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+	return within(await screen.findByRole("dialog"));
 };
 
 const waitForDialogToClose = async () => {
@@ -196,6 +227,240 @@ describe("SecretsPageView", () => {
 			expect(dialog.getByLabelText("Name")).toHaveValue("conflict-secret");
 
 			await user.click(dialog.getByRole("button", { name: "Cancel" }));
+			await waitForDialogToClose();
+		});
+	});
+
+	describe("editing secrets", () => {
+		it("prefills fields, masks and restores Value on focus/blur, and disables Update until changed", async () => {
+			const user = userEvent.setup();
+			const secret = visibleSecrets[2];
+			renderComponent(<EditDialogOpened />);
+
+			const dialog = await openEditDialog(user, secret.name);
+			expect(dialog.getByLabelText("Name")).toHaveValue(secret.name);
+			expect(dialog.getByLabelText("Name")).toBeDisabled();
+			expect(dialog.getByLabelText("Description")).toHaveValue(
+				secret.description,
+			);
+			expect(dialog.getByLabelText("Environment variable")).toHaveValue(
+				secret.env_name,
+			);
+			expect(dialog.getByLabelText("File path")).toHaveValue(secret.file_path);
+
+			const valueField = dialog.getByLabelText("Value");
+			expect(valueField).toHaveValue(SAVED_SECRET_VALUE_DISPLAY);
+
+			await user.click(valueField);
+			expect(valueField).toHaveValue("");
+			await user.tab();
+			expect(valueField).toHaveValue(SAVED_SECRET_VALUE_DISPLAY);
+			expect(dialog.getByRole("button", { name: "Update" })).toBeDisabled();
+		});
+
+		it("submits only changed fields on update and closes the dialog", async () => {
+			const user = userEvent.setup();
+			const secret = visibleSecrets[0];
+			const { onUpdateSecret } = renderSecretsPageView();
+
+			const dialog = await openEditDialog(user, secret.name);
+			const description = dialog.getByLabelText("Description");
+			await user.clear(description);
+			await user.type(description, "Updated example description");
+			await user.click(dialog.getByRole("button", { name: "Update" }));
+
+			await waitFor(() => expect(onUpdateSecret).toHaveBeenCalledTimes(1));
+			expect(onUpdateSecret).toHaveBeenCalledWith(secret.name, {
+				description: "Updated example description",
+			});
+			await waitForDialogToClose();
+		});
+
+		it("supports clearing, undoing, and submitting a cleared secret value", async () => {
+			const user = userEvent.setup();
+			const secret = visibleSecrets[0];
+			const { onUpdateSecret } = renderSecretsPageView();
+
+			const dialog = await openEditDialog(user, secret.name);
+			const valueField = dialog.getByLabelText("Value");
+			const updateButton = dialog.getByRole("button", { name: "Update" });
+			expect(updateButton).toBeDisabled();
+
+			await user.click(dialog.getByRole("button", { name: "Clear" }));
+			expect(valueField).toHaveValue("");
+			expect(valueField).toBeDisabled();
+			expect(updateButton).toBeEnabled();
+
+			await user.click(dialog.getByRole("button", { name: "Undo" }));
+			expect(valueField).toHaveValue(SAVED_SECRET_VALUE_DISPLAY);
+			expect(valueField).toBeEnabled();
+			expect(updateButton).toBeDisabled();
+
+			await user.click(dialog.getByRole("button", { name: "Clear" }));
+			await user.click(updateButton);
+
+			await waitFor(() => expect(onUpdateSecret).toHaveBeenCalledTimes(1));
+			expect(onUpdateSecret).toHaveBeenCalledWith(secret.name, { value: "" });
+			await waitForDialogToClose();
+		});
+
+		it("preserves form inputs when an update mutation rejects", async () => {
+			const user = userEvent.setup();
+			const secret = visibleSecrets[0];
+			const onUpdateSecret = vi.fn(async () => {
+				throw mockApiError({ message: "Failed to update secret." });
+			});
+			renderSecretsPageView({ onUpdateSecret });
+
+			const dialog = await openEditDialog(user, secret.name);
+			const description = dialog.getByLabelText("Description");
+			const value = dialog.getByLabelText("Value");
+			await user.clear(description);
+			await user.type(description, "Updated example description");
+			await user.type(value, PLACEHOLDER_INPUT);
+			await user.click(dialog.getByRole("button", { name: "Update" }));
+
+			await waitFor(() => expect(onUpdateSecret).toHaveBeenCalledTimes(1));
+			await dialog.findByText("Failed to update secret.");
+			expect(description).toHaveValue("Updated example description");
+			expect(value).toHaveValue(PLACEHOLDER_INPUT);
+
+			await user.click(dialog.getByRole("button", { name: "Cancel" }));
+			await waitForDialogToClose();
+		});
+	});
+
+	describe("deleting secrets", () => {
+		it("calls onDeleteSecret with the selected secret and closes the dialog", async () => {
+			const user = userEvent.setup();
+			const secret = visibleSecrets[0];
+			const { onDeleteSecret } = renderSecretsPageView();
+
+			const dialog = await openDeleteDialog(user, secret.name);
+			await user.click(dialog.getByRole("button", { name: "Delete" }));
+
+			await waitFor(() => expect(onDeleteSecret).toHaveBeenCalledTimes(1));
+			expect(onDeleteSecret).toHaveBeenCalledWith(secret);
+			await waitForDialogToClose();
+		});
+
+		it("keeps the delete dialog open when onDeleteSecret rejects", async () => {
+			const user = userEvent.setup();
+			const secret = visibleSecrets[0];
+			const onDeleteSecret = vi.fn(async () => {
+				throw mockApiError({ message: "Failed to delete secret." });
+			});
+			renderSecretsPageView({ onDeleteSecret });
+
+			const dialog = await openDeleteDialog(user, secret.name);
+			await user.click(dialog.getByRole("button", { name: "Delete" }));
+
+			await waitFor(() => expect(onDeleteSecret).toHaveBeenCalledTimes(1));
+			expect(
+				dialog.getByRole("heading", { name: "Delete secret" }).textContent,
+			).toBe("Delete secret");
+
+			await user.click(dialog.getByRole("button", { name: "Cancel" }));
+			await waitForDialogToClose();
+		});
+	});
+
+	describe("importing secrets from file", () => {
+		it("reads an uploaded file, submits format and content, and closes the dialog", async () => {
+			const user = userEvent.setup({ applyAccept: false });
+			const { onImportSecrets } = renderSecretsPageView();
+
+			await user.click(screen.getByRole("button", { name: "Add secret" }));
+			const dialog = within(await screen.findByRole("dialog"));
+			await user.upload(
+				dialog.getByTestId("file-upload"),
+				new File(["A=1\nB=2"], "secrets.ENV", { type: "text/plain" }),
+			);
+
+			await waitFor(() => expect(onImportSecrets).toHaveBeenCalledTimes(1));
+			expect(onImportSecrets).toHaveBeenCalledWith({
+				format: "env",
+				content: "A=1\nB=2",
+			});
+			await waitForDialogToClose();
+		});
+
+		it("does not invoke onImportSecrets for unsupported or oversized files", async () => {
+			const user = userEvent.setup({ applyAccept: false });
+			const { onImportSecrets } = renderSecretsPageView();
+
+			await user.click(screen.getByRole("button", { name: "Add secret" }));
+			const dialog = within(await screen.findByRole("dialog"));
+
+			await user.upload(
+				dialog.getByTestId("file-upload"),
+				new File(["not a secret"], "bad.txt", { type: "text/plain" }),
+			);
+			await dialog.findByText(
+				"Unsupported file type. Import a .env, .json, .yaml, or .yml file.",
+			);
+			expect(onImportSecrets).not.toHaveBeenCalled();
+
+			await user.click(dialog.getByRole("button", { name: "Remove file" }));
+			await user.upload(
+				dialog.getByTestId("file-upload"),
+				new File([new Uint8Array(MaxSecretsFileBytes + 1)], "too-large.env"),
+			);
+			await dialog.findByText(
+				"File is too large. Import a file of 1 MiB or smaller.",
+			);
+			expect(onImportSecrets).not.toHaveBeenCalled();
+		});
+
+		it("disables dialog actions and ignores concurrent uploads while an import is pending", async () => {
+			const user = userEvent.setup({ applyAccept: false });
+			const pending = createDeferred<UserSecret[]>();
+			const onImportSecrets = vi.fn(() => pending.promise);
+			renderSecretsPageView({ onImportSecrets });
+
+			await user.click(screen.getByRole("button", { name: "Add secret" }));
+			const dialog = within(await screen.findByRole("dialog"));
+			const input = dialog.getByTestId("file-upload");
+			await user.upload(input, new File(["A=1"], "secrets.env"));
+
+			await waitFor(() => expect(onImportSecrets).toHaveBeenCalledTimes(1));
+			expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+			expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+			expect(input).toBeDisabled();
+
+			await user.upload(input, new File(["B=2"], "second.env"));
+			expect(onImportSecrets).toHaveBeenCalledTimes(1);
+
+			pending.resolve(MockImportedUserSecrets);
+			await waitForDialogToClose();
+		});
+
+		it("clears the error when removing an invalid file and succeeds on retry", async () => {
+			const user = userEvent.setup({ applyAccept: false });
+			const { onImportSecrets } = renderSecretsPageView();
+
+			await user.click(screen.getByRole("button", { name: "Add secret" }));
+			const dialog = within(await screen.findByRole("dialog"));
+			await user.upload(
+				dialog.getByTestId("file-upload"),
+				new File(["not a secret"], "bad.txt"),
+			);
+			await dialog.findByText(
+				"Unsupported file type. Import a .env, .json, .yaml, or .yml file.",
+			);
+
+			await user.click(dialog.getByRole("button", { name: "Remove file" }));
+			expect(
+				dialog.queryByText(
+					"Unsupported file type. Import a .env, .json, .yaml, or .yml file.",
+				),
+			).toBeNull();
+
+			await user.upload(
+				dialog.getByTestId("file-upload"),
+				new File(["A=1"], "secrets.env"),
+			);
+			await waitFor(() => expect(onImportSecrets).toHaveBeenCalledTimes(1));
 			await waitForDialogToClose();
 		});
 	});
