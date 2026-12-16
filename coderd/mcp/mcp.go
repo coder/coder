@@ -92,10 +92,15 @@ func NewServer(logger slog.Logger, opts ...ServerOption) (*Server, error) {
 		DisableLocalhostProtection: true,
 	})
 
+	var h http.Handler = handler
+	if o.events {
+		h = requireEventName(logger, handler)
+	}
+
 	return &Server{
 		Logger:        logger,
 		mcpServer:     mcpSrv,
-		handler:       handler,
+		handler:       h,
 		eventsEnabled: o.events,
 	}, nil
 }

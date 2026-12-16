@@ -2934,6 +2934,21 @@ func (mr *MockStoreMockRecorder) GetAuthorizedMCPServerConfigs(ctx, organization
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedMCPServerConfigs", reflect.TypeOf((*MockStore)(nil).GetAuthorizedMCPServerConfigs), ctx, organizationID, prepared)
 }
 
+// GetAuthorizedMCPServerProducerWorkspaceEventsAfter mocks base method.
+func (m *MockStore) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams, prepared rbac.PreparedAuthorized) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAuthorizedMCPServerProducerWorkspaceEventsAfter", ctx, arg, prepared)
+	ret0, _ := ret[0].([]database.GetMCPServerProducerWorkspaceEventsAfterRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAuthorizedMCPServerProducerWorkspaceEventsAfter indicates an expected call of GetAuthorizedMCPServerProducerWorkspaceEventsAfter.
+func (mr *MockStoreMockRecorder) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx, arg, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedMCPServerProducerWorkspaceEventsAfter", reflect.TypeOf((*MockStore)(nil).GetAuthorizedMCPServerProducerWorkspaceEventsAfter), ctx, arg, prepared)
+}
+
 // GetAuthorizedOrganizationSkillMetadata mocks base method.
 func (m *MockStore) GetAuthorizedOrganizationSkillMetadata(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ListOrganizationSkillMetadataByOrganizationIDRow, error) {
 	m.ctrl.T.Helper()
@@ -5302,6 +5317,21 @@ func (m *MockStore) GetMCPServerProducerEventsTruncated(ctx context.Context, arg
 func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsTruncated(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsTruncated", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsTruncated), ctx, arg)
+}
+
+// GetMCPServerProducerWorkspaceEventsAfter mocks base method.
+func (m *MockStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerWorkspaceEventsAfter", ctx, arg)
+	ret0, _ := ret[0].([]database.GetMCPServerProducerWorkspaceEventsAfterRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerWorkspaceEventsAfter indicates an expected call of GetMCPServerProducerWorkspaceEventsAfter.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerWorkspaceEventsAfter(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerWorkspaceEventsAfter", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerWorkspaceEventsAfter), ctx, arg)
 }
 
 // GetMCPServerUserToken mocks base method.
