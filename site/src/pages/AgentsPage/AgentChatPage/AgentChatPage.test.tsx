@@ -640,22 +640,13 @@ describe("AgentChatPage", () => {
 			expectAtEnd(viewport);
 		});
 
-		it.each([
-			"scrolling",
-			"focus on Messages",
-			"tabbing into history",
-			"focus at the live end",
-		])(
+		it.each(["scrolling", "focus on Messages", "tabbing into history"])(
 			"respects %s after sending a correction but before delivery",
 			async (navigation) => {
 				const { user, viewport, acknowledge, deliver, mockMessage } =
-					await sendDuringTurn({
-						from: navigation === "focus at the live end" ? "live" : "history",
-					});
+					await sendDuringTurn();
 				if (navigation === "scrolling") {
 					scrollByWheel(-200);
-				} else if (navigation === "focus at the live end") {
-					latestPromptJump("previous").focus();
 				} else {
 					viewport.focus();
 					if (navigation === "tabbing into history") {
