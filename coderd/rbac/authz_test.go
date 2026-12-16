@@ -504,6 +504,73 @@ func TestCache(t *testing.T) {
 		assert.EqualError(t, err, assert.AnError.Error())
 	})
 
+	t.Run("Prepare", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		rec := &coderdtest.RecordingAuthorizer{
+			Wrapped: &coderdtest.FakeAuthorizer{},
+		}
+		authz := rbac.Cacher(rec)
+		subj := coderdtest.RandomRBACSubject()
+		action := policy.ActionRead
+		objectType := rbac.ResourceWorkspace.Type
+
+		first, err := authz.Prepare(ctx, subj, action, objectType)
+		require.NoError(t, err)
+		second, err := authz.Prepare(ctx, subj, action, objectType)
+		require.NoError(t, err)
+		require.Len(t, rec.Prepared, 1, "identical call should hit the cache")
+		require.Same(t, first, second)
+
+		// Every input partial evaluation reads must be part of the key.
+		otherGroups := subj
+		otherGroups.Groups = append(slices.Clone(subj.Groups), uuid.NewString())
+		otherRoles := subj
+		otherRoles.Roles = rbac.RoleIdentifiers{rbac.RoleMember(), rbac.RoleAuditor()}
+		otherScope := subj
+		otherScope.Scope = rbac.ScopeApplicationConnect
+		otherID := subj
+		otherID.ID = uuid.NewString()
+		calls := []struct {
+			subject    rbac.Subject
+			action     policy.Action
+			objectType string
+		}{
+			{subj, policy.ActionUpdate, objectType},
+			{subj, action, rbac.ResourceTemplate.Type},
+			{otherGroups, action, objectType},
+			{otherRoles, action, objectType},
+			{otherScope, action, objectType},
+			{otherID, action, objectType},
+		}
+		for i, call := range calls {
+			_, err := authz.Prepare(ctx, call.subject, call.action, call.objectType)
+			require.NoError(t, err)
+			require.Len(t, rec.Prepared, i+2, "call %d should miss the cache", i)
+		}
+	})
+
+	t.Run("PrepareDontCacheErrors", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		wrapped := &failingPrepareAuthorizer{
+			Authorizer: &coderdtest.FakeAuthorizer{},
+			err:        context.Canceled,
+		}
+		authz := rbac.Cacher(wrapped)
+		subj := coderdtest.RandomRBACSubject()
+
+		_, err := authz.Prepare(ctx, subj, policy.ActionRead, rbac.ResourceWorkspace.Type)
+		require.ErrorIs(t, err, context.Canceled)
+
+		wrapped.err = nil
+		_, err = authz.Prepare(ctx, subj, policy.ActionRead, rbac.ResourceWorkspace.Type)
+		require.NoError(t, err)
+		require.Equal(t, 2, wrapped.calls, "error should not be cached")
+	})
+
 	t.Run("MultipleSubjects", func(t *testing.T) {
 		t.Parallel()
 
@@ -536,4 +603,19 @@ func TestCache(t *testing.T) {
 		rec.AssertActor(t, subj2, pairs...)
 		require.NoError(t, rec.AllAsserted(), "all assertions should have been made")
 	})
+}
+
+// failingPrepareAuthorizer returns err from Prepare while it is set.
+type failingPrepareAuthorizer struct {
+	rbac.Authorizer
+	err   error
+	calls int
+}
+
+func (f *failingPrepareAuthorizer) Prepare(ctx context.Context, subject rbac.Subject, action policy.Action, objectType string) (rbac.PreparedAuthorized, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.Authorizer.Prepare(ctx, subject, action, objectType)
 }
