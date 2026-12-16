@@ -26,6 +26,37 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  trial-diagnostics:
+    if: github.event.pull_request.number == 33554
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Classify failures from the initial trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, io, zipfile, json
+          for artifact in [16961822412,16961702387]:
+              raw = subprocess.check_output(['gh','api',f'repos/coder/coder/actions/artifacts/{artifact}/zip'])
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  for line in z.read(z.namelist()[0]).splitlines()[:10]:
+                      f=json.loads(line)
+                      name=re.sub('[^a-zA-Z0-9_./-]','',f.get('package','')+' '+f.get('test','').split('/')[0])
+                      refs=re.findall(r'[a-zA-Z0-9_]+\.go:[0-9]+',f.get('output',''))
+                      print(f'::notice::failure {name[:150]} {refs[:8]}')
+          for job in [153150191800, 153150191770, 153150191899]:
+              data = subprocess.check_output(['gh','api',f'repos/coder/coder/actions/jobs/{job}/logs']).decode(errors='replace')
+              tests = sorted(set(re.findall(r'(?:--- FAIL: |FAIL [^\n ]+ )(Test[A-Za-z0-9_]+)',data)))
+              categories = ['checksum mismatch','invalid checksum','not found','permission denied','cannot open','no such file','could not open','could not access','could not load','could not connect','could not start','server closed','connection refused','unexpected EOF','panic:','timeout','assertion failed','invalid byte','collation','locale','syntax error','extension','segmentation fault','out of memory','database system is','does not exist','is not recognized','unrecognized option','illegal option','unsupported','initdb: error','pg_ctl:','tar:','curl:','sha256sum:','psql:','expected','invalid argument','failed to','already exists','not supported','is not a directory','cannot create','access is denied','file format','not a valid','no space left','not installed','not available','binary file','not executable','command not found','not permitted','invalid value','unknown option','no matching','broken pipe','not empty','not an archive']
+              tail = data.split('##[error]Process completed')[0][-2500:].lower()
+              errors = [x for x in categories if x in tail]
+              states = sorted(set(re.findall(r'SQLSTATE ([0-9A-Z]{5})',data)))
+              stages = [x for x in ['install-fastclone.sh','start-postgres.sh','start-fastclone-native.sh','server started','postgres-diagnostics.tests.ps1','test-with-postgres-diagnostics.ps1','=== RUN','DONE '] if x in data]
+              print(f'::notice::job {job} stages {stages} tests {tests[:25]} SQL {states[:15]} errors {errors}')
+          PY
+
   changes:
     runs-on: ubuntu-latest
     # For create events, only run on release branches to avoid
@@ -652,7 +683,7 @@ jobs:
       - name: Test with PostgreSQL Database (macOS)
         uses: ./.github/actions/test-go-pg
         with:
-          fastclone: "true"
+          fastclone: "false"
           postgres-version: "16"
           # Our macOS runners have 8 cores. test-parallelism-tests matches
           # Linux's rather than the previous 16, to rule out scheduler
@@ -792,7 +823,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
         with:
-          fastclone: "true"
+          fastclone: "false"
           postgres-version: "13"
           # Our Linux runners have 16 cores. Other repository owners run on
           # smaller GitHub-hosted runners.
@@ -807,7 +838,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: ./.github/actions/test-go-pg
         with:
-          fastclone: "true"
+          fastclone: "false"
           postgres-version: "16"
           # Our Windows runners have 16 cores.
           # On Windows Postgres chokes up when we have 16x16=256 tests
@@ -923,7 +954,7 @@ jobs:
           GOTESTSUM_JUNITFILE: gotests.xml
           TEST_PG_SHARDS: "1"
         with:
-          fastclone: "true"
+          fastclone: "false"
           postgres-version: "17"
           # Other repository owners run on smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
