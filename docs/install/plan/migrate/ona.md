@@ -64,16 +64,25 @@ You use this inventory to build templates and to confirm that nothing was left b
 
 Collect the following from the Ona dashboard, the [Ona CLI](https://ona.com/docs/ona/integrations/cli), or your Ona Terraform configuration:
 
-- **Runners**: cloud, account, region, VPC, network mode (such as AWS PrivateLink or an internal load balancer), proxy, and custom certificate authority (CA) settings.
-- **Environment classes**: the instance type, disk size, and GPU settings for each runner.
-- **Projects**: repository, default branch, Dev Container path, tasks and services path, allowed environment classes, recommended editors, and who the project is shared with.
-- **Secrets**: the name, scope (organization, project, or user), and type (environment variable, file, or container registry) of each secret.
+- **Runners**:
+  cloud, account, region, VPC, network mode (such as AWS PrivateLink or an internal load balancer), proxy, and custom certificate authority (CA) settings.
+- **Environment classes**:
+  the instance type, disk size, and GPU settings for each runner.
+- **Projects**:
+  repository, default branch, Dev Container path, tasks and services path, allowed environment classes, recommended editors, and who the project is shared with.
+- **Secrets**:
+  the name, scope (organization, project, or user), and type (environment variable, file, or container registry) of each secret.
   Collect secret values from their source of truth, such as your secret manager, instead of from Ona.
-- **Policies**: every setting under **Settings** > **Organization** > **Policies**.
-- **Identity**: SSO providers, verified domains, System for Cross-domain Identity Management (SCIM) configuration, groups, teams, organization roles, and service accounts.
-- **Git providers**: each Git host configured on each runner, and whether it uses OAuth, personal access tokens, or both.
-- **Agents**: model access configuration, LLM integrations, Model Context Protocol (MCP) integrations, and any `AGENTS.md` files and skills in your repositories.
-- **Automations**: each Automation's trigger, steps, target repositories, and the identity it runs as.
+- **Policies**:
+  every setting under **Settings** > **Organization** > **Policies**.
+- **Identity**:
+  SSO providers, verified domains, System for Cross-domain Identity Management (SCIM) configuration, groups, teams, organization roles, and service accounts.
+- **Git providers**:
+  each Git host configured on each runner, and whether it uses OAuth, personal access tokens, or both.
+- **Agents**:
+  model access configuration, LLM integrations, Model Context Protocol (MCP) integrations, and any `AGENTS.md` files and skills in your repositories.
+- **Automations**:
+  each Automation's trigger, steps, target repositories, and the identity it runs as.
   If you manage [Automations as code](https://ona.com/docs/ona/automations/automations-as-code), the YAML files in your repositories already capture this.
 
 ## Deploy the Coder control plane
@@ -193,10 +202,12 @@ Refer to [Resource persistence](../../../templates/extending-templates/resource-
 Ona builds every environment from a `devcontainer.json` file, so most repositories already have one.
 Keep it in place and choose how Coder runs it:
 
-- **[Dev Containers integration](../../../admin/integrations/devcontainers/integration.md)**: runs the `@devcontainers/cli` and Docker inside the workspace.
+- **[Dev Containers integration](../../../admin/integrations/devcontainers/integration.md)**:
+  runs the `@devcontainers/cli` and Docker inside the workspace.
   Use it with VM-based templates, where Docker is available.
   Coder shows each dev container in the dashboard and supports multiple dev containers per workspace.
-- **[Envbuilder](../../../admin/integrations/devcontainers/envbuilder/index.md)**: builds the workspace image itself from `devcontainer.json`, without a Docker daemon.
+- **[Envbuilder](../../../admin/integrations/devcontainers/envbuilder/index.md)**:
+  builds the workspace image itself from `devcontainer.json`, without a Docker daemon.
   Use it on Kubernetes, or wherever privileged containers aren't allowed.
 
 This example clones the project repository and starts its dev container with the Dev Containers integration:
@@ -262,7 +273,8 @@ If the service runs inside a dev container, define it as a [custom app](../../..
 Ona [prebuilds](https://ona.com/docs/ona/projects/prebuilds) snapshot the Dev Container filesystem on a schedule, and [warm pools](https://ona.com/docs/ona/projects/warm-pools) keep instances running so environments start faster.
 Coder offers 2 features for the same goal:
 
-- **[Envbuilder caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md)**: pushes built image layers to a registry, so later builds of the same `devcontainer.json` skip unchanged steps.
+- **[Envbuilder caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md)**:
+  pushes built image layers to a registry, so later builds of the same `devcontainer.json` skip unchanged steps.
 - **[Prebuilt workspaces](../../../templates/extending-templates/prebuilt-workspaces.md)** (Premium): keeps a pool of running workspaces for each preset.
   When a developer creates a workspace with that preset, Coder assigns them one from the pool, much like an Ona warm pool.
 
@@ -277,12 +289,15 @@ Refer to [Speed up your workspaces](../../../workspaces/speed-up-templates.md) f
 Ona has secrets at 3 scopes.
 Move each scope as follows:
 
-- **Organization and project secrets**: give the workspace compute a cloud identity, such as an Identity and Access Management (IAM) role or service account, and read values from your secret manager at startup.
+- **Organization and project secrets**:
+  give the workspace compute a cloud identity, such as an Identity and Access Management (IAM) role or service account, and read values from your secret manager at startup.
   Alternatively, use [dynamic secrets](../../../admin/security/secrets.md#dynamic-secrets) that the template creates for each workspace.
   Do not put secret values in template code or template parameters, because users with template or workspace access can read them.
-- **User secrets**: ask developers to recreate them as Coder [user secrets](../../../workspaces/user-secrets.md).
+- **User secrets**:
+  ask developers to recreate them as Coder [user secrets](../../../workspaces/user-secrets.md).
   Each user secret can target an environment variable, a file path, or both, like Ona environment variable and file secrets.
-- **Container registry secrets**: give the provisioner or workspace infrastructure access to the registry.
+- **Container registry secrets**:
+  give the provisioner or workspace infrastructure access to the registry.
   For Kubernetes, use an [image pull secret](../../operate/image-pull-secret.md).
   For Envbuilder, follow its [security and caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md) guidance.
 
@@ -327,9 +342,11 @@ If your repositories have a "Build with Ona" README button, replace it with an [
 Ona runs the Codex harness as its agent, with OpenAI model access through Ona Intelligence or an approved provider integration.
 In Coder, choose one of 2 approaches, or use both:
 
-- **Coder Agents**: the agent loop runs in the control plane, so workspaces need no agent software or LLM credentials.
+- **Coder Agents**:
+  the agent loop runs in the control plane, so workspaces need no agent software or LLM credentials.
   It works with Anthropic, OpenAI, Google, Azure, AWS Bedrock, and any OpenAI-compatible endpoint.
-- **Codex CLI in a workspace**: install it with the [Codex module](https://registry.coder.com/modules/coder-labs/codex), and route its traffic through [AI Gateway](../../../ai-governance/connect/clients/codex.md) (Premium) for centralized keys and auditing.
+- **Codex CLI in a workspace**:
+  install it with the [Codex module](https://registry.coder.com/modules/coder-labs/codex), and route its traffic through [AI Gateway](../../../ai-governance/connect/clients/codex.md) (Premium) for centralized keys and auditing.
 
 ### Configure Coder Agents
 

@@ -85,8 +85,7 @@ Check docs claims against the actual implementation, not approximations:
 - Full API paths.
   Example: `/api/v2/insights/templates`, not `/insights/templates`.
 
-*Why:* Precise values are what make accuracy checkable.
-"roughly 5&nbsp;minutes" can't drift-fail, but `300s default` can.
+*Why:* Precise values are what make accuracy checkable. "roughly 5&nbsp;minutes" can't drift-fail, but `300s default` can.
 Whether an exact value belongs on the page at all is a separate question.
 Refer to [Evidence justifies a claim and does not belong in the claim](#evidence-justifies-a-claim-and-does-not-belong-in-the-claim).
 
@@ -96,14 +95,17 @@ Verifying a behavior against the code does not mean publishing the code's vocabu
 For each identifier, ask: **within the task this page documents, does the reader type it or receive it?**
 Then pick the first rung that applies, testing in order:
 
-1. **Typed or received in this page's task:** document the exact value, per [Verify against the code and document exact values](#verify-against-the-code-and-document-exact-values).
+1. **Typed or received in this page's task:**
+   document the exact value, per [Verify against the code and document exact values](#verify-against-the-code-and-document-exact-values).
 
    This is the normal case for reference, API, CLI, and configuration content.
-2. **Shown in the product, on a surface this page's task involves:** use the words the product shows there, such as a visible status text, form field label, or button name.
+2. **Shown in the product, on a surface this page's task involves:**
+   use the words the product shows there, such as a visible status text, form field label, or button name.
 
    What the screen shows is what the reader can verify against it.
    Confirm the words are rendered as visible text on that surface, not only as accessibility labels.
-3. **Neither:** describe the behavior in plain terms of the reader's task, following the [voice and tone rules](./style-guide/voice-and-tone.md).
+3. **Neither:**
+   describe the behavior in plain terms of the reader's task, following the [voice and tone rules](./style-guide/voice-and-tone.md).
 
 When a page presents several identifiers as one set, resolve the set at the lowest rung any member reaches, so the page describes them as one set.
 

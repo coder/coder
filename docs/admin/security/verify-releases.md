@@ -111,8 +111,7 @@ Also repeat them if your keyring holds the earlier key without its revocation.
    gpg --show-keys --with-fingerprint release.key
    ```
 
-   The file holds two keys, and both have the user ID `Coder Release Signing Key <security@coder.com>`:
-   the current key, created in 2026, and the revoked earlier key, created in 2023 and marked `[revoked: 2026-12-14]`.
+   The file holds two keys, and both have the user ID `Coder Release Signing Key <security@coder.com>`: the current key, created in 2026, and the revoked earlier key, created in 2023 and marked `[revoked: 2026-12-14]`.
 
 3. Confirm that the current key's fingerprint matches the published fingerprint:
 
@@ -144,8 +143,7 @@ Also repeat them if your keyring holds the earlier key without its revocation.
 ### Signatures from the revoked key
 
 A signature file that ends in `.asc` without `.v2` was made by the revoked key.
-For such a file, `gpg --verify` warns `This key has been revoked by its owner!`, but it still exits with code 0.
-Don't rely on the exit code in a script: check the status output, with `--status-fd`, for a `VALIDSIG` line that carries the fingerprint of the current key.
+For such a file, `gpg --verify` warns `This key has been revoked by its owner!`, but it still exits with code 0. Don't rely on the exit code in a script: check the status output, with `--status-fd`, for a `VALIDSIG` line that carries the fingerprint of the current key.
 Treat an artifact that has only an `.asc` signature as unverified and [verify build provenance](#verify-build-provenance-with-the-github-cli) instead.
 
 ## Verify a release file with GPG

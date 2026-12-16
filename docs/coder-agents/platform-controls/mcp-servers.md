@@ -83,7 +83,8 @@ The stored value is the method you chose, so a later registration, such as after
 When a request sets the server URL or an authentication field but omits `oauth2_client_registration`, an automatic configuration keeps its method.
 Otherwise, Coder uses `dynamic` if `oauth2_client_id`, `oauth2_auth_url`, and `oauth2_token_url` are all empty, and keeps the current value, or uses `manual` for a new server.
 
-**Manual registration**: provide all three fields together:
+**Manual registration**:
+provide all three fields together:
 
 | Field              | Description                 |
 |--------------------|-----------------------------|

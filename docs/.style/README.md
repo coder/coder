@@ -89,11 +89,13 @@ Each rule in the repo-root `.vale.ini` at `warning` or `error` severity ships cl
 A `suggestion` rule can ship with existing findings, as the severity notes below describe.
 The PR that adds a rule is the rule's complete unit:
 
-1. **Cleanup commit**: fix every existing-content violation of the new rule so `make lint/prose` reports zero findings for it.
+1. **Cleanup commit**:
+   fix every existing-content violation of the new rule so `make lint/prose` reports zero findings for it.
 
    The cleanup ships in the same PR as the enable, ordered first.
    For a `suggestion` rule, the cleanup is optional.
-2. **Enable commit**: enable the rule in `.vale.ini`, document it in the style guide, and add its YAML if applicable.
+2. **Enable commit**:
+   enable the rule in `.vale.ini`, document it in the style guide, and add its YAML if applicable.
 
    Set the rule's chosen severity in `.vale.ini`.
    Write a corresponding section under the matching subpage of `docs/.style/style-guide/`, and add the custom rule YAML under `docs/.style/styles/Coder/`.

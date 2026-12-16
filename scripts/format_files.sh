@@ -85,4 +85,16 @@ fi
 if [[ ${#markdown_files[@]} -gt 0 ]]; then
 	make -s node_modules/.installed
 	pnpm exec markdown-table-formatter "${markdown_files[@]}"
+	# sember formats only docs/. .sember.toml excludes the generated pages.
+	root=$(pwd -P)
+	sember_files=()
+	for file in "${markdown_files[@]}"; do
+		abs=$(realpath "$file")
+		case "${abs#"$root"/}" in
+		docs/*) sember_files+=("$file") ;;
+		esac
+	done
+	if [[ ${#sember_files[@]} -gt 0 ]]; then
+		mise exec "github:nickvigilante/sember" -- sember "${sember_files[@]}"
+	fi
 fi

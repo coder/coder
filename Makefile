@@ -778,6 +778,10 @@ endif
 endif
 .PHONY: fmt/shfmt
 
+# sember puts each sentence of docs/ Markdown on its own line. .sember.toml
+# excludes the pages that make gen writes.
+SEMBER := mise exec "github:nickvigilante/sember" -- sember
+
 fmt/markdown: node_modules/.installed
 ifdef FILE
 	# Format single markdown file
@@ -785,6 +789,7 @@ ifdef FILE
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/markdown$(RESET)"
 	pnpm format-docs
+	$(SEMBER) docs/
 endif
 .PHONY: fmt/markdown
 
@@ -957,6 +962,7 @@ lint/helm:
 
 lint/markdown: node_modules/.installed
 	pnpm lint-docs
+	$(SEMBER) --check docs/
 .PHONY: lint/markdown
 
 lint/actions: lint/actions/actionlint lint/actions/zizmor

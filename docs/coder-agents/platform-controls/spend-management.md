@@ -73,8 +73,7 @@ AI Gateway reports do not include the old cost history.
 
 Spend is shown where it is actionable:
 
-- **Admin settings** > **AI** > **Spend**:
-  AI Gateway spend for an organization, in total and per user.
+- **Admin settings** > **AI** > **Spend**: AI Gateway spend for an organization, in total and per user.
   Refer to [Spend page](../../ai-governance/control/cost-controls.md#spend-page).
 - **Agents page and user menu**:
   the signed-in user's spend against their budget, as described previously.

@@ -196,8 +196,7 @@ The chart can install more than once under different release names, so you can r
 Each pool builds from one template.
 Every Agent Relay template must:
 
-- Include the provider's Agent Relay module from the Coder Registry:
-  [`coder/agent-relay-claude-code`](https://registry.coder.com/modules/coder/agent-relay-claude-code) or [`coder/agent-relay-cursor`](https://registry.coder.com/modules/coder/agent-relay-cursor).
+- Include the provider's Agent Relay module from the Coder Registry: [`coder/agent-relay-claude-code`](https://registry.coder.com/modules/coder/agent-relay-claude-code) or [`coder/agent-relay-cursor`](https://registry.coder.com/modules/coder/agent-relay-cursor).
 - Declare the module's `agent_relay_status` metadata item on its `coder_agent` resource.
   Agent Relay reads this value to decide when to delete the workspace.
   If you rename or omit the key, Agent Relay never deletes the workspace.
@@ -290,8 +289,7 @@ The module READMEs for [`coder/agent-relay-claude-code`](https://registry.coder.
   Choose the timeouts so that the build plus the sum of the setup timeouts fits the pool's budget:
   - For a Grok Build pool, the budget is the reaper's [startup grace](./configuration.md#--reap-startup-grace), 15&nbsp;minutes from the start of the build by default.
     Past it, Agent Relay fails the request and deletes the workspace.
-  - For a Claude Code pool, the budget is the pool's [build budget](./claude-code.md#build-budget), 5&nbsp;minutes by default and at most 15.
-    The budget starts when Anthropic issues the work order.
+  - For a Claude Code pool, the budget is the pool's [build budget](./claude-code.md#build-budget), 5&nbsp;minutes by default and at most 15. The budget starts when Anthropic issues the work order.
     If the build and setup keep overrunning it, no worker ever serves the session: Anthropic offers the session again, and each new build runs the same setup from the start.
 
 To check whether workers start before setup finishes, compare the [`agent_relay_reaper_claim_to_agent_ready_seconds` and `agent_relay_reaper_claim_to_runner_up_seconds`](./monitoring/index.md#shared-metrics) metrics.
@@ -478,14 +476,18 @@ Each setting has a cost:
 
 Keep these Coder settings in mind for relay templates:
 
-- **Autostop**: Agent Relay extends the autostop deadline of a workspace while a session is attached, if the template declares the module's `agent_relay_session_attached` metadata item.
+- **Autostop**:
+  Agent Relay extends the autostop deadline of a workspace while a session is attached, if the template declares the module's `agent_relay_session_attached` metadata item.
   Without that item, the template's autostop schedule stops relay workspaces at the deadline, even in the middle of a session.
   Refer to [Keep attached workspaces running](#keep-attached-workspaces-running).
-- **Stopped workspaces**: Agent Relay doesn't delete stopped workspaces.
+- **Stopped workspaces**:
+  Agent Relay doesn't delete stopped workspaces.
   They remain until someone deletes them or [dormancy auto-deletion](../templates/managing-templates/schedule.md) removes them.
-- **Quotas**: Relay builds count against the session owner's [quota](../admin/users/quotas.md).
+- **Quotas**:
+  Relay builds count against the session owner's [quota](../admin/users/quotas.md).
   Refer to the template recommendations above.
-- **Deleted work**: Agent Relay deletes the workspace when the session ends.
+- **Deleted work**:
+  Agent Relay deletes the workspace when the session ends.
   Unpushed commits and files are lost.
 
 ### Keep attached workspaces running

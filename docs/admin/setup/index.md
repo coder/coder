@@ -147,8 +147,7 @@ psql "postgres://coder@localhost:49627/coder?sslmode=disable&password=feU...yI1"
 ### Migrate from the built-in database to an external database
 
 If your built-in database uses PostgreSQL 18 (`postgres/data-v2`), choose an external database that runs PostgreSQL 18 or later.
-Use `pg_dump` and `psql` from the same major version as the external database.
-[`pg_dump`](https://www.postgresql.org/docs/18/app-pgdump.html) can't dump a database that runs a newer major version of PostgreSQL.
+Use `pg_dump` and `psql` from the same major version as the external database. [`pg_dump`](https://www.postgresql.org/docs/18/app-pgdump.html) can't dump a database that runs a newer major version of PostgreSQL.
 
 1. Stop your Coder deployment.
 1. Run `coder server postgres-builtin-serve` in a background terminal.

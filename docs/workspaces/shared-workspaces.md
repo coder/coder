@@ -208,9 +208,11 @@ The committer stays the owner.
 
 To authenticate with your own Git provider account instead of the owner's, use one of the following:
 
-- **SSH agent forwarding**: connect with `coder ssh --forward-agent <owner>/<workspace>`, then run `export GIT_SSH_COMMAND=ssh`.
+- **SSH agent forwarding**:
+  connect with `coder ssh --forward-agent <owner>/<workspace>`, then run `export GIT_SSH_COMMAND=ssh`.
   Git uses the keys in your local SSH agent instead of the owner's Coder Git SSH key, and no private key is written to the workspace.
   While you're connected, other users of the workspace can use the forwarded agent socket.
-- **GitHub CLI**: run `gh auth login` to sign in, then `gh auth setup-git` to make Git use that token over HTTPS.
+- **GitHub CLI**:
+  run `gh auth login` to sign in, then `gh auth setup-git` to make Git use that token over HTTPS.
   The GitHub CLI stores the token in the workspace, and `gh auth setup-git` updates the shared `~/.gitconfig`, so the change affects every user of the workspace.
   Run `gh auth logout` when you finish.

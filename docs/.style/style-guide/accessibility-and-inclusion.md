@@ -221,7 +221,7 @@ Empty alt text tells the screen reader to skip the image rather than announce a 
 
 Use a raw `<img>` with `alt=""` for a decorative image, not the Markdown `![](…)` form.
 The docs HTML check rejects `role`, `tabindex`, `lang`, and `aria-*` attributes, so `alt=""` is the only way to mark an image as decorative.
-markdownlint rejects a Markdown image with empty alt text, because it can't tell a decorative image from one whose alt text is missing.
+`markdownlint` rejects a Markdown image with empty alt text, because it can't tell a decorative image from one whose alt text is missing.
 
 Decorative images are rare in the Coder docs.
 Most images shown to a reader are screenshots or diagrams that convey information, and those images need descriptive alt text.
@@ -409,7 +409,8 @@ In an author-date citation, place a comma between the author phrase and the year
 
 > The protocol is described by Smith et al., 2020.
 >
-> The protocol is described by Smith et al. (2020).
+> The protocol is described by Smith et al.
+> (2020).
 
 **Less common Latin abbreviations aren't allowed.**
 Latin abbreviations beyond the five in the table, such as `a priori`, `q.v.`, `viz.`, `n.b.`, `cf.`, and `ibid.`, are unfamiliar to non-specialist readers and invite misuse.

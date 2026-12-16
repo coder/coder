@@ -73,6 +73,8 @@ zizmor = "1.11.0"
 # PATH would bypass it.
 "aqua:crate-ci/typos" = "1.46.1"
 "aqua:errata-ai/vale" = "3.7.1"
+# Formats docs/ Markdown to one sentence per line (make fmt/markdown).
+"github:nickvigilante/sember" = "0.1.3"
 "aqua:jj-vcs/jj" = "0.41.0"
 "aqua:watchexec/watchexec" = "2.5.1"
 doctl = "1.186.0"

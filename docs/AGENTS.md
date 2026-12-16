@@ -11,27 +11,39 @@ When the style guide and the [content guidelines](.style/content-guidelines.md) 
 
 ## Docs contract
 
-- **DOC1:** One sentence per source line.
+- **DOC1:**
+  One sentence per source line.
   Do not split a sentence across lines, and do not wrap to a fixed column width.
   `MD013` is disabled on purpose.
-- **DOC2:** Headings are sentence case, don't lead with an `-ing` word, and carry no trailing punctuation.
-- **DOC3:** No em-dashes, en-dashes, or ` -- ` as punctuation, in prose, code, comments, or strings.
+  `make fmt/markdown` applies the rule with `sember`, and `make lint/markdown` checks it.
+- **DOC2:**
+  Headings are sentence case, don't lead with an `-ing` word, and carry no trailing punctuation.
+- **DOC3:**
+  No em-dashes, en-dashes, or ` -- ` as punctuation, in prose, code, comments, or strings.
   Use commas, parentheses, periods, or a restructured sentence, not semicolons.
-- **DOC4:** Address the reader as "you".
+- **DOC4:**
+  Address the reader as "you".
   No first-person singular.
   Reserve "we" for Coder Technologies as a company.
-- **DOC5:** Active voice, present tense, contractions by default.
+- **DOC5:**
+  Active voice, present tense, contractions by default.
   Spell out negative instructions: `do not`, not `don't`.
   Keep sentences short, and keep each step to 20 words or fewer.
-- **DOC6:** Use the canonical term: `select` not `click`, `stop` not `kill`, `turn off` not `disable`, `refer to` or `visit` not `see` or `check out`, `Learn more` not `Next steps`, `tutorial` not `walkthrough`.
-- **DOC7:** Use canonical product and brand casing, and one term per concept.
-- **DOC8:** One instruction per step.
+- **DOC6:**
+  Use the canonical term: `select` not `click`, `stop` not `kill`, `turn off` not `disable`, `refer to` or `visit` not `see` or `check out`, `Learn more` not `Next steps`, `tutorial` not `walkthrough`.
+- **DOC7:**
+  Use canonical product and brand casing, and one term per concept.
+- **DOC8:**
+  One instruction per step.
   Put the condition before the instruction.
   Callouts inform, steps instruct, and a warning states its consequence.
-- **DOC9:** Link text and alt text describe the destination or the image.
+- **DOC9:**
+  Link text and alt text describe the destination or the image.
   Never `here` or `click here`.
-- **DOC10:** One audience and one outcome per page, declared up front.
-- **DOC11:** Digits for 6 and higher, a non-breaking space between a number and its unit, and the documented date and time formats.
+- **DOC10:**
+  One audience and one outcome per page, declared up front.
+- **DOC11:**
+  Digits for 6 and higher, a non-breaking space between a number and its unit, and the documented date and time formats.
 
 ## Commands
 

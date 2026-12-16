@@ -129,10 +129,12 @@ chmod 600 "$WORKDIR/.mcp.json"
 
 Run the script from one of these places:
 
-- **Dotfiles**: save it as `install.sh` in your [dotfiles repository](../workspaces/workspace-dotfiles.md), or call it from your existing install script.
+- **Dotfiles**:
+  save it as `install.sh` in your [dotfiles repository](../workspaces/workspace-dotfiles.md), or call it from your existing install script.
   Run `chmod +x install.sh` before you commit it, because `coder dotfiles` runs only an executable script.
   The template must run `coder dotfiles`, usually through the [dotfiles module](https://registry.coder.com/modules/dotfiles).
-- **Personalize script**: save it as `~/personalize`, then run `chmod +x ~/personalize`.
+- **Personalize script**:
+  save it as `~/personalize`, then run `chmod +x ~/personalize`.
   The template must include the [personalize module](https://registry.coder.com/modules/personalize).
 
 The agent connects to the servers after startup scripts finish.

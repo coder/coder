@@ -131,7 +131,8 @@ resource "coder_app" "code-server" {
 
 An important concept to understand is that Coder creates workspaces which have an agent that must be able to reach the control plane.
 
-If the [`CODER_ACCESS_URL`](../admin/setup/index.md#access-url) is not accessible from a workspace, the workspace might build, but the agent cannot reach Coder, and thus the missing icons. For example, Terminal, IDEs, Apps.
+If the [`CODER_ACCESS_URL`](../admin/setup/index.md#access-url) is not accessible from a workspace, the workspace might build, but the agent cannot reach Coder, and thus the missing icons.
+For example, Terminal, IDEs, Apps.
 
 By default, `coder server` automatically creates an Internet-accessible reverse proxy so that workspaces you create can reach the control plane.
 
@@ -213,7 +214,8 @@ coder.example.com {
 ## I'm using Caddy as my reverse proxy in front of Coder. How do I set up a wildcard domain for port forwarding?
 
 Caddy requires your DNS provider's credentials to create wildcard certificates.
-This involves building the Caddy binary [from source](https://github.com/caddyserver/caddy) with the DNS provider plugin added. For example, [Google Cloud DNS provider here](https://github.com/caddy-dns/googleclouddns)
+This involves building the Caddy binary [from source](https://github.com/caddyserver/caddy) with the DNS provider plugin added.
+For example, [Google Cloud DNS provider here](https://github.com/caddy-dns/googleclouddns)
 
 To compile Caddy, the host running Coder requires Go.
 Once installed, replace the existing Caddy binary in `usr/bin` and restart the Caddy service.

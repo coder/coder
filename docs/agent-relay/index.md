@@ -38,14 +38,18 @@ Coder's provisioners run the `create` and `delete` builds.
 
 ## Key concepts
 
-- **Pool**: The unit of Agent Relay configuration.
+- **Pool**:
+  The unit of Agent Relay configuration.
   Each pool maps one provider pool to exactly one Coder organization and one template.
   Anthropic calls a Claude Code pool an *environment* in claude.ai.
-- **Worker**: The Coder workspace that serves one session from a pool.
+- **Worker**:
+  The Coder workspace that serves one session from a pool.
   Claude Code calls it a *runner*.
-- **Service account**: The Coder user that Agent Relay authenticates as.
+- **Service account**:
+  The Coder user that Agent Relay authenticates as.
   One relay uses exactly one service account.
-- **Session owner**: The Coder user who owns a session's workspace.
+- **Session owner**:
+  The Coder user who owns a session's workspace.
   By default, this is the Coder user whose email matches the email the provider reports for the developer.
 
 A developer's choice of pool decides which template their workspace uses.

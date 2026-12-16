@@ -17,7 +17,8 @@ We recommend enterprise customers test the compatibility of new releases with th
 Coder releases follow a semantic versioning scheme.
 Each release takes the format `vX.Y.Z`:
 
-- `X` is the major version. The current major version of Coder is `2`.
+- `X` is the major version.
+  The current major version of Coder is `2`.
 - `Y` is the minor version.
   The docs will also refer to the minor version as the combined `vX.Y`.
 - `Z` is the specific release, also referred to as the hotfix or patch release for a given minor version.
