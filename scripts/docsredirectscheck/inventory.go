@@ -249,6 +249,9 @@ type resolver struct {
 	// base branch, which are the likely new homes of a renamed page. It is
 	// empty when there is no base manifest to compare with.
 	added []string
+	// moved maps the base route of each REST API endpoint page that moved to
+	// its head route: the same operation under a new summary or tag.
+	moved map[string]string
 }
 
 // newResolver builds a resolver for the head branch. baseLive is the base
@@ -297,11 +300,15 @@ func (r resolver) resolves(route string) bool {
 }
 
 // suggest picks a destination for a rule that restores route. In order of
-// preference it is the one live page with the same last segment, the one route
-// added by this change in the same parent section (a rename such as
-// "admin/integrations/istio" to "admin/integrations/istio-mesh"), or the docs
-// root when no page is an obvious home.
+// preference it is the new page of the same REST API operation, the one live
+// page with the same last segment, the one route added by this change in the
+// same parent section (a rename such as "admin/integrations/istio" to
+// "admin/integrations/istio-mesh"), the section or landing page of a REST API
+// endpoint page, or the docs root when no page is an obvious home.
 func (r resolver) suggest(route string) string {
+	if moved, ok := r.moved[route]; ok {
+		return moved
+	}
 	last := func(s string) string {
 		s = strings.ReplaceAll(s, ".", "-")
 		return s[strings.LastIndex(s, "/")+1:]
@@ -331,6 +338,13 @@ func (r resolver) suggest(route string) string {
 	}
 	if len(found) == 1 {
 		return found[0]
+	}
+	if section := path.Dir(route); path.Dir(section) == apiReferenceRoute {
+		for _, candidate := range []string{section, apiReferenceRoute} {
+			if r.live.has(candidate) {
+				return candidate
+			}
+		}
 	}
 	return "/"
 }
