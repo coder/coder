@@ -1311,8 +1311,9 @@ type HTTPCookieConfig struct {
 // cookiesToPrefix names the cookies that get the host prefix when EnableHostPrefix is true. It is read-only after init.
 var cookiesToPrefix = func() map[string]struct{} {
 	m := map[string]struct{}{
-		SessionTokenCookie: {},
-		OAuthConvertCookie: {},
+		SessionTokenCookie:        {},
+		OAuthConvertCookie:        {},
+		ExternalAuthConnectCookie: {},
 	}
 	for _, name := range OAuth2FlowCookies() {
 		m[name] = struct{}{}

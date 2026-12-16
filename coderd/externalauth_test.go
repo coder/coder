@@ -673,6 +673,43 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		})
 	})
 
+	t.Run("HostPrefixCookie", func(t *testing.T) {
+		t.Parallel()
+
+		dv := coderdtest.DeploymentValues(t)
+		dv.HTTPCookies = codersdk.HTTPCookieConfig{EnableHostPrefix: true, Secure: true}
+		client := coderdtest.New(t, &coderdtest.Options{
+			DeploymentValues:    dv,
+			ExternalAuthConfigs: []*externalauth.Config{browserConfig(browserID)},
+		})
+		coderdtest.CreateFirstUser(t, client)
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		browser := newBrowser(t, client)
+		resp, err := client.UserExternalAuthConnect(ctx, codersdk.Me, browserID, codersdk.ExternalAuthConnectRequest{Redirect: redirect})
+		require.NoError(t, err)
+		state := getStart(ctx, t, browser, resp.URL)
+
+		var connectCookies []string
+		for _, cookie := range browser.HTTPClient.Jar.Cookies(client.URL) {
+			if strings.HasSuffix(cookie.Name, codersdk.ExternalAuthConnectCookie) {
+				connectCookies = append(connectCookies, cookie.Name)
+			}
+		}
+		require.Equal(t, []string{"__Host-" + codersdk.ExternalAuthConnectCookie}, connectCookies)
+
+		// Another host of the same site can set a cookie with the plain
+		// name. Its longer path makes the browser send it first.
+		browser.HTTPClient.Jar.SetCookies(client.URL, []*http.Cookie{{
+			Name:  codersdk.ExternalAuthConnectCookie,
+			Value: "planted",
+			Path:  startPath,
+		}})
+		status, _ := callback(ctx, t, browser, browserID, state)
+		require.Equal(t, http.StatusTemporaryRedirect, status)
+		require.True(t, connected(ctx, t, client, browserID))
+	})
+
 	t.Run("StartWithoutRedirect", func(t *testing.T) {
 		t.Parallel()
 
