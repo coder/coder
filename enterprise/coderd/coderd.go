@@ -146,7 +146,7 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 	options.Database = cryptDB
 
 	if options.IDPSync == nil {
-		options.IDPSync = enidpsync.NewSync(options.Logger, options.RuntimeConfig, options.Entitlements, idpsync.FromDeploymentValues(options.DeploymentValues))
+		options.IDPSync = enidpsync.NewSync(options.Authorizer, options.Logger, options.RuntimeConfig, options.Entitlements, idpsync.FromDeploymentValues(options.DeploymentValues))
 	}
 
 	if options.ConnectionLogger == nil {

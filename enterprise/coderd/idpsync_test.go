@@ -339,6 +339,79 @@ func TestGetRoleSyncSettings(t *testing.T) {
 	})
 }
 
+func TestRoleSyncAssignmentPermissions(t *testing.T) {
+	t.Parallel()
+
+	owner, user := coderdenttest.New(t, &coderdenttest.Options{
+		LicenseOptions: &coderdenttest.LicenseOptions{Features: license.Features{
+			codersdk.FeatureCustomRoles:           1,
+			codersdk.FeatureMultipleOrganizations: 1,
+		}},
+	})
+	orgID := user.OrganizationID
+	org := orgID.String()
+	admin, _ := coderdtest.CreateAnotherUser(t, owner, orgID, rbac.ScopedRoleOrgAdmin(orgID))
+	orgUsers, _ := coderdtest.CreateAnotherUser(t, owner, orgID, rbac.ScopedRoleOrgUserAdmin(orgID))
+	siteUsers, _ := coderdtest.CreateAnotherUser(t, owner, orgID, rbac.RoleUserAdmin())
+	ctx := testutil.Context(t, testutil.WaitLong)
+	initial, err := admin.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{
+		Field:   "groups",
+		Mapping: map[string][]string{"leads": {rbac.RoleOrgAdmin()}},
+	})
+	require.NoError(t, err)
+
+	denied := func(err error) {
+		t.Helper()
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+		got, err := admin.RoleIDPSyncSettings(ctx, org)
+		require.NoError(t, err)
+		require.Equal(t, initial, got)
+	}
+	_, err = orgUsers.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{
+		Field:   initial.Field,
+		Mapping: map[string][]string{"everyone": {rbac.RoleOrgAdmin()}},
+	})
+	denied(err)
+	_, err = siteUsers.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{
+		Add: []codersdk.IDPSyncMapping[string]{{Given: "other", Gets: rbac.RoleOrgAdmin()}},
+	})
+	denied(err)
+	_, err = orgUsers.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{
+		Remove: []codersdk.IDPSyncMapping[string]{{Given: "leads", Gets: rbac.RoleOrgAdmin()}},
+	})
+	denied(err)
+	_, err = orgUsers.PatchRoleIDPSyncConfig(ctx, org, codersdk.PatchRoleIDPSyncConfigRequest{Field: "email"})
+	denied(err)
+
+	got, err := orgUsers.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{
+		Add: []codersdk.IDPSyncMapping[string]{{Given: "leads", Gets: rbac.RoleOrgMember()}},
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{rbac.RoleOrgAdmin(), rbac.RoleOrgMember()}, got.Mapping["leads"])
+
+	custom, err := owner.CreateOrganizationRole(ctx, codersdk.Role{
+		Name: "sync-auditor", OrganizationID: org,
+		OrganizationPermissions: codersdk.CreatePermissions(map[codersdk.RBACResource][]codersdk.RBACAction{
+			codersdk.ResourceAuditLog: {codersdk.ActionRead},
+		}),
+	})
+	require.NoError(t, err)
+	// An explicit key suppresses the implicit role, even with no targets.
+	initial = got
+	_, err = orgUsers.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{
+		Add: []codersdk.IDPSyncMapping[string]{{Given: custom.Name, Gets: rbac.RoleOrgMember()}},
+	})
+	denied(err)
+	initial, err = admin.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{
+		Field: got.Field, Mapping: map[string][]string{custom.Name: {}},
+	})
+	require.NoError(t, err)
+	_, err = orgUsers.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{Field: got.Field})
+	denied(err)
+}
+
 func TestPatchRoleSyncSettings(t *testing.T) {
 	t.Parallel()
 
