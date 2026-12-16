@@ -117,8 +117,8 @@ func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 	return cmd
 }
 
-// preflightTelemetry converts the result of the check. When the check
-// fails, only the result is known.
+// preflightTelemetry converts the check to a telemetry record. When the
+// check returns an error, the record has only CoderVersion and Result.
 func preflightTelemetry(check migrations.PreflightCheck, checkErr error) telemetry.MigrationPreflightCheck {
 	record := telemetry.MigrationPreflightCheck{CoderVersion: buildinfo.Version()}
 	switch {
