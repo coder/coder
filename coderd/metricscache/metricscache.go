@@ -43,8 +43,10 @@ type Cache struct {
 }
 
 type Intervals struct {
-	TemplateBuildTimes time.Duration
-	DeploymentStats    time.Duration
+	// DeferTemplateRefresh waits for the first scheduled tick on a fresh database.
+	DeferTemplateRefresh bool
+	TemplateBuildTimes   time.Duration
+	DeploymentStats      time.Duration
 }
 
 func New(db database.Store, log slog.Logger, clock quartz.Clock, intervals Intervals, usage bool) *Cache {
@@ -71,12 +73,12 @@ func New(db database.Store, log slog.Logger, clock quartz.Clock, intervals Inter
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c.run(ctx, "template build times", intervals.TemplateBuildTimes, c.refreshTemplateBuildTimes)
+			c.run(ctx, "template build times", intervals.TemplateBuildTimes, !intervals.DeferTemplateRefresh, c.refreshTemplateBuildTimes)
 		}()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c.run(ctx, "deployment stats", intervals.DeploymentStats, c.refreshDeploymentStats)
+			c.run(ctx, "deployment stats", intervals.DeploymentStats, true, c.refreshDeploymentStats)
 		}()
 		wg.Wait()
 	}()
@@ -188,7 +190,7 @@ func (c *Cache) refreshDeploymentStats(ctx context.Context) error {
 	return nil
 }
 
-func (c *Cache) run(ctx context.Context, name string, interval time.Duration, refresh func(context.Context) error) {
+func (c *Cache) run(ctx context.Context, name string, interval time.Duration, immediate bool, refresh func(context.Context) error) {
 	logger := c.log.With(slog.F("name", name), slog.F("interval", interval))
 
 	tickerFunc := func() error {
@@ -211,8 +213,9 @@ func (c *Cache) run(ctx context.Context, name string, interval time.Duration, re
 		return nil
 	}
 
-	// Call once immediately before starting ticker
-	_ = tickerFunc()
+	if immediate {
+		_ = tickerFunc()
+	}
 
 	tkr := c.clock.TickerFunc(ctx, interval, tickerFunc, "metricscache", name)
 	_ = tkr.Wait()

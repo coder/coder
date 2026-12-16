@@ -300,7 +300,10 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		usageInserter = &atomic.Pointer[usage.Inserter]{}
 		usageInserter.Store(&options.UsageInserter)
 	}
-	if options.Database == nil {
+	// A new database has no templates or usage to aggregate. Caller-supplied
+	// databases may already contain data and need the initial refresh.
+	freshDatabase := options.Database == nil
+	if freshDatabase {
 		// Only enterprise coderd uses ReplicaSyncPubsub, so its PostgreSQL
 		// connection starts when something first subscribes or publishes.
 		options.Database, options.ReplicaSyncPubsub = dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
@@ -680,6 +683,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			BaseDERPMap:                        derpMap,
 			DERPMapUpdateFrequency:             150 * time.Millisecond,
 			CoordinatorResumeTokenProvider:     options.CoordinatorResumeTokenProvider,
+			DeferInitialTemplateStats:          freshDatabase,
 			MetricsCacheRefreshInterval:        options.MetricsCacheRefreshInterval,
 			AgentStatsRefreshInterval:          options.AgentStatsRefreshInterval,
 			DeploymentValues:                   options.DeploymentValues,

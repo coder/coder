@@ -25,15 +25,21 @@ type Event struct {
 }
 
 type Rolluper struct {
-	cancel   context.CancelFunc
-	closed   chan struct{}
-	db       database.Store
-	logger   slog.Logger
-	interval time.Duration
-	event    chan<- Event
+	cancel       context.CancelFunc
+	closed       chan struct{}
+	db           database.Store
+	logger       slog.Logger
+	interval     time.Duration
+	deferInitial bool
+	event        chan<- Event
 }
 
 type Option func(*Rolluper)
+
+// WithDeferredStart skips the immediate rollup and starts at the next interval.
+func WithDeferredStart() Option {
+	return func(r *Rolluper) { r.deferInitial = true }
+}
 
 // WithInterval sets the interval between rollups.
 func WithInterval(interval time.Duration) Option {
@@ -147,10 +153,9 @@ func (r *Rolluper) start(ctx context.Context) {
 		}
 	}
 
-	// Perform do immediately and on every tick of the ticker,
-	// disregarding the execution time of do. This ensure that
-	// the rollup is performed every interval assuming do does
-	// not take longer than the interval to execute.
+	// The initial tick also aligns subsequent ticks with the clock, even
+	// when there's no data to aggregate at startup.
+	skip := r.deferInitial
 	t := time.NewTicker(time.Microsecond)
 	defer t.Stop()
 	for {
@@ -167,6 +172,10 @@ func (r *Rolluper) start(ctx context.Context) {
 				d = r.interval
 			}
 			t.Reset(d)
+			if skip {
+				skip = false
+				continue
+			}
 
 			do()
 
