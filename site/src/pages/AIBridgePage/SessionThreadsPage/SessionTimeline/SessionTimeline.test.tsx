@@ -1,8 +1,13 @@
-import { screen, within } from "@testing-library/react";
+import { composeStories } from "@storybook/react-vite";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MockAIBridgeThread, MockSession } from "#/testHelpers/entities";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { SessionTimeline } from "./SessionTimeline";
+import * as stories from "./SessionTimeline.stories";
+
+const { SearchFiltersToolCalls, SearchNoMatchesWithNextPage } =
+	composeStories(stories);
 
 describe("SessionTimeline", () => {
 	it("exposes threads as an ordered list", () => {
@@ -99,5 +104,81 @@ describe("SessionTimeline", () => {
 		expect(
 			screen.getByRole("region", { name: "list_directory input" }),
 		).toHaveFocus();
+	});
+
+	it("filters threads by matching tool call name and auto-expands the matching loop", () => {
+		const [action] = MockAIBridgeThread.agentic_actions;
+		const [toolCall] = action.tool_calls;
+		const readFileThread = {
+			...MockAIBridgeThread,
+			id: "thread-2",
+			prompt: "Refactor the authentication module",
+			agentic_actions: [
+				{
+					...action,
+					interception_id: "interception-2",
+					tool_calls: [{ ...toolCall, id: "tool-2", tool: "read_file" }],
+				},
+			],
+		};
+
+		renderComponent(
+			<SearchFiltersToolCalls threads={[MockAIBridgeThread, readFileThread]} />,
+		);
+
+		const threads = screen.getByRole("list", { name: "Threads" });
+		const items = within(threads).getAllByRole("listitem");
+		expect(items).toHaveLength(1);
+		expect(items[0]).toHaveTextContent("Refactor the authentication module");
+		expect(screen.queryByText("Summarize the project structure")).toBeNull();
+		expect(
+			screen.getByRole("button", { name: /Agentic loop/ }),
+		).toHaveAttribute("aria-expanded", "true");
+		expect(
+			screen.getByRole("button", { name: "Tool call read_file 1" }),
+		).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("does not paginate via IntersectionObserver while a search query is active", () => {
+		const observers: IntersectionObserverCallback[] = [];
+		const originalObserver = globalThis.IntersectionObserver;
+
+		class MockIntersectionObserver {
+			constructor(callback: IntersectionObserverCallback) {
+				observers.push(callback);
+			}
+			observe = vi.fn();
+			disconnect = vi.fn();
+			unobserve = vi.fn();
+		}
+
+		vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+		try {
+			const onFetchNextPage = vi.fn();
+			const { rerender } = renderComponent(
+				<SearchNoMatchesWithNextPage onFetchNextPage={onFetchNextPage} />,
+			);
+
+			expect(observers).toHaveLength(0);
+			expect(onFetchNextPage).not.toHaveBeenCalled();
+
+			rerender(
+				<SearchNoMatchesWithNextPage
+					searchQuery=""
+					onFetchNextPage={onFetchNextPage}
+				/>,
+			);
+
+			expect(observers).toHaveLength(1);
+			act(() => {
+				observers[0](
+					[{ isIntersecting: true } as IntersectionObserverEntry],
+					{} as IntersectionObserver,
+				);
+			});
+			expect(onFetchNextPage).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.stubGlobal("IntersectionObserver", originalObserver);
+		}
 	});
 });
