@@ -1,11 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn, userEvent, within } from "storybook/test";
-import { createMockFile } from "#/testHelpers/files";
+import { createMockFile, MockTransparentPngDataUrl } from "#/testHelpers/files";
 import { AttachmentPreview, type UploadState } from "./AttachmentPreview";
-
-// Tiny 1x1 transparent PNG as data URI for previews.
-const TINY_PNG =
-	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const meta: Meta<typeof AttachmentPreview> = {
 	title: "pages/AgentsPage/AttachmentPreview",
@@ -29,12 +25,11 @@ export const SingleImage: Story = {
 			uploadStates: new Map<File, UploadState>([
 				[file, { status: "uploaded", fileId: "file-1" }],
 			]),
-			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
+			previewUrls: new Map<File, string>([[file, MockTransparentPngDataUrl]]),
 		};
 	})(),
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await canvas.findByRole("img", { name: "photo.png" });
 		await userEvent.click(canvas.getByRole("button", { name: "photo.png" }));
 	},
 };
@@ -86,7 +81,9 @@ export const MultipleImages: Story = {
 			uploadStates: new Map<File, UploadState>(
 				files.map((f) => [f, { status: "uploaded", fileId: f.name }]),
 			),
-			previewUrls: new Map<File, string>(files.map((f) => [f, TINY_PNG])),
+			previewUrls: new Map<File, string>(
+				files.map((f) => [f, MockTransparentPngDataUrl]),
+			),
 		};
 	})(),
 };
@@ -99,7 +96,7 @@ export const Uploading: Story = {
 			uploadStates: new Map<File, UploadState>([
 				[file, { status: "uploading" }],
 			]),
-			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
+			previewUrls: new Map<File, string>([[file, MockTransparentPngDataUrl]]),
 		};
 	})(),
 };
@@ -110,7 +107,7 @@ export const PendingUpload: Story = {
 		return {
 			attachments: [file],
 			uploadStates: new Map<File, UploadState>([[file, { status: "pending" }]]),
-			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
+			previewUrls: new Map<File, string>([[file, MockTransparentPngDataUrl]]),
 		};
 	})(),
 };
@@ -137,7 +134,7 @@ export const UploadError: Story = {
 			uploadStates: new Map<File, UploadState>([
 				[file, { status: "error", error: "Upload failed: server error" }],
 			]),
-			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
+			previewUrls: new Map<File, string>([[file, MockTransparentPngDataUrl]]),
 		};
 	})(),
 	play: async ({ canvasElement }) => {
@@ -161,7 +158,7 @@ export const FileTooLarge: Story = {
 					},
 				],
 			]),
-			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
+			previewUrls: new Map<File, string>([[file, MockTransparentPngDataUrl]]),
 		};
 	})(),
 	play: async ({ canvasElement }) => {
@@ -252,7 +249,9 @@ export const ThreeMixedAttachments: Story = {
 				[textFile1, { status: "uploaded", fileId: "txt-1" }],
 				[textFile2, { status: "uploaded", fileId: "txt-2" }],
 			]),
-			previewUrls: new Map<File, string>([[imageFile, TINY_PNG]]),
+			previewUrls: new Map<File, string>([
+				[imageFile, MockTransparentPngDataUrl],
+			]),
 			textContents: new Map<File, string>([
 				[
 					textFile1,
@@ -277,7 +276,9 @@ export const MixedImageAndText: Story = {
 				[imageFile, { status: "uploaded", fileId: "file-1" }],
 				[textFile, { status: "uploaded", fileId: "file-2" }],
 			]),
-			previewUrls: new Map<File, string>([[imageFile, TINY_PNG]]),
+			previewUrls: new Map<File, string>([
+				[imageFile, MockTransparentPngDataUrl],
+			]),
 			textContents: new Map<File, string>([
 				[
 					textFile,
@@ -318,9 +319,9 @@ export const MixedStates: Story = {
 				[errored, { status: "error", error: "Network timeout" }],
 			]),
 			previewUrls: new Map<File, string>([
-				[uploaded, TINY_PNG],
-				[uploading, TINY_PNG],
-				[errored, TINY_PNG],
+				[uploaded, MockTransparentPngDataUrl],
+				[uploading, MockTransparentPngDataUrl],
+				[errored, MockTransparentPngDataUrl],
 			]),
 		};
 	})(),

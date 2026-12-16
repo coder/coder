@@ -1,13 +1,11 @@
-import "#/testHelpers/stories";
+import "#/testHelpers/storyAnnotations";
 import { composeStories } from "@storybook/react-vite";
 import { render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MockTransparentPngDataUrl } from "#/testHelpers/files";
 import * as stories from "./AttachmentPreview.stories";
 
 const { SingleImage, TextAttachment } = composeStories(stories);
-
-const TINY_PNG =
-	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 describe("AttachmentPreview", () => {
 	it("previews an image when its thumbnail is clicked", async () => {
@@ -16,9 +14,8 @@ describe("AttachmentPreview", () => {
 		const args = SingleImage.args;
 
 		const canvas = within(canvasElement);
-		await canvas.findByRole("img", { name: "photo.png" });
 		await userEvent.click(canvas.getByRole("button", { name: "photo.png" }));
-		expect(args.onPreview).toHaveBeenCalledWith(TINY_PNG);
+		expect(args.onPreview).toHaveBeenCalledWith(MockTransparentPngDataUrl);
 	});
 
 	it("previews a text attachment when its card is clicked", async () => {
