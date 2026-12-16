@@ -97,7 +97,7 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 				isFailed,
 			})}
 			badges={
-				hasBadges ? (
+				hasBadges && (
 					<>
 						{shownSignal && (
 							<Tooltip>
@@ -121,7 +121,7 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 							</span>
 						)}
 					</>
-				) : undefined
+				)
 			}
 			actions={
 				hasOutput && (
