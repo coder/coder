@@ -282,7 +282,7 @@ const meta: Meta<typeof AgentChatPageView> = {
 				data: { canShareChat: false },
 			},
 			{
-				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				key: workspacesKey({ q: "user:me", limit: 0 }),
 				data: {
 					workspaces: [],
 					count: 0,
@@ -435,7 +435,7 @@ export const WithParentChat: Story = {
 				data: MockUserChatCompactionThresholds,
 			},
 			{
-				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				key: workspacesKey({ q: "user:me", limit: 0 }),
 				data: {
 					workspaces: [],
 					count: 0,

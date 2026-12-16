@@ -70,7 +70,7 @@ const meta = {
 				data: MockUserChatCompactionThresholds,
 			},
 			{
-				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				key: workspacesKey({ q: "user:me", limit: 0 }),
 				data: {
 					workspaces: [],
 					count: 0,
@@ -404,7 +404,7 @@ export const InterruptingShowsBusyComposer: Story = {
 				data: MockUserChatCompactionThresholds,
 			},
 			{
-				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				key: workspacesKey({ q: "user:me", limit: 0 }),
 				data: {
 					workspaces: [],
 					count: 0,
@@ -490,7 +490,7 @@ export const RunningShowsBusyComposer: Story = {
 				data: MockUserChatCompactionThresholds,
 			},
 			{
-				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				key: workspacesKey({ q: "user:me", limit: 0 }),
 				data: {
 					workspaces: [],
 					count: 0,
@@ -650,7 +650,7 @@ export const CompactsAtUserOverride: Story = {
 				data: { prompts: [] } satisfies TypesGen.ChatPromptsResponse,
 			},
 			{
-				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				key: workspacesKey({ q: "user:me", limit: 0 }),
 				data: {
 					workspaces: [],
 					count: 0,
@@ -682,7 +682,7 @@ export const CompactsAtHistoricalModelDefault: Story = {
 				data: { prompts: [] } satisfies TypesGen.ChatPromptsResponse,
 			},
 			{
-				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				key: workspacesKey({ q: "user:me", limit: 0 }),
 				data: {
 					workspaces: [],
 					count: 0,
