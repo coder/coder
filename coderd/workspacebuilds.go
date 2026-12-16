@@ -29,6 +29,8 @@ import (
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -952,6 +954,14 @@ func (api *API) patchCancelWorkspaceBuild(rw http.ResponseWriter, r *http.Reques
 			resp.Detail = err.Error()
 
 			return xerrors.Errorf("update provisioner job: %w", err)
+		}
+
+		// A job that no provisioner has picked up completes here. A
+		// running job completes when its provisioner reports the cancel.
+		if !job.WorkerID.Valid && api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+			if err := producerevents.RecordWorkspaceBuildCompleted(ctx, db, workspace, workspaceBuild, mcp.WorkspaceBuildStatusCanceled, ""); err != nil {
+				return xerrors.Errorf("record workspace build completed event: %w", err)
+			}
 		}
 
 		return nil

@@ -45,6 +45,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	agplprebuilds "github.com/coder/coder/v2/coderd/prebuilds"
@@ -5727,6 +5729,86 @@ func TestWorkspaceSessionTokenName(t *testing.T) {
 			require.Equal(t, tc.expectOwnerID, ownerID.String())
 			require.Equal(t, tc.expectWorkspaceID, workspaceID.String())
 			require.Equal(t, tc.expectOK, ok)
+		})
+	}
+}
+
+// TestFailJobMCPProducerEvent checks that a workspace build that provisionerd
+// fails without a build payload, as it does on its internal errors, records
+// one workspace.build.completed event with the experiment on and none with it
+// off.
+func TestFailJobMCPProducerEvent(t *testing.T) {
+	t.Parallel()
+
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("Experiment=%t", enabled), func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitSuperLong)
+			dv := coderdtest.DeploymentValues(t)
+			if enabled {
+				dv.Experiments = []string{string(codersdk.ExperimentMCPServerProducerEvents)}
+			}
+			srv, db, _, pd := setup(t, false, &overrides{deploymentValues: dv})
+
+			org := dbgen.Organization(t, db, database.Organization{})
+			u := dbgen.User(t, db, database.User{})
+			tv := dbgen.TemplateVersion(t, db, database.TemplateVersion{CreatedBy: u.ID, OrganizationID: org.ID})
+			tpl := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: u.ID, ActiveVersionID: tv.ID})
+			ws := dbgen.Workspace(t, db, database.WorkspaceTable{OrganizationID: org.ID, TemplateID: tpl.ID, OwnerID: u.ID})
+			buildID := uuid.New()
+			job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+				Input:          must(json.Marshal(provisionerdserver.WorkspaceProvisionJob{WorkspaceBuildID: buildID})),
+				InitiatorID:    u.ID,
+				OrganizationID: pd.OrganizationID,
+				Provisioner:    database.ProvisionerTypeEcho,
+				Type:           database.ProvisionerJobTypeWorkspaceBuild,
+				Tags:           pd.Tags,
+			})
+			dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+				ID:                buildID,
+				WorkspaceID:       ws.ID,
+				TemplateVersionID: tv.ID,
+				JobID:             job.ID,
+			})
+			_, err := db.AcquireProvisionerJob(ctx, database.AcquireProvisionerJobParams{
+				WorkerID:        uuid.NullUUID{UUID: pd.ID, Valid: true},
+				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				StartedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
+				OrganizationID:  pd.OrganizationID,
+				ProvisionerTags: must(json.Marshal(job.Tags)),
+			})
+			require.NoError(t, err)
+
+			_, err = srv.FailJob(ctx, &proto.FailedJob{JobId: job.ID.String(), Error: "internal error"})
+			require.NoError(t, err)
+
+			// Rows become readable once every older transaction ends. A
+			// sentinel recorded after FailJob returned proves that the
+			// FailJob transaction is readable too.
+			sentinel := database.WorkspaceBuild{ID: uuid.New()}
+			require.NoError(t, producerevents.RecordWorkspaceBuildCompleted(ctx, db, database.Workspace{ID: ws.ID, OrganizationID: org.ID, OwnerID: u.ID}, sentinel, mcp.WorkspaceBuildStatusSucceeded, ""))
+			var builds []uuid.UUID
+			testutil.Eventually(ctx, t, func(context.Context) bool {
+				rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
+					EventType:    mcp.EventWorkspaceBuildCompleted,
+					CreatedAfter: time.Now().Add(-time.Hour),
+					LimitCount:   10,
+				})
+				require.NoError(t, err)
+				builds = builds[:0]
+				for _, row := range rows {
+					var data mcp.WorkspaceBuildCompletedData
+					require.NoError(t, json.Unmarshal(row.Data, &data))
+					builds = append(builds, data.BuildID)
+				}
+				return slices.Contains(builds, sentinel.ID)
+			}, testutil.IntervalFast)
+
+			if enabled {
+				require.Equal(t, []uuid.UUID{buildID, sentinel.ID}, builds)
+			} else {
+				require.Equal(t, []uuid.UUID{sentinel.ID}, builds)
+			}
 		})
 	}
 }
