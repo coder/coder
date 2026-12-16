@@ -54,11 +54,19 @@ To connect a provider that uses the device flow:
 4. Send the `device_code` from the response to `POST /api/v2/users/{user}/external-auth/{externalauth}/device`.
 
 A provider that doesn't use the device flow needs a browser.
-`POST /api/v2/users/{user}/external-auth/{externalauth}/connect` returns a URL to open and sets a cookie that the callback needs.
-The flow completes only in the browser that sent the request.
-If you send the request with a tool such as `curl` and then open the URL in a browser, the callback fails.
+`POST /api/v2/users/{user}/external-auth/{externalauth}/connect` returns a URL.
+Open the URL in a browser where you are logged in to Coder as the user who sent the request.
+Finish the flow within 10&nbsp;minutes of the request.
+If the flow takes longer, send the request again.
 
 Before you open the URL, log in to the provider in that browser as the account that the service account must use.
 Otherwise, Coder might connect your own provider account to the service account.
 
+GitHub keeps at most 10 tokens for each combination of user, application, and scopes.
+If you connect one GitHub account to more than 10 service accounts, GitHub revokes an earlier token for each new connection.
+The service account that held the revoked token loses access until you connect it again.
+Refer to [Token expiration and revocation](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation#token-revoked-due-to-excess-of-tokens-for-an-oauth-app-with-the-same-scope) in the GitHub documentation.
+
 To remove the connection, send `DELETE /api/v2/users/{user}/external-auth/{externalauth}`.
+
+To connect a Model Context Protocol (MCP) server for a service account, refer to [MCP server permissions](../../coder-agents/platform-controls/mcp-servers.md#permissions).
