@@ -2534,6 +2534,14 @@ func (api *API) Close() error {
 }
 
 func compressHandler(h http.Handler) http.Handler {
+	return siteCompressor().Handler(h)
+}
+
+// siteCompressor is shared by every API in the process because chi's
+// SetEncoder constructs and discards one encoder per encoding, which costs
+// megabytes for deflate and zstd. The compressor is not modified after
+// construction, and its encoder pools are safe for concurrent use.
+var siteCompressor = sync.OnceValue(func() *middleware.Compressor {
 	level := 5
 	if flag.Lookup("test.v") != nil {
 		level = 1
@@ -2551,9 +2559,8 @@ func compressHandler(h http.Handler) http.Handler {
 			return writeCloser
 		})
 	}
-
-	return cmp.Handler(h)
-}
+	return cmp
+})
 
 type MemoryProvisionerDaemonOption func(*memoryProvisionerDaemonOptions)
 
