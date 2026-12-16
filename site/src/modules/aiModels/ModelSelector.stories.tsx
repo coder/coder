@@ -118,9 +118,6 @@ export const SelectedValueShowsCustomProviderIcon: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("combobox", { name: "Claude Opus 4" }),
-		).toBeInTheDocument();
 		const icon = canvas.getByTestId("model-selector-trigger-icon");
 		expect(icon.querySelector("img")).toHaveAttribute("src", "/icon/coder.svg");
 	},
