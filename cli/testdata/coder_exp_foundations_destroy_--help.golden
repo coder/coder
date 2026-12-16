@@ -1,0 +1,28 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations destroy [flags] <name>
+
+  Destroy the resources of a foundation
+
+  With --plan, it runs that destroy plan. Without it, it plans the destroy with
+  the version of the build that holds the state, or the one --version names,
+  shows the plan and asks before it runs it. Needs the apply permission on the
+  foundation. Without --plan it also needs update.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --plan string
+          The number or ID of the destroy plan of the foundation to run.
+
+      --version string
+          The name or ID of the version that the destroy plan runs. Not with
+          --plan.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

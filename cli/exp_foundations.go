@@ -31,6 +31,8 @@ func (r *RootCmd) foundationsCommand() *serpent.Command {
 			r.foundationsPush(),
 			r.foundationsVersions(),
 			r.foundationsPlan(),
+			r.foundationsApply(),
+			r.foundationsDestroy(),
 		},
 	}
 }

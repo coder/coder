@@ -1,0 +1,23 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations apply [flags] <name>
+
+  Apply a plan of a foundation
+
+  With --plan, it applies that plan. Without it, it plans the latest version,
+  shows the plan and asks before it applies it. Needs the apply permission on
+  the foundation. Without --plan it also needs update.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --plan string
+          The number or ID of the plan of the foundation to apply.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

@@ -9,8 +9,10 @@ USAGE:
   workspaces of its templates read.
 
 SUBCOMMANDS:
+    apply       Apply a plan of a foundation
     create      Create a foundation
     delete      Delete a foundation
+    destroy     Destroy the resources of a foundation
     edit        Edit the settings of a foundation
     list        List the foundations of the organization
     plan        Plan a version of a foundation and show what it changes
