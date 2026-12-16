@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MaxSecretsFileBytes, type UserSecret } from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
+	MockDisabledFileOnlyUserSecret,
 	MockImportedUserSecrets,
 	MockUserSecrets,
 	mockApiError,
@@ -12,7 +13,8 @@ import { renderComponent } from "#/testHelpers/renderHelpers";
 import { SAVED_SECRET_VALUE_DISPLAY } from "./SecretDialog";
 import * as stories from "./SecretsPageView.stories";
 
-const { Loaded, EditDialogOpened } = composeStories(stories);
+const { Loaded, EditDialogOpened, FilePathDisabledStatusAndCreate } =
+	composeStories(stories);
 
 const PLACEHOLDER_INPUT = "placeholder input";
 
@@ -304,6 +306,155 @@ describe("SecretsPageView", () => {
 				format: "env",
 				content: "A=1\nB=2",
 			});
+		});
+	});
+
+	describe("toggling secrets enabled", () => {
+		it("blocks targetless secrets but allows disabling an injected secret", async () => {
+			const user = userEvent.setup();
+			const onToggleSecretEnabled = vi.fn();
+			renderComponent(<Loaded onToggleSecretEnabled={onToggleSecretEnabled} />);
+			const blocked = screen.getByRole("switch", {
+				name: "Toggle secret SERVICE_PASSWORD",
+			});
+			expect(blocked).not.toBeChecked();
+			expect(blocked).toBeDisabled();
+			await user.click(blocked);
+			const secret = MockUserSecrets[0];
+			const toggle = screen.getByRole("switch", {
+				name: `Toggle secret ${secret.name}`,
+			});
+			expect(toggle).toBeChecked();
+			await user.click(toggle);
+			expect(onToggleSecretEnabled).toHaveBeenCalledExactlyOnceWith(
+				secret,
+				false,
+			);
+		});
+
+		it("re-enables the checked switch for retry after a failed disable", async () => {
+			const user = userEvent.setup();
+			const secret = MockUserSecrets[0];
+			const pending = createDeferred<undefined>();
+			const onToggleSecretEnabled = vi
+				.fn()
+				.mockReturnValueOnce(pending.promise);
+			renderComponent(<Loaded onToggleSecretEnabled={onToggleSecretEnabled} />);
+			const toggle = screen.getByRole("switch", {
+				name: `Toggle secret ${secret.name}`,
+			});
+			await user.click(toggle);
+			expect(toggle).toBeDisabled();
+			pending.reject(mockApiError({ message: "Failed to disable secret." }));
+			await waitFor(() => expect(toggle).toBeEnabled());
+			expect(toggle).toBeChecked();
+			await user.click(toggle);
+			expect(onToggleSecretEnabled).toHaveBeenNthCalledWith(2, secret, false);
+		});
+	});
+
+	describe("when file path delivery is disabled", () => {
+		it("requires an environment variable and omits file_path on create", async () => {
+			const user = userEvent.setup();
+			const onCreateSecret = vi.fn();
+			renderComponent(
+				<FilePathDisabledStatusAndCreate onCreateSecret={onCreateSecret} />,
+			);
+			const { dialog } = await openAddDialog(user);
+			await user.type(dialog.getByLabelText("Name"), "example-secret");
+			await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
+			const save = dialog.getByRole("button", { name: "Save" });
+			expect(save).toBeDisabled();
+			const env = dialog.getByLabelText("Environment variable");
+			expect(env).toBeRequired();
+			await user.type(env, "EXAMPLE_SECRET");
+			await user.click(save);
+			expect(onCreateSecret).toHaveBeenCalledExactlyOnceWith({
+				name: "example-secret",
+				env_name: "EXAMPLE_SECRET",
+				value: PLACEHOLDER_INPUT,
+			});
+		});
+
+		it("clears a blocked file path and disables the file-only secret atomically", async () => {
+			const user = userEvent.setup();
+			const fileOnlySecret = MockUserSecrets[1];
+			const onUpdateSecret = vi.fn();
+			renderComponent(
+				<FilePathDisabledStatusAndCreate onUpdateSecret={onUpdateSecret} />,
+			);
+			const { dialog } = await openSecretAction(
+				user,
+				fileOnlySecret,
+				"Edit secret",
+			);
+			const updateButton = dialog.getByRole("button", { name: "Update" });
+			expect(updateButton).toBeDisabled();
+			await user.click(
+				dialog.getByRole("button", { name: "Remove file path" }),
+			);
+			expect(updateButton).toBeEnabled();
+			await user.click(dialog.getByRole("button", { name: "Keep file path" }));
+			expect(updateButton).toBeDisabled();
+			await user.click(
+				dialog.getByRole("button", { name: "Remove file path" }),
+			);
+			await user.click(updateButton);
+			expect(onUpdateSecret).toHaveBeenCalledExactlyOnceWith(
+				fileOnlySecret.name,
+				{
+					file_path: "",
+					enabled: false,
+				},
+			);
+		});
+
+		it("blocks enabling a disabled file-only secret and allows adding an env var instead", async () => {
+			const user = userEvent.setup();
+			const onUpdateSecret = vi.fn();
+			const onToggleSecretEnabled = vi.fn();
+			const { rerender } = renderComponent(
+				<FilePathDisabledStatusAndCreate
+					onUpdateSecret={onUpdateSecret}
+					onToggleSecretEnabled={onToggleSecretEnabled}
+				/>,
+			);
+			const { name } = MockDisabledFileOnlyUserSecret;
+			const toggle = screen.getByRole("switch", {
+				name: `Toggle secret ${name}`,
+			});
+			expect(toggle).toBeDisabled();
+			await user.click(toggle);
+			const { dialog } = await openSecretAction(
+				user,
+				MockDisabledFileOnlyUserSecret,
+				"Edit secret",
+			);
+			await user.type(
+				dialog.getByLabelText("Environment variable"),
+				"LEGACY_KUBECONFIG",
+			);
+			await user.click(dialog.getByRole("button", { name: "Update" }));
+			expect(onUpdateSecret).toHaveBeenCalledExactlyOnceWith(name, {
+				env_name: "LEGACY_KUBECONFIG",
+			});
+			const mockUpdatedSecret = {
+				...MockDisabledFileOnlyUserSecret,
+				env_name: "LEGACY_KUBECONFIG",
+			};
+			rerender(
+				<FilePathDisabledStatusAndCreate
+					secrets={[mockUpdatedSecret]}
+					onToggleSecretEnabled={onToggleSecretEnabled}
+				/>,
+			);
+			await user.click(
+				screen.getByRole("switch", { name: `Toggle secret ${name}` }),
+			);
+			expect(onToggleSecretEnabled).toHaveBeenCalledExactlyOnceWith(
+				mockUpdatedSecret,
+				true,
+			);
 		});
 	});
 });
