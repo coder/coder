@@ -58,6 +58,7 @@ const mockChatOverview: ChatOverview = {
 				additions: 120,
 				deletions: 41,
 			},
+			isSelectable: true,
 		},
 	],
 	subagents: [
@@ -120,9 +121,13 @@ export const Full: Story = {};
 
 export const PullRequestMenu: Story = {
 	play: async ({ canvasElement }) => {
-		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: /#4821/ }),
-		);
+		const target = within(canvasElement).getByRole("button", { name: /#4821/ });
+		const { x, y, width, height } = target.getBoundingClientRect();
+		await userEvent.pointer({
+			keys: "[MouseRight]",
+			target,
+			coords: { clientX: x + width / 2, clientY: y + height / 2 },
+		});
 	},
 };
 

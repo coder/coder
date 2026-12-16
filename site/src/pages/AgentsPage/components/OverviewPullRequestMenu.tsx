@@ -1,60 +1,54 @@
 import { CopyIcon, ExternalLinkIcon } from "lucide-react";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "#/components/DropdownMenu/DropdownMenu";
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuTrigger,
+} from "#/components/ContextMenu/ContextMenu";
 import { toast } from "#/components/Toaster/toast";
-import { TooltipTrigger } from "#/components/Tooltip/Tooltip";
 import { useClipboard } from "#/hooks/useClipboard";
 import { parsePullRequestUrl } from "../utils/pullRequest";
 
 type OverviewPullRequestMenuProps = {
-	url: string;
-	className: string;
+	url: string | undefined;
 	children: React.ReactNode;
 };
 
-/** The whole overview row triggers the menu, except for direct-open shortcuts. */
+/** Adds a context menu and intercepts Cmd/Ctrl-click before the row opens its diff. */
 export const OverviewPullRequestMenu: React.FC<
 	OverviewPullRequestMenuProps
-> = ({ url, className, children }) => {
+> = ({ url, children }) => {
 	const { copyToClipboard } = useClipboard();
+	if (!url || !/^https?:\/\//i.test(url)) {
+		return children;
+	}
 	const openPullRequest = () => {
 		window.open(url, "_blank", "noopener,noreferrer");
 	};
 	return (
-		<DropdownMenu>
-			<TooltipTrigger asChild>
-				<DropdownMenuTrigger
-					className={className}
-					onPointerDown={(event) => {
-						// Radix opens on pointer down, before the shortcut click fires.
-						if (event.metaKey || event.ctrlKey) {
-							event.preventDefault();
-						}
-					}}
-					onClick={(event) => {
-						if (event.metaKey || event.ctrlKey) {
-							openPullRequest();
-						}
-					}}
-				>
-					{children}
-				</DropdownMenuTrigger>
-			</TooltipTrigger>
-			<DropdownMenuContent
-				align="start"
+		// Keep the focused row accessible while the menu opens over the card.
+		<ContextMenu modal={false}>
+			<ContextMenuTrigger
+				className="contents"
+				onClickCapture={(event) => {
+					if (event.metaKey || event.ctrlKey) {
+						event.stopPropagation();
+						openPullRequest();
+					}
+				}}
+			>
+				{children}
+			</ContextMenuTrigger>
+			<ContextMenuContent
 				// Otherwise the overlay treats the portaled menu as an outside
 				// press and unmounts it before the item can be selected.
 				onPointerDown={(event) => event.stopPropagation()}
 			>
-				<DropdownMenuItem onSelect={openPullRequest}>
+				<ContextMenuItem onSelect={openPullRequest}>
 					<ExternalLinkIcon aria-hidden />
 					{parsePullRequestUrl(url) ? "Open on GitHub" : "Open pull request"}
-				</DropdownMenuItem>
-				<DropdownMenuItem
+				</ContextMenuItem>
+				<ContextMenuItem
 					onSelect={async () => {
 						if (await copyToClipboard(url)) {
 							toast.success("Link copied to clipboard.");
@@ -63,8 +57,8 @@ export const OverviewPullRequestMenu: React.FC<
 				>
 					<CopyIcon aria-hidden />
 					Copy link
-				</DropdownMenuItem>
-			</DropdownMenuContent>
-		</DropdownMenu>
+				</ContextMenuItem>
+			</ContextMenuContent>
+		</ContextMenu>
 	);
 };

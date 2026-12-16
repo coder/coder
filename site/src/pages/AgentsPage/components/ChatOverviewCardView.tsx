@@ -51,7 +51,7 @@ import {
 	getPRIconConfig,
 } from "./ChatsSidebar/tree/statusConfig";
 import { DiffStatBadge } from "./DiffViewer/DiffStats";
-import type { DiffStats, GitView } from "./GitPanel/gitViews";
+import { type DiffStats, type GitView, viewIdFor } from "./GitPanel/gitViews";
 import { OverviewPullRequestMenu } from "./OverviewPullRequestMenu";
 
 const OVERVIEW_MAX_LIST_ROWS = 3;
@@ -71,6 +71,8 @@ type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
 type OverviewPullRequest = {
 	number: string;
 	status: ChatDiffStatus;
+	/** Whether the Git panel can open this pull request's diff. */
+	isSelectable: boolean;
 };
 
 type OverviewRepo = DiffStats & {
@@ -122,7 +124,7 @@ type ChatOverviewCardViewProps = {
 
 /**
  * A repository without changes is plain text, because the Git panel has
- * nothing to show for it. PRs without an HTTP or HTTPS link are plain text too.
+ * nothing to show for it. So is a pull request the Git panel cannot select.
  */
 export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	ref,
@@ -198,27 +200,35 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			<OverviewListSection
 				{...getSectionProps("pull_requests")}
 				items={overview.pullRequests}
-				render={({ number, status }) => {
+				render={({ number, status, isSelectable }) => {
 					const iconConfig = getPRIconConfig(status);
 					return (
-						<OverviewRow
+						<OverviewPullRequestMenu
 							key={status.url ?? number}
-							icon={iconConfig?.icon ?? GitBranchIcon}
-							iconClassName={iconConfig?.className}
-							iconLabel={iconConfig?.label}
-							label={`#${number} ${status.pull_request_title || "Pull request"}`}
-							detail={
-								<DiffStatBadge
-									additions={status.additions}
-									deletions={status.deletions}
-								/>
-							}
-							prUrl={
-								status.url && /^https?:\/\//i.test(status.url)
-									? status.url
-									: undefined
-							}
-						/>
+							url={isSelectable ? status.url : undefined}
+						>
+							<OverviewRow
+								icon={iconConfig?.icon ?? GitBranchIcon}
+								iconClassName={iconConfig?.className}
+								iconLabel={iconConfig?.label}
+								label={`#${number} ${status.pull_request_title || "Pull request"}`}
+								detail={
+									<DiffStatBadge
+										additions={status.additions}
+										deletions={status.deletions}
+									/>
+								}
+								onClick={
+									isSelectable
+										? () =>
+												onOpenTarget({
+													tabId: "git",
+													view: { type: "remote", refId: viewIdFor(status) },
+												})
+										: undefined
+								}
+							/>
+						</OverviewPullRequestMenu>
 					);
 				}}
 			/>
@@ -432,14 +442,10 @@ type OverviewRowProps = {
 	label: string;
 	subtitle?: string;
 	detail?: React.ReactNode;
-} & (
-	| { onClick?: () => void; to?: never; prUrl?: never }
-	| { to: string; onClick?: never; prUrl?: never }
-	| { prUrl: string | undefined; onClick?: never; to?: never }
-);
+} & ({ onClick?: () => void; to?: never } | { to: string; onClick?: never });
 
 /**
- * Rows can open a panel, navigate, show a PR menu, or render plain text. A
+ * A button with `onClick`, a link with `to`, or plain text with neither. A
  * button's or link's label and subtitle truncate, and a tooltip shows them in
  * full only when they are cut off, so a row that fits gets no accessible
  * description that repeats its name. Plain text wraps instead and takes no
@@ -454,7 +460,6 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 	detail,
 	onClick,
 	to,
-	prUrl,
 }) => {
 	const [isTruncated, setIsTruncated] = useState(false);
 	// ResizeObserver fires once on observe, which doubles as the first check.
@@ -474,8 +479,7 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 		observer.observe(element);
 		return () => observer.disconnect();
 	};
-	const isInteractive =
-		onClick !== undefined || to !== undefined || prUrl !== undefined;
+	const isInteractive = onClick !== undefined || to !== undefined;
 	const textClassName = isInteractive ? "truncate" : "break-words";
 	const content = (
 		<>
@@ -511,27 +515,21 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 	);
 	return (
 		<Tooltip open={isTruncated ? undefined : false}>
-			{prUrl ? (
-				<OverviewPullRequestMenu url={prUrl} className={interactiveClassName}>
-					{content}
-				</OverviewPullRequestMenu>
-			) : (
-				<TooltipTrigger asChild>
-					{to !== undefined ? (
-						<Link to={to} className={interactiveClassName}>
-							{content}
-						</Link>
-					) : (
-						<button
-							type="button"
-							onClick={onClick}
-							className={interactiveClassName}
-						>
-							{content}
-						</button>
-					)}
-				</TooltipTrigger>
-			)}
+			<TooltipTrigger asChild>
+				{to !== undefined ? (
+					<Link to={to} className={interactiveClassName}>
+						{content}
+					</Link>
+				) : (
+					<button
+						type="button"
+						onClick={onClick}
+						className={interactiveClassName}
+					>
+						{content}
+					</button>
+				)}
+			</TooltipTrigger>
 			<TooltipContent side="left" className="max-w-xs">
 				<p className="m-0 break-words">{label}</p>
 				{subtitle && (

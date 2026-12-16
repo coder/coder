@@ -23,6 +23,7 @@ import {
 	ChatOverviewCardView,
 	type OverviewTarget,
 } from "./ChatOverviewCardView";
+import { viewIdFor } from "./GitPanel/gitViews";
 
 const mockChatOverview: ChatOverview = {
 	cost: { total_cost_micros: 1_250_000, unpriced_request_count: 0 },
@@ -40,6 +41,7 @@ const mockChatOverview: ChatOverview = {
 		{
 			number: "123",
 			status: { ...MockChatDiffStatus, pull_request_title: "Queue jobs" },
+			isSelectable: true,
 		},
 	],
 	subagents: [{ id: "child-1", title: "Find the flake", status: "running" }],
@@ -159,6 +161,36 @@ describe("ChatOverviewCardView live section order", () => {
 });
 
 describe("ChatOverviewCardView", () => {
+	it("opens the PR diff from the keyboard", async () => {
+		const user = userEvent.setup();
+		const { onOpenTarget } = renderCard();
+		screen.getByRole("button", { name: /#123 Queue jobs/ }).focus();
+		await user.keyboard("{Enter}");
+		expect(onOpenTarget).toHaveBeenCalledExactlyOnceWith({
+			tabId: "git",
+			view: { type: "remote", refId: viewIdFor(MockChatDiffStatus) },
+		});
+	});
+
+	it("opens the PR on GitHub from the context menu", async () => {
+		const user = userEvent.setup();
+		const open = vi.spyOn(window, "open").mockReturnValue(null);
+		const { onOpenTarget } = renderCard();
+		await user.pointer({
+			keys: "[MouseRight]",
+			target: screen.getByRole("button", { name: /#123 Queue jobs/ }),
+		});
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Open on GitHub" }),
+		);
+		expect(open).toHaveBeenCalledExactlyOnceWith(
+			MockChatDiffStatus.url,
+			"_blank",
+			"noopener,noreferrer",
+		);
+		expect(onOpenTarget).not.toHaveBeenCalled();
+	});
+
 	it.each(["Meta", "Control"])(
 		"opens the PR directly on %s-click",
 		async (key) => {
@@ -173,7 +205,6 @@ describe("ChatOverviewCardView", () => {
 				"noopener,noreferrer",
 			);
 			expect(onOpenTarget).not.toHaveBeenCalled();
-			screen.getByRole("button", { name: /#123 Queue jobs/, expanded: false });
 		},
 	);
 

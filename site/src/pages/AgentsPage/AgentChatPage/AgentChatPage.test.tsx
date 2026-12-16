@@ -20,7 +20,6 @@ import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
 	MockChat,
-	MockChatAttachment,
 	MockChatDiffStatus,
 	MockChatMessage,
 	MockChatQueuedMessage,
@@ -126,14 +125,6 @@ const mockOlderMessages = () =>
 		queued_messages: [],
 		has_more: true,
 	});
-
-const mockChatWithAttachment = () => {
-	mockChatPageApi(MockChat);
-	mockOlderMessages();
-	vi.spyOn(API.experimental, "getChatAttachments").mockResolvedValue({
-		attachments: [MockChatAttachment],
-	});
-};
 
 const renderChatPage = (chat: Chat) =>
 	renderWithAuth(<Outlet context={outletContext} />, {
@@ -426,20 +417,18 @@ describe("AgentChatPage", () => {
 	});
 
 	it("focuses a row's panel tab and keeps the docked overview card beside a chat that still has room", async () => {
-		mockChatWithAttachment();
+		mockChatPageApi(mockPullRequestChat);
 		mockWideChat();
 		const updatePreferences = vi.spyOn(API, "updateUserPreferenceSettings");
 		const user = userEvent.setup();
-		renderChatPage(MockChat);
+		renderChatPage(mockPullRequestChat);
 		await waitForLoadedChat();
 
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
-		await user.click(
-			await within(card).findByRole("button", { name: /notes\.txt/ }),
-		);
-		expect(screen.getByRole("tab", { name: "Summary" })).toHaveFocus();
+		await user.click(within(card).getByRole("button", { name: /#123/ }));
+		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
 		screen.getByRole("button", { name: "Toggle panel", expanded: true });
 		await findOverviewToggle({ expanded: true });
 		expect(updatePreferences).not.toHaveBeenCalled();
@@ -523,25 +512,25 @@ describe("AgentChatPage", () => {
 	});
 
 	it("closes the overview card on top of the chat when a row opens the panel, and keeps it when the panel is already open", async () => {
-		mockChatWithAttachment();
+		mockChatPageApi(mockPullRequestChat);
 		const user = userEvent.setup();
-		renderChatPage(MockChat);
+		renderChatPage(mockPullRequestChat);
 		await waitForLoadedChat();
-		const clickAttachmentRow = async () =>
+		const clickPullRequestRow = async () =>
 			user.click(
-				await within(
+				within(
 					await screen.findByRole("complementary", { name: "Overview" }),
-				).findByRole("button", { name: /notes\.txt/ }),
+				).getByRole("button", { name: /#123/ }),
 			);
 
 		await user.click(await findOverviewToggle({ expanded: false }));
-		await clickAttachmentRow();
-		expect(screen.getByRole("tab", { name: "Summary" })).toHaveFocus();
+		await clickPullRequestRow();
+		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
 		await findOverviewToggle({ expanded: false });
 
 		await user.click(await findOverviewToggle({ expanded: false }));
-		await clickAttachmentRow();
-		expect(screen.getByRole("tab", { name: "Summary" })).toHaveFocus();
+		await clickPullRequestRow();
+		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
 		await findOverviewToggle({ expanded: true });
 	});
 
@@ -561,7 +550,7 @@ describe("AgentChatPage", () => {
 		expect(await findPanelToggle(false)).toHaveFocus();
 	});
 
-	it("copies the selected overview pull request's link without opening the Git panel", async () => {
+	it("opens a pull request row's diff in the Git tab", async () => {
 		const mockOtherRef = {
 			...MockChatDiffStatus,
 			git_branch: "feat/other",
@@ -574,26 +563,55 @@ describe("AgentChatPage", () => {
 			diff_statuses: [mockOtherRef, MockChatDiffStatus],
 		};
 		mockChatPageApi(mockTwoPullRequestsChat);
+		mockWideChat();
+		const getDiff = vi
+			.spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValue({ chat_id: mockTwoPullRequestsChat.id });
 		const user = userEvent.setup();
-		const writeText = vi.spyOn(navigator.clipboard, "writeText");
 		renderChatPage(mockTwoPullRequestsChat);
 		await waitForLoadedChat();
-		await user.click(await findOverviewToggle({ expanded: false }));
 
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
 		await user.click(within(card).getByRole("button", { name: /#23020/ }));
 
+		await waitFor(() =>
+			expect(getDiff).toHaveBeenLastCalledWith(
+				mockTwoPullRequestsChat.id,
+				expect.objectContaining({
+					remote_origin: mockOtherRef.remote_origin,
+					git_branch: mockOtherRef.git_branch,
+				}),
+				expect.any(AbortSignal),
+			),
+		);
+		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
+			"href",
+			mockOtherRef.url,
+		);
+	});
+
+	it("copies a PR link from the overview context menu without opening the panel", async () => {
+		mockChatPageApi(mockPullRequestChat);
+		const user = userEvent.setup();
+		const writeText = vi.spyOn(navigator.clipboard, "writeText");
+		renderChatPage(mockPullRequestChat);
+		await waitForLoadedChat();
+		await user.click(await findOverviewToggle({ expanded: false }));
+		const card = await screen.findByRole("complementary", { name: "Overview" });
+		await user.pointer({
+			keys: "[MouseRight]",
+			target: within(card).getByRole("button", { name: /#123/ }),
+		});
 		await user.click(
 			await screen.findByRole("menuitem", { name: "Copy link" }),
 		);
-		expect(writeText).toHaveBeenCalledExactlyOnceWith(mockOtherRef.url);
+		expect(writeText).toHaveBeenCalledExactlyOnceWith(MockChatDiffStatus.url);
 		screen.getByRole("button", { name: "Toggle panel", expanded: false });
 	});
 
-	it("opens a legacy pull request on GitHub even when the Git panel cannot select it", async () => {
-		const open = vi.spyOn(window, "open").mockReturnValue(null);
+	it("leaves a pull request row the Git panel cannot select as text", async () => {
 		const mockLegacyRef = {
 			...MockChatDiffStatus,
 			remote_origin: "",
@@ -615,15 +633,10 @@ describe("AgentChatPage", () => {
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
-		await user.click(within(card).getByRole("button", { name: /#23019/ }));
-		await user.click(
-			await screen.findByRole("menuitem", { name: "Open on GitHub" }),
-		);
-		expect(open).toHaveBeenCalledExactlyOnceWith(
-			mockLegacyRef.url,
-			"_blank",
-			"noopener,noreferrer",
-		);
+		await user.click(within(card).getByText(/#23019/));
+
+		expect(screen.getByRole("tab", { name: "Git" })).not.toHaveFocus();
+		screen.getByRole("button", { name: "Toggle panel", expanded: false });
 	});
 
 	it("retries the overview card's earlier attachments after a failure", async () => {
