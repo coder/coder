@@ -777,13 +777,14 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 			return codersdk.WithQueryParam("oidc_merge_state", statePrefix+uuid.NewString())
 		}
 		for _, tc := range []struct {
-			name   string
-			start  func(ctx context.Context, t *testing.T, f *flow) string
-			status int
+			name        string
+			start       func(ctx context.Context, t *testing.T, f *flow) string
+			status      int
+			keepsCookie bool
 		}{
 			{"NoCookie", func(ctx context.Context, t *testing.T, f *flow) string {
 				return getStart(ctx, t, f.browser, startPath, forgedState())
-			}, http.StatusBadRequest},
+			}, http.StatusBadRequest, false},
 			{"AlteredCookie", func(ctx context.Context, t *testing.T, f *flow) string {
 				state := postStart(ctx, t, f.browser, browserID, f.starter.ID.String())
 				for _, cookie := range f.browser.HTTPClient.Jar.Cookies(f.browser.URL) {
@@ -801,25 +802,25 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 					}})
 				}
 				return state
-			}, http.StatusBadRequest},
+			}, http.StatusBadRequest, true},
 			{"CookieOfAnotherProvider", func(ctx context.Context, t *testing.T, f *flow) string {
 				return postStart(ctx, t, f.browser, otherID, f.account.ID.String())
-			}, http.StatusBadRequest},
+			}, http.StatusBadRequest, true},
 			{"CookieOfAnotherState", func(ctx context.Context, t *testing.T, f *flow) string {
 				postStart(ctx, t, f.browser, browserID, f.account.ID.String())
 				return getStart(ctx, t, f.browser, startPath, forgedState())
-			}, http.StatusBadRequest},
+			}, http.StatusBadRequest, true},
 			{"AnotherUserSignedIn", func(ctx context.Context, t *testing.T, f *flow) string {
 				state := postStart(ctx, t, f.browser, browserID, f.account.ID.String())
 				f.browser.SetSessionToken(ownerClient.SessionToken())
 				return state
-			}, http.StatusForbidden},
+			}, http.StatusForbidden, false},
 			{"StarterLostPermission", func(ctx context.Context, t *testing.T, f *flow) string {
 				state := postStart(ctx, t, f.browser, browserID, f.account.ID.String())
 				_, err := ownerClient.UpdateUserRoles(ctx, f.starter.ID.String(), codersdk.UpdateRoles{Roles: []string{}})
 				require.NoError(t, err)
 				return state
-			}, http.StatusForbidden},
+			}, http.StatusForbidden, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -838,9 +839,10 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				})
 				require.ErrorIs(t, err, sql.ErrNoRows)
 				require.False(t, connected(ctx, t, f.browser, browserID), "a refused flow must not fall back to the caller")
-				for _, cookie := range f.browser.HTTPClient.Jar.Cookies(f.browser.URL) {
-					require.NotEqual(t, codersdk.ExternalAuthConnectCookie, cookie.Name, "a refused flow must delete its cookie")
-				}
+				keptCookie := slices.ContainsFunc(f.browser.HTTPClient.Jar.Cookies(f.browser.URL), func(cookie *http.Cookie) bool {
+					return cookie.Name == codersdk.ExternalAuthConnectCookie
+				})
+				require.Equal(t, tc.keepsCookie, keptCookie, "a refused flow must delete its own cookie and no other flow's")
 			})
 		}
 	})

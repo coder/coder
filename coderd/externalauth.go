@@ -453,12 +453,6 @@ func (api *API) externalAuthCallbackAccount(rw http.ResponseWriter, r *http.Requ
 	}
 
 	cookie, err := r.Cookie(codersdk.ExternalAuthConnectCookie)
-	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
-		Name:     codersdk.ExternalAuthConnectCookie,
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-	}))
 	var claims externalAuthConnectClaims
 	if err == nil {
 		err = jwtutils.Verify(ctx, api.ExternalAuthConnectKeyCache, cookie.Value, &claims, jwtutils.WithVerifyExpected(jwt.Expected{
@@ -476,6 +470,14 @@ func (api *API) externalAuthCallbackAccount(rw http.ResponseWriter, r *http.Requ
 		})
 		return uuid.Nil, "", false
 	}
+	// A cookie that fails the checks above may belong to a newer flow, so
+	// only the flow that owns the cookie clears it.
+	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
+		Name:     codersdk.ExternalAuthConnectCookie,
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+	}))
 	username, ok := api.authorizeConnectionCallback(rw, r, claims.StartedBy, claims.AccountID)
 	return claims.AccountID, username, ok
 }
