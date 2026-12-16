@@ -197,7 +197,10 @@ func (b *Broker) buildSeededTemplate(t TBSubset, templateDBName string, seed tem
 			return err
 		}
 		switch pqErr.Code {
-		case "42P04": // duplicate_database: another process built it first.
+		case "42P04", "23505":
+			// Another process built it first. PostgreSQL reports
+			// duplicate_database, or unique_violation on pg_database if
+			// both renames ran at once.
 			return nil
 		case "55006": // object_in_use
 			select {
