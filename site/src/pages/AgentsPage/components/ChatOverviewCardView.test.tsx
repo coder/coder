@@ -7,6 +7,7 @@ import {
 	within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { MemoryRouter } from "react-router";
 import type { ChatStatus } from "#/api/typesGenerated";
 import { TooltipProvider } from "#/components/Tooltip/Tooltip";
@@ -14,6 +15,8 @@ import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
+import { server } from "#/testHelpers/server";
+import type { OverviewAttachment } from "../utils/overviewAttachments";
 import {
 	type OverviewSectionId,
 	overviewSectionIds,
@@ -49,11 +52,42 @@ const mockChatOverview: ChatOverview = {
 		{
 			key: "1:0",
 			role: "assistant",
+			source: "agent",
 			file: { type: "file", media_type: "text/html", name: "plan.html" },
 			href: "/files/plan.html",
 		},
 	],
+	hasEvictedAttachments: false,
 };
+
+const mockNotes: OverviewAttachment = {
+	key: "notes.md",
+	role: "assistant",
+	source: "agent",
+	file: {
+		type: "file",
+		media_type: "text/markdown",
+		name: "notes.md",
+		file_id: "notes.md",
+	},
+	href: "/files/notes.md",
+};
+
+const mockScreenshot: OverviewAttachment = {
+	...mockNotes,
+	key: "queue.png",
+	file: { ...mockNotes.file, media_type: "image/png", name: "queue.png" },
+	href: "/files/queue.png",
+};
+
+const mockReports: OverviewAttachment[] = ["q1.pdf", "q2.pdf", "q3.pdf"].map(
+	(name) => ({
+		...mockNotes,
+		key: name,
+		file: { ...mockNotes.file, media_type: "application/pdf", name },
+		href: `/files/${name}`,
+	}),
+);
 
 const mockCleanRepo: ChatOverview["repos"][number] = {
 	root: "/home/coder/clean",
@@ -176,7 +210,6 @@ describe("ChatOverviewCardView", () => {
 				view: { type: "remote", refId: viewIdFor(MockChatDiffStatus) },
 			},
 		},
-		{ name: /plan\.html/, target: { tabId: "summary" } },
 	])(
 		"opens $target.tabId from the row named $name",
 		async ({ name, target }) => {
@@ -193,7 +226,7 @@ describe("ChatOverviewCardView", () => {
 		{ name: "Repositories", section: "repositories" },
 		{ name: "Pull requests", section: "pull_requests" },
 		{ name: /^Subagents/, section: "subagents" },
-		{ name: "Attachments", section: "attachments" },
+		{ name: "1 attachment", section: "attachments" },
 	])(
 		"toggles the $section section from its heading",
 		async ({ name, section }) => {
@@ -357,6 +390,7 @@ describe("ChatOverviewCardView", () => {
 				collapsedSections={[]}
 				onToggleSection={vi.fn()}
 				earlierAttachmentsRequest={{
+					isLoading: false,
 					error: new Error("Failed to get chat attachments."),
 					isRetrying: false,
 					retry,
@@ -369,4 +403,43 @@ describe("ChatOverviewCardView", () => {
 		await user.click(within(section).getByRole("button", { name: "Retry" }));
 		expect(retry).toHaveBeenCalledOnce();
 	});
+});
+
+describe("ChatOverviewCardView attachments", () => {
+	it("loads a text file's contents when its row is selected", async () => {
+		const user = userEvent.setup();
+		const onTextRequest = vi.fn();
+		server.use(
+			http.get("/api/v2/chats/files/notes.md", () => {
+				onTextRequest();
+				return HttpResponse.text("# Notes");
+			}),
+		);
+		renderCard({ ...mockChatOverview, attachments: [mockNotes] });
+
+		await user.click(screen.getByRole("button", { name: "notes.md" }));
+
+		await waitFor(() => expect(onTextRequest).toHaveBeenCalledOnce());
+	});
+
+	it.each([
+		{ focused: "preview", role: "button", name: "View queue.png" },
+		{ focused: "download", role: "link", name: "Download queue.png" },
+	])(
+		"moves the focus from an image that fails to load to its file row, past the cap, from its $focused",
+		({ role, name }) => {
+			renderCard({
+				...mockChatOverview,
+				attachments: [...mockReports, mockScreenshot],
+			});
+			const thumbnail = screen.getByRole("button", { name: "View queue.png" });
+			act(() => screen.getByRole(role, { name }).focus());
+
+			fireEvent.error(within(thumbnail).getByRole("img"));
+
+			expect(
+				screen.getByRole("link", { name: "Download queue.png" }),
+			).toHaveFocus();
+		},
+	);
 });
