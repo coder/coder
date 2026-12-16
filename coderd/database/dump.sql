@@ -324,7 +324,10 @@ CREATE TYPE api_key_scope AS ENUM (
     'ai_model_config:create',
     'ai_model_config:read',
     'ai_model_config:update',
-    'ai_model_config:delete'
+    'ai_model_config:delete',
+    'database_migration_attempt:*',
+    'database_migration_attempt:read',
+    'database_migration_attempt:update'
 );
 
 CREATE TYPE app_sharing_level AS ENUM (
@@ -708,7 +711,9 @@ CREATE TYPE resource_type AS ENUM (
     'chat_organization_system_prompt',
     'chat_project_instructions',
     'organization_skill',
-    'chat_project_skill'
+    'chat_project_skill',
+    'chat_organization_model_override',
+    'chat_user_model_override'
 );
 
 CREATE TYPE shareable_workspace_owners AS ENUM (
@@ -956,6 +961,36 @@ BEGIN
         RETURN OLD;
     END IF;
     RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION bump_workspace_quota_fence_on_build_cost() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	INSERT INTO workspace_quota_fences (owner_id, organization_id)
+	SELECT
+		workspaces.owner_id,
+		workspaces.organization_id
+	FROM
+		workspaces
+	WHERE
+		workspaces.id = NEW.workspace_id
+	ON CONFLICT (owner_id, organization_id)
+	DO UPDATE SET version = workspace_quota_fences.version + 1;
+	RETURN NULL;
+END;
+$$;
+
+CREATE FUNCTION bump_workspace_quota_fence_on_owner_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	INSERT INTO workspace_quota_fences (owner_id, organization_id)
+	VALUES (NEW.owner_id, NEW.organization_id)
+	ON CONFLICT (owner_id, organization_id)
+	DO UPDATE SET version = workspace_quota_fences.version + 1;
+	RETURN NULL;
 END;
 $$;
 
@@ -3001,6 +3036,44 @@ COMMENT ON COLUMN custom_roles.id IS 'Custom roles ID is used purely for auditin
 
 COMMENT ON COLUMN custom_roles.is_system IS 'System roles are managed by Coder and cannot be modified or deleted by users.';
 
+CREATE TABLE database_migration_attempts (
+    id uuid NOT NULL,
+    coder_version text NOT NULL,
+    initial_schema_version bigint NOT NULL,
+    target_schema_version bigint NOT NULL,
+    final_schema_version bigint,
+    started_at timestamp with time zone NOT NULL,
+    finished_at timestamp with time zone,
+    lock_wait_ms bigint DEFAULT 0 NOT NULL,
+    applied integer DEFAULT 0 NOT NULL,
+    failed_version bigint,
+    failed_sqlstate text,
+    transaction_id xid8,
+    transaction_status text,
+    system_identifier bigint NOT NULL
+);
+
+COMMENT ON TABLE database_migration_attempts IS 'One row per Coder start that applied database migrations. Written outside the migration transaction, so failed attempts are kept. An empty finished_at means the instance was stopped during the attempt.';
+
+COMMENT ON COLUMN database_migration_attempts.initial_schema_version IS 'Schema version before the attempt, 0 on an empty database.';
+
+COMMENT ON COLUMN database_migration_attempts.final_schema_version IS 'Schema version saved in PostgreSQL after the attempt. NULL when unknown.';
+
+COMMENT ON COLUMN database_migration_attempts.transaction_id IS 'ID of the migration transaction, used to find out how an interrupted attempt ended.';
+
+COMMENT ON COLUMN database_migration_attempts.transaction_status IS 'pg_xact_status of the migration transaction. NULL until known.';
+
+COMMENT ON COLUMN database_migration_attempts.system_identifier IS 'pg_control_system().system_identifier of the server that ran the migration. transaction_id is only looked up on that server.';
+
+CREATE TABLE database_migration_versions (
+    attempt_id uuid NOT NULL,
+    version bigint NOT NULL,
+    name text NOT NULL,
+    duration_ms bigint NOT NULL
+);
+
+COMMENT ON TABLE database_migration_versions IS 'Duration of each migration that a committed attempt applied.';
+
 CREATE TABLE dbcrypt_keys (
     number integer NOT NULL,
     active_key_digest text,
@@ -4809,6 +4882,16 @@ CREATE SEQUENCE workspace_proxies_region_id_seq
 
 ALTER SEQUENCE workspace_proxies_region_id_seq OWNED BY workspace_proxies.region_id;
 
+CREATE TABLE workspace_quota_fences (
+    owner_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    version bigint DEFAULT 0 NOT NULL
+);
+
+COMMENT ON TABLE workspace_quota_fences IS 'One row per owner and organization that orders concurrent workspace quota commits. Quota commits lock the row, and triggers on workspace_builds and workspaces bump it whenever a build cost or a workspace owner changes.';
+
+COMMENT ON COLUMN workspace_quota_fences.version IS 'Incremented on every update. Only the update itself matters; the value is informational.';
+
 CREATE TABLE workspace_resource_metadata (
     workspace_resource_id uuid NOT NULL,
     key character varying(1024) NOT NULL,
@@ -5058,6 +5141,12 @@ ALTER TABLE ONLY crypto_keys
 
 ALTER TABLE ONLY custom_roles
     ADD CONSTRAINT custom_roles_unique_key UNIQUE (name, organization_id);
+
+ALTER TABLE ONLY database_migration_attempts
+    ADD CONSTRAINT database_migration_attempts_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY database_migration_versions
+    ADD CONSTRAINT database_migration_versions_pkey PRIMARY KEY (attempt_id, version);
 
 ALTER TABLE ONLY dbcrypt_keys
     ADD CONSTRAINT dbcrypt_keys_active_key_digest_key UNIQUE (active_key_digest);
@@ -5370,6 +5459,9 @@ ALTER TABLE ONLY workspace_proxies
 
 ALTER TABLE ONLY workspace_proxies
     ADD CONSTRAINT workspace_proxies_region_id_unique UNIQUE (region_id);
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_pkey PRIMARY KEY (owner_id, organization_id);
 
 ALTER TABLE ONLY workspace_resource_metadata
     ADD CONSTRAINT workspace_resource_metadata_name UNIQUE (workspace_resource_id, key);
@@ -5846,6 +5938,10 @@ CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_insert AFTER IN
 
 CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_update AFTER UPDATE OF content, model_config_id, "position", created_by, editing_since ON chat_queued_messages FOR EACH ROW EXECUTE FUNCTION bump_chat_queue_version_on_queued_message_change();
 
+CREATE TRIGGER trigger_bump_workspace_quota_fence_on_build_cost AFTER UPDATE OF daily_cost ON workspace_builds FOR EACH ROW WHEN ((old.daily_cost IS DISTINCT FROM new.daily_cost)) EXECUTE FUNCTION bump_workspace_quota_fence_on_build_cost();
+
+CREATE CONSTRAINT TRIGGER trigger_bump_workspace_quota_fence_on_owner_change AFTER UPDATE OF owner_id ON workspaces DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.owner_id IS DISTINCT FROM new.owner_id)) EXECUTE FUNCTION bump_workspace_quota_fence_on_owner_change();
+
 CREATE TRIGGER trigger_delete_chat_project_user_acl_on_org_member_delete BEFORE DELETE ON organization_members FOR EACH ROW EXECUTE FUNCTION delete_chat_project_user_acl_on_org_member_delete();
 
 CREATE TRIGGER trigger_delete_group_members_on_org_member_delete BEFORE DELETE ON organization_members FOR EACH ROW EXECUTE FUNCTION delete_group_members_on_org_member_delete();
@@ -6126,6 +6222,9 @@ ALTER TABLE ONLY connection_logs
 
 ALTER TABLE ONLY crypto_keys
     ADD CONSTRAINT crypto_keys_secret_key_id_fkey FOREIGN KEY (secret_key_id) REFERENCES dbcrypt_keys(active_key_digest);
+
+ALTER TABLE ONLY database_migration_versions
+    ADD CONSTRAINT database_migration_versions_attempt_id_fkey FOREIGN KEY (attempt_id) REFERENCES database_migration_attempts(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY external_auth_links
     ADD CONSTRAINT external_auth_links_oauth_extra_key_id_fkey FOREIGN KEY (oauth_extra_key_id) REFERENCES dbcrypt_keys(active_key_digest);
@@ -6468,6 +6567,12 @@ ALTER TABLE ONLY workspace_builds
 
 ALTER TABLE ONLY workspace_modules
     ADD CONSTRAINT workspace_modules_job_id_fkey FOREIGN KEY (job_id) REFERENCES provisioner_jobs(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_resource_metadata
     ADD CONSTRAINT workspace_resource_metadata_workspace_resource_id_fkey FOREIGN KEY (workspace_resource_id) REFERENCES workspace_resources(id) ON DELETE CASCADE;

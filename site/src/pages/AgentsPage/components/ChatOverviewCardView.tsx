@@ -20,7 +20,10 @@ import {
 	moveOverviewSection,
 	type OverviewSectionId,
 } from "../utils/overviewSections";
-import { refocusKeyboardSortableDrag } from "../utils/sortableDrag";
+import {
+	clickableHandleDragSensors,
+	refocusKeyboardSortableDrag,
+} from "../utils/sortableDrag";
 import {
 	ChatOverviewCardAttachments,
 	type OverviewEarlierAttachmentsRequest,
@@ -45,7 +48,7 @@ import {
 	getPRIconConfig,
 } from "./ChatsSidebar/tree/statusConfig";
 import { DiffStatBadge } from "./DiffViewer/DiffStats";
-import type { DiffStats } from "./GitPanel/gitViews";
+import { type DiffStats, type GitView, viewIdFor } from "./GitPanel/gitViews";
 
 /**
  * Subagent rows the card shows, with no toggle: a chat can have 100+
@@ -53,10 +56,17 @@ import type { DiffStats } from "./GitPanel/gitViews";
  */
 const OVERVIEW_MAX_SUBAGENT_ROWS = 5;
 
-/** Where a card row leads: the right panel tab that holds its details. */
-export type OverviewTarget = { tabId: "git" };
+/** Where a card row leads: the Git tab in the right panel, and its view. */
+export type OverviewTarget = { tabId: "git"; view: GitView };
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
+
+type OverviewPullRequest = {
+	number: string;
+	status: ChatDiffStatus;
+	/** Whether the Git panel can open this pull request's diff. */
+	isSelectable: boolean;
+};
 
 type OverviewRepo = DiffStats & {
 	root: string;
@@ -78,7 +88,7 @@ export type ChatOverview = {
 	/** Absent while the chat has no workspace, or it is still loading. */
 	workspace?: OverviewWorkspace;
 	repos: OverviewRepo[];
-	pullRequests: Array<{ number: string; status: ChatDiffStatus }>;
+	pullRequests: OverviewPullRequest[];
 	/** Child chats, with their live status. */
 	subagents: OverviewSubagent[];
 	/** The files still stored for the chat's messages, newest first. */
@@ -106,7 +116,7 @@ type ChatOverviewCardViewProps = {
 
 /**
  * A repository without changes is plain text, because the Git panel has
- * nothing to show for it.
+ * nothing to show for it. So is a pull request the Git panel cannot select.
  */
 export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	ref,
@@ -167,7 +177,11 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 						detail={<RepoDiffStat {...repo} />}
 						onClick={
 							hasChanges(repo)
-								? () => onOpenTarget({ tabId: "git" })
+								? () =>
+										onOpenTarget({
+											tabId: "git",
+											view: { type: "local", repoRoot: repo.root },
+										})
 								: undefined
 						}
 					/>
@@ -178,7 +192,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			<OverviewListSection
 				{...getSectionProps("pull_requests")}
 				items={overview.pullRequests}
-				render={({ number, status }) => {
+				render={({ number, status, isSelectable }) => {
 					const iconConfig = getPRIconConfig(status);
 					return (
 						<OverviewRow
@@ -193,7 +207,15 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 									deletions={status.deletions}
 								/>
 							}
-							onClick={() => onOpenTarget({ tabId: "git" })}
+							onClick={
+								isSelectable
+									? () =>
+											onOpenTarget({
+												tabId: "git",
+												view: { type: "remote", refId: viewIdFor(status) },
+											})
+									: undefined
+							}
 						/>
 					);
 				}}
@@ -232,6 +254,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			/>
 
 			<DragDropProvider
+				sensors={clickableHandleDragSensors}
 				plugins={(defaults) => [
 					...defaults.filter((plugin) => plugin !== Accessibility),
 					overviewSectionDragAccessibility,
@@ -276,14 +299,14 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	subagents,
 	...sectionProps
 }) => {
-	const nonIdleCount = subagents.filter(({ status }) => !isIdle(status)).length;
+	const activeCount = subagents.filter(({ status }) => !isIdle(status)).length;
 	const mostUrgentFirst = subagents.toSorted(
 		(a, b) => getSubagentRank(a.status) - getSubagentRank(b.status),
 	);
 	return (
 		<ChatOverviewCardSection
 			{...sectionProps}
-			detail={`${nonIdleCount} of ${subagents.length} not idle`}
+			detail={getSubagentsDetail(activeCount, subagents.length)}
 		>
 			{mostUrgentFirst.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
@@ -300,6 +323,17 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 			})}
 		</ChatOverviewCardSection>
 	);
+};
+
+/**
+ * Counts the active (not idle) subagents, or says that all of them are idle,
+ * so the heading never reads as a double negative like "0 of 4 not idle".
+ */
+const getSubagentsDetail = (activeCount: number, total: number): string => {
+	if (activeCount > 0) {
+		return `${activeCount} of ${total} active`;
+	}
+	return total === 1 ? "Idle" : `All ${total} idle`;
 };
 
 const isIdle = (status: ChatStatus): boolean => status === "waiting";

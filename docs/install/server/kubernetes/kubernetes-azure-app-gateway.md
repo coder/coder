@@ -1,5 +1,5 @@
 ---
-title: Deploy Coder on Azure with an Application Gateway
+title: Install Coder on AKS with Application Gateway
 description: Deploy Coder on Azure Kubernetes Service behind an Azure Application Gateway ingress controller.
 ---
 

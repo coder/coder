@@ -1,7 +1,16 @@
 import type React from "react";
+import type {
+	ChatMessage,
+	Workspace,
+	WorkspaceAgent,
+} from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { useChatWorkspace } from "../../../context/ChatWorkspaceContext";
-import type { NewPreviewTab } from "../../../utils/rightPanelTabs";
+import type {
+	NewPreviewTab,
+	OpenTabOptions,
+} from "../../../utils/rightPanelTabs";
+import { parseMessageContent } from "../../ChatConversation/messageParsing";
 import { ToolCall } from "./ToolCall";
 import { asRecord, asString, parseArgs, type ToolStatus } from "./utils";
 
@@ -49,6 +58,105 @@ export const parseOpenPreviewResult = (
 	};
 };
 
+function previewUnavailableReason(
+	preview: NewPreviewTab,
+	workspaceId: string | undefined,
+	agentName: string | undefined,
+	mcpServerConfigId: string | undefined,
+) {
+	// Reject MCP results even if coderd stops prefixing MCP tool names.
+	if (mcpServerConfigId) {
+		return "Only the built-in preview tool can open a preview.";
+	}
+	if (preview.workspaceId !== workspaceId || preview.agentName !== agentName) {
+		return "This preview belongs to a different workspace or agent.";
+	}
+}
+
+/**
+ * Returns nothing when previews are unavailable, a reason for non-owners, or
+ * actions for the owner. Only manual opens request focus. Pass live messages
+ * after catch-up, never stored history, to avoid reopening old previews.
+ */
+export function getPreviewAccess({
+	enabled,
+	workspace,
+	agent,
+	userId,
+	chatId,
+	openTab,
+	requestFocus,
+}: {
+	enabled: boolean;
+	workspace: Workspace | undefined;
+	agent: WorkspaceAgent | undefined;
+	userId: string;
+	chatId: string;
+	openTab: (preview: NewPreviewTab, options: OpenTabOptions) => void;
+	requestFocus: () => void;
+}) {
+	if (!enabled || !workspace || !agent) {
+		return undefined;
+	}
+	if (workspace.owner_id !== userId) {
+		return {
+			unavailableReason: "Only the workspace owner can open this preview.",
+		};
+	}
+	return {
+		open(preview: NewPreviewTab) {
+			requestFocus();
+			openTab(preview, { activate: true });
+		},
+		openLivePreviews(
+			messages: readonly ChatMessage[],
+			options: OpenTabOptions | undefined,
+		) {
+			if (!options) {
+				return;
+			}
+			for (const preview of livePreviews(
+				messages,
+				chatId,
+				workspace.id,
+				agent.name,
+			)) {
+				openTab(preview, options);
+			}
+		},
+	};
+}
+
+function* livePreviews(
+	messages: readonly ChatMessage[],
+	chatId: string,
+	workspaceId: string,
+	agentName: string,
+) {
+	for (const message of messages) {
+		if (message.role !== "tool" || message.chat_id !== chatId) {
+			continue;
+		}
+		for (const tool of parseMessageContent(message.content).toolResults) {
+			if (tool.name !== "open_preview" || tool.isError) {
+				continue;
+			}
+			const preview = parseOpenPreviewResult(tool.result);
+			if (
+				preview &&
+				!previewUnavailableReason(
+					preview,
+					workspaceId,
+					agentName,
+					tool.mcpServerConfigId,
+				)
+			) {
+				yield preview;
+			}
+		}
+	}
+}
+
 /**
  * Rendering for `open_preview` tool calls. When the chat can show previews,
  * a successful result gets an action that opens its right panel tab, or the
@@ -59,16 +167,21 @@ export const OpenPreviewTool: React.FC<{
 	result: unknown;
 	status: ToolStatus;
 	isError: boolean;
-}> = ({ args, result, status, isError }) => {
+	mcpServerConfigId?: string;
+}> = ({ args, result, status, isError, mcpServerConfigId }) => {
 	const { workspaceId, agentName, previewAccess } = useChatWorkspace();
 	const failed = status !== "running" && (isError || status === "error");
 	const preview = failed ? undefined : parseOpenPreviewResult(result);
-	const access =
+	const unavailableReason =
 		preview &&
 		previewAccess &&
-		(preview.workspaceId !== workspaceId || preview.agentName !== agentName)
-			? { unavailableReason: "This preview belongs to a different workspace." }
-			: previewAccess;
+		previewUnavailableReason(
+			preview,
+			workspaceId,
+			agentName,
+			mcpServerConfigId,
+		);
+	const access = unavailableReason ? { unavailableReason } : previewAccess;
 	const title =
 		preview?.label || asString(parseArgs(args)?.title).trim() || "preview";
 

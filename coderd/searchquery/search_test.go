@@ -561,11 +561,13 @@ func TestSearchWorkspace(t *testing.T) {
 		},
 	}
 
+	// Each case runs in its own rolled-back transaction, so rows created by
+	// Setup stay invisible to other cases.
+	sharedDB, _ := dbtestutil.NewDB(t)
 	for _, c := range testCases {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
-			// TODO: Replace this with the mock database.
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.StartRolledBackTx(t, sharedDB)
 			if c.Setup != nil {
 				c.Setup(t, db)
 			}
@@ -589,8 +591,7 @@ func TestSearchWorkspace(t *testing.T) {
 
 		query := ``
 		timeout := 1337 * time.Second
-		db, _ := dbtestutil.NewDB(t)
-		values, errs := searchquery.Workspaces(context.Background(), db, query, codersdk.Pagination{}, timeout, uuid.Nil)
+		values, errs := searchquery.Workspaces(context.Background(), sharedDB, query, codersdk.Pagination{}, timeout, uuid.Nil)
 		require.Empty(t, errs)
 		require.Equal(t, int64(timeout.Seconds()), values.AgentInactiveDisconnectTimeoutSeconds)
 	})

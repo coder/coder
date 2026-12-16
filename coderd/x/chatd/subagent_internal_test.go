@@ -677,7 +677,8 @@ func upsertInternalChatOrganizationModelOverride(
 	if hasEffort {
 		params.ReasoningEffort = sql.NullString{String: effort, Valid: true}
 	}
-	require.NoError(t, db.UpsertChatOrganizationModelOverride(systemRestrictedTestContext(t), params))
+	_, err = db.UpsertChatOrganizationModelOverride(systemRestrictedTestContext(t), params)
+	require.NoError(t, err)
 }
 
 func upsertInternalUserChatPersonalModelOverride(
@@ -698,7 +699,7 @@ func upsertInternalUserChatPersonalModelOverride(
 			reasoningEffort = sql.NullString{String: rawEffort, Valid: true}
 		}
 	}
-	require.NoError(t, db.UpsertChatUserModelOverride(
+	_, err := db.UpsertChatUserModelOverride(
 		systemRestrictedTestContext(t),
 		database.UpsertChatUserModelOverrideParams{
 			UserID:          userID,
@@ -708,7 +709,8 @@ func upsertInternalUserChatPersonalModelOverride(
 			ModelConfigID:   modelConfigID,
 			ReasoningEffort: reasoningEffort,
 		},
-	))
+	)
+	require.NoError(t, err)
 }
 
 func TestCreateChildSubagentChatInheritsWorkspaceBinding(t *testing.T) {
@@ -1741,9 +1743,18 @@ func TestListSubagentModels(t *testing.T) {
 		db,
 		org.ID,
 		"openai",
-		"gpt-effort-"+uuid.NewString(),
+		"gpt-6-astra-"+uuid.NewString(),
 		true,
 		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`),
+	)
+	adminListModel := insertInternalChatModelConfigWithOptions(
+		t,
+		db,
+		org.ID,
+		"openai",
+		"gpt-listed-"+uuid.NewString(),
+		true,
+		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"},"capabilities":{"reasoning_efforts":["low","high","max"]}}`),
 	)
 	disabledModel := insertInternalChatModelConfig(
 		t, db, org.ID, "list-disabled-"+uuid.NewString(), false,
@@ -1810,10 +1821,16 @@ func TestListSubagentModels(t *testing.T) {
 
 	effortEntry := byID[effortModel.ID.String()]
 	require.False(t, effortEntry.IsDefault)
+	// This model rejects none and minimal on the OpenAI client.
 	require.Equal(
 		t,
-		[]string{"none", "minimal", "low", "medium", "high"},
+		[]string{"low", "medium", "high"},
 		effortEntry.ReasoningEfforts,
+	)
+	require.Equal(
+		t,
+		[]string{"low", "high"},
+		byID[adminListModel.ID.String()].ReasoningEfforts,
 	)
 }
 

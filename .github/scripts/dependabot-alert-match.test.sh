@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for dependabot-alert-match.sh. No CI job runs this file.
+# Tests for dependabot-alert-match.sh. No CI job runs this file. Needs jq.
 #
 # Run: bash .github/scripts/dependabot-alert-match.test.sh
 
@@ -9,12 +9,18 @@ SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dependabot-alert-match.sh"
 WORK=$(mktemp -d)
 trap 'rm -rf "${WORK}"' EXIT
 
-# A gh stub that serves fixtures from ${WORK}. The script passes --jq, so the
-# fixtures are the already-filtered output:
+# A gh stub that serves fixtures from ${WORK}:
 #   commit-message          the first commit's message
 #   files                   the PR's changed files, one per line
 #   alerts.<package>        number<TAB>manifest<TAB>first patched version
+#                           [<TAB>state, default open], one alert per line
+#   alerts.<package>.<n>    used instead of alerts.<package> for the nth
+#                           alerts call for that package
 #   alerts-fail             when present, the alerts call fails like a 403
+# The stub turns the alert fixture into API-shaped JSON and applies the
+# script's own --jq filter, so the state filter is tested too. It writes each
+# alerts call to alerts-calls and the per-package call count to
+# count.<package>.
 mkdir -p "${WORK}/bin"
 cat >"${WORK}/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -28,16 +34,37 @@ case "${args}" in
 		echo "gh: HTTP 403" >&2
 		exit 1
 	}
+	echo "${args}" >>"${FIXTURES}/alerts-calls"
 	pkg=""
+	filter=""
 	while (($#)); do
-		if [[ "$1" == "-f" && "$2" == package=* ]]; then
-			pkg="${2#package=}"
-		fi
+		case "$1" in
+		-f)
+			if [[ "$2" == package=* ]]; then
+				pkg="${2#package=}"
+			fi
+			shift
+			;;
+		--jq)
+			filter="$2"
+			shift
+			;;
+		esac
 		shift
 	done
-	f="${FIXTURES}/alerts.${pkg//\//_}"
-	[[ -f "${f}" ]] && cat "${f}"
-	exit 0
+	key="${pkg//\//_}"
+	count_file="${FIXTURES}/count.${key}"
+	n=$(($(cat "${count_file}" 2>/dev/null || echo 0) + 1))
+	echo "${n}" >"${count_file}"
+	f="${FIXTURES}/alerts.${key}.${n}"
+	[[ -f "${f}" ]] || f="${FIXTURES}/alerts.${key}"
+	[[ -f "${f}" ]] || exit 0
+	jq -R -s '[split("\n")[] | select(length > 0) | split("\t") | {
+		number: (.[0] | tonumber),
+		state: ((.[3] // "") | if . == "" then "open" else . end),
+		dependency: {manifest_path: .[1]},
+		security_vulnerability: {first_patched_version: (if (.[2] // "") == "" then null else {identifier: .[2]} end)}
+	}]' "${f}" | jq -r "${filter}"
 	;;
 *)
 	echo "unexpected gh call: ${args}" >&2
@@ -90,7 +117,7 @@ commit() {
 run() {
 	: >"${WORK}/output"
 	FIXTURES="${WORK}/fixtures" PATH="${WORK}/bin:${PATH}" \
-		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" GITHUB_ACTIONS="${IN_ACTIONS:-}" \
+		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" GITHUB_ACTIONS="${IN_ACTIONS:-}" MATCH_RETRY_DELAY=0 MATCH_ATTEMPTS="${ATTEMPTS:-}" \
 		bash "${SCRIPT}" >"${WORK}/stdout" 2>"${WORK}/stderr" || {
 		echo "FAIL: ${case_name}: script exited non-zero"
 		sed 's/^/    stderr: /' "${WORK}/stderr"
@@ -105,7 +132,7 @@ run() {
 run_fails() {
 	: >"${WORK}/output"
 	if FIXTURES="${WORK}/fixtures" PATH="${WORK}/bin:${PATH}" \
-		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" GITHUB_ACTIONS="${IN_ACTIONS:-}" \
+		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" GITHUB_ACTIONS="${IN_ACTIONS:-}" MATCH_RETRY_DELAY=0 MATCH_ATTEMPTS="${ATTEMPTS:-}" \
 		bash "${SCRIPT}" >"${WORK}/stdout" 2>"${WORK}/stderr"; then
 		failures=$((failures + 1))
 		echo "FAIL: ${case_name}: script exited zero"
@@ -262,6 +289,84 @@ begin "no changed files"
 commit dompurify 3.4.14 3.4.17
 printf '705\tsite/package.json\t3.4.17\n' >"${WORK}/fixtures/alerts.dompurify"
 run_fails
+
+# alert_calls <package>: prints how many times the script queried the package.
+alert_calls() {
+	cat "${WORK}/fixtures/count.${1//\//_}" 2>/dev/null || echo 0
+}
+
+# expect_calls <package> <n>
+expect_calls() {
+	local got
+	got=$(alert_calls "$1")
+	if [[ "${got}" != "$2" ]]; then
+		failures=$((failures + 1))
+		echo "FAIL: ${case_name}: want $2 alert queries for $1, got ${got}"
+	fi
+}
+
+begin "fixed alert matches"
+commit cross-spawn 6.0.6 6.0.10
+echo "scripts/apidocgen/pnpm-lock.yaml" >"${WORK}/fixtures/files"
+printf '755\tscripts/apidocgen/pnpm-lock.yaml\t6.0.7\tfixed\n' >"${WORK}/fixtures/alerts.cross-spawn"
+run
+expect true 755
+expect_calls cross-spawn 1
+
+begin "dismissed alerts don't match"
+commit cross-spawn 6.0.6 6.0.10
+echo "scripts/apidocgen/pnpm-lock.yaml" >"${WORK}/fixtures/files"
+printf '755\tscripts/apidocgen/pnpm-lock.yaml\t6.0.7\tdismissed\n756\tscripts/apidocgen/pnpm-lock.yaml\t6.0.7\tauto_dismissed\n' >"${WORK}/fixtures/alerts.cross-spawn"
+run
+expect false ""
+
+begin "the alert query has no state filter"
+commit cross-spawn 6.0.6 6.0.10
+echo "scripts/apidocgen/pnpm-lock.yaml" >"${WORK}/fixtures/files"
+printf '755\tscripts/apidocgen/pnpm-lock.yaml\t6.0.7\tfixed\n' >"${WORK}/fixtures/alerts.cross-spawn"
+run
+if grep -q 'state=' "${WORK}/fixtures/alerts-calls"; then
+	failures=$((failures + 1))
+	echo "FAIL: ${case_name}: $(<"${WORK}/fixtures/alerts-calls")"
+fi
+
+begin "alert missing on the first query, present on the retry"
+commit cross-spawn 6.0.6 6.0.10
+echo "scripts/apidocgen/pnpm-lock.yaml" >"${WORK}/fixtures/files"
+: >"${WORK}/fixtures/alerts.cross-spawn.1"
+printf '755\tscripts/apidocgen/pnpm-lock.yaml\t6.0.7\tfixed\n' >"${WORK}/fixtures/alerts.cross-spawn.2"
+run
+expect true 755
+expect_calls cross-spawn 2
+
+begin "no match: retries MATCH_ATTEMPTS times, then reports false"
+commit left-pad 1.3.0 1.3.1
+echo "site/package.json" >"${WORK}/fixtures/files"
+run
+expect false ""
+expect_calls left-pad 3
+
+begin "MATCH_ATTEMPTS=1 doesn't retry"
+commit left-pad 1.3.0 1.3.1
+echo "site/package.json" >"${WORK}/fixtures/files"
+ATTEMPTS=1 run
+expect false ""
+expect_calls left-pad 1
+
+begin "in Actions: the retry message says nothing about alerts or packages"
+commit cross-spawn 6.0.6 6.0.10
+echo "scripts/apidocgen/pnpm-lock.yaml" >"${WORK}/fixtures/files"
+: >"${WORK}/fixtures/alerts.cross-spawn.1"
+printf '755\tscripts/apidocgen/pnpm-lock.yaml\t6.0.7\tfixed\n' >"${WORK}/fixtures/alerts.cross-spawn.2"
+IN_ACTIONS=true run
+unset IN_ACTIONS
+expect true 755
+if [[ -s "${WORK}/stdout" ]] || grep -qiE 'alert|matched|cross-spawn|6\.0\.' "${WORK}/stderr"; then
+	failures=$((failures + 1))
+	echo "FAIL: ${case_name}: the log mentions the alert"
+	sed 's/^/    stdout: /' "${WORK}/stdout"
+	sed 's/^/    stderr: /' "${WORK}/stderr"
+fi
 
 if ((failures > 0)); then
 	echo "${failures} failure(s)"
