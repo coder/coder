@@ -1559,16 +1559,50 @@ func (s *Server) UpdateHostSigner(seed int64) error {
 	return nil
 }
 
+// coderSignerCacheSize bounds the number of signers CoderSigner keeps. An agent
+// uses one seed at a time, so this only matters for processes running many
+// agents, such as tests.
+const coderSignerCacheSize = 64
+
+// coderSigners memoizes CoderSigner by seed. Generating the key costs tens of
+// milliseconds of CPU, and the result depends only on the seed.
+var coderSigners = struct {
+	sync.Mutex
+	bySeed map[int64]gossh.Signer
+}{bySeed: make(map[int64]gossh.Signer)}
+
 // CoderSigner generates a deterministic SSH signer based on the provided seed.
-// It uses RSA with a key size of 2048 bits.
+// It uses RSA with a key size of 2048 bits. Signers are memoized per seed and
+// safe for concurrent use.
 func CoderSigner(seed int64) (gossh.Signer, error) {
+	coderSigners.Lock()
+	signer, ok := coderSigners.bySeed[seed]
+	coderSigners.Unlock()
+	if ok {
+		return signer, nil
+	}
+
 	// Clients should ignore the host key when connecting.
 	// The agent needs to authenticate with coderd to SSH,
 	// so SSH authentication doesn't improve security.
 	coderHostKey := agentrsa.GenerateDeterministicKey(seed)
 
-	coderSigner, err := gossh.NewSignerFromKey(coderHostKey)
-	return coderSigner, err
+	signer, err := gossh.NewSignerFromKey(coderHostKey)
+	if err != nil {
+		return nil, err
+	}
+
+	coderSigners.Lock()
+	defer coderSigners.Unlock()
+	if len(coderSigners.bySeed) >= coderSignerCacheSize {
+		// Evict an arbitrary entry to keep the cache bounded.
+		for k := range coderSigners.bySeed {
+			delete(coderSigners.bySeed, k)
+			break
+		}
+	}
+	coderSigners.bySeed[seed] = signer
+	return signer, nil
 }
 
 type clientSessionIDContextKey struct{}
