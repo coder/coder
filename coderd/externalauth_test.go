@@ -136,6 +136,59 @@ func TestExternalAuthByID(t *testing.T) {
 		require.True(t, auth.Authenticated)
 		require.NotNil(t, auth.User)
 		require.Equal(t, "kyle", auth.User.Login)
+		require.True(t, auth.SupportsRevocation, "the provider has a revoke URL")
+	})
+	t.Run("ExpiredToken", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name          string
+			noRefresh     bool
+			authenticated bool
+		}{
+			{name: "Refreshed", authenticated: true},
+			// The dashboard starts a new sign-in on this answer, so it must
+			// not be an error.
+			{name: "RefreshDisabled", noRefresh: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				const providerID = "fake-github"
+				fake := oidctest.NewFakeIDP(t, oidctest.WithServing())
+				owner, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+					ExternalAuthConfigs: []*externalauth.Config{
+						fake.ExternalAuthConfig(t, providerID, nil, func(cfg *externalauth.Config) {
+							cfg.Type = codersdk.EnhancedExternalAuthProviderGitHub.String()
+							cfg.NoRefresh = tc.noRefresh
+						}),
+					},
+				})
+				first := coderdtest.CreateFirstUser(t, owner)
+				client, user := coderdtest.CreateAnotherUser(t, owner, first.OrganizationID)
+				fake.ExternalLogin(t, client)
+
+				ctx := testutil.Context(t, testutil.WaitLong)
+				dbCtx := dbauthz.As(ctx, coderdtest.AuthzUserSubject(user))
+				link, err := db.GetExternalAuthLink(dbCtx, database.GetExternalAuthLinkParams{
+					ProviderID: providerID,
+					UserID:     user.ID,
+				})
+				require.NoError(t, err)
+				_, err = db.UpdateExternalAuthLink(dbCtx, database.UpdateExternalAuthLinkParams{
+					ProviderID:        link.ProviderID,
+					UserID:            link.UserID,
+					UpdatedAt:         dbtime.Now(),
+					OAuthAccessToken:  link.OAuthAccessToken,
+					OAuthRefreshToken: link.OAuthRefreshToken,
+					OAuthExpiry:       dbtime.Now().Add(-time.Hour),
+					OAuthExtra:        link.OAuthExtra,
+				})
+				require.NoError(t, err)
+
+				auth, err := client.ExternalAuthByID(ctx, providerID)
+				require.NoError(t, err)
+				require.Equal(t, tc.authenticated, auth.Authenticated)
+			})
+		}
 	})
 	t.Run("AuthenticatedWithInstalls", func(t *testing.T) {
 		t.Parallel()
@@ -508,6 +561,8 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		statePrefix = "account-"
 		redirect    = "/settings/account"
 		startPath   = "/external-auth/" + browserID + "/callback"
+		// providerLogin is the provider account that every flow signs in as.
+		providerLogin = "ci-bot"
 	)
 
 	var exchangedCodes, exchangedDeviceCodes sync.Map
@@ -516,10 +571,17 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		httpapi.Write(r.Context(), w, http.StatusOK, externalauth.ExchangeDeviceCodeResponse{AccessToken: "device-token"})
 	}))
 	t.Cleanup(deviceServer.Close)
+	validateServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpapi.Write(r.Context(), w, http.StatusOK, github.User{Login: github.String(providerLogin)})
+	}))
+	t.Cleanup(validateServer.Close)
+	githubType := codersdk.EnhancedExternalAuthProviderGitHub.String()
 	browserConfig := func(id string) *externalauth.Config {
 		return &externalauth.Config{
 			InstrumentedOAuth2Config:      exchangeRecorder{&testutil.OAuth2Config{}, &exchangedCodes},
 			ID:                            id,
+			Type:                          githubType,
+			ValidateURL:                   validateServer.URL,
 			CodeChallengeMethodsSupported: []promoauth.Oauth2PKCEChallengeMethod{promoauth.PKCEChallengeMethodSha256},
 			RefreshGroup:                  new(singleflight.Group),
 		}
@@ -545,7 +607,14 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 			browserConfig(otherID),
 			typedConfig(githubID, codersdk.EnhancedExternalAuthProviderGitHub),
 			typedConfig(gitlabID, codersdk.EnhancedExternalAuthProviderGitLab),
-			{ID: deviceID, DeviceAuth: &externalauth.DeviceAuth{ClientID: "test", TokenURL: deviceServer.URL}, RefreshGroup: new(singleflight.Group)},
+			{
+				InstrumentedOAuth2Config: &testutil.OAuth2Config{},
+				ID:                       deviceID,
+				Type:                     githubType,
+				ValidateURL:              validateServer.URL,
+				DeviceAuth:               &externalauth.DeviceAuth{ClientID: "test", TokenURL: deviceServer.URL},
+				RefreshGroup:             new(singleflight.Group),
+			},
 		},
 	})
 	owner := coderdtest.CreateFirstUser(t, ownerClient)
@@ -661,6 +730,12 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				require.True(t, connected(ctx, t, accountClient, tc.providerID))
 				require.False(t, connected(ctx, t, tc.starter, tc.providerID),
 					"the user who connects for a service account must not get the link")
+
+				auth, err := tc.starter.UserExternalAuthByID(ctx, account.ID.String(), tc.providerID)
+				require.NoError(t, err)
+				require.True(t, auth.Authenticated)
+				require.NotNil(t, auth.User, "the starter must see which provider account the link uses")
+				require.Equal(t, providerLogin, auth.User.Login)
 			})
 		}
 
@@ -710,17 +785,34 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		require.True(t, connected(ctx, t, client, browserID))
 	})
 
+	// Without a redirect the browser lands on the page that shows the link.
+	// The page of the caller's own link starts a sign-in for the caller when
+	// there is no link, so another account's link has its own page.
 	t.Run("StartWithoutRedirect", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := testutil.Context(t, testutil.WaitLong)
 		_, account := newServiceAccount(t)
-		browser := newBrowser(t, ownerClient)
-		resp, err := browser.UserExternalAuthConnect(ctx, account.ID.String(), browserID, codersdk.ExternalAuthConnectRequest{})
-		require.NoError(t, err)
-		status, location := callback(ctx, t, browser, browserID, getStart(ctx, t, browser, resp.URL))
-		require.Equal(t, http.StatusTemporaryRedirect, status)
-		require.Equal(t, "/", location)
+		for _, tc := range []struct {
+			name    string
+			client  *codersdk.Client
+			user    string
+			landing string
+		}{
+			{"ForServiceAccount", ownerClient, account.ID.String(), "/external-auth/" + browserID + "/users/" + account.Username},
+			{"ForItself", memberClient, codersdk.Me, "/external-auth/" + browserID + "?redirected=true"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t, testutil.WaitLong)
+				browser := newBrowser(t, tc.client)
+				resp, err := browser.UserExternalAuthConnect(ctx, tc.user, browserID, codersdk.ExternalAuthConnectRequest{})
+				require.NoError(t, err)
+				status, location := callback(ctx, t, browser, browserID, getStart(ctx, t, browser, resp.URL))
+				require.Equal(t, http.StatusTemporaryRedirect, status)
+				require.Equal(t, tc.landing, location)
+			})
+		}
 	})
 
 	t.Run("AccountPicker", func(t *testing.T) {
@@ -779,6 +871,33 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				require.NoError(t, err)
 				defer res.Body.Close()
 				require.Equal(t, tc.status, res.StatusCode)
+			})
+		}
+	})
+
+	t.Run("ReadRejected", func(t *testing.T) {
+		t.Parallel()
+
+		_, account := newServiceAccount(t)
+		for _, tc := range []struct {
+			name    string
+			client  *codersdk.Client
+			account uuid.UUID
+			status  int
+		}{
+			{"OrgAdminForServiceAccount", orgAdminClient, account.ID, http.StatusForbidden},
+			// The permission that lets a User Admin connect a service
+			// account also covers an Owner, who is a person.
+			{"UserAdminForOwner", userAdminClient, owner.UserID, http.StatusBadRequest},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t, testutil.WaitLong)
+				_, err := tc.client.UserExternalAuthByID(ctx, tc.account.String(), browserID)
+				var sdkErr *codersdk.Error
+				require.ErrorAs(t, err, &sdkErr)
+				require.Equal(t, tc.status, sdkErr.StatusCode())
 			})
 		}
 	})
@@ -1024,6 +1143,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		type entry struct {
 			action   database.AuditAction
 			provider string
+			login    string
 			actor    uuid.UUID
 		}
 		var entries []entry
@@ -1032,17 +1152,18 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				continue
 			}
 			var fields struct {
-				ProviderID string `json:"provider_id"`
+				ProviderID    string `json:"provider_id"`
+				ProviderLogin string `json:"provider_login"`
 			}
 			require.NoError(t, json.Unmarshal(log.AdditionalFields, &fields))
-			entries = append(entries, entry{log.Action, fields.ProviderID, log.UserID})
+			entries = append(entries, entry{log.Action, fields.ProviderID, fields.ProviderLogin, log.UserID})
 		}
 		require.Equal(t, []entry{
-			{database.AuditActionCreate, browserID, owner.UserID},
-			{database.AuditActionWrite, browserID, owner.UserID},
-			{database.AuditActionCreate, deviceID, owner.UserID},
-			{database.AuditActionDelete, browserID, owner.UserID},
-			{database.AuditActionCreate, browserID, account.ID},
+			{database.AuditActionCreate, browserID, providerLogin, owner.UserID},
+			{database.AuditActionWrite, browserID, providerLogin, owner.UserID},
+			{database.AuditActionCreate, deviceID, providerLogin, owner.UserID},
+			{database.AuditActionDelete, browserID, "", owner.UserID},
+			{database.AuditActionCreate, browserID, providerLogin, account.ID},
 		}, entries)
 	})
 }

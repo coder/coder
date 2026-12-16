@@ -2053,6 +2053,16 @@ class ApiMethods {
 		return res.data;
 	};
 
+	getUserExternalAuthProvider = async (
+		user: string,
+		provider: string,
+	): Promise<TypesGen.ExternalAuth> => {
+		const res = await this.axios.get(
+			`/api/v2/users/${encodePathSegment(user)}/external-auth/${encodePathSegment(provider)}`,
+		);
+		return res.data;
+	};
+
 	getExternalAuthDevice = async (
 		provider: string,
 	): Promise<TypesGen.ExternalAuthDevice> => {
@@ -2085,6 +2095,16 @@ class ApiMethods {
 	): Promise<DeleteExternalAuthByIDResponse> => {
 		const resp = await this.axios.delete(
 			`/api/v2/external-auth/${encodePathSegment(provider)}`,
+		);
+		return resp.data;
+	};
+
+	unlinkUserExternalAuthProvider = async (
+		user: string,
+		provider: string,
+	): Promise<DeleteExternalAuthByIDResponse> => {
+		const resp = await this.axios.delete(
+			`/api/v2/users/${encodePathSegment(user)}/external-auth/${encodePathSegment(provider)}`,
 		);
 		return resp.data;
 	};

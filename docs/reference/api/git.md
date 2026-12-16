@@ -228,6 +228,75 @@ Returns `400` if the provider rejects the code, for example because authorizatio
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Get external auth for user
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/users/{user}/external-auth/{externalauth} \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/users/{user}/external-auth/{externalauth}`
+
+Returns whether the user is linked to the external authentication provider and whether the link's token is still valid.
+For a provider of the type `github`, `user` is the provider account that the link uses, when the provider reports it.
+The user must be you or a service account.
+Use it to check which provider account you connected for a service account.
+Returns an unauthenticated result instead of an error when the user has no link.
+
+### Parameters
+
+| Name           | In   | Type           | Required | Description          |
+|----------------|------|----------------|----------|----------------------|
+| `user`         | path | string         | true     | User ID, name, or me |
+| `externalauth` | path | string(string) | true     | Git Provider ID      |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "app_install_url": "string",
+  "app_installable": true,
+  "authenticated": true,
+  "device": true,
+  "display_name": "string",
+  "installations": [
+    {
+      "account": {
+        "avatar_url": "string",
+        "id": 0,
+        "login": "string",
+        "name": "string",
+        "profile_url": "string"
+      },
+      "configure_url": "string",
+      "id": 0
+    }
+  ],
+  "supports_revocation": true,
+  "user": {
+    "avatar_url": "string",
+    "id": 0,
+    "login": "string",
+    "name": "string",
+    "profile_url": "string"
+  }
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                   |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ExternalAuth](schemas.md#codersdkexternalauth) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Delete external auth link for user
 
 ### Code samples

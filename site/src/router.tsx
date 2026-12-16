@@ -188,6 +188,9 @@ const AIGovernanceSettingsPage = lazy(
 const ExternalAuthPage = lazy(
 	() => import("./pages/ExternalAuthPage/ExternalAuthPage"),
 );
+const AccountExternalAuthPage = lazy(
+	() => import("./pages/ExternalAuthPage/AccountExternalAuthPage"),
+);
 const UserExternalAuthSettingsPage = lazy(
 	() => import("./pages/UserSettingsPage/ExternalAuthPage/ExternalAuthPage"),
 );
@@ -609,6 +612,10 @@ export const router = createBrowserRouter(
 					<Route
 						path="/external-auth/:provider"
 						element={<ExternalAuthPage />}
+					/>
+					<Route
+						path="/external-auth/:provider/users/:user"
+						element={<AccountExternalAuthPage />}
 					/>
 
 					<Route path="/workspaces" element={<WorkspacesPage />} />
