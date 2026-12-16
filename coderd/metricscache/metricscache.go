@@ -43,8 +43,10 @@ type Cache struct {
 }
 
 type Intervals struct {
-	TemplateBuildTimes time.Duration
-	DeploymentStats    time.Duration
+	// DeferTemplateRefresh waits for the first scheduled tick on a fresh database.
+	DeferTemplateRefresh bool
+	TemplateBuildTimes   time.Duration
+	DeploymentStats      time.Duration
 }
 
 func New(db database.Store, log slog.Logger, clock quartz.Clock, intervals Intervals, usage bool) *Cache {
@@ -71,12 +73,15 @@ func New(db database.Store, log slog.Logger, clock quartz.Clock, intervals Inter
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c.run(ctx, "template build times", intervals.TemplateBuildTimes, c.refreshTemplateBuildTimes)
+			c.run(ctx, "template build times", refreshSchedule{
+				interval:     intervals.TemplateBuildTimes,
+				deferInitial: intervals.DeferTemplateRefresh,
+			}, c.refreshTemplateBuildTimes)
 		}()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c.run(ctx, "deployment stats", intervals.DeploymentStats, c.refreshDeploymentStats)
+			c.run(ctx, "deployment stats", refreshSchedule{interval: intervals.DeploymentStats}, c.refreshDeploymentStats)
 		}()
 		wg.Wait()
 	}()
@@ -188,16 +193,21 @@ func (c *Cache) refreshDeploymentStats(ctx context.Context) error {
 	return nil
 }
 
-func (c *Cache) run(ctx context.Context, name string, interval time.Duration, refresh func(context.Context) error) {
-	logger := c.log.With(slog.F("name", name), slog.F("interval", interval))
+type refreshSchedule struct {
+	interval     time.Duration
+	deferInitial bool
+}
 
-	tickerFunc := func() error {
+func (c *Cache) run(ctx context.Context, name string, schedule refreshSchedule, refresh func(context.Context) error) {
+	logger := c.log.With(slog.F("name", name), slog.F("interval", schedule.interval))
+
+	refreshWithRetry := func() {
 		start := c.clock.Now()
 		for r := retry.New(time.Millisecond*100, time.Minute); r.Wait(ctx); {
 			err := refresh(ctx)
 			if err != nil {
 				if ctx.Err() != nil {
-					return nil
+					return
 				}
 				if xerrors.Is(err, sql.ErrNoRows) {
 					break
@@ -208,13 +218,16 @@ func (c *Cache) run(ctx context.Context, name string, interval time.Duration, re
 			logger.Debug(ctx, "metrics refreshed", slog.F("took", c.clock.Since(start)))
 			break
 		}
-		return nil
 	}
 
-	// Call once immediately before starting ticker
-	_ = tickerFunc()
+	if !schedule.deferInitial {
+		refreshWithRetry()
+	}
 
-	tkr := c.clock.TickerFunc(ctx, interval, tickerFunc, "metricscache", name)
+	tkr := c.clock.TickerFunc(ctx, schedule.interval, func() error {
+		refreshWithRetry()
+		return nil
+	}, "metricscache", name)
 	_ = tkr.Wait()
 }
 

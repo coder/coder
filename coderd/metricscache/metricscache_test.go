@@ -47,6 +47,38 @@ func newMetricsCache(t *testing.T, log slog.Logger, clock quartz.Clock, interval
 	return cache, db
 }
 
+func TestCache_DeferredTemplateRefresh(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+	clock := quartz.NewMock(t)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	template := dbgen.Template(t, db, database.Template{
+		OrganizationID: org.ID,
+		Provisioner:    database.ProvisionerTypeEcho,
+		CreatedBy:      user.ID,
+	})
+
+	trap := clock.Trap().TickerFunc("metricscache")
+	defer trap.Close()
+	cache := metricscache.New(db, testutil.Logger(t), clock, metricscache.Intervals{
+		DeferTemplateRefresh: true,
+		TemplateBuildTimes:   time.Minute,
+	}, false)
+	t.Cleanup(func() { cache.Close() })
+	trap.MustWait(ctx).MustRelease(ctx)
+	trap.MustWait(ctx).MustRelease(ctx)
+
+	_, ok := cache.DeploymentStats()
+	require.True(t, ok, "deployment stats must still load on startup")
+	_, ok = cache.TemplateWorkspaceOwners(template.ID)
+	require.False(t, ok, "template stats should wait for the first tick")
+	clock.Advance(time.Minute).MustWait(ctx)
+	_, ok = cache.TemplateWorkspaceOwners(template.ID)
+	require.True(t, ok)
+}
+
 func TestCache_TemplateWorkspaceOwners(t *testing.T) {
 	t.Parallel()
 

@@ -256,6 +256,8 @@ type Options struct {
 	LoginRateLimit int
 	FilesRateLimit int
 
+	// DeferInitialTemplateStats skips startup aggregation for fresh test databases.
+	DeferInitialTemplateStats   bool
 	MetricsCacheRefreshInterval time.Duration
 	AgentStatsRefreshInterval   time.Duration
 	DeploymentValues            *codersdk.DeploymentValues
@@ -547,8 +549,9 @@ func New(options *Options) *API {
 		options.Logger.Named("metrics_cache"),
 		quartz.NewReal(),
 		metricscache.Intervals{
-			TemplateBuildTimes: options.MetricsCacheRefreshInterval,
-			DeploymentStats:    options.AgentStatsRefreshInterval,
+			DeferTemplateRefresh: options.DeferInitialTemplateStats,
+			TemplateBuildTimes:   options.MetricsCacheRefreshInterval,
+			DeploymentStats:      options.AgentStatsRefreshInterval,
 		},
 		experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
 	)
@@ -559,7 +562,11 @@ func New(options *Options) *API {
 	}
 
 	if options.DatabaseRolluper == nil {
-		options.DatabaseRolluper = dbrollup.New(options.Logger.Named("dbrollup"), options.Database)
+		var opts []dbrollup.Option
+		if options.DeferInitialTemplateStats {
+			opts = append(opts, dbrollup.WithDeferredStart())
+		}
+		options.DatabaseRolluper = dbrollup.New(options.Logger.Named("dbrollup"), options.Database, opts...)
 	}
 
 	if options.WorkspaceUsageTracker == nil {
