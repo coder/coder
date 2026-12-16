@@ -21,7 +21,7 @@ func TestRestart(t *testing.T) {
 
 	// Subtests share one deployment. Each creates its own member and
 	// template, so workspace names cannot collide.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	echoResponses := func() *echo.Responses {

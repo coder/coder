@@ -23,7 +23,7 @@ func TestUpdate(t *testing.T) {
 
 	// Subtests share one deployment. Each creates its own member and
 	// template, so workspace names cannot collide.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	// Test that the function does not panic on missing arg.
@@ -356,7 +356,7 @@ func TestUpdateWithRichParameters(t *testing.T) {
 
 	// Subtests share one deployment. Each creates its own member and
 	// template, so workspace names cannot collide.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	const (
@@ -559,7 +559,7 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 
 	// Subtests share one deployment. Each creates its own member and
 	// template, so workspace names cannot collide.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	const (

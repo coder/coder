@@ -28,7 +28,7 @@ func TestWorkspaceBuildTemplateVersion(t *testing.T) {
 	// workspace, seeded directly in the database at the active version,
 	// and no case changes the template's active version.
 	store, ps := dbtestutil.NewDB(t)
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true, Database: store, Pubsub: ps})
+	client := newSharedDeployment(t, &coderdtest.Options{Database: store, Pubsub: ps})
 	owner := coderdtest.CreateFirstUser(t, client)
 	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
@@ -202,7 +202,7 @@ func TestTemplateVersionClassicParameterContinuity(t *testing.T) {
 
 	// Cases share one deployment. Each value of required gets its own
 	// template, and each case its own workspace.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 	type fixture struct {
@@ -434,7 +434,7 @@ func TestTemplateVersionNameOrID(t *testing.T) {
 	t.Parallel()
 
 	store, ps := dbtestutil.NewDB(t)
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true, Database: store, Pubsub: ps})
+	client := newSharedDeployment(t, &coderdtest.Options{Database: store, Pubsub: ps})
 	owner := coderdtest.CreateFirstUser(t, client)
 	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 	createVersion := func(mutators ...func(*codersdk.CreateTemplateVersionRequest)) codersdk.TemplateVersion {

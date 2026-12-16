@@ -22,7 +22,7 @@ func TestTemplatePresets(t *testing.T) {
 	t.Parallel()
 
 	// Subtests share one deployment. Each creates its own template.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	t.Run("NoPresets", func(t *testing.T) {

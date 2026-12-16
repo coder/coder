@@ -334,7 +334,7 @@ func TestCreate(t *testing.T) {
 
 	// Subtests share one deployment. Each creates its own member and
 	// template, so workspace names cannot collide.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 	t.Run("Create", func(t *testing.T) {
 		t.Parallel()
@@ -737,6 +737,22 @@ func TestCreate(t *testing.T) {
 	})
 }
 
+// newSharedDeployment starts a deployment for parallel subtests to share.
+// It runs several in-memory echo provisioner daemons so that subtests do not
+// queue their builds behind a single daemon.
+func newSharedDeployment(t *testing.T, options *coderdtest.Options) *codersdk.Client {
+	t.Helper()
+	if options == nil {
+		options = &coderdtest.Options{}
+	}
+	options.IncludeProvisionerDaemon = true
+	client, _, api := coderdtest.NewWithAPI(t, options)
+	for i := range 3 {
+		coderdtest.NewTaggedProvisionerDaemon(t, api, fmt.Sprintf("shared-daemon-%d", i), nil)
+	}
+	return client
+}
+
 func prepareEchoResponses(parameters []*proto.RichParameter, presets ...*proto.Preset) *echo.Responses {
 	return &echo.Responses{
 		Parse:         echo.ParseComplete,
@@ -768,7 +784,7 @@ func TestCreateWithRichParameters(t *testing.T) {
 
 	// Subtests share one deployment. Each creates its own member and
 	// template, so workspace names cannot collide.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	// Default parameters and their expected values.
@@ -1195,7 +1211,7 @@ func TestCreateWithPreset(t *testing.T) {
 
 	// Subtests share one deployment. Each creates its own member and
 	// template, so workspace names cannot collide.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	const (
@@ -1791,7 +1807,7 @@ func TestCreateValidateRichParameters(t *testing.T) {
 
 	// Subtests share one deployment. Each creates its own member and
 	// template, so workspace names cannot collide.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	const (

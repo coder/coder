@@ -35,7 +35,7 @@ func TestTemplatePush(t *testing.T) {
 
 	// Subtests share one deployment, so each pushes a template with a
 	// unique name.
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	client := newSharedDeployment(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 
 	t.Run("OK", func(t *testing.T) {
