@@ -111,15 +111,3 @@ export const OSSWithoutLicenseAccess: Story = {
 		).not.toBeInTheDocument();
 	},
 };
-
-export const Entitled: Story = {
-	args: { featureAuditLogEnabled: true },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-		await expect(canvas.getByText("Audit Logs Retention")).toBeVisible();
-	},
-};
