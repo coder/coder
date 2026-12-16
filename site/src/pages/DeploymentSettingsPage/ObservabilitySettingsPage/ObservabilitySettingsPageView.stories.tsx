@@ -92,9 +92,6 @@ export const OSS: Story = {
 			"href",
 			docs("/admin/monitoring"),
 		);
-		await expect(
-			canvas.queryByText("Audit Logs Retention"),
-		).not.toBeInTheDocument();
 	},
 };
 

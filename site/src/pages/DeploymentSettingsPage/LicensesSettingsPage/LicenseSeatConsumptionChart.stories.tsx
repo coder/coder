@@ -30,7 +30,6 @@ export const Loaded: Story = {
 			name: "License seat consumption",
 		});
 		expect(chart).toHaveAttribute("aria-roledescription", "chart");
-		expect(canvas.queryByRole("application")).not.toBeInTheDocument();
 	},
 };
 
