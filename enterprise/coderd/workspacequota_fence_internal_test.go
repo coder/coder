@@ -181,6 +181,11 @@ func (w legacyWriter) commit(ctx context.Context, req *proto.CommitQuotaRequest)
 		return nil
 		// Production stores tried a serializable transaction 3 times.
 	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
+	// The last attempt can write and then fail at COMMIT, which rolls the
+	// charge back, so a failed transaction admitted nothing.
+	if res.err != nil {
+		res.admitted = false
+	}
 	return res
 }
 
