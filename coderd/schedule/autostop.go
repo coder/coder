@@ -2,7 +2,6 @@ package schedule
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -19,8 +18,8 @@ const (
 	AutostopRequirementLeeway = 2 * time.Hour
 
 	// RunningBuildDeadlineGraceFloor is the minimum remaining time preserved
-	// when decreasing a running workspace's autostop TTL so active sessions can
-	// bump and idle workspaces can emit reminders before stopping.
+	// when enabling or decreasing a running workspace's autostop TTL so active
+	// sessions can bump and idle workspaces can emit reminders before stopping.
 	RunningBuildDeadlineGraceFloor = 30 * time.Minute
 )
 
@@ -150,8 +149,8 @@ func CalculateAutostop(ctx context.Context, params CalculateAutostopParams) (Aut
 // CalculateRunningBuildDeadlineParams configures CalculateRunningBuildDeadline.
 type CalculateRunningBuildDeadlineParams struct {
 	Now                time.Time
-	OldTTL             sql.NullInt64
-	NewTTL             sql.NullInt64
+	OldTTL             time.Duration
+	NewTTL             time.Duration
 	WorkspaceAutostart string
 	CurrentDeadline    time.Time
 	MaxDeadline        time.Time
@@ -160,36 +159,60 @@ type CalculateRunningBuildDeadlineParams struct {
 
 // CalculateRunningBuildDeadline computes the updated stop deadline for a
 // completed running start build when the workspace's autostop TTL changes.
+// A non-positive OldTTL or NewTTL indicates autostop is disabled.
 func CalculateRunningBuildDeadline(params CalculateRunningBuildDeadlineParams) time.Time {
-	if !params.NewTTL.Valid {
+	if params.NewTTL <= 0 {
 		// Use max_deadline as the new build deadline. It will either be zero
 		// (manual shutdown) or a non-zero value required by template policy.
 		return params.MaxDeadline
 	}
 
-	newTTL := time.Duration(params.NewTTL.Int64)
-	var oldTTL time.Duration
-	if params.OldTTL.Valid {
-		oldTTL = time.Duration(params.OldTTL.Int64)
+	// Treat re-saving the same TTL on an active deadline as a no-op so
+	// idempotent updates do not repeatedly push an idle workspace's deadline
+	// forward.
+	if !params.CurrentDeadline.IsZero() && params.OldTTL > 0 && params.NewTTL == params.OldTTL {
+		if !params.MaxDeadline.IsZero() && params.CurrentDeadline.After(params.MaxDeadline) {
+			return params.MaxDeadline
+		}
+		return params.CurrentDeadline
 	}
 
-	candidate := deadlineWithAutostartCrossover(params.Now, newTTL, params.WorkspaceAutostart, params.TemplateSchedule)
+	candidate := deadlineWithAutostartCrossover(params.Now, params.NewTTL, params.WorkspaceAutostart, params.TemplateSchedule)
+	graceFloor := params.Now.Add(RunningBuildDeadlineGraceFloor)
 
 	var newDeadline time.Time
-	if params.CurrentDeadline.IsZero() || !params.OldTTL.Valid || newTTL >= oldTTL {
+	switch {
+	case params.CurrentDeadline.IsZero() || params.OldTTL <= 0:
+		// Enabling autostop on a running workspace: apply the grace floor so
+		// enabling a very short TTL does not stop the workspace on the next
+		// lifecycle tick.
+		floor := graceFloor
+		if !params.CurrentDeadline.IsZero() && params.CurrentDeadline.Before(floor) {
+			floor = params.CurrentDeadline
+		}
+		if candidate.Before(floor) {
+			candidate = floor
+		}
 		newDeadline = candidate
-	} else {
+	case params.NewTTL > params.OldTTL:
+		// Increasing TTL: preserve any longer active deadline (for example,
+		// from an explicit deadline extension).
+		newDeadline = candidate
+		if params.CurrentDeadline.After(newDeadline) {
+			newDeadline = params.CurrentDeadline
+		}
+	default:
+		// Decreasing TTL: never extend past the current deadline, and enforce
+		// the minimum grace floor (capped at the current deadline).
 		if candidate.After(params.CurrentDeadline) {
 			candidate = params.CurrentDeadline
 		}
-		// Enforce a minimum grace floor so lowering TTL does not immediately
-		// stop a running workspace on the next lifecycle tick.
-		graceFloor := params.Now.Add(RunningBuildDeadlineGraceFloor)
-		if params.CurrentDeadline.Before(graceFloor) {
-			graceFloor = params.CurrentDeadline
+		floor := graceFloor
+		if params.CurrentDeadline.Before(floor) {
+			floor = params.CurrentDeadline
 		}
-		if candidate.Before(graceFloor) {
-			candidate = graceFloor
+		if candidate.Before(floor) {
+			candidate = floor
 		}
 		newDeadline = candidate
 	}

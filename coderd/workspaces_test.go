@@ -3515,6 +3515,28 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 				},
 			},
 			{
+				name:    "AddShortAutostopEnforcesGraceFloor",
+				fromTTL: nil,
+				toTTL:   new((5 * time.Minute).Milliseconds()),
+				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
+					require.False(t, before.Valid)
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(30*time.Minute), after.Time.UTC())
+				},
+			},
+			{
+				name:            "UnchangedAutostopPreservesDeadline",
+				fromTTL:         new((8 * time.Hour).Milliseconds()),
+				initialDeadline: now.Add(time.Hour),
+				toTTL:           new((8 * time.Hour).Milliseconds()),
+				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(time.Hour), before.Time.UTC())
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(time.Hour), after.Time.UTC())
+				},
+			},
+			{
 				name:            "IncreaseAutostopUpdatesDeadline",
 				fromTTL:         new((4 * time.Hour).Milliseconds()),
 				initialDeadline: now.Add(4 * time.Hour),
@@ -3524,6 +3546,18 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 					require.Equal(t, now.Add(4*time.Hour), before.Time.UTC())
 					require.True(t, after.Valid)
 					require.Equal(t, now.Add(8*time.Hour), after.Time.UTC())
+				},
+			},
+			{
+				name:            "IncreaseAutostopPreservesLongerExtension",
+				fromTTL:         new((2 * time.Hour).Milliseconds()),
+				initialDeadline: now.Add(10 * time.Hour),
+				toTTL:           new((4 * time.Hour).Milliseconds()),
+				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(10*time.Hour), before.Time.UTC())
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(10*time.Hour), after.Time.UTC())
 				},
 			},
 			{
@@ -3560,6 +3594,18 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 					require.Equal(t, now.Add(7*time.Hour), before.Time.UTC())
 					require.True(t, after.Valid)
 					require.Equal(t, now.Add(30*time.Minute), after.Time.UTC())
+				},
+			},
+			{
+				name:            "DecreaseAutostopPreservesImminentDeadlineUnderGraceFloor",
+				fromTTL:         new((8 * time.Hour).Milliseconds()),
+				initialDeadline: now.Add(10 * time.Minute),
+				toTTL:           new((5 * time.Minute).Milliseconds()),
+				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(10*time.Minute), before.Time.UTC())
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(10*time.Minute), after.Time.UTC())
 				},
 			},
 			{
@@ -3611,7 +3657,7 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 					OwnerID:           user.UserID,
 					OrganizationID:    user.OrganizationID,
 					TemplateID:        template.ID,
-					Ttl:               ttl,
+					TTL:               ttl,
 					AutostartSchedule: autostart,
 				}).Do()
 

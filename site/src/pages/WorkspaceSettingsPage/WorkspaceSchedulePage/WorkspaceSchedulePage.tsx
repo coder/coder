@@ -154,17 +154,16 @@ type SubmitScheduleData = {
 
 const submitSchedule = async (data: SubmitScheduleData) => {
 	const { autostartChanged, workspace, autostart, autostopChanged, ttl } = data;
-	const actions: Promise<void>[] = [];
 
+	// Update autostart before autostop so the server reads the updated
+	// autostart schedule when recalculating the running build's stop deadline.
 	if (autostartChanged) {
-		actions.push(API.putWorkspaceAutostart(workspace.id, autostart));
+		await API.putWorkspaceAutostart(workspace.id, autostart);
 	}
 
 	if (autostopChanged) {
-		actions.push(API.putWorkspaceAutostop(workspace.id, ttl));
+		await API.putWorkspaceAutostop(workspace.id, ttl);
 	}
-
-	return Promise.all(actions);
 };
 
 export default WorkspaceSchedulePage;

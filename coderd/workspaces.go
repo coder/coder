@@ -1550,7 +1550,14 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 	)
 
 	err := api.Database.InTx(func(s database.Store) error {
-		templateSchedule, err := (*api.TemplateScheduleStore.Load()).Get(ctx, s, workspace.TemplateID)
+		updatedBuildDeadline = false
+
+		txWorkspace, err := s.GetWorkspaceByID(ctx, workspace.ID)
+		if err != nil {
+			return xerrors.Errorf("get workspace: %w", err)
+		}
+
+		templateSchedule, err := (*api.TemplateScheduleStore.Load()).Get(ctx, s, txWorkspace.TemplateID)
 		if err != nil {
 			return xerrors.Errorf("get template schedule: %w", err)
 		}
@@ -1566,13 +1573,13 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 			return codersdk.ValidationError{Field: "ttl_ms", Detail: validityErr.Error()}
 		}
 		if err := s.UpdateWorkspaceTTL(ctx, database.UpdateWorkspaceTTLParams{
-			ID:  workspace.ID,
+			ID:  txWorkspace.ID,
 			TTL: dbTTL,
 		}); err != nil {
 			return xerrors.Errorf("update workspace time until shutdown: %w", err)
 		}
 
-		build, err := s.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspace.ID)
+		build, err := s.GetLatestWorkspaceBuildByWorkspaceID(ctx, txWorkspace.ID)
 		if err != nil {
 			return xerrors.Errorf("get latest workspace build: %w", err)
 		}
@@ -1589,24 +1596,33 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 			// completion.
 			if job.CompletedAt.Valid && !job.Error.Valid && !job.CanceledAt.Valid {
 				now := api.Clock.Now()
+				var oldTTL, newTTL time.Duration
+				if txWorkspace.TTL.Valid {
+					oldTTL = time.Duration(txWorkspace.TTL.Int64)
+				}
+				if dbTTL.Valid {
+					newTTL = time.Duration(dbTTL.Int64)
+				}
 				newDeadline := schedule.CalculateRunningBuildDeadline(schedule.CalculateRunningBuildDeadlineParams{
 					Now:                now,
-					OldTTL:             workspace.Ttl,
-					NewTTL:             dbTTL,
-					WorkspaceAutostart: workspace.AutostartSchedule.String,
+					OldTTL:             oldTTL,
+					NewTTL:             newTTL,
+					WorkspaceAutostart: txWorkspace.AutostartSchedule.String,
 					CurrentDeadline:    build.Deadline,
 					MaxDeadline:        build.MaxDeadline,
 					TemplateSchedule:   templateSchedule,
 				})
-				if err = s.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-					ID:          build.ID,
-					Deadline:    newDeadline.UTC(),
-					MaxDeadline: build.MaxDeadline,
-					UpdatedAt:   dbtime.Time(now),
-				}); err != nil {
-					return xerrors.Errorf("update workspace build deadline: %w", err)
+				if !newDeadline.Equal(build.Deadline) {
+					if err = s.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
+						ID:          build.ID,
+						Deadline:    newDeadline.UTC(),
+						MaxDeadline: build.MaxDeadline,
+						UpdatedAt:   dbtime.Time(now),
+					}); err != nil {
+						return xerrors.Errorf("update workspace build deadline: %w", err)
+					}
+					updatedBuildDeadline = true
 				}
-				updatedBuildDeadline = true
 			}
 		}
 

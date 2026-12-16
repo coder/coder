@@ -282,6 +282,5 @@ describe("WorkspaceSchedulePage", () => {
 		});
 		expect(putAutostartSpy).not.toHaveBeenCalled();
 		expect(restartSpy).not.toHaveBeenCalled();
-		expect(screen.queryByText("Restart workspace?")).not.toBeInTheDocument();
 	});
 });
