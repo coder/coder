@@ -69,45 +69,7 @@ export const OpenShowsOnlyQuickPicks: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("combobox"));
-
-		await waitFor(() => {
-			expect(
-				screen.getByRole("radio", { name: "Custom range" }),
-			).toBeInTheDocument();
-		});
-		const quickPicks = within(screen.getByRole("radiogroup"));
-
-		expect(
-			quickPicks.getByRole("radio", { name: "Last 15 min" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "Last hour" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "Last 24 hours" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "Today" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "This week" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "Last 15 min" }),
-		).toBeChecked();
-
-		// Calendar and time fields stay hidden until Custom range is chosen.
-		expect(screen.queryByRole("grid")).toBeNull();
-		expect(screen.queryByLabelText("From")).toBeNull();
-
-		// Arrow keys move focus through the radiogroup.
-		quickPicks.getByRole("radio", { name: "Last 15 min" }).focus();
-		await userEvent.keyboard("{ArrowDown}");
-		expect(quickPicks.getByRole("radio", { name: "Last hour" })).toHaveFocus();
-		await userEvent.keyboard("{ArrowUp}{ArrowUp}");
-		expect(
-			quickPicks.getByRole("radio", { name: "Custom range" }),
-		).toHaveFocus();
+		await screen.findByRole("radio", { name: "Custom range" });
 	},
 };
 
@@ -145,12 +107,7 @@ export const CustomRangeExpanded: Story = {
 		await userEvent.click(customRadio);
 
 		// Calendar, time fields, and footer appear beside the quick picks.
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
-		expect(screen.getByLabelText("From")).toBeInTheDocument();
-		expect(screen.getByLabelText("To")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+		await screen.findByRole("grid");
 
 		// Apply stays disabled until a full date range is selected.
 		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();

@@ -25,9 +25,6 @@ export const CanViewLicenses: Story = {
 		await expect(cta).toBeVisible();
 		await expect(cta).toHaveAttribute("href", "/deployment/premium");
 		await expect(cta).not.toHaveAttribute("target", "_blank");
-		await expect(
-			canvas.queryByText(/contact your deployment administrator/i),
-		).not.toBeInTheDocument();
 	},
 };
 

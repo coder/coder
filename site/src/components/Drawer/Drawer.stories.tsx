@@ -89,14 +89,10 @@ export const CloseWithButton: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Open Drawer" }));
-		await waitFor(() =>
-			expect(screen.getByText("Example Drawer Title")).toBeInTheDocument(),
-		);
+		await screen.findByText("Example Drawer Title");
 		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 		await waitFor(() =>
-			expect(
-				screen.queryByText("Example Drawer Title"),
-			).not.toBeInTheDocument(),
+			expect(screen.queryByText("Example Drawer Title")).toBeNull(),
 		);
 	},
 };

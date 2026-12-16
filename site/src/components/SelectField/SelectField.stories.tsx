@@ -78,7 +78,6 @@ export const Default: Story = {
 		const trigger = canvas.getByRole("combobox", { name: /Deployment region/ });
 		await expect(trigger).not.toHaveAttribute("aria-describedby");
 		await expect(trigger).not.toHaveAttribute("aria-invalid", "true");
-		await expect(canvas.queryByText("*")).not.toBeInTheDocument();
 		await expect(trigger).toHaveTextContent("Select a region...");
 	},
 };

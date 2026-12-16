@@ -30,14 +30,8 @@ export const ManyOrgs: Story = {
 			"id",
 			combobox.getAttribute("aria-controls"),
 		);
-		await waitFor(() => {
-			expect(
-				screen.getByText(MockOrganization.display_name),
-			).toBeInTheDocument();
-			expect(
-				screen.getByText(MockOrganization2.display_name),
-			).toBeInTheDocument();
-		});
+		await screen.findByText(MockOrganization.display_name);
+		await screen.findByText(MockOrganization2.display_name);
 	},
 };
 
@@ -94,17 +88,19 @@ export const WithValue: Story = {
 	},
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(
-				canvas.getByText(MockOrganization2.display_name),
-			).toBeInTheDocument();
-		});
+		await canvas.findByText(MockOrganization2.display_name);
 		// Assistive technology reads the combobox value from its text content.
 		expect(canvas.getByRole("combobox")).toHaveTextContent(
 			MockOrganization2.display_name,
 		);
 		expect(args.onChange).not.toHaveBeenCalled();
 	},
+};
+
+const mockOrganizationWithLongName: Organization = {
+	...MockOrganization2,
+	display_name:
+		"Meridian Systems Platform Engineering and Infrastructure Europe",
 };
 
 export const OneOrg: Story = {
@@ -114,19 +110,9 @@ export const OneOrg: Story = {
 	},
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(
-				canvas.getByText(MockOrganization.display_name),
-			).toBeInTheDocument();
-		});
+		await canvas.findByText(MockOrganization.display_name);
 		expect(args.onChange).not.toHaveBeenCalled();
 	},
-};
-
-const mockOrganizationWithLongName: Organization = {
-	...MockOrganization2,
-	display_name:
-		"Meridian Systems Platform Engineering and Infrastructure Europe",
 };
 
 export const LongNameTooltip: Story = {
