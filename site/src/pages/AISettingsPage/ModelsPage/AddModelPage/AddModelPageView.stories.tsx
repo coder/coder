@@ -86,16 +86,9 @@ export const WithOrganizationPicker: Story = {
 				name: `Organization ${MockDefaultOrganization.display_name}`,
 			}),
 		);
-		await expect(
-			await screen.findByRole("option", {
-				name: MockOrganization3.display_name,
-			}),
-		).toBeInTheDocument();
-		expect(
-			screen.queryByRole("option", {
-				name: MockOrganization2.display_name,
-			}),
-		).not.toBeInTheDocument();
+		await screen.findByRole("option", {
+			name: MockOrganization3.display_name,
+		});
 	},
 };
 

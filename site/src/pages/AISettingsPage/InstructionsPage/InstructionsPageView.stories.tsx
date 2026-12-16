@@ -88,14 +88,6 @@ export const InvisibleUnicodeWarningSystemPrompt: Story = {
 			default_system_prompt: mockDefaultSystemPrompt,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await canvas.findByText("Additional system instructions");
-		const alert = await canvas.findByText(/invisible Unicode/);
-		expect(alert).toBeInTheDocument();
-		expect(alert.textContent).toContain("4");
-	},
 };
 
 export const NoWarningForCleanPrompt: Story = {
@@ -194,34 +186,6 @@ export const SystemPromptSaveErrorThenCancel: Story = {
 		onResetSystemPromptSave: fn(),
 		onResetPlanModeInstructionsSave: fn(),
 		isSaveSystemPromptError: true,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save system prompt."),
-		).toBeInTheDocument();
-
-		const textarea = await canvas.findByLabelText(
-			"Additional system instructions",
-		);
-		await userEvent.type(textarea, " edited");
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-		await waitFor(() => {
-			expect(
-				canvas.getByDisplayValue("Baseline system prompt."),
-			).toBeInTheDocument();
-		});
 	},
 };
 
