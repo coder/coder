@@ -8,6 +8,7 @@ import (
 	"time"
 
 	_ "github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
@@ -23,8 +24,8 @@ func TestMain(m *testing.M) {
 func TestOpen(t *testing.T) {
 	t.Parallel()
 
-	// Register first so we check the broker's cleanup before the process-level
-	// cleaner can mask a missed drop.
+	// Register first so we check the drop the broker requests when the test
+	// ends, before the cleaner's sweep at exit can mask a missed drop.
 	var connect string
 	t.Cleanup(func() {
 		if connect == "" {
@@ -39,12 +40,13 @@ func TestOpen(t *testing.T) {
 		defer func() {
 			require.NoError(t, admin.Close())
 		}()
-		var dropped, recorded bool
-		err = admin.QueryRow(`SELECT NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1),
-			dropped_at IS NOT NULL FROM test_databases WHERE name = $1`, name).Scan(&dropped, &recorded)
-		require.NoError(t, err)
-		require.True(t, dropped)
-		require.True(t, recorded)
+		// The cleaner process drops the database in the background.
+		require.Eventually(t, func() bool {
+			var dropped, recorded bool
+			err := admin.QueryRow(`SELECT NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1),
+				dropped_at IS NOT NULL FROM test_databases WHERE name = $1`, name).Scan(&dropped, &recorded)
+			return assert.NoError(t, err) && dropped && recorded
+		}, testutil.WaitShort, testutil.IntervalFast)
 	})
 
 	connect, err := dbtestutil.Open(t)
@@ -56,6 +58,52 @@ func TestOpen(t *testing.T) {
 	require.NoError(t, err)
 	err = db.Close()
 	require.NoError(t, err)
+}
+
+// TestOpen_Pool checks that once tests keep asking for databases, Open
+// returns copies of the migrated template that the cleaner made ahead of time.
+func TestOpen_Pool(t *testing.T) {
+	t.Parallel()
+
+	var admin *sql.DB
+	for range 20 {
+		start := time.Now()
+		connect, err := dbtestutil.Open(t)
+		require.NoError(t, err)
+		if admin == nil {
+			u, err := url.Parse(connect)
+			require.NoError(t, err)
+			u.Path = "/" + dbtestutil.CoderTestingDBName
+			admin, err = sql.Open("postgres", u.String())
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				assert.NoError(t, admin.Close())
+			})
+		}
+
+		db, err := sql.Open("postgres", connect)
+		require.NoError(t, err)
+		// Every copy has the migrated schema.
+		var name string
+		var version int
+		err = db.QueryRow("SELECT current_database(), (SELECT version FROM schema_migrations)").Scan(&name, &version)
+		require.NoError(t, db.Close())
+		require.NoError(t, err)
+		require.NotZero(t, version)
+
+		// A database the test created itself is recorded during Open.
+		var createdAt time.Time
+		var testName string
+		err = admin.QueryRow("SELECT created_at, test_name FROM test_databases WHERE name = $1", name).Scan(&createdAt, &testName)
+		require.NoError(t, err)
+		require.Equal(t, t.Name(), testName)
+		if createdAt.Before(start) {
+			return
+		}
+		// Give the cleaner time to clone the next copy.
+		time.Sleep(testutil.IntervalMedium)
+	}
+	t.Fatal("no database came from the pool")
 }
 
 func TestOpen_InvalidDBFrom(t *testing.T) {
