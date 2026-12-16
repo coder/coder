@@ -339,8 +339,8 @@ func TestGetRoleSyncSettings(t *testing.T) {
 	})
 }
 
-func TestRoleSyncAssignmentPermissions(t *testing.T) {
-	t.Parallel()
+func newRoleSyncAdmins(t *testing.T) (owner, admin, orgUsers *codersdk.Client, orgID uuid.UUID) {
+	t.Helper()
 
 	owner, user := coderdenttest.New(t, &coderdenttest.Options{
 		LicenseOptions: &coderdenttest.LicenseOptions{Features: license.Features{
@@ -348,17 +348,76 @@ func TestRoleSyncAssignmentPermissions(t *testing.T) {
 			codersdk.FeatureMultipleOrganizations: 1,
 		}},
 	})
-	orgID := user.OrganizationID
-	org := orgID.String()
-	admin, _ := coderdtest.CreateAnotherUser(t, owner, orgID, rbac.ScopedRoleOrgAdmin(orgID))
-	orgUsers, _ := coderdtest.CreateAnotherUser(t, owner, orgID, rbac.ScopedRoleOrgUserAdmin(orgID))
-	siteUsers, _ := coderdtest.CreateAnotherUser(t, owner, orgID, rbac.RoleUserAdmin())
+	orgID = user.OrganizationID
+	admin, _ = coderdtest.CreateAnotherUser(t, owner, orgID, rbac.ScopedRoleOrgAdmin(orgID))
+	orgUsers, _ = coderdtest.CreateAnotherUser(t, owner, orgID, rbac.ScopedRoleOrgUserAdmin(orgID))
+	return owner, admin, orgUsers, orgID
+}
+
+func seedRoleSyncSettings(t *testing.T, admin *codersdk.Client, org string) codersdk.RoleSyncSettings {
+	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitLong)
 	initial, err := admin.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{
 		Field:   "groups",
 		Mapping: map[string][]string{"leads": {rbac.RoleOrgAdmin()}},
 	})
 	require.NoError(t, err)
+	return initial
+}
+
+func TestRoleSyncFullReplacement(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		adminKey      string
+		wantForbidden bool
+	}{
+		{name: "PreserveAdminMapping", adminKey: "leads"},
+		{name: "MoveAdminMapping", adminKey: "managers", wantForbidden: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, admin, orgUsers, orgID := newRoleSyncAdmins(t)
+			org := orgID.String()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			initial := seedRoleSyncSettings(t, admin, org)
+
+			// Both requests add an allowed mapping. Only one moves the admin role.
+			replacement := codersdk.RoleSyncSettings{
+				Field: initial.Field,
+				Mapping: map[string][]string{
+					tc.adminKey: {rbac.RoleOrgAdmin()},
+					"everyone":  {rbac.RoleOrgMember()},
+				},
+			}
+			got, err := orgUsers.PatchRoleIDPSyncSettings(ctx, org, replacement)
+			wantStored := replacement
+			if tc.wantForbidden {
+				var apiErr *codersdk.Error
+				require.ErrorAs(t, err, &apiErr)
+				require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+				wantStored = initial
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, replacement, got)
+			}
+			stored, err := admin.RoleIDPSyncSettings(ctx, org)
+			require.NoError(t, err)
+			require.Equal(t, wantStored, stored)
+		})
+	}
+}
+
+func TestRoleSyncAssignmentPermissions(t *testing.T) {
+	t.Parallel()
+
+	owner, admin, orgUsers, orgID := newRoleSyncAdmins(t)
+	org := orgID.String()
+	siteUsers, _ := coderdtest.CreateAnotherUser(t, owner, orgID, rbac.RoleUserAdmin())
+	ctx := testutil.Context(t, testutil.WaitLong)
+	initial := seedRoleSyncSettings(t, admin, org)
 
 	denied := func(err error) string {
 		t.Helper()
@@ -370,12 +429,7 @@ func TestRoleSyncAssignmentPermissions(t *testing.T) {
 		require.Equal(t, initial, got)
 		return apiErr.Message
 	}
-	_, err = orgUsers.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{
-		Field:   initial.Field,
-		Mapping: map[string][]string{"everyone": {rbac.RoleOrgAdmin()}},
-	})
-	denied(err)
-	_, err = siteUsers.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{
+	_, err := siteUsers.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{
 		Add: []codersdk.IDPSyncMapping[string]{{Given: "other", Gets: rbac.RoleOrgAdmin()}},
 	})
 	require.Equal(t, `You do not have permission to assign the role "organization-admin".`, denied(err))
