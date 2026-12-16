@@ -2470,6 +2470,11 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().GetMCPServerProducerEventsTruncated(gomock.Any(), arg).Return(true, nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(true)
 	}))
+	s.Run("DeleteOldMCPServerProducerEvents", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.DeleteOldMCPServerProducerEventsParams{BeforeTime: dbtime.Now(), LimitCount: 10}
+		dbm.EXPECT().DeleteOldMCPServerProducerEvents(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionDelete).Returns(int64(1))
+	}))
 	s.Run("InsertMCPServerProducerEvent", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.InsertMCPServerProducerEventParams{EventType: "workspace.build.completed", Data: []byte("{}")}
 		dbm.EXPECT().InsertMCPServerProducerEvent(gomock.Any(), arg).Return(nil).AnyTimes()

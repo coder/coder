@@ -148,6 +148,10 @@ func (s *mcpProducerEventSource) Read(ctx context.Context, p mcp.EventReadParams
 	if err != nil {
 		return mcp.EventPage{}, xerrors.Errorf("read outbox: %w", err)
 	}
+	// The first row after the cursor shows skipped rows while they are
+	// kept. A cursor older than the retention can have had its rows
+	// purged, so it is truncated whatever rows are left.
+	truncated = truncated || p.After.At.Before(s.now().Add(-database.MCPServerProducerEventsRetention))
 	// Hidden and filtered rows never leave the database. A short page means
 	// no matching row is left below the head, so the server moves the
 	// cursor to the head.

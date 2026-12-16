@@ -272,6 +272,10 @@ type sqlcQuerier interface {
 	// Parent/root references on child chats are SET NULL.
 	DeleteOldChats(ctx context.Context, arg DeleteOldChatsParams) (int64, error)
 	DeleteOldConnectionLogs(ctx context.Context, arg DeleteOldConnectionLogsParams) (int64, error)
+	// Deletes up to limit_count events created before before_time. Readers never
+	// deliver an event older than one day, so older rows only serve the
+	// truncated check.
+	DeleteOldMCPServerProducerEvents(ctx context.Context, arg DeleteOldMCPServerProducerEventsParams) (int64, error)
 	// Delete all notification messages which have not been updated for over a week.
 	DeleteOldNotificationMessages(ctx context.Context) error
 	// Delete provisioner daemons that have been created at least a week ago
