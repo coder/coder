@@ -28,6 +28,7 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # For create events, only run on release branches to avoid
     # triggering CI for every feature branch creation.
     if: |
@@ -151,19 +152,21 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # "Detect changed Markdown" needs the last commit's parent outside
-          # pull requests.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+          # Depth 2 keeps the last commit's parent: on pull requests that is
+          # the base branch tip, which make lint/docs diffs against, and
+          # "Detect changed Markdown" needs it outside pull requests.
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
-          install-args: "go node pnpm"
+          install-args: "go node pnpm aqua:crate-ci/typos"
 
       - name: Install pnpm dependencies
         uses: ./.github/actions/pnpm-install
@@ -172,13 +175,24 @@ jobs:
         run: pnpm check-docs
 
       # The docs checker tests read the committed docs, and the Go test jobs
-      # skip docs-only pull requests. Fetch only the modules they need, with
-      # the retry the other Go jobs use for go mod download.
+      # skip docs-only pull requests. Fetch only the modules they and
+      # make lint/docs need, with the retry the other Go jobs use for go mod
+      # download.
       - name: Download docs checker modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go list -deps -test ./scripts/docs... > /dev/null
+        run: ./.github/scripts/retry.sh --timeout 120 -- go list -deps -test ./scripts/docs... ./scripts/styleclaims ./scripts/checkexperimentkeys > /dev/null
 
       - name: Test docs checkers
         run: go test ./scripts/docs...
+
+      # The lint job skips pull requests that only change docs, so run its
+      # docs checks here for them.
+      - name: Check for typos
+        if: needs.changes.outputs.docs-only == 'true'
+        run: typos --config .github/workflows/typos.toml
+
+      - name: make lint/docs
+        if: needs.changes.outputs.docs-only == 'true'
+        run: make --output-sync=line -j"$(nproc)" lint/docs
 
       # Vale prose linter, advisory only. Scoped to changed Markdown under
       # docs/. Every Vale step is `continue-on-error` so this section can
@@ -190,12 +204,11 @@ jobs:
       # here rather than a standalone workflow so docs lint stays in the
       # single required CI umbrella (see #25608). See DOCS-40.
       #
-      # Pull requests list their files through the GitHub API, so the
-      # shallow checkout needs no more history. On other events `base`
-      # names the checked-out branch: a push compares with the commit
-      # before it, and any other event uses the last commit, which is why
-      # the checkout above fetches its parent (with depth 1 every file
-      # would count as added). The action warns when `base` is set on a
+      # Pull requests list their files through the GitHub API. On other
+      # events `base` names the checked-out branch: a push compares with
+      # the commit before it, and any other event uses the last commit,
+      # which is why the checkout above fetches its parent (with depth 1
+      # every file would count as added). The action warns when `base` is set on a
       # pull request, so it stays empty there.
       # Deleted files and the old path of a rename are left out because
       # Vale cannot lint a missing file.
@@ -327,8 +340,12 @@ jobs:
 
   lint:
     needs: changes
-    if: needs.changes.outputs.offlinedocs-only == 'false' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    # Pull requests that only change docs or only change offlinedocs skip
+    # this job: lint-docs runs make lint/docs for docs-only ones, and the
+    # offlinedocs job checks offlinedocs.
+    if: (needs.changes.outputs.offlinedocs-only == 'false' && needs.changes.outputs.docs-only == 'false') || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -339,38 +356,19 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - name: Check Go version
+        run: IGNORE_NIX=true ./scripts/check_go_versions.sh
+
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
-          install-args: "go node pnpm helm aqua:crate-ci/typos"
+          install-args: "go node pnpm helm terraform aqua:crate-ci/typos"
 
       - name: Install pnpm dependencies
         uses: ./.github/actions/pnpm-install
 
       - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint go:github.com/coder/paralleltestctx/cmd/paralleltestctx go:github.com/rhysd/actionlint/cmd/actionlint
-
-      - name: Get golangci-lint cache dir
-        run: |
-          dir=$(golangci-lint cache status | awk '/Dir/ { print $2 }')
-          echo "LINT_CACHE_DIR=$dir" >> "$GITHUB_ENV"
-
-      # Cache split into restore + conditional save to avoid letting PR
-      # runs populate a cache that other branches restore from (the
-      # zizmor `cache-poisoning` concern). Only pushes to the default
-      # branch may write the cache; PRs may only read it.
-      - name: Restore golangci-lint cache
-        id: golangci-lint-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Depot caches are shared across branches, so trusted runs only
-          # look the key up and never restore what a pull request wrote.
-          lookup-only: ${{ github.event_name != 'pull_request' }}
-          path: |
-            ${{ env.LINT_CACHE_DIR }}
-          key: golangci-lint-${{ runner.os }}-${{ hashFiles('**/*.go') }}
-          restore-keys: |
-            golangci-lint-${{ runner.os }}-
+        run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint go:github.com/coder/paralleltestctx/cmd/paralleltestctx go:github.com/rhysd/actionlint/cmd/actionlint go:mvdan.cc/sh/v3/cmd/shfmt
 
       # Check for any typos
       - name: Check for typos
@@ -385,10 +383,24 @@ jobs:
       - name: Verify helm version
         run: helm version --short
 
+      # make fmt runs go mod tidy, so fetch modules the same way, under retry.
       - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod tidy
 
+      # A fresh checkout leaves generated files such as
+      # coderd/database/dump.sql older than their inputs, so make would
+      # regenerate them for lint/check-scopes (about 75s on the critical path
+      # for dump.sql, which runs every migration on embedded PostgreSQL).
+      # The gen job already fails when a committed generated file is stale.
+      - name: Mark generated files fresh
+        run: make gen/mark-fresh > /dev/null
+
+      # Depot runners set GOCACHEPROG and GOLANGCI_LINT_CACHEPROG, which keep
+      # Go build and golangci-lint analysis results in Depot's cache across
+      # runs, so golangci-lint's own cache directory stays empty and is not
+      # worth saving with actions/cache.
       - name: make lint
+        id: make-lint
         # Bound concurrent lint targets to keep peak memory below the runner limit.
         run: make --output-sync=line -j"$(nproc)" lint
         env:
@@ -398,22 +410,20 @@ jobs:
           # HEAD with itself, so the pass reports nothing.
           GO_LINT_NEW_CODE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
 
-      - name: Save golangci-lint cache
-        # Only the default branch is trusted to write the cache, so PR
-        # runs cannot poison the cache that subsequent runs restore from.
-        # Skip when the cache already had an exact key hit (no new content).
-        if: github.ref == 'refs/heads/main' && steps.golangci-lint-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.LINT_CACHE_DIR }}
-          key: ${{ steps.golangci-lint-cache.outputs.cache-primary-key }}
+      # Formatting rewrites files that the lint targets read, so it runs
+      # after them rather than in the same make invocation. It also runs when
+      # make lint fails, so one run reports both kinds of problem.
+      - name: make fmt
+        if: ${{ !cancelled() && (steps.make-lint.outcome == 'success' || steps.make-lint.outcome == 'failure') }}
+        timeout-minutes: 7
+        run: make --output-sync -j fmt
 
       - name: Check workflow files
         run: actionlint -color -shellcheck= -ignore "set-output"
         shell: bash
 
       - name: Check for unstaged files
+        if: ${{ !cancelled() && (steps.make-lint.outcome == 'success' || steps.make-lint.outcome == 'failure') }}
         run: ./scripts/check_unstaged.sh
         shell: bash
 
@@ -423,6 +433,7 @@ jobs:
     # can flake as it reaches out to GitHub to check referenced actions.
     if: needs.changes.outputs.ci == 'true'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -503,42 +514,6 @@ jobs:
         with:
           name: gen-postgres-logs
           path: ${{ runner.temp }}/postgres.log
-
-  fmt:
-    needs: changes
-    if: needs.changes.outputs.offlinedocs-only == 'false' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Check Go version
-        run: IGNORE_NIX=true ./scripts/check_go_versions.sh
-
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go node pnpm terraform"
-
-      - name: Install pnpm dependencies
-        uses: ./.github/actions/pnpm-install
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:mvdan.cc/sh/v3/cmd/shfmt
-
-      - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod tidy
-
-      - name: make fmt
-        timeout-minutes: 7
-        run: make --output-sync -j -B fmt
-
-      - name: Check for unstaged files
-        run: ./scripts/check_unstaged.sh
 
   # This job is not in `required`. Depot's macOS capacity is not fully
   # elastic, so the job can queue for many minutes before it starts
@@ -1302,6 +1277,7 @@ jobs:
     if: needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
 
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
+    timeout-minutes: 25
 
     # Forks and Dependabot receive no secrets, so they only build Storybook;
     # trusted runs snapshot it against Pixel instead.
@@ -1349,6 +1325,7 @@ jobs:
     name: offlinedocs
     needs: changes
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    timeout-minutes: 20
     if: needs.changes.outputs.offlinedocs == 'true' || needs.changes.outputs.ci == 'true' || needs.changes.outputs.docs == 'true'
 
     steps:
@@ -1398,7 +1375,6 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - changes
-      - fmt
       - lint
       - lint-docs
       - lint-actions
@@ -1420,7 +1396,6 @@ jobs:
         run: | # zizmor: ignore[template-injection] We're just reading needs.x.result here, no risk of injection
           echo "Checking required checks"
           echo "- changes: ${{ needs.changes.result }}"
-          echo "- fmt: ${{ needs.fmt.result }}"
           echo "- lint: ${{ needs.lint.result }}"
           echo "- lint-docs: ${{ needs.lint-docs.result }}"
           echo "- lint-actions: ${{ needs.lint-actions.result }}"
@@ -1451,6 +1426,7 @@ jobs:
     needs: changes
     if: (needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true') && github.ref != 'refs/heads/main'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1472,6 +1448,7 @@ jobs:
   # in migrations or sqlc queries that makes a query unable to be prepared.
   sqlc-vet:
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.db == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     steps:
