@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
@@ -218,6 +220,16 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	res, err = session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: res.Cursor})
 	require.NoError(t, err)
 	require.False(t, res.Truncated, "the cursor returned with truncated is current")
+
+	t.Log("Step: polls and deliveries are measured")
+	latency := promhelp.HistogramValue(t, api.PrometheusRegistry, "coderd_mcp_producer_events_created_to_delivered_seconds",
+		prometheus.Labels{"event_type": mcpserver.EventWorkspaceBuildCompleted})
+	require.NotNil(t, latency)
+	require.GreaterOrEqual(t, latency.GetSampleCount(), uint64(5), "one sample per delivered event")
+	failed := promhelp.HistogramValue(t, api.PrometheusRegistry, "coderd_mcp_producer_events_poll_duration_seconds",
+		prometheus.Labels{"event_type": mcpserver.EventWorkspaceBuildCompleted, "result": "invalid_params"})
+	require.NotNil(t, failed)
+	require.EqualValues(t, 1, failed.GetSampleCount(), "the poll with bad arguments")
 }
 
 func TestMCPHTTP_ProducerEvents_PollRequiresMcpName(t *testing.T) {
@@ -348,7 +360,7 @@ func TestProducerEventsPollCursor(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitShort)
 		srv, err := mcpserver.NewServer(slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), mcpserver.WithEvents())
 		require.NoError(t, err)
-		require.NoError(t, srv.RegisterEvents(ctx, src))
+		require.NoError(t, srv.RegisterEvents(ctx, src, nil))
 		httpSrv := httptest.NewServer(srv)
 		t.Cleanup(httpSrv.Close)
 		session := connectEvents(ctx, t, httpSrv.URL, "unused")
@@ -601,4 +613,40 @@ func TestMCPHTTP_ProducerEvents_ExperimentOff(t *testing.T) {
 	var count int
 	require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM mcp_server_producer_events`).Scan(&count))
 	require.Zero(t, count)
+}
+
+// TestMCPServerProducerEventsPendingAge checks the query behind the stall
+// monitor: a committed event that an older open transaction holds back
+// reports its age, and 0 once the transaction ends.
+func TestMCPServerProducerEventsPendingAge(t *testing.T) {
+	t.Parallel()
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	holder, err := sqlDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	// Take a transaction ID, which holds back every later row.
+	_, err = holder.ExecContext(ctx, `SELECT pg_current_xact_id()`)
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, `
+		INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, created_at)
+		VALUES ($1, $2, $3, $4, now() - interval '1 hour')
+	`, mcpserver.EventWorkspaceBuildCompleted, uuid.New(), uuid.New(), uuid.New())
+	require.NoError(t, err)
+
+	age, err := db.GetMCPServerProducerEventsPendingAge(ctx, mcpserver.EventWorkspaceBuildCompleted)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, age, time.Hour.Seconds()-60)
+	age, err = db.GetMCPServerProducerEventsPendingAge(ctx, mcpserver.EventChatStatusChanged)
+	require.NoError(t, err)
+	require.Zero(t, age, "no event of the type waits")
+
+	require.NoError(t, holder.Rollback())
+	// Other transactions of the cluster can still be open, so this waits.
+	testutil.Eventually(ctx, t, func(context.Context) bool {
+		age, err := db.GetMCPServerProducerEventsPendingAge(ctx, mcpserver.EventWorkspaceBuildCompleted)
+		require.NoError(t, err)
+		return age == 0
+	}, testutil.IntervalFast)
 }
