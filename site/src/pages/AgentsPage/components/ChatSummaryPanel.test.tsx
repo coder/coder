@@ -1,13 +1,16 @@
+import { composeStories } from "@storybook/react-vite";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
 import { API } from "#/api/api";
+import { chatEntityKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import {
 	MockChat,
 	MockChatAttachment,
 	MockChatMessage,
+	mockChatCost,
 } from "#/testHelpers/chatEntities";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
@@ -26,7 +29,12 @@ import {
 	selectOrderedMessageIDs,
 } from "./ChatConversation/chatStore";
 import { ChatSummaryPanel } from "./ChatSummaryPanel";
+import * as stories from "./ChatSummaryPanel.stories";
+
 import { TabPanelStateContext } from "./ChatsSidebar/tabs/SidebarTabView";
+
+const { SubagentSummaryPending, WithSummary, GatewayUnavailable } =
+	composeStories(stories);
 
 const mockOldestLoadedMessage: TypesGen.ChatMessage = {
 	...MockChatMessage,
@@ -187,5 +195,83 @@ describe("ChatSummaryPanel attachments", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull(),
 		);
+	});
+});
+
+describe("ChatSummaryPanel queries", () => {
+	beforeEach(() => {
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(MockChat);
+		vi.spyOn(API.experimental, "getChatCost").mockImplementation(
+			async (chatId) => mockChatCost(chatId),
+		);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("fetches chat cost using root_chat_id for subagents", async () => {
+		const rootChatId = "root-chat-id";
+		vi.mocked(API.experimental.getChat).mockResolvedValue({
+			...MockChat,
+			parent_chat_id: "parent-chat-id",
+			root_chat_id: rootChatId,
+		});
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<SubagentSummaryPending />
+			</QueryClientProvider>,
+		);
+		await waitFor(() => {
+			expect(API.experimental.getChatCost).toHaveBeenCalledExactlyOnceWith(
+				rootChatId,
+				expect.any(AbortSignal),
+			);
+		});
+	});
+
+	it("defers chat and cost requests until the tab becomes active", async () => {
+		const client = createTestQueryClient();
+		// Without cached chat data the cost query is disabled even on an active tab.
+		client.setQueryData(chatEntityKey(MockChat.id), MockChat);
+		type PanelProps = { isActive: boolean };
+		const Panel: React.FC<PanelProps> = ({ isActive }) => (
+			<QueryClientProvider client={client}>
+				<TabPanelStateContext
+					value={{ isActive, isPanelOpen: true, isExpanded: false }}
+				>
+					<WithSummary />
+				</TabPanelStateContext>
+			</QueryClientProvider>
+		);
+		const { rerender } = renderComponent(<Panel isActive={false} />);
+		expect(API.experimental.getChat).not.toHaveBeenCalled();
+		expect(API.experimental.getChatCost).not.toHaveBeenCalled();
+		rerender(<Panel isActive />);
+		await waitFor(() => {
+			expect(API.experimental.getChat).toHaveBeenCalledWith(
+				MockChat.id,
+				expect.any(AbortSignal),
+			);
+			expect(API.experimental.getChatCost).toHaveBeenCalledWith(
+				MockChat.id,
+				expect.any(AbortSignal),
+			);
+		});
+	});
+
+	it("skips cost request when aibridge is disabled", () => {
+		const client = createTestQueryClient();
+		client.setQueryData(chatEntityKey(MockChat.id), MockChat);
+		renderComponent(
+			<QueryClientProvider client={client}>
+				<GatewayUnavailable />
+			</QueryClientProvider>,
+		);
+		expect(API.experimental.getChat).toHaveBeenCalledWith(
+			MockChat.id,
+			expect.any(AbortSignal),
+		);
+		expect(API.experimental.getChatCost).not.toHaveBeenCalled();
 	});
 });
