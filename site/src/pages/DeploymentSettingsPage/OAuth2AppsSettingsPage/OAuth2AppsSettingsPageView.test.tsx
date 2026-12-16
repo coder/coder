@@ -52,7 +52,7 @@ describe("OAuth2AppsSettingsPageView", () => {
 		expect(screen.queryByText("settings boom")).toBeNull();
 
 		await user.click(screen.getByRole("tab", { name: "Settings" }));
-		expect(screen.getByRole("alert")).toHaveTextContent("settings boom");
+		expect(await screen.findByRole("alert")).toHaveTextContent("settings boom");
 		expect(screen.queryByRole("button", { name: "Enable" })).toBeNull();
 		expect(screen.queryByText(/did not return a value/)).toBeNull();
 
@@ -73,7 +73,7 @@ describe("OAuth2AppsSettingsPageView", () => {
 		);
 
 		await user.click(screen.getByRole("tab", { name: "Settings" }));
-		expect(screen.getByRole("alert")).toHaveTextContent(
+		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"forbidden: your role changed",
 		);
 		expect(screen.queryByText("stale refetch failure")).toBeNull();
