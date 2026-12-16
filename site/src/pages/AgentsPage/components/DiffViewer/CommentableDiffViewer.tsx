@@ -16,7 +16,7 @@ import {
 	selectedLinesForBox,
 } from "../../utils/diffCommentSelection";
 import type { ChatMessageInputRef } from "../AgentChatInput";
-import type { DiffStyle } from "../DiffViewer/DiffViewer";
+import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
 
 // -------------------------------------------------------------------
@@ -24,12 +24,9 @@ import { DiffViewer } from "../DiffViewer/DiffViewer";
 // -------------------------------------------------------------------
 
 /**
- * Walk the parsed hunks for a file and collect code lines that fall
- * within `startLine..endLine` on the given side. For "additions"
- * lines are matched against addition line numbers (using
- * `hunk.additionStart`); for "deletions" against deletion line
- * numbers (using `hunk.deletionStart`). Context lines that fall
- * in range are included as well.
+ * Extract an inclusive line range on the given side, including context lines.
+ * For a partial diff, walk the parsed hunks using their side-specific line
+ * numbers. For a full diff, slice the requested range from the file's lines.
  */
 export function extractDiffContent(
 	parsedFiles: readonly FileDiffMetadata[],
@@ -42,6 +39,12 @@ export function extractDiffContent(
 	if (!file) return "";
 
 	const lines = side === "additions" ? file.additionLines : file.deletionLines;
+	// @pierre/diffs hydrates this object in place when it loads context:
+	// isPartial becomes false and each line array holds the full file on its
+	// side, with existing line endings, so line numbers map to array offsets.
+	if (!file.isPartial) {
+		return lines.slice(startLine - 1, endLine).join("");
+	}
 	const collected: string[] = [];
 	for (const hunk of file.hunks) {
 		let addLine = hunk.additionStart;
@@ -190,6 +193,7 @@ type CommentableDiffViewerProps = {
 	scrollToFile?: string | null;
 	/** Called after scrollToFile has been processed. */
 	onScrollToFileComplete?: () => void;
+	getFileQuery?: GetFileQuery;
 };
 
 /**

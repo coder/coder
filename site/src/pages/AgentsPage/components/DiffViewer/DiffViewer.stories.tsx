@@ -1,6 +1,7 @@
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { createTwoFilesPatch } from "diff";
 import { useState } from "react";
 import { fn, userEvent, waitFor, within } from "storybook/test";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
@@ -131,6 +132,99 @@ const multiHunkFiles = parseDiffString(multiHunkDiff);
 export const WithMidFileSeparator: Story = {
 	args: {
 		parsedFiles: multiHunkFiles,
+	},
+};
+
+const multiHunkNewContents = [
+	'import express from "express";',
+	'import { port } from "./config";',
+	'import { db } from "./db";',
+	'import { logger } from "./logger";',
+	'import { metrics } from "./metrics";',
+	"",
+	"const app = express();",
+	"",
+	"app.use(express.json());",
+	'app.get("/health", (_req, res) => {',
+	'  res.send("ok");',
+	"});",
+	"",
+	'app.get("/users", async (_req, res) => {',
+	"  const users = await db.users.list();",
+	'  logger.info("listed users");',
+	"  res.json(users);",
+	"});",
+	"",
+	"// Start serving requests.",
+	"app.listen(port, () => {",
+	'  console.log("Listening on port " + port);',
+	'  metrics.record("server.start");',
+	"});",
+].join("\n");
+
+export const ExpandContext: Story = {
+	args: {
+		parsedFiles: parseDiffString(multiHunkDiff),
+		getFileQuery: (path) => ({
+			queryKey: ["expand-context-story", path],
+			queryFn: () => ({ contents: multiHunkNewContents }),
+		}),
+	},
+	play: async ({ canvasElement }) => {
+		await waitForDiffBody(canvasElement, "metrics.record");
+		// CodeView can replace the button while it lays out the diff, which
+		// drops a click, so click until the hidden lines appear.
+		await waitFor(
+			async () => {
+				const host = canvasElement.querySelector("diffs-container");
+				if (host?.shadowRoot?.textContent?.includes("listed users")) {
+					return;
+				}
+				const button =
+					host?.shadowRoot?.querySelector<HTMLElement>("[data-expand-both]");
+				if (button) {
+					await userEvent.click(button);
+				}
+				throw new Error("Hidden lines have not rendered yet");
+			},
+			{ timeout: 10000, interval: 500 },
+		);
+	},
+};
+
+export const ExpandContextSplit: Story = {
+	args: {
+		parsedFiles: parseDiffString(multiHunkDiff),
+		diffStyle: "split",
+		getFileQuery: (path) => ({
+			queryKey: ["expand-context-split-story", path],
+			queryFn: () => ({ contents: multiHunkNewContents }),
+		}),
+	},
+};
+
+// A gap over 100 lines gets separate expand-up and expand-down buttons.
+const longGapOld = Array.from({ length: 130 }, (_, i) => `line ${i + 1}`);
+const longGapNew = longGapOld.map((line, i) =>
+	i === 1 || i === 127 ? line.toUpperCase() : line,
+);
+const longGapDiff = createTwoFilesPatch(
+	"a/src/long.ts",
+	"b/src/long.ts",
+	`${longGapOld.join("\n")}\n`,
+	`${longGapNew.join("\n")}\n`,
+);
+
+export const ExpandContextSplitLongGap: Story = {
+	args: {
+		parsedFiles: parseDiffString(
+			`diff --git a/src/long.ts b/src/long.ts\n${longGapDiff}`,
+		),
+		diffStyle: "split",
+		getFileQuery: (path) => ({
+			queryKey: ["expand-context-long-gap-story", path],
+			queryFn: () => ({ contents: `${longGapNew.join("\n")}\n` }),
+		}),
 	},
 };
 

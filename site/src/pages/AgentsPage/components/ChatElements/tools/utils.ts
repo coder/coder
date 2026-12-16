@@ -346,6 +346,20 @@ export const SEPARATOR_CSS = [
 	"  height: 1px !important;",
 	"  background: hsl(var(--border-default)) !important;",
 	"}",
+
+	// Span each split column, but preserve the library's left-side grid
+	// so the two expand buttons stay stacked.
+	"[data-diff-type='split'] [data-gutter] [data-separator='line-info'] [data-separator-wrapper] {",
+	"  width: 100cqi !important;",
+	"  padding-inline: 0 !important;",
+	"}",
+	"[data-diff-type='split'] [data-additions] [data-gutter] [data-separator='line-info'] [data-separator-wrapper] {",
+	"  display: flex !important;",
+	"  align-items: center !important;",
+	"}",
+	"[data-diff-type='split'] [data-additions] [data-gutter] [data-separator='line-info'] [data-separator-content] {",
+	"  flex: 1 !important;",
+	"}",
 ].join(" ");
 
 export const diffViewerCSS = [
