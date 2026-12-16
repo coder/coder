@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -1144,3 +1146,149 @@ func TestWriteAgentError(t *testing.T) {
 		})
 	}
 }
+
+func newChatAgentTestHandler(
+	t *testing.T,
+	logger slog.Logger,
+	dialAgent func(ctx context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error),
+) (http.Handler, string) {
+	t.Helper()
+
+	var (
+		mCtrl        = gomock.NewController(t)
+		mDB          = dbmock.NewMockStore(mCtrl)
+		mCoordinator = tailnettest.NewMockCoordinator(mCtrl)
+		workspaceID  = uuid.New()
+		agentID      = uuid.New()
+		r            = chi.NewMux()
+		api          = API{
+			ctx: t.Context(),
+			Options: &Options{
+				AgentInactiveDisconnectTimeout: testutil.WaitShort,
+				Database:                       mDB,
+				Logger:                         logger,
+				DeploymentValues:               &codersdk.DeploymentValues{},
+			},
+			HTTPAuth: &HTTPAuthorizer{
+				Authorizer: &mockAuthorizer{},
+				Logger:     logger,
+			},
+		}
+	)
+	chatID := uuid.New()
+	var tailnetCoordinator tailnet.Coordinator = mCoordinator
+	api.TailnetCoordinator.Store(&tailnetCoordinator)
+	api.agentProvider = fakeAgentProvider{agentConn: dialAgent}
+
+	mDB.EXPECT().GetChatByID(gomock.Any(), chatID).Return(database.Chat{
+		ID:          chatID,
+		OwnerID:     uuid.New(),
+		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
+	}, nil).AnyTimes()
+	mDB.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID}, nil).AnyTimes()
+	mDB.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
+		Return([]database.WorkspaceAgent{{
+			ID:               agentID,
+			ResourceID:       uuid.New(),
+			LifecycleState:   database.WorkspaceAgentLifecycleStateReady,
+			FirstConnectedAt: sql.NullTime{Valid: true, Time: dbtime.Now()},
+			LastConnectedAt:  sql.NullTime{Valid: true, Time: dbtime.Now()},
+		}}, nil).AnyTimes()
+	mCoordinator.EXPECT().Node(gomock.Any()).Return(nil).AnyTimes()
+
+	r.With(injectSystemActor, httpmw.ExtractChatParam(mDB)).Route("/chats/{chat}", func(r chi.Router) {
+		r.Get("/stream/git", api.watchChatGit)
+		r.Get("/diff/local-file", api.getChatDiffLocalFile)
+	})
+	return r, "/chats/" + chatID.String()
+}
+
+func TestChatWorkspaceAgentFailures(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name               string
+		err                error
+		status             int
+		wantText           string
+		warn, inBody, dial bool
+	}{
+		{name: "DialFailureHidesError", err: xerrors.New("dial tcp [fd7a:115c:a1e0::1]:4"), status: http.StatusBadGateway, dial: true},
+		{name: "DialCanceled", err: context.Canceled, dial: true},
+		{name: "OutdatedAgent", err: codersdk.NewError(http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
+		}), status: http.StatusConflict, wantText: "Restart the workspace"},
+		{name: "FileMissing", err: codersdk.NewError(http.StatusNotFound, codersdk.Response{}), status: http.StatusNotFound, wantText: "Refresh to load the latest changes."},
+		{name: "AgentUnauthorized", err: codersdk.NewError(http.StatusUnauthorized, codersdk.Response{Message: "agent says unauthorized"}), status: http.StatusBadGateway, wantText: "Failed to read workspace file."},
+		{name: "TransportError", err: xerrors.New("private upstream detail"), status: http.StatusBadGateway, wantText: chatWorkspaceAgentUnreachableDetail, warn: true},
+		{name: "BodyReadFails", err: xerrors.New("private upstream detail"), status: http.StatusBadGateway, wantText: "The file transfer ended early. Retry.", warn: true, inBody: true},
+		{name: "ShortBody", err: xerrors.Errorf("private upstream detail: %w", io.ErrUnexpectedEOF), status: http.StatusBadGateway, wantText: "The file may have changed during the read. Retry.", warn: true, inBody: true},
+		{name: "ReadTimeout", err: context.DeadlineExceeded, status: http.StatusGatewayTimeout, wantText: "did not send the file within", warn: true},
+		{name: "BodyTimeout", err: context.DeadlineExceeded, status: http.StatusGatewayTimeout, wantText: "did not send the file within", warn: true, inBody: true},
+		{name: "ReadCanceled", err: context.Canceled},
+		{name: "BodyCanceled", err: context.Canceled, inBody: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				sink := testutil.NewFakeSink(t)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				mAgentConn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
+				if !tc.dial {
+					mAgentConn.EXPECT().ReadFileInRoot(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+						DoAndReturn(func(readCtx context.Context, _, _ string, _, _ int64) (io.ReadCloser, string, error) {
+							fail := chatAgentReadFunc(func() error {
+								if errors.Is(tc.err, context.Canceled) {
+									cancel()
+								}
+								if errors.Is(tc.err, context.DeadlineExceeded) || errors.Is(tc.err, context.Canceled) {
+									<-readCtx.Done()
+									return readCtx.Err()
+								}
+								return tc.err
+							})
+							if tc.inBody {
+								return io.NopCloser(fail), "text/plain", nil
+							}
+							return nil, "", fail()
+						})
+				}
+				h, path := newChatAgentTestHandler(t, sink.Logger(slog.LevelDebug), func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+					if tc.dial {
+						if errors.Is(tc.err, context.Canceled) {
+							cancel()
+						}
+						return nil, nil, tc.err
+					}
+					return mAgentConn, func() {}, nil
+				})
+				if tc.dial {
+					path += "/stream/git"
+				} else {
+					path += "/diff/local-file?repo_root=/repo&path=main.go"
+				}
+				rw := httptest.NewRecorder()
+				rw.Code = 0 // Distinguish no write from an explicit HTTP 200.
+				h.ServeHTTP(rw, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+				require.Equal(t, tc.status, rw.Code)
+				require.NotContains(t, rw.Body.String(), "private upstream detail")
+				require.NotContains(t, rw.Body.String(), "fd7a")
+				require.Contains(t, rw.Body.String(), tc.wantText)
+				if tc.warn {
+					require.Contains(t, rw.Body.String(), "Failed to read workspace file.")
+				}
+				if tc.dial {
+					require.Equal(t, tc.status != 0, len(loggedEntries(sink, slog.LevelError)) > 0)
+				} else {
+					require.Equal(t, tc.warn, len(loggedEntries(sink, slog.LevelWarn)) > 0)
+				}
+			})
+		})
+	}
+}
+
+type chatAgentReadFunc func() error
+
+func (f chatAgentReadFunc) Read([]byte) (int, error) { return 0, f() }
