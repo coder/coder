@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -20,27 +21,35 @@ import {
 	savePersistedSidebarTabId,
 } from "../utils/sidebarTabStorage";
 import { ChatTopBar } from "./ChatTopBar";
+import * as stories from "./ChatTopBar.stories";
 
 const chat = { ...MockChat, workspace_id: "workspace-1" };
 const navigateAfterArchive = vi.fn();
+const onOpenRenameDialog = vi.fn();
 
-const renderTopBar = (currentChat = chat, liveChatStatus?: Chat["status"]) =>
-	renderWithAuth(<Outlet context={{ navigateAfterArchive }} />, {
-		route: `/agents/${chat.id}`,
-		path: "/agents",
-		children: [
-			{
-				path: ":agentId",
-				element: (
-					<ChatTopBar
-						chat={currentChat}
-						liveChatStatus={liveChatStatus}
-						panel={{ showSidebarPanel: false, onToggleSidebar: vi.fn() }}
-					/>
-				),
-			},
-		],
-	});
+const renderTopBar = (
+	currentChat: Chat = chat,
+	liveChatStatus?: Chat["status"],
+) =>
+	renderWithAuth(
+		<Outlet context={{ navigateAfterArchive, onOpenRenameDialog }} />,
+		{
+			route: `/agents/${chat.id}`,
+			path: "/agents",
+			children: [
+				{
+					path: ":agentId",
+					element: (
+						<ChatTopBar
+							chat={currentChat}
+							liveChatStatus={liveChatStatus}
+							panel={{ showSidebarPanel: false, onToggleSidebar: vi.fn() }}
+						/>
+					),
+				},
+			],
+		},
+	);
 
 const mockArchiveAndDeleteApi = (workspaceCreatedAt: string) => {
 	vi.spyOn(API, "checkAuthorization").mockResolvedValue({
@@ -71,6 +80,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	localStorage.clear();
 	navigateAfterArchive.mockClear();
+	onOpenRenameDialog.mockClear();
 });
 
 describe("ChatTopBar pin state", () => {
@@ -475,5 +485,32 @@ describe("ChatTopBar PR chip", () => {
 			"href",
 			"https://github.com/coder/other-project/pull/123",
 		);
+	});
+});
+
+describe("ChatTopBar rename action", () => {
+	it("calls onOpenRenameDialog with the active chat", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+			canShareChat: false,
+		});
+
+		const { Default } = composeStories(stories);
+		renderWithAuth(
+			<Outlet context={{ navigateAfterArchive, onOpenRenameDialog }} />,
+			{
+				route: `/agents/${MockChat.id}`,
+				path: "/agents",
+				children: [{ path: ":agentId", element: <Default /> }],
+			},
+		);
+		await user.click(
+			await screen.findByRole("button", { name: "Open agent actions" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+
+		expect(onOpenRenameDialog).toHaveBeenCalledWith(MockChat);
 	});
 });
