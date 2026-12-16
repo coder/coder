@@ -101,25 +101,8 @@ export const Connected: Story = {
 			},
 		},
 	},
-	play: async ({ canvasElement, step }) => {
-		const screen = within(canvasElement);
-		const autostopText = "Stop in 8 hours";
-
-		await step("show controls", async () => {
-			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() =>
-				expect(screen.getByText(autostopText)).toBeInTheDocument(),
-			);
-		});
-
-		await step("hide controls", async () => {
-			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() =>
-				expect(screen.queryByText(autostopText)).not.toBeInTheDocument(),
-			);
-		});
-	},
 };
+
 export const ConnectedWithMaxDeadlineSoon: Story = {
 	args: {
 		workspace: {

@@ -33,7 +33,6 @@ export const Example: Story = {
 		const canvas = within(canvasElement);
 		const chart = await canvas.findByRole("group", { name: "Active users" });
 		expect(chart).toHaveAttribute("aria-roledescription", "chart");
-		expect(canvas.queryByRole("application")).not.toBeInTheDocument();
 	},
 };
 

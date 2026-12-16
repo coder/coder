@@ -62,9 +62,6 @@ type Story = StoryObj<typeof TemplateBuilderPageView>;
 
 export const Default: Story = {};
 
-// The Continue button stays enabled even when the step is incomplete. Clicking
-// it with no base selected reveals a red validation message instead of
-// advancing, and the message clears once a base is selected.
 export const ContinueShowsValidationError: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
