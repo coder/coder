@@ -98,6 +98,12 @@ const CollapsibleSection: React.FC<{
 	);
 };
 
+const savedModelReasoningEfforts = (
+	isEditing: boolean,
+	model: TypesGen.ChatModel | undefined,
+): readonly string[] | undefined =>
+	isEditing ? (model?.reasoning_efforts ?? []) : undefined;
+
 export const ModelFormFields: React.FC<{
 	form: FormikContextType<ModelFormValues>;
 	mode: "add" | "edit" | "duplicate";
@@ -373,9 +379,10 @@ export const ModelFormFields: React.FC<{
 							form={form}
 							fieldErrors={modelConfigFormBuildResult.fieldErrors}
 							disabled={isSaving || isReadOnly}
-							selectableReasoningEfforts={
-								isEditing ? (initialModel?.reasoning_efforts ?? []) : undefined
-							}
+							selectableReasoningEfforts={savedModelReasoningEfforts(
+								isEditing,
+								initialModel,
+							)}
 						/>
 						<div className="flex min-w-0 flex-col gap-1.5">
 							<Label
