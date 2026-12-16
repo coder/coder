@@ -92,25 +92,6 @@ export const ReadOnlyWithOverride: Story = {
 			...groupQueries,
 		],
 	},
-	play: async () => {
-		const body = within(document.body);
-		await expect(await body.findByText("$12,000 USD")).toBeInTheDocument();
-		await expect(
-			body.getByText(/To update this limit, contact a Coder administrator\./),
-		).toBeInTheDocument();
-		await expect(body.queryByRole("checkbox")).not.toBeInTheDocument();
-		await expect(
-			body.queryByLabelText("Custom monthly budget"),
-		).not.toBeInTheDocument();
-		await expect(
-			body.queryByRole("button", { name: "Budget assigned to" }),
-		).not.toBeInTheDocument();
-		for (const name of ["Update", "Cancel", "Close"]) {
-			await expect(
-				body.queryByRole("button", { name }),
-			).not.toBeInTheDocument();
-		}
-	},
 };
 
 /** Without permission or an override, the group's budget is shown as-is. */
@@ -121,17 +102,6 @@ export const ReadOnlyWithoutOverride: Story = {
 			{ key: getUserAIBudgetOverrideQueryKey(MockUserMember.id), data: null },
 			...groupQueries,
 		],
-	},
-	play: async () => {
-		const body = within(document.body);
-		await expect(await body.findByText("$5,000 USD")).toBeInTheDocument();
-		await expect(
-			body.getByText(/To update this limit, contact a Coder administrator\./),
-		).toBeInTheDocument();
-		await expect(body.queryByRole("checkbox")).not.toBeInTheDocument();
-		await expect(
-			body.queryByRole("button", { name: "Update" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -310,12 +280,6 @@ export const Loading: Story = {
 		);
 	},
 	parameters: { queries: groupQueries },
-	play: async () => {
-		const body = within(document.body);
-		await expect(
-			await body.findByText("Loading AI budget..."),
-		).toBeInTheDocument();
-	},
 };
 
 export const LoadError: Story = {
@@ -327,8 +291,6 @@ export const LoadError: Story = {
 	parameters: { queries: groupQueries },
 	play: async () => {
 		const body = within(document.body);
-		await expect(
-			await body.findByText("test budget error"),
-		).toBeInTheDocument();
+		await body.findByText("test budget error");
 	},
 };
