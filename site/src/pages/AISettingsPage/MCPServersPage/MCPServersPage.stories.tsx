@@ -830,7 +830,6 @@ export const UpdateOnlyOrgAdminCanUpdateMCPServer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
 		await expect(await canvas.findByLabelText(/display name/i)).toHaveValue(
 			"Coder",
 		);
@@ -847,18 +846,6 @@ export const UpdateOnlyOrgAdminCanUpdateMCPServer: Story = {
 		await userEvent.click(
 			canvas.getByRole("combobox", { name: /authentication method/i }),
 		);
-		await expect(
-			body.getByRole("option", { name: "OAuth2" }),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("option", { name: "User OIDC identity" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Delete" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /delete server/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

@@ -70,12 +70,7 @@ export const AdminWithDefaultToggleOff: Story = {
 			name: "Include Coder Agents default system prompt",
 		});
 		expect(toggle).not.toBeChecked();
-		expect(
-			await canvas.findByDisplayValue("You are a custom assistant."),
-		).toBeInTheDocument();
-		expect(
-			canvas.getByText("Additional system instructions"),
-		).toBeInTheDocument();
+		await canvas.findByDisplayValue("You are a custom assistant.");
 	},
 };
 

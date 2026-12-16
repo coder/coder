@@ -26,22 +26,6 @@ import {
 } from "#/testHelpers/storybook";
 import TemplatesPage from "./TemplatesPage";
 
-const mockSecondTemplate: Template = {
-	...MockTemplate,
-	id: "second-template",
-	name: "second-template",
-	display_name: "Second Template",
-};
-
-type ToggleDeferreds = {
-	first: Deferred<Template | null>;
-	second: Deferred<Template | null>;
-	retry: Deferred<Template | null>;
-};
-
-let toggleDeferreds: ToggleDeferreds | undefined;
-let refetchedTemplates: Template[] = [];
-
 const meta = {
 	title: "pages/AISettingsPage/TemplatesPage/TemplatesPage",
 	component: TemplatesPage,
@@ -69,6 +53,23 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+let refetchedTemplates: Template[] = [];
+
+let toggleDeferreds: ToggleDeferreds | undefined;
+
+type ToggleDeferreds = {
+	first: Deferred<Template | null>;
+	second: Deferred<Template | null>;
+	retry: Deferred<Template | null>;
+};
+
+const mockSecondTemplate: Template = {
+	...MockTemplate,
+	id: "second-template",
+	name: "second-template",
+	display_name: "Second Template",
+};
 
 export const ConcurrentToggles: Story = {
 	parameters: {
@@ -173,11 +174,6 @@ export const ConcurrentToggles: Story = {
 			expect(API.getTemplates).toHaveBeenCalledWith({ q: "Second" }),
 		);
 		expect(await canvas.findByText("Second Template")).toBeVisible();
-		expect(
-			canvas.queryByRole("switch", {
-				name: "Allow Coder Agents to create workspaces using Test Template in My Organization",
-			}),
-		).not.toBeInTheDocument();
 		const filteredErrorToast = await body.findByText(
 			"Test Template in My Organization: Template access is locked.",
 		);

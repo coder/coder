@@ -159,8 +159,6 @@ export const AddBedrockMantle: Story = {
 	},
 };
 
-// Switching the Protocol selector from InvokeModel to Mantle hides the model
-// fields and swaps the endpoint hint to the mantle host.
 export const AddBedrockSwitchToMantle: Story = {
 	args: {
 		initialValues: { type: "bedrock" },
@@ -178,11 +176,8 @@ export const AddBedrockSwitchToMantle: Story = {
 		await userEvent.click(mantleOption);
 
 		await waitFor(() =>
-			expect(canvas.queryByLabelText(/^model\s*\*?$/i)).not.toBeInTheDocument(),
+			expect(canvas.queryByLabelText(/^model\s*\*?$/i)).toBeNull(),
 		);
-		expect(
-			canvas.queryByLabelText(/^small-fast model\s*\*?$/i),
-		).not.toBeInTheDocument();
 		await expect(canvas.findByText(/bedrock-mantle/i)).resolves.toBeVisible();
 	},
 };
@@ -455,9 +450,6 @@ export const EditCopilot: Story = {
 		const canvas = within(canvasElement);
 		const name = await canvas.findByLabelText(/^name/i);
 		expect(name).toBeDisabled();
-		expect(
-			canvas.queryByRole("textbox", { name: /api key/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

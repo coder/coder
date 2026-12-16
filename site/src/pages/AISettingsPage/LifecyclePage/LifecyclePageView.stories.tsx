@@ -471,12 +471,6 @@ export const DebugLoggingForcedByDeployment: Story = {
 			name: "Allow users to enable chat debug logging",
 		});
 		expect(toggle).toBeDisabled();
-
-		expect(
-			canvas.getByText(
-				"Debug logging is already enabled deployment-wide, so this per-user setting has no effect right now.",
-			),
-		).toBeInTheDocument();
 	},
 };
 

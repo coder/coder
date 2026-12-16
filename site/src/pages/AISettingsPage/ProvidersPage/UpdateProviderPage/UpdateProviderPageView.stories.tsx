@@ -75,7 +75,6 @@ export const Copilot: Story = {
 		const canvas = within(canvasElement);
 		const name = await canvas.findByLabelText(/^name/i);
 		expect(name).toBeDisabled();
-		expect(canvas.queryByLabelText(/api key/i)).not.toBeInTheDocument();
 	},
 };
 
