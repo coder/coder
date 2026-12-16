@@ -38,15 +38,23 @@ jobs:
         run: |
           python3 - <<'PY'
           import collections, io, json, re, subprocess, zipfile
-          for major, artifacts in [(13, [16962864561,16961759494,16964183443,16965782309,16967069226]), (17, [16962228712,16963950880,16964266121,16966196283,16968005439])]:
-              for label, artifact in zip(['stock1','stock2','fc1','fc2','both'], artifacts):
+          for major, artifacts in [(13, [17012174357]), (17, [17013248883])]:
+              for artifact in artifacts:
+                  label = 'diagnostic'
+                  errors = collections.Counter()
+                  failures = set()
                   raw = subprocess.check_output(['gh','api',f'repos/coder/coder/actions/artifacts/{artifact}/zip'])
                   packages = collections.defaultdict(list)
                   tests = []
                   with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                      with z.open('go-test-timings.json') as f:
+                      with z.open('go-test.json') as f:
                           for line in f:
                               e = json.loads(line)
+                              if e.get('Action') in ('fail','build-fail'):
+                                  failures.add(re.sub('[^a-zA-Z0-9_./-]', '', (e.get('Package') or e.get('ImportPath') or '') + '/' + (e.get('Test') or ''))[:130])
+                              if e.get('Action') == 'build-output' or (e.get('Action') == 'output' and not e.get('Test')):
+                                  for keyword in re.findall(r'no space left on device|connection refused|undefined:|deadline exceeded|timed out|too many clients|signal: killed|build failed|out of memory|panic:|no such file|could not open|cannot find|missing go.sum|exit status [0-9]+|permission denied|unexpected EOF|fatal error:|cannot use|[a-zA-Z0-9_]{1,48}\.go:[0-9]+:[0-9]+:',e.get('Output','')[:300]):
+                                      errors[keyword]+=1
                               if e.get('Action') != 'pass': continue
                               p = e['Package'].removeprefix('github.com/coder/coder/v2/')
                               t = e.get('Test') or ''
@@ -54,6 +62,7 @@ jobs:
                               v = float(e.get('Elapsed') or 0)
                               if t: tests.append((v,p,t))
                               else: packages[p].append(v)
+                  print(f'::notice::PG{major} failures {sorted(failures)[:15]} categories {errors.most_common(20)}')
                   order = sorted(packages,key=lambda p:max(packages[p]),reverse=True)
                   summary = ' '.join(f'{p}={max(packages[p]):.1f}' for p in order[:16])
                   extra = ' '.join(f'{p}={len(packages[p])}x{sum(packages[p]):.1f}' for p in ['coderd','enterprise/coderd','cli','coderd/x/chatd'])

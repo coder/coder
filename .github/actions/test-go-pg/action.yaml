@@ -256,11 +256,11 @@ runs:
           jq -c '{Package, Test, Action, Elapsed}' > "${RUNNER_TEMP}/go-test-timings.json"
 
     - name: Measure the last packages on the benchmark branch
-      if: success() && github.event.pull_request.number == 33565 && inputs.fastclone == 'true' && runner.os == 'Linux'
+      if: ${{ !cancelled() && github.event.pull_request.number == 33565 && inputs.fastclone == 'true' && runner.os == 'Linux' }}
       shell: bash
       run: |
         set -euo pipefail
-        grep -E '"Action":"(start|pass)"' "${RUNNER_TEMP}/go-test.json" |
+        grep -E '"Action":"(start|pass|fail|build-fail)"' "${RUNNER_TEMP}/go-test.json" |
           python3 -c '
         import datetime, json, re, sys
         events = []
@@ -270,6 +270,7 @@ runs:
             if not re.fullmatch(r"[a-zA-Z0-9_./-]+", p) or not e.get("Time"): continue
             t = e.get("Test", "")
             if not re.fullmatch(r"[a-zA-Z0-9_]*",t): continue
+            if e["Action"] in ("fail","build-fail"): print(f"::notice::failed {p}/{t}")
             events.append((datetime.datetime.fromisoformat(e["Time"].replace("Z","+00:00")).timestamp(),p,t,float(e.get("Elapsed") or 0),e["Action"]))
         ends = sorted(x for x in events if x[4]=="pass" and not x[2])
         if ends:
