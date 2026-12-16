@@ -22,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -419,4 +420,73 @@ func TestProducerEventsPollCursor(t *testing.T) {
 		require.EqualValues(t, -32603, eventsErr.Code)
 		require.NotContains(t, eventsErr.Message, "secret")
 	})
+}
+
+// TestMCPHTTP_ProducerEvents_BuildCompleted checks that real builds record
+// workspace.build.completed with the right status.
+func TestMCPHTTP_ProducerEvents_BuildCompleted(t *testing.T) {
+	t.Parallel()
+	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	client, closeDaemon := coderdtest.NewWithProvisionerCloser(t, &coderdtest.Options{
+		Database:                 db,
+		Pubsub:                   ps,
+		IncludeProvisionerDaemon: true,
+		DeploymentValues:         producerEventsDeploymentValues(t),
+	})
+	t.Cleanup(func() { _ = closeDaemon.Close() })
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+	session := connectEvents(ctx, t, client.URL.String()+mcpserver.MCPEndpoint, client.SessionToken())
+	start, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted})
+	require.NoError(t, err)
+
+	awaitBuildEvent := func(ws codersdk.Workspace, build codersdk.WorkspaceBuild) mcpserver.WorkspaceBuildCompletedData {
+		t.Helper()
+		events, _ := pollUntil(ctx, t, session, start.Cursor, map[string]any{"workspace_id": ws.ID.String()}, 1)
+		data := buildCompletedData(t, events[0])
+		require.Equal(t, build.ID, data.BuildID)
+		require.Equal(t, ws.TemplateID, data.TemplateID)
+		require.Equal(t, string(build.Transition), data.Transition)
+		return data
+	}
+
+	t.Log("Step: a successful build records succeeded")
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	okWS := coderdtest.CreateWorkspace(t, client, template.ID)
+	okBuild := coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, okWS.LatestBuild.ID)
+	require.Equal(t, mcpserver.WorkspaceBuildStatusSucceeded, awaitBuildEvent(okWS, okBuild).Status)
+
+	t.Log("Step: a failed build records failed")
+	failVersion := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, &echo.Responses{
+		Parse:          echo.ParseComplete,
+		ProvisionInit:  echo.InitComplete,
+		ProvisionPlan:  echo.PlanComplete,
+		ProvisionApply: echo.ApplyFailed,
+		ProvisionGraph: echo.GraphComplete,
+	})
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, failVersion.ID)
+	failTemplate := coderdtest.CreateTemplate(t, client, owner.OrganizationID, failVersion.ID)
+	failWS := coderdtest.CreateWorkspace(t, client, failTemplate.ID)
+	failBuild := coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, failWS.LatestBuild.ID)
+	require.Equal(t, codersdk.WorkspaceStatusFailed, failBuild.Status)
+	require.Equal(t, mcpserver.WorkspaceBuildStatusFailed, awaitBuildEvent(failWS, failBuild).Status)
+
+	t.Log("Step: canceling a build that no provisioner picked up records canceled")
+	require.NoError(t, closeDaemon.Close())
+	_, err = sqlDB.ExecContext(ctx, `DELETE FROM provisioner_daemons`)
+	require.NoError(t, err)
+	stopBuild, err := client.CreateWorkspaceBuild(ctx, okWS.ID, codersdk.CreateWorkspaceBuildRequest{Transition: codersdk.WorkspaceTransitionStop})
+	require.NoError(t, err)
+	require.NoError(t, client.CancelWorkspaceBuild(ctx, stopBuild.ID, codersdk.CancelWorkspaceBuildParams{
+		ExpectStatus: codersdk.CancelWorkspaceBuildStatusPending,
+	}))
+	events, _ := pollUntil(ctx, t, session, start.Cursor, map[string]any{
+		"workspace_id": okWS.ID.String(),
+		"status":       string(mcpserver.WorkspaceBuildStatusCanceled),
+	}, 1)
+	data := buildCompletedData(t, events[0])
+	require.Equal(t, stopBuild.ID, data.BuildID)
+	require.Equal(t, string(codersdk.WorkspaceTransitionStop), data.Transition)
 }
