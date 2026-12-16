@@ -5,7 +5,7 @@ description: Record detailed traces of each Coder Agents chat turn to troublesho
 
 Records a detailed trace of each chat turn for troubleshooting: the normalized request sent to the large language model (LLM) provider, the full response, token usage, retry attempts, and errors.
 
-Off by default.
+Full debug logging is off by default.
 Four layers control whether it runs for a given chat:
 
 1. **Deployment override.**
@@ -34,15 +34,22 @@ Four layers control whether it runs for a given chat:
 
 You can add a **Debug** tab to the right panel of any chat you can open.
 The tab starts hidden: open the **Add panel** menu (the arrow next to **+** at the end of the right panel's tabs) and select **Debug**.
-Coder records runs only for chats where one of the layers above turns debug logging on, so the tab can be empty.
+Coder records full runs only for chats where one of the layers above turns debug logging on.
+Otherwise, Coder records a run only when a model call in a chat turn fails with an unexpected error, so the tab can be empty.
 The tab lists recent debug runs and lets you expand a run into its per-step request, response, token usage, retry attempts, errors, and policy metadata.
+
+An error run holds one step per failed model call, with the error message and, for provider errors, the HTTP status, but no request or response bodies.
+Coder skips errors with a known cause, such as authentication, configuration, usage limit, rate limit, provider overloaded, provider unavailable, content filter, and timeout errors.
+Coder also skips cancellations.
+A completed run with failed steps means the turn recovered after a retry.
+No setting turns off error recording.
 
 ## Export debug logs
 
 You can export the same captured debug data from the UI:
 
 1. Navigate to **Agents**.
-1. Open a chat with debug logging enabled.
+1. Open a chat that has debug runs.
 1. If the right panel has no **Debug** tab, select **Add panel** > **Debug** at the end of the panel's tabs.
 1. Select the **Debug** tab.
 1. Select **Export debug logs** to download the chat's recent debug runs as JSON.

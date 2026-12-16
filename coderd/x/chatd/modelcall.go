@@ -216,10 +216,13 @@ func (p *Server) newModelCall(ctx context.Context, spec modelCallSpec, source mo
 	out.reasoningRejected = &atomic.Bool{}
 	model = p.withEncryptedReasoningFallback(model, spec.chat.ID, out.reasoningRejected)
 
-	if out.debugEnabled {
-		model = model.WithLanguageModel(chatdebug.WrapModel(model.LanguageModel(), p.debugService(), chatdebug.RecorderOptions{
-			ChatID:  spec.chat.ID,
-			OwnerID: spec.chat.OwnerID,
+	if debugSvc := p.debugService(); debugSvc != nil {
+		// Without full recording the wrapper still records unexpected
+		// errors for calls made under a chat turn's error-only context.
+		model = model.WithLanguageModel(chatdebug.WrapModel(model.LanguageModel(), debugSvc, chatdebug.RecorderOptions{
+			ChatID:     spec.chat.ID,
+			OwnerID:    spec.chat.OwnerID,
+			ErrorsOnly: !out.debugEnabled,
 		}))
 	}
 	out.model = model

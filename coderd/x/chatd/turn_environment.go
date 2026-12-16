@@ -486,12 +486,12 @@ func (p *Server) buildTurnEnvironment(
 	triggerMessageID, historyTipMessageID, triggerLabel := deriveChatDebugSeed(promptRows)
 	debugSvc := p.existingDebugService()
 	var debug *generationDebug
-	if resolved.debugEnabled {
-		if debugSvc == nil {
-			return turnEnvironment{}, xerrors.New("chat debug service missing after enablement check")
-		}
+	if resolved.debugEnabled && debugSvc == nil {
+		return turnEnvironment{}, xerrors.New("chat debug service missing after enablement check")
+	}
+	if debugSvc != nil {
 		debug = &generationDebug{
-			Enabled:             true,
+			FullRecording:       resolved.debugEnabled,
 			Service:             debugSvc,
 			Provider:            resolved.resolvedProvider,
 			Model:               resolved.resolvedModel,
