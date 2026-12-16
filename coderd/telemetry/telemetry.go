@@ -152,7 +152,7 @@ func (r *remoteReporter) Report(snapshot *Snapshot) {
 func (r *remoteReporter) reportSync(snapshot *Snapshot) {
 	snapshot.DeploymentID = r.options.DeploymentID
 	if err := SubmitSnapshot(r.ctx, r.client, r.options.URL, snapshot); err != nil {
-		// In an airgapped environment, it's fine if this fails!
+		// Failures are expected in airgapped environments.
 		r.options.Logger.Debug(r.ctx, "submit snapshot", slog.Error(err))
 		return
 	}
@@ -2477,6 +2477,8 @@ type DatabaseMigrationVersion struct {
 	DurationMS int64     `json:"duration_ms"`
 }
 
+// MigrationPreflightResult is the outcome of a migration preflight check.
+// Error means the check couldn't run.
 type MigrationPreflightResult string
 
 const (
@@ -2498,6 +2500,7 @@ type MigrationPreflightCheck struct {
 	Conditions    MigrationPreflightConditions `json:"conditions"`
 }
 
+// MigrationPreflightConditions are the database states the check found.
 type MigrationPreflightConditions struct {
 	MigrationLockHeld       *bool `json:"migration_lock_held,omitempty"`
 	VersionMismatchDetected *bool `json:"version_mismatch_detected,omitempty"`

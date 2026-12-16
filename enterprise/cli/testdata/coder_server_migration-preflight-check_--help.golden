@@ -14,8 +14,8 @@ OPTIONS:
           URL of the PostgreSQL database of the Coder deployment.
 
       --telemetry bool, $CODER_TELEMETRY_ENABLE (default: true)
-          Send the result of the check to Coder. It is sent only when the
-          deployment has telemetry enabled.
+          Send the result of the check to Coder when the deployment has
+          telemetry turned on.
 
 ———
 Run `coder --help` for a list of global options.
