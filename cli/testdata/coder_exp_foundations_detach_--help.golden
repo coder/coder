@@ -1,0 +1,18 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations detach [flags] <template>
+
+  Detach a template from its foundation
+
+  Needs the update permission on the template and attach on its foundation.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --force bool
+          Detach the template while its foundation publishes outputs.
+
+———
+Run `coder --help` for a list of global options.

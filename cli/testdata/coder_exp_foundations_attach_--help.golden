@@ -1,0 +1,21 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations attach [flags] <foundation> <template>
+
+  Attach a template to a foundation, or switch it to the foundation
+
+  The workspaces of an attached template read the outputs of the foundation.
+  Needs the update permission on the template and attach on the foundation. A
+  switch also needs attach on the template's current foundation.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --force bool
+          Switch the template while the switch drops outputs that its current
+          foundation publishes.
+
+———
+Run `coder --help` for a list of global options.
