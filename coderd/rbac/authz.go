@@ -957,3 +957,7 @@ func (r *AuthzCheckRecorder) String() string {
 	}
 	return strings.Join(checks, "; ")
 }
+
+// BenchHarnessNoop changes this package's export data so CI recompiles every
+// dependent package, matching a real change to this package.
+var BenchHarnessNoop = 1
