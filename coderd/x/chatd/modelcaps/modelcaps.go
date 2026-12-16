@@ -58,10 +58,6 @@ func Lookup(providerType database.AIProviderType, modelID string) (Capabilities,
 	return embedded().Lookup(providerType, modelID)
 }
 
-// snapshotDate matches the date that ends the ID of a dated snapshot of a
-// model, such as gpt-5.4-2026-03-05 or claude-haiku-4-5-20251001.
-var snapshotDate = regexp.MustCompile(`-\d{4}-?\d{2}-?\d{2}$`)
-
 // makers are the AI provider types of the companies whose models other
 // providers also serve. Their rows say what a model itself supports.
 var makers = []database.AIProviderType{
@@ -70,41 +66,56 @@ var makers = []database.AIProviderType{
 	database.AIProviderTypeGoogle,
 }
 
+// A leading decoration says where a model runs: a path, or one dotted label
+// such as a Bedrock region or a vendor. A label holds no digit, so gpt-5.4
+// keeps its "gpt-5.". A trailing decoration picks a release of the model.
+var (
+	leadingDecoration  = regexp.MustCompile(`^(.*/|[a-z-]+\.)`)
+	trailingDecoration = regexp.MustCompile(`(-\d{4}-?\d{2}-?\d{2}|-\d{2}-\d{4}|-\d{2}-\d{2}|-preview)$`)
+)
+
+// names returns a model ID as written, then with its decorations removed one
+// at a time, so the most specific name comes first.
+func names(id string) []string {
+	var out []string
+	for {
+		for name := id; ; {
+			out = append(out, name)
+			shorter := trailingDecoration.ReplaceAllString(name, "")
+			if shorter == name {
+				break
+			}
+			name = shorter
+		}
+		shorter := leadingDecoration.ReplaceAllString(id, "")
+		if shorter == id {
+			return out
+		}
+		id = shorter
+	}
+}
+
 // Lookup returns the capabilities of a model on an AI provider of the given
-// type, and false when the catalog has no row for it. A dated snapshot with no
-// row of its own takes the row of its model. A model with no row on its
-// provider type takes the row that the maker of the model has for the last
-// path segment of the ID, so google/gemini-x on another provider type and
-// models/gemini-x on Google both read the gemini-x row of Google.
+// type, and false when the catalog has no row for it. The row is the first one
+// that the provider type has for one of the names of the model, and failing
+// that the first one that a maker has, so apac.anthropic.claude-x on Bedrock
+// reads the anthropic.claude-x row of Bedrock, and gemini-x-preview on any
+// type with no row for it reads the gemini-x row of Google.
 func (c Catalog) Lookup(providerType database.AIProviderType, modelID string) (Capabilities, bool) {
 	id := strings.ToLower(strings.TrimSpace(modelID))
-	if capabilities, ok := c.row(providerType, id); ok {
-		return capabilities, true
+	if providerType == database.AIProviderTypeBedrock && strings.HasPrefix(id, "claude-") {
+		// A Claude model on Bedrock can be configured without its vendor.
+		id = "anthropic." + id
 	}
-	name := id[strings.LastIndex(id, "/")+1:]
-	for _, maker := range makers {
-		if capabilities, ok := c.row(maker, name); ok {
-			return capabilities, true
+	candidates := names(id)
+	for _, owner := range append([]database.AIProviderType{providerType}, makers...) {
+		for _, name := range candidates {
+			if capabilities, ok := c[owner][name]; ok {
+				return capabilities, true
+			}
 		}
 	}
 	return Capabilities{}, false
-}
-
-func (c Catalog) row(providerType database.AIProviderType, id string) (Capabilities, bool) {
-	models := c[providerType]
-	if providerType == database.AIProviderTypeBedrock {
-		// An ARN ends in the model ID, and a Claude model can be configured
-		// without its vendor prefix.
-		id = id[strings.LastIndex(id, "/")+1:]
-		if strings.HasPrefix(id, "claude-") {
-			id = "anthropic." + id
-		}
-	}
-	if capabilities, ok := models[id]; ok {
-		return capabilities, true
-	}
-	capabilities, ok := models[snapshotDate.ReplaceAllString(id, "")]
-	return capabilities, ok
 }
 
 // Write encodes a catalog in the on-disk form of the generated artifact. Each
