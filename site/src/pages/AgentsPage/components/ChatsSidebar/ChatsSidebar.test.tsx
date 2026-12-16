@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -56,6 +57,7 @@ import {
 import { NIL_UUID } from "../../utils/modelOptions";
 import { draftStorageKeys } from "../AgentCreateForm";
 import { ChatsSidebar } from "./ChatsSidebar";
+import * as stories from "./ChatsSidebar.stories";
 
 // ---- IntersectionObserver mock ----
 
@@ -149,6 +151,9 @@ const defaultSidebarFilters: AgentSidebarFilters = {
 	unread: false,
 	sources: ["created_by_me"],
 };
+
+const { MobileHeaderActions, RenameChatGenerateFillsInput } =
+	composeStories(stories);
 
 const defaultProps: React.ComponentProps<typeof ChatsSidebar> = {
 	chats: [buildChat({ id: "chat-1", title: "Chat One" })],
@@ -1122,6 +1127,40 @@ describe("ChatsSidebar search dialog", () => {
 		await waitFor(() => {
 			expect(searchButton).toHaveFocus();
 		});
+	});
+
+	it("toggles search with Ctrl+K and clears the query on reopen", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper>
+				<MobileHeaderActions />
+			</Wrapper>,
+		);
+
+		const [searchButton] = screen.getAllByRole("button", {
+			name: "Search chats",
+		});
+		searchButton.focus();
+
+		await user.keyboard("{Control>}k{/Control}");
+		const searchInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		await waitFor(() => {
+			expect(searchInput).toHaveFocus();
+		});
+
+		await user.keyboard("Fix");
+		expect(searchInput).toHaveValue("Fix");
+
+		await user.keyboard("{Control>}k{/Control}");
+		await waitFor(() => expect(searchButton).toHaveFocus());
+
+		await user.keyboard("{Control>}k{/Control}");
+		const reopenedInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		expect(reopenedInput).toHaveValue("");
 	});
 });
 
@@ -3319,5 +3358,47 @@ describe("ChatsSidebar copy actions", () => {
 		});
 		expect(writeText).toHaveBeenCalledWith("failed-copy-chat");
 		expect(successToast).not.toHaveBeenCalled();
+	});
+});
+
+describe("ChatsSidebar rename dialog", () => {
+	const openRename = async (
+		user: ReturnType<typeof userEvent.setup>,
+		title: string,
+	) => {
+		await user.click(
+			screen.getByRole("button", { name: `Open actions for ${title}` }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+		const input = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		await waitFor(() => expect(input).toHaveFocus());
+		return input;
+	};
+
+	it("selects the current title and submits the replacement for the active chat", async () => {
+		const user = userEvent.setup();
+		const onRenameTitle = vi.fn(async () => {});
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[buildChat({ id: "rename-target", title: "Original title" })]}
+					onRenameTitle={onRenameTitle}
+				/>
+			</Wrapper>,
+		);
+
+		const input = await openRename(user, "Original title");
+		expect(input).toHaveValue("Original title");
+		await user.keyboard(" Renamed title ");
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		expect(onRenameTitle).toHaveBeenCalledExactlyOnceWith(
+			"rename-target",
+			"Renamed title",
+		);
 	});
 });
