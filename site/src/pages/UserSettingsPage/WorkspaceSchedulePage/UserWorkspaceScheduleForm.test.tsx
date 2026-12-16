@@ -4,7 +4,9 @@ import type { Mock } from "vitest";
 import type {
 	UpdateUserDefaultWorkspaceScheduleRequest,
 	UserDefaultWorkspaceSchedule,
+	Workspace,
 } from "#/api/typesGenerated";
+import { MockWorkspace } from "#/testHelpers/entities";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { getPreferredTimezone } from "#/utils/timeZones";
 import { UserWorkspaceScheduleForm } from "./UserWorkspaceScheduleForm";
@@ -21,11 +23,15 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-const renderForm = (schedule: Partial<UserDefaultWorkspaceSchedule> = {}) => {
+const renderForm = (
+	schedule: Partial<UserDefaultWorkspaceSchedule> = {},
+	workspaces: readonly Workspace[] = [MockWorkspace],
+) => {
 	const onSave = vi.fn<OnSave>();
 	renderComponent(
 		<UserWorkspaceScheduleForm
 			initialSchedule={{ autostart_schedule: "", ...schedule }}
+			workspaces={workspaces}
 			now={new Date("2026-01-15T12:00:00Z")}
 			saveError={undefined}
 			onSave={onSave}
@@ -93,4 +99,15 @@ test("checking the scope option saves it with the schedule", async () => {
 		ttl_ms: eightHours,
 		apply_to_existing_workspaces: true,
 	});
+});
+
+test("a saved scope option stays visible while toggled without workspaces", async () => {
+	const { user } = renderForm({ apply_to_existing_workspaces: true }, []);
+	const checkbox = screen.getByRole("checkbox", {
+		name: "Apply to my existing workspaces",
+	});
+	await user.click(checkbox);
+	expect(checkbox).not.toBeChecked();
+	await user.click(checkbox);
+	expect(checkbox).toBeChecked();
 });
