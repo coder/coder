@@ -158,15 +158,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # "Detect changed Markdown" needs the last commit's parent outside
-          # pull requests.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+          # Depth 2 keeps the last commit's parent: on pull requests that is
+          # the base branch tip, which make lint/docs diffs against, and
+          # "Detect changed Markdown" needs it outside pull requests.
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
-          install-args: "go node pnpm"
+          install-args: "go node pnpm aqua:crate-ci/typos"
 
       - name: Install pnpm dependencies
         uses: ./.github/actions/pnpm-install
@@ -175,13 +176,24 @@ jobs:
         run: pnpm check-docs
 
       # The docs checker tests read the committed docs, and the Go test jobs
-      # skip docs-only pull requests. Fetch only the modules they need, with
-      # the retry the other Go jobs use for go mod download.
+      # skip docs-only pull requests. Fetch only the modules they and
+      # make lint/docs need, with the retry the other Go jobs use for go mod
+      # download.
       - name: Download docs checker modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go list -deps -test ./scripts/docs... > /dev/null
+        run: ./.github/scripts/retry.sh --timeout 120 -- go list -deps -test ./scripts/docs... ./scripts/styleclaims ./scripts/checkexperimentkeys > /dev/null
 
       - name: Test docs checkers
         run: go test ./scripts/docs...
+
+      # The lint job skips pull requests that only change docs, so run its
+      # docs checks here for them.
+      - name: Check for typos
+        if: needs.changes.outputs.docs-only == 'true'
+        run: typos --config .github/workflows/typos.toml
+
+      - name: make lint/docs
+        if: needs.changes.outputs.docs-only == 'true'
+        run: make --output-sync=line -j"$(nproc)" lint/docs
 
       # Vale prose linter, advisory only. Scoped to changed Markdown under
       # docs/. Every Vale step is `continue-on-error` so this section can
@@ -193,12 +205,11 @@ jobs:
       # here rather than a standalone workflow so docs lint stays in the
       # single required CI umbrella (see #25608). See DOCS-40.
       #
-      # Pull requests list their files through the GitHub API, so the
-      # shallow checkout needs no more history. On other events `base`
-      # names the checked-out branch: a push compares with the commit
-      # before it, and any other event uses the last commit, which is why
-      # the checkout above fetches its parent (with depth 1 every file
-      # would count as added). The action warns when `base` is set on a
+      # Pull requests list their files through the GitHub API. On other
+      # events `base` names the checked-out branch: a push compares with
+      # the commit before it, and any other event uses the last commit,
+      # which is why the checkout above fetches its parent (with depth 1
+      # every file would count as added). The action warns when `base` is set on a
       # pull request, so it stays empty there.
       # Deleted files and the old path of a rename are left out because
       # Vale cannot lint a missing file.
@@ -330,7 +341,10 @@ jobs:
 
   lint:
     needs: changes
-    if: needs.changes.outputs.offlinedocs-only == 'false' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    # Pull requests that only change docs or only change offlinedocs skip
+    # this job: lint-docs runs make lint/docs for docs-only ones, and the
+    # offlinedocs job checks offlinedocs.
+    if: (needs.changes.outputs.offlinedocs-only == 'false' && needs.changes.outputs.docs-only == 'false') || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
