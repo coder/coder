@@ -31,12 +31,28 @@ type oauth2StateKey struct{}
 // never carry this prefix.
 const OAuth2MergeStatePrefix = "convert-"
 
+// OAuth2ConnectStatePrefix marks an OAuth2 state that saves the token for a
+// named account instead of the caller. Generated states never carry it.
+const OAuth2ConnectStatePrefix = "account-"
+
 // ExtractOAuth2Option configures ExtractOAuth2.
 type ExtractOAuth2Option func(*extractOAuth2Options)
 
 type extractOAuth2Options struct {
-	allowMergeState bool
-	deviceFlow      bool
+	clientStatePrefix string
+	deviceFlow        bool
+}
+
+// acceptsState reports whether the route handles the state. Every OAuth2
+// route shares the state cookie, so a callback can receive a state that the
+// client supplied on another route.
+func (o extractOAuth2Options) acceptsState(state string) bool {
+	for _, prefix := range []string{OAuth2MergeStatePrefix, OAuth2ConnectStatePrefix} {
+		if strings.HasPrefix(state, prefix) {
+			return prefix == o.clientStatePrefix
+		}
+	}
+	return true
 }
 
 // WithOAuth2MergeState lets the oidc_merge_state query parameter supply the
@@ -45,7 +61,18 @@ type extractOAuth2Options struct {
 // verifies the signed conversion cookie for merge states.
 func WithOAuth2MergeState() ExtractOAuth2Option {
 	return func(o *extractOAuth2Options) {
-		o.allowMergeState = true
+		o.clientStatePrefix = OAuth2MergeStatePrefix
+	}
+}
+
+// WithOAuth2ConnectState lets the oidc_merge_state query parameter supply the
+// OAuth2 state, which the flow that connects a provider for a named account
+// needs. Only values with OAuth2ConnectStatePrefix are accepted. Use it only
+// on callbacks whose handler verifies the signed connect cookie for these
+// states.
+func WithOAuth2ConnectState() ExtractOAuth2Option {
+	return func(o *extractOAuth2Options) {
+		o.clientStatePrefix = OAuth2ConnectStatePrefix
 	}
 }
 
@@ -122,8 +149,9 @@ func OAuth2(r *http.Request) OAuth2State {
 // a scheme.
 //
 // By default the middleware always generates the OAuth2 state and rejects
-// callbacks whose state carries OAuth2MergeStatePrefix. WithOAuth2MergeState
-// changes both.
+// callbacks whose state carries OAuth2MergeStatePrefix or
+// OAuth2ConnectStatePrefix. WithOAuth2MergeState and WithOAuth2ConnectState
+// change both for their prefix.
 func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg codersdk.HTTPCookieConfig, authURLOpts map[string]string, pkceMethods []promoauth.Oauth2PKCEChallengeMethod, redirectAllowedHosts []string, redirectDefaultScheme string, extractOpts ...ExtractOAuth2Option) func(http.Handler) http.Handler {
 	var o extractOAuth2Options
 	for _, opt := range extractOpts {
@@ -231,9 +259,9 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 				// If the code isn't provided, we'll redirect!
 				var state string
 				// oidc_merge_state carries the state that the convert-login
-				// endpoint returned.
+				// or connect endpoint returned.
 				oidcMergeState := r.URL.Query().Get("oidc_merge_state")
-				if o.allowMergeState && strings.HasPrefix(oidcMergeState, OAuth2MergeStatePrefix) {
+				if o.clientStatePrefix != "" && strings.HasPrefix(oidcMergeState, o.clientStatePrefix) {
 					state = oidcMergeState
 				} else {
 					var err error
@@ -306,8 +334,7 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 				return
 			}
 
-			// Every OAuth2 route shares the state cookie.
-			if !o.allowMergeState && strings.HasPrefix(state, OAuth2MergeStatePrefix) {
+			if !o.acceptsState(state) {
 				writeCallbackError(http.StatusUnauthorized, codersdk.Response{
 					Message: "State is not valid for this callback.",
 				})

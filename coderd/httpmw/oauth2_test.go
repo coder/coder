@@ -182,6 +182,22 @@ func TestOAuth2(t *testing.T) {
 				name:       "NotAllowed",
 				mergeState: httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t),
 			},
+			{
+				name:       "ConnectAllowed",
+				mergeState: httpmw.OAuth2ConnectStatePrefix + testutil.GetRandomName(t),
+				opts:       []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2ConnectState()},
+				wantState:  true,
+			},
+			{
+				name:       "ConnectOnMergeRoute",
+				mergeState: httpmw.OAuth2ConnectStatePrefix + testutil.GetRandomName(t),
+				opts:       []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
+			},
+			{
+				name:       "MergeOnConnectRoute",
+				mergeState: httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t),
+				opts:       []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2ConnectState()},
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -218,22 +234,48 @@ func TestOAuth2(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
 			name     string
+			prefix   string
 			opts     []httpmw.ExtractOAuth2Option
 			wantCode int
 		}{
 			{
 				name:     "Allowed",
+				prefix:   httpmw.OAuth2MergeStatePrefix,
 				opts:     []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
 				wantCode: http.StatusOK,
 			},
 			{
 				name:     "NotAllowed",
+				prefix:   httpmw.OAuth2MergeStatePrefix,
+				wantCode: http.StatusUnauthorized,
+			},
+			{
+				name:     "ConnectAllowed",
+				prefix:   httpmw.OAuth2ConnectStatePrefix,
+				opts:     []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2ConnectState()},
+				wantCode: http.StatusOK,
+			},
+			{
+				name:     "ConnectNotAllowed",
+				prefix:   httpmw.OAuth2ConnectStatePrefix,
+				wantCode: http.StatusUnauthorized,
+			},
+			{
+				name:     "ConnectOnMergeRoute",
+				prefix:   httpmw.OAuth2ConnectStatePrefix,
+				opts:     []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
+				wantCode: http.StatusUnauthorized,
+			},
+			{
+				name:     "MergeOnConnectRoute",
+				prefix:   httpmw.OAuth2MergeStatePrefix,
+				opts:     []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2ConnectState()},
 				wantCode: http.StatusUnauthorized,
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				state := httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t)
+				state := tc.prefix + testutil.GetRandomName(t)
 				req := httptest.NewRequest("GET", "/?code=test&state="+url.QueryEscape(state), nil)
 				req.AddCookie(&http.Cookie{
 					Name:  codersdk.OAuth2StateCookie,

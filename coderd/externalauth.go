@@ -32,7 +32,7 @@ import (
 	"github.com/coder/coder/v2/cryptorand"
 )
 
-const externalAuthConnectStatePrefix = "account-"
+const externalAuthConnectStatePrefix = httpmw.OAuth2ConnectStatePrefix
 
 // externalAuthConnectConfig asks GitHub for its account picker when a flow
 // starts from the connect route. GitHub otherwise reuses the browser's
