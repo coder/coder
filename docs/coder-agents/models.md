@@ -264,7 +264,8 @@ When the data lists a model for its provider type, Coder uses those levels, even
 When the data doesn't list a model for its provider type, Coder uses what the data lists for the same model on the OpenAI, Anthropic, or Google provider type.
 
 Coder also finds a model when its identifier has a path, or a region or vendor prefix such as `apac.` or `anthropic.`, before the model name.
-The same applies when the identifier ends in a date, such as `-20251001` or `-2026-03-05`, or in `-preview`.
+The same applies when the identifier ends in a date or another number of two or more digits, such as `-20251001`, `-2026-03-05`, or `-001`.
+Coder also finds a model when its identifier ends in `-preview`, or in a colon followed by letters, such as `:free`.
 For example, `google/gemini-4-neon` on an OpenAI Compatible provider gets the levels of `gemini-4-neon` on a Google provider.
 On an AWS Bedrock provider, `apac.anthropic.claude-sonnet-5-5` gets the levels of `anthropic.claude-sonnet-5-5`.
 
