@@ -1,0 +1,28 @@
+{
+  "_version": "1.1",
+  "msg_id": "00000000-0000-0000-0000-000000000000",
+  "payload": {
+    "_version": "1.2",
+    "notification_name": "Foundation Build Failed",
+    "notification_template_id": "00000000-0000-0000-0000-000000000000",
+    "user_id": "00000000-0000-0000-0000-000000000000",
+    "user_email": "bobby@coder.com",
+    "user_name": "Bobby",
+    "user_username": "bobby",
+    "actions": [],
+    "labels": {
+      "action": "Apply",
+      "build_number": "7",
+      "foundation": "network",
+      "initiator": "alice",
+      "organization": "cern",
+      "status": "failed"
+    },
+    "data": null,
+    "targets": null
+  },
+  "title": "Foundation \"network\" Apply failed",
+  "title_markdown": "Foundation \"network\" Apply failed",
+  "body": "The Apply build #7 of the foundation network in the organization cern ended as failed. The foundation's status is failed.\n\nThe build was started by alice.",
+  "body_markdown": "The Apply build #7 of the foundation **network** in the organization **cern** ended as **failed**. The foundation's status is failed.\n\nThe build was started by **alice**."
+}

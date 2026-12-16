@@ -1545,6 +1545,23 @@ func TestNotificationTemplates_Golden(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "TemplateFoundationBuildFailed",
+			id:   notifications.TemplateFoundationBuildFailed,
+			payload: types.MessagePayload{
+				UserName:     "Bobby",
+				UserEmail:    "bobby@coder.com",
+				UserUsername: "bobby",
+				Labels: map[string]string{
+					"foundation":   "network",
+					"organization": "cern",
+					"action":       "Apply",
+					"build_number": "7",
+					"initiator":    "alice",
+					"status":       "failed",
+				},
+			},
+		},
 	}
 
 	// We must have a test case for every notification_template. This is enforced below:

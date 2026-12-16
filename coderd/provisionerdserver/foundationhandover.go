@@ -59,6 +59,8 @@ const (
 // daemon, as foundations.ExpectNoLateResult has it. After
 // handOverSendFailed it goes on awaiting one.
 //
+// The job that it fails is notified of.
+//
 // It runs on a context of its own, so that the job is failed when the
 // session's context is canceled.
 func (s *server) failFoundationBuildHandOver(jobID uuid.UUID, message string, failure handOverFailure) error {
@@ -67,6 +69,8 @@ func (s *server) failFoundationBuildHandOver(jobID uuid.UUID, message string, fa
 	var (
 		logsAfter int64
 		failed    bool
+		// ended is how the job ended, when it was failed.
+		ended foundations.BuildFailure
 	)
 	err := s.Database.InTx(func(tx database.Store) error {
 		// The read answers sql.ErrNoRows for a job whose build is not
@@ -97,6 +101,7 @@ func (s *server) failFoundationBuildHandOver(jobID uuid.UUID, message string, fa
 			return xerrors.Errorf("complete job %s: %w", jobID, err)
 		}
 		failed = true
+		ended = foundations.JobBuildFailure(job)
 		return nil
 	}, nil)
 	if err != nil {
@@ -104,8 +109,28 @@ func (s *server) failFoundationBuildHandOver(jobID uuid.UUID, message string, fa
 	}
 	if failed {
 		s.publishFoundationHandOverEnd(ctx, jobID, logsAfter)
+		s.notifyFoundationHandOverFailed(ctx, jobID, ended)
 	}
 	return nil
+}
+
+// notifyFoundationHandOverFailed notifies of the failure of the job of a
+// foundation build that failFoundationBuildHandOver failed, as
+// foundations.NotifyBuildFailed does. failure is how the job ended. A read
+// that fails is logged at warn.
+func (s *server) notifyFoundationHandOverFailed(ctx context.Context, jobID uuid.UUID, failure foundations.BuildFailure) {
+	logger := s.Logger.With(slog.F("job_id", jobID))
+	build, err := s.Database.GetFoundationBuildByJobID(ctx, jobID)
+	if err != nil {
+		logger.Warn(ctx, "get foundation build of a job whose hand-over failed", slog.Error(err))
+		return
+	}
+	foundation, err := s.Database.GetFoundationByID(ctx, build.FoundationID)
+	if err != nil {
+		logger.Warn(ctx, "get foundation of a job whose hand-over failed", slog.Error(err))
+		return
+	}
+	foundations.NotifyBuildFailed(ctx, s.Logger, s.Database, s.NotificationsEnqueuer, foundation, build, failure)
 }
 
 // foundationRunNotSent is the line in the log of an Apply or a Destroy whose
@@ -120,7 +145,7 @@ const foundationRunNotSent = "The connection to the provisioner daemon broke whi
 //
 // It returns false, and ends nothing, for a job that is no Apply or Destroy
 // of a foundation, for a job that is completed, and when it could not end
-// the job.
+// the job. A job that it ends is notified of.
 func (s *server) endFoundationRunNotSent(logger slog.Logger, job database.ProvisionerJob) bool {
 	if job.Type != database.ProvisionerJobTypeFoundationBuild {
 		return false
@@ -159,6 +184,7 @@ func (s *server) endFoundationRunNotSent(logger slog.Logger, job database.Provis
 		return false
 	}
 	s.publishFoundationHandOverEnd(ctx, job.ID, logsAfter)
+	foundations.NotifyBuildFailed(ctx, s.Logger, s.Database, s.NotificationsEnqueuer, foundation, build, foundations.BuildCanceled)
 	return true
 }
 

@@ -68,3 +68,8 @@ var (
 	TemplateAIBudgetLimitReachedAdmin = uuid.MustParse("0bafe0ea-a78b-4217-ad05-1ef12e92e025")
 	TemplateAIModelsUnpricedReport    = uuid.MustParse("1b7d9fa7-f5a8-4e46-8078-5cf53abfed94")
 )
+
+// Foundation-related events.
+var (
+	TemplateFoundationBuildFailed = uuid.MustParse("0073860f-c912-467e-a6c7-95fada5488ef")
+)

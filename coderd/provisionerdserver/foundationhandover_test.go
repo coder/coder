@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionerd/proto"
@@ -391,5 +392,163 @@ func TestAcquireJobWithCancel_FoundationBuildNotSent(t *testing.T) {
 		logs, err := f.db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{JobID: pending.ID, CreatedAfter: 0})
 		require.NoError(t, err)
 		require.Empty(t, logs)
+	})
+}
+
+// TestFoundationHandOver_Notified holds which hand-overs that fail tell the
+// recipients of an Apply or a Destroy that the build failed.
+func TestFoundationHandOver_Notified(t *testing.T) {
+	t.Parallel()
+
+	sendErr := xerrors.New("the connection broke")
+	// stateChangedApply inserts an Apply whose Plan read another state than
+	// the current one, which refuses its pick-up.
+	stateChangedApply := func(t *testing.T, f foundationFixture) database.FoundationBuild {
+		t.Helper()
+		first := f.applied(t, foundationStateFile("a", 1), nil)
+		plan := f.build(t, f.version, database.FoundationBuildTable{
+			InputStateBuildID: nullID(first.ID),
+			PlanFile:          []byte("the plan file"),
+		}, succeededFoundationJob())
+		pushed := uuid.New()
+		f.build(t, f.version, database.FoundationBuildTable{
+			ID:                pushed,
+			InputStateBuildID: nullID(pushed),
+			ProvisionerState:  foundationStateFile("b", 7),
+		}, succeededFoundationJob())
+		return f.build(t, f.version, database.FoundationBuildTable{
+			Action:      database.FoundationBuildActionApply,
+			PlanBuildID: nullID(plan.ID),
+		}, database.ProvisionerJob{})
+	}
+	// requestCancel requests the cancel of the build's job, which the
+	// fixture's daemon claimed.
+	requestCancel := func(ctx context.Context, t *testing.T, f foundationFixture, build database.FoundationBuild) {
+		t.Helper()
+		err := f.db.UpdateProvisionerJobWithCancelByID(ctx, database.UpdateProvisionerJobWithCancelByIDParams{
+			ID:          build.JobID,
+			CanceledAt:  sql.NullTime{Time: dbtime.Now(), Valid: true},
+			CompletedAt: sql.NullTime{},
+		})
+		require.NoError(t, err)
+	}
+
+	t.Run("PickUpRefused", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		recipients := f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		apply := stateChangedApply(t, f)
+		job := f.refused(ctx, t, apply.JobID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, job.JobStatus)
+		f.requireBuildFailedNotified(t, apply, "failed", recipients)
+	})
+
+	t.Run("PickUpRefusedAfterACancelRequest", func(t *testing.T) {
+		t.Parallel()
+		hooks := &handOverHooks{}
+		f := newFoundationFixture(t, &overrides{wrapStore: func(store database.Store) database.Store {
+			return atHandOver{Store: store, hooks: hooks}
+		}})
+		recipients := f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		apply := stateChangedApply(t, f)
+		hooks.beforePickUp = func() { requestCancel(ctx, t, f, apply) }
+		f.refused(ctx, t, apply.JobID)
+		f.requireBuildFailedNotified(t, apply, "canceled", recipients)
+	})
+
+	// The pick-up succeeded and the hand-over failed before the build was
+	// sent.
+	t.Run("FailedAfterThePickUp", func(t *testing.T) {
+		t.Parallel()
+		hooks := &handOverHooks{afterPickUp: func() {}}
+		f := newFoundationFixture(t, &overrides{wrapStore: func(store database.Store) database.Store {
+			return atHandOver{Store: store, hooks: hooks}
+		}})
+		recipients := f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), nil)
+		destroy := f.run(t, database.FoundationBuildActionDestroy, nullID(first.ID), database.ProvisionerJob{})
+		job := f.refused(ctx, t, destroy.JobID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, job.JobStatus)
+		f.requireBuildFailedNotified(t, destroy, "failed", recipients)
+	})
+
+	t.Run("PlanFailedAfterThePickUp", func(t *testing.T) {
+		t.Parallel()
+		hooks := &handOverHooks{afterPickUp: func() {}}
+		f := newFoundationFixture(t, &overrides{wrapStore: func(store database.Store) database.Store {
+			return atHandOver{Store: store, hooks: hooks}
+		}})
+		f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		plan := f.build(t, f.version, database.FoundationBuildTable{}, database.ProvisionerJob{})
+		f.refused(ctx, t, plan.JobID)
+		require.Empty(t, f.notifications.Sent())
+	})
+
+	// A forced cancel ended the Apply before the pick-up refused it.
+	t.Run("ForceCanceledBeforeThePickUp", func(t *testing.T) {
+		t.Parallel()
+		hooks := &handOverHooks{}
+		f := newFoundationFixture(t, &overrides{wrapStore: func(store database.Store) database.Store {
+			return atHandOver{Store: store, hooks: hooks}
+		}})
+		f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		apply := stateChangedApply(t, f)
+		hooks.beforePickUp = func() { f.forceCancel(ctx, t, apply) }
+		_, err := f.srv.AcquireJob(ctx, nil)
+		require.ErrorContains(t, err, "request job was invalidated")
+		require.Empty(t, f.notifications.Sent())
+	})
+
+	t.Run("NotSent", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		recipients := f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), nil)
+		apply := f.run(t, database.FoundationBuildActionApply, nullID(first.ID), database.ProvisionerJob{})
+		err := f.srv.AcquireJobWithCancel(sendFails{fakeStream: newFakeStream(ctx), err: sendErr})
+		require.ErrorIs(t, err, sendErr)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, f.storedRun(ctx, t, apply.ID).job.JobStatus)
+		f.requireBuildFailedNotified(t, apply, "canceled", recipients)
+	})
+
+	t.Run("PlanNotSent", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		plan := f.build(t, f.version, database.FoundationBuildTable{}, database.ProvisionerJob{})
+		err := f.srv.AcquireJobWithCancel(sendFails{fakeStream: newFakeStream(ctx), err: sendErr})
+		require.ErrorIs(t, err, sendErr)
+		require.Equal(t, database.ProvisionerJobStatusFailed, f.storedPlan(ctx, t, plan.ID).job.JobStatus)
+		require.Empty(t, f.notifications.Sent())
+	})
+
+	// A forced cancel ended the Apply before its send failed.
+	t.Run("ForceCanceledBeforeTheSend", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), nil)
+		apply := f.run(t, database.FoundationBuildActionApply, nullID(first.ID), database.ProvisionerJob{})
+		err := f.srv.AcquireJobWithCancel(sendFails{fakeStream: newFakeStream(ctx), err: sendErr, before: func() {
+			f.forceCancel(ctx, t, apply)
+		}})
+		require.ErrorIs(t, err, sendErr)
+		require.Empty(t, f.notifications.Sent())
 	})
 }

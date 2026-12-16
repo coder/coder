@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/foundations"
+	"github.com/coder/coder/v2/coderd/notifications"
+	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
@@ -68,6 +71,9 @@ type foundationFixture struct {
 	files      []byte
 	foundation database.Foundation
 	version    database.FoundationVersion
+	// notifications records what the server enqueues. It is nil when the
+	// overrides name an enqueuer.
+	notifications *notificationstest.FakeEnqueuer
 }
 
 func newFoundationFixture(t *testing.T, ov *overrides) foundationFixture {
@@ -80,8 +86,13 @@ func newFoundationFixture(t *testing.T, ov *overrides) foundationFixture {
 	ov.accessURL = &url.URL{Scheme: "https", Host: foundationAccessURLHost}
 	auditor := audit.NewMock()
 	ov.auditor = auditor
+	var enqueuer *notificationstest.FakeEnqueuer
+	if ov.notificationEnqueuer == nil {
+		enqueuer = notificationstest.NewFakeEnqueuer()
+		ov.notificationEnqueuer = enqueuer
+	}
 	srv, db, ps, daemon := setup(t, true, ov)
-	f := foundationFixture{srv: srv, db: db, ps: ps, auditor: auditor, daemon: daemon, files: []byte("the version's files")}
+	f := foundationFixture{srv: srv, db: db, ps: ps, auditor: auditor, daemon: daemon, files: []byte("the version's files"), notifications: enqueuer}
 	f.user = dbgen.User(t, db, database.User{})
 	f.foundation, f.version = f.newFoundation(t, daemon.OrganizationID, f.files)
 	return f
@@ -101,6 +112,55 @@ func (f foundationFixture) newFoundation(t *testing.T, organizationID uuid.UUID,
 		CreatedBy:      f.user.ID,
 	})
 	return foundation, version
+}
+
+// withRecipients makes the fixture's user, who initiates its builds, a
+// member of the foundation's organization, and adds a template admin of the
+// organization. It returns the two, who are the recipients of the
+// notifications of the fixture's builds.
+func (f foundationFixture) withRecipients(t *testing.T) []uuid.UUID {
+	t.Helper()
+
+	dbgen.OrganizationMember(t, f.db, database.OrganizationMember{UserID: f.user.ID, OrganizationID: f.foundation.OrganizationID})
+	admin := dbgen.User(t, f.db, database.User{})
+	dbgen.OrganizationMember(t, f.db, database.OrganizationMember{
+		UserID:         admin.ID,
+		OrganizationID: f.foundation.OrganizationID,
+		Roles:          []string{codersdk.RoleOrganizationTemplateAdmin},
+	})
+	return []uuid.UUID{f.user.ID, admin.ID}
+}
+
+// requireBuildFailedNotified requires that the server enqueued one message
+// of the template notifications.TemplateFoundationBuildFailed about the
+// build for each recipient, with the given status, and nothing more.
+func (f foundationFixture) requireBuildFailedNotified(t *testing.T, build database.FoundationBuild, status string, recipients []uuid.UUID) {
+	t.Helper()
+
+	sent := f.notifications.Sent()
+	got := make([]uuid.UUID, 0, len(sent))
+	for _, notification := range sent {
+		got = append(got, notification.UserID)
+		require.Equal(t, notifications.TemplateFoundationBuildFailed, notification.TemplateID)
+		require.Equal(t, status, notification.Labels["status"])
+		require.Equal(t, strconv.Itoa(int(build.BuildNumber)), notification.Labels["build_number"])
+		require.Equal(t, f.foundation.Name, notification.Labels["foundation"])
+		require.Equal(t, []uuid.UUID{f.foundation.ID, build.ID}, notification.Targets)
+	}
+	require.ElementsMatch(t, recipients, got)
+}
+
+// failingEnqueuer is an enqueuer whose every enqueue fails.
+type failingEnqueuer struct{}
+
+var errEnqueue = xerrors.New("the message cannot be enqueued")
+
+func (failingEnqueuer) Enqueue(context.Context, uuid.UUID, uuid.UUID, map[string]string, string, ...uuid.UUID) ([]uuid.UUID, error) {
+	return nil, errEnqueue
+}
+
+func (failingEnqueuer) EnqueueWithData(context.Context, uuid.UUID, uuid.UUID, map[string]string, map[string]any, string, ...uuid.UUID) ([]uuid.UUID, error) {
+	return nil, errEnqueue
 }
 
 // succeeded is a job that a provisioner picked up and that succeeded.
@@ -2650,5 +2710,119 @@ func TestFoundationBuild_ForceCanceled(t *testing.T) {
 			CreatedBy: uuid.Nil,
 		})
 		require.ErrorIs(t, err, sql.ErrNoRows, "the module archive is not stored")
+	})
+}
+
+// TestFoundationRunResult_Notified holds which results of an Apply or a
+// Destroy tell the build's recipients that the build failed.
+func TestFoundationRunResult_Notified(t *testing.T) {
+	t.Parallel()
+
+	const (
+		actionApply   = database.FoundationBuildActionApply
+		actionDestroy = database.FoundationBuildActionDestroy
+	)
+	complete := func(state []byte) func(context.Context, foundationFixture, database.FoundationBuild) error {
+		return func(ctx context.Context, f foundationFixture, build database.FoundationBuild) error {
+			_, err := f.srv.CompleteJob(ctx, &proto.CompletedJob{
+				JobId: build.JobID.String(),
+				Type:  &proto.CompletedJob_FoundationBuild_{FoundationBuild: &proto.CompletedJob_FoundationBuild{State: state}},
+			})
+			return err
+		}
+	}
+	fail := func(ctx context.Context, f foundationFixture, build database.FoundationBuild) error {
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{
+			JobId: build.JobID.String(),
+			Error: "terraform apply: exit status 1",
+			Type:  &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{State: foundationStateFile("a", 2)}},
+		})
+		return err
+	}
+	// canceling is a job that the fixture's daemon picked up and whose
+	// cancel was requested.
+	canceling := func() database.ProvisionerJob {
+		job := runningFoundationJob()
+		job.CanceledAt = sql.NullTime{Time: dbtime.Now(), Valid: true}
+		return job
+	}
+
+	for _, tc := range []struct {
+		name   string
+		action database.FoundationBuildAction
+		job    database.ProvisionerJob
+		result func(context.Context, foundationFixture, database.FoundationBuild) error
+		// status is the status that the message names. No message is sent
+		// when it is empty.
+		status string
+	}{
+		{name: "FailedApply", action: actionApply, job: runningFoundationJob(), result: fail, status: "failed"},
+		{name: "FailedDestroyAfterACancelRequest", action: actionDestroy, job: canceling(), result: fail, status: "canceled"},
+		{name: "CompletedApplyWithARefusedState", action: actionApply, job: runningFoundationJob(), result: complete(foundationStateFile("b", 2)), status: "failed"},
+		{name: "CompletedApplyAfterACancelRequest", action: actionApply, job: canceling(), result: complete(foundationStateFile("a", 2)), status: "canceled"},
+		{name: "SucceededApply", action: actionApply, job: runningFoundationJob(), result: complete(foundationStateFile("a", 2))},
+		{name: "SucceededDestroy", action: actionDestroy, job: runningFoundationJob(), result: complete(foundationStateFile("a", 2))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFoundationFixture(t, nil)
+			recipients := f.withRecipients(t)
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			first := f.applied(t, foundationStateFile("a", 1), nil)
+			run := f.run(t, tc.action, nullID(first.ID), tc.job)
+			require.NoError(t, tc.result(ctx, f, run))
+			if tc.status == "" {
+				require.Empty(t, f.notifications.Sent())
+				return
+			}
+			f.requireBuildFailedNotified(t, run, tc.status, recipients)
+		})
+	}
+
+	t.Run("FailedPlan", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		plan := f.build(t, f.version, database.FoundationBuildTable{}, runningFoundationJob())
+		require.NoError(t, fail(ctx, f, plan))
+		require.Equal(t, database.ProvisionerJobStatusFailed, f.storedPlan(ctx, t, plan.ID).job.JobStatus)
+		require.Empty(t, f.notifications.Sent())
+	})
+
+	// A forced cancel ended the Apply before its result arrived. The result
+	// is stored as a late result.
+	t.Run("LateResult", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), nil)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		f.forceCancel(ctx, t, apply)
+		require.NoError(t, fail(ctx, f, apply))
+		require.Equal(t, foundationStateFile("a", 2), f.storedRun(ctx, t, apply.ID).state)
+		require.Empty(t, f.notifications.Sent())
+	})
+
+	// The job ends as it would with no notification.
+	t.Run("EnqueueFails", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, &overrides{notificationEnqueuer: failingEnqueuer{}})
+		f.withRecipients(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), nil)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		require.NoError(t, fail(ctx, f, apply))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+		require.Equal(t, "terraform apply: exit status 1", stored.job.Error.String)
+		require.Equal(t, foundationStateFile("a", 2), stored.state)
+		f.requireAudited(t, apply, database.AuditActionWrite, http.StatusInternalServerError)
 	})
 }

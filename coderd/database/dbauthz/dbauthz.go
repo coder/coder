@@ -960,6 +960,35 @@ var (
 		}),
 		Scope: rbac.ScopeAll,
 	}.WithCachedASTValue()
+
+	// See foundations package.
+	subjectFoundationNotifier = func(orgID uuid.UUID) rbac.Subject {
+		return rbac.Subject{
+			Type:         rbac.SubjectTypeFoundationNotifier,
+			FriendlyName: "Foundation Notifier",
+			ID:           uuid.Nil.String(),
+			Roles: rbac.Roles([]rbac.Role{
+				{
+					Identifier:  rbac.RoleIdentifier{Name: "foundation-notifier"},
+					DisplayName: "Foundation Notifier",
+					Site: rbac.Permissions(map[string][]policy.Action{
+						rbac.ResourceNotificationMessage.Type: {policy.ActionCreate},
+					}),
+					User: []rbac.Permission{},
+					ByOrgID: map[string]rbac.OrgPermissions{
+						orgID.String(): {
+							Org: rbac.Permissions(map[string][]policy.Action{
+								rbac.ResourceOrganization.Type:       {policy.ActionRead},
+								rbac.ResourceOrganizationMember.Type: {policy.ActionRead},
+							}),
+							Member: []rbac.Permission{},
+						},
+					},
+				},
+			}),
+			Scope: rbac.ScopeAll,
+		}.WithCachedASTValue()
+	}
 )
 
 // AsProvisionerd returns a context with an actor that has permissions required
@@ -1125,6 +1154,12 @@ func AsExternalAuthCoordinator(ctx context.Context) context.Context {
 // superseded rows. No user role can read secret values.
 func AsWorkspaceSecretManager(ctx context.Context) context.Context {
 	return As(ctx, subjectWorkspaceSecretManager)
+}
+
+// AsFoundationNotifier returns a context with an actor that can read the
+// organization and its members, and create notification messages.
+func AsFoundationNotifier(ctx context.Context, orgID uuid.UUID) context.Context {
+	return As(ctx, subjectFoundationNotifier(orgID))
 }
 
 var AsRemoveActor = rbac.Subject{

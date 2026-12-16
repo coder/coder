@@ -18,6 +18,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/foundations"
+	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/codersdk"
@@ -37,9 +38,12 @@ type foundationsTest struct {
 	file   database.File
 	// auditor records the audit entries of the deployment.
 	auditor *audit.MockAuditor
+	// notifications records the notifications the deployment enqueues.
+	notifications *notificationstest.FakeEnqueuer
 
 	// admin is a template admin of the organization.
-	admin *codersdk.ExperimentalClient
+	admin   *codersdk.ExperimentalClient
+	adminID uuid.UUID
 	// reader can read the organization's foundations and do nothing else
 	// with them.
 	reader   *codersdk.ExperimentalClient
@@ -99,10 +103,12 @@ func newFoundationsTestWithStore(t *testing.T, wrap func(database.Store) databas
 		}
 		return audit.Map{}
 	})
+	enqueuer := notificationstest.NewFakeEnqueuer()
 	ownerClient := coderdtest.New(t, &coderdtest.Options{
-		Database: wrap(db),
-		Pubsub:   ps,
-		Auditor:  auditor,
+		Database:              wrap(db),
+		Pubsub:                ps,
+		Auditor:               auditor,
+		NotificationsEnqueuer: enqueuer,
 		DeploymentValues: coderdtest.DeploymentValues(t, func(v *codersdk.DeploymentValues) {
 			v.Experiments = []string{string(codersdk.ExperimentFoundations)}
 		}),
@@ -138,7 +144,7 @@ func newFoundationsTestWithStore(t *testing.T, wrap func(database.Store) databas
 	deleterRole := customRole("foundation-deleter", policy.ActionRead, policy.ActionDelete)
 	attacherRole := customRole("foundation-attacher", policy.ActionRead, policy.ActionAttach)
 
-	admin, _ := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
+	admin, adminUser := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
 	reader, readerUser := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, readerRole)
 	creator, creatorUser := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, creatorRole)
 	planner, plannerUser := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, plannerRole)
@@ -167,7 +173,9 @@ func newFoundationsTestWithStore(t *testing.T, wrap func(database.Store) databas
 		userID:        owner.UserID,
 		file:          dbgen.File(t, db, database.File{CreatedBy: owner.UserID}),
 		auditor:       auditor,
+		notifications: enqueuer,
 		admin:         codersdk.NewExperimentalClient(admin),
+		adminID:       adminUser.ID,
 		reader:        codersdk.NewExperimentalClient(reader),
 		readerID:      readerUser.ID,
 		creator:       codersdk.NewExperimentalClient(creator),

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
+	"github.com/coder/coder/v2/coderd/notifications"
+	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
@@ -1781,6 +1784,23 @@ func TestPatchFoundationBuildCancel(t *testing.T) {
 			require.NotEqual(t, build.ID, entry.ResourceID)
 		}
 	}
+	// notified returns the users told that the build failed. Each message
+	// names the status canceled.
+	notified := func(t *testing.T, build database.FoundationBuild) []uuid.UUID {
+		t.Helper()
+		var users []uuid.UUID
+		for _, notification := range ft.notifications.Sent(notificationstest.WithTemplateID(notifications.TemplateFoundationBuildFailed)) {
+			if !slices.Contains(notification.Targets, build.ID) {
+				continue
+			}
+			require.Equal(t, "canceled", notification.Labels["status"])
+			users = append(users, notification.UserID)
+		}
+		return users
+	}
+	// The recipients of the builds: the initiator and the organization's
+	// template admin.
+	recipients := []uuid.UUID{ft.userID, ft.adminID}
 
 	// No provisioner holds the job, so the cancel completes it, and a
 	// follower of the build's logs reaches their end.
@@ -1848,6 +1868,7 @@ func TestPatchFoundationBuildCancel(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, database.ProvisionerJobStatusCanceled, job(ctx, t, plan).JobStatus)
 		require.Equal(t, database.ProvisionerJobStatusCanceled, job(ctx, t, apply).JobStatus)
+		require.Empty(t, notified(t, apply))
 	})
 
 	// The Destroy withdrew the outputs when it was created. After its
@@ -1901,6 +1922,7 @@ func TestPatchFoundationBuildCancel(t *testing.T) {
 		require.Equal(t, "The cancel of the build was requested.", response.Message)
 		canceling := job(ctx, t, apply)
 		require.Equal(t, database.ProvisionerJobStatusCanceling, canceling.JobStatus)
+		require.Empty(t, notified(t, apply))
 		inProgress, err := ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
 		require.NoError(t, err)
 		require.Equal(t, &apply.ID, inProgress.InProgressBuildID)
@@ -1920,6 +1942,7 @@ func TestPatchFoundationBuildCancel(t *testing.T) {
 		require.Equal(t, canceling.CanceledAt, ended.CanceledAt)
 		require.Equal(t, string(codersdk.TerraformKilled), ended.ErrorCode.String)
 		requireNotAudited(t, apply)
+		require.ElementsMatch(t, recipients, notified(t, apply))
 	})
 
 	// The answer names the provisioner that held the build. The foundation
@@ -1993,6 +2016,20 @@ func TestPatchFoundationBuildCancel(t *testing.T) {
 		stored := job(ctx, t, apply)
 		require.Equal(t, database.ProvisionerJobStatusCanceled, stored.JobStatus)
 		require.False(t, stored.ErrorCode.Valid)
+		require.Empty(t, notified(t, apply))
+	})
+
+	// A forced cancel of a Plan that a provisioner held tells no one.
+	t.Run("ForceRunningPlan", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, plan := built(t, database.FoundationBuildActionPlan, runningFoundationJob(0))
+		response, err := cancel(ctx, ft.operator, foundation, "1", true)
+		require.NoError(t, err)
+		require.Equal(t, "The build was ended.", response.Message)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, job(ctx, t, plan).JobStatus)
+		require.Empty(t, notified(t, plan))
 	})
 
 	// force with no value is a cancel with no force.
@@ -2029,6 +2066,7 @@ func TestPatchFoundationBuildCancel(t *testing.T) {
 			}
 		}
 		require.Equal(t, ended, job(ctx, t, apply))
+		require.Empty(t, notified(t, apply))
 	})
 
 	t.Run("BuildOfAnotherFoundation", func(t *testing.T) {

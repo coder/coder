@@ -59,6 +59,9 @@ var fallbackIcons = map[uuid.UUID]string{
 	notifications.TemplateTemplateDeprecated:          codersdk.InboxNotificationFallbackIconTemplate,
 	notifications.TemplateWorkspaceBuildsFailedReport: codersdk.InboxNotificationFallbackIconTemplate,
 
+	// foundation related notifications
+	notifications.TemplateFoundationBuildFailed: codersdk.InboxNotificationFallbackIconTemplate,
+
 	// chat related notifications
 	notifications.TemplateChatAutoArchiveDigest: codersdk.InboxNotificationFallbackIconOther,
 	notifications.TemplateChatShared:            codersdk.InboxNotificationFallbackIconOther,

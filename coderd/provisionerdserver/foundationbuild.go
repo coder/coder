@@ -717,7 +717,8 @@ func foundationRunAuditAction(action database.FoundationBuildAction) database.Au
 
 // foundationRunEnded is called when the result of its provisioner daemon
 // completed the job of an Apply or a Destroy. job is the job as it ended. It
-// writes the build's audit entry.
+// writes the build's audit entry, and notifies of a job that did not
+// succeed.
 func (s *server) foundationRunEnded(ctx context.Context, foundation database.Foundation, build database.FoundationBuild, job database.ProvisionerJob) {
 	status := http.StatusOK
 	if job.JobStatus != database.ProvisionerJobStatusSucceeded {
@@ -747,4 +748,7 @@ func (s *server) foundationRunEnded(ctx context.Context, foundation database.Fou
 		New:              build,
 		Old:              database.FoundationBuild{},
 	})
+	if job.JobStatus != database.ProvisionerJobStatusSucceeded {
+		foundations.NotifyBuildFailed(ctx, s.Logger, s.Database, s.NotificationsEnqueuer, foundation, build, foundations.JobBuildFailure(job))
+	}
 }

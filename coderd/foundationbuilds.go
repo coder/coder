@@ -338,6 +338,11 @@ func (api *API) patchFoundationBuildCancel(rw http.ResponseWriter, r *http.Reque
 	if completed {
 		api.publishProvisionerJobLogsEnd(ctx, build.JobID)
 	}
+	// A forced cancel of an Apply or a Destroy that a provisioner held ends
+	// the build failed.
+	if forced.WorkerID.Valid {
+		foundations.NotifyBuildFailed(ctx, api.Logger, api.Database, api.NotificationsEnqueuer, foundation, build, foundations.BuildCanceled)
+	}
 
 	switch {
 	case forced.WorkerID.Valid:

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -9345,4 +9346,44 @@ func TestAsExternalAuthChecker(t *testing.T) {
 			require.Error(t, err, "%s read should be denied", res.Type)
 		}
 	})
+}
+
+func TestAsFoundationNotifier(t *testing.T) {
+	t.Parallel()
+
+	orgID := uuid.New()
+	otherOrgID := uuid.New()
+	userID := uuid.New()
+	ctx := dbauthz.AsFoundationNotifier(context.Background(), orgID)
+	actor, ok := dbauthz.ActorFromContext(ctx)
+	require.True(t, ok, "actor must be present")
+
+	auth := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+
+	// Each action on these objects is denied unless it is listed.
+	for _, tc := range []struct {
+		object  rbac.Object
+		allowed []policy.Action
+	}{
+		{rbac.ResourceOrganization.WithID(orgID).InOrg(orgID), []policy.Action{policy.ActionRead}},
+		{rbac.ResourceOrganizationMember.WithID(userID).InOrg(orgID).WithOwner(userID.String()), []policy.Action{policy.ActionRead}},
+		{rbac.ResourceNotificationMessage, []policy.Action{policy.ActionCreate}},
+		{rbac.ResourceOrganization.WithID(otherOrgID).InOrg(otherOrgID), nil},
+		{rbac.ResourceOrganizationMember.WithID(userID).InOrg(otherOrgID).WithOwner(userID.String()), nil},
+		{rbac.ResourceNotificationTemplate, nil},
+		{rbac.ResourceNotificationPreference.WithOwner(userID.String()), nil},
+		{rbac.ResourceUser.WithID(userID), nil},
+		{rbac.ResourceFoundation.WithID(uuid.New()).InOrg(orgID), nil},
+		{rbac.ResourceProvisionerJobs.InOrg(orgID), nil},
+		{rbac.ResourceSystem, nil},
+	} {
+		for _, action := range tc.object.AvailableActions() {
+			err := auth.Authorize(ctx, actor, action, tc.object)
+			if slices.Contains(tc.allowed, action) {
+				require.NoError(t, err, "%s %s should be allowed", action, tc.object)
+				continue
+			}
+			require.Error(t, err, "%s %s should be denied", action, tc.object)
+		}
+	}
 }
