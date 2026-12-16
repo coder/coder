@@ -9462,6 +9462,53 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v2/organizations/{organization}/chats/models/test": {
+            "post": {
+                "description": "Sends one small request for a model configuration through the embedded AI Gateway of the control plane replica that handles the call, as a chat turn would, and reports whether the provider accepted it. The configuration does not need to be saved.\nThe request uses the provider's central credentials, never the caller's own key, and counts toward the caller's AI usage and budget like any other request. A failed test returns 200 with a status that describes the failure.\nRequires permission to create or update chat model configurations in the organization.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Test an AI model configuration",
+                "operationId": "test-an-ai-model-configuration",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Model configuration to test.",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TestChatModelRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatModelTestResult"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/organizations/{organization}/chats/models/{model}": {
             "get": {
                 "produces": [
@@ -25333,6 +25380,75 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ChatModelTestResult": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "description": "The provider's explanation of the failure, shortened. Omitted for\ncredential failures, whose provider text can include part of a key.",
+                    "type": "string"
+                },
+                "message": {
+                    "description": "A short description of the outcome. Empty when the status is ` + "`" + `ok` + "`" + `.",
+                    "type": "string"
+                },
+                "status": {
+                    "enum": [
+                        "ok",
+                        "unreachable",
+                        "credentials_rejected",
+                        "model_not_found",
+                        "model_access_denied",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "provider_error",
+                        "no_central_credential",
+                        "provider_disabled",
+                        "gateway_unavailable",
+                        "not_organization_member"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatModelTestStatus"
+                        }
+                    ]
+                },
+                "status_code": {
+                    "description": "The HTTP status code AI Gateway returned for the failed request, when\nthere was one. It can differ from the provider's: when every key fails\nauthentication, AI Gateway returns 502.",
+                    "type": "integer"
+                }
+            }
+        },
+        "codersdk.ChatModelTestStatus": {
+            "type": "string",
+            "enum": [
+                "ok",
+                "unreachable",
+                "credentials_rejected",
+                "model_not_found",
+                "model_access_denied",
+                "rate_limited",
+                "budget_exceeded",
+                "provider_error",
+                "no_central_credential",
+                "provider_disabled",
+                "gateway_unavailable",
+                "not_organization_member"
+            ],
+            "x-enum-varnames": [
+                "ChatModelTestStatusOK",
+                "ChatModelTestStatusUnreachable",
+                "ChatModelTestStatusCredentialsRejected",
+                "ChatModelTestStatusModelNotFound",
+                "ChatModelTestStatusModelAccessDenied",
+                "ChatModelTestStatusRateLimited",
+                "ChatModelTestStatusBudgetExceeded",
+                "ChatModelTestStatusProviderError",
+                "ChatModelTestStatusNoCentralCredential",
+                "ChatModelTestStatusProviderDisabled",
+                "ChatModelTestStatusGatewayUnavailable",
+                "ChatModelTestStatusNotOrganizationMember"
+            ]
+        },
         "codersdk.ChatModelVercelGatewayProviderOptions": {
             "type": "object",
             "properties": {
@@ -34950,6 +35066,21 @@ const docTemplate = `{
                 "TerminalFontSourceCodePro",
                 "TerminalFontJetBrainsMono"
             ]
+        },
+        "codersdk.TestChatModelRequest": {
+            "type": "object",
+            "properties": {
+                "ai_provider_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "model_config": {
+                    "$ref": "#/definitions/codersdk.ChatModelCallConfig"
+                }
+            }
         },
         "codersdk.ThemeMode": {
             "type": "string",

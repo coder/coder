@@ -3917,6 +3917,60 @@ export interface ChatModelReasoningOptions {
 
 // From codersdk/chats.go
 /**
+ * ChatModelTestResult reports the outcome of a model connection test. The
+ * provider's response text is never returned.
+ */
+export interface ChatModelTestResult {
+	readonly status: ChatModelTestStatus;
+	/**
+	 * A short description of the outcome. Empty when the status is `ok`.
+	 */
+	readonly message?: string;
+	/**
+	 * The provider's explanation of the failure, shortened. Omitted for
+	 * credential failures, whose provider text can include part of a key.
+	 */
+	readonly detail?: string;
+	/**
+	 * The HTTP status code AI Gateway returned for the failed request, when
+	 * there was one. It can differ from the provider's: when every key fails
+	 * authentication, AI Gateway returns 502.
+	 */
+	readonly status_code?: number;
+}
+
+// From codersdk/chats.go
+export type ChatModelTestStatus =
+	| "budget_exceeded"
+	| "credentials_rejected"
+	| "gateway_unavailable"
+	| "model_access_denied"
+	| "model_not_found"
+	| "no_central_credential"
+	| "not_organization_member"
+	| "ok"
+	| "provider_disabled"
+	| "provider_error"
+	| "rate_limited"
+	| "unreachable";
+
+export const ChatModelTestStatuses: ChatModelTestStatus[] = [
+	"budget_exceeded",
+	"credentials_rejected",
+	"gateway_unavailable",
+	"model_access_denied",
+	"model_not_found",
+	"no_central_credential",
+	"not_organization_member",
+	"ok",
+	"provider_disabled",
+	"provider_error",
+	"rate_limited",
+	"unreachable",
+];
+
+// From codersdk/chats.go
+/**
  * ChatModelVercelGatewayProviderOptions configures Vercel routing behavior.
  */
 export interface ChatModelVercelGatewayProviderOptions {
@@ -11768,6 +11822,19 @@ export const TerminalFontNames: TerminalFontName[] = [
 	"source-code-pro",
 	"",
 ];
+
+// From codersdk/chats.go
+/**
+ * TestChatModelRequest is a model configuration to send one test request for
+ * through AI Gateway. It takes the same fields as CreateChatModelRequest that
+ * shape the request, so a configuration can be tested whether or not it is
+ * saved.
+ */
+export interface TestChatModelRequest {
+	readonly ai_provider_id: string;
+	readonly model: string;
+	readonly model_config?: ChatModelCallConfig;
+}
 
 // From codersdk/users.go
 export type ThemeMode = "single" | "sync" | "";

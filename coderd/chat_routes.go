@@ -243,6 +243,7 @@ func (api *API) registerOrganizationChatRoutes(r chi.Router) {
 	r.Route("/chats/models", func(r chi.Router) {
 		r.Get("/", api.listChatModelConfigsByOrganization)
 		r.Post("/", api.createChatModelConfig)
+		r.Post("/test", api.testChatModelConfig)
 		r.Route("/{model}", func(r chi.Router) {
 			r.Use(httpmw.ExtractChatModelConfigParam(api.Database))
 			r.Get("/", api.getChatModelConfig)

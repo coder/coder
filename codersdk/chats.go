@@ -2083,6 +2083,74 @@ type CreateChatModelRequest struct {
 	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
 }
 
+// TestChatModelRequest is a model configuration to send one test request for
+// through AI Gateway. It takes the same fields as CreateChatModelRequest that
+// shape the request, so a configuration can be tested whether or not it is
+// saved.
+type TestChatModelRequest struct {
+	AIProviderID uuid.UUID            `json:"ai_provider_id" format:"uuid"`
+	Model        string               `json:"model"`
+	ModelConfig  *ChatModelCallConfig `json:"model_config,omitempty"`
+}
+
+// ChatModelTestStatus is the outcome of a model connection test.
+type ChatModelTestStatus string
+
+const (
+	// ChatModelTestStatusOK means the provider answered the test request.
+	ChatModelTestStatusOK ChatModelTestStatus = "ok"
+	// ChatModelTestStatusUnreachable means AI Gateway could not reach the
+	// provider, or the provider did not answer in time.
+	ChatModelTestStatusUnreachable ChatModelTestStatus = "unreachable"
+	// ChatModelTestStatusCredentialsRejected means the provider rejected the
+	// credentials AI Gateway holds for it.
+	ChatModelTestStatusCredentialsRejected ChatModelTestStatus = "credentials_rejected"
+	// ChatModelTestStatusModelNotFound means the provider rejected the model
+	// identifier or its settings.
+	ChatModelTestStatusModelNotFound ChatModelTestStatus = "model_not_found"
+	// ChatModelTestStatusModelAccessDenied means the credentials are valid but
+	// cannot use the model.
+	ChatModelTestStatusModelAccessDenied ChatModelTestStatus = "model_access_denied"
+	// ChatModelTestStatusRateLimited means the provider is rate limiting or
+	// overloaded.
+	ChatModelTestStatusRateLimited ChatModelTestStatus = "rate_limited"
+	// ChatModelTestStatusBudgetExceeded means the caller's Coder AI budget
+	// blocked the request before it reached the provider.
+	ChatModelTestStatusBudgetExceeded ChatModelTestStatus = "budget_exceeded"
+	// ChatModelTestStatusProviderError means the provider or AI Gateway
+	// failed the request for another reason.
+	ChatModelTestStatusProviderError ChatModelTestStatus = "provider_error"
+	// ChatModelTestStatusNoCentralCredential means AI Gateway holds no
+	// credentials for the provider, so only users' own keys can use it. No
+	// request is sent.
+	ChatModelTestStatusNoCentralCredential ChatModelTestStatus = "no_central_credential"
+	// ChatModelTestStatusProviderDisabled means the provider is disabled. No
+	// request is sent.
+	ChatModelTestStatusProviderDisabled ChatModelTestStatus = "provider_disabled"
+	// ChatModelTestStatusGatewayUnavailable means the embedded AI Gateway is
+	// not running. No request is sent.
+	ChatModelTestStatusGatewayUnavailable ChatModelTestStatus = "gateway_unavailable"
+	// ChatModelTestStatusNotOrganizationMember means the caller is not a
+	// member of the organization, so AI Gateway would reject a request made
+	// for it. No request is sent.
+	ChatModelTestStatusNotOrganizationMember ChatModelTestStatus = "not_organization_member"
+)
+
+// ChatModelTestResult reports the outcome of a model connection test. The
+// provider's response text is never returned.
+type ChatModelTestResult struct {
+	Status ChatModelTestStatus `json:"status" enums:"ok,unreachable,credentials_rejected,model_not_found,model_access_denied,rate_limited,budget_exceeded,provider_error,no_central_credential,provider_disabled,gateway_unavailable,not_organization_member"`
+	// A short description of the outcome. Empty when the status is `ok`.
+	Message string `json:"message,omitempty"`
+	// The provider's explanation of the failure, shortened. Omitted for
+	// credential failures, whose provider text can include part of a key.
+	Detail string `json:"detail,omitempty"`
+	// The HTTP status code AI Gateway returned for the failed request, when
+	// there was one. It can differ from the provider's: when every key fails
+	// authentication, AI Gateway returns 502.
+	StatusCode int `json:"status_code,omitempty"`
+}
+
 // UpdateChatModelRequest updates a ChatModel. Empty Model and DisplayName
 // values preserve the stored values. Nil pointer fields preserve their stored
 // values. This request cannot clear DisplayName.
@@ -2869,6 +2937,13 @@ func (c *Client) CreateChatModel(ctx context.Context, organizationID uuid.UUID, 
 // UpdateChatModel updates a ChatModel in an organization.
 func (c *Client) UpdateChatModel(ctx context.Context, organizationID, modelID uuid.UUID, req UpdateChatModelRequest) (ChatModel, error) {
 	return requestJSON[ChatModel](ctx, c, http.MethodPatch, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s", organizationID, modelID), http.StatusOK, req)
+}
+
+// TestChatModel sends one test request for a model configuration in an
+// organization through AI Gateway. A failed test is a successful call whose
+// result describes the failure.
+func (c *Client) TestChatModel(ctx context.Context, organizationID uuid.UUID, req TestChatModelRequest) (ChatModelTestResult, error) {
+	return requestJSON[ChatModelTestResult](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/chats/models/test", organizationID), http.StatusOK, req)
 }
 
 // ChatModelACL returns the access control list for a chat model in an
