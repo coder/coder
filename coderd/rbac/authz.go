@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ammario/tlru"
@@ -520,7 +521,7 @@ func (a RegoAuthorizer) Prepare(ctx context.Context, subject Subject, action pol
 	// Add attributes of the Prepare results. This will help understand the
 	// complexity of the roles and how it affects the time taken.
 	span.SetAttributes(
-		attribute.Int("num_queries", len(prepared.preparedQueries)),
+		attribute.Int("num_queries", len(prepared.partialQueries.Queries)),
 		attribute.Bool("always_true", prepared.alwaysTrue),
 	)
 
@@ -542,10 +543,14 @@ type PartialAuthorizer struct {
 	subjectAction       policy.Action
 	subjectResourceType Object
 
-	// preparedQueries are the compiled set of queries after partial evaluation.
-	// Cache these prepared queries to avoid re-compiling the queries.
+	// preparedQueries holds the partial queries compiled for evaluation, so
+	// repeated Authorize calls do not recompile them. Compiling builds a rego
+	// compiler per query, which costs more CPU and memory than the partial
+	// evaluation itself, and callers that only need CompileToSQL never use
+	// the result. So the queries are compiled on the first Authorize call.
 	// If alwaysTrue is true, then ignore these.
-	preparedQueries []rego.PreparedEvalQuery
+	preparedQueries   atomic.Pointer[[]rego.PreparedEvalQuery]
+	preparedQueriesMu sync.Mutex
 	// alwaysTrue is if the subject can always perform the action on the
 	// resource type, regardless of the unknown fields.
 	alwaysTrue bool
@@ -558,7 +563,7 @@ func (pa *PartialAuthorizer) CompileToSQL(ctx context.Context, cfg regosql.Conve
 	_, span := tracing.StartSpan(ctx, trace.WithAttributes(
 		// Query count is a rough indicator of the complexity of the query
 		// that needs to be converted into SQL.
-		attribute.Int("query_count", len(pa.preparedQueries)),
+		attribute.Int("query_count", len(pa.partialQueries.Queries)),
 		attribute.Bool("always_true", pa.alwaysTrue),
 	))
 	defer span.End()
@@ -577,9 +582,14 @@ func (pa *PartialAuthorizer) Authorize(ctx context.Context, object Object) error
 
 	// If we have no queries, then no queries can return 'true'.
 	// So the result is always 'false'.
-	if len(pa.preparedQueries) == 0 {
+	if len(pa.partialQueries.Queries) == 0 {
 		return ForbiddenWithInternal(xerrors.Errorf("policy disallows request"),
 			pa.subjectInput, pa.subjectAction, pa.subjectResourceType, nil)
+	}
+
+	preparedQueries, err := pa.evalQueries(ctx)
+	if err != nil {
+		return err
 	}
 
 	parsed, err := ast.InterfaceToValue(map[string]interface{}{
@@ -600,7 +610,7 @@ func (pa *PartialAuthorizer) Authorize(ctx context.Context, object Object) error
 	// all boolean expressions. In the above 1st example, there are 2.
 	// These expressions within a single query are `AND` together by rego.
 EachQueryLoop:
-	for _, q := range pa.preparedQueries {
+	for _, q := range preparedQueries {
 		// We need to eval each query with the newly known fields.
 		results, err := q.Eval(ctx, rego.EvalParsedInput(parsed))
 		if err != nil {
@@ -648,6 +658,35 @@ EachQueryLoop:
 		pa.subjectInput, pa.subjectAction, pa.subjectResourceType, nil)
 }
 
+// evalQueries returns the partial queries compiled for evaluation, compiling
+// them on first use. It is safe for concurrent use. A failed compilation is
+// not kept, so a canceled context does not break later calls.
+func (pa *PartialAuthorizer) evalQueries(ctx context.Context) ([]rego.PreparedEvalQuery, error) {
+	if queries := pa.preparedQueries.Load(); queries != nil {
+		return *queries, nil
+	}
+
+	pa.preparedQueriesMu.Lock()
+	defer pa.preparedQueriesMu.Unlock()
+	if queries := pa.preparedQueries.Load(); queries != nil {
+		return *queries, nil
+	}
+
+	queries := make([]rego.PreparedEvalQuery, 0, len(pa.partialQueries.Queries))
+	for _, q := range pa.partialQueries.Queries {
+		prepared, err := rego.New(
+			rego.ParsedQuery(q),
+		).PrepareForEval(ctx)
+		if err != nil {
+			err = correctCancelError(err)
+			return nil, xerrors.Errorf("prepare query %s: %w", q.String(), err)
+		}
+		queries = append(queries, prepared)
+	}
+	pa.preparedQueries.Store(&queries)
+	return queries, nil
+}
+
 func (a RegoAuthorizer) newPartialAuthorizer(ctx context.Context, subject Subject, action policy.Action, objectType string) (*PartialAuthorizer, error) {
 	if subject.Roles == nil {
 		return nil, xerrors.Errorf("subject must have roles")
@@ -667,9 +706,8 @@ func (a RegoAuthorizer) newPartialAuthorizer(ctx context.Context, subject Subjec
 	}
 
 	pAuth := &PartialAuthorizer{
-		partialQueries:  partialQueries,
-		preparedQueries: []rego.PreparedEvalQuery{},
-		subjectInput:    subject,
+		partialQueries: partialQueries,
+		subjectInput:   subject,
 		subjectResourceType: Object{
 			Type: objectType,
 			ID:   "prepared-object",
@@ -677,8 +715,6 @@ func (a RegoAuthorizer) newPartialAuthorizer(ctx context.Context, subject Subjec
 		subjectAction: action,
 	}
 
-	// Prepare each query to optimize the runtime when we iterate over the objects.
-	preparedQueries := make([]rego.PreparedEvalQuery, 0, len(partialQueries.Queries))
 	for _, q := range partialQueries.Queries {
 		if q.String() == "" {
 			// No more work needed. An empty query is the same as
@@ -686,18 +722,9 @@ func (a RegoAuthorizer) newPartialAuthorizer(ctx context.Context, subject Subjec
 			// This is likely an admin. We don't even need to use rego going
 			// forward.
 			pAuth.alwaysTrue = true
-			preparedQueries = []rego.PreparedEvalQuery{}
 			break
 		}
-		results, err := rego.New(
-			rego.ParsedQuery(q),
-		).PrepareForEval(ctx)
-		if err != nil {
-			return nil, xerrors.Errorf("prepare query %s: %w", q.String(), err)
-		}
-		preparedQueries = append(preparedQueries, results)
 	}
-	pAuth.preparedQueries = preparedQueries
 
 	return pAuth, nil
 }
