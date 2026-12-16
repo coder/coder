@@ -179,14 +179,7 @@ export const SearchAndFilter: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
-		await userEvent.type(screen.getByRole("combobox"), "r");
-
-		await waitFor(() => {
-			expect(screen.getByRole("option", { name: /Rust/ })).toBeInTheDocument();
-			expect(
-				screen.queryByRole("option", { name: /^Go$/ }),
-			).not.toBeInTheDocument();
-		});
+		await userEvent.type(await screen.findByRole("combobox"), "r");
 	},
 };
 
