@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'echo "::error::Fastclone installer failed at line $LINENO (exit $?)"' ERR
 version=v0.1.0-rc.1
 case "$RUNNER_OS/${1:?expected PostgreSQL major}" in
 Linux/13) target=13.23-linux ;;
@@ -17,7 +18,7 @@ asset="postgres-$target-$arch.tar.xz"
 # Trust only the checksums reviewed alongside this script, not a second download.
 sha=$(awk -v file="$asset" '$2 == file {print $1}' "$(dirname "$0")/fastclone.sha256")
 [[ $sha =~ ^[a-f0-9]{64}$ ]] || {
-	echo "Missing or invalid checksum for $asset" >&2
+	echo "::error::Missing or invalid checksum for $asset" >&2
 	exit 1
 }
 archive=$(mktemp)
@@ -30,7 +31,7 @@ else
 	actual=$(sha256sum -b "$archive")
 fi
 [[ ${actual%% *} == "$sha" ]] || {
-	echo "Checksum mismatch for $asset" >&2
+	echo "::error::Checksum mismatch for $asset" >&2
 	exit 1
 }
 mkdir "$RUNNER_TEMP/fastclone"

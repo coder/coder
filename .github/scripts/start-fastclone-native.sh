@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # macOS and Windows use one disposable cluster on the runner's RAM disk.
 set -euo pipefail
+trap 'echo "::error::Fastclone startup failed at line $LINENO (exit $?)"' ERR
 umask 077
 bin=${1:?expected verified PostgreSQL installation}/bin
 root=${2:?expected cluster directory}
