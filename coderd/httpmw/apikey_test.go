@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -354,6 +355,29 @@ func TestAPIKey(t *testing.T) {
 		require.NoError(t, json.Unmarshal(body, &resp))
 		require.NotEqual(t, httpmw.SignedOutErrorMessage, resp.Message)
 		require.Contains(t, resp.Detail, "Internal error fetching API key by id")
+	})
+
+	t.Run("GetAPIKeyByIDRequestCanceled", func(t *testing.T) {
+		t.Parallel()
+		ctrl := gomock.NewController(t)
+		db := dbmock.NewMockStore(ctrl)
+		id, secret, _ := randomAPIKeyParts()
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		r := httptest.NewRequestWithContext(ctx, "GET", "/", nil)
+		rw := httptest.NewRecorder()
+		r.Header.Set(codersdk.SessionTokenHeader, fmt.Sprintf("%s-%s", id, secret))
+
+		db.EXPECT().GetAPIKeyByID(gomock.Any(), id).Return(database.APIKey{}, &pq.Error{Code: "57014", Message: "canceling statement due to user request"})
+
+		httpmw.ExtractAPIKeyMW(httpmw.ExtractAPIKeyConfig{
+			DB:              db,
+			Logger:          slogtest.Make(t, nil),
+			RedirectToLogin: false,
+		})(successHandler).ServeHTTP(rw, r)
+		res := rw.Result()
+		defer res.Body.Close()
+		require.Equal(t, http.StatusInternalServerError, res.StatusCode)
 	})
 
 	t.Run("UserLinkNotFound", func(t *testing.T) {
