@@ -89,7 +89,7 @@ describe("prepareBlockRows", () => {
 	type Snapshot = { tools: MergedTool[]; isStreaming: boolean };
 	it.each<[string, RenderBlock[], Snapshot, Snapshot, string[]]>([
 		[
-			"the live turn persists as a message",
+			"streaming ends as the last tool resolves",
 			[
 				{ type: "thinking", text: "plan" },
 				{ type: "response", text: "searching", beforeProviderTool: true },

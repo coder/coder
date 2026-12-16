@@ -14,32 +14,10 @@ type CallRow =
 
 /**
  * One rendered row of a message. Keys are unique within a message and stay
- * the same when the live stream persists as a message or its tool calls
- * resolve, so rows stay mounted through both.
+ * the same as the message streams and its tool calls resolve, including when
+ * a placeholder goes away or a read joins the group before it.
  */
 export type BlockRow = (ContentRow | CallRow) & { key: string };
-
-/**
- * Keys content rows by the nearest preceding tool block, whether or not that
- * block renders a row, plus the row's ordinal among rows of its type since
- * that block. One instance walked over consecutive block lists in order keeps
- * their keys distinct.
- */
-const createRowKeys = () => {
-	let anchor = "";
-	let ordinals = new Map<ContentRow["type"], number>();
-	return {
-		passTool: (id: string) => {
-			anchor = id;
-			ordinals = new Map();
-		},
-		next: (type: ContentRow["type"]) => {
-			const ordinal = ordinals.get(type) ?? 0;
-			ordinals.set(type, ordinal + 1);
-			return `${anchor}/${type}/${ordinal}`;
-		},
-	};
-};
 
 const pendingTool = (id: string): MergedTool => ({
 	id,
@@ -60,10 +38,13 @@ export const prepareBlockRows = (
 ): BlockRow[] => {
 	const toolByID = new Map(tools.map((tool) => [tool.id, tool]));
 	const displayBlocks = groupSequentialReadFileBlocks(blocks, tools);
-	const keys = createRowKeys();
 	const rows: BlockRow[] = [];
-	const pushContent = (row: ContentRow) =>
-		rows.push({ ...row, key: keys.next(row.type) });
+	const ordinals = new Map<ContentRow["type"], number>();
+	const pushContent = (row: ContentRow) => {
+		const ordinal = ordinals.get(row.type) ?? 0;
+		ordinals.set(row.type, ordinal + 1);
+		rows.push({ ...row, key: `${row.type}/${ordinal}` });
+	};
 	for (const [index, block] of displayBlocks.entries()) {
 		switch (block.type) {
 			case "response":
@@ -87,11 +68,9 @@ export const prepareBlockRows = (
 					(id) => toolByID.get(id) ?? [],
 				);
 				rows.push({ type: "reads", key: first.id, tools: [first, ...rest] });
-				keys.passTool(block.ids[block.ids.length - 1]);
 				break;
 			}
 			case "tool": {
-				keys.passTool(block.id);
 				const tool = toolByID.get(block.id);
 				if (tool) {
 					rows.push(
