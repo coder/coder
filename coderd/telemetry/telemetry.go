@@ -510,6 +510,39 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 		return nil
 	})
 	eg.Go(func() error {
+		foundations, err := r.options.Database.GetFoundationsForTelemetry(ctx)
+		if err != nil {
+			return xerrors.Errorf("get foundations: %w", err)
+		}
+		snapshot.Foundations = make([]Foundation, 0, len(foundations))
+		for _, foundation := range foundations {
+			snapshot.Foundations = append(snapshot.Foundations, ConvertFoundation(foundation))
+		}
+		return nil
+	})
+	eg.Go(func() error {
+		versions, err := r.options.Database.GetFoundationVersionsCreatedAfter(ctx, createdAfter)
+		if err != nil {
+			return xerrors.Errorf("get foundation versions: %w", err)
+		}
+		snapshot.FoundationVersions = make([]FoundationVersion, 0, len(versions))
+		for _, version := range versions {
+			snapshot.FoundationVersions = append(snapshot.FoundationVersions, ConvertFoundationVersion(version))
+		}
+		return nil
+	})
+	eg.Go(func() error {
+		builds, err := r.options.Database.GetFoundationBuildsCreatedOrCompletedAfter(ctx, createdAfter)
+		if err != nil {
+			return xerrors.Errorf("get foundation builds: %w", err)
+		}
+		snapshot.FoundationBuilds = make([]FoundationBuild, 0, len(builds))
+		for _, build := range builds {
+			snapshot.FoundationBuilds = append(snapshot.FoundationBuilds, ConvertFoundationBuild(build))
+		}
+		return nil
+	})
+	eg.Go(func() error {
 		userRows, err := r.options.Database.GetUsers(ctx, database.GetUsersParams{})
 		if err != nil {
 			return xerrors.Errorf("get users: %w", err)
@@ -1466,6 +1499,51 @@ func ConvertTemplateVersion(version database.TemplateVersion) TemplateVersion {
 	return snapVersion
 }
 
+// ConvertFoundation converts a foundation as the snapshot sends it.
+func ConvertFoundation(foundation database.GetFoundationsForTelemetryRow) Foundation {
+	snapFoundation := Foundation{
+		ID:                  foundation.ID,
+		OrganizationID:      foundation.OrganizationID,
+		Name:                foundation.Name,
+		CreatedAt:           foundation.CreatedAt,
+		Deleted:             foundation.Deleted,
+		FirstAppliedAt:      nil,
+		TemplateCount:       foundation.TemplateCount,
+		DependentWorkspaces: foundation.DependentWorkspaces,
+	}
+	if foundation.FirstAppliedAt.Valid {
+		snapFoundation.FirstAppliedAt = &foundation.FirstAppliedAt.Time
+	}
+	return snapFoundation
+}
+
+// ConvertFoundationVersion converts a foundation version as the snapshot
+// sends it.
+func ConvertFoundationVersion(version database.FoundationVersion) FoundationVersion {
+	return FoundationVersion{
+		ID:             version.ID,
+		Name:           version.Name,
+		FoundationID:   version.FoundationID,
+		OrganizationID: version.OrganizationID,
+		VersionNumber:  version.VersionNumber,
+		CreatedAt:      version.CreatedAt,
+	}
+}
+
+// ConvertFoundationBuild converts a foundation build as the snapshot sends
+// it.
+func ConvertFoundationBuild(build database.GetFoundationBuildsCreatedOrCompletedAfterRow) FoundationBuild {
+	return FoundationBuild{
+		ID:                  build.ID,
+		FoundationID:        build.FoundationID,
+		FoundationVersionID: build.FoundationVersionID,
+		JobID:               build.JobID,
+		Action:              string(build.Action),
+		JobStatus:           string(build.JobStatus),
+		CreatedAt:           build.CreatedAt,
+	}
+}
+
 func ConvertLicense(license database.License) License {
 	// License is intentionally not anonymized because it's
 	// deployment-wide, and we already have an index of all issued
@@ -1534,6 +1612,9 @@ type Snapshot struct {
 	APIKeys                              []APIKey                              `json:"api_keys"`
 	CLIInvocations                       []clitelemetry.Invocation             `json:"cli_invocations"`
 	ExternalProvisioners                 []ExternalProvisioner                 `json:"external_provisioners"`
+	Foundations                          []Foundation                          `json:"foundations"`
+	FoundationVersions                   []FoundationVersion                   `json:"foundation_versions"`
+	FoundationBuilds                     []FoundationBuild                     `json:"foundation_builds"`
 	Licenses                             []License                             `json:"licenses"`
 	ProvisionerJobs                      []ProvisionerJob                      `json:"provisioner_jobs"`
 	TemplateVersions                     []TemplateVersion                     `json:"template_versions"`
@@ -1793,6 +1874,46 @@ type Template struct {
 	AgentsAllowed                  bool     `json:"agents_allowed"`
 	Deprecated                     bool     `json:"deprecated"`
 	UseClassicParameterFlow        *bool    `json:"use_classic_parameter_flow"`
+}
+
+// Foundation is a foundation, deleted ones included.
+type Foundation struct {
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+	Name           string    `json:"name"`
+	CreatedAt      time.Time `json:"created_at"`
+	Deleted        bool      `json:"deleted"`
+	// FirstAppliedAt is when the job of the foundation's first successful
+	// Apply completed. It is nil when there is none.
+	FirstAppliedAt *time.Time `json:"first_applied_at"`
+	// TemplateCount counts the templates attached to the foundation that
+	// are not deleted.
+	TemplateCount int64 `json:"template_count"`
+	// DependentWorkspaces counts the workspaces that depend on the
+	// foundation. A workspace that depends on two foundations is counted
+	// for each.
+	DependentWorkspaces int64 `json:"dependent_workspaces"`
+}
+
+// FoundationVersion is a version of a foundation.
+type FoundationVersion struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	FoundationID   uuid.UUID `json:"foundation_id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+	VersionNumber  int32     `json:"version_number"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// FoundationBuild is a build of a foundation.
+type FoundationBuild struct {
+	ID                  uuid.UUID `json:"id"`
+	FoundationID        uuid.UUID `json:"foundation_id"`
+	FoundationVersionID uuid.UUID `json:"foundation_version_id"`
+	JobID               uuid.UUID `json:"job_id"`
+	Action              string    `json:"action"`
+	JobStatus           string    `json:"job_status"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 type TemplateVersion struct {

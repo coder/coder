@@ -18420,6 +18420,73 @@ func (q *sqlQuerier) GetFoundationBuildsByFoundationID(ctx context.Context, arg 
 	return items, nil
 }
 
+const getFoundationBuildsCreatedOrCompletedAfter = `-- name: GetFoundationBuildsCreatedOrCompletedAfter :many
+SELECT
+	foundation_build_with_user.id,
+	foundation_build_with_user.foundation_id,
+	foundation_build_with_user.foundation_version_id,
+	foundation_build_with_user.job_id,
+	foundation_build_with_user.action,
+	provisioner_jobs.job_status,
+	foundation_build_with_user.created_at
+FROM
+	provisioner_jobs
+INNER JOIN
+	foundation_build_with_user ON foundation_build_with_user.job_id = provisioner_jobs.id
+WHERE
+	provisioner_jobs.type = 'foundation_build'
+	AND (
+		provisioner_jobs.created_at > $1 :: timestamptz
+		OR provisioner_jobs.completed_at > $1 :: timestamptz
+	)
+ORDER BY
+	foundation_build_with_user.created_at ASC,
+	foundation_build_with_user.id ASC
+`
+
+type GetFoundationBuildsCreatedOrCompletedAfterRow struct {
+	ID                  uuid.UUID             `db:"id" json:"id"`
+	FoundationID        uuid.UUID             `db:"foundation_id" json:"foundation_id"`
+	FoundationVersionID uuid.UUID             `db:"foundation_version_id" json:"foundation_version_id"`
+	JobID               uuid.UUID             `db:"job_id" json:"job_id"`
+	Action              FoundationBuildAction `db:"action" json:"action"`
+	JobStatus           ProvisionerJobStatus  `db:"job_status" json:"job_status"`
+	CreatedAt           time.Time             `db:"created_at" json:"created_at"`
+}
+
+// Returns the builds whose job was created or completed after the given
+// time, with the job's status.
+func (q *sqlQuerier) GetFoundationBuildsCreatedOrCompletedAfter(ctx context.Context, createdAfter time.Time) ([]GetFoundationBuildsCreatedOrCompletedAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationBuildsCreatedOrCompletedAfter, createdAfter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationBuildsCreatedOrCompletedAfterRow
+	for rows.Next() {
+		var i GetFoundationBuildsCreatedOrCompletedAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FoundationID,
+			&i.FoundationVersionID,
+			&i.JobID,
+			&i.Action,
+			&i.JobStatus,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFoundationJobPayloadSizes = `-- name: GetFoundationJobPayloadSizes :one
 SELECT
 	fv.foundation_id,
@@ -19414,6 +19481,111 @@ func (q *sqlQuerier) GetFoundationsByOrganizationID(ctx context.Context, arg Get
 	return items, nil
 }
 
+const getFoundationsForTelemetry = `-- name: GetFoundationsForTelemetry :many
+WITH template_counts AS (
+	SELECT
+		templates.foundation_id,
+		COUNT(*) AS template_count
+	FROM
+		templates
+	WHERE
+		templates.foundation_id IS NOT NULL
+		AND templates.deleted = false
+	GROUP BY
+		templates.foundation_id
+),
+dependents AS (
+	SELECT
+		workspace_foundation_dependencies.foundation_id,
+		COUNT(*) AS dependent_workspaces
+	FROM
+		workspace_foundation_dependencies
+	GROUP BY
+		workspace_foundation_dependencies.foundation_id
+)
+SELECT
+	foundations.id,
+	foundations.organization_id,
+	foundations.name,
+	foundations.created_at,
+	foundations.deleted,
+	first_apply.completed_at AS first_applied_at,
+	COALESCE(template_counts.template_count, 0) :: bigint AS template_count,
+	COALESCE(dependents.dependent_workspaces, 0) :: bigint AS dependent_workspaces
+FROM
+	foundations
+LEFT JOIN LATERAL (
+	SELECT
+		provisioner_jobs.completed_at
+	FROM
+		foundation_builds
+	INNER JOIN
+		provisioner_jobs ON provisioner_jobs.id = foundation_builds.job_id
+	WHERE
+		foundation_builds.foundation_id = foundations.id
+		AND foundation_builds.action = 'apply'
+		AND provisioner_jobs.job_status = 'succeeded'
+	ORDER BY
+		foundation_builds.build_number ASC
+	LIMIT
+		1
+) AS first_apply ON true
+LEFT JOIN
+	template_counts ON template_counts.foundation_id = foundations.id
+LEFT JOIN
+	dependents ON dependents.foundation_id = foundations.id
+ORDER BY
+	foundations.created_at ASC,
+	foundations.id ASC
+`
+
+type GetFoundationsForTelemetryRow struct {
+	ID                  uuid.UUID    `db:"id" json:"id"`
+	OrganizationID      uuid.UUID    `db:"organization_id" json:"organization_id"`
+	Name                string       `db:"name" json:"name"`
+	CreatedAt           time.Time    `db:"created_at" json:"created_at"`
+	Deleted             bool         `db:"deleted" json:"deleted"`
+	FirstAppliedAt      sql.NullTime `db:"first_applied_at" json:"first_applied_at"`
+	TemplateCount       int64        `db:"template_count" json:"template_count"`
+	DependentWorkspaces int64        `db:"dependent_workspaces" json:"dependent_workspaces"`
+}
+
+// Returns every foundation, deleted ones included. first_applied_at is when
+// the job of its first successful Apply completed, and NULL when it has
+// none. template_count counts its templates that are not deleted, and
+// dependent_workspaces the rows of workspace_foundation_dependencies for it.
+func (q *sqlQuerier) GetFoundationsForTelemetry(ctx context.Context) ([]GetFoundationsForTelemetryRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationsForTelemetry)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationsForTelemetryRow
+	for rows.Next() {
+		var i GetFoundationsForTelemetryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.Deleted,
+			&i.FirstAppliedAt,
+			&i.TemplateCount,
+			&i.DependentWorkspaces,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertFoundation = `-- name: InsertFoundation :one
 INSERT INTO
 	foundations (
@@ -19789,6 +19961,51 @@ ORDER BY
 
 func (q *sqlQuerier) GetFoundationVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]FoundationVersion, error) {
 	rows, err := q.db.QueryContext(ctx, getFoundationVersionsByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FoundationVersion
+	for rows.Next() {
+		var i FoundationVersion
+		if err := rows.Scan(
+			&i.ID,
+			&i.VersionNumber,
+			&i.FoundationID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.Message,
+			&i.FileID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getFoundationVersionsCreatedAfter = `-- name: GetFoundationVersionsCreatedAfter :many
+SELECT
+	id, version_number, foundation_id, organization_id, name, message, file_id, created_by, created_at
+FROM
+	foundation_versions
+WHERE
+	created_at > $1 :: timestamptz
+ORDER BY
+	created_at ASC,
+	id ASC
+`
+
+func (q *sqlQuerier) GetFoundationVersionsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]FoundationVersion, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationVersionsCreatedAfter, createdAfter)
 	if err != nil {
 		return nil, err
 	}

@@ -4503,6 +4503,14 @@ func (q *querier) GetFoundationBuildsByFoundationID(ctx context.Context, arg dat
 	return q.db.GetFoundationBuildsByFoundationID(ctx, arg)
 }
 
+func (q *querier) GetFoundationBuildsCreatedOrCompletedAfter(ctx context.Context, createdAfter time.Time) ([]database.GetFoundationBuildsCreatedOrCompletedAfterRow, error) {
+	// Telemetry queries are called from system contexts only.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationBuildsCreatedOrCompletedAfter(ctx, createdAfter)
+}
+
 func (q *querier) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationByID)(ctx, id)
 }
@@ -4557,8 +4565,24 @@ func (q *querier) GetFoundationVersionsByIDs(ctx context.Context, ids []uuid.UUI
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetFoundationVersionsByIDs)(ctx, ids)
 }
 
+func (q *querier) GetFoundationVersionsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]database.FoundationVersion, error) {
+	// Telemetry queries are called from system contexts only.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationVersionsCreatedAfter(ctx, createdAfter)
+}
+
 func (q *querier) GetFoundationsByOrganizationID(ctx context.Context, arg database.GetFoundationsByOrganizationIDParams) ([]database.Foundation, error) {
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetFoundationsByOrganizationID)(ctx, arg)
+}
+
+func (q *querier) GetFoundationsForTelemetry(ctx context.Context) ([]database.GetFoundationsForTelemetryRow, error) {
+	// Telemetry queries are called from system contexts only.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationsForTelemetry(ctx)
 }
 
 func (q *querier) GetGitSSHKey(ctx context.Context, userID uuid.UUID) (database.GitSSHKey, error) {

@@ -742,6 +742,9 @@ type sqlcQuerier interface {
 	GetFoundationBuildPlanFileByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildPlanFileByIDRow, error)
 	GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildProvisionerStateByIDRow, error)
 	GetFoundationBuildsByFoundationID(ctx context.Context, arg GetFoundationBuildsByFoundationIDParams) ([]FoundationBuild, error)
+	// Returns the builds whose job was created or completed after the given
+	// time, with the job's status.
+	GetFoundationBuildsCreatedOrCompletedAfter(ctx context.Context, createdAfter time.Time) ([]GetFoundationBuildsCreatedOrCompletedAfterRow, error)
 	GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error)
 	GetFoundationByIDForShare(ctx context.Context, id uuid.UUID) (Foundation, error)
 	GetFoundationByIDForUpdate(ctx context.Context, id uuid.UUID) (Foundation, error)
@@ -785,7 +788,13 @@ type sqlcQuerier interface {
 	GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error)
 	GetFoundationVersionsByFoundationID(ctx context.Context, arg GetFoundationVersionsByFoundationIDParams) ([]FoundationVersion, error)
 	GetFoundationVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]FoundationVersion, error)
+	GetFoundationVersionsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]FoundationVersion, error)
 	GetFoundationsByOrganizationID(ctx context.Context, arg GetFoundationsByOrganizationIDParams) ([]Foundation, error)
+	// Returns every foundation, deleted ones included. first_applied_at is when
+	// the job of its first successful Apply completed, and NULL when it has
+	// none. template_count counts its templates that are not deleted, and
+	// dependent_workspaces the rows of workspace_foundation_dependencies for it.
+	GetFoundationsForTelemetry(ctx context.Context) ([]GetFoundationsForTelemetryRow, error)
 	GetGitSSHKey(ctx context.Context, userID uuid.UUID) (GitSSHKey, error)
 	GetGroupAIBudget(ctx context.Context, groupID uuid.UUID) (GroupAIBudget, error)
 	GetGroupByID(ctx context.Context, id uuid.UUID) (Group, error)

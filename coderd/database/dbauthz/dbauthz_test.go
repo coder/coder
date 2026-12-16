@@ -3494,6 +3494,23 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().GetFoundationByOrganizationAndName(gomock.Any(), arg).Return(f, nil).AnyTimes()
 		check.Args(arg).Asserts(f, policy.ActionRead).Returns(f)
 	}))
+	s.Run("GetFoundationsForTelemetry", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		row := testutil.Fake(s.T(), faker, database.GetFoundationsForTelemetryRow{})
+		dbm.EXPECT().GetFoundationsForTelemetry(gomock.Any()).Return([]database.GetFoundationsForTelemetryRow{row}, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.GetFoundationsForTelemetryRow{row})
+	}))
+	s.Run("GetFoundationVersionsCreatedAfter", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		version := testutil.Fake(s.T(), faker, database.FoundationVersion{})
+		createdAfter := dbtime.Now()
+		dbm.EXPECT().GetFoundationVersionsCreatedAfter(gomock.Any(), createdAfter).Return([]database.FoundationVersion{version}, nil).AnyTimes()
+		check.Args(createdAfter).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.FoundationVersion{version})
+	}))
+	s.Run("GetFoundationBuildsCreatedOrCompletedAfter", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		build := testutil.Fake(s.T(), faker, database.GetFoundationBuildsCreatedOrCompletedAfterRow{})
+		createdAfter := dbtime.Now()
+		dbm.EXPECT().GetFoundationBuildsCreatedOrCompletedAfter(gomock.Any(), createdAfter).Return([]database.GetFoundationBuildsCreatedOrCompletedAfterRow{build}, nil).AnyTimes()
+		check.Args(createdAfter).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.GetFoundationBuildsCreatedOrCompletedAfterRow{build})
+	}))
 	s.Run("GetFoundationsByOrganizationID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		orgID := uuid.New()
 		a := testutil.Fake(s.T(), faker, database.Foundation{OrganizationID: orgID})

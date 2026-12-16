@@ -101,3 +101,14 @@ ORDER BY
 LIMIT
 	-- A null limit means "no limit", so 0 means return all
 	NULLIF(@limit_opt :: int, 0);
+
+-- name: GetFoundationVersionsCreatedAfter :many
+SELECT
+	*
+FROM
+	foundation_versions
+WHERE
+	created_at > @created_after :: timestamptz
+ORDER BY
+	created_at ASC,
+	id ASC;

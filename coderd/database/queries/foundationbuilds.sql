@@ -150,6 +150,31 @@ LIMIT
 	-- A null limit means "no limit", so 0 means return all
 	NULLIF(@limit_opt :: int, 0);
 
+-- name: GetFoundationBuildsCreatedOrCompletedAfter :many
+-- Returns the builds whose job was created or completed after the given
+-- time, with the job's status.
+SELECT
+	foundation_build_with_user.id,
+	foundation_build_with_user.foundation_id,
+	foundation_build_with_user.foundation_version_id,
+	foundation_build_with_user.job_id,
+	foundation_build_with_user.action,
+	provisioner_jobs.job_status,
+	foundation_build_with_user.created_at
+FROM
+	provisioner_jobs
+INNER JOIN
+	foundation_build_with_user ON foundation_build_with_user.job_id = provisioner_jobs.id
+WHERE
+	provisioner_jobs.type = 'foundation_build'
+	AND (
+		provisioner_jobs.created_at > @created_after :: timestamptz
+		OR provisioner_jobs.completed_at > @created_after :: timestamptz
+	)
+ORDER BY
+	foundation_build_with_user.created_at ASC,
+	foundation_build_with_user.id ASC;
+
 -- name: GetFoundationBuildProvisionerStateByID :one
 SELECT
 	foundation_id,

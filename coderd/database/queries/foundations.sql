@@ -288,3 +288,64 @@ LEFT JOIN
 	provisioner_jobs AS finished_job ON finished_job.id = finished_build.job_id
 ORDER BY
 	picked.foundation_id ASC;
+
+-- name: GetFoundationsForTelemetry :many
+-- Returns every foundation, deleted ones included. first_applied_at is when
+-- the job of its first successful Apply completed, and NULL when it has
+-- none. template_count counts its templates that are not deleted, and
+-- dependent_workspaces the rows of workspace_foundation_dependencies for it.
+WITH template_counts AS (
+	SELECT
+		templates.foundation_id,
+		COUNT(*) AS template_count
+	FROM
+		templates
+	WHERE
+		templates.foundation_id IS NOT NULL
+		AND templates.deleted = false
+	GROUP BY
+		templates.foundation_id
+),
+dependents AS (
+	SELECT
+		workspace_foundation_dependencies.foundation_id,
+		COUNT(*) AS dependent_workspaces
+	FROM
+		workspace_foundation_dependencies
+	GROUP BY
+		workspace_foundation_dependencies.foundation_id
+)
+SELECT
+	foundations.id,
+	foundations.organization_id,
+	foundations.name,
+	foundations.created_at,
+	foundations.deleted,
+	first_apply.completed_at AS first_applied_at,
+	COALESCE(template_counts.template_count, 0) :: bigint AS template_count,
+	COALESCE(dependents.dependent_workspaces, 0) :: bigint AS dependent_workspaces
+FROM
+	foundations
+LEFT JOIN LATERAL (
+	SELECT
+		provisioner_jobs.completed_at
+	FROM
+		foundation_builds
+	INNER JOIN
+		provisioner_jobs ON provisioner_jobs.id = foundation_builds.job_id
+	WHERE
+		foundation_builds.foundation_id = foundations.id
+		AND foundation_builds.action = 'apply'
+		AND provisioner_jobs.job_status = 'succeeded'
+	ORDER BY
+		foundation_builds.build_number ASC
+	LIMIT
+		1
+) AS first_apply ON true
+LEFT JOIN
+	template_counts ON template_counts.foundation_id = foundations.id
+LEFT JOIN
+	dependents ON dependents.foundation_id = foundations.id
+ORDER BY
+	foundations.created_at ASC,
+	foundations.id ASC;

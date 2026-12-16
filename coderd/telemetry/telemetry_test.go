@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/assert"
@@ -2129,4 +2131,208 @@ func TestCollectAgentsAdvisor(t *testing.T) {
 		payload := collect(t, telemetry.Options{Database: db, Logger: testutil.Logger(t)})
 		require.Empty(t, payload.Overrides)
 	})
+}
+
+// TestFoundationsTelemetry holds the lists of foundations, foundation
+// versions and foundation builds that a snapshot sends.
+func TestFoundationsTelemetry(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	db, _ := dbtestutil.NewDB(t)
+	org, err := db.GetDefaultOrganization(ctx)
+	require.NoError(t, err)
+	user := dbgen.User(t, db, database.User{})
+	file := dbgen.File(t, db, database.File{CreatedBy: user.ID})
+
+	// A snapshot sends the versions and the builds of the hour before it.
+	now := dbtime.Now()
+	inside := now.Add(-10 * time.Minute)
+	outside := now.Add(-2 * time.Hour)
+
+	newFoundation := func() database.Foundation {
+		return dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	}
+	version := func(foundation database.Foundation, createdAt time.Time) database.FoundationVersion {
+		return dbgen.FoundationVersion(t, db, database.FoundationVersion{
+			FoundationID: foundation.ID,
+			FileID:       file.ID,
+			CreatedBy:    user.ID,
+			CreatedAt:    createdAt,
+		})
+	}
+	// build inserts a build of the version whose job a provisioner picked
+	// up at createdAt and completed at completedAt with the error. A zero
+	// completedAt leaves the job running.
+	build := func(version database.FoundationVersion, action database.FoundationBuildAction, createdAt, completedAt time.Time, jobError string) database.FoundationBuild {
+		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			CreatedAt:      createdAt,
+			UpdatedAt:      createdAt,
+			OrganizationID: org.ID,
+			InitiatorID:    user.ID,
+			FileID:         file.ID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			StartedAt:      sql.NullTime{Time: createdAt, Valid: true},
+			WorkerID:       uuid.NullUUID{UUID: uuid.New(), Valid: true},
+			CompletedAt:    sql.NullTime{Time: completedAt, Valid: !completedAt.IsZero()},
+			Error:          sql.NullString{String: jobError, Valid: jobError != ""},
+		})
+		return dbgen.FoundationBuild(t, db, database.FoundationBuildTable{
+			FoundationID:        version.FoundationID,
+			FoundationVersionID: version.ID,
+			Action:              action,
+			InitiatorID:         user.ID,
+			JobID:               job.ID,
+			CreatedAt:           createdAt,
+		})
+	}
+	// attach attaches the template, which is attached to current, to the
+	// foundation.
+	attach := func(template database.Template, current uuid.NullUUID, foundationID uuid.UUID) {
+		rows, err := db.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
+			FoundationID:        uuid.NullUUID{UUID: foundationID, Valid: true},
+			UpdatedAt:           dbtime.Now(),
+			ID:                  template.ID,
+			CurrentFoundationID: current,
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, rows)
+	}
+	template := func(foundation database.Foundation) database.Template {
+		created := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: user.ID})
+		attach(created, uuid.NullUUID{}, foundation.ID)
+		return created
+	}
+	// workspace inserts a workspace of the template with one build that
+	// succeeded. The build pins the foundation build when it is given.
+	workspace := func(template database.Template, pinned *database.FoundationBuild) {
+		created := dbgen.Workspace(t, db, database.WorkspaceTable{
+			OwnerID:        user.ID,
+			OrganizationID: org.ID,
+			TemplateID:     template.ID,
+		})
+		templateVersion := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+			TemplateID:     uuid.NullUUID{UUID: template.ID, Valid: true},
+			OrganizationID: org.ID,
+			CreatedBy:      user.ID,
+		})
+		at := sql.NullTime{Time: dbtime.Now(), Valid: true}
+		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			InitiatorID:    user.ID,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			StartedAt:      at,
+			CompletedAt:    at,
+		})
+		workspaceBuild := dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+			WorkspaceID:       created.ID,
+			TemplateVersionID: templateVersion.ID,
+			BuildNumber:       1,
+			Transition:        database.WorkspaceTransitionStart,
+			InitiatorID:       user.ID,
+			JobID:             job.ID,
+		})
+		if pinned != nil {
+			dbgen.WorkspaceBuildFoundationBuild(t, db, workspaceBuild.ID, *pinned)
+		}
+	}
+
+	// never has a Plan and no Apply that succeeded. Its Plan was created
+	// before the window and completed in it. Its Apply was created in the
+	// window and is running.
+	never := newFoundation()
+	neverVersion := version(never, outside)
+	neverPlan := build(neverVersion, database.FoundationBuildActionPlan, outside, inside, "")
+	neverApply := build(neverVersion, database.FoundationBuildActionApply, inside, time.Time{}, "")
+
+	// once was applied once.
+	once := newFoundation()
+	onceVersion := version(once, outside)
+	onceApply := build(onceVersion, database.FoundationBuildActionApply, outside, outside.Add(time.Minute), "")
+
+	// later failed its first Apply. Its second Apply succeeded, and a later
+	// Apply and a later Destroy ran in the window.
+	later := newFoundation()
+	laterVersion := version(later, inside)
+	build(laterVersion, database.FoundationBuildActionApply, outside, outside.Add(time.Minute), "terraform failed")
+	build(laterVersion, database.FoundationBuildActionApply, outside.Add(2*time.Minute), outside.Add(3*time.Minute), "")
+	laterApply := build(laterVersion, database.FoundationBuildActionApply, inside, inside.Add(time.Minute), "")
+	laterDestroy := build(laterVersion, database.FoundationBuildActionDestroy, inside.Add(2*time.Minute), inside.Add(3*time.Minute), "terraform failed")
+
+	// deleted was applied, then deleted.
+	deleted := newFoundation()
+	deletedVersion := version(deleted, outside)
+	build(deletedVersion, database.FoundationBuildActionApply, outside, outside.Add(time.Minute), "")
+	require.NoError(t, db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{UpdatedAt: now, ID: deleted.ID}))
+
+	// once has one template that is not deleted and one that is. Each of
+	// its two workspaces depends on it. The second also depends on later:
+	// its latest build pins once's Apply, and its template was switched to
+	// later since.
+	attached := template(once)
+	workspace(attached, nil)
+	deletedTemplate := template(once)
+	require.NoError(t, db.UpdateTemplateDeletedByID(ctx, database.UpdateTemplateDeletedByIDParams{ID: deletedTemplate.ID, Deleted: true, UpdatedAt: now}))
+	switched := template(once)
+	workspace(switched, &onceApply)
+	attach(switched, uuid.NullUUID{UUID: once.ID, Valid: true}, later.ID)
+
+	_, snapshot := collectSnapshot(ctx, t, db, nil)
+
+	appliedAt := func(at time.Time) *time.Time {
+		return &at
+	}
+	foundationRow := func(foundation database.Foundation, isDeleted bool, firstAppliedAt *time.Time, templates, dependents int64) telemetry.Foundation {
+		return telemetry.Foundation{
+			ID:                  foundation.ID,
+			OrganizationID:      org.ID,
+			Name:                foundation.Name,
+			CreatedAt:           foundation.CreatedAt,
+			Deleted:             isDeleted,
+			FirstAppliedAt:      firstAppliedAt,
+			TemplateCount:       templates,
+			DependentWorkspaces: dependents,
+		}
+	}
+	requireSameRows(t, []telemetry.Foundation{
+		foundationRow(never, false, nil, 0, 0),
+		foundationRow(once, false, appliedAt(outside.Add(time.Minute)), 1, 2),
+		foundationRow(later, false, appliedAt(outside.Add(3*time.Minute)), 1, 1),
+		foundationRow(deleted, true, appliedAt(outside.Add(time.Minute)), 0, 0),
+	}, snapshot.Foundations, func(f telemetry.Foundation) uuid.UUID { return f.ID })
+
+	requireSameRows(t, []telemetry.FoundationVersion{{
+		ID:             laterVersion.ID,
+		Name:           laterVersion.Name,
+		FoundationID:   later.ID,
+		OrganizationID: org.ID,
+		VersionNumber:  laterVersion.VersionNumber,
+		CreatedAt:      laterVersion.CreatedAt,
+	}}, snapshot.FoundationVersions, func(v telemetry.FoundationVersion) uuid.UUID { return v.ID })
+
+	buildRow := func(build database.FoundationBuild, status database.ProvisionerJobStatus) telemetry.FoundationBuild {
+		return telemetry.FoundationBuild{
+			ID:                  build.ID,
+			FoundationID:        build.FoundationID,
+			FoundationVersionID: build.FoundationVersionID,
+			JobID:               build.JobID,
+			Action:              string(build.Action),
+			JobStatus:           string(status),
+			CreatedAt:           build.CreatedAt,
+		}
+	}
+	requireSameRows(t, []telemetry.FoundationBuild{
+		buildRow(neverPlan, database.ProvisionerJobStatusSucceeded),
+		buildRow(neverApply, database.ProvisionerJobStatusRunning),
+		buildRow(laterApply, database.ProvisionerJobStatusSucceeded),
+		buildRow(laterDestroy, database.ProvisionerJobStatusFailed),
+	}, snapshot.FoundationBuilds, func(b telemetry.FoundationBuild) uuid.UUID { return b.ID })
+}
+
+// requireSameRows requires that got holds the rows of want in any order.
+// Times are compared as instants.
+func requireSameRows[T any](t *testing.T, want, got []T, id func(T) uuid.UUID) {
+	t.Helper()
+	less := func(a, b T) bool { return id(a).String() < id(b).String() }
+	require.Empty(t, cmp.Diff(want, got, cmpopts.SortSlices(less)))
 }

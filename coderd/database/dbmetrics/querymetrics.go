@@ -2480,6 +2480,14 @@ func (m queryMetricsStore) GetFoundationBuildsByFoundationID(ctx context.Context
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationBuildsCreatedOrCompletedAfter(ctx context.Context, createdAfter time.Time) ([]database.GetFoundationBuildsCreatedOrCompletedAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationBuildsCreatedOrCompletedAfter(ctx, createdAfter)
+	m.queryLatencies.WithLabelValues("GetFoundationBuildsCreatedOrCompletedAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationBuildsCreatedOrCompletedAfter").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationByID(ctx, id)
@@ -2576,11 +2584,27 @@ func (m queryMetricsStore) GetFoundationVersionsByIDs(ctx context.Context, ids [
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationVersionsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]database.FoundationVersion, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationVersionsCreatedAfter(ctx, createdAfter)
+	m.queryLatencies.WithLabelValues("GetFoundationVersionsCreatedAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationVersionsCreatedAfter").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationsByOrganizationID(ctx context.Context, arg database.GetFoundationsByOrganizationIDParams) ([]database.Foundation, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationsByOrganizationID(ctx, arg)
 	m.queryLatencies.WithLabelValues("GetFoundationsByOrganizationID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationsByOrganizationID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetFoundationsForTelemetry(ctx context.Context) ([]database.GetFoundationsForTelemetryRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationsForTelemetry(ctx)
+	m.queryLatencies.WithLabelValues("GetFoundationsForTelemetry").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationsForTelemetry").Inc()
 	return r0, r1
 }
 
