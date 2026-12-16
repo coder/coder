@@ -256,6 +256,9 @@ type Options struct {
 	LoginRateLimit int
 	FilesRateLimit int
 
+	// SkipBackgroundStats skips the metrics cache refreshers and default
+	// usage rolluper in tests. An injected DatabaseRolluper is still owned by the API.
+	SkipBackgroundStats         bool
 	MetricsCacheRefreshInterval time.Duration
 	AgentStatsRefreshInterval   time.Duration
 	DeploymentValues            *codersdk.DeploymentValues
@@ -542,23 +545,27 @@ func New(options *Options) *API {
 		siteCacheDir = filepath.Join(siteCacheDir, "site")
 	}
 
-	metricsCache := metricscache.New(
-		options.Database,
-		options.Logger.Named("metrics_cache"),
-		quartz.NewReal(),
-		metricscache.Intervals{
-			TemplateBuildTimes: options.MetricsCacheRefreshInterval,
-			DeploymentStats:    options.AgentStatsRefreshInterval,
-		},
-		experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
-	)
+	// An unpopulated cache reports the same values as before the first refresh.
+	metricsCache := &metricscache.Cache{}
+	if !options.SkipBackgroundStats {
+		metricsCache = metricscache.New(
+			options.Database,
+			options.Logger.Named("metrics_cache"),
+			quartz.NewReal(),
+			metricscache.Intervals{
+				TemplateBuildTimes: options.MetricsCacheRefreshInterval,
+				DeploymentStats:    options.AgentStatsRefreshInterval,
+			},
+			experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
+		)
+	}
 
 	oauthConfigs := &httpmw.OAuth2Configs{
 		Github: options.GithubOAuth2Config,
 		OIDC:   options.OIDCConfig,
 	}
 
-	if options.DatabaseRolluper == nil {
+	if options.DatabaseRolluper == nil && !options.SkipBackgroundStats {
 		options.DatabaseRolluper = dbrollup.New(options.Logger.Named("dbrollup"), options.Database)
 	}
 
@@ -2480,7 +2487,9 @@ func (api *API) Close() error {
 	case <-timer.C:
 		api.Logger.Warn(api.ctx, "websocket shutdown timed out after 10 seconds")
 	}
-	api.dbRolluper.Close()
+	if api.dbRolluper != nil {
+		api.dbRolluper.Close()
+	}
 	// chatDiffWorker is unconditionally initialized in New().
 	select {
 	case <-api.gitSyncWorker.Done():
