@@ -124,8 +124,10 @@ func (b *Broker) prepareDatabase(t TBSubset, openOptions OpenOptions, dbName str
 	}
 	if poolReq != "" && b.poolSize > 0 {
 		templateDBName := defaultTemplateName()
-		// A failed request only leaves the pool short.
-		_ = b.sendCleaner(poolReq, templateDBName)
+		if err := b.sendCleaner(poolReq, templateDBName); err != nil {
+			// A failed request only leaves the pool short.
+			t.Logf("failed to ask the cleaner to top up the test database pool: %s", err.Error())
+		}
 	}
 	return testDBParams, nil
 }
