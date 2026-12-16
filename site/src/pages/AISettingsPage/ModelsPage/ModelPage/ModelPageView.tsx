@@ -103,7 +103,9 @@ const LoadedModelPage: React.FC<LoadedModelPageProps> = ({
 						<Alert severity="warning">
 							<AlertTitle>Provider deleted</AlertTitle>
 							<AlertDescription>
-								The provider connected to this model has been deleted.
+								The provider connected to this model has been deleted. To delete
+								the organization's default configuration, first set another
+								default from the Coder Agents page.
 							</AlertDescription>
 						</Alert>
 					)}
