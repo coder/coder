@@ -7,6 +7,7 @@ import {
 	mockAIModelNoGateway,
 	mockAIModelPriceRemoved,
 	mockAIModelProviderDeleted,
+	mockAIModelProviderDisabled,
 	mockAIModelRetired,
 	mockAIModelTwoAgentConfigs,
 } from "../testFixtures";
@@ -38,6 +39,15 @@ export const Retired: Story = {
 
 export const ProviderDeleted: Story = {
 	args: { model: mockAIModelProviderDeleted },
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.hover(canvas.getByRole("button", { name: "Unavailable" }));
+		await screen.findByRole("tooltip");
+	},
+};
+
+export const ProviderDisabled: Story = {
+	args: { model: mockAIModelProviderDisabled },
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.hover(canvas.getByRole("button", { name: "Unavailable" }));

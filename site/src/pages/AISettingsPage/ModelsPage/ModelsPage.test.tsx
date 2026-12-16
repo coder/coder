@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +24,7 @@ import {
 	MockModelAIProviders,
 	MockOpenAIProviderState,
 	mockAIModelGPT5,
+	mockAIModelNoGateway,
 	mockClaude,
 	mockGPT5,
 	mockSecondOrganizationClaude,
@@ -163,6 +164,7 @@ describe("ModelsPage", () => {
 		);
 		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
 			mockAIModelGPT5,
+			mockAIModelNoGateway,
 		]);
 		renderModelsPage(
 			"/ai/settings/models",
@@ -179,6 +181,19 @@ describe("ModelsPage", () => {
 				"active",
 			),
 		);
+		const cellTexts = async (name: RegExp) =>
+			within(await screen.findByRole("row", { name }))
+				.getAllByRole("cell")
+				.map((cell) => cell.textContent);
+		expect(
+			screen.getAllByRole("columnheader").map((header) => header.textContent),
+		).toEqual(expect.arrayContaining(["AI Gateway", "Coder Agents"]));
+		// AI Gateway, then the Coder Agents configuration count.
+		expect((await cellTexts(/GPT-5/)).slice(-2)).toEqual(["Configured", "1"]);
+		expect((await cellTexts(/GPT-4o/)).slice(-2)).toEqual([
+			"Not configured",
+			"1",
+		]);
 	});
 
 	it("lists Coder Agents models for organization admins without the AI Governance license", async () => {

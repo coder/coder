@@ -1,4 +1,8 @@
-import type { AIModel, Organization } from "#/api/typesGenerated";
+import type {
+	AIModel,
+	AIModelProvider,
+	Organization,
+} from "#/api/typesGenerated";
 import { Badge } from "#/components/Badge/Badge";
 import { TableCell, TableRow } from "#/components/Table/Table";
 import {
@@ -12,6 +16,20 @@ type AIModelRowProps = {
 	model: AIModel;
 	/** Renders the Organization column when set. */
 	organization?: Organization;
+};
+
+/**
+ * Why a model can't be used, shown in the Unavailable badge's tooltip, or
+ * null when its provider is live. Matches the member view's ModelRow.
+ */
+const unavailableReason = (provider: AIModelProvider): string | null => {
+	if (provider.deleted) {
+		return "The provider connected to this model has been deleted.";
+	}
+	if (!provider.enabled) {
+		return "The provider connected to this model is disabled.";
+	}
+	return null;
 };
 
 /** A row of the admin models table, showing one AI Governance model. */
@@ -41,11 +59,7 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 						</Badge>
 					)
 				}
-				unavailableReason={
-					model.provider.deleted
-						? "The provider connected to this model has been deleted."
-						: null
-				}
+				unavailableReason={unavailableReason(model.provider)}
 			/>
 			{organization && <OrganizationCell organization={organization} />}
 			<TableCell>

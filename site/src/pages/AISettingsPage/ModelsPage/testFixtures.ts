@@ -247,10 +247,11 @@ export const mockAIModelGPT5: AIModel = {
 	state: "active",
 	org_price_id: "org-price-gpt5",
 	org_price: {
-		input_price: 1.25,
-		output_price: 10.0,
-		cache_read_price: 0.0,
-		cache_write_price: 0.0,
+		// Micro-units per million tokens: $1.25 input and $10 output.
+		input_price: 1_250_000,
+		output_price: 10_000_000,
+		cache_read_price: 0,
+		cache_write_price: 0,
 	},
 	price_source: "organization",
 	site_wide_price: null,
@@ -271,6 +272,20 @@ export const mockAIModelProviderDeleted: AIModel = {
 		display_name: "OpenAI (old)",
 		deleted: true,
 		// Deleting a provider also disables it.
+		enabled: false,
+	},
+};
+
+export const mockAIModelProviderDisabled: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-provider-disabled",
+	model: "gpt-5-mini",
+	display_name: "GPT-5 mini (Provider Disabled)",
+	provider: {
+		...MockOpenAIAIModelProvider,
+		id: "prov-openai-disabled",
+		name: "openai-off",
+		display_name: "OpenAI (off)",
 		enabled: false,
 	},
 };
