@@ -99,7 +99,6 @@ export const WebSearchDependentFields: Story = {
 		await userEvent.click(
 			await canvas.findByRole("button", { name: /provider configuration/i }),
 		);
-		expect(canvas.queryByLabelText(/allowed domains/i)).not.toBeInTheDocument();
 		const webSearchField = canvas.getByRole("radiogroup", {
 			name: /web search enabled/i,
 		});

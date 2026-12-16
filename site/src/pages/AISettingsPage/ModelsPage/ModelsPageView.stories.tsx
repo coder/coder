@@ -147,6 +147,7 @@ export const CreateOnlyUserCanAdd: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /add model/i }));
+		await within(document.body).findByRole("menu");
 	},
 };
 

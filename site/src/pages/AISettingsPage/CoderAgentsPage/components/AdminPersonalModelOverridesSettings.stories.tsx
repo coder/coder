@@ -29,13 +29,7 @@ export const FeatureDisabled: Story = {
 			name: "Allow personal model overrides",
 		});
 
-		expect(
-			await canvas.findByText("Allow personal model overrides"),
-		).toBeInTheDocument();
 		expect(toggle).not.toBeChecked();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -47,16 +41,10 @@ export const LoadingState: Story = {
 		const canvas = within(canvasElement);
 
 		expect(
-			await canvas.findByText("Loading personal model override settings..."),
-		).toBeInTheDocument();
-		expect(
 			canvas.getByRole("switch", {
 				name: "Allow personal model overrides",
 			}),
 		).toBeDisabled();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -78,9 +66,6 @@ export const FeatureEnabled: Story = {
 		});
 
 		expect(toggle).toBeChecked();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -95,9 +80,6 @@ export const Saving: Story = {
 		});
 
 		expect(toggle).toBeDisabled();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };
 

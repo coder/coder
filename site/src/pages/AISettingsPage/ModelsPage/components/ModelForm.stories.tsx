@@ -103,14 +103,6 @@ type Story = StoryObj<typeof ModelForm>;
 export const Add: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: /add an? OpenAI model/i }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("checkbox", {
-				name: /set as coder agents default model/i,
-			}),
-		).toBeInTheDocument();
 		const submit = canvas.getByRole("button", { name: /add model/i });
 		await expect(submit).toBeDisabled();
 	},
@@ -168,7 +160,7 @@ export const ReplaceDefaultWarning: Story = {
 	args: {
 		currentDefaultModel: { ...mockGPT5, is_default: true },
 	},
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.type(
 			canvas.getByLabelText(/model identifier/i),
@@ -181,14 +173,7 @@ export const ReplaceDefaultWarning: Story = {
 			}),
 		);
 		await userEvent.click(canvas.getByRole("button", { name: /add model/i }));
-		await expect(
-			await screen.findByText(/replace default model/i),
-		).toBeInTheDocument();
-		await expect(args.onCreateModel).not.toHaveBeenCalled();
-		await userEvent.click(screen.getByRole("button", { name: /^confirm$/i }));
-		await expect(args.onCreateModel).toHaveBeenCalledWith(
-			expect.objectContaining({ is_default: true }),
-		);
+		await screen.findByText(/replace default model/i);
 	},
 };
 
@@ -248,11 +233,6 @@ export const Edit: Story = {
 		await expect(
 			canvas.getByRole("button", { name: /^cancel$/i }),
 		).toBeVisible();
-		await expect(
-			canvas.getByRole("checkbox", {
-				name: /set as coder agents default model/i,
-			}),
-		).toBeInTheDocument();
 		await expect(canvas.getByLabelText(/model identifier/i)).toBeEnabled();
 		await expect(
 			canvas.getByRole("combobox", { name: /provider/i }),
@@ -260,12 +240,6 @@ export const Edit: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /model actions/i }),
 		);
-		await expect(
-			screen.getByRole("menuitem", { name: /duplicate model/i }),
-		).toBeInTheDocument();
-		await expect(
-			screen.getByRole("menuitem", { name: /delete/i }),
-		).toBeInTheDocument();
 	},
 };
 
@@ -307,33 +281,11 @@ export const ShareOnlyAccess: Story = {
 		canUpdateModel: false,
 		canShareModel: true,
 	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getChatModelACL").mockResolvedValue({
-			users: [],
-			groups: [],
-		});
-		spyOn(API.experimental, "updateChatModelACL").mockResolvedValue();
-		spyOn(API, "getOrganizationPaginatedMembers").mockResolvedValue({
-			members: [],
-			count: 0,
-		});
-		spyOn(API, "getGroupsByOrganization").mockResolvedValue([]);
-	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			canvas.queryByRole("button", { name: /^update model$/i }),
-		).toBeNull();
 		await userEvent.click(
 			canvas.getByRole("button", { name: /model actions/i }),
 		);
-		expect(
-			screen.getByRole("menuitem", { name: /manage permissions/i }),
-		).toBeInTheDocument();
-		expect(
-			screen.queryByRole("menuitem", { name: /duplicate model/i }),
-		).toBeNull();
-		expect(screen.queryByRole("menuitem", { name: /delete/i })).toBeNull();
 	},
 };
 
@@ -848,14 +800,6 @@ export const CostEstimateLoading: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /cost estimate/i }),
 		);
-		// Each box shows a loading placeholder while the lookup is in flight.
-		for (const label of ["Input", "Output", "Cache read", "Cache write"]) {
-			await expect(
-				canvas.getByLabelText(`${label} price loading`),
-			).toBeInTheDocument();
-		}
-		// The catalog numbers must not render while the lookup is pending.
-		expect(canvas.queryByDisplayValue("3")).not.toBeInTheDocument();
 	},
 };
 

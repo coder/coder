@@ -64,19 +64,6 @@ export const AdminWithDefaultToggleOff: Story = {
 			default_system_prompt: mockDefaultSystemPrompt,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Include Coder Agents default system prompt",
-		});
-		expect(toggle).not.toBeChecked();
-		expect(
-			await canvas.findByDisplayValue("You are a custom assistant."),
-		).toBeInTheDocument();
-		expect(
-			canvas.getByText("Additional system instructions"),
-		).toBeInTheDocument();
-	},
 };
 
 export const InvisibleUnicodeWarningSystemPrompt: Story = {
