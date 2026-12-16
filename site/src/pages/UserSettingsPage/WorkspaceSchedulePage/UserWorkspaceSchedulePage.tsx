@@ -1,5 +1,8 @@
-import { useQuery } from "react-query";
-import { userDefaultWorkspaceSchedule } from "#/api/queries/settings";
+import { useMutation, useQuery, useQueryClient } from "react-query";
+import {
+	updateUserDefaultWorkspaceSchedule,
+	userDefaultWorkspaceSchedule,
+} from "#/api/queries/settings";
 import { Alert } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
@@ -8,13 +11,26 @@ import {
 	SettingsHeaderDescription,
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
+import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { pageTitle } from "#/utils/page";
+import { UserWorkspaceScheduleForm } from "./UserWorkspaceScheduleForm";
 import { scheduleSummary } from "./userWorkspaceSchedule";
 
 const UserWorkspaceSchedulePage: React.FC = () => {
 	const { user: me } = useAuthenticated();
+	const queryClient = useQueryClient();
 	const scheduleQuery = useQuery(userDefaultWorkspaceSchedule(me.id));
+	const saveSchedule = updateUserDefaultWorkspaceSchedule(me.id, queryClient);
+	const updateMutation = useMutation({
+		...saveSchedule,
+		// Set here rather than in mutate(), so the toast still shows when the
+		// user leaves the page before a delayed save finishes.
+		onSuccess: async () => {
+			toast.success("Workspace schedule saved.");
+			await saveSchedule.onSuccess();
+		},
+	});
 
 	return (
 		<>
@@ -32,9 +48,17 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 			)}
 			{scheduleQuery.isLoading && <Loader />}
 			{scheduleQuery.data && (
-				<Alert severity="info" role="status">
-					{scheduleSummary(scheduleQuery.data)}
-				</Alert>
+				<>
+					<Alert severity="info" role="status">
+						{scheduleSummary(scheduleQuery.data)}
+					</Alert>
+					<UserWorkspaceScheduleForm
+						initialSchedule={scheduleQuery.data}
+						now={new Date()}
+						saveError={updateMutation.error}
+						onSave={(request) => updateMutation.mutate(request)}
+					/>
+				</>
 			)}
 		</>
 	);

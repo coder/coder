@@ -48,7 +48,6 @@ export const userDefaultWorkspaceSchedule = (userId: string) => {
 	} satisfies QueryOptions<UserDefaultWorkspaceSchedule>;
 };
 
-/** @public */
 export const updateUserDefaultWorkspaceSchedule = (
 	userId: string,
 	queryClient: QueryClient,
@@ -56,6 +55,8 @@ export const updateUserDefaultWorkspaceSchedule = (
 	return {
 		mutationFn: (request: UpdateUserDefaultWorkspaceScheduleRequest) =>
 			API.updateUserDefaultWorkspaceSchedule(userId, request),
+		// Autosaves run one at a time, so an older save can't land last.
+		scope: { id: `user-default-workspace-schedule-${userId}` },
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
 				queryKey: userDefaultWorkspaceScheduleKey(userId),
