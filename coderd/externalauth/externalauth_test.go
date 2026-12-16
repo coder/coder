@@ -2204,6 +2204,18 @@ func TestConvertYAML(t *testing.T) {
 		require.Equal(t, 10*time.Second, configs[0].RevokeTimeout)
 	})
 
+	t.Run("GitHubRevokesOneToken", func(t *testing.T) {
+		t.Parallel()
+		configs, err := externalauth.ConvertConfig(context.Background(), testutil.Logger(t), instrument, []codersdk.ExternalAuthConfig{{
+			Type:         string(codersdk.EnhancedExternalAuthProviderGitHub),
+			ClientID:     "id",
+			ClientSecret: "secret",
+		}}, &url.URL{}, nil)
+		require.NoError(t, err)
+		require.Equal(t, "https://api.github.com/applications/id/token", configs[0].RevokeURL,
+			"the grant endpoint would also revoke the tokens of other links to the same GitHub account")
+	})
+
 	t.Run("SelfHostedGitLabAPIBaseURL", func(t *testing.T) {
 		t.Parallel()
 		configs, err := externalauth.ConvertConfig(context.Background(), testutil.Logger(t), instrument, []codersdk.ExternalAuthConfig{{

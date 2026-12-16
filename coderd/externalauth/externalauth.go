@@ -867,7 +867,7 @@ func (c *Config) TokenRevocationRequestRFC7009(ctx context.Context, link databas
 
 func (c *Config) TokenRevocationRequestGitHub(ctx context.Context, link database.ExternalAuthLink) (*http.Request, error) {
 	// GitHub doesn't follow RFC spec
-	// https://docs.github.com/en/rest/apps/oauth-applications?apiVersion=2022-11-28#delete-an-app-authorization
+	// https://docs.github.com/en/rest/apps/oauth-applications?apiVersion=2022-11-28#delete-an-app-token
 	body := fmt.Sprintf("{\"access_token\":%q}", link.OAuthAccessToken)
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.RevokeURL, strings.NewReader(body))
 	if err != nil {
@@ -1321,8 +1321,10 @@ func gitHubDefaults(config *codersdk.ExternalAuthConfig) codersdk.ExternalAuthCo
 		CodeChallengeMethodsSupported: []string{string(promoauth.PKCEChallengeMethodSha256)},
 	}
 
+	// The token endpoint revokes one token. The grant endpoint also revokes
+	// the tokens of every other link to the same GitHub account.
 	if config.RevokeURL == "" && config.ClientID != "" {
-		defaults.RevokeURL = fmt.Sprintf("https://api.github.com/applications/%s/grant", config.ClientID)
+		defaults.RevokeURL = fmt.Sprintf("https://api.github.com/applications/%s/token", config.ClientID)
 	}
 
 	return defaults

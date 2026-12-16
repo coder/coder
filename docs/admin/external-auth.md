@@ -248,10 +248,17 @@ CODER_EXTERNAL_AUTH_0_ID="primary-github"
 CODER_EXTERNAL_AUTH_0_TYPE=github
 CODER_EXTERNAL_AUTH_0_CLIENT_ID=xxxxxx
 CODER_EXTERNAL_AUTH_0_CLIENT_SECRET=xxxxxxx
-CODER_EXTERNAL_AUTH_0_REVOKE_URL=https://api.github.com/applications/<CLIENT ID>/grant
 ```
 
 When configuring your GitHub OAuth application, set the [authorization callback URL](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-user-authorization-callback-url) as `https://example.com/external-auth/primary-github/callback`, where `primary-github` matches your `CODER_EXTERNAL_AUTH_0_ID` value.
+
+When a user or an administrator removes an external auth link, Coder revokes only that link's token at GitHub.
+GitHub can instead revoke every token that the GitHub account holds for the application, which also breaks the link of every other Coder user who connected the same GitHub account.
+To revoke every token, set the revoke URL:
+
+```dotenv
+CODER_EXTERNAL_AUTH_0_REVOKE_URL=https://api.github.com/applications/<CLIENT ID>/grant
+```
 
 ### GitHub Enterprise
 
