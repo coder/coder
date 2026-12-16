@@ -76,7 +76,7 @@ var shardInitials = map[string][]string{
 
 // Limit concurrency within each shard since all shards of a package run together.
 // See https://github.com/coder/coder/pull/33129 for the tuning rationale.
-const shardParallelism = 3
+const defaultShardParallelism = 3
 
 type shardedPackage struct {
 	path    string
@@ -113,8 +113,10 @@ func main() {
 	parallelTests := flag.Int("parallel", 8, "test parallelism for whole packages")
 	timeout := flag.String("timeout", "25m", "test timeout")
 	count := flag.Int("count", 0, "number of runs for each test (omit to allow caching)")
+	shardParallel := flag.Int("shard-parallel", defaultShardParallelism, "test parallelism within each shard of a sharded package")
+	race := flag.Bool("race", false, "enable the race detector")
 	flag.Parse()
-	if *parallelPackages < 1 || *parallelTests < 1 {
+	if *parallelPackages < 1 || *parallelTests < 1 || *shardParallel < 1 {
 		_, _ = fmt.Fprintln(os.Stderr, "parallelism must be positive")
 		os.Exit(2)
 	}
@@ -124,18 +126,21 @@ func main() {
 		patterns = []string{"./..."}
 	}
 	args := []string{"test", "-json", "-tags=testsmallbatch", "-v", "-timeout=" + *timeout}
+	if *race {
+		args = append(args, "-race")
+	}
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "count" {
 			args = append(args, "-count="+strconv.Itoa(*count))
 		}
 	})
-	if err := runSuite(patterns, args, *parallelPackages, *parallelTests); err != nil {
+	if err := runSuite(patterns, args, *parallelPackages, *parallelTests, *shardParallel); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runSuite(patterns, args []string, parallelPackages, parallelTests int) error {
+func runSuite(patterns, args []string, parallelPackages, parallelTests, shardParallel int) error {
 	repo, err := os.Getwd()
 	if err != nil {
 		return xerrors.Errorf("get repository directory: %w", err)
@@ -183,7 +188,7 @@ func runSuite(patterns, args []string, parallelPackages, parallelTests int) erro
 		}
 	}
 
-	runner := testRunner{args: args, output: bufio.NewWriter(os.Stdout)}
+	runner := testRunner{args: args, shardParallel: shardParallel, output: bufio.NewWriter(os.Stdout)}
 	var runs errgroup.Group
 	runs.SetLimit(parallelPackages)
 	if len(whole) != 0 {
@@ -199,9 +204,10 @@ func runSuite(patterns, args []string, parallelPackages, parallelTests int) erro
 }
 
 type testRunner struct {
-	args     []string
-	output   *bufio.Writer
-	outputMu sync.Mutex
+	args          []string
+	shardParallel int
+	output        *bufio.Writer
+	outputMu      sync.Mutex
 }
 
 func (r *testRunner) runShards(pkg shardedPackage, buildSlots int) error {
@@ -243,7 +249,7 @@ func (r *testRunner) runShards(pkg shardedPackage, buildSlots int) error {
 				}
 				return r.writeLine(line)
 			}
-			return r.run(writeLine, "-ldflags=-w", "-p=1", fmt.Sprintf("-parallel=%d", shardParallelism), "-o", outputs[i], filter, pkg.path)
+			return r.run(writeLine, "-ldflags=-w", "-p=1", fmt.Sprintf("-parallel=%d", r.shardParallel), "-o", outputs[i], filter, pkg.path)
 		})
 	}
 	if err := shards.Wait(); err != nil {

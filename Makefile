@@ -1725,12 +1725,17 @@ endif
 
 TEST_PACKAGES ?= ./...
 
+# TEST_PG_SHARDS runs the suite through .github/scripts/pg-test-shards, which
+# splits the slowest packages into concurrent shards. TEST_PG_SHARD_PARALLEL
+# overrides the number of tests each shard runs at a time.
+PG_TEST_SHARDS_FLAGS = -p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS) \
+	$(if $(TEST_PG_SHARD_PARALLEL),-shard-parallel=$(TEST_PG_SHARD_PARALLEL)) \
+	-timeout=$(GOTEST_TIMEOUT) $(if $(TEST_COUNT),-count=$(TEST_COUNT))
+
 test:
 ifdef TEST_PG_SHARDS
 	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
-		go run ./.github/scripts/pg-test-shards \
-		-p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS) \
-		-timeout=$(GOTEST_TIMEOUT) $(if $(TEST_COUNT),-count=$(TEST_COUNT)) $(TEST_PACKAGES)
+		go run ./.github/scripts/pg-test-shards $(PG_TEST_SHARDS_FLAGS) $(TEST_PACKAGES)
 else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \
 		$(GOTESTSUM_RETRY_FLAGS) \
@@ -1743,6 +1748,12 @@ endif
 test-race: TEST_PARALLEL_PACKAGES := $(RACE_PARALLEL_PACKAGES)
 test-race: TEST_PARALLEL_TESTS := $(RACE_PARALLEL_TESTS)
 test-race:
+ifdef TEST_PG_SHARDS
+	$(GIT_FLAGS) gotestsum --format standard-quiet \
+		--junitfile="gotests.xml" \
+		--raw-command -- \
+		go run ./.github/scripts/pg-test-shards -race $(PG_TEST_SHARDS_FLAGS) $(TEST_PACKAGES)
+else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \
 		--junitfile="gotests.xml" \
 		$(GOTESTSUM_RETRY_FLAGS) \
@@ -1750,6 +1761,7 @@ test-race:
 		-- \
 		-race \
 		$(GOTEST_FLAGS)
+endif
 .PHONY: test-race
 
 test-cli:
