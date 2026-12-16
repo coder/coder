@@ -1,5 +1,8 @@
 package dbtestutil
 
+// CI timing marker 2: shifts line numbers so dependent test binaries rebuild.
+// Second line so the content differs from the first marker.
+
 import (
 	"bytes"
 	"context"
