@@ -505,11 +505,8 @@ type ToolCallRowProps = Omit<ToolCallRootProps, "children"> &
 	};
 
 /**
- * A tool call row built from parts. The line (icon, label, secondary
- * label, duration and status) sits in a toggle button with the chevron,
- * badges and then actions sit at the right edge, the detail follows the
- * line, and the body follows the detail while the row is expanded. A
- * policy-modified call gets its attribution above the row.
+ * A tool call row built from parts. A policy-modified call gets its
+ * attribution above the row.
  */
 const Row: React.FC<ToolCallRowProps> = ({
 	iconName,
