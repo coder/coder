@@ -1,0 +1,75 @@
+-- name: InsertMCPServerProducerEvent :exec
+-- Writes one event. With skip_repeat, the row is not written when the latest
+-- event of the same type for the same resource has the same data, so a status
+-- that is set again does not produce a second event.
+INSERT INTO mcp_server_producer_events (
+    event_type,
+    organization_id,
+    owner_id,
+    resource_id,
+    data
+)
+SELECT
+    @event_type,
+    @organization_id,
+    @owner_id,
+    @resource_id,
+    @data
+WHERE NOT (
+    @skip_repeat::boolean
+    AND EXISTS (
+        SELECT 1 FROM (
+            SELECT latest.data
+            FROM mcp_server_producer_events AS latest
+            WHERE latest.event_type = @event_type
+                AND latest.resource_id = @resource_id
+            ORDER BY latest.id DESC
+            LIMIT 1
+        ) AS latest
+        WHERE latest.data = @data::jsonb
+    )
+);
+
+-- name: GetMCPServerProducerEventsHead :one
+-- xmin is the oldest transaction that may still commit. Every row with a
+-- smaller xid is visible or will never exist, so (xmin, 0) is a cursor for
+-- "now". xmax is the next xid to be assigned. A cursor past xmax comes from
+-- another cluster, for example before a restore from a dump.
+SELECT
+    pg_snapshot_xmin(snapshot)::text::bigint AS xmin,
+    pg_snapshot_xmax(snapshot)::text::bigint AS xmax
+FROM
+    pg_current_snapshot() AS snapshot;
+
+-- name: GetMCPServerProducerEventsAfter :many
+-- Rows after the cursor whose writing transaction is older than every
+-- transaction still in progress. A row of a transaction that is still open
+-- waits for the next read instead of being skipped.
+SELECT
+    *
+FROM
+    mcp_server_producer_events
+WHERE
+    event_type = @event_type
+    AND (xid, id) > (@after_xid::bigint, @after_id::bigint)
+    AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+    AND created_at >= @created_after::timestamptz
+ORDER BY
+    xid, id
+LIMIT
+    @limit_count::int;
+
+-- name: GetMCPServerProducerEventsTruncated :one
+-- Reports whether the first row after the cursor is older than created_after.
+-- GetMCPServerProducerEventsAfter skips such rows, so the reader tells the
+-- client that it missed events. Rows are close to creation order in (xid, id)
+-- order, so checking only the first row keeps the check to one index read.
+SELECT COALESCE((
+    SELECT created_at < @created_after::timestamptz
+    FROM mcp_server_producer_events
+    WHERE
+        event_type = @event_type
+        AND (xid, id) > (@after_xid::bigint, @after_id::bigint)
+    ORDER BY xid, id
+    LIMIT 1
+), false)::boolean AS truncated;
