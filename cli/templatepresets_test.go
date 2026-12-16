@@ -21,12 +21,14 @@ import (
 func TestTemplatePresets(t *testing.T) {
 	t.Parallel()
 
+	// Subtests share one deployment. Each creates its own template.
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+
 	t.Run("NoPresets", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		// Given: a template version without presets
@@ -57,8 +59,6 @@ func TestTemplatePresets(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		// Given: an active template version that includes presets
@@ -131,8 +131,6 @@ func TestTemplatePresets(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		// Given: a template with an active version that has no presets,
@@ -221,8 +219,6 @@ func TestTemplatePresets(t *testing.T) {
 	t.Run("ListsPresetsJSON", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		// Given: an active template version that includes presets
