@@ -60,24 +60,6 @@ func hashAuthorizeCall(actor Subject, action policy.Action, object Object) [32]b
 	return hashOut
 }
 
-// hashPrepareCall guarantees a unique hash for a given Prepare call: the same
-// subject (including its expanded roles, groups and scope), action and object
-// type. Partial evaluation reads nothing else, so equal hashes yield equivalent
-// prepared authorizers.
-func hashPrepareCall(actor Subject, action policy.Action, objectType string) [32]byte {
-	var hashOut [32]byte
-	hash := sha256.New()
-
-	// See hashAuthorizeCall for why this uses JSON.
-	enc := json.NewEncoder(hash)
-	_ = enc.Encode(actor)
-	_ = enc.Encode(action)
-	_ = enc.Encode(objectType)
-
-	copy(hashOut[:], hash.Sum(nil))
-	return hashOut
-}
-
 // SubjectType represents the type of subject in the RBAC system.
 type SubjectType string
 
@@ -885,7 +867,10 @@ func (c *authCache) Authorize(ctx context.Context, subject Subject, action polic
 // endpoints building SQL filters spend most of their authorization time in it.
 // Errors are never cached.
 func (c *authCache) Prepare(ctx context.Context, subject Subject, action policy.Action, objectType string) (PreparedAuthorized, error) {
-	prepareCacheKey := hashPrepareCall(subject, action, objectType)
+	// Partial evaluation reads only the subject, action and object type, so
+	// an object with just the type set covers every input. The Authorize
+	// cache is separate, so these keys cannot collide with its entries.
+	prepareCacheKey := hashAuthorizeCall(subject, action, Object{Type: objectType})
 	if prepared, _, ok := c.prepareCache.Get(prepareCacheKey); ok {
 		return prepared, nil
 	}
