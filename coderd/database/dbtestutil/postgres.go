@@ -213,8 +213,8 @@ type templateSeed struct {
 	seed func(ctx context.Context, db database.Store) error
 }
 
-// withTemplateSeed makes Open copy the template described by seed.
-func withTemplateSeed(seed templateSeed) OpenOption {
+// withSeededTemplate makes Open copy the template described by seed.
+func withSeededTemplate(seed templateSeed) OpenOption {
 	return func(o *OpenOptions) {
 		o.templateSeed = &seed
 	}
