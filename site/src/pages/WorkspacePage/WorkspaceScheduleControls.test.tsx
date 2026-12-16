@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { composeStories } from "@storybook/react-vite";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
 import { HttpResponse, http } from "msw";
@@ -9,6 +10,7 @@ import { MockTemplate, MockWorkspace } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { WorkspaceScheduleControls } from "./WorkspaceScheduleControls";
+import * as stories from "./WorkspaceTopbar.stories";
 
 const Wrapper: React.FC = () => {
 	const { data: workspace } = useQuery(
@@ -142,4 +144,56 @@ test("request is only sent once when clicking multiple times", async () => {
 		`Shutdown time for "test-workspace" updated successfully.`,
 	);
 	expect(updateDeadlineSpy).toHaveBeenCalledTimes(1);
+});
+
+describe("connected workspace toggle", () => {
+	const { Connected } = composeStories(stories);
+
+	test("toggles autostop controls open and closed for a connected workspace", async () => {
+		const user = userEvent.setup();
+		render(<Connected />);
+		const schedule = await screen.findByRole("button", { name: "Schedule" });
+
+		expect(screen.queryByRole("link", { name: "Stop in 8 hours" })).toBeNull();
+
+		await user.click(schedule);
+		await screen.findByRole("link", { name: "Stop in 8 hours" });
+
+		await user.click(screen.getByRole("button", { name: "Schedule" }));
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("link", { name: "Stop in 8 hours" }),
+			).toBeNull(),
+		);
+	});
+
+	test("keeps controls collapsible when connected with a distant max deadline", async () => {
+		const user = userEvent.setup();
+		render(
+			<Connected
+				workspace={{
+					...MockWorkspace,
+					last_used_at: new Date().toISOString(),
+					latest_build: {
+						...MockWorkspace.latest_build,
+						deadline: dayjs().add(1, "hour").toISOString(),
+						max_deadline: dayjs().add(8, "hour").toISOString(),
+					},
+				}}
+			/>,
+		);
+		const schedule = await screen.findByRole("button", { name: "Schedule" });
+
+		expect(screen.queryByRole("link", { name: "Stop in an hour" })).toBeNull();
+
+		await user.click(schedule);
+		await screen.findByRole("link", { name: "Stop in an hour" });
+
+		await user.click(screen.getByRole("button", { name: "Schedule" }));
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("link", { name: "Stop in an hour" }),
+			).toBeNull(),
+		);
+	});
 });
