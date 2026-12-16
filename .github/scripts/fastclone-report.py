@@ -1,5 +1,7 @@
 """Temporary RC2 diagnostic. Emit aggregate numbers only, never test or server logs."""
+import json
 import math
+import re
 import os
 from pathlib import Path
 from statistics import mean
@@ -82,6 +84,25 @@ def report():
         files, sizes = zip(*private)
         print(f'::notice::Private relation sample n={len(private)} mean_files={mean(files):.1f} '
               f'source_KiB_mean={mean(sizes)/1024:.1f} p95={pct(sizes,95)/1024:.1f}')
+    results = tmp / 'go-test.json'
+    if results.is_file():
+        packages = []
+        with results.open('rb') as events:
+            for line in events:
+                if b'"pass"' not in line and b'"fail"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                name = event.get('Package', '').removeprefix('github.com/coder/coder/v2/')
+                if (event.get('Test') or event.get('Action') not in ('pass', 'fail')
+                        or not re.fullmatch(r'[A-Za-z0-9_./-]{1,120}', name)):
+                    continue
+                packages.append((event['Action'] == 'fail', event.get('Elapsed', 0), name))
+        print('::notice::Package seconds (failures first): ' + ' '.join(
+            f"{name}={seconds:.1f}{' FAILED' if failed else ''}"
+            for failed, seconds, name in sorted(packages, reverse=True)[:8]))
     if unmatched:
         raise SystemExit('clone does not match a sealed template on its worker')
     if not cow:
