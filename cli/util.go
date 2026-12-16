@@ -27,10 +27,17 @@ var (
 func userSetOption(inv *serpent.Invocation, flagName string) bool {
 	for _, opt := range inv.Command.Options {
 		if opt.Name == flagName {
-			return opt.ValueSource != serpent.ValueSourceNone && opt.ValueSource != serpent.ValueSourceDefault
+			return userSetValueSource(opt.ValueSource)
 		}
 	}
 	return false
+}
+
+// userSetValueSource reports whether a value came from the user, through a
+// flag, an environment variable, or a config file, rather than being unset or
+// a default.
+func userSetValueSource(source serpent.ValueSource) bool {
+	return source != serpent.ValueSourceNone && source != serpent.ValueSourceDefault
 }
 
 // durationDisplay formats a duration for easier display:
