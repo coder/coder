@@ -48,8 +48,9 @@ If any answer routes you away from the docs, refer to the [routing table](#routi
 ### Organize the docs by task
 
 Organize the docs around what the reader is trying to do, the way Stripe's documentation does.
-Each page helps the reader accomplish a specific goal, and its title is an action phrase, such as "Configure single sign-on with Okta" rather than "Single sign-on."
-Generated reference pages keep the names their generators give them.
+Each page helps the reader accomplish a specific goal.
+A how-to guide or a tutorial has an action-phrase title, such as "Configure single sign-on with Okta" rather than "Single sign-on."
+Reference and explanation pages, and the [hub pages](./style-guide/audience-and-scope.md#hub-pages-and-category-landing-pages) that route readers to them, can keep noun titles, and generated reference pages keep the names their generators give them.
 
 For how a page's H1 and its sidebar title relate, refer to [Page title and sidebar title](./style-guide/accessibility-and-inclusion.md#page-title-and-sidebar-title).
 
