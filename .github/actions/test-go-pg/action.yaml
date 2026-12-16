@@ -24,11 +24,11 @@ inputs:
     default: ""
   test-packages:
     # go test starts packages in argument order and drops duplicates, so
-    # naming the three 100s+ packages ahead of ./... starts them at t=0
+    # naming the four 100s+ packages ahead of ./... starts them at t=0
     # instead of leaving them for the end of the run.
     description: "Packages to test (default: heaviest first, then ./...)"
     required: false
-    default: "./coderd ./enterprise/coderd ./cli ./..."
+    default: "./coderd ./enterprise/coderd ./cli ./coderd/database/migrations ./..."
   skip-packages:
     # go test has no flag to leave packages out, so the test step expands
     # test-packages with go list and drops these. go list keeps the order of

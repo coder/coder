@@ -786,9 +786,16 @@ jobs:
         # https://github.com/actions/runner-images/issues/8755
         run: mkdir -p "R:/temp/embedded-pg"
 
+      # Same layout as test-go-pg-17: independent PostgreSQL servers so
+      # database clones do not wait on one checkpointer (#33128), and the
+      # slowest packages split into shards (#33129).
       - name: Test with PostgreSQL Database (Linux)
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
+        env:
+          PG_WORKERS: ${{ github.repository_owner == 'coder' && '8' || '2' }}
+          PG_SOCKETS: ${{ runner.temp }}/pg-sockets
+          TEST_PG_SHARDS: "1"
         with:
           postgres-version: "13"
           # Our Linux runners have 16 cores. Other repository owners run on
@@ -1018,6 +1025,11 @@ jobs:
       # and finished last.
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
+        env:
+          PG_WORKERS: ${{ github.repository_owner == 'coder' && '8' || '2' }}
+          PG_SOCKETS: ${{ runner.temp }}/pg-sockets
+          TEST_PG_SHARDS: "1"
+          TEST_PG_SHARD_PARALLEL: "1"
         with:
           postgres-version: "17"
           test-parallelism-packages: "8"
@@ -1091,6 +1103,11 @@ jobs:
 
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
+        env:
+          PG_WORKERS: ${{ github.repository_owner == 'coder' && '4' || '2' }}
+          PG_SOCKETS: ${{ runner.temp }}/pg-sockets
+          TEST_PG_SHARDS: "1"
+          TEST_PG_SHARD_PARALLEL: "1"
         with:
           postgres-version: "17"
           test-parallelism-packages: "8"
