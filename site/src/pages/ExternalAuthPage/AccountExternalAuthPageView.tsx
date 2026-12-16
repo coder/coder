@@ -38,10 +38,6 @@ export const AccountExternalAuthPageView: React.FC<
 							`Coder cannot show which ${providerName} account the link uses. Check the account at ${providerName}.`
 						)}
 					</p>
-					<p className="m-0 pt-2 text-center text-base leading-relaxed text-content-secondary">
-						If {username} must use another account, unlink this one, log in to{" "}
-						{providerName} as the other account, and connect again.
-					</p>
 					<Button
 						ref={unlinkButtonRef}
 						variant="outline"
