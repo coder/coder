@@ -225,13 +225,13 @@ No Vale rule.*
 Some common words carry two meanings, and the reader must guess which one the sentence means.
 Use the word that has only the meaning you intend.
 
-| Don't    | Problem                                                                        | Do                                                       |
-|----------|--------------------------------------------------------------------------------|----------------------------------------------------------|
-| `ensure` | Formal, and translates poorly                                                  | `make sure`                                              |
-| `should` | Mixes an obligation ("you should back up") with an expected result             | `must` for an obligation, the present tense for a result |
-| `may`    | Mixes permission ("you may skip this") with possibility ("the build may fail") | `can` for ability or permission, `might` for possibility |
-| `since`  | Mixes time ("since version 2.20") with cause ("since the agent is offline")    | `because` for cause, `after` or `starting in` for time   |
-| `as`     | Mixes cause ("as it reduces noise") with time ("as the build runs")            | `because` for cause, `while` or `when` for time          |
+| Don't    | Problem                                                                        | Do                                                                                      |
+|----------|--------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `ensure` | Formal, and translates poorly                                                  | `make sure`                                                                             |
+| `should` | Mixes an obligation ("you should back up") with an expected result             | `must` for an obligation, the present tense for a result, `should` for a recommendation |
+| `may`    | Mixes permission ("you may skip this") with possibility ("the build may fail") | `can` for ability or permission, `might` for possibility                                |
+| `since`  | Mixes time ("since version 2.20") with cause ("since the agent is offline")    | `because` for cause, `after` or `starting in` for time                                  |
+| `as`     | Mixes cause ("as it reduces noise") with time ("as the build runs")            | `because` for cause, `while` or `when` for time                                         |
 
 The month `May` followed by a day or a year ("May 5, 2026", "May 2026") isn't the word `may`.
 
