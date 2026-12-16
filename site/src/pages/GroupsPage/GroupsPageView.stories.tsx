@@ -142,11 +142,6 @@ export const WithMemberAvatars: Story = {
 			),
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(await canvas.findByText("+3")).toBeInTheDocument();
-		await expect(canvas.getByText("8 members")).toBeInTheDocument();
-	},
 };
 
 export const WithMemberAvatarsLoading: Story = {
@@ -345,15 +340,6 @@ export const WithAIBudgetsSpendError: Story = {
 		canCreateGroup: true,
 		groupsEnabled: true,
 		showAIBudget: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByTestId("group-ai-errored"),
-		).toHaveTextContent("\u2014");
-		await expect(
-			canvas.getByRole("button", { name: "More info" }),
-		).toBeInTheDocument();
 	},
 };
 

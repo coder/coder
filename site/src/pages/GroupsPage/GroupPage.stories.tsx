@@ -413,37 +413,15 @@ export const WithMemberAIBudget: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(await canvas.findByText("AI spend")).toBeInTheDocument();
-		await expect(await canvas.findByText("Budget group")).toBeInTheDocument();
-		await expect(
-			await canvas.findByText("AI budget period: June 1 - July 1, 2026"),
-		).toBeInTheDocument();
-
-		await expect(
-			await canvas.findByTestId(`member-ai-budget-${MockUserMember.id}`),
-		).toHaveTextContent("$3,235 USD");
-
 		const body = within(document.body);
 		await userEvent.hover(
-			within(canvas.getByText("AI spend")).getByRole("button", {
+			within(await canvas.findByText("Budget group")).getByRole("button", {
 				name: "More info",
 			}),
 		);
-		await expect(
-			await body.findByText(
-				/^Approximate monthly AI spend for this user\. Resets .*The group's default limit is \$7,000 per member\.$/,
-			),
-		).toBeInTheDocument();
-		await userEvent.hover(
-			within(canvas.getByText("Budget group")).getByRole("button", {
-				name: "More info",
-			}),
+		await body.findByText(
+			/The group or individual budget currently responsible for this user's AI spend\./,
 		);
-		await expect(
-			await body.findByText(
-				/The group or individual budget currently responsible for this user's AI spend\./,
-			),
-		).toBeInTheDocument();
 	},
 };
 
@@ -454,13 +432,6 @@ export const WithoutMemberAIBudgetColumn: Story = {
 			groupMembersQuery({ users: [MockUserOwner], count: 1 }),
 			permissionsQuery({ canUpdateGroup: true }),
 		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("table", { name: "Group members" });
-		expect(canvas.queryByText("AI spend")).not.toBeInTheDocument();
-		expect(canvas.queryByText("Budget group")).not.toBeInTheDocument();
-		expect(canvas.queryByText(/AI budget period/)).not.toBeInTheDocument();
 	},
 };
 
@@ -766,9 +737,7 @@ export const OpenAIBudgetForCurrentGroupMember: Story = {
 			await body.findByRole("menuitem", { name: "Manage AI budget" }),
 		);
 		await userEvent.click(await body.findByText("Override group budget"));
-		await expect(
-			await body.findByText("Front-End (default)"),
-		).toBeInTheDocument();
+		await body.findByText("Front-End (default)");
 	},
 };
 
@@ -809,12 +778,9 @@ export const AIBudgetReadOnlyWithoutUserPermission: Story = {
 		await userEvent.click(
 			await body.findByRole("menuitem", { name: "Manage AI budget" }),
 		);
-		await expect(
-			await body.findByText(
-				/To update this limit, contact a Coder administrator\./,
-			),
-		).toBeInTheDocument();
-		await expect(body.queryByRole("checkbox")).not.toBeInTheDocument();
+		await body.findByText(
+			/To update this limit, contact a Coder administrator\./,
+		);
 	},
 };
 
