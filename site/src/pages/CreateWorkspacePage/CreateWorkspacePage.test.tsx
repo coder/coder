@@ -15,6 +15,7 @@ import {
 	MockTagSelectParameter,
 	MockTemplate,
 	MockTemplateVersion,
+	MockTemplateVersionExternalAuthAzure,
 	MockTemplateVersionExternalAuthGithub,
 	MockTemplateVersionExternalAuthGithubAuthenticated,
 	MockUserOwner,
@@ -787,6 +788,47 @@ describe("CreateWorkspacePage", () => {
 				).toBeInTheDocument();
 			});
 		});
+
+		it("polls a clicked provider until authenticated while keeping other providers enabled", async () => {
+			vi.spyOn(window, "open").mockReturnValue(null);
+			const externalAuthSpy = vi
+				.spyOn(API, "getTemplateVersionExternalAuth")
+				.mockResolvedValueOnce([
+					MockTemplateVersionExternalAuthGithub,
+					MockTemplateVersionExternalAuthAzure,
+				])
+				.mockResolvedValue([
+					MockTemplateVersionExternalAuthGithubAuthenticated,
+					MockTemplateVersionExternalAuthAzure,
+				]);
+
+			const user = userEvent.setup();
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters: [] });
+
+			const githubButton = await screen.findByRole("button", {
+				name: /login with github/i,
+			});
+			const azureButton = screen.getByRole("button", {
+				name: /login with azure/i,
+			});
+			expect(azureButton).toBeEnabled();
+
+			await user.click(githubButton);
+
+			await waitFor(
+				() => {
+					expect(
+						screen.queryByRole("button", { name: /login with github/i }),
+					).toBeNull();
+				},
+				{ timeout: 5_000 },
+			);
+			expect(externalAuthSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+			expect(
+				screen.getByRole("button", { name: /login with azure/i }),
+			).toBeEnabled();
+		});
 	});
 
 	describe("Auto-creation Mode", () => {
@@ -1003,6 +1045,50 @@ describe("CreateWorkspacePage", () => {
 			expect(
 				screen.getByRole("button", { name: /gpu-large/i }),
 			).toBeInTheDocument();
+		});
+
+		it("selects the URL preset over a competing default preset", async () => {
+			const defaultPreset: Preset = {
+				ID: "preset-default",
+				Name: "default-preset",
+				Description: "Default preset",
+				Parameters: [{ Name: MockDropdownParameter.name, Value: "t3.micro" }],
+				Default: true,
+				DesiredPrebuildInstances: null,
+				Icon: "",
+			};
+			vi.spyOn(API, "getTemplateVersionPresets").mockResolvedValue([
+				defaultPreset,
+				mockGpuPreset,
+			]);
+
+			const { mockPublisher } = await renderPageWithSocket({
+				route: `/templates/${MockTemplate.name}/workspace?preset=${mockGpuPreset.Name}`,
+			});
+			await expectSocketHandshake({
+				mockPublisher,
+				parameters,
+				preset: mockGpuPreset,
+			});
+
+			await act(async () => {
+				mockPublisher.publishMessage(
+					new MessageEvent("message", {
+						data: JSON.stringify({
+							id: 2,
+							parameters,
+							diagnostics: [],
+						}),
+					}),
+				);
+			});
+
+			await waitForLoaderToBeRemoved();
+
+			screen.getByRole("button", { name: /gpu-large/i });
+			expect(
+				screen.queryByRole("button", { name: /default-preset/i }),
+			).toBeNull();
 		});
 
 		it("resolves a preset against the pinned template version", async () => {
