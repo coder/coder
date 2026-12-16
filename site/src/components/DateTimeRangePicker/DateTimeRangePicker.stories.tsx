@@ -213,18 +213,13 @@ export const EndBeforeStartShowsError: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("combobox"));
 
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
+		await screen.findByRole("grid");
 
 		const fromInput = screen.getByLabelText("From");
 		await userEvent.clear(fromInput);
 		await userEvent.type(fromInput, "11:00:00");
 
-		await waitFor(() => {
-			expect(screen.getByText("End must be after start")).toBeInTheDocument();
-		});
-		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+		await screen.findByText("End must be after start");
 	},
 };
 

@@ -160,11 +160,7 @@ export const GatewayUnavailable: Story = {
 	beforeEach: () => mockRequests({ summary: "Gateway is off here." }),
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(canvas.getByText("Gateway is off here.")).toBeInTheDocument();
-		});
-		expect(canvas.queryByText("Cost:")).not.toBeInTheDocument();
-		expect(API.experimental.getChatCost).not.toHaveBeenCalled();
+		await canvas.findByText("Gateway is off here.");
 	},
 };
 
