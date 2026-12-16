@@ -804,7 +804,7 @@ export const GeneralModelConfigFields: React.FC<
 								className="m-0 mt-1.5 text-xs text-content-secondary"
 							>
 								{selectableEfforts.length > 0
-									? `With the saved settings, users can select ${selectableEfforts.map(formatReasoningEffort).join(", ")}.`
+									? `With the saved settings, users can select these reasoning efforts: ${selectableEfforts.map(formatReasoningEffort).join(", ")}.`
 									: "With the saved settings, users can't select a reasoning effort."}
 							</p>
 						)}

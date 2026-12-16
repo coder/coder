@@ -188,7 +188,7 @@ describe("ModelForm", () => {
 			name: "the levels users can select for the saved model",
 			models: { editingModel: mockGPT5WithSelectableEfforts },
 			description:
-				"With the saved settings, users can select None, Minimal, Low, Medium, High.",
+				"With the saved settings, users can select these reasoning efforts: None, Minimal, Low, Medium, High.",
 		},
 		{
 			name: "that users can't select a level for the saved model",
