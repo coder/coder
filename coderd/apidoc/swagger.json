@@ -8461,7 +8461,7 @@
 		},
 		"/api/v2/organizations/{organization}/chats/models/test": {
 			"post": {
-				"description": "Sends one small request for a model configuration through the embedded AI Gateway of the control plane replica that handles the call, as a chat turn would, and reports whether the provider accepted it. The configuration does not need to be saved.\nThe request uses the provider's central credentials, never the caller's own key, and counts toward the caller's AI usage and budget like any other request. A failed test returns 200 with a status that describes the failure.\nRequires permission to create or update chat model configurations in the organization.",
+				"description": "Sends one small request for a model configuration through the embedded AI Gateway, as a chat turn would. The model does not need to be saved.\nThe request uses the provider's credentials, never the caller's own key, and counts toward the caller's AI usage and budget. A failed test returns 200 with a status that describes the failure.\nRequires permission to create or update chat model configurations in the organization.",
 				"consumes": ["application/json"],
 				"produces": ["application/json"],
 				"tags": ["Chats"],
@@ -23053,7 +23053,7 @@
 			"type": "object",
 			"properties": {
 				"detail": {
-					"description": "The provider's explanation of the failure, shortened. Omitted for\ncredential failures, whose provider text can include part of a key.",
+					"description": "The provider's explanation of the failure, shortened. Omitted for\ncredential failures, which can quote part of a key.",
 					"type": "string"
 				},
 				"message": {
@@ -23082,7 +23082,7 @@
 					]
 				},
 				"status_code": {
-					"description": "The HTTP status code AI Gateway returned for the failed request, when\nthere was one. It can differ from the provider's: when every key fails\nauthentication, AI Gateway returns 502.",
+					"description": "The HTTP status of the failed response, when there was one. AI Gateway\nreturns 502 when every key fails authentication.",
 					"type": "integer"
 				}
 			}

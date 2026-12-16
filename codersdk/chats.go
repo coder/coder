@@ -2083,10 +2083,8 @@ type CreateChatModelRequest struct {
 	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
 }
 
-// TestChatModelRequest is a model configuration to send one test request for
-// through AI Gateway. It takes the same fields as CreateChatModelRequest that
-// shape the request, so a configuration can be tested whether or not it is
-// saved.
+// TestChatModelRequest is a model configuration to test. It does not need to
+// be saved.
 type TestChatModelRequest struct {
 	AIProviderID uuid.UUID            `json:"ai_provider_id" format:"uuid"`
 	Model        string               `json:"model"`
@@ -2121,8 +2119,7 @@ const (
 	// failed the request for another reason.
 	ChatModelTestStatusProviderError ChatModelTestStatus = "provider_error"
 	// ChatModelTestStatusNoCentralCredential means AI Gateway holds no
-	// credentials for the provider, so only users' own keys can use it. No
-	// request is sent.
+	// credentials for the provider. No request is sent.
 	ChatModelTestStatusNoCentralCredential ChatModelTestStatus = "no_central_credential"
 	// ChatModelTestStatusProviderDisabled means the provider is disabled. No
 	// request is sent.
@@ -2131,23 +2128,21 @@ const (
 	// not running. No request is sent.
 	ChatModelTestStatusGatewayUnavailable ChatModelTestStatus = "gateway_unavailable"
 	// ChatModelTestStatusNotOrganizationMember means the caller is not a
-	// member of the organization, so AI Gateway would reject a request made
-	// for it. No request is sent.
+	// member of the organization. No request is sent.
 	ChatModelTestStatusNotOrganizationMember ChatModelTestStatus = "not_organization_member"
 )
 
-// ChatModelTestResult reports the outcome of a model connection test. The
-// provider's response text is never returned.
+// ChatModelTestResult is the outcome of a model connection test. It never
+// includes the model's output.
 type ChatModelTestResult struct {
 	Status ChatModelTestStatus `json:"status" enums:"ok,unreachable,credentials_rejected,model_not_found,model_access_denied,rate_limited,budget_exceeded,provider_error,no_central_credential,provider_disabled,gateway_unavailable,not_organization_member"`
 	// A short description of the outcome. Empty when the status is `ok`.
 	Message string `json:"message,omitempty"`
 	// The provider's explanation of the failure, shortened. Omitted for
-	// credential failures, whose provider text can include part of a key.
+	// credential failures, which can quote part of a key.
 	Detail string `json:"detail,omitempty"`
-	// The HTTP status code AI Gateway returned for the failed request, when
-	// there was one. It can differ from the provider's: when every key fails
-	// authentication, AI Gateway returns 502.
+	// The HTTP status of the failed response, when there was one. AI Gateway
+	// returns 502 when every key fails authentication.
 	StatusCode int `json:"status_code,omitempty"`
 }
 
@@ -2939,9 +2934,8 @@ func (c *Client) UpdateChatModel(ctx context.Context, organizationID, modelID uu
 	return requestJSON[ChatModel](ctx, c, http.MethodPatch, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s", organizationID, modelID), http.StatusOK, req)
 }
 
-// TestChatModel sends one test request for a model configuration in an
-// organization through AI Gateway. A failed test is a successful call whose
-// result describes the failure.
+// TestChatModel tests a model configuration in an organization. A failed test
+// returns a result, not an error.
 func (c *Client) TestChatModel(ctx context.Context, organizationID uuid.UUID, req TestChatModelRequest) (ChatModelTestResult, error) {
 	return requestJSON[ChatModelTestResult](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/chats/models/test", organizationID), http.StatusOK, req)
 }

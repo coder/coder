@@ -26,13 +26,13 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// chatModelTestTimeout bounds one model connection test, including the
-// provider reload, so an upstream that never answers reports unreachable.
+// chatModelTestTimeout bounds the reload and the request, so an upstream that
+// never answers reports unreachable.
 const chatModelTestTimeout = time.Minute
 
 // @Summary Test an AI model configuration
-// @Description Sends one small request for a model configuration through the embedded AI Gateway of the control plane replica that handles the call, as a chat turn would, and reports whether the provider accepted it. The configuration does not need to be saved.
-// @Description The request uses the provider's central credentials, never the caller's own key, and counts toward the caller's AI usage and budget like any other request. A failed test returns 200 with a status that describes the failure.
+// @Description Sends one small request for a model configuration through the embedded AI Gateway, as a chat turn would. The model does not need to be saved.
+// @Description The request uses the provider's credentials, never the caller's own key, and counts toward the caller's AI usage and budget. A failed test returns 200 with a status that describes the failure.
 // @Description Requires permission to create or update chat model configurations in the organization.
 // @ID test-an-ai-model-configuration
 // @Security CoderSessionToken
@@ -122,8 +122,7 @@ func (api *API) testChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, result)
 }
 
-// runChatModelTest returns the outcome of testing the model, or an error when
-// the test could not run.
+// runChatModelTest returns an error only when the test cannot run.
 func (api *API) runChatModelTest(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -147,8 +146,7 @@ func (api *API) runChatModelTest(
 			Message: "AI Gateway holds no credentials for this provider, so only users' own API keys can use it. Add an API key to the provider to test it.",
 		}, nil
 	}
-	// AI Gateway rejects a request for an organization the user is not a
-	// member of, with an error that does not say why.
+	// AI Gateway rejects non-members with a 403 that does not say why.
 	orgs, err := api.Database.GetOrganizationsByUserID(ctx, database.GetOrganizationsByUserIDParams{
 		UserID:  userID,
 		Deleted: sql.NullBool{Bool: false, Valid: true},
@@ -166,8 +164,7 @@ func (api *API) runChatModelTest(
 	ctx, cancel := context.WithTimeout(ctx, chatModelTestTimeout)
 	defer cancel()
 
-	// The provider may have been saved a moment ago. Reload this server's
-	// gateway so the request uses the saved settings.
+	// Reload so a provider saved moments ago is served, not answered with 404.
 	outcomes, err := api.ReloadAIGatewayProviders(ctx)
 	if errors.Is(err, ErrAIGatewayNotRunning) {
 		return chatModelTestGatewayUnavailable(), nil
@@ -178,8 +175,8 @@ func (api *API) runChatModelTest(
 	if slices.ContainsFunc(outcomes, func(outcome aibridged.ProviderOutcome) bool {
 		return outcome.Name == provider.Name && outcome.Status == aibridged.ProviderStatusError
 	}) {
-		// The build error is logged by the gateway. It is not returned
-		// because it can quote the provider's settings.
+		// The gateway logs the build error. It can quote provider settings, so
+		// it is not returned.
 		return codersdk.ChatModelTestResult{
 			Status:  codersdk.ChatModelTestStatusProviderError,
 			Message: "AI Gateway could not load this provider's settings. Check the coderd logs for the cause.",
@@ -210,8 +207,8 @@ func chatModelTestGatewayUnavailable() codersdk.ChatModelTestResult {
 	}
 }
 
-// chatModelTestResultFromClassification maps a classified test failure to a
-// result. The zero classification is a successful test.
+// chatModelTestResultFromClassification maps a test failure to a result. The
+// zero classification means success.
 func chatModelTestResultFromClassification(classified chaterror.ClassifiedError) codersdk.ChatModelTestResult {
 	if classified.Kind == "" {
 		return codersdk.ChatModelTestResult{Status: codersdk.ChatModelTestStatusOK}

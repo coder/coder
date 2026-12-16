@@ -17,7 +17,7 @@ Messages and queued messages no longer carry `api_key_id` columns; attribution i
 
 Deleting a synthetic key (password reset, explicit key deletion, dbpurge of long-expired keys) does not touch chat messages, queued messages, or their version fields. Chatd mints a replacement on the next request without mutating history. User suspension and deletion still block delegated gateway authorization.
 
-TODO(human): model connection tests (`POST /api/v2/organizations/{organization}/chats/models/test`) also delegate the caller's synthetic key, minting it if needed, for a request that belongs to no chat. The request sends no `X-Coder-Chat-Id` header, so AI Gateway records it without a session.
+TODO(human): model connection tests also delegate the caller's synthetic key, for a request with no chat. It sends no `X-Coder-Chat-Id`, so AI Gateway records it without a session.
 
 # Core state machine
 
@@ -580,7 +580,7 @@ Model configuration writes are serialized per organization by `inChatModelConfig
 
 The write paths maintain exactly one default whenever an organization has at least one live model config. The partial unique index permits at most one default per organization, while the locked write logic self-promotes the first config, unsets an old default before replacing it, and elects a replacement when the current default is demoted or deleted. Election prefers an enabled config whose provider is enabled, then falls back to another live config. If the only config is explicitly demoted, it is promoted again to preserve the invariant.
 
-TODO(human): describe `POST /api/v2/organizations/{organization}/chats/models/test`. It takes an unsaved model configuration, checks the provider, its central credentials and the caller's organization membership, reloads this replica's embedded AI Gateway providers with `ReloadAIGatewayProviders`, and sends one streamed request through `Server.TestModelConnection`, built by `newModelCall` with the provider's central credentials and a 1024-token output cap. The request is metered like any other. The handler maps the `chaterror` classification to a test status and changes no chat state.
+TODO(human): describe `POST /api/v2/organizations/{organization}/chats/models/test`. It checks the provider, its credentials, and the caller's membership, calls `ReloadAIGatewayProviders`, then sends one metered request through `Server.TestModelConnection` (`newModelCall`, central credentials, 1024-token cap). It changes no chat state.
 
 ### `POST /api/v2/chats`
 

@@ -5708,8 +5708,8 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
 
 `POST /api/v2/organizations/{organization}/chats/models/test`
 
-Sends one small request for a model configuration through the embedded AI Gateway of the control plane replica that handles the call, as a chat turn would, and reports whether the provider accepted it. The configuration does not need to be saved.
-The request uses the provider's central credentials, never the caller's own key, and counts toward the caller's AI usage and budget like any other request. A failed test returns 200 with a status that describes the failure.
+Sends one small request for a model configuration through the embedded AI Gateway, as a chat turn would. The model does not need to be saved.
+The request uses the provider's credentials, never the caller's own key, and counts toward the caller's AI usage and budget. A failed test returns 200 with a status that describes the failure.
 Requires permission to create or update chat model configurations in the organization.
 
 > Body parameter

@@ -5329,12 +5329,12 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name          | Type                                                         | Required | Restrictions | Description                                                                                                                                                                          |
-|---------------|--------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `detail`      | string                                                       | false    |              | The provider's explanation of the failure, shortened. Omitted for credential failures, whose provider text can include part of a key.                                                |
-| `message`     | string                                                       | false    |              | A short description of the outcome. Empty when the status is `ok`.                                                                                                                   |
-| `status`      | [codersdk.ChatModelTestStatus](#codersdkchatmodelteststatus) | false    |              |                                                                                                                                                                                      |
-| `status_code` | integer                                                      | false    |              | The HTTP status code AI Gateway returned for the failed request, when there was one. It can differ from the provider's: when every key fails authentication, AI Gateway returns 502. |
+| Name          | Type                                                         | Required | Restrictions | Description                                                                                                             |
+|---------------|--------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------|
+| `detail`      | string                                                       | false    |              | The provider's explanation of the failure, shortened. Omitted for credential failures, which can quote part of a key.   |
+| `message`     | string                                                       | false    |              | A short description of the outcome. Empty when the status is `ok`.                                                      |
+| `status`      | [codersdk.ChatModelTestStatus](#codersdkchatmodelteststatus) | false    |              |                                                                                                                         |
+| `status_code` | integer                                                      | false    |              | The HTTP status of the failed response, when there was one. AI Gateway returns 502 when every key fails authentication. |
 
 #### Enumerated Values
 

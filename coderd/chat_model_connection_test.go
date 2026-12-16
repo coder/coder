@@ -43,8 +43,7 @@ func TestTestChatModel(t *testing.T) {
 	closedURL := closed.URL
 	closed.Close()
 
-	// An organization the owner belongs to, with an AI budget of zero, which
-	// the owner has already reached.
+	// An organization where the owner's AI budget is zero, so already exceeded.
 	//nolint:gocritic // Test setup writes fixtures directly.
 	sysCtx := dbauthz.AsSystemRestricted(testutil.Context(t, testutil.WaitLong))
 	budgetOrg := dbgen.Organization(t, db, database.Organization{})
@@ -72,8 +71,7 @@ func TestTestChatModel(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// upstream answers the test request. Nil means the test must not
-		// send one.
+		// upstream answers the test request. Nil means none may be sent.
 		upstream       func(*chattest.OpenAIRequest) chattest.OpenAIResponse
 		baseURL        string
 		noCentralKey   bool
@@ -154,8 +152,7 @@ func TestTestChatModel(t *testing.T) {
 			if baseURL == "" {
 				baseURL = chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 					requests.Add(1)
-					// The test sends the provider's key, never the caller's
-					// own key, and caps the output.
+					// Only the provider's key, with the output capped.
 					assert.Equal(t, "Bearer "+centralKey, req.Header.Get("Authorization"))
 					var body struct {
 						MaxTokens int64 `json:"max_tokens"`

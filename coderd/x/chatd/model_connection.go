@@ -13,19 +13,17 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// modelConnectionTestMaxOutputTokens caps the output of a model connection
-// test, and so its cost, whatever the model's reasoning settings. It matches
-// the quickgen caps, which every supported provider accepts with the model's
-// configured reasoning options.
+// modelConnectionTestMaxOutputTokens caps the cost of a test. It matches the
+// quickgen caps, which providers accept with the model's reasoning options.
 const modelConnectionTestMaxOutputTokens = int64(1024)
 
 const modelConnectionTestPrompt = "Reply with OK."
 
-// ModelConnectionTest describes a model configuration to send one test
-// request for. The configuration does not need to be saved.
+// ModelConnectionTest is a model configuration to test. It does not need to
+// be saved.
 type ModelConnectionTest struct {
-	// UserID is the user the request runs as. AI Gateway checks the user's
-	// membership and budget in OrganizationID, and records the usage.
+	// UserID is the user the request runs as, authorized and metered in
+	// OrganizationID.
 	UserID         uuid.UUID
 	OrganizationID uuid.UUID
 	Provider       database.AIProviderSummary
@@ -33,12 +31,10 @@ type ModelConnectionTest struct {
 	CallConfig     codersdk.ChatModelCallConfig
 }
 
-// TestModelConnection sends one small request for the model through AI
-// Gateway and returns how the request failed, or the zero value when it
-// succeeded. The client is built as a chat turn builds it, with the
-// provider's central credentials: the user's own provider key is never sent.
-// AI Gateway meters and records the request like any other. The returned
-// error is set only when the request could not be attempted.
+// TestModelConnection sends one request for the model through AI Gateway,
+// built as a chat turn builds it but with only the provider's credentials. It
+// returns the classified failure, or the zero value on success. The error is
+// set only when the request could not be attempted.
 func (p *Server) TestModelConnection(ctx context.Context, test ModelConnectionTest) (chaterror.ClassifiedError, error) {
 	apiKeyID, err := p.ensureSyntheticAPIKeyID(ctx, test.UserID)
 	if err != nil {
@@ -51,8 +47,7 @@ func (p *Server) TestModelConnection(ctx context.Context, test ModelConnectionTe
 	}
 	spec := modelCallSpec{
 		purpose: "model_connection_test",
-		// The request belongs to no chat. CoderHeaders leaves out the chat ID
-		// header for a chat without an ID, so it is recorded without a session.
+		// No chat ID, so the request is recorded without a session.
 		chat: database.Chat{
 			OwnerID:        test.UserID,
 			OrganizationID: test.OrganizationID,
@@ -67,8 +62,7 @@ func (p *Server) TestModelConnection(ctx context.Context, test ModelConnectionTe
 			AIProviderID:   uuid.NullUUID{UUID: test.Provider.ID, Valid: true},
 		},
 		parsedOptions: test.CallConfig,
-		// No provider auth headers, so AI Gateway uses the provider's
-		// central credentials.
+		// No auth headers, so AI Gateway uses the provider's credentials.
 		route: newAIGatewayModelRoute(test.Provider, string(test.Provider.Type), aiGatewayProviderAuth{}),
 	}
 	resolved, err := p.newModelCall(ctx, spec, source)
@@ -87,9 +81,8 @@ func (p *Server) TestModelConnection(ctx context.Context, test ModelConnectionTe
 	return chaterror.ClassifiedError{}, nil
 }
 
-// streamModelConnectionTest streams the call to the end, as a chat turn does,
-// so AI Gateway records a completed request. It returns the first error the
-// stream reports.
+// streamModelConnectionTest drains the stream, as a chat turn does, so AI
+// Gateway records a completed request. It returns the first error part.
 func streamModelConnectionTest(ctx context.Context, model fantasy.LanguageModel, call fantasy.Call) error {
 	stream, err := model.Stream(ctx, call)
 	if err != nil {

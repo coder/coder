@@ -2418,8 +2418,7 @@ type API struct {
 	wsWatcher                *httpapi.WSWatcher
 
 	chatWorkspaceUploadsTotal *prometheus.CounterVec
-	// chatModelTestsTotal counts model connection tests by result status.
-	chatModelTestsTotal *prometheus.CounterVec
+	chatModelTestsTotal       *prometheus.CounterVec
 
 	Acquirer *provisionerdserver.Acquirer
 	// dbRolluper rolls up template usage stats from raw agent and app

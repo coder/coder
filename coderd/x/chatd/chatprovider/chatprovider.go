@@ -553,9 +553,8 @@ const (
 )
 
 // CoderHeaders builds the set of Coder identity headers to attach
-// to outgoing LLM API requests for the given chat. A request made outside
-// any chat, such as a model connection test, passes a chat without an ID and
-// gets no chat ID header, so AI Gateway records it without a session.
+// to outgoing LLM API requests for the given chat. A chat without an ID, such
+// as a model connection test's, gets no chat ID header.
 func CoderHeaders(chat database.Chat) map[string]string {
 	chatID := chat.ID
 	if chat.ParentChatID.Valid {

@@ -3917,8 +3917,8 @@ export interface ChatModelReasoningOptions {
 
 // From codersdk/chats.go
 /**
- * ChatModelTestResult reports the outcome of a model connection test. The
- * provider's response text is never returned.
+ * ChatModelTestResult is the outcome of a model connection test. It never
+ * includes the model's output.
  */
 export interface ChatModelTestResult {
 	readonly status: ChatModelTestStatus;
@@ -3928,13 +3928,12 @@ export interface ChatModelTestResult {
 	readonly message?: string;
 	/**
 	 * The provider's explanation of the failure, shortened. Omitted for
-	 * credential failures, whose provider text can include part of a key.
+	 * credential failures, which can quote part of a key.
 	 */
 	readonly detail?: string;
 	/**
-	 * The HTTP status code AI Gateway returned for the failed request, when
-	 * there was one. It can differ from the provider's: when every key fails
-	 * authentication, AI Gateway returns 502.
+	 * The HTTP status of the failed response, when there was one. AI Gateway
+	 * returns 502 when every key fails authentication.
 	 */
 	readonly status_code?: number;
 }
@@ -11825,10 +11824,8 @@ export const TerminalFontNames: TerminalFontName[] = [
 
 // From codersdk/chats.go
 /**
- * TestChatModelRequest is a model configuration to send one test request for
- * through AI Gateway. It takes the same fields as CreateChatModelRequest that
- * shape the request, so a configuration can be tested whether or not it is
- * saved.
+ * TestChatModelRequest is a model configuration to test. It does not need to
+ * be saved.
  */
 export interface TestChatModelRequest {
 	readonly ai_provider_id: string;
