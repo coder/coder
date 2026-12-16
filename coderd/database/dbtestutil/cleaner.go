@@ -29,7 +29,7 @@ const (
 	envCleanerDSN        = "DB_CLEANER_DSN"
 	envCleanerMagic      = "DB_CLEANER_MAGIC"
 	envCleanerMagicValue = "XEHdJqWehWek8AaWwopy" // 20 random characters to make this collision resistant
-	envCleanerPoolMax    = "DB_CLEANER_POOL_MAX"
+	envCleanerParallel   = "DB_CLEANER_PARALLEL"
 	// envPoolMax overrides how many databases the cleaner keeps cloned ahead
 	// of demand. 0 disables the pool.
 	envPoolMax = "CODER_TEST_DB_POOL_MAX"
@@ -46,12 +46,6 @@ const (
 	// cleanerReqMiss reports that a test found no copy of the named template
 	// in the pool and created one itself.
 	cleanerReqMiss = "miss"
-
-	// cleanerDropWorkers and cleanerPoolFillers bound how many databases the
-	// cleaner drops and clones at once, so that the work moved off the tests
-	// does not crowd out the tests' own queries.
-	cleanerDropWorkers = 2
-	cleanerPoolFillers = 2
 )
 
 func init() {
@@ -75,7 +69,7 @@ func init() {
 
 // startCleaner starts the cleaner in a subprocess. holdThis is an opaque reference that needs to be kept from being
 // garbage collected until we are done with all test databases (e.g. the end of the process).
-func startCleaner(ctx context.Context, _ TBSubset, parentUUID uuid.UUID, dsn string, poolMax int) (holdThis io.WriteCloser, err error) {
+func startCleaner(ctx context.Context, _ TBSubset, parentUUID uuid.UUID, dsn string, parallel int) (holdThis io.WriteCloser, err error) {
 	bin, err := os.Executable()
 	if err != nil {
 		return nil, xerrors.Errorf("could not get executable path: %w", err)
@@ -85,7 +79,7 @@ func startCleaner(ctx context.Context, _ TBSubset, parentUUID uuid.UUID, dsn str
 		fmt.Sprintf("%s=%s", envCleanerParentUUID, parentUUID.String()),
 		fmt.Sprintf("%s=%s", envCleanerDSN, dsn),
 		fmt.Sprintf("%s=%s", envCleanerMagic, envCleanerMagicValue),
-		fmt.Sprintf("%s=%d", envCleanerPoolMax, poolMax),
+		fmt.Sprintf("%s=%d", envCleanerParallel, parallel),
 	)
 
 	// The broker sends requests over the stdin pipe. When this process exits, the pipe is closed by the OS and this
@@ -138,8 +132,8 @@ type cleaner struct {
 	copyClause string
 	poolMax    int
 
-	drops   chan string
 	dropWG  sync.WaitGroup
+	dropSem chan struct{}
 	fillWG  sync.WaitGroup
 	fillSem chan struct{}
 
@@ -182,14 +176,17 @@ func (c *cleaner) init(ctx context.Context) error {
 		Leveled(slog.LevelDebug).
 		With(slog.F("parent_uuid", parentUUIDStr))
 
-	if v := os.Getenv(envCleanerPoolMax); v != "" {
-		c.poolMax, err = strconv.Atoi(v)
-		if err != nil {
-			return xerrors.Errorf("failed to parse pool max %q: %w", v, err)
-		}
+	parallel, err := strconv.Atoi(os.Getenv(envCleanerParallel))
+	if err != nil || parallel < 1 {
+		return xerrors.Errorf("invalid parallelism %q in env %s", os.Getenv(envCleanerParallel), envCleanerParallel)
 	}
-	c.drops = make(chan string, 1024)
-	c.fillSem = make(chan struct{}, cleanerPoolFillers)
+	c.poolMax = poolMax(parallel)
+	// Drop up to as many databases at once as the tests could when they
+	// dropped their own, so that drops keep up and few databases are left
+	// when the parent exits. Clone fewer at once: the pool only has to keep
+	// ahead of the tests, and each clone competes with the tests' queries.
+	c.dropSem = make(chan struct{}, parallel)
+	c.fillSem = make(chan struct{}, max(parallel/4, 1))
 	c.pools = make(map[string]*templatePool)
 
 	c.db, err = sql.Open("postgres", dsn)
@@ -223,16 +220,6 @@ func (c *cleaner) init(ctx context.Context) error {
 // so that the final sweep sees every database.
 func (c *cleaner) serve(stdin io.Reader) {
 	ctx := context.Background()
-	for range cleanerDropWorkers {
-		c.dropWG.Add(1)
-		go func() {
-			defer c.dropWG.Done()
-			for name := range c.drops {
-				c.drop(ctx, name)
-			}
-		}()
-	}
-
 	scanner := bufio.NewScanner(stdin)
 	for scanner.Scan() {
 		req, name, ok := strings.Cut(scanner.Text(), " ")
@@ -242,7 +229,13 @@ func (c *cleaner) serve(stdin io.Reader) {
 		}
 		switch req {
 		case cleanerReqDrop:
-			c.drops <- name
+			c.dropWG.Add(1)
+			go func() {
+				defer c.dropWG.Done()
+				c.dropSem <- struct{}{}
+				defer func() { <-c.dropSem }()
+				c.drop(ctx, name)
+			}()
 		case cleanerReqTake:
 			c.topUp(name, false)
 		case cleanerReqMiss:
@@ -257,7 +250,6 @@ func (c *cleaner) serve(stdin io.Reader) {
 	c.stopping = true
 	c.mu.Unlock()
 	c.fillWG.Wait()
-	close(c.drops)
 	c.dropWG.Wait()
 }
 
