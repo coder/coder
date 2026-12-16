@@ -1,0 +1,16 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations state pull [flags] <name> [file]
+
+  Pull the current Terraform state of a foundation
+
+  Without a file, or with -, the state goes to stdout. A new file is written
+  with mode 0600. Needs the apply permission on the foundation.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+———
+Run `coder --help` for a list of global options.

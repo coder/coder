@@ -1,0 +1,30 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations state push [flags] <name> [file]
+
+  Push a Terraform state to a foundation, and plan with it
+
+  The state comes from the file, or from stdin with -, or with no file when
+  stdin is not a terminal. The push replaces the current state at once and
+  creates a plan that reads it. Needs the apply permission on the foundation.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --force bool
+          Push a state of another lineage, or with a lower serial, than the
+          current state.
+
+      --from-build string
+          The number or ID of the build whose state the pushed state was made
+          from, as state pull names it. Needed when the foundation has state.
+
+      --version string
+          The name or ID of the version that the plan runs. Without it, the plan
+          runs the version of the build that holds the current state. Needed
+          when the foundation has no state.
+
+———
+Run `coder --help` for a list of global options.
