@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -45,6 +46,7 @@ import {
 import type * as speechRecognition from "../hooks/useSpeechRecognition";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { AgentChatInput, type ChatMessageInputRef } from "./AgentChatInput";
+import * as stories from "./AgentChatInput.stories";
 
 vi.mock("#/modules/dashboard/useDashboard", () => ({
 	useDashboard: () => ({
@@ -151,6 +153,9 @@ const mockNotionMCP: TypesGen.MCPServerConfig = {
 
 const mockMCPServers = [mockSentryMCP, mockLinearMCP, mockGitHubMCP];
 const mockSelectedMCPServerIds = mockMCPServers.map((server) => server.id);
+
+const { UncheckSelectedWorkspaceFromPicker, LongWorkspaceNameMobile } =
+	composeStories(stories);
 
 const renderInput = (children: React.ReactNode) => {
 	return render(<AppProviders>{children}</AppProviders>, {
@@ -1634,5 +1639,82 @@ describe("AgentChatInput", () => {
 		for (const name of mobileDropdownVariables) {
 			expect(document.documentElement.style.getPropertyValue(name)).toBe("");
 		}
+	});
+
+	it("detaches a linked workspace from the workspace menu even when input is disabled", async () => {
+		const user = userEvent.setup();
+		const onWorkspaceChange = vi.fn();
+
+		renderInput(
+			<UncheckSelectedWorkspaceFromPicker
+				onWorkspaceChange={onWorkspaceChange}
+			/>,
+		);
+
+		expect(
+			screen.queryByRole("button", {
+				name: `Remove workspace ${MockWorkspace.name}`,
+			}),
+		).toBeNull();
+		const workspaceMenuButton = screen.getByRole("button", {
+			name: `${MockWorkspace.name} workspace menu`,
+		});
+		expect(workspaceMenuButton).toBeEnabled();
+
+		await user.click(workspaceMenuButton);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Detach workspace" }),
+		);
+		expect(onWorkspaceChange).toHaveBeenCalledWith(null);
+	});
+
+	it("dismisses nested workspace menu and overflow popover on one outside click without showing the status tooltip", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+			function (this: HTMLElement) {
+				if (this.getAttribute("aria-label")?.includes("more item")) {
+					return new DOMRect(0, 0, 32, 24);
+				}
+				if (this.className.includes("overflow-hidden")) {
+					return new DOMRect(0, 0, 80, 28);
+				}
+				if (
+					this.firstElementChild
+						?.getAttribute("aria-label")
+						?.includes("workspace menu")
+				) {
+					return new DOMRect(0, 0, 260, 24);
+				}
+				if (this.getAttribute("aria-label")?.includes("MCP")) {
+					return new DOMRect(0, 0, 80, 24);
+				}
+				return new DOMRect(0, 0, 120, 28);
+			},
+		);
+
+		renderInput(<LongWorkspaceNameMobile />);
+
+		const overflowPill = await screen.findByRole("button", {
+			name: /more item/,
+		});
+		await user.click(overflowPill);
+		const popover = await screen.findByRole("dialog", {
+			name: "More chat tools",
+		});
+
+		const pillTrigger = within(popover).getByRole("button", {
+			name: /workspace menu/,
+		});
+		act(() => pillTrigger.focus());
+		expect(screen.queryByRole("tooltip")).toBeNull();
+
+		await user.click(pillTrigger);
+		await screen.findByRole("menuitem", { name: /View workspace/ });
+
+		await user.click(screen.getByRole("textbox", { name: "Chat message" }));
+		await waitFor(() => {
+			expect(screen.queryByRole("menu")).toBeNull();
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
 	});
 });
