@@ -9,6 +9,7 @@ import {
 } from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
+	MockDisabledFileOnlyUserSecret,
 	MockImportedUserSecrets,
 	MockUserSecrets,
 	mockApiError,
@@ -17,7 +18,8 @@ import { renderComponent } from "#/testHelpers/renderHelpers";
 import { SAVED_SECRET_VALUE_DISPLAY } from "./SecretDialog";
 import * as stories from "./SecretsPageView.stories";
 
-const { Loaded, EditDialogOpened } = composeStories(stories);
+const { Loaded, EditDialogOpened, FilePathDisabledStatusAndCreate } =
+	composeStories(stories);
 
 const visibleSecrets = MockUserSecrets.slice(0, 4);
 const PLACEHOLDER_INPUT = "placeholder input";
@@ -461,6 +463,157 @@ describe("SecretsPageView", () => {
 				new File(["A=1"], "secrets.env"),
 			);
 			await waitFor(() => expect(onImportSecrets).toHaveBeenCalledTimes(1));
+			await waitForDialogToClose();
+		});
+	});
+
+	describe("toggling secrets enabled", () => {
+		it("calls onToggleSecretEnabled with the secret and next state", async () => {
+			const user = userEvent.setup();
+			const secret = findVisibleSecretByName("EXAMPLE_TOKEN");
+			const { onToggleSecretEnabled } = renderSecretsPageView();
+
+			const toggle = screen.getByRole("switch", {
+				name: `Toggle secret ${secret.name}`,
+			});
+			expect(toggle).toBeChecked();
+
+			await user.click(toggle);
+			await waitFor(() =>
+				expect(onToggleSecretEnabled).toHaveBeenCalledTimes(1),
+			);
+			expect(onToggleSecretEnabled).toHaveBeenCalledWith(secret, false);
+		});
+
+		it("keeps the switch checked when onToggleSecretEnabled rejects", async () => {
+			const user = userEvent.setup();
+			const secret = findVisibleSecretByName("EXAMPLE_TOKEN");
+			const onToggleSecretEnabled = vi.fn(async () => {
+				throw mockApiError({ message: "Failed to disable secret." });
+			});
+			renderSecretsPageView({ onToggleSecretEnabled });
+
+			const toggle = screen.getByRole("switch", {
+				name: `Toggle secret ${secret.name}`,
+			});
+			await user.click(toggle);
+
+			await waitFor(() =>
+				expect(onToggleSecretEnabled).toHaveBeenCalledTimes(1),
+			);
+			expect(toggle).toBeChecked();
+		});
+
+		it("disables the toggle for secrets with neither env var nor file path", () => {
+			const secret = findVisibleSecretByName("SERVICE_PASSWORD");
+			renderSecretsPageView();
+
+			const toggle = screen.getByRole("switch", {
+				name: `Toggle secret ${secret.name}`,
+			});
+			expect(toggle).not.toBeChecked();
+			expect(toggle).toBeDisabled();
+		});
+	});
+
+	describe("when file path delivery is disabled", () => {
+		const fileOnlySecret = findVisibleSecretByName("config-json");
+
+		it("hides File path, requires Environment variable, and omits file_path on create", async () => {
+			const user = userEvent.setup();
+			const { onCreateSecret } = renderSecretsPageView({
+				Story: FilePathDisabledStatusAndCreate,
+			});
+
+			await user.click(screen.getByRole("button", { name: "Add secret" }));
+			const dialog = within(await screen.findByRole("dialog"));
+			expect(dialog.queryByText("File path")).toBeNull();
+			expect(dialog.getByLabelText("Environment variable")).toBeRequired();
+
+			await user.type(dialog.getByLabelText("Name"), "example-secret");
+			await user.type(
+				dialog.getByLabelText("Environment variable"),
+				"EXAMPLE_SECRET",
+			);
+			await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
+			await user.click(dialog.getByRole("button", { name: "Save" }));
+
+			await waitFor(() => expect(onCreateSecret).toHaveBeenCalledTimes(1));
+			expect(onCreateSecret).toHaveBeenCalledWith({
+				name: "example-secret",
+				env_name: "EXAMPLE_SECRET",
+				value: PLACEHOLDER_INPUT,
+			});
+			await waitForDialogToClose();
+		});
+
+		it("clears a blocked file path and disables the file-only secret atomically", async () => {
+			const user = userEvent.setup();
+			const { onUpdateSecret } = renderSecretsPageView({
+				Story: FilePathDisabledStatusAndCreate,
+				secrets: visibleSecrets,
+			});
+
+			const dialog = await openEditDialog(user, fileOnlySecret.name);
+			const updateButton = dialog.getByRole("button", { name: "Update" });
+			expect(updateButton).toBeDisabled();
+
+			await user.click(
+				dialog.getByRole("button", { name: "Remove file path" }),
+			);
+			expect(updateButton).toBeEnabled();
+
+			await user.click(dialog.getByRole("button", { name: "Keep file path" }));
+			expect(updateButton).toBeDisabled();
+
+			await user.click(
+				dialog.getByRole("button", { name: "Remove file path" }),
+			);
+			await user.click(updateButton);
+
+			await waitFor(() => expect(onUpdateSecret).toHaveBeenCalledTimes(1));
+			expect(onUpdateSecret).toHaveBeenCalledWith(fileOnlySecret.name, {
+				file_path: "",
+				enabled: false,
+			});
+			await waitForDialogToClose();
+		});
+
+		it("blocks enabling a disabled file-only secret and allows adding an env var instead", async () => {
+			const user = userEvent.setup();
+			const onUpdateSecret = vi.fn(async () => MockDisabledFileOnlyUserSecret);
+			const { onToggleSecretEnabled } = renderSecretsPageView({
+				Story: FilePathDisabledStatusAndCreate,
+				onUpdateSecret,
+			});
+			const { name } = MockDisabledFileOnlyUserSecret;
+
+			const toggle = screen.getByRole("switch", {
+				name: `Toggle secret ${name}`,
+			});
+			expect(toggle).toBeDisabled();
+			await user.click(toggle);
+			expect(onToggleSecretEnabled).not.toHaveBeenCalled();
+
+			await user.hover(toggle);
+			await waitFor(() =>
+				expect(screen.getByRole("tooltip")).toHaveTextContent(
+					/disabled file path delivery/,
+				),
+			);
+			await user.unhover(toggle);
+
+			const dialog = await openEditDialog(user, name);
+			const envField = dialog.getByLabelText("Environment variable");
+			await user.click(envField);
+			await user.paste("LEGACY_KUBECONFIG");
+			await waitFor(() => expect(envField).toHaveValue("LEGACY_KUBECONFIG"));
+			await user.click(dialog.getByRole("button", { name: "Update" }));
+
+			await waitFor(() => expect(onUpdateSecret).toHaveBeenCalledTimes(1));
+			expect(onUpdateSecret).toHaveBeenCalledWith(name, {
+				env_name: "LEGACY_KUBECONFIG",
+			});
 			await waitForDialogToClose();
 		});
 	});
