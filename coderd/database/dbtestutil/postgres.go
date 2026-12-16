@@ -243,6 +243,7 @@ func Open(t TBSubset, opts ...OpenOption) (string, error) {
 }
 
 // createDatabaseFromTemplate creates a new database from a template database.
+// CI baseline marker: this comment only invalidates the Go test cache.
 // If templateDBName is empty, it will create a new template database based on
 // the current migrations, and name it "tpl_<migrations_hash>". Or if it's
 // already been created, it will use that.
