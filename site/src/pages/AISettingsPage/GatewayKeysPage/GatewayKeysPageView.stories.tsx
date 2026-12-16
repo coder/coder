@@ -51,6 +51,7 @@ export const Empty: Story = {
 };
 
 export const LoadError: Story = {
+	parameters: { pixel: { exclude: false } },
 	args: {
 		keys: [],
 		error: mockApiError({ message: "Failed to load AI Gateway keys" }),
@@ -77,6 +78,7 @@ export const Paywall: Story = {
 };
 
 export const PaywallWithoutLicenseAccess: Story = {
+	parameters: { pixel: { exclude: false } },
 	args: {
 		...Paywall.args,
 		permissions: { ...MockPermissions, viewAllLicenses: false },

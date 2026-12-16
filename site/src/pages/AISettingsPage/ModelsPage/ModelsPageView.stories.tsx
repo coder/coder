@@ -140,10 +140,6 @@ export const WithoutOrganizations: Story = {
 };
 
 export const CreateOnlyUserCanAdd: Story = {
-	parameters: {
-		// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
-		pixel: { exclude: true },
-	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /add model/i }));

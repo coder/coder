@@ -26,8 +26,6 @@ const visibleSecrets = MockUserSecrets.slice(0, 4);
 const PLACEHOLDER_INPUT = "placeholder input";
 
 const meta: Meta<typeof SecretsPageView> = {
-	// TODO: Stories in this file fail when pixel runs their play functions. Fix them and remove the exclude.
-	parameters: { pixel: { exclude: true } },
 	title: "pages/UserSettingsPage/SecretsPageView",
 	component: SecretsPageView,
 	args: {
@@ -237,6 +235,11 @@ export const KebabActionsAndDeleteConfirmation: Story = {
 };
 
 export const DeleteAndCancel: Story = {
+	// Blocked from moving to Vitest: SecretsTable's DeleteSecretDialog relies on
+	// Radix DropdownMenu/Dialog browser close animation timing to return focus
+	// to the trigger (DEQ-623) and fails in jsdom without production changes to
+	// wire onCloseAutoFocus. Keep excluded from Pixel since it closes back to Loaded.
+	parameters: { pixel: { exclude: true } },
 	play: async ({ canvasElement }) => {
 		const user = userEvent.setup();
 		const canvas = within(canvasElement);

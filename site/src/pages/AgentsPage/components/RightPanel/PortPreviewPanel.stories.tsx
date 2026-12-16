@@ -24,7 +24,6 @@ const meta = {
 	},
 	parameters: {
 		layout: "centered",
-		pixel: { exclude: true },
 	},
 	decorators: [
 		(Story) => (
