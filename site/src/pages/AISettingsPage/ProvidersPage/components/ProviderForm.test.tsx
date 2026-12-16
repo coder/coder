@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import {
 	type ProviderFormValues,
 	SAVED_CREDENTIAL_MASK,
 } from "./ProviderForm";
+import * as stories from "./ProviderForm.stories";
 import {
 	aiProviderToFormValues,
 	providerFormValuesToUpdate,
@@ -254,3 +256,82 @@ it.each([
 		}
 	},
 );
+
+const { AddBedrock, AddBedrockMantle } = composeStories(stories);
+
+describe("Bedrock protocol switching", () => {
+	it("switches from InvokeModel to Mantle, hides model fields, rewrites endpoint, and submits", async () => {
+		const user = userEvent.setup();
+		const onSubmit = vi.fn<(values: ProviderFormValues) => void>();
+		render(
+			<AddBedrock
+				initialValues={{
+					...AddBedrock.args.initialValues,
+					name: "bedrock",
+					baseUrl: "https://bedrock-runtime.eu-west-1.amazonaws.com",
+					model: "anthropic.claude-sonnet-4-5",
+					smallFastModel: "anthropic.claude-haiku-4-5",
+				}}
+				onSubmit={onSubmit}
+			/>,
+		);
+
+		expect(screen.getByLabelText(/^model\s*\*?$/i)).toHaveValue(
+			"anthropic.claude-sonnet-4-5",
+		);
+		expect(screen.getByLabelText(/^small-fast model\s*\*?$/i)).toHaveValue(
+			"anthropic.claude-haiku-4-5",
+		);
+
+		await user.click(screen.getByRole("combobox", { name: /protocol/i }));
+		await user.click(await screen.findByRole("option", { name: /mantle/i }));
+
+		const submit = screen.getByRole("button", { name: /add provider/i });
+		await waitFor(() => {
+			expect(screen.queryByLabelText(/^model\s*\*?$/i)).toBeNull();
+			expect(screen.queryByLabelText(/^small-fast model\s*\*?$/i)).toBeNull();
+			expect(screen.getByLabelText(/^endpoint\s*\*?$/i)).toHaveValue(
+				"https://bedrock-mantle.eu-west-1.api.aws/anthropic",
+			);
+			expect(submit).toBeEnabled();
+		});
+
+		await user.click(submit);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][0]).toEqual(
+			expect.objectContaining({
+				type: "bedrock",
+				protocol: "mantle",
+				baseUrl: "https://bedrock-mantle.eu-west-1.api.aws/anthropic",
+			}),
+		);
+	});
+
+	it("switches from Mantle to InvokeModel, restores model fields, and preserves the region", async () => {
+		const user = userEvent.setup();
+		render(
+			<AddBedrockMantle
+				initialValues={{
+					...AddBedrockMantle.args.initialValues,
+					name: "bedrock",
+					baseUrl: "https://bedrock-mantle.eu-west-1.api.aws/anthropic",
+				}}
+			/>,
+		);
+
+		expect(screen.queryByLabelText(/^model\s*\*?$/i)).toBeNull();
+
+		await user.click(screen.getByRole("combobox", { name: /protocol/i }));
+		await user.click(
+			await screen.findByRole("option", { name: /invokemodel/i }),
+		);
+
+		await screen.findByLabelText(/^model\s*\*?$/i);
+		await screen.findByLabelText(/^small-fast model\s*\*?$/i);
+		await waitFor(() =>
+			expect(screen.getByLabelText(/^endpoint\s*\*?$/i)).toHaveValue(
+				"https://bedrock-runtime.eu-west-1.amazonaws.com",
+			),
+		);
+	});
+});
