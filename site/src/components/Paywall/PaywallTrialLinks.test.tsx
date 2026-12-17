@@ -5,14 +5,17 @@ import { PaywallPremium } from "./PaywallPremium";
 import { PaywallSmall } from "./PaywallSmall";
 
 it.each([
-	{ variant: "premium", Paywall: PaywallPremium },
-	{ variant: "small", Paywall: PaywallSmall },
+	{ variant: "premium", element: <PaywallPremium canViewPremium /> },
+	{
+		variant: "small",
+		element: <PaywallSmall message="Workspace Proxies" canViewPremium />,
+	},
 ])(
 	"opens premium settings in the same tab from the $variant paywall",
-	async ({ Paywall }) => {
+	async ({ element }) => {
 		const user = userEvent.setup();
 		const router = createMemoryRouter([
-			{ path: "/", element: <Paywall canViewPremium /> },
+			{ path: "/", element },
 			{ path: "/deployment/premium", element: null },
 		]);
 		render(<RouterProvider router={router} />);
