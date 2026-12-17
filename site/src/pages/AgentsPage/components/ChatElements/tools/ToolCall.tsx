@@ -71,10 +71,14 @@ const PolicyProvider: React.FC<{
 	</ToolPolicyContext.Provider>
 );
 
-const PolicyAttribution: React.FC<{
-	hookRewritten: boolean;
-	children: React.ReactNode;
-}> = ({ hookRewritten, children }) => {
+/**
+ * Shows the policy attribution above its children when the call is modified
+ * by a policy hook. {@link ToolCall.Row} applies it itself; cards that compose
+ * the lower-level primitives, including cards with no header line, wrap their
+ * root in it.
+ */
+const PolicyBadge: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+	const { hookRewritten } = useContext(ToolPolicyContext);
 	const badgeId = useId();
 	return hookRewritten ? (
 		<div role="group" aria-labelledby={badgeId}>
@@ -89,20 +93,6 @@ const PolicyAttribution: React.FC<{
 		</div>
 	) : (
 		children
-	);
-};
-
-/**
- * Shows the policy attribution above a card that composes the lower-level
- * primitives instead of {@link ToolCall.Row}, including cards with no
- * header line.
- */
-const PolicyBadge: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-	const { hookRewritten } = useContext(ToolPolicyContext);
-	return (
-		<PolicyAttribution hookRewritten={hookRewritten}>
-			{children}
-		</PolicyAttribution>
 	);
 };
 
@@ -517,40 +507,37 @@ const Row: React.FC<ToolCallRowProps> = ({
 	children,
 	alwaysButton,
 	...rootProps
-}) => {
-	const { hookRewritten } = useContext(ToolPolicyContext);
-	return (
-		<PolicyAttribution hookRewritten={hookRewritten}>
-			<Root {...rootProps}>
-				<HeaderLayout>
-					<HeaderButton alwaysButton={alwaysButton}>
-						<Line
-							iconName={iconName}
-							iconUrl={iconUrl}
-							serverName={serverName}
-							icon={icon}
-							label={label}
-							secondaryLabel={secondaryLabel}
-							duration={duration}
-							showStatus={showStatus}
-						/>
-						<Chevron />
-					</HeaderButton>
-					<HeaderActions className="empty:hidden">
-						{badges}
-						{actions}
-					</HeaderActions>
-				</HeaderLayout>
-				{/* The attribution covers this call, not rows nested in it, such
+}) => (
+	<PolicyBadge>
+		<Root {...rootProps}>
+			<HeaderLayout>
+				<HeaderButton alwaysButton={alwaysButton}>
+					<Line
+						iconName={iconName}
+						iconUrl={iconUrl}
+						serverName={serverName}
+						icon={icon}
+						label={label}
+						secondaryLabel={secondaryLabel}
+						duration={duration}
+						showStatus={showStatus}
+					/>
+					<Chevron />
+				</HeaderButton>
+				<HeaderActions className="empty:hidden">
+					{badges}
+					{actions}
+				</HeaderActions>
+			</HeaderLayout>
+			{/* The attribution covers this call, not rows nested in it, such
 				    as an ACP agent's thinking. */}
-				<ToolPolicyContext.Provider value={notRewritten}>
-					{detail}
-					<Content>{children}</Content>
-				</ToolPolicyContext.Provider>
-			</Root>
-		</PolicyAttribution>
-	);
-};
+			<ToolPolicyContext.Provider value={notRewritten}>
+				{detail}
+				<Content>{children}</Content>
+			</ToolPolicyContext.Provider>
+		</Root>
+	</PolicyBadge>
+);
 
 type ToolCallErrorDetailProps = {
 	children: string;

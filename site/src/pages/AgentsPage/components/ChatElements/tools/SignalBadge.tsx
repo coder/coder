@@ -7,10 +7,12 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { signalTooltipLabel } from "./utils";
 
+type SignalBadgeProps = {
+	signal: "kill" | "terminate";
+};
+
 /** Row badge for a process stopped by a signal, named by that signal. */
-export const SignalBadge: React.FC<{ signal: "kill" | "terminate" }> = ({
-	signal,
-}) => (
+export const SignalBadge: React.FC<SignalBadgeProps> = ({ signal }) => (
 	<Tooltip>
 		<TooltipTrigger asChild>
 			<span
