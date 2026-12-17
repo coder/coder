@@ -524,7 +524,7 @@ const OneLineContext = createContext(false);
  * badges, without the toggle, actions, body, or detail.
  */
 const OneLine: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-	<OneLineContext value>{children}</OneLineContext>
+	<OneLineContext.Provider value>{children}</OneLineContext.Provider>
 );
 
 // The renderer's root className styles the full row, so it does not apply,
