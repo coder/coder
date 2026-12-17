@@ -703,7 +703,7 @@ jobs:
   test-go-pg:
     # make sure to adjust NUM_PARALLEL_PACKAGES and NUM_PARALLEL_TESTS below
     # when changing runner sizes
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-16' || matrix.os }}
+    runs-on: ${{ matrix.runner }}
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
@@ -714,9 +714,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-2022
+        include:
+          - { os: ubuntu-latest, v: l16, runner: depot-ubuntu-22.04-16, pgw: "8", p: "16", t: "16", gogc: "", gomemlimit: "" }
+          - { os: ubuntu-latest, v: l16g400, runner: depot-ubuntu-22.04-16, pgw: "8", p: "16", t: "16", gogc: "400", gomemlimit: "4GiB" }
+          - { os: ubuntu-latest, v: l32, runner: depot-ubuntu-22.04-32, pgw: "12", p: "24", t: "16", gogc: "", gomemlimit: "" }
+          - { os: ubuntu-latest, v: l32g400, runner: depot-ubuntu-22.04-32, pgw: "12", p: "24", t: "16", gogc: "400", gomemlimit: "4GiB" }
+          - { os: windows-2022, v: win, runner: depot-windows-2022-16, pgw: "1", p: "8", t: "16", gogc: "", gomemlimit: "" }
+    env:
+      GOGC: ${{ matrix.gogc }}
+      GOMEMLIMIT: ${{ matrix.gomemlimit }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -798,16 +804,14 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
         env:
-          PG_WORKERS: ${{ github.repository_owner == 'coder' && '8' || '2' }}
+          PG_WORKERS: ${{ matrix.pgw }}
           PG_SOCKETS: ${{ runner.temp }}/pg-sockets
           TEST_PG_SHARDS: "1"
         with:
           fastclone: "true"
           postgres-version: "13"
-          # Our Linux runners have 16 cores. Other repository owners run on
-          # smaller GitHub-hosted runners.
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
+          test-parallelism-packages: ${{ matrix.p }}
+          test-parallelism-tests: ${{ matrix.t }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
           test-count: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '1' || '' }}
@@ -838,7 +842,7 @@ jobs:
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
         uses: ./.github/actions/go-test-failure-report
         with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
+          artifact-name: go-test-failures-${{ github.job }}-${{ strategy.job-index }}-${{ github.sha }}
 
       - name: Upload failed test db dumps
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -951,7 +955,7 @@ jobs:
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
         uses: ./.github/actions/go-test-failure-report
         with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
+          artifact-name: go-test-failures-${{ github.job }}-${{ strategy.job-index }}-${{ github.sha }}
 
       - name: Upload Test Cache
         uses: ./.github/actions/test-cache/upload
@@ -967,8 +971,22 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   test-go-race-pg:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.runner }}
     needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { v: r16, runner: depot-ubuntu-22.04-16, p: "8", t: "4", skip: ./coderd, tmp: 16g, gogc: "", gomemlimit: "" }
+          - { v: r16g400, runner: depot-ubuntu-22.04-16, p: "8", t: "4", skip: ./coderd, tmp: 16g, gogc: "400", gomemlimit: "4GiB" }
+          - { v: r32, runner: depot-ubuntu-22.04-32, p: "8", t: "8", skip: ./coderd, tmp: 32g, gogc: "", gomemlimit: "" }
+          - { v: r32g400, runner: depot-ubuntu-22.04-32, p: "8", t: "8", skip: ./coderd, tmp: 32g, gogc: "400", gomemlimit: "4GiB" }
+          - { v: r64x8, runner: depot-ubuntu-22.04-64, p: "16", t: "8", skip: ./coderd, tmp: 64g, gogc: "", gomemlimit: "" }
+          - { v: r64x16, runner: depot-ubuntu-22.04-64, p: "16", t: "16", skip: ./coderd, tmp: 64g, gogc: "", gomemlimit: "" }
+          - { v: m64x16, runner: depot-ubuntu-22.04-64, p: "16", t: "16", skip: "", tmp: 64g, gogc: "", gomemlimit: "" }
+    env:
+      GOGC: ${{ matrix.gogc }}
+      GOMEMLIMIT: ${{ matrix.gomemlimit }}
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
     # `make test-race` to ensure we receive a trace of running goroutines.
@@ -1035,9 +1053,10 @@ jobs:
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          test-parallelism-packages: "8"
-          test-parallelism-tests: "4"
-          skip-packages: "./coderd"
+          test-parallelism-packages: ${{ matrix.p }}
+          test-parallelism-tests: ${{ matrix.t }}
+          skip-packages: ${{ matrix.skip }}
+          gotmpdir-size: ${{ matrix.tmp }}
           race-detection: "true"
           test-count: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           gotestsum-json-file: default
@@ -1046,7 +1065,7 @@ jobs:
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
         uses: ./.github/actions/go-test-failure-report
         with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
+          artifact-name: go-test-failures-${{ github.job }}-${{ strategy.job-index }}-${{ github.sha }}
 
       - name: Upload Test Cache
         uses: ./.github/actions/test-cache/upload
@@ -1066,8 +1085,20 @@ jobs:
   # longer sets the length of test-go-race-pg. Its tests do not read the
   # test cache that test-go-race-pg downloads.
   test-go-race-pg-coderd:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.runner }}
     needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { v: c8, runner: depot-ubuntu-22.04-8, t: "8", gogc: "", gomemlimit: "" }
+          - { v: c8g400, runner: depot-ubuntu-22.04-8, t: "8", gogc: "400", gomemlimit: "4GiB" }
+          - { v: c16, runner: depot-ubuntu-22.04-16, t: "16", gogc: "", gomemlimit: "" }
+          - { v: c16g400, runner: depot-ubuntu-22.04-16, t: "16", gogc: "400", gomemlimit: "4GiB" }
+          - { v: c32, runner: depot-ubuntu-22.04-32, t: "32", gogc: "", gomemlimit: "" }
+    env:
+      GOGC: ${{ matrix.gogc }}
+      GOMEMLIMIT: ${{ matrix.gomemlimit }}
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # Same timeout as test-go-race-pg, for the same reason.
     timeout-minutes: 30
@@ -1109,7 +1140,7 @@ jobs:
         with:
           postgres-version: "17"
           test-parallelism-packages: "8"
-          test-parallelism-tests: "8"
+          test-parallelism-tests: ${{ matrix.t }}
           test-packages: "./coderd"
           race-detection: "true"
           test-count: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
@@ -1119,7 +1150,7 @@ jobs:
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
         uses: ./.github/actions/go-test-failure-report
         with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
+          artifact-name: go-test-failures-${{ github.job }}-${{ strategy.job-index }}-${{ github.sha }}
 
       - name: Upload test stats to Datadog
         timeout-minutes: 1

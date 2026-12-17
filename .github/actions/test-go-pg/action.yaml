@@ -118,6 +118,10 @@ runs:
       run: |
         nohup vmstat -t 1 > "${RUNNER_TEMP}/vmstat.log" 2>&1 &
         echo $! > "${RUNNER_TEMP}/vmstat.pid"
+        # bench harness: runner details and TIME_WAIT/GOTMPDIR samples.
+        echo "bench: nproc=$(nproc) cpu=$(lscpu | sed -n 's/^Model name: *//p') mem=$(free -g | awk '/Mem:/{print $2}')G"
+        echo "bench: GOCACHE=$(go env GOCACHE) GOCACHEPROG=$(go env GOCACHEPROG) GOGC=${GOGC:-} GOMEMLIMIT=${GOMEMLIMIT:-}"
+        nohup bash -c 'while true; do echo "$(date +%s) tw=$(ss -Htan state time-wait | wc -l) tmpmb=$(df -m --output=used "$GOTMPDIR" | tail -1) memused=$(free -m | awk "/Mem:/{print \$3}")"; sleep 5; done' > "${RUNNER_TEMP}/bench-samples.log" 2>&1 &
         if command -v iostat > /dev/null; then
           nohup iostat -dxt 1 > "${RUNNER_TEMP}/iostat.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/iostat.pid"
@@ -249,6 +253,13 @@ runs:
           make test
         fi
 
+    - name: Bench summary
+      if: always() && runner.os == 'Linux'
+      shell: bash
+      run: |
+        echo "bench: nproc=$(nproc) cpu=$(lscpu | sed -n 's/^Model name: *//p') mem=$(free -g | awk '/Mem:/{print $2}')G"
+        awk '{split($2,a,"=");split($3,b,"=");split($4,c,"="); if(a[2]>tw)tw=a[2]; if(b[2]>tmp)tmp=b[2]; if(c[2]>mem)mem=c[2]} END {print "bench: peak_timewait=" tw " peak_gotmpdir_mb=" tmp " peak_mem_used_mb=" mem}' "${RUNNER_TEMP}/bench-samples.log" || true
+        awk 'NR>2 && $15 ~ /^[0-9]+$/ {n++; idle+=$15; if ($15<5) low++} END {if (n) print "bench: vmstat_samples=" n " avg_idle=" idle/n " secs_idle_below_5pct=" low}' "${RUNNER_TEMP}/vmstat.log" || true
     # Keep per-test timings so slow tests can be found without Datadog. A
     # green run keeps only the result events (about 1% of the file); a failed
     # run keeps the whole file, test output included. A week covers the runs
@@ -270,7 +281,7 @@ runs:
       if: success() && inputs.gotestsum-json-file != ''
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: go-test-timings-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        name: go-test-timings-${{ github.job }}-${{ strategy.job-index }}-${{ runner.os }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/go-test-timings.json
         retention-days: 7
 
@@ -278,7 +289,7 @@ runs:
       if: always() && !success() && inputs.gotestsum-json-file != ''
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: go-test-json-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        name: go-test-json-${{ github.job }}-${{ strategy.job-index }}-${{ runner.os }}-${{ github.run_attempt }}
         path: ${{ inputs.gotestsum-json-file == 'default' && format('{0}/go-test.json', runner.temp) || inputs.gotestsum-json-file }}
         if-no-files-found: ignore
         retention-days: 7
@@ -299,14 +310,14 @@ runs:
       if: always() && !success() && runner.os == 'Linux'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: postgres-logs-${{ github.job }}
+        name: postgres-logs-${{ github.job }}-${{ strategy.job-index }}
         path: ${{ runner.temp }}/postgres.log
 
     - name: Upload I/O samples (Linux)
       if: always() && runner.os == 'Linux'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: io-samples-${{ github.job }}
+        name: io-samples-${{ github.job }}-${{ strategy.job-index }}
         path: |
           ${{ runner.temp }}/vmstat.log
           ${{ runner.temp }}/iostat.log
@@ -317,7 +328,7 @@ runs:
       if: always() && !success() && runner.os == 'macOS'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: system-samples-${{ github.job }}-${{ runner.os }}
+        name: system-samples-${{ github.job }}-${{ strategy.job-index }}-${{ runner.os }}
         path: |
           ${{ runner.temp }}/vm_stat.log
           ${{ runner.temp }}/top.log
@@ -328,7 +339,7 @@ runs:
       if: always() && !success()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: heap-profiles-${{ github.job }}-${{ runner.os }}
+        name: heap-profiles-${{ github.job }}-${{ strategy.job-index }}-${{ runner.os }}
         path: ${{ runner.temp }}/heap-*.pprof
         if-no-files-found: ignore
         retention-days: 7
@@ -337,7 +348,7 @@ runs:
       if: always() && runner.os == 'Windows' && !success()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: postgres-diagnostics-${{ github.job }}-${{ runner.os }}
+        name: postgres-diagnostics-${{ github.job }}-${{ strategy.job-index }}-${{ runner.os }}
         path: ${{ runner.temp }}/postgres-diagnostics
         if-no-files-found: ignore
         retention-days: 7
@@ -346,6 +357,6 @@ runs:
       if: always() && !success() && runner.os != 'Linux'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: postgres-logs-${{ github.job }}-${{ runner.os }}
+        name: postgres-logs-${{ github.job }}-${{ strategy.job-index }}-${{ runner.os }}
         path: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}/data/log
         if-no-files-found: ignore
