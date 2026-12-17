@@ -21923,11 +21923,11 @@ func TestInsertActiveAIModelOrgPrice(t *testing.T) {
 	for _, row := range rows {
 		priceIDs[row.AIModel.ID] = row.OrgPriceID
 	}
-	// Only the active model was priced, and its new row is the latest.
+	// Only the active model was priced, and its new row is the latest. The
+	// deleted provider's model is not listed because no configuration serves it.
 	require.Equal(t, map[uuid.UUID]uuid.NullUUID{
-		active.ID:            {UUID: price.ID, Valid: true},
-		retired.ID:           {},
-		onDeletedProvider.ID: {},
+		active.ID:  {UUID: price.ID, Valid: true},
+		retired.ID: {},
 	}, priceIDs)
 }
 
