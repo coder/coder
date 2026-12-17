@@ -1,7 +1,11 @@
-import { type QueryClient, queryOptions } from "react-query";
+import { mutationOptions, type QueryClient, queryOptions } from "react-query";
 import { API } from "#/api/api";
 import { getErrorStatus } from "#/api/errors";
-import type { Foundation, FoundationBuild } from "#/api/typesGenerated";
+import type {
+	CreateFoundationRequest,
+	Foundation,
+	FoundationBuild,
+} from "#/api/typesGenerated";
 import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildStatus";
 
 const buildPollInterval = 5_000;
@@ -16,7 +20,8 @@ const isRefusedRead = (error: unknown) => {
 
 const foundationsKey = ["foundations"] as const;
 
-const foundationsByOrganizationKey = (organization: string) =>
+/** The key of the foundations of an organization. */
+export const foundationsByOrganizationKey = (organization: string) =>
 	[...foundationsKey, "organization", organization] as const;
 
 /** Reads the foundations of an organization. */
@@ -24,6 +29,23 @@ export const foundations = (organization: string) =>
 	queryOptions({
 		queryKey: foundationsByOrganizationKey(organization),
 		queryFn: () => API.experimental.getFoundations(organization),
+	});
+
+/** Creates a foundation and reads its organization's foundations again. */
+export const createFoundation = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: ({
+			organization,
+			request,
+		}: {
+			organization: string;
+			request: CreateFoundationRequest;
+		}) => API.experimental.createFoundation(organization, request),
+		onSuccess: async (_, { organization }) => {
+			await queryClient.invalidateQueries({
+				queryKey: foundationsByOrganizationKey(organization),
+			});
+		},
 	});
 
 /** The key of one foundation; the keys of its builds and versions extend it. */

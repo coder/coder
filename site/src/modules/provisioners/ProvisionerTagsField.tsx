@@ -15,11 +15,17 @@ const IMMUTABLE_TAGS = ["owner"];
 type ProvisionerTagsFieldProps = {
 	value: ProvisionerDaemon["tags"];
 	onChange: (value: ProvisionerDaemon["tags"]) => void;
+	/** Keys the new tag control refuses. */
+	refusedKeys?: readonly string[];
+	/** The message the new tag control shows for a refused key. */
+	refusedKeyMessage?: string;
 };
 
 export const ProvisionerTagsField: React.FC<ProvisionerTagsFieldProps> = ({
 	value: fieldValue,
 	onChange,
+	refusedKeys,
+	refusedKeyMessage,
 }) => {
 	return (
 		<div className="flex flex-col gap-3">
@@ -46,6 +52,8 @@ export const ProvisionerTagsField: React.FC<ProvisionerTagsFieldProps> = ({
 			</div>
 
 			<NewTagControl
+				refusedKeys={refusedKeys}
+				refusedKeyMessage={refusedKeyMessage}
 				onAdd={(tag) => {
 					onChange({ ...fieldValue, [tag.key]: tag.value });
 				}}
@@ -75,10 +83,16 @@ const newTagSchema = Yup.object({
 type Tag = { key: string; value: string };
 
 type NewTagControlProps = {
+	refusedKeys: readonly string[] | undefined;
+	refusedKeyMessage: string | undefined;
 	onAdd: (tag: Tag) => void;
 };
 
-const NewTagControl: React.FC<NewTagControlProps> = ({ onAdd }) => {
+const NewTagControl: React.FC<NewTagControlProps> = ({
+	refusedKeys,
+	refusedKeyMessage,
+	onAdd,
+}) => {
 	const keyInputRef = useRef<HTMLInputElement>(null);
 	const [error, setError] = useState<string>();
 	const [newTag, setNewTag] = useState<Tag>({
@@ -87,10 +101,15 @@ const NewTagControl: React.FC<NewTagControlProps> = ({ onAdd }) => {
 	});
 
 	const addNewTag = async () => {
+		if (refusedKeys?.includes(newTag.key)) {
+			setError(refusedKeyMessage);
+			return;
+		}
 		try {
 			await newTagSchema.validate(newTag);
 			onAdd(newTag);
 			setNewTag({ key: "", value: "" });
+			setError(undefined);
 			keyInputRef.current?.focus();
 		} catch (e) {
 			const isValidationError = e instanceof Yup.ValidationError;

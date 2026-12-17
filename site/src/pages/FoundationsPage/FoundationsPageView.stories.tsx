@@ -42,6 +42,7 @@ const meta: Meta<typeof FoundationsPageView> = {
 		errors: [],
 		isLoading: false,
 		showOrganizations: false,
+		canCreateFoundation: true,
 		now: new Date("2026-12-16T12:00:00Z"),
 	},
 };
@@ -64,6 +65,10 @@ export const SeveralOrganizations: Story = {
 
 export const Empty: Story = {
 	args: { rows: [] },
+};
+
+export const WithoutCreatePermission: Story = {
+	args: { canCreateFoundation: false },
 };
 
 export const Loading: Story = {

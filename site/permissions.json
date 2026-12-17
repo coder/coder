@@ -186,5 +186,9 @@
 	"viewAnyFoundation": {
 		"object": { "resource_type": "foundation", "any_org": true },
 		"action": "read"
+	},
+	"createAnyFoundation": {
+		"object": { "resource_type": "foundation", "any_org": true },
+		"action": "create"
 	}
 }

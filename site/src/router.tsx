@@ -318,6 +318,9 @@ const RequireFoundations = lazy(
 const FoundationsPage = lazy(
 	() => import("./pages/FoundationsPage/FoundationsPage"),
 );
+const CreateFoundationPage = lazy(
+	() => import("./pages/CreateFoundationPage/CreateFoundationPage"),
+);
 const FoundationLayout = lazy(
 	() => import("./pages/FoundationPage/FoundationLayout"),
 );
@@ -639,6 +642,7 @@ export const router = createBrowserRouter(
 
 					<Route path="/foundations" element={<RequireFoundations />}>
 						<Route index element={<FoundationsPage />} />
+						<Route path="new" element={<CreateFoundationPage />} />
 						<Route
 							path=":organization/:foundation"
 							element={<FoundationLayout />}

@@ -1,9 +1,11 @@
+import { PlusIcon } from "lucide-react";
 import { Link as RouterLink } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { AvatarDataSkeleton } from "#/components/Avatar/AvatarDataSkeleton";
+import { Button } from "#/components/Button/Button";
 import { Link } from "#/components/Link/Link";
 import { Margins } from "#/components/Margins/Margins";
 import {
@@ -35,6 +37,7 @@ type FoundationsPageViewProps = {
 	errors: readonly FoundationListError[];
 	isLoading: boolean;
 	showOrganizations: boolean;
+	canCreateFoundation: boolean;
 	now: Date;
 };
 
@@ -44,11 +47,23 @@ export const FoundationsPageView: React.FC<FoundationsPageViewProps> = ({
 	errors,
 	isLoading,
 	showOrganizations,
+	canCreateFoundation,
 	now,
 }) => {
 	return (
 		<Margins className="pb-12">
-			<PageHeader>
+			<PageHeader
+				actions={
+					canCreateFoundation && (
+						<Button asChild size="lg">
+							<RouterLink to="/foundations/new">
+								<PlusIcon />
+								New foundation
+							</RouterLink>
+						</Button>
+					)
+				}
+			>
 				<PageHeaderTitle>Foundations</PageHeaderTitle>
 				<PageHeaderSubtitle>
 					Shared Terraform infrastructure that templates attach to.
