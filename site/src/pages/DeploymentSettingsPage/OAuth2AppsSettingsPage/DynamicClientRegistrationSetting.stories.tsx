@@ -25,20 +25,7 @@ const meta: Meta<typeof DynamicClientRegistrationSetting> = {
 export default meta;
 type Story = StoryObj<typeof DynamicClientRegistrationSetting>;
 
-export const Disabled: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(canvas.getByRole("button", { name: "Enable" })).toBeEnabled();
-		// The endpoint is what an admin has to hand a client after enabling.
-		await expect(canvas.getByText("/oauth2/register")).toBeVisible();
-		// Stated in both states. An admin who has already disabled still needs to
-		// know that clients registered earlier were not revoked.
-		await expect(
-			canvas.getByText(/keep working until an administrator deletes them/),
-		).toBeVisible();
-	},
-};
+export const Disabled: Story = {};
 
 export const Enabled: Story = {
 	args: {

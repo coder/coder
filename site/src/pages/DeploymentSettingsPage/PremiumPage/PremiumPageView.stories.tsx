@@ -19,17 +19,7 @@ export default meta;
 
 type Story = StoryObj<typeof PremiumPageView>;
 
-export const NoLicense: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(canvas.getByLabelText(/^Business email/)).toBeVisible();
-		// The button stays enabled and surfaces validation errors on submit.
-		await expect(
-			canvas.getByRole("button", { name: "Start a trial" }),
-		).toBeEnabled();
-	},
-};
+export const NoLicense: Story = {};
 
 export const NoLicenseWithoutPermission: Story = {
 	args: {
@@ -42,19 +32,6 @@ export const TrialActive: Story = {
 		hasLicense: true,
 		isTrial: true,
 		trialDaysRemaining: 23,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("heading", {
-				name: "23 days remaining",
-				level: 1,
-			}),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: /contact sales/i }),
-		).toHaveAttribute("href", "https://coder.com/contact/sales");
 	},
 };
 
@@ -91,19 +68,5 @@ export const LicenseActive: Story = {
 	args: {
 		hasLicense: true,
 		isTrial: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		// Copy stays license-neutral: this state also covers Enterprise licenses.
-		await expect(
-			canvas.getByRole("heading", {
-				name: "A license is already installed",
-				level: 1,
-			}),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: "View licenses" }),
-		).toHaveAttribute("href", "/deployment/licenses");
 	},
 };

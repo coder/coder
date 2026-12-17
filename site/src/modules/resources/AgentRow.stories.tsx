@@ -602,6 +602,7 @@ export const LogsTabs: Story = {
 		});
 		await userEvent.click(installTab);
 
+		await canvas.findByRole("tab", { name: "Install Script", selected: true });
 		await canvas.findByText("install: pnpm install");
 	},
 };

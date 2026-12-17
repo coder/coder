@@ -22,7 +22,12 @@ import {
 } from "#/testHelpers/entities";
 import { SecretsPageView } from "./SecretsPageView";
 
-const visibleSecrets = MockUserSecrets.slice(0, 4);
+// Keep the relative timestamps stable across Pixel runs.
+const updatedAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
+const visibleSecrets = MockUserSecrets.slice(0, 4).map((secret) => ({
+	...secret,
+	updated_at: updatedAt,
+}));
 const PLACEHOLDER_INPUT = "placeholder input";
 
 const meta: Meta<typeof SecretsPageView> = {
@@ -176,7 +181,10 @@ export const CreateMutationErrorDisplay: Story = {
 	},
 };
 
+const pixelCapture = { pixel: { exclude: false } };
+
 export const EditDialogOpened: Story = {
+	parameters: pixelCapture,
 	play: async ({ canvasElement }) => {
 		const user = userEvent.setup();
 		const canvas = within(canvasElement);
@@ -269,6 +277,7 @@ const importSecretsValidationError = fn<
 });
 
 export const ImportSecretsValidationError: Story = {
+	parameters: pixelCapture,
 	args: {
 		onImportSecrets: importSecretsValidationError,
 	},
@@ -290,6 +299,7 @@ const importSecretsUnsupportedFile = fn<
 >(async () => MockImportedUserSecrets);
 
 export const ImportSecretsUnsupportedFile: Story = {
+	parameters: pixelCapture,
 	args: {
 		onImportSecrets: importSecretsUnsupportedFile,
 	},
@@ -328,6 +338,7 @@ const importSecretsTooLarge = fn<
 >(async () => MockImportedUserSecrets);
 
 export const ImportSecretsTooLarge: Story = {
+	parameters: pixelCapture,
 	args: {
 		onImportSecrets: importSecretsTooLarge,
 	},
@@ -356,6 +367,7 @@ const importSecretsParseError = fn<
 });
 
 export const ImportSecretsParseError: Story = {
+	parameters: pixelCapture,
 	args: {
 		onImportSecrets: importSecretsParseError,
 	},
@@ -373,6 +385,7 @@ export const ImportSecretsParseError: Story = {
 };
 
 export const ImportSecretsFileReadError: Story = {
+	parameters: pixelCapture,
 	beforeEach: () => {
 		const readAsText = spyOn(FileReader.prototype, "readAsText");
 		readAsText.mockImplementation(function (this: FileReader) {
@@ -414,7 +427,7 @@ export const ImportSecretsPending: Story = {
 
 const filePathDisabledSecrets = [
 	...visibleSecrets,
-	MockDisabledFileOnlyUserSecret,
+	{ ...MockDisabledFileOnlyUserSecret, updated_at: updatedAt },
 ];
 
 export const FilePathDisabledStatusAndCreate: Story = {

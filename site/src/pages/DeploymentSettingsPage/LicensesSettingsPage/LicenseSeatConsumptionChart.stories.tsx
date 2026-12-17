@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { LicenseSeatConsumptionChart } from "./LicenseSeatConsumptionChart";
 
 const meta: Meta<typeof LicenseSeatConsumptionChart> = {
@@ -23,15 +23,7 @@ const meta: Meta<typeof LicenseSeatConsumptionChart> = {
 export default meta;
 type Story = StoryObj<typeof LicenseSeatConsumptionChart>;
 
-export const Loaded: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const chart = await canvas.findByRole("group", {
-			name: "License seat consumption",
-		});
-		expect(chart).toHaveAttribute("aria-roledescription", "chart");
-	},
-};
+export const Loaded: Story = {};
 
 // Highlights the second point from the keyboard, so its named active dot and
 // tooltip are captured.

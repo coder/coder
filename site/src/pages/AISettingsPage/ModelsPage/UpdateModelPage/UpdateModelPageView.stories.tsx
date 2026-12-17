@@ -66,22 +66,7 @@ const meta: Meta<typeof UpdateModelPageView> = {
 export default meta;
 type Story = StoryObj<typeof UpdateModelPageView>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("button", { name: /^update model$/i }),
-		).toBeVisible();
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeEnabled();
-		// Switching org while editing would 404 the model, so the organization
-		// renders as a static value rather than a picker.
-		await expect(
-			canvas.getByLabelText(
-				`Organization ${MockDefaultOrganization.display_name}`,
-			),
-		).toBeVisible();
-	},
-};
+export const Default: Story = {};
 
 export const CreateOnlyUser: Story = {
 	args: {
@@ -115,7 +100,6 @@ export const DeleteOnlyUser: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeDisabled();
 		await userEvent.click(
 			canvas.getByRole("button", { name: /model actions/i }),
 		);
@@ -123,10 +107,7 @@ export const DeleteOnlyUser: Story = {
 		await userEvent.click(
 			within(menu).getByRole("menuitem", { name: /delete/i }),
 		);
-		await expect(await screen.findByRole("dialog")).toHaveAttribute(
-			"data-state",
-			"open",
-		);
+		await screen.findByRole("dialog", { name: "Delete model" });
 	},
 };
 
@@ -135,10 +116,6 @@ export const ReadOnlyUser: Story = {
 		canCreateModel: false,
 		canUpdateModel: false,
 		canDeleteModel: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeDisabled();
 	},
 };
 

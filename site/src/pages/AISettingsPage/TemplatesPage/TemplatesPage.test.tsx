@@ -113,6 +113,7 @@ describe("TemplatesPage", () => {
 		);
 
 		await user.clear(filter);
+		await user.keyboard("{Escape}");
 		const retrySwitch = await screen.findByRole("switch", { name: firstName });
 		await user.click(retrySwitch);
 		expect(retrySwitch).toBeDisabled();

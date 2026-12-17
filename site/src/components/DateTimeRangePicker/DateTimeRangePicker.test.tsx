@@ -217,14 +217,18 @@ it("applies a single day using the default full-day time span", async () => {
 
 	await user.click(screen.getByRole("combobox", { name: "Time range" }));
 	await user.click(await screen.findByRole("radio", { name: "Custom range" }));
-	await user.click(
-		await screen.findByRole("button", { name: /April 10th, 2026/ }),
-	);
 	const applyButton = screen.getByRole("button", { name: "Apply" });
-	expect(applyButton).toBeEnabled();
+	expect(applyButton).toBeDisabled();
+
+	await user.click(screen.getByRole("button", { name: /next month/i }));
+	await user.click(screen.getByRole("button", { name: /April 17th, 2026/ }));
+	await user.click(applyButton);
+	expect(onChange).not.toHaveBeenCalled();
+
+	await user.click(screen.getByRole("button", { name: /April 10th, 2026/ }));
 	await user.click(applyButton);
 
-	expect(onChange).toHaveBeenCalledWith({
+	expect(onChange).toHaveBeenCalledExactlyOnceWith({
 		start: new Date(2026, 3, 10, 0, 0, 0),
 		end: new Date(2026, 3, 10, 23, 59, 59),
 	});

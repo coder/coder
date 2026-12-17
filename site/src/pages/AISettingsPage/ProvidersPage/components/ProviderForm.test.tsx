@@ -15,6 +15,28 @@ import {
 	providerFormValuesToUpdate,
 } from "./providerFormApiMap";
 
+const { EditCopilot } = composeStories(stories);
+
+it("preserves the immutable Copilot provider name when saving edits", async () => {
+	const user = userEvent.setup();
+	const onSubmit = vi.fn<(values: ProviderFormValues) => void>();
+	render(<EditCopilot onSubmit={onSubmit} />);
+	await user.type(screen.getByLabelText(/^name/i), "-renamed");
+	await user.type(
+		screen.getByRole("textbox", { name: "Display name" }),
+		" updated",
+	);
+	await user.click(screen.getByRole("button", { name: "Update provider" }));
+	await waitFor(() =>
+		expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				name: "copilot",
+				displayName: "GitHub Copilot updated",
+			}),
+		),
+	);
+});
+
 describe("Claude Platform provider form", () => {
 	it.each(["", "workspace-key"])(
 		"submits with optional key %j and no auth mode",

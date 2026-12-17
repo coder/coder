@@ -50,6 +50,7 @@ export const OpenPicker: Story = {
 		});
 		await userEvent.click(button);
 		await screen.findByRole("searchbox", { name: "Search emojis and icons" });
+		await screen.findByRole("gridcell", { name: "grinning face" });
 	},
 };
 

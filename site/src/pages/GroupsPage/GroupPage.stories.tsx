@@ -425,7 +425,30 @@ export const WithMemberAIBudget: Story = {
 };
 
 export const AISpendTooltipWithGroupDefault: Story = {
-	parameters: WithMemberAIBudget.parameters,
+	parameters: {
+		features: ["aibridge"],
+		queries: [
+			groupQuery(MockGroupWithoutMembers),
+			groupMembersQuery({ users: [MockUserMember], count: 1 }),
+			membersSpendQuery([
+				{
+					...mockSpend,
+					user_id: MockUserMember.id,
+					group_spend_micros: 3_235_000_000,
+					group_budget: {
+						spend_limit_micros: 7_000_000_000,
+						limit_source: "group",
+					},
+				},
+			]),
+			permissionsQuery({ canUpdateGroup: true }),
+			{ key: meAISpendKey, data: mockUserAISpend },
+			{
+				key: groupAIBudget(MockGroupWithoutMembers.id).queryKey,
+				data: mockGroupBudget,
+			},
+		],
+	},
 	play: async ({ canvasElement }) => {
 		const header = await within(canvasElement).findByRole("columnheader", {
 			name: /AI spend/,
