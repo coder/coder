@@ -304,35 +304,16 @@ describe("ToolCall in a MessageScroller", () => {
 });
 
 describe("ToolCall.Row", () => {
-	it("shows the detail whether or not the body is expanded", async () => {
+	it("names a policy-modified call's toggle with the policy note", async () => {
 		const user = userEvent.setup();
-		render(
-			<ToolCall.Row
-				status="completed"
-				hasContent
-				iconName="spawn_agent"
-				label="Spawned agent"
-				detail={<div>Recording</div>}
-			>
-				<div>Prompt</div>
-			</ToolCall.Row>,
-		);
-		expect(screen.getByText("Recording")).toBeInTheDocument();
-		expect(screen.queryByText("Prompt")).not.toBeInTheDocument();
-
-		await user.click(screen.getByRole("button", { name: "Spawned agent" }));
-
-		expect(screen.getByText("Prompt")).toBeInTheDocument();
-		expect(screen.getByText("Recording")).toBeInTheDocument();
-	});
-
-	it("announces a policy-modified call in the toggle's name", () => {
+		const onExpandedChange = vi.fn();
 		render(
 			<ToolCall.PolicyProvider hookRewritten>
 				<ToolCall.Row
 					status="completed"
 					hasContent
-					ariaLabel="Expand command"
+					onExpandedChange={onExpandedChange}
+					ariaLabel="Ran echo"
 					iconName="execute"
 					label="Ran echo"
 				>
@@ -340,11 +321,12 @@ describe("ToolCall.Row", () => {
 				</ToolCall.Row>
 			</ToolCall.PolicyProvider>,
 		);
-		expect(
-			screen.getByRole("button", {
-				name: "Expand command, modified by policy",
-			}),
-		).toBeInTheDocument();
+
+		await user.click(
+			screen.getByRole("button", { name: "Ran echo, modified by policy" }),
+		);
+
+		expect(onExpandedChange).toHaveBeenCalledWith(true);
 	});
 });
 

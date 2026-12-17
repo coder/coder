@@ -95,3 +95,20 @@ export const Collapsible: Story = {
 		expect(canvas.queryByText("File contents")).not.toBeInTheDocument();
 	},
 };
+
+// The detail stays visible while the collapsed row hides its body.
+export const RowWithDetail: Story = {
+	render: () => (
+		<ToolCall.Row
+			status="completed"
+			hasContent
+			iconName="spawn_agent"
+			label="Spawned Workspace diagnostics"
+			detail={
+				<div className="mt-1.5 rounded-md border p-3">Recording preview</div>
+			}
+		>
+			<div className="mt-1.5 rounded-md border p-3">Subagent prompt</div>
+		</ToolCall.Row>
+	),
+};
