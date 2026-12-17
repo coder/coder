@@ -24,7 +24,6 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { ProductLogo } from "#/components/Icons/ProductLogo";
 import { Kbd, KbdGroup } from "#/components/Kbd/Kbd";
-import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { toast } from "#/components/Toaster/toast";
 import {
@@ -69,6 +68,7 @@ import {
 } from "../tree/DraggableChatTreeNode";
 import { getChatStatusDisplay } from "../tree/statusConfig";
 import { ChatDragAnnouncer } from "./ChatDragAnnouncer";
+import { ChatListScrollArea } from "./ChatListScrollArea";
 import { ChatDropArea } from "./ChatDropArea";
 import {
 	ChatSectionHeader,
@@ -598,19 +598,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			</nav>
 			<div className="relative min-h-0 flex-1 flex flex-col">
 				{!chatProjectsEnabled && chatsHeader}
-				<ScrollArea
-					className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:block!"
-					scrollBarClassName="w-1.5"
-					// The default 24px hit-target extends ~18px left of this narrow
-					// scrollbar, onto the row controls (actions menu, timestamp,
-					// indicators). Disable it so those controls stay clickable.
-					scrollThumbClassName="before:hidden"
-					viewportClassName={cn(
-						"mask-[linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
-						"[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
-						"sm:mask-none sm:[-webkit-mask-image:none]",
-					)}
-				>
+				<ChatListScrollArea>
 					<DragDropProvider
 						// The chat link is the drag handle, so a click and Enter must
 						// still open the chat.
@@ -812,7 +800,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							projectPinCount={pinnedProjects.length}
 						/>
 					</DragDropProvider>
-				</ScrollArea>
+				</ChatListScrollArea>
 			</div>
 			<UserSidebarFooter />
 		</div>
