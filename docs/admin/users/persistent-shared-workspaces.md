@@ -94,7 +94,7 @@ coder create oncall-sre/oncall-workspace \
 > [!TIP]
 > Design a dedicated template for the workspace with the tools your team needs pre-installed (for example, monitoring dashboards for on-call, test runners for QA).
 > Set `subdomain = true` on workspace apps so that shared users can access web-based tools without a 404.
-> See [Access workspace apps in shared workspaces](../../workspaces/share.md#access-workspace-apps-in-shared-workspaces).
+> Refer to [Access workspace apps in shared workspaces](../../workspaces/share.md#access-workspace-apps-in-shared-workspaces).
 
 ## 4. Share the workspace
 
@@ -220,9 +220,9 @@ Run `coder restart <workspace>` after removing a user or group.
 Group membership changes in your IdP are not reflected until the user logs out and back in.
 Group sync runs at login time, not on a polling schedule.
 Check the logs from `coderd`, the process that runs the control plane, with `CODER_LOG_FILTER=".*userauth.*|.*groups returned.*"` for details.
-See [Troubleshooting group sync](./idp-sync.md#troubleshooting-grouproleorganization-sync) for more information.
+Refer to [Troubleshooting group sync](./idp-sync.md#troubleshooting-grouproleorganization-sync) for more information.
 
-## Next steps
+## Learn more
 
 - [Shared Workspaces](../../workspaces/share.md): full reference for workspace sharing features and UI
 - [IdP Sync](./idp-sync.md): group, role, and organization sync configuration

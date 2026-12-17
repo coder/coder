@@ -8,7 +8,7 @@ For more information about how to use secrets and other security tips, visit our
 
 Use this guide to configure how templates make secrets available to Coder workspaces.
 To authenticate workspace provisioners with Coder, see the <a href="../../install/operate/provisioners/index.md#authentication">provisioners documentation</a>.
-For secret values that developers manage themselves, see [User secrets](../../workspaces/personalize/user-secrets.md).
+For secret values that developers manage themselves, refer to [User secrets](../../workspaces/personalize/user-secrets.md).
 
 ## Before you begin
 

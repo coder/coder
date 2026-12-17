@@ -13,7 +13,7 @@ Claude Desktop can list your running Coder workspaces, so you can connect to the
 ## Prerequisites
 
 - [Claude Desktop](https://claude.com/download) installed on your local machine.
-- The [Coder CLI](../ssh.md#install-the-cli) installed and on your `PATH`.
+- The Coder CLI, installed from the [Coder downloads page](https://coder.com/downloads) and on your `PATH`.
 - The Coder CLI authenticated with your deployment:
 
   ```sh
@@ -48,7 +48,7 @@ If your workspaces don't appear in Claude Desktop, check the following:
    Run `coder login <deployment-url>` if needed.
 1. The workspace is running.
 
-## Next steps
+## Learn more
 
 Claude Desktop connects to workspaces you already have.
 To explore other ways to use Claude with Coder:

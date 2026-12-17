@@ -607,12 +607,12 @@
 					"icon_path": "./images/icons/generic.svg",
 					"children": [
 						{
-							"title": "Create a workspace",
+							"title": "Create",
 							"description": "Create a workspace from a template in the dashboard, with the CLI, or through the API.",
 							"path": "./workspaces/manage/create.md"
 						},
 						{
-							"title": "Find and organize workspaces",
+							"title": "Find and organize",
 							"description": "Filter the workspaces list, mark favorites, and apply actions to several workspaces at once.",
 							"path": "./workspaces/manage/find-and-organize.md"
 						},
@@ -622,23 +622,23 @@
 							"path": "./workspaces/manage/start-stop-restart.md"
 						},
 						{
-							"title": "Update a workspace",
+							"title": "Update",
 							"description": "Move a workspace to the template's active version, turn on automatic updates, and change or repair its parameters.",
 							"path": "./workspaces/manage/update.md"
 						},
 						{
-							"title": "Rename or delete a workspace",
+							"title": "Rename or delete",
 							"description": "Rename a workspace when its template allows it, delete a workspace you no longer need, and orphan the resources of a broken workspace.",
 							"path": "./workspaces/manage/rename-or-delete.md"
 						},
 						{
-							"title": "Workspace schedules",
+							"title": "Schedule",
 							"description": "Control cloud costs by scheduling when your Coder workspaces automatically start and stop.",
 							"path": "./workspaces/manage/schedule.md",
 							"icon_path": "./images/icons/stopwatch.svg"
 						},
 						{
-							"title": "Workspace page tour",
+							"title": "Page tour",
 							"description": "Reference for the controls, banners, settings, and panels on a workspace page in the Coder dashboard.",
 							"path": "./workspaces/manage/page-tour.md"
 						}
@@ -657,7 +657,7 @@
 							"icon_path": "./images/icons/computer-code.svg",
 							"children": [
 								{
-									"title": "Coder Desktop Connect and sync",
+									"title": "Connect and sync",
 									"description": "Use Coder Desktop to connect to workspaces and sync their code and files to your local machine.",
 									"path": "./workspaces/access/desktop/connect-sync.md"
 								}
@@ -847,24 +847,24 @@
 					"icon_path": "./images/icons/container.svg",
 					"children": [
 						{
-							"title": "Use dev containers",
+							"title": "Use",
 							"description": "Access and work inside dev containers in your Coder workspace over SSH, your IDE, or the web terminal.",
 							"path": "./workspaces/devcontainers/use.md"
 						},
 						{
-							"title": "Customize dev containers",
+							"title": "Customize",
 							"description": "Configure custom agent names, apps, and display options in devcontainer.json.",
 							"path": "./workspaces/devcontainers/customize.md"
 						},
 						{
-							"title": "Troubleshoot dev containers",
+							"title": "Troubleshoot",
 							"description": "Diagnose and resolve common issues with dev containers in your Coder workspace.",
 							"path": "./workspaces/devcontainers/troubleshoot.md"
 						}
 					]
 				},
 				{
-					"title": "Troubleshoot workspaces",
+					"title": "Troubleshoot",
 					"description": "Fix common problems when a Coder workspace won't start, won't connect, or stops unexpectedly.",
 					"path": "./workspaces/troubleshoot.md",
 					"icon_path": "./images/icons/wrench.svg"

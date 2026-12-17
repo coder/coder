@@ -39,7 +39,7 @@ This needs no change to your template.
    The command opens the same sign-in flow as `claude auth login` and prints a token when you approve access.
    Claude Code doesn't save the token.
    The token lasts one year, and it can't start Remote Control sessions or load claude.ai connectors.
-   It belongs to your Claude account, so don't share it: Anthropic's [terms](https://code.claude.com/docs/en/legal-and-compliance) don't allow sharing account credentials.
+   It belongs to your Claude account, so don't share it.
    Refer to Anthropic's [long-lived token documentation](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) for its requirements and limits.
 
 1. Copy the token.

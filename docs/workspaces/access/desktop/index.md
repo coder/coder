@@ -362,7 +362,7 @@ If you encounter issues not covered here:
 
 </div>
 
-## Next steps
+## Learn more
 
 - [Coder Connect and file sync](./connect-sync.md)
 - [Compare port forwarding methods](../port-forwarding.md)

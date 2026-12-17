@@ -122,7 +122,6 @@ To delegate work to an agent that runs in the Coder control plane instead of in 
 ### Authenticate Claude Code for every user
 
 A Claude subscription token belongs to one person.
-Anthropic's [terms](https://code.claude.com/docs/en/legal-and-compliance) don't allow sharing account credentials, so don't set one subscription token for every user of a template.
 Each developer can store their own token as a [user secret](../../workspaces/cli-tools/claude-code.md#use-a-long-lived-token).
 
 To give every user access with your organization's credentials, set one of these inputs on the [Claude Code module](https://registry.coder.com/modules/coder/claude-code):

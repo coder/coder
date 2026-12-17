@@ -285,7 +285,7 @@ Coder creates `FEATURE_CODE_SERVER_OPTION_PORT=9090`, which you can reference in
 }
 ```
 
-## Next steps
+## Learn more
 
 - [Use dev containers](./use.md): SSH, IDE integration, and port forwarding
 - [Troubleshoot dev containers](./troubleshoot.md): Diagnose common issues

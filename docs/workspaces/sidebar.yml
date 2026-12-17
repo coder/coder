@@ -10,5 +10,5 @@ children:
   - title: Shared workspaces
     path: ./share.md
   - folder: devcontainers
-  - title: Troubleshoot workspaces
+  - title: Troubleshoot
     path: ./troubleshoot.md

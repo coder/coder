@@ -158,10 +158,10 @@ To adjust the SSH connection timeout, use `coder.sshConfig`.
 
 You can add extensions to VS Code in your workspace in several ways:
 
-1. Use the [public extension marketplaces](#use-the-public-extensions-marketplaces) with Code Web (code-server).
-1. Install an extension [from its `vsix` file at the command line](#install-extensions-using-a-vsix-file-at-the-command-line).
-1. Install an extension [from a marketplace at the command line](#install-from-a-marketplace-at-the-command-line).
-1. Ask your template administrator to [add extensions to the workspace image](../../../../templates/extending-templates/web-ides.md#add-vs-code-extensions-to-custom-images).
+- Use the [public extension marketplaces](#use-the-public-extensions-marketplaces) with Code Web (code-server).
+- Install an extension [from its `vsix` file at the command line](#install-extensions-using-a-vsix-file-at-the-command-line).
+- Install an extension [from a marketplace at the command line](#install-from-a-marketplace-at-the-command-line).
+- Ask your template administrator to [add extensions to the workspace image](../../../../templates/extending-templates/web-ides.md#add-vs-code-extensions-to-custom-images).
 
 <a id="using-the-public-extensions-marketplaces"></a>
 

@@ -198,7 +198,7 @@ This is commonly used for [web IDEs](../workspaces/access/ides/web/index.md) suc
 
 We installed code-server in the `startup_script` argument.
 To add code-server to the workspace, make it available in the workspace with a `coder_app` resource.
-See [web IDEs](../workspaces/access/ides/web/index.md) for more examples:
+Refer to [web IDEs](../workspaces/access/ides/web/index.md) for more examples:
 
 ```tf
 resource "coder_app" "code-server" {

@@ -15,38 +15,7 @@ To route Zed's language model requests through AI Gateway, refer to the [Zed cli
 Use the Coder CLI to log in and configure SSH, then connect to your workspace with Zed:
 
 1. [Install Zed](https://zed.dev/docs/).
-1. Install the Coder CLI:
-
-   <div class="tabs">
-
-   ### Linux/macOS
-
-   The install script is the fastest way to install Coder on Linux/macOS:
-
-   ```sh
-   curl -fsSL https://coder.com/install.sh | sh
-   ```
-
-   For standalone binaries, system packages, and other installation methods, visit the [Coder downloads page](https://coder.com/downloads).
-
-   ### Windows
-
-   Download the Windows installer (`.exe`) or standalone binary (`.zip`) from the [Coder downloads page](https://coder.com/downloads).
-
-   ![Windows setup wizard](../../../images/install/windows-installer.png)
-
-   Alternatively, you can use the [`winget`](https://learn.microsoft.com/en-us/windows/package-manager/winget/#use-winget) package manager to install Coder:
-
-   ```ps1
-   winget install Coder.Coder
-   ```
-
-   </div>
-
-   For more ways to install the CLI, refer to [Install the CLI](../ssh.md#install-the-cli).
-
-   For more ways to install the CLI, refer to [Install Coder](../../../install/index.md).
-
+1. Install the Coder CLI from the [Coder downloads page](https://coder.com/downloads).
 1. Log in to your Coder deployment and authenticate when prompted:
 
    ```sh
@@ -70,4 +39,4 @@ Use the Coder CLI to log in and configure SSH, then connect to your workspace wi
    ![Zed open remote project](../../../images/zed/zed-ssh-open-remote.png)
 
 > [!NOTE]
-> If you have suggestions or run into issues, [create a GitHub issue](https://github.com/coder/coder/issues) or share in the [Coder Discord](https://discord.gg/coder).
+> If you have suggestions or find any issues, [reach out to us for help](../../../support/index.md).

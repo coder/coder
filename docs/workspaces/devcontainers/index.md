@@ -14,7 +14,7 @@ For workspaces without Docker, administrators can configure [Envbuilder](../../a
 > Envbuilder is in **maintenance mode** with no new features planned.
 >
 > The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../../admin/integrations/devcontainers/integration.md).
-> To find the best approach for your deployment, ask in the [Coder Discord server](https://discord.gg/coder).
+> To find the best approach for your deployment, [reach out to us for help](../../support/index.md).
 
 <!-- Separate the alerts so they render as two blocks. -->
 
@@ -126,7 +126,7 @@ You can also set a [custom agent name](./customize.md#custom-agent-name) in your
   For single-container dev containers, use `coder port-forward` to access ports directly on the sub-agent.
 - Some advanced dev container features might have limited support
 
-## Next steps
+## Learn more
 
 - [Use dev containers](./use.md): SSH, IDE integration, and port forwarding
 - [Customize dev containers](./customize.md): Custom agent names, apps, and display options

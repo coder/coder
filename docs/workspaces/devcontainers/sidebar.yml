@@ -1,9 +1,9 @@
 title: Dev Containers
 path: ./index.md
 children:
-  - title: Use dev containers
+  - title: Use
     path: ./use.md
-  - title: Customize dev containers
+  - title: Customize
     path: ./customize.md
-  - title: Troubleshoot dev containers
+  - title: Troubleshoot
     path: ./troubleshoot.md

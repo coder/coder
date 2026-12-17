@@ -1,5 +1,5 @@
 ---
-title: Start, stop, and restart
+title: Start, stop, and restart a workspace
 description: Start, stop, and restart a workspace from the dashboard, the CLI, or the API.
 ---
 

@@ -276,7 +276,7 @@ With autostart enabled:
 The [Docker (Dev Containers)](../../../../examples/templates/docker-devcontainer) starter template demonstrates Dev Containers integration using Docker-in-Docker.
 It includes the `devcontainers-cli` module, `git-clone` module, and the `coder_devcontainer` resource.
 
-## Next Steps
+## Learn more
 
 - [Dev Containers Integration](../../../workspaces/devcontainers/index.md)
 - [Customize dev containers](../../../workspaces/devcontainers/customize.md)

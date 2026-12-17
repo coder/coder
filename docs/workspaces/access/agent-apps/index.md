@@ -11,7 +11,7 @@ Use the apps in this group on your computer to work in your Coder workspaces.
 
 Before you set up an agent app:
 
-- [Install the Coder CLI](../ssh.md#install-the-cli) and sign in with `coder login <deployment-url>`.
+- Install the Coder CLI from the [Coder downloads page](https://coder.com/downloads), and sign in with `coder login <deployment-url>`.
 - Start the workspace that you want the app to use.
 
 To run an AI coding agent from a terminal inside the workspace instead, refer to [Use CLI tools in your workspace](../../cli-tools/index.md).

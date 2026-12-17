@@ -121,7 +121,7 @@ For the requirements, procedure, and archive contents, refer to [JetBrains Toolb
 With Coder plugin version 0.9.4 or earlier, capture the Toolbox logs as described above and [generate a Coder support bundle with the CLI](../../../../support/support-bundle.md#generate-with-the-cli).
 Upgrading Toolbox alone doesn't add bundle collection to those plugin versions.
 
-If you still have trouble, [create a GitHub issue](https://github.com/coder/coder/issues) or ask in the [Coder Discord](https://discord.gg/coder).
+If you still have trouble, [reach out to us for help](../../../../support/index.md).
 
 ## JetBrains Gateway
 
