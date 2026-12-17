@@ -1704,6 +1704,10 @@ RACE_PARALLEL_TESTS := $(or $(TEST_NUM_PARALLEL_TESTS),4)
 GOTEST_TIMEOUT := $(or $(TEST_TIMEOUT),25m)
 GOTEST_FLAGS = -tags=testsmallbatch -v -timeout $(GOTEST_TIMEOUT) -p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS)
 
+ifdef PROFILE_EXEC
+GOTEST_FLAGS += -exec 'python3 $(PROFILE_EXEC)'
+endif
+
 # The most common use is to set TEST_COUNT=1 to avoid Go's test cache.
 ifdef TEST_COUNT
 GOTEST_FLAGS += -count=$(TEST_COUNT)
