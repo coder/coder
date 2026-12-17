@@ -676,6 +676,7 @@ type sqlcQuerier interface {
 	// a saturated pool's refused high-priority rows cannot crowd the other pool's
 	// candidates out of the limit.
 	GetChatWorkerAcquisitionCandidates(ctx context.Context, arg GetChatWorkerAcquisitionCandidatesParams) ([]GetChatWorkerAcquisitionCandidatesRow, error)
+	GetChatWorkerStartupState(ctx context.Context) (GetChatWorkerStartupStateRow, error)
 	// Returns the global TTL for chat workspaces as a Go duration string.
 	// Returns "0s" (disabled) when no value has been configured.
 	GetChatWorkspaceTTL(ctx context.Context) (string, error)

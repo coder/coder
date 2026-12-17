@@ -4149,6 +4149,21 @@ func (mr *MockStoreMockRecorder) GetChatWorkerAcquisitionCandidates(ctx, arg any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatWorkerAcquisitionCandidates", reflect.TypeOf((*MockStore)(nil).GetChatWorkerAcquisitionCandidates), ctx, arg)
 }
 
+// GetChatWorkerStartupState mocks base method.
+func (m *MockStore) GetChatWorkerStartupState(ctx context.Context) (database.GetChatWorkerStartupStateRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatWorkerStartupState", ctx)
+	ret0, _ := ret[0].(database.GetChatWorkerStartupStateRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatWorkerStartupState indicates an expected call of GetChatWorkerStartupState.
+func (mr *MockStoreMockRecorder) GetChatWorkerStartupState(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatWorkerStartupState", reflect.TypeOf((*MockStore)(nil).GetChatWorkerStartupState), ctx)
+}
+
 // GetChatWorkspaceTTL mocks base method.
 func (m *MockStore) GetChatWorkspaceTTL(ctx context.Context) (string, error) {
 	m.ctrl.T.Helper()
