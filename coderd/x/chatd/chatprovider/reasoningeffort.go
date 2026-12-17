@@ -46,9 +46,10 @@ type ReasoningEfforts struct {
 }
 
 // ReasoningEffortsForModel returns the reasoning effort setting of a model on
-// an AI provider of the given type. The setting is empty, and calls send no
-// effort, when the config sets no default, when it turns reasoning off, and
-// when the model capability data says the model does not reason.
+// an AI provider of the given type. The default level is the one the config
+// sets, else the one the model capability data gives the model. The setting is
+// empty, and calls send no effort, when neither gives a level, when the config
+// turns reasoning off, and when the data says the model does not reason.
 func ReasoningEffortsForModel(
 	providerType database.AIProviderType,
 	model string,
@@ -58,18 +59,43 @@ func ReasoningEffortsForModel(
 }
 
 func reasoningEfforts(model modelReasoning, config codersdk.ChatModelCallConfig) ReasoningEfforts {
-	setting := DropReasoningSettingsWhenOff(config).ReasoningEffort
-	if setting == nil || setting.Default == nil || !IsValidReasoningEffort(*setting.Default) {
+	if !ptr.NilToDefault(config.Capabilities.Reasoning, true) {
 		return ReasoningEfforts{}
 	}
+	effort := model.DefaultReasoningEffort
+	switch {
+	case config.ReasoningEffort != nil && config.ReasoningEffort.Default != nil:
+		effort = *config.ReasoningEffort.Default
+	case pinsThinkingDepth(config.ProviderOptions):
+		effort = ""
+	}
 	selectable := acceptedReasoningEfforts(model, config.Capabilities)
-	if len(selectable) == 0 {
+	if !IsValidReasoningEffort(effort) || len(selectable) == 0 {
 		return ReasoningEfforts{}
 	}
 	return ReasoningEfforts{
 		Selectable: selectable,
-		Default:    nearestReasoningEffort(*setting.Default, selectable),
+		Default:    nearestReasoningEffort(effort, selectable),
 	}
+}
+
+// pinsThinkingDepth reports whether options state how deep the model thinks
+// in a provider's own terms. The model capability data's default stays out of
+// such a config: an effort replaces an Anthropic thinking budget and a Google
+// thinking level, and a Google thinking budget wins over it.
+func pinsThinkingDepth(options *codersdk.ChatModelProviderOptions) bool {
+	if options == nil {
+		return false
+	}
+	if options.Anthropic != nil && options.Anthropic.Thinking != nil &&
+		options.Anthropic.Thinking.BudgetTokens != nil {
+		return true
+	}
+	if options.Google == nil || options.Google.ThinkingConfig == nil {
+		return false
+	}
+	thinking := options.Google.ThinkingConfig
+	return thinking.ThinkingBudget != nil || thinking.ThinkingLevel != nil
 }
 
 // moveReasoningEffortMax returns config with the deprecated

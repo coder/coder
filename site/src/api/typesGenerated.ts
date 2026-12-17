@@ -3634,8 +3634,8 @@ export interface ChatModelCallConfig {
 	readonly top_k?: number;
 	readonly presence_penalty?: number;
 	readonly frequency_penalty?: number;
-	readonly reasoning_effort?: ChatModelReasoningEffortConfig;
 	readonly capabilities?: ChatModelCapabilities;
+	readonly reasoning_effort?: ChatModelReasoningEffortConfig;
 	readonly openai_config?: ChatModelOpenAIConfig;
 	readonly provider_options?: ChatModelProviderOptions;
 }
@@ -3861,6 +3861,11 @@ export const ChatModelProviderUnavailableReasons: ChatModelProviderUnavailableRe
  * ChatModelReasoningEffortConfig configures the reasoning effort of a model.
  */
 export interface ChatModelReasoningEffortConfig {
+	/**
+	 * The level a request uses when the user selects no level. When unset,
+	 * Coder uses the default level that its model data gives the model, unless
+	 * a provider option sets a thinking budget or a thinking level.
+	 */
 	readonly default?: string;
 	/**
 	 * @deprecated list the levels a user may select in

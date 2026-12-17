@@ -505,61 +505,6 @@ export const EditUpdateEnabledOnProviderChange: Story = {
 	},
 };
 
-export const ReasoningEffortInProviderConfiguration: Story = {
-	args: {
-		selectedProviderState: MockAnthropicProviderState,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: /provider configuration/i }),
-		);
-		const thinkingBudget = canvas.getByLabelText(/thinking budget tokens/i);
-		const defaultSelect = canvas.getByRole("combobox", {
-			name: /default reasoning effort/i,
-		});
-		await expect(defaultSelect).toBeVisible();
-		await expect(thinkingBudget.compareDocumentPosition(defaultSelect)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING,
-		);
-		await expect(defaultSelect).toHaveTextContent("Not set");
-
-		await userEvent.type(canvas.getByLabelText(/model identifier/i), "gpt-5");
-		await userEvent.type(canvas.getByLabelText(/context limit/i), "200000");
-
-		await userEvent.click(defaultSelect);
-		for (const option of [
-			"None",
-			"Minimal",
-			"Low",
-			"Medium",
-			"High",
-			"Xhigh",
-			"Max",
-		]) {
-			await expect(
-				await screen.findByRole("option", { name: option }),
-			).toBeInTheDocument();
-		}
-		await userEvent.click(
-			await screen.findByRole("option", { name: "Medium" }),
-		);
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "Medium" })).toBeNull();
-		});
-
-		await userEvent.click(canvas.getByRole("button", { name: /add model/i }));
-		await expect(args.onCreateModel).toHaveBeenCalledWith(
-			expect.objectContaining({
-				model_config: expect.objectContaining({
-					reasoning_effort: { default: "medium" },
-				}),
-			}),
-		);
-	},
-};
-
 export const AcceptedReasoningEfforts: Story = {
 	args: {
 		editingModel: mockGPT5WithAcceptedEfforts,
@@ -588,7 +533,7 @@ export const AcceptedReasoningEffortsReadOnly: Story = {
 	},
 };
 
-export const AcceptedReasoningEffortsHiddenWhileReasoningOff: Story = {
+export const ReasoningEffortsHiddenWhileReasoningOff: Story = {
 	args: {
 		editingModel: mockGPT5WithAcceptedEfforts,
 	},

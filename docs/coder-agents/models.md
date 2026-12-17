@@ -252,8 +252,10 @@ These options apply to all providers:
 | Presence Penalty      | Penalizes tokens that have already appeared in the conversation.                                 |
 | Frequency Penalty     | Penalizes tokens proportional to how often they have appeared.                                   |
 
-**Default Reasoning Effort** is the level that applies when the user has not selected one.
+**Default Reasoning Effort** is the level that applies when the user hasn't selected one.
+To set it, expand **Advanced** in the model form.
 It accepts `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
+Leave it on **Auto** to let Coder detect the default level of the model.
 
 Some models don't accept every level.
 Coder detects the levels that a model accepts from model data that ships with each Coder release.
@@ -280,7 +282,7 @@ Users can select every accepted level.
 
 A level that users can't select moves to the next selectable level above it.
 If no selectable level is above it, the level moves to the highest selectable level.
-Coder applies this rule to **Default Reasoning Effort**.
+Coder applies this rule to **Default Reasoning Effort**, and to a default level that Coder detects.
 Coder also applies it to a level that a user selected before the selectable levels changed, and to a level that an API request sets on a chat.
 
 The detection can be wrong for a model released after your Coder version, or for a model behind a gateway that accepts other levels.
@@ -290,7 +292,14 @@ Leave the field empty to keep **Auto**, which uses the detection.
 Coder doesn't check your selection against the model, so requests might fail if you select a level that the model rejects.
 To stop users from selecting a level that the model accepts, such as the highest one, leave that level out of your selection.
 
-Users can select a level only when **Default Reasoning Effort** is set.
+Coder detects the default level of a model from the same model data, and Coder finds the model in the data in the same way.
+Coder uses the detected level when **Default Reasoning Effort** is **Auto**, unless a thinking option of the model already sets how much the model thinks.
+Those options are **Thinking Budget Tokens** for an Anthropic or AWS Bedrock provider, and **Thinking Config Thinking Budget** and **Thinking Config Thinking Level** for a Google provider.
+
+Users can select a level only when the model has a default level.
+When **Default Reasoning Effort** is **Auto** and Coder uses no detected level, Coder sends no reasoning effort, and users can't select one.
+To let users select a level for such a model, set **Default Reasoning Effort** to a level.
+
 When you edit a saved model, the **Accepted Reasoning Efforts** field has a note with the levels that users can select with the saved settings.
 To see the levels after you change a setting, save the model and open it again.
 
@@ -312,7 +321,8 @@ To override the detection for a model, expand **Advanced** in the model form and
   Coder sends no reasoning effort and no Gemini thinking configuration.
   Coder also sends no **Thinking Budget Tokens**, **Reasoning Mode**, **Reasoning Summary**, or thinking options in the [Google](#google) table.
   Coder keeps the saved values.
-  The model form hides **Accepted Reasoning Efforts** and shows it again, with your selection, when you set **Reasoning** to **Auto** or **On**.
+  The model form hides **Accepted Reasoning Efforts** and **Default Reasoning Effort**.
+  The form shows both fields again, with your selections, when you set **Reasoning** to **Auto** or **On**.
   Users can't select a reasoning effort for the model.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder sends **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_tokens`.

@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { type FormikContextType, getIn } from "formik";
 import { InfoIcon } from "lucide-react";
-import { Fragment, useId } from "react";
+import { useId } from "react";
 import { useQuery } from "react-query";
 import {
 	type FieldSchema,
@@ -88,8 +88,6 @@ export const unitSuffixClassName =
 	"text-xs text-content-secondary group-has-[input:disabled]/input-group:text-content-disabled";
 
 const acceptedEffortsField = "capabilities.reasoning_efforts";
-
-const defaultEffortField = "reasoning_effort.default";
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -635,7 +633,6 @@ type ModelConfigFieldsProps = {
 	form: FormikContextType<ModelFormValues>;
 	fieldErrors: ModelConfigFormBuildResult["fieldErrors"];
 	disabled: boolean;
-	children?: React.ReactNode;
 };
 
 /**
@@ -650,7 +647,6 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	form,
 	fieldErrors,
 	disabled,
-	children,
 }) => {
 	const normalized = normalizeProvider(provider);
 	const resolved = resolveProvider(normalized);
@@ -678,59 +674,28 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 				const fieldKey = `config.${toFormFieldKey(resolved, field.json_name)}`;
 				const errorKey = toFormFieldKey(resolved, field.json_name);
 				return (
-					<Fragment key={fieldKey}>
-						<div className={colSpanClass[colSpan(field)]}>
-							<SchemaField
-								field={field}
-								fieldKey={fieldKey}
-								errorKey={errorKey}
-								form={form}
-								fieldErrors={fieldErrors}
-								disabled={
-									disabled || isFieldConflictDisabled(field, fieldValueByName)
-								}
-							/>
-						</div>
-						{field.json_name === "thinking.budget_tokens" && children}
-					</Fragment>
+					<div key={fieldKey} className={colSpanClass[colSpan(field)]}>
+						<SchemaField
+							field={field}
+							fieldKey={fieldKey}
+							errorKey={errorKey}
+							form={form}
+							fieldErrors={fieldErrors}
+							disabled={
+								disabled || isFieldConflictDisabled(field, fieldValueByName)
+							}
+						/>
+					</div>
 				);
 			})}
-			{!sorted.some((field) => field.json_name === "thinking.budget_tokens") &&
-				children}
 		</div>
 	);
 };
 
-/** Default reasoning effort select, outside Advanced. */
-export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
-	provider,
-	form,
-	fieldErrors,
-	disabled,
-}) => {
-	const field = getVisibleGeneralFields(provider).find(
-		({ json_name }) => json_name === defaultEffortField,
-	);
-	if (!field) {
-		return null;
-	}
-
-	return (
-		<SelectField
-			form={form}
-			fieldErrors={fieldErrors}
-			disabled={disabled}
-			fieldKey="config.reasoningEffort.default"
-			errorKey="reasoningEffort.default"
-			label={snakeToPrettyLabel(field)}
-			description={field.description}
-			options={field.enum ?? []}
-			placeholderLabel="Not set"
-		/>
-	);
-};
-
-/** See ReasoningEffortConfigFields for the default reasoning effort. */
+/**
+ * The general schema fields visible for the given provider. The reasoning
+ * effort fields are hidden while Reasoning is Off, where they have no effect.
+ */
 export const GeneralModelConfigFields: React.FC<
 	ModelConfigFieldsProps & {
 		/**
@@ -746,8 +711,10 @@ export const GeneralModelConfigFields: React.FC<
 		getIn(form.values, "config.capabilities.reasoning") === "false";
 	const fields = getVisibleGeneralFields(provider).filter(
 		({ json_name }) =>
-			json_name !== defaultEffortField &&
-			!(reasoningOff && json_name === acceptedEffortsField),
+			!(
+				reasoningOff &&
+				[acceptedEffortsField, "reasoning_effort.default"].includes(json_name)
+			),
 	);
 
 	return (
@@ -759,11 +726,6 @@ export const GeneralModelConfigFields: React.FC<
 					.join(".");
 				const fieldKey = `config.${camelName}`;
 
-				// The tri-state switch cannot shrink below its three labels, so in
-				// the two-column phone layout adjacent switches collide; give each
-				// one the full row there.
-				const isSegmented =
-					field.input_type === "select" && field.type === "boolean";
 				const selectableEfforts =
 					field.json_name === acceptedEffortsField
 						? selectableReasoningEfforts
@@ -774,7 +736,10 @@ export const GeneralModelConfigFields: React.FC<
 						className={cn(
 							"min-w-0",
 							colSpanClass[colSpan(field)],
-							isSegmented && "col-span-2 sm:col-span-1",
+							// In the two-column phone layout adjacent tri-state switches
+							// collide and a dropdown's label wraps, so a select takes the
+							// full row there.
+							field.input_type === "select" && "col-span-2 sm:col-span-1",
 							// Selected values render as a row of badges, which needs
 							// more than one column at every width.
 							field.input_type === "multiselect" && "col-span-2",

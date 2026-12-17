@@ -50,24 +50,6 @@
 				"input_type": "input"
 			},
 			{
-				"json_name": "reasoning_effort.default",
-				"go_name": "ReasoningEffort.Default",
-				"type": "string",
-				"description": "Reasoning effort used when the user has not selected one",
-				"label": "Default Reasoning Effort",
-				"required": false,
-				"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
-				"input_type": "select"
-			},
-			{
-				"json_name": "reasoning_effort.max",
-				"go_name": "ReasoningEffort.Max",
-				"type": "string",
-				"required": false,
-				"input_type": "input",
-				"hidden": true
-			},
-			{
 				"json_name": "capabilities.reasoning",
 				"go_name": "Capabilities.Reasoning",
 				"type": "boolean",
@@ -97,6 +79,25 @@
 				"unset_label": "Auto",
 				"required": false,
 				"input_type": "select"
+			},
+			{
+				"json_name": "reasoning_effort.default",
+				"go_name": "ReasoningEffort.Default",
+				"type": "string",
+				"description": "Reasoning effort used when the user has not selected one (Auto detects the model's default from the model identifier)",
+				"label": "Default Reasoning Effort",
+				"unset_label": "Auto",
+				"required": false,
+				"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+				"input_type": "select"
+			},
+			{
+				"json_name": "reasoning_effort.max",
+				"go_name": "ReasoningEffort.Max",
+				"type": "string",
+				"required": false,
+				"input_type": "input",
+				"hidden": true
 			},
 			{
 				"json_name": "openai_config.use_responses_api",

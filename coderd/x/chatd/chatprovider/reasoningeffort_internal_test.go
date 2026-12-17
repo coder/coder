@@ -189,6 +189,88 @@ func TestReasoningEfforts_AcceptedLevels(t *testing.T) {
 	}
 }
 
+// TestReasoningEfforts_Default checks which level a call sends when the user
+// selects none: the config's default, else the model capability data's, which
+// stays out of a config that states the thinking depth in a provider's own
+// terms.
+func TestReasoningEfforts_Default(t *testing.T) {
+	t.Parallel()
+
+	model := modelReasoning{
+		Capabilities: modelcaps.Capabilities{
+			Reasoning:              true,
+			ReasoningEfforts:       []string{"low", "medium", "high"},
+			DefaultReasoningEffort: "medium",
+		},
+		Known: true,
+	}
+	anthropicBudget := &codersdk.ChatModelProviderOptions{
+		Anthropic: &codersdk.ChatModelAnthropicProviderOptions{
+			Thinking: &codersdk.ChatModelAnthropicThinkingOptions{BudgetTokens: new(int64(2048))},
+		},
+	}
+	google := func(thinking codersdk.ChatModelGoogleThinkingConfig) *codersdk.ChatModelProviderOptions {
+		return &codersdk.ChatModelProviderOptions{
+			Google: &codersdk.ChatModelGoogleProviderOptions{ThinkingConfig: &thinking},
+		}
+	}
+
+	tests := []struct {
+		name   string
+		config codersdk.ChatModelCallConfig
+		want   string
+	}{
+		{name: "ModelData", want: "medium"},
+		{
+			name:   "ConfigOverModelData",
+			config: codersdk.ChatModelCallConfig{ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("low")}},
+			want:   "low",
+		},
+		{
+			name:   "ReasoningOff",
+			config: codersdk.ChatModelCallConfig{Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(false)}},
+		},
+		{name: "AnthropicThinkingBudget", config: codersdk.ChatModelCallConfig{ProviderOptions: anthropicBudget}},
+		{
+			name: "GoogleThinkingBudget",
+			config: codersdk.ChatModelCallConfig{
+				ProviderOptions: google(codersdk.ChatModelGoogleThinkingConfig{ThinkingBudget: new(int64(2048))}),
+			},
+		},
+		{
+			name: "GoogleThinkingLevel",
+			config: codersdk.ChatModelCallConfig{
+				ProviderOptions: google(codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("low")}),
+			},
+		},
+		{
+			name: "GoogleIncludeThoughtsStatesNoDepth",
+			config: codersdk.ChatModelCallConfig{
+				ProviderOptions: google(codersdk.ChatModelGoogleThinkingConfig{IncludeThoughts: new(false)}),
+			},
+			want: "medium",
+		},
+		{
+			name: "ConfigOverThinkingBudget",
+			config: codersdk.ChatModelCallConfig{
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("low")},
+				ProviderOptions: anthropicBudget,
+			},
+			want: "low",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := reasoningEfforts(model, tt.config)
+			require.Equal(t, tt.want, got.Default)
+			require.Equal(t, tt.want != "", len(got.Selectable) > 0, "users select a level only where a call sends one")
+		})
+	}
+}
+
 func TestGoogleThinkingLevel(t *testing.T) {
 	t.Parallel()
 
