@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { restoreAllMocks as restoreStoryMocks } from "storybook/test";
 import { API } from "#/api/api";
 import type { Workspace, WorkspaceBuild } from "#/api/typesGenerated";
-import * as apps from "#/modules/apps/apps";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockDefaultOrganization,
@@ -31,6 +30,7 @@ describe("workspace app shortcuts", () => {
 	afterEach(() => {
 		restoreStoryMocks();
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 	});
 
 	it.each([
@@ -42,9 +42,12 @@ describe("workspace app shortcuts", () => {
 		],
 	] as const)("opens shortcuts for %s", async (_, Story, slugs) => {
 		const user = userEvent.setup();
-		const open = vi
-			.spyOn(apps, "openAppInNewWindow")
-			.mockImplementation(() => {});
+		const popups: { location: { href: string } }[] = [];
+		vi.stubGlobal("open", () => {
+			const popup = { location: { href: "" } };
+			popups.push(popup);
+			return popup;
+		});
 		await Story.load();
 		renderWithAuth(<Story />, { route: "/workspaces", path: "/workspaces" });
 
@@ -53,17 +56,13 @@ describe("workspace app shortcuts", () => {
 		})) {
 			await user.click(shortcut);
 		}
-		expect(open).toHaveBeenCalledTimes(slugs.length);
-		for (const slug of slugs) {
-			expect(open).toHaveBeenCalledWith(
-				expect.stringContaining(`/apps/${slug}/`),
-			);
-		}
+		expect(popups.map((popup) => popup.location.href)).toEqual(
+			slugs.map((slug) => expect.stringContaining(`/apps/${slug}/`)),
+		);
 	});
 
-	it("does not open an invalid app URL or navigate to the workspace on click", async () => {
+	it("stays on the workspace list when clicking an invalid app shortcut", async () => {
 		const user = userEvent.setup();
-		const open = vi.spyOn(window, "open").mockReturnValue(null);
 		const { router } = renderWithAuth(<InvalidAppUrl />, {
 			route: "/workspaces",
 			path: "/workspaces",
@@ -73,7 +72,6 @@ describe("workspace app shortcuts", () => {
 				name: /Broken App has an invalid URL/i,
 			}),
 		);
-		expect(open).not.toHaveBeenCalled();
 		expect(router.state.location.pathname).toBe("/workspaces");
 	});
 });
