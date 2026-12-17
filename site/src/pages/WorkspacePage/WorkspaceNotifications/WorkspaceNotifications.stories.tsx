@@ -305,3 +305,13 @@ export const TemplateDeprecated: Story = {
 		});
 	},
 };
+
+export const TemplateFoundationFailed: Story = {
+	args: {
+		workspace: { ...MockWorkspace, template_foundation_status: "failed" },
+	},
+
+	play: async () => {
+		await userEvent.click(screen.getByTestId("warning-notifications"));
+	},
+};

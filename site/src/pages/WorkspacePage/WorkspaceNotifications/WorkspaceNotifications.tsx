@@ -244,6 +244,15 @@ export const WorkspaceNotifications: React.FC<WorkspaceNotificationsProps> = ({
 		});
 	}
 
+	if (workspace.template_foundation_status === "failed") {
+		notifications.push({
+			title: "The foundation of this workspace's template failed",
+			severity: "warning",
+			detail:
+				"Its last apply or destroy failed. Builds of this workspace may fail, or get older outputs or none.",
+		});
+	}
+
 	const infoNotifications = notifications.filter((n) => n.severity === "info");
 	const warningNotifications = notifications.filter(
 		(n) => n.severity === "warning",
