@@ -169,12 +169,16 @@ func TestReasoningEffortsForModel_DeprecatedMax(t *testing.T) {
 }
 
 // TestReasoningEffortsForModel_ModelData checks that each model in the model
-// capability data gets the reasoning efforts the data gives it.
+// capability data gets the reasoning efforts the data gives it, and the
+// data's default level when the config sets none.
 func TestReasoningEffortsForModel_ModelData(t *testing.T) {
 	t.Parallel()
 
 	for providerType, models := range modelCapabilityData(t) {
 		for model, capabilities := range models {
+			unset := chatprovider.ReasoningEffortsForModel(providerType, model, codersdk.ChatModelCallConfig{})
+			require.Equal(t, capabilities.DefaultReasoningEffort, unset.Default, "%s/%s", providerType, model)
+
 			got := chatprovider.ReasoningEffortsForModel(providerType, model, codersdk.ChatModelCallConfig{
 				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("none")},
 			}).Selectable

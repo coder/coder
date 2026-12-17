@@ -5,7 +5,6 @@ export type KnownModel = {
 	aliases: readonly string[];
 	contextLimit?: number;
 	maxOutputTokens?: number;
-	reasoningEffort?: "low" | "medium" | "high";
 	/**
 	 * Anthropic-only: numeric budget for the legacy
 	 * `thinking.budget_tokens` API.

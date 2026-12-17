@@ -36,7 +36,6 @@ import {
 	GeneralModelConfigFields,
 	ModelConfigFields,
 	PricingEstimateFields,
-	ReasoningEffortConfigFields,
 	unitInputAddonClassName,
 	unitInputGroupClassName,
 	unitSuffixClassName,
@@ -437,14 +436,7 @@ export const ModelFormFields: React.FC<{
 								form={form}
 								fieldErrors={modelConfigFormBuildResult.fieldErrors}
 								disabled={isSaving || isReadOnly}
-							>
-								<ReasoningEffortConfigFields
-									provider={selectedProviderState.provider}
-									form={form}
-									fieldErrors={modelConfigFormBuildResult.fieldErrors}
-									disabled={isSaving || isReadOnly}
-								/>
-							</ModelConfigFields>
+							/>
 						</CollapsibleSection>
 					)}
 

@@ -5,15 +5,13 @@ import type { KnownModel } from "./types";
 
 // knownModelsGenerated.json is produced by `make gen/aibridge-prices` from
 // models.dev joined with the editorial curation in
-// scripts/aibridgepricesgen/curation.json. Do not edit it manually. JSON
-// imports widen literal types (e.g. reasoningEffort becomes string), so this
-// cast is the single typed boundary; knownModelsGenerated.test.ts validates
-// shape and enum values for every entry. The keyof cast preserves the
-// literal provider-key union so isKnownProvider narrows usefully.
-const knownModelsByProvider = knownModelsGenerated as Record<
+// scripts/aibridgepricesgen/curation.json. Do not edit it manually. The keyof
+// type preserves the literal provider-key union so isKnownProvider narrows
+// usefully.
+const knownModelsByProvider: Record<
 	keyof typeof knownModelsGenerated,
 	readonly KnownModel[]
->;
+> = knownModelsGenerated;
 
 type KnownProvider = keyof typeof knownModelsByProvider;
 

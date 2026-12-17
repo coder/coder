@@ -2004,7 +2004,10 @@ func ChatModelReasoningEffortValues() []string {
 
 // ChatModelReasoningEffortConfig configures the reasoning effort of a model.
 type ChatModelReasoningEffortConfig struct {
-	Default *string `json:"default,omitempty" label:"Default Reasoning Effort" description:"Reasoning effort used when the user has not selected one" enum:"none,minimal,low,medium,high,xhigh,max"`
+	// The level a request uses when the user selects no level. When unset,
+	// Coder uses the default level that its model data gives the model, unless
+	// a provider option sets a thinking budget or a thinking level.
+	Default *string `json:"default,omitempty" label:"Default Reasoning Effort" unset_label:"Auto" description:"Reasoning effort used when the user has not selected one (Auto detects the model's default from the model identifier)" enum:"none,minimal,low,medium,high,xhigh,max"`
 	// Deprecated: list the levels a user may select in
 	// ChatModelCapabilities.ReasoningEfforts.
 	Max *string `json:"max,omitempty" hidden:"true"`
@@ -2018,8 +2021,8 @@ type ChatModelCallConfig struct {
 	TopK             *int64                          `json:"top_k,omitempty" description:"Number of highest-probability tokens to keep for sampling"`
 	PresencePenalty  *float64                        `json:"presence_penalty,omitempty" description:"Penalty for tokens that have already appeared in the output"`
 	FrequencyPenalty *float64                        `json:"frequency_penalty,omitempty" description:"Penalty for tokens based on their frequency in the output"`
-	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default reasoning effort for the model"`
 	Capabilities     ChatModelCapabilities           `json:"capabilities,omitzero" description:"Overrides of what Coder detects the model supports"`
+	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default reasoning effort for the model"`
 	OpenAIConfig     *ChatModelOpenAIConfig          `json:"openai_config,omitempty" description:"OpenAI client construction settings" providers:"openai"`
 	ProviderOptions  *ChatModelProviderOptions       `json:"provider_options,omitempty" description:"Provider-specific option overrides"`
 }

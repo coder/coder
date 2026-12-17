@@ -5296,10 +5296,10 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name      | Type   | Required | Restrictions | Description                                                                              |
-|-----------|--------|----------|--------------|------------------------------------------------------------------------------------------|
-| `default` | string | false    |              |                                                                                          |
-| `max`     | string | false    |              | Deprecated: list the levels a user may select in ChatModelCapabilities.ReasoningEfforts. |
+| Name      | Type   | Required | Restrictions | Description                                                                                                                                                                                                 |
+|-----------|--------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `default` | string | false    |              | The level a request uses when the user selects no level. When unset, Coder uses the default level that its model data gives the model, unless a provider option sets a thinking budget or a thinking level. |
+| `max`     | string | false    |              | Deprecated: list the levels a user may select in ChatModelCapabilities.ReasoningEfforts.                                                                                                                    |
 
 ## codersdk.ChatModelReasoningOptions
 

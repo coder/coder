@@ -67,11 +67,11 @@ func TestBuildCatalog(t *testing.T) {
 
 	curation := map[string][]curatedModel{
 		"openai": {
-			{ModelIdentifier: "gpt-5.6-sol", Aliases: []string{"gpt-5.6"}, ReasoningEffort: "medium"},
+			{ModelIdentifier: "gpt-5.6-sol", Aliases: []string{"gpt-5.6"}},
 			{ModelIdentifier: "gpt-partial"},
 		},
 		"anthropic": {
-			{ModelIdentifier: "claude-fable-5", ReasoningEffort: "high"},
+			{ModelIdentifier: "claude-fable-5"},
 			{ModelIdentifier: "claude-mythos-5", DisplayName: "Mythos 5 Override", ThinkingBudgetTokens: 8192},
 		},
 	}
@@ -91,7 +91,6 @@ func TestBuildCatalog(t *testing.T) {
       "aliases": [],
       "contextLimit": 1000000,
       "maxOutputTokens": 128000,
-      "reasoningEffort": "high",
       "inputCost": 10,
       "outputCost": 50,
       "cacheReadCost": 1,
@@ -121,7 +120,6 @@ func TestBuildCatalog(t *testing.T) {
       ],
       "contextLimit": 1050000,
       "maxOutputTokens": 128000,
-      "reasoningEffort": "medium",
       "inputCost": 5,
       "outputCost": 30,
       "cacheReadCost": 0.5,
@@ -178,20 +176,6 @@ func TestBuildCatalogErrors(t *testing.T) {
 				"anthropic": {{ModelIdentifier: "claude-nameless"}},
 			},
 			wantErr: "upstream name is empty",
-		},
-		{
-			name: "EffortAndBudgetBothSet",
-			curation: map[string][]curatedModel{
-				"anthropic": {{ModelIdentifier: "claude-fable-5", ReasoningEffort: "high", ThinkingBudgetTokens: 8192}},
-			},
-			wantErr: "mutually exclusive",
-		},
-		{
-			name: "InvalidReasoningEffort",
-			curation: map[string][]curatedModel{
-				"anthropic": {{ModelIdentifier: "claude-fable-5", ReasoningEffort: "maximum"}},
-			},
-			wantErr: "is not one of",
 		},
 		{
 			name: "NegativeThinkingBudget",
@@ -284,7 +268,6 @@ func TestCurationMatchesGeneratedCatalog(t *testing.T) {
 		ModelIdentifier      string
 		Aliases              []string
 		DisplayName          string
-		ReasoningEffort      string
 		ThinkingBudgetTokens int
 	}
 
@@ -300,7 +283,6 @@ func TestCurationMatchesGeneratedCatalog(t *testing.T) {
 				ModelIdentifier:      c.ModelIdentifier,
 				Aliases:              aliases,
 				DisplayName:          c.DisplayName,
-				ReasoningEffort:      c.ReasoningEffort,
 				ThinkingBudgetTokens: c.ThinkingBudgetTokens,
 			})
 		}
@@ -323,7 +305,6 @@ func TestCurationMatchesGeneratedCatalog(t *testing.T) {
 				ModelIdentifier:      e.ModelIdentifier,
 				Aliases:              e.Aliases,
 				DisplayName:          displayName,
-				ReasoningEffort:      e.ReasoningEffort,
 				ThinkingBudgetTokens: e.ThinkingBudgetTokens,
 			})
 		}

@@ -25315,6 +25315,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "default": {
+                    "description": "The level a request uses when the user selects no level. When unset,\nCoder uses the default level that its model data gives the model, unless\na provider option sets a thinking budget or a thinking level.",
                     "type": "string"
                 },
                 "max": {

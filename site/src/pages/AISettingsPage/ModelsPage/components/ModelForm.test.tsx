@@ -92,6 +92,27 @@ describe("ModelForm", () => {
 		);
 	});
 
+	it("submits a default reasoning effort selected under Advanced", async () => {
+		const onUpdateModel = renderForm({ editingModel: mockGPT5 });
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: /advanced/i }));
+		await user.click(
+			screen.getByRole("combobox", { name: /default reasoning effort/i }),
+		);
+		await user.click(await screen.findByRole("option", { name: "Medium" }));
+		await user.click(screen.getByRole("button", { name: /update model/i }));
+
+		await waitFor(() =>
+			expect(onUpdateModel).toHaveBeenCalledWith(
+				mockGPT5.id,
+				expect.objectContaining({
+					model_config: { reasoning_effort: { default: "medium" } },
+				}),
+			),
+		);
+	});
+
 	it("saves the accepted reasoning efforts lowest first, whatever order they were picked in", async () => {
 		const onUpdateModel = renderForm({ editingModel: mockGPT5 });
 		const user = userEvent.setup();

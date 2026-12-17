@@ -94,17 +94,6 @@ export const applyKnownModelDefaults = ({
 		});
 	}
 
-	if (knownModel.reasoningEffort !== undefined) {
-		maybeApplyDefault({
-			appliedFields,
-			initialValues,
-			nextValues,
-			path: "config.reasoningEffort.default",
-			value: knownModel.reasoningEffort,
-			values,
-		});
-	}
-
 	if (knownModel.thinkingBudgetTokens !== undefined) {
 		const path = thinkingBudgetTokensPathByProvider[provider];
 		if (path !== undefined) {

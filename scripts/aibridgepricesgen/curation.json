@@ -1,60 +1,46 @@
 {
 	"anthropic": [
 		{
-			"modelIdentifier": "claude-fable-5-2",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-fable-5-2"
 		},
 		{
-			"modelIdentifier": "claude-mythos-5-2",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-mythos-5-2"
 		},
 		{
-			"modelIdentifier": "claude-fable-5-1",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-fable-5-1"
 		},
 		{
-			"modelIdentifier": "claude-mythos-5-1",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-mythos-5-1"
 		},
 		{
-			"modelIdentifier": "claude-fable-5",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-fable-5"
 		},
 		{
-			"modelIdentifier": "claude-mythos-5",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-mythos-5"
 		},
 		{
-			"modelIdentifier": "claude-opus-5-5",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-opus-5-5"
 		},
 		{
-			"modelIdentifier": "claude-opus-5",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-opus-5"
 		},
 		{
-			"modelIdentifier": "claude-opus-4-8",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-opus-4-8"
 		},
 		{
-			"modelIdentifier": "claude-opus-4-7",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-opus-4-7"
 		},
 		{
-			"modelIdentifier": "claude-opus-4-6",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-opus-4-6"
 		},
 		{
-			"modelIdentifier": "claude-sonnet-5-5",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-sonnet-5-5"
 		},
 		{
-			"modelIdentifier": "claude-sonnet-5",
-			"reasoningEffort": "high"
+			"modelIdentifier": "claude-sonnet-5"
 		},
 		{
-			"modelIdentifier": "claude-sonnet-4-6",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "claude-sonnet-4-6"
 		},
 		{
 			"modelIdentifier": "claude-haiku-4-5",
@@ -222,67 +208,53 @@
 	],
 	"openai": [
 		{
-			"modelIdentifier": "gpt-6.3-astra",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-6.3-astra"
 		},
 		{
-			"modelIdentifier": "gpt-6.2-astra",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-6.2-astra"
 		},
 		{
-			"modelIdentifier": "gpt-6-astra",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-6-astra"
 		},
 		{
-			"modelIdentifier": "gpt-6.2-sol",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-6.2-sol"
 		},
 		{
-			"modelIdentifier": "gpt-6.1-sol",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-6.1-sol"
 		},
 		{
-			"modelIdentifier": "gpt-6-sol",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-6-sol"
 		},
 		{
-			"modelIdentifier": "gpt-6-luna",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-6-luna"
 		},
 		{
 			"modelIdentifier": "gpt-5.6-sol",
-			"aliases": ["gpt-5.6"],
-			"reasoningEffort": "medium"
+			"aliases": ["gpt-5.6"]
 		},
 		{
-			"modelIdentifier": "gpt-5.6-terra",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-5.6-terra"
 		},
 		{
-			"modelIdentifier": "gpt-5.6-luna",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-5.6-luna"
 		},
 		{
-			"modelIdentifier": "gpt-5.5",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-5.5"
 		},
 		{
-			"modelIdentifier": "gpt-5.5-pro",
-			"reasoningEffort": "high"
+			"modelIdentifier": "gpt-5.5-pro"
 		},
 		{
 			"modelIdentifier": "gpt-5.4"
 		},
 		{
-			"modelIdentifier": "gpt-5.4-mini",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-5.4-mini"
 		},
 		{
 			"modelIdentifier": "gpt-5.4-nano"
 		},
 		{
-			"modelIdentifier": "gpt-5.3-codex",
-			"reasoningEffort": "medium"
+			"modelIdentifier": "gpt-5.3-codex"
 		}
 	],
 	"openrouter": [

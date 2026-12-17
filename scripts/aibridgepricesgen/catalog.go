@@ -13,8 +13,7 @@ import (
 // known-models catalog. Entry order within each provider controls suggestion
 // order in the UI. Everything factual (display name, limits, pricing) is
 // joined from models.dev at generation time; the curation file only carries
-// editorial choices: which models to suggest, aliases, reasoning defaults,
-// and overrides.
+// editorial choices: which models to suggest, aliases, and overrides.
 //
 //go:embed curation.json
 var curationJSON []byte
@@ -27,9 +26,6 @@ type curatedModel struct {
 	// upstream naming does not match what we want to show (for example
 	// "Claude Haiku 4.5 (latest)").
 	DisplayName string `json:"displayName"`
-	// ReasoningEffort is editorial, not from models.dev. Mutually
-	// exclusive with ThinkingBudgetTokens.
-	ReasoningEffort string `json:"reasoningEffort"`
 	// ThinkingBudgetTokens is Anthropic-only, for models that do not
 	// support adaptive thinking and use the legacy
 	// `thinking.budget_tokens` API instead.
@@ -46,16 +42,12 @@ type catalogEntry struct {
 	Aliases              []string `json:"aliases"`
 	ContextLimit         *int64   `json:"contextLimit,omitempty"`
 	MaxOutputTokens      *int64   `json:"maxOutputTokens,omitempty"`
-	ReasoningEffort      string   `json:"reasoningEffort,omitempty"`
 	ThinkingBudgetTokens int      `json:"thinkingBudgetTokens,omitempty"`
 	InputCost            *float64 `json:"inputCost,omitempty"`
 	OutputCost           *float64 `json:"outputCost,omitempty"`
 	CacheReadCost        *float64 `json:"cacheReadCost,omitempty"`
 	CacheWriteCost       *float64 `json:"cacheWriteCost,omitempty"`
 }
-
-// validReasoningEfforts are the values accepted for curatedModel.ReasoningEffort.
-var validReasoningEfforts = map[string]bool{"low": true, "medium": true, "high": true}
 
 // buildCatalog joins the curation file with the upstream models.dev payload
 // and returns provider-keyed ordered entry lists.
@@ -77,14 +69,8 @@ func buildCatalog(upstream map[string]upstreamProvider, curation map[string][]cu
 				return nil, xerrors.Errorf("provider %q: duplicate modelIdentifier %q", providerID, c.ModelIdentifier)
 			}
 			seenIdentifiers[c.ModelIdentifier] = true
-			if c.ReasoningEffort != "" && !validReasoningEfforts[c.ReasoningEffort] {
-				return nil, xerrors.Errorf(`%s/%s: reasoningEffort %q is not one of "low", "medium", "high"`, providerID, c.ModelIdentifier, c.ReasoningEffort)
-			}
 			if c.ThinkingBudgetTokens < 0 {
 				return nil, xerrors.Errorf("%s/%s: thinkingBudgetTokens %d is negative", providerID, c.ModelIdentifier, c.ThinkingBudgetTokens)
-			}
-			if c.ReasoningEffort != "" && c.ThinkingBudgetTokens != 0 {
-				return nil, xerrors.Errorf("%s/%s: reasoningEffort and thinkingBudgetTokens are mutually exclusive", providerID, c.ModelIdentifier)
 			}
 			for _, alias := range c.Aliases {
 				if alias == "" {
@@ -120,7 +106,6 @@ func buildCatalog(upstream map[string]upstreamProvider, curation map[string][]cu
 				Aliases:              aliases,
 				ContextLimit:         m.Limit.Context,
 				MaxOutputTokens:      m.Limit.Output,
-				ReasoningEffort:      c.ReasoningEffort,
 				ThinkingBudgetTokens: c.ThinkingBudgetTokens,
 				InputCost:            m.Cost.Input,
 				OutputCost:           m.Cost.Output,

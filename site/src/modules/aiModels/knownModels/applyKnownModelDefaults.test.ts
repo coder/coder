@@ -198,74 +198,7 @@ describe("applyKnownModelDefaults", () => {
 		expect(result.appliedFields).not.toContain("compressionThreshold");
 	});
 
-	it("does not set the default reasoning effort without a catalog default", () => {
-		const result = applyDefaults({
-			values: buildInitialModelFormValues(),
-			initialValues: buildInitialModelFormValues(),
-			provider: "openai",
-			knownModel: requireKnownModel("openai", "gpt-5.4"),
-		});
-
-		expect(getPath(result.values, "config.reasoningEffort.default")).toBe("");
-		expect(getPath(result.values, "config.openai.reasoningSummary")).toBe("");
-		expect(result.appliedFields).not.toContain(
-			"config.reasoningEffort.default",
-		);
-		expect(result.appliedFields).not.toContain(
-			"config.openai.reasoningSummary",
-		);
-	});
-
-	it("sets the default reasoning effort for reasoning-capable catalog entries", () => {
-		const result = applyDefaults({
-			values: buildInitialModelFormValues(),
-			initialValues: buildInitialModelFormValues(),
-			provider: "openai",
-			knownModel: requireKnownModel("openai", "gpt-5.5"),
-		});
-
-		expect(getPath(result.values, "config.reasoningEffort.default")).toBe(
-			"medium",
-		);
-		expect(getPath(result.values, "config.openai.reasoningSummary")).toBe("");
-		expect(result.appliedFields).toContain("config.reasoningEffort.default");
-		expect(result.appliedFields).not.toContain(
-			"config.openai.reasoningSummary",
-		);
-	});
-
-	it("sets the default reasoning effort for Anthropic extended-thinking catalog entries", () => {
-		const result = applyDefaults({
-			values: buildInitialModelFormValues(),
-			initialValues: buildInitialModelFormValues(),
-			provider: "anthropic",
-			knownModel: requireKnownModel("anthropic", "claude-opus-4-8"),
-		});
-
-		expect(getPath(result.values, "config.reasoningEffort.default")).toBe(
-			"high",
-		);
-		expect(result.appliedFields).toContain("config.reasoningEffort.default");
-	});
-
-	it("sets reasoning effort for any provider with a catalog default", () => {
-		const result = applyDefaults({
-			values: buildInitialModelFormValues(),
-			initialValues: buildInitialModelFormValues(),
-			provider: "google",
-			knownModel: customKnownModel({
-				provider: "google",
-				reasoningEffort: "medium",
-			}),
-		});
-
-		expect(getPath(result.values, "config.reasoningEffort.default")).toBe(
-			"medium",
-		);
-		expect(result.appliedFields).toContain("config.reasoningEffort.default");
-	});
-
-	it("sets Anthropic thinking budget instead of effort for claude-haiku-4-5", () => {
+	it("sets the Anthropic thinking budget for claude-haiku-4-5", () => {
 		const result = applyDefaults({
 			values: buildInitialModelFormValues(),
 			initialValues: buildInitialModelFormValues(),
@@ -278,10 +211,6 @@ describe("applyKnownModelDefaults", () => {
 		).toBe("8192");
 		expect(result.appliedFields).toContain(
 			"config.anthropic.thinking.budgetTokens",
-		);
-		expect(getPath(result.values, "config.reasoningEffort.default")).toBe("");
-		expect(result.appliedFields).not.toContain(
-			"config.reasoningEffort.default",
 		);
 	});
 
