@@ -17,80 +17,45 @@ import (
 func TestReasoningEffortsForModel(t *testing.T) {
 	t.Parallel()
 
+	scale := codersdk.ChatModelReasoningEffortValues()
+
 	tests := []struct {
-		name         string
-		bounds       *codersdk.ChatModelReasoningEffortConfig
-		capabilities codersdk.ChatModelCapabilities
-		want         chatprovider.ReasoningEfforts
+		name          string
+		defaultEffort *string
+		capabilities  codersdk.ChatModelCapabilities
+		want          chatprovider.ReasoningEfforts
 	}{
-		{name: "NoBounds"},
-		{name: "NoMax", bounds: effortConfig("medium", "")},
-		{name: "NoDefault", bounds: effortConfig("", "medium")},
-		{name: "MaxNotOnScale", bounds: effortConfig("medium", " HIGH ")},
-		{name: "DefaultNotOnScale", bounds: effortConfig(" LOW ", "high")},
+		{name: "NoDefault"},
+		{name: "DefaultNotOnScale", defaultEffort: new(" LOW ")},
 		{
-			name:         "ReasoningOff",
-			bounds:       effortConfig("medium", "max"),
-			capabilities: codersdk.ChatModelCapabilities{Reasoning: new(false)},
+			name:          "ReasoningOff",
+			defaultEffort: new("medium"),
+			capabilities:  codersdk.ChatModelCapabilities{Reasoning: new(false)},
 		},
 		{
-			name:   "WholeScale",
-			bounds: effortConfig("medium", "max"),
-			want: chatprovider.ReasoningEfforts{
-				Selectable: []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"},
-				Default:    "medium",
-			},
+			name:          "WholeScale",
+			defaultEffort: new("medium"),
+			want:          chatprovider.ReasoningEfforts{Selectable: scale, Default: "medium"},
 		},
 		{
-			name:   "CutAtMax",
-			bounds: effortConfig("low", "medium"),
-			want: chatprovider.ReasoningEfforts{
-				Selectable: []string{"none", "minimal", "low", "medium"},
-				Default:    "low",
-			},
-		},
-		{
-			name:         "DefaultMovesUp",
-			bounds:       effortConfig("medium", "max"),
-			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "high"}},
+			name:          "DefaultMovesUp",
+			defaultEffort: new("medium"),
+			capabilities:  codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "high"}},
 			want: chatprovider.ReasoningEfforts{
 				Selectable: []string{"low", "high"},
 				Default:    "high",
 			},
 		},
 		{
-			// The next accepted level above the default is past the
-			// maximum, so the default moves down.
-			name:         "DefaultStaysWithinMax",
-			bounds:       effortConfig("medium", "medium"),
-			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "high"}},
-			want: chatprovider.ReasoningEfforts{
-				Selectable: []string{"low"},
-				Default:    "low",
-			},
+			name:          "ListWithNoKnownLevelIsIgnored",
+			defaultEffort: new("medium"),
+			capabilities:  codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"ultra"}},
+			want:          chatprovider.ReasoningEfforts{Selectable: scale, Default: "medium"},
 		},
 		{
-			name:         "LowestAcceptedPassesMax",
-			bounds:       effortConfig("none", "minimal"),
-			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "high"}},
-			want: chatprovider.ReasoningEfforts{
-				Selectable: []string{"low"},
-				Default:    "low",
-			},
-		},
-		{
-			name:         "ListWithNoKnownLevelIsIgnored",
-			bounds:       effortConfig("medium", "max"),
-			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"ultra"}},
-			want: chatprovider.ReasoningEfforts{
-				Selectable: []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"},
-				Default:    "medium",
-			},
-		},
-		{
-			name:         "ListInScaleOrder",
-			bounds:       effortConfig("none", "max"),
-			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"high", "low", "high"}},
+			name:          "ListInScaleOrder",
+			defaultEffort: new("none"),
+			capabilities:  codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"high", "low", "high"}},
 			want: chatprovider.ReasoningEfforts{
 				Selectable: []string{"low", "high"},
 				Default:    "low",
@@ -103,10 +68,102 @@ func TestReasoningEffortsForModel(t *testing.T) {
 			t.Parallel()
 
 			got := chatprovider.ReasoningEffortsForModel(database.AIProviderTypeOpenaiCompat, "some-model", codersdk.ChatModelCallConfig{
-				ReasoningEffort: tt.bounds,
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: tt.defaultEffort},
 				Capabilities:    tt.capabilities,
 			})
 			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestReasoningEffortsForModel_DeprecatedMax checks that a config that still
+// carries reasoning_effort.max lets users select what it did before the
+// setting was removed, and that the maximum becomes a list of levels only
+// when it removes one.
+func TestReasoningEffortsForModel_DeprecatedMax(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		providerType  database.AIProviderType
+		model         string
+		defaultEffort string
+		maxEffort     string
+		listed        []string
+		wantListed    []string
+		want          chatprovider.ReasoningEfforts
+	}{
+		{
+			name:          "CutAtMax",
+			defaultEffort: "low",
+			maxEffort:     "medium",
+			wantListed:    []string{"none", "minimal", "low", "medium"},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"none", "minimal", "low", "medium"},
+				Default:    "low",
+			},
+		},
+		{
+			name:          "MaxAtTheTopLevelKeepsTheListUnset",
+			defaultEffort: "medium",
+			maxEffort:     "max",
+			want: chatprovider.ReasoningEfforts{
+				Selectable: codersdk.ChatModelReasoningEffortValues(),
+				Default:    "medium",
+			},
+		},
+		{
+			// The next listed level above the default is past the maximum,
+			// so the default moves down.
+			name:          "DefaultStaysWithinMax",
+			defaultEffort: "medium",
+			maxEffort:     "medium",
+			listed:        []string{"low", "high"},
+			wantListed:    []string{"low"},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"low"},
+				Default:    "low",
+			},
+		},
+		{
+			name:          "LowestListedPassesMax",
+			defaultEffort: "none",
+			maxEffort:     "minimal",
+			listed:        []string{"low", "high"},
+			wantListed:    []string{"low"},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"low"},
+				Default:    "low",
+			},
+		},
+		{
+			name:          "ModelThatDoesNotReason",
+			providerType:  database.AIProviderTypeGoogle,
+			model:         "gemini-3.5-transcribe",
+			defaultEffort: "low",
+			maxEffort:     "medium",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if tt.model == "" {
+				tt.providerType, tt.model = database.AIProviderTypeOpenaiCompat, "some-model"
+			}
+			stored := codersdk.ChatModelCallConfig{
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: &tt.defaultEffort, Max: &tt.maxEffort},
+				Capabilities:    codersdk.ChatModelCapabilities{ReasoningEfforts: tt.listed},
+			}
+			config := chatprovider.MoveDeprecatedReasoningSettings(stored, tt.providerType, tt.model)
+			if tt.wantListed == nil {
+				tt.wantListed = tt.listed
+			}
+			require.Equal(t, tt.wantListed, config.Capabilities.ReasoningEfforts)
+			require.Equal(t, &codersdk.ChatModelReasoningEffortConfig{Default: &tt.defaultEffort}, config.ReasoningEffort)
+			require.Equal(t, tt.want, chatprovider.ReasoningEffortsForModel(tt.providerType, tt.model, config))
+			require.NotNil(t, stored.ReasoningEffort.Max, "input config must not be mutated")
 		})
 	}
 }
@@ -119,7 +176,7 @@ func TestReasoningEffortsForModel_ModelData(t *testing.T) {
 	for providerType, models := range modelCapabilityData(t) {
 		for model, capabilities := range models {
 			got := chatprovider.ReasoningEffortsForModel(providerType, model, codersdk.ChatModelCallConfig{
-				ReasoningEffort: effortConfig("none", "max"),
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("none")},
 			}).Selectable
 			switch {
 			case len(capabilities.ReasoningEfforts) > 0:
@@ -163,7 +220,7 @@ func TestReasoningEffortsForModel_NoModelData(t *testing.T) {
 			t.Parallel()
 
 			got := chatprovider.ReasoningEffortsForModel(tt.providerType, tt.model, codersdk.ChatModelCallConfig{
-				ReasoningEffort: effortConfig("none", "max"),
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("none")},
 			})
 			require.Equal(t, tt.want, got.Selectable)
 		})
@@ -208,15 +265,4 @@ func modelCapabilityData(t *testing.T) modelcaps.Catalog {
 	require.NoError(t, json.Unmarshal(data, &catalog))
 	require.NotEmpty(t, catalog)
 	return catalog
-}
-
-func effortConfig(defaultEffort, maxEffort string) *codersdk.ChatModelReasoningEffortConfig {
-	cfg := &codersdk.ChatModelReasoningEffortConfig{}
-	if defaultEffort != "" {
-		cfg.Default = new(defaultEffort)
-	}
-	if maxEffort != "" {
-		cfg.Max = new(maxEffort)
-	}
-	return cfg
 }

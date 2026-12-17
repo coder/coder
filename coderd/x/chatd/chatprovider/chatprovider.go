@@ -405,11 +405,23 @@ func UsesOpenAIReasoningShape(providerType database.AIProviderType, model string
 		ClientProvider(providerType, model) == fantasyopenai.Name
 }
 
-// MoveReasoningModelOverride returns config with the deprecated
+// MoveDeprecatedReasoningSettings returns config with each deprecated
+// reasoning setting moved to the capability that replaces it. Stored configs
+// and API callers may still carry them.
+func MoveDeprecatedReasoningSettings(
+	config codersdk.ChatModelCallConfig,
+	providerType database.AIProviderType,
+	model string,
+) codersdk.ChatModelCallConfig {
+	config = moveReasoningModelOverride(config, providerType, model)
+	return moveReasoningEffortMax(config, lookupModelReasoning(providerType, model))
+}
+
+// moveReasoningModelOverride returns config with the deprecated
 // openai_config.reasoning_model moved to capabilities.reasoning, which wins
 // when both are set. The old field had no effect on a model that does not take
 // OpenAI's reasoning-model request shape, so its value is dropped there.
-func MoveReasoningModelOverride(
+func moveReasoningModelOverride(
 	config codersdk.ChatModelCallConfig,
 	providerType database.AIProviderType,
 	model string,

@@ -1810,8 +1810,8 @@ type ChatModel struct {
 	CompressionThreshold int32                `json:"compression_threshold"`
 	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
 	// Lists the reasoning effort levels a user can select: the levels the model
-	// accepts, up to the model's configured maximum. When every accepted level is
-	// above the maximum, it lists the lowest accepted level alone.
+	// accepts. It is omitted when requests to the model send no reasoning
+	// effort.
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
 	// The level a request uses when the user selects no level. It is one of
 	// `reasoning_efforts`.
@@ -2002,12 +2002,12 @@ func ChatModelReasoningEffortValues() []string {
 	return slices.Clone(chatModelReasoningEffortValues)
 }
 
-// ChatModelReasoningEffortConfig configures per-model reasoning effort
-// bounds. When configured, Default and Max must both be provided before
-// storing.
+// ChatModelReasoningEffortConfig configures the reasoning effort of a model.
 type ChatModelReasoningEffortConfig struct {
 	Default *string `json:"default,omitempty" label:"Default Reasoning Effort" description:"Reasoning effort used when the user has not selected one" enum:"none,minimal,low,medium,high,xhigh,max"`
-	Max     *string `json:"max,omitempty" label:"Max Reasoning Effort" description:"Maximum reasoning effort the user may select" enum:"none,minimal,low,medium,high,xhigh,max"`
+	// Deprecated: list the levels a user may select in
+	// ChatModelCapabilities.ReasoningEfforts.
+	Max *string `json:"max,omitempty" hidden:"true"`
 }
 
 // ChatModelCallConfig configures per-call model behavior defaults.
@@ -2018,7 +2018,7 @@ type ChatModelCallConfig struct {
 	TopK             *int64                          `json:"top_k,omitempty" description:"Number of highest-probability tokens to keep for sampling"`
 	PresencePenalty  *float64                        `json:"presence_penalty,omitempty" description:"Penalty for tokens that have already appeared in the output"`
 	FrequencyPenalty *float64                        `json:"frequency_penalty,omitempty" description:"Penalty for tokens based on their frequency in the output"`
-	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default and max reasoning effort for the model"`
+	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default reasoning effort for the model"`
 	Capabilities     ChatModelCapabilities           `json:"capabilities,omitzero" description:"Overrides of what Coder detects the model supports"`
 	OpenAIConfig     *ChatModelOpenAIConfig          `json:"openai_config,omitempty" description:"OpenAI client construction settings" providers:"openai"`
 	ProviderOptions  *ChatModelProviderOptions       `json:"provider_options,omitempty" description:"Provider-specific option overrides"`

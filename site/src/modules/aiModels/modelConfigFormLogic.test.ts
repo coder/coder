@@ -236,19 +236,13 @@ describe("extractModelConfigFormState", () => {
 		expect(result.frequencyPenalty).toBe("0.3");
 	});
 
-	it("extracts reasoning effort bounds", () => {
+	it("extracts the default reasoning effort", () => {
 		const model: TypesGen.ChatModel = {
 			...baseChatModel,
-			model_config: {
-				reasoning_effort: {
-					default: "medium",
-					max: "xhigh",
-				},
-			},
+			model_config: { reasoning_effort: { default: "medium" } },
 		};
 		const result = extractModelConfigFormState(model);
 		expect(deepGet(result, ["reasoningEffort", "default"])).toBe("medium");
-		expect(deepGet(result, ["reasoningEffort", "max"])).toBe("xhigh");
 	});
 
 	it("extracts OpenAI provider options", () => {
@@ -466,69 +460,25 @@ describe("buildModelConfigFromForm", () => {
 		});
 	});
 
-	describe("reasoning effort bounds", () => {
-		it("builds config with valid default and max", () => {
+	describe("default reasoning effort", () => {
+		it("builds config with a default reasoning effort alone", () => {
 			const result = buildModelConfigFromForm(
 				"openai",
-				formWith({ reasoningEffort: { default: "medium", max: "xhigh" } }),
+				formWith({ reasoningEffort: { default: "medium" } }),
 			);
 			expect(result.fieldErrors).toEqual({});
 			expect(result.modelConfig?.reasoning_effort).toEqual({
 				default: "medium",
-				max: "xhigh",
 			});
 		});
 
-		it("builds config with equal default and max", () => {
-			const result = buildModelConfigFromForm(
-				"anthropic",
-				formWith({ reasoningEffort: { default: "high", max: "high" } }),
-			);
-			expect(result.fieldErrors).toEqual({});
-			expect(result.modelConfig?.reasoning_effort).toEqual({
-				default: "high",
-				max: "high",
-			});
-		});
-
-		it("omits reasoning effort when both fields are unset", () => {
+		it("omits reasoning effort when it is unset", () => {
 			const result = buildModelConfigFromForm(
 				"openai",
 				formWith({ temperature: "0.5" }),
 			);
 			expect(result.fieldErrors).toEqual({});
 			expect(result.modelConfig?.reasoning_effort).toBeUndefined();
-		});
-
-		it("reports error when default exceeds max on the global ordering", () => {
-			const result = buildModelConfigFromForm(
-				"openai",
-				formWith({ reasoningEffort: { default: "high", max: "low" } }),
-			);
-			expect(result.fieldErrors["reasoningEffort.default"]).toContain(
-				"must not exceed the max reasoning effort",
-			);
-			expect(result.modelConfig).toBeUndefined();
-		});
-
-		it("requires default and max together", () => {
-			const defaultOnly = buildModelConfigFromForm(
-				"openai",
-				formWith({ reasoningEffort: { default: "high" } }),
-			);
-			expect(defaultOnly.fieldErrors["reasoningEffort.max"]).toContain(
-				"must both be set",
-			);
-			expect(defaultOnly.modelConfig).toBeUndefined();
-
-			const maxOnly = buildModelConfigFromForm(
-				"openai",
-				formWith({ reasoningEffort: { max: "high" } }),
-			);
-			expect(maxOnly.fieldErrors["reasoningEffort.default"]).toContain(
-				"must both be set",
-			);
-			expect(maxOnly.modelConfig).toBeUndefined();
 		});
 
 		it("reports error for values outside the effort enum", () => {

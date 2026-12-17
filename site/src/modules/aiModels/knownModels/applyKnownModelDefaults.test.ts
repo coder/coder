@@ -198,7 +198,7 @@ describe("applyKnownModelDefaults", () => {
 		expect(result.appliedFields).not.toContain("compressionThreshold");
 	});
 
-	it("does not set reasoning effort fields without catalog defaults", () => {
+	it("does not set the default reasoning effort without a catalog default", () => {
 		const result = applyDefaults({
 			values: buildInitialModelFormValues(),
 			initialValues: buildInitialModelFormValues(),
@@ -207,18 +207,16 @@ describe("applyKnownModelDefaults", () => {
 		});
 
 		expect(getPath(result.values, "config.reasoningEffort.default")).toBe("");
-		expect(getPath(result.values, "config.reasoningEffort.max")).toBe("");
 		expect(getPath(result.values, "config.openai.reasoningSummary")).toBe("");
 		expect(result.appliedFields).not.toContain(
 			"config.reasoningEffort.default",
 		);
-		expect(result.appliedFields).not.toContain("config.reasoningEffort.max");
 		expect(result.appliedFields).not.toContain(
 			"config.openai.reasoningSummary",
 		);
 	});
 
-	it("sets reasoning effort bounds for reasoning-capable catalog entries", () => {
+	it("sets the default reasoning effort for reasoning-capable catalog entries", () => {
 		const result = applyDefaults({
 			values: buildInitialModelFormValues(),
 			initialValues: buildInitialModelFormValues(),
@@ -229,16 +227,14 @@ describe("applyKnownModelDefaults", () => {
 		expect(getPath(result.values, "config.reasoningEffort.default")).toBe(
 			"medium",
 		);
-		expect(getPath(result.values, "config.reasoningEffort.max")).toBe("medium");
 		expect(getPath(result.values, "config.openai.reasoningSummary")).toBe("");
 		expect(result.appliedFields).toContain("config.reasoningEffort.default");
-		expect(result.appliedFields).toContain("config.reasoningEffort.max");
 		expect(result.appliedFields).not.toContain(
 			"config.openai.reasoningSummary",
 		);
 	});
 
-	it("sets reasoning effort bounds for Anthropic extended-thinking catalog entries", () => {
+	it("sets the default reasoning effort for Anthropic extended-thinking catalog entries", () => {
 		const result = applyDefaults({
 			values: buildInitialModelFormValues(),
 			initialValues: buildInitialModelFormValues(),
@@ -249,9 +245,7 @@ describe("applyKnownModelDefaults", () => {
 		expect(getPath(result.values, "config.reasoningEffort.default")).toBe(
 			"high",
 		);
-		expect(getPath(result.values, "config.reasoningEffort.max")).toBe("high");
 		expect(result.appliedFields).toContain("config.reasoningEffort.default");
-		expect(result.appliedFields).toContain("config.reasoningEffort.max");
 	});
 
 	it("sets reasoning effort for any provider with a catalog default", () => {
@@ -268,9 +262,7 @@ describe("applyKnownModelDefaults", () => {
 		expect(getPath(result.values, "config.reasoningEffort.default")).toBe(
 			"medium",
 		);
-		expect(getPath(result.values, "config.reasoningEffort.max")).toBe("medium");
 		expect(result.appliedFields).toContain("config.reasoningEffort.default");
-		expect(result.appliedFields).toContain("config.reasoningEffort.max");
 	});
 
 	it("sets Anthropic thinking budget instead of effort for claude-haiku-4-5", () => {
@@ -288,11 +280,9 @@ describe("applyKnownModelDefaults", () => {
 			"config.anthropic.thinking.budgetTokens",
 		);
 		expect(getPath(result.values, "config.reasoningEffort.default")).toBe("");
-		expect(getPath(result.values, "config.reasoningEffort.max")).toBe("");
 		expect(result.appliedFields).not.toContain(
 			"config.reasoningEffort.default",
 		);
-		expect(result.appliedFields).not.toContain("config.reasoningEffort.max");
 	});
 
 	it("does not set Anthropic sendReasoning or thinking budget fields", () => {

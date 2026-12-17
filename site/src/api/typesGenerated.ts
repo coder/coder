@@ -3566,8 +3566,8 @@ export interface ChatModel {
 	readonly model_config?: ChatModelCallConfig;
 	/**
 	 * Lists the reasoning effort levels a user can select: the levels the model
-	 * accepts, up to the model's configured maximum. When every accepted level is
-	 * above the maximum, it lists the lowest accepted level alone.
+	 * accepts. It is omitted when requests to the model send no reasoning
+	 * effort.
 	 */
 	readonly reasoning_efforts?: readonly string[];
 	/**
@@ -3858,12 +3858,14 @@ export const ChatModelProviderUnavailableReasons: ChatModelProviderUnavailableRe
 
 // From codersdk/chats.go
 /**
- * ChatModelReasoningEffortConfig configures per-model reasoning effort
- * bounds. When configured, Default and Max must both be provided before
- * storing.
+ * ChatModelReasoningEffortConfig configures the reasoning effort of a model.
  */
 export interface ChatModelReasoningEffortConfig {
 	readonly default?: string;
+	/**
+	 * @deprecated list the levels a user may select in
+	 * ChatModelCapabilities.ReasoningEfforts.
+	 */
 	readonly max?: string;
 }
 

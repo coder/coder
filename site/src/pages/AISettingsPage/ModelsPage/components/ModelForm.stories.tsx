@@ -516,22 +516,14 @@ export const ReasoningEffortInProviderConfiguration: Story = {
 			canvas.getByRole("button", { name: /provider configuration/i }),
 		);
 		const thinkingBudget = canvas.getByLabelText(/thinking budget tokens/i);
-		const maxSelect = canvas.getByRole("combobox", {
-			name: /max reasoning effort/i,
-		});
 		const defaultSelect = canvas.getByRole("combobox", {
 			name: /default reasoning effort/i,
 		});
-		await expect(maxSelect).toBeVisible();
 		await expect(defaultSelect).toBeVisible();
-		await expect(thinkingBudget.compareDocumentPosition(maxSelect)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING,
-		);
-		await expect(maxSelect.compareDocumentPosition(defaultSelect)).toBe(
+		await expect(thinkingBudget.compareDocumentPosition(defaultSelect)).toBe(
 			Node.DOCUMENT_POSITION_FOLLOWING,
 		);
 		await expect(defaultSelect).toHaveTextContent("Not set");
-		await expect(maxSelect).toHaveTextContent("Not set");
 
 		await userEvent.type(canvas.getByLabelText(/model identifier/i), "gpt-5");
 		await userEvent.type(canvas.getByLabelText(/context limit/i), "200000");
@@ -557,49 +549,14 @@ export const ReasoningEffortInProviderConfiguration: Story = {
 			expect(screen.queryByRole("option", { name: "Medium" })).toBeNull();
 		});
 
-		await userEvent.click(maxSelect);
-		await userEvent.click(await screen.findByRole("option", { name: "Max" }));
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "Max" })).toBeNull();
-		});
-
 		await userEvent.click(canvas.getByRole("button", { name: /add model/i }));
 		await expect(args.onCreateModel).toHaveBeenCalledWith(
 			expect.objectContaining({
 				model_config: expect.objectContaining({
-					reasoning_effort: { default: "medium", max: "max" },
+					reasoning_effort: { default: "medium" },
 				}),
 			}),
 		);
-	},
-};
-
-export const ReasoningEffortValidationError: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /provider configuration/i }),
-		);
-		const defaultSelect = canvas.getByRole("combobox", {
-			name: /default reasoning effort/i,
-		});
-		const maxSelect = canvas.getByRole("combobox", {
-			name: /max reasoning effort/i,
-		});
-
-		await userEvent.click(defaultSelect);
-		await userEvent.click(await screen.findByRole("option", { name: "High" }));
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "High" })).toBeNull();
-		});
-		await userEvent.click(maxSelect);
-		await userEvent.click(await screen.findByRole("option", { name: "Low" }));
-
-		await expect(
-			canvas.getByText(
-				"Default reasoning effort must not exceed the max reasoning effort.",
-			),
-		).toBeVisible();
 	},
 };
 

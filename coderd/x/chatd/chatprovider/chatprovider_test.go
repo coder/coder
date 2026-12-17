@@ -755,7 +755,7 @@ func TestComputerUseProvider(t *testing.T) {
 	}
 }
 
-func TestMoveReasoningModelOverride(t *testing.T) {
+func TestMoveDeprecatedReasoningSettings(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -785,7 +785,7 @@ func TestMoveReasoningModelOverride(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			openAIConfig := &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: tt.useResponsesAPI, ReasoningModel: &tt.legacy}
-			got := chatprovider.MoveReasoningModelOverride(codersdk.ChatModelCallConfig{
+			got := chatprovider.MoveDeprecatedReasoningSettings(codersdk.ChatModelCallConfig{
 				Capabilities: codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
 				OpenAIConfig: openAIConfig,
 			}, tt.providerType, tt.model)
@@ -806,7 +806,7 @@ func TestDropReasoningSettingsWhenOff(t *testing.T) {
 	stored := func(reasoning *bool) codersdk.ChatModelCallConfig {
 		return codersdk.ChatModelCallConfig{
 			Capabilities:    codersdk.ChatModelCapabilities{Reasoning: reasoning},
-			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("low"), Max: new("high")},
+			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("low")},
 			ProviderOptions: &codersdk.ChatModelProviderOptions{
 				OpenAI: &codersdk.ChatModelOpenAIProviderOptions{
 					WebSearchEnabled: new(true),

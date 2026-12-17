@@ -1746,7 +1746,7 @@ func TestListSubagentModels(t *testing.T) {
 		"google",
 		"gemini-effort-"+uuid.NewString(),
 		true,
-		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`),
+		json.RawMessage(`{"reasoning_effort":{"default":"medium"}}`),
 	)
 	adminListModel := insertInternalChatModelConfigWithOptions(
 		t,

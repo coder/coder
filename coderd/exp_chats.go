@@ -9326,25 +9326,18 @@ func validateChatModelCallConfig(modelConfig *codersdk.ChatModelCallConfig) erro
 	return validateChatModelProviderOptions(modelConfig.ProviderOptions)
 }
 
-// validateChatModelReasoningEffortConfig validates the reasoning_effort
-// config. Values must exactly match the global effort scale, and default
-// must not exceed max.
+// validateChatModelReasoningEffortConfig checks that each reasoning_effort
+// value is on the global effort scale.
 func validateChatModelReasoningEffortConfig(modelConfig *codersdk.ChatModelCallConfig) error {
 	config := modelConfig.ReasoningEffort
 	if config == nil {
 		return nil
 	}
-	if config.Default == nil || config.Max == nil {
-		return xerrors.New("reasoning_effort.default and reasoning_effort.max must both be set")
-	}
-	if !chatprovider.IsValidReasoningEffort(*config.Default) {
+	if config.Default != nil && !chatprovider.IsValidReasoningEffort(*config.Default) {
 		return xerrors.Errorf("reasoning_effort.default %q must be one of %s", *config.Default, allowedReasoningEffortValues)
 	}
-	if !chatprovider.IsValidReasoningEffort(*config.Max) {
+	if config.Max != nil && !chatprovider.IsValidReasoningEffort(*config.Max) {
 		return xerrors.Errorf("reasoning_effort.max %q must be one of %s", *config.Max, allowedReasoningEffortValues)
-	}
-	if !chatprovider.ReasoningEffortLessOrEqual(*config.Default, *config.Max) {
-		return xerrors.New("reasoning_effort.default must not exceed reasoning_effort.max")
 	}
 	return nil
 }
@@ -9387,7 +9380,7 @@ func unmarshalChatModelCallConfig(
 	if err := json.Unmarshal(raw, decoded); err != nil {
 		return nil
 	}
-	*decoded = chatprovider.MoveReasoningModelOverride(*decoded, providerType, model)
+	*decoded = chatprovider.MoveDeprecatedReasoningSettings(*decoded, providerType, model)
 	if isZeroChatModelCallConfig(decoded) {
 		return nil
 	}

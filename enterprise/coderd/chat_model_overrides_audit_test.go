@@ -36,7 +36,7 @@ func newChatAuditEndpoint(t *testing.T, f chatAuditFixture, db database.Store, r
 	case database.ResourceTypeChatOrganizationModelOverride:
 		model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
 			Model:   "effort-model",
-			Options: json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`),
+			Options: json.RawMessage(`{"reasoning_effort":{"default":"medium"}}`),
 		})
 		key := database.GetChatOrganizationModelOverrideParams{OrganizationID: model.OrganizationID, Context: "advisor"}
 		row, err := db.UpsertChatOrganizationModelOverride(f.systemCtx, database.UpsertChatOrganizationModelOverrideParams{
@@ -321,7 +321,7 @@ func TestChatModelOverrideAudit(t *testing.T) {
 	f := newChatAuditFixture(t)
 	model := dbgen.ChatModelConfig(t, f.db, database.ChatModelConfig{
 		Model:   "effort-model",
-		Options: json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`),
+		Options: json.RawMessage(`{"reasoning_effort":{"default":"medium"}}`),
 	})
 	dbgen.AIProviderKey(t, f.db, database.AIProviderKey{ProviderID: model.AIProviderID.UUID})
 	orgID := model.OrganizationID

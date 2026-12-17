@@ -51,7 +51,7 @@ export const mockGPT5WithAcceptedEfforts: ChatModel = {
 
 export const mockGPT5WithSelectableEfforts: ChatModel = {
 	...mockGPT5,
-	model_config: { reasoning_effort: { default: "medium", max: "high" } },
+	model_config: { reasoning_effort: { default: "medium" } },
 	reasoning_efforts: ["none", "minimal", "low", "medium", "high"],
 	default_reasoning_effort: "medium",
 };

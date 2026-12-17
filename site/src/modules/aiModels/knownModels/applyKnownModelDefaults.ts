@@ -95,21 +95,14 @@ export const applyKnownModelDefaults = ({
 	}
 
 	if (knownModel.reasoningEffort !== undefined) {
-		// The catalog carries a single curated effort value. Write both
-		// reasoning_effort bounds because the API requires default and max.
-		for (const path of [
-			"config.reasoningEffort.default",
-			"config.reasoningEffort.max",
-		]) {
-			maybeApplyDefault({
-				appliedFields,
-				initialValues,
-				nextValues,
-				path,
-				value: knownModel.reasoningEffort,
-				values,
-			});
-		}
+		maybeApplyDefault({
+			appliedFields,
+			initialValues,
+			nextValues,
+			path: "config.reasoningEffort.default",
+			value: knownModel.reasoningEffort,
+			values,
+		});
 	}
 
 	if (knownModel.thinkingBudgetTokens !== undefined) {

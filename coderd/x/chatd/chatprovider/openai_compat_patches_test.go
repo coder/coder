@@ -148,7 +148,7 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 	t.Parallel()
 
 	effortConfig := codersdk.ChatModelCallConfig{
-		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium"), Max: ptr.Ref("max")},
+		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium")},
 	}
 
 	// Only AI Gateway knows the upstream, so the effort travels in both
@@ -187,7 +187,7 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 		t.Parallel()
 
 		body := generateOpenAICompatRequest(t, "google/gemini-4-neon", codersdk.ChatModelCallConfig{
-			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("xhigh"), Max: ptr.Ref("max")},
+			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("xhigh")},
 			Capabilities:    codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "medium", "high", "xhigh"}},
 		})
 
@@ -319,10 +319,7 @@ func TestModelFromConfig_GeminiOpenAICompatPinnedThinkingConfig(t *testing.T) {
 	// request as extra_body, and the per-turn effort must override it.
 	requestedEffort := "low"
 	providerOptions := chatprovider.ProviderOptionsForCall(model, codersdk.ChatModelCallConfig{
-		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-			Default: ptr.Ref("medium"),
-			Max:     ptr.Ref("max"),
-		},
+		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium")},
 		ProviderOptions: &codersdk.ChatModelProviderOptions{
 			Google: &codersdk.ChatModelGoogleProviderOptions{
 				ThinkingConfig: &codersdk.ChatModelGoogleThinkingConfig{
@@ -379,7 +376,7 @@ func TestProviderOptionsForCall_ModelData(t *testing.T) {
 	t.Parallel()
 
 	config := codersdk.ChatModelCallConfig{
-		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("max")},
+		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none")},
 	}
 	for providerType, models := range modelCapabilityData(t) {
 		if !chatprovider.AgentsSupportsProvider(string(providerType)) {
