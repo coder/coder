@@ -255,7 +255,8 @@ func (w *previewWatch) publish(truncated bool, pending *pendingChange) {
 	w.changed = make(chan struct{})
 	w.mu.Unlock()
 
-	// The first revision of a new watcher does not delay its first change.
+	// The first revision of a previewWatch does not start the interval.
+	// Starting it at publication also limits how often we walk the tree.
 	if !initial {
 		pending.earliest = pending.clock.Now().Add(watchMinInterval)
 	}
@@ -359,14 +360,14 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 			}
 			// kqueue and indirect symlink chains can miss link replacement events.
 			if resolved != p.dir {
-				checkLink = w.clock.NewTimer(watchMinInterval).C
+				checkLink = w.clock.NewTimer(watchMinInterval, "agentpreview", "checkLink").C
 			}
 			w.publish(truncated, &pending)
 		case <-checkLink:
 			if rootChanged() {
 				pending.add(true)
 			} else {
-				checkLink = w.clock.NewTimer(watchMinInterval).C
+				checkLink = w.clock.NewTimer(watchMinInterval, "agentpreview", "checkLink").C
 			}
 		case event, ok := <-watcher.Events:
 			if !ok {
