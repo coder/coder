@@ -597,19 +597,16 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 
 		// Build a set of message IDs that appear after the message
 		// currently being edited so they can be visually faded.
-		const afterEditingMessageIds = new Set<number>();
-		if (typeof editingMessageId === "number") {
-			let found = false;
-			for (const entry of parsedMessages) {
-				if (entry.message.id === editingMessageId) {
-					found = true;
-					continue;
-				}
-				if (found) {
-					afterEditingMessageIds.add(entry.message.id);
-				}
-			}
-		}
+		const editingIndex = parsedMessages.findIndex(
+			(entry) => entry.message.id === editingMessageId,
+		);
+		const afterEditingMessageIds = new Set(
+			editingIndex === -1
+				? []
+				: parsedMessages
+						.slice(editingIndex + 1)
+						.map((entry) => entry.message.id),
+		);
 
 		// Ordered list of visible user rows, used to drive the per-bubble
 		// prev/next arrow buttons that jump the transcript to the neighbouring
