@@ -1258,6 +1258,39 @@ describe("AgentChatPage", () => {
 		await waitFor(() => expect(getChatAttachments).toHaveBeenCalledTimes(2));
 	});
 
+	it.each([
+		{ name: "saves the tab a click selects", archived: false, saved: "git" },
+		{
+			// Archiving clears the saved tab so that an unarchived chat opens on
+			// the default one.
+			name: "does not save a tab selected in an archived chat",
+			archived: true,
+			saved: null,
+		},
+	])("$name", async ({ archived, saved }) => {
+		const mockChat = { ...MockChat, archived };
+		localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+		mockChatPageApi(mockChat);
+		const user = userEvent.setup();
+		renderChatPage(mockChat);
+
+		await user.click(await screen.findByRole("tab", { name: "Git" }));
+
+		expect(getPersistedSidebarTabId(mockChat.id)).toBe(saved);
+	});
+
+	it("keeps a saved tab that the chat cannot show, for when the tab returns", async () => {
+		localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+		savePersistedSidebarTabId(MockChat.id, "terminal");
+		mockChatPageApi(MockChat);
+		renderChatPage(MockChat);
+
+		// A chat without a workspace has no Terminal tab, so Git shows instead.
+		await screen.findByRole("tab", { name: "Git", selected: true });
+
+		expect(getPersistedSidebarTabId(MockChat.id)).toBe("terminal");
+	});
+
 	describe("terminal tabs", () => {
 		const mockWorkspaceChat: Chat = {
 			...MockChat,
