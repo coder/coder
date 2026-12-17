@@ -1,5 +1,5 @@
 ---
-title: Creating templates
+title: Create a template
 description: Create a Coder template with Terraform to define the infrastructure for your workspaces.
 ---
 

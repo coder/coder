@@ -52,8 +52,8 @@ If you deployed Coder on a VM, copy the kubeconfig file to `/home/coder/.kube/co
 
 ### Create a Coder template
 
-You can start from our [example template](../../../examples/templates/kubernetes).
-From there, add [template parameters](../../templates/extend/parameters/index.md) to allow developers to pick their desired cluster.
+You can start from the [Kubernetes example template](../../../examples/templates/kubernetes).
+From there, add [template parameters](../../templates/extend/parameters/index.md) so developers can pick a cluster.
 
 ```tf
 # main.tf

@@ -75,8 +75,10 @@ The build log shows each stage:
 
 1. **Parsing template parameters**: the provisioner reads the files without planning them and records the template variables, workspace tags, and README.
 1. **Detecting persistent resources**: the provisioner runs `terraform plan` with the `start` transition.
-   Coder records the resources from this plan, and the parameters, presets, and external authentication providers that the template declares.
-1. **Detecting ephemeral resources**: the provisioner runs `terraform plan` again with the `stop` transition and records the resources that remain while a workspace is stopped.
+1. **Detecting ephemeral resources**: the provisioner runs `terraform plan` again with the `stop` transition.
+
+From the `start` plan, Coder records the template's resources, parameters, presets, and external authentication providers.
+From the `stop` plan, it records the resources that remain while a workspace is stopped.
 
 Import only plans, so it never creates infrastructure.
 Import plans don't belong to a workspace, so Coder doesn't pass workspace or owner details, such as the workspace name or owner name, to them.
@@ -94,7 +96,7 @@ Learn more in [How Coder evaluates parameters](./extend/parameters/index.md#how-
 A start, stop, or delete build runs these steps on a provisioner:
 
 1. `terraform init`, using the template version's cached modules when Coder has them.
-1. `terraform plan`, with the build's transition, the workspace and owner details, the parameter values, external authentication tokens, and the Terraform state from the previous build.
+1. `terraform plan` with the build's inputs: transition, workspace and owner details, parameter values, external authentication tokens, and previous Terraform state.
 1. `terraform apply` of that plan.
 
 Workspace builds are the only phase that changes infrastructure.
@@ -139,7 +141,7 @@ resource "docker_container" "workspace" {
 
 On Linux, the init script does the following:
 
-1. Downloads the `coder` binary from your deployment's access URL, and tries again every 30 seconds until the download succeeds.
+1. Downloads the `coder` binary from your deployment's access URL, and tries again every 30&nbsp;seconds until the download succeeds.
 1. Sets `CODER_AGENT_URL` to the access URL and `CODER_AGENT_AUTH` to the agent's `auth` type.
 1. Runs `coder agent`, which connects back to the Coder server at the access URL.
 

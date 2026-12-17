@@ -277,9 +277,9 @@ A push or build that waits for a provisioner, or a `coder create` that waits for
 Commit the template's `.terraform.lock.hcl` file with the template.
 Without it, provider versions can change between pushes, and `coder templates push` prints a warning.
 `coder templates push` uploads the template directory without hidden files, other than `.terraform.lock.hcl`, and without Terraform state files.
-The push fails if the archive is larger than 1 MiB.
+The push fails if the archive is larger than 1&nbsp;MiB.
 
-## Next steps
+## Learn more
 
 - [Coder CLI Reference](../../reference/cli/templates/index.md)
 - [Coderd Terraform Provider Reference](https://registry.terraform.io/providers/coder/coderd/latest/docs)

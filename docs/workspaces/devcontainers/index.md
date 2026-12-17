@@ -33,7 +33,7 @@ For workspaces without Docker, administrators can configure [Envbuilder](../../t
 Dev Containers integration is enabled by default.
 Your workspace needs Docker (via Docker-in-Docker or a mounted socket) and the devcontainers CLI.
 Most templates with Dev Containers support include both.
-See [Configure a template for dev containers](../../templates/extend/containers/devcontainers/integration.md) for setup details.
+For setup details, refer to [Configure a template for Dev Containers](../../templates/extend/containers/devcontainers/integration.md).
 
 ## Features
 
@@ -41,7 +41,7 @@ See [Configure a template for dev containers](../../templates/extend/containers/
 - Seamless container startup during workspace initialization
 - Change detection with outdated status indicator
 - On-demand container rebuild via dashboard button
-- Template-defined apps, scripts, and environment variables via Terraform (see [limitations](../../templates/extend/containers/devcontainers/integration.md#interaction-with-devcontainerjson-customizations))
+- Template-defined apps, scripts, and environment variables via Terraform (refer to [Interaction with devcontainer.json customizations](../../templates/extend/containers/devcontainers/integration.md#interaction-with-devcontainerjson-customizations))
 - Integrated IDE experience with VS Code
 - Direct SSH access to containers
 - Automatic port detection

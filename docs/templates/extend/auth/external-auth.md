@@ -78,7 +78,7 @@ They differ in whether the token stays fresh while the workspace runs.
 
 ### Git over HTTPS
 
-You should let Git get the token through Coder, because it needs no extra template code and the token stays fresh.
+Let Git get the token through Coder, because it needs no extra template code and the token stays fresh.
 
 The workspace agent sets the `GIT_ASKPASS` environment variable to the Coder binary in every workspace.
 When a Git operation over HTTPS needs credentials, Coder returns the user's token for that Git host.
@@ -151,7 +151,7 @@ Each provider gets its own button when the user creates a workspace.
 The providers that your template declares decide which token Git receives:
 
 1. Coder looks for the declared provider whose host pattern matches the Git host.
-1. If none of the declared providers match, and all of them are configured on the deployment, Coder matches the host against every provider on the deployment.
+1. If none match and every declared provider is configured on the deployment, Coder matches the host against all deployment providers.
 
 The second step also applies when the template declares no providers.
 It keeps hosts that the template never declares reachable from the workspace.

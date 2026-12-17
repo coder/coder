@@ -255,7 +255,7 @@ It has two values:
 - **Simple (recommended)**: Coder applies its built-in CORS handling, and new templates use it by default.
 - **Passthru**: Coder skips its built-in CORS handling and passes the app's own CORS headers to the browser.
 
-Passthru reduces Coder's protection against cross-origin requests, so you should only use it for apps that handle CORS themselves.
+Passthru reduces Coder's protection against cross-origin requests, so use it only for apps that handle CORS themselves.
 
 To change the setting:
 
@@ -293,6 +293,6 @@ Your Coder administrator owns the deployment settings that apps depend on:
 
 - [Web IDEs in templates](./web-ides.md): Add and configure web IDEs in your Coder templates as coder_app resources.
 - [Pre-install JetBrains IDEs](./jetbrains-preinstall.md): Pre-install JetBrains IDE backends in your template for faster first-time connections.
-- [Remote desktops in templates](./remote-desktops.md): Add RDP, Amazon DCV, and VNC desktop access to your templates with Coder Registry modules.
+- [Remote desktops in templates](./remote-desktops.md): Add Remote Desktop Protocol (RDP), Amazon DCV, and Virtual Network Computing (VNC) desktop access to your templates with Coder Registry modules.
 
 </div>

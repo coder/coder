@@ -35,24 +35,24 @@ This section covers common scenarios and how to resolve them.
 
 If you're trying to access your workspace and are unable to because the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) is still running, it means the [startup script behavior](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script_behavior-1) option is set to blocking or you have enabled the `--wait=yes` option (for example, `coder ssh` or `coder config-ssh`).
 In such an event, you can always access the workspace by using the web terminal, or via SSH using the `--wait=no` option.
-If the startup script is running longer than it should, or never completing, you can try to [debug the startup script](#debug-the-startup-script) to resolve the issue.
+If the startup script runs longer than expected, or never completes, you can try to [debug the startup script](#debug-the-startup-script) to resolve the issue.
 Alternatively, you can try to force the startup script to exit by terminating processes started by it or terminating the startup script itself (on Linux, `ps` and `kill` are useful tools).
 
 For tips on how to write a startup script that doesn't run forever, refer to the [`startup_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) section.
 For more ways to override the startup script behavior, refer to the [`startup_script_behavior`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script_behavior-1) section.
 
-Template authors can also set the [startup script behavior](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script_behavior-1) option to non-blocking, which will allow users to access the workspace while the startup script is still running.
+Template authors can also set the [startup script behavior](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script_behavior-1) option to non-blocking, so users can access the workspace while the startup script is still running.
 Note that the workspace must be updated after changing this option.
 
 ### Your workspace may be incomplete
 
-If you see a warning that your workspace may be incomplete, it means you should be aware that programs, files, or settings might be missing from your workspace.
+The warning that your workspace may be incomplete means that programs, files, or settings might be missing from your workspace.
 This can happen if the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) is still running or has exited with a non-zero status (refer to [startup script error](#startup-script-exited-with-an-error)).
 No action is necessary, but you might want to [start a new shell session](#session-was-started-before-the-startup-script-finished) after it has completed or check the [startup script logs](#debug-the-startup-script) to see if there are any issues.
 
 ### Session was started before the startup script finished
 
-The web terminal might show this message if it was started before the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) finished, but the startup script has since finished.
+The web terminal might show this message if it started before the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) finished.
 This message can safely be dismissed, however, be aware that your preferred shell or dotfiles might not yet be activated for this shell session.
 You can either start a new session or source your dotfiles manually.
 Note that starting a new session means that commands running in the terminal will be terminated and you might lose unsaved work.
@@ -171,7 +171,7 @@ Tags that you set with the [`coder_workspace_tags`](./extend/workspace-tags.md) 
 If the message says that provisioners that accept the required tags have not responded for longer than expected, matching provisioners exist but aren't responding.
 Ask your administrator to check them.
 
-Coder fails a pending job after 30 minutes when no provisioner that can run it is online and making progress.
+Coder fails a pending job after 30&nbsp;minutes when no provisioner that can run it is online and making progress.
 Refer to [Automatic job timeouts](../install/operate/provisioners/manage-provisioner-jobs.md#automatic-job-timeouts) and [Provisioner tags](../install/operate/provisioners/index.md#provisioner-tags).
 
 ### Terraform init fails
@@ -224,7 +224,7 @@ Refer to [Provider authentication](./extend/auth/provider-authentication.md) for
 
 ### Build is terminated as hung
 
-If a running job sends no updates for 5 minutes, Coder fails it and writes this message to the build log:
+If a running job sends no updates for 5&nbsp;minutes, Coder fails it and writes this message to the build log:
 
 ```text
 Coder: Build has been detected as hung for 5 minutes and will be terminated.

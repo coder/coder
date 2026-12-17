@@ -297,7 +297,7 @@ You can also view these logs in your Cloud's log management system if you are us
 Make sure you have an externally-reachable `CODER_ACCESS_URL` set in your helm chart.
 If you do not have a domain set up, this should be the IP address of Coder's LoadBalancer (`kubectl get svc -n coder`).
 
-See [troubleshooting templates](../../../templates/troubleshoot.md) for more steps.
+For more steps, refer to [Troubleshoot templates](../../../templates/troubleshoot.md).
 
 ## Next steps
 
