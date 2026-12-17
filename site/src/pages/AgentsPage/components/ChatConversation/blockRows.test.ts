@@ -89,7 +89,7 @@ const mockLiveSource: BlockRowSource = {
 	isStreaming: true,
 };
 const mockSettledFileSource: BlockRowSource = {
-	blocks: [mockStoredFile, mockThinkingBlock],
+	blocks: [MockChatAttachment.file, mockThinkingBlock],
 	tools: [],
 	isStreaming: false,
 };
