@@ -13,7 +13,7 @@ import (
 func TestMigration000655MarksExistingSettingsKeyless(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDBAt(t, 654)
+	sqlDB, _ := testDBAt(t, 654)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	insert := func(name string, settings any) {

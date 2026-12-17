@@ -45,7 +45,7 @@ import {
 	type MessageAttachment,
 } from "./messageHelpers";
 import { TurnAttachments } from "./TurnAttachments";
-import { assignTimelineRows } from "./timelineRows";
+import { assignTimelineRows, type TimelineMessageRow } from "./timelineRows";
 import type {
 	MergedTool,
 	ParsedMessageContent,
@@ -388,7 +388,6 @@ type ConversationTimelineProps = {
 	organizationId: string;
 	parsedMessages: readonly ParsedMessageEntry[];
 	chatFiles?: readonly TypesGen.ChatFileMetadata[];
-	initialActiveTurnMaxMessageId?: number;
 	streamState?: StreamState | null;
 	streamTools: readonly MergedTool[];
 	liveStatus: LiveStatusModel;
@@ -407,6 +406,47 @@ type ConversationTimelineProps = {
 	isAwaitingFirstStreamChunk: boolean;
 };
 
+const NO_MESSAGE_ID = -1;
+
+// The last prompt can pin on entry even if later steps already exist.
+// Keep the durable cutoff separate so paging, truncation and failed edits
+// cannot make an older prompt eligible. Pending IDs exceed all server IDs.
+function usePinnablePrompt(
+	prompt: TimelineMessageRow | undefined,
+	parsedMessages: readonly ParsedMessageEntry[],
+) {
+	const [latest, setLatest] = useState(() => ({
+		id:
+			parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
+				?.message.id ?? NO_MESSAGE_ID,
+		anchorId: prompt?.entry.message.id,
+	}));
+	const id = prompt?.entry.message.id ?? NO_MESSAGE_ID;
+	const pending = isPendingRowID(id);
+	if (!pending && id > latest.id) {
+		setLatest({ id, anchorId: id });
+	} else if (latest.anchorId !== undefined && id !== latest.anchorId) {
+		setLatest({ ...latest, anchorId: undefined });
+	}
+	return pending || id === latest.anchorId ? prompt : undefined;
+}
+
+function getPromptAnchor(
+	key: string,
+	prompt: TimelineMessageRow | undefined,
+	isChatActive: boolean,
+) {
+	if (key !== prompt?.key) {
+		return false;
+	}
+	if (isPendingRowID(prompt.entry.message.id)) {
+		return "pending";
+	}
+	// A prompt can precede the running status. A completed turn arriving all
+	// at once is history unless it confirms a pending send.
+	return prompt.isLastMessage || isChatActive ? "follow" : "replacement";
+}
+
 export const ConversationTimeline = memo<ConversationTimelineProps>(
 	({
 		hasMoreMessages,
@@ -414,7 +454,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		organizationId,
 		parsedMessages,
 		chatFiles,
-		initialActiveTurnMaxMessageId,
 		streamState,
 		streamTools,
 		liveStatus,
@@ -455,6 +494,9 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const displayMessages = buildDisplayMessages(parsedMessages);
 		const evictedFileIds = deriveEvictedFileIds(parsedMessages, chatFiles);
 		const hasLiveAssistant = shouldRenderLiveAssistant(liveStatus);
+		// The status can settle before the streamed answer persists, so the
+		// live row keeps the turn open.
+		const isChatActive = isActiveChatStatus(chatStatus) || hasLiveAssistant;
 		const renderRows = assignTimelineRows(displayMessages, hasLiveAssistant);
 
 		// A live turn only reveals its stream blocks once output has accumulated.
@@ -470,10 +512,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			sourcesByRow: turnSourcesByRow,
 		} = getTurnPillsByRow(renderRows, {
 			hidesAttachmentRows: collapseSteps,
-			// requires_action counts, since the submitted tool result resumes the
-			// turn. The status can also settle before the streamed answer
-			// persists, so the live row keeps the turn open.
-			isChatActive: isActiveChatStatus(chatStatus) || hasLiveAssistant,
+			isChatActive,
 			isCompacting: liveTools.some((tool) => tool.name === "chat_summarized"),
 		});
 
@@ -525,10 +564,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const getItemKey = (block: WorkingBlock) =>
 			nextLiveBlockKeys.itemKeys.get(block.key) ?? block.key;
 
-		if (renderRows.length === 0) {
-			return null;
-		}
-
 		// Build a set of message IDs that appear after the message
 		// currently being edited so they can be visually faded.
 		const afterEditingMessageIds = new Set<number>();
@@ -549,22 +584,18 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		// prev/next arrow buttons that jump the transcript to the neighbouring
 		// user prompt. The row key doubles as the scroller's message ID.
 		const userRowKeys: string[] = [];
-		let latestUserRowIsPending = false;
+		let latestPrompt: TimelineMessageRow | undefined;
 		for (const row of renderRows) {
 			if (row.type === "message" && row.entry.message.role === "user") {
 				userRowKeys.push(row.key);
-				latestUserRowIsPending = isPendingRowID(row.entry.message.id);
+				latestPrompt = row;
 			}
 		}
-		// Only the latest user row anchors the scroller, and only while its turn
-		// is active or the row is pending. The scroller never marks initially
-		// rendered anchors as handled, and its fallback for mutations that are
-		// neither clean appends nor clean prepends jumps to the oldest unhandled
-		// anchor, so historical rows must not be anchors at all.
-		const anchorUserRowKey =
-			hasLiveAssistant || isAwaitingFirstStreamChunk || latestUserRowIsPending
-				? userRowKeys[userRowKeys.length - 1]
-				: undefined;
+		const pinnablePrompt = usePinnablePrompt(latestPrompt, parsedMessages);
+		if (renderRows.length === 0) {
+			return null;
+		}
+
 		const userNeighborsByKey = new Map<
 			string,
 			{ prevKey?: string; nextKey?: string }
@@ -771,17 +802,20 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 						if (collapseSteps && isAgentAttachmentOnlyRow(row)) {
 							return null;
 						}
-						const suppressInitialAnchor =
-							row.type === "message" &&
-							initialActiveTurnMaxMessageId !== undefined &&
-							row.entry.message.id <= initialActiveTurnMaxMessageId;
 						return (
 							<MessageScroller.Item
 								key={slice.key}
 								messageId={slice.key}
-								scrollAnchor={
-									slice.key === anchorUserRowKey && !suppressInitialAnchor
+								pinOrder={
+									row.type === "message" && row.entry.message.role === "user"
+										? row.entry.message.id
+										: undefined
 								}
+								scrollAnchor={getPromptAnchor(
+									slice.key,
+									pinnablePrompt,
+									isChatActive,
+								)}
 							>
 								{renderSlice(slice, { inWorkingBlock: false })}
 							</MessageScroller.Item>

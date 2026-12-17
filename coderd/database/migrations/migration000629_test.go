@@ -19,7 +19,7 @@ func TestMigration000629DropsOutOfOrgChatProjectGrants(t *testing.T) {
 		t.SkipNow()
 	}
 
-	sqlDB := testSQLDBAt(t, 628)
+	sqlDB, _ := testDBAt(t, 628)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	db := database.New(sqlDB)

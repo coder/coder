@@ -32,7 +32,7 @@ func TestMigration000617ConnectionLogsMethodInSingleTxn(t *testing.T) {
 		t.SkipNow()
 	}
 
-	sqlDB := testSQLDBAt(t, 556)
+	sqlDB, _ := testDBAt(t, 556)
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	orgID, ownerID, templateID, workspaceID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	_, err := sqlDB.ExecContext(ctx, `
@@ -74,7 +74,7 @@ func TestMigration000617ConnectionLogsMethod(t *testing.T) {
 		t.SkipNow()
 	}
 
-	sqlDB := testSQLDBAt(t, 616)
+	sqlDB, _ := testDBAt(t, 616)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	db := database.New(sqlDB)

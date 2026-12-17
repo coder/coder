@@ -546,10 +546,6 @@ url = "https://dl.google.com/go/go1.26.11.windows-amd64.zip"
 checksum = "sha256:71ae086f0137e665f855a811cc119152b6a783e0bbc1b906e709f46d80141eb0"
 url = "https://dl.google.com/go/go1.26.11.windows-amd64.zip"
 
-[[tools."go:github.com/coder/paralleltestctx/cmd/paralleltestctx"]]
-version = "95009df793fb85bcbe71628e6dded30e5cfdb3c3"
-backend = "go:github.com/coder/paralleltestctx/cmd/paralleltestctx"
-
 [[tools."go:github.com/coder/sqlc/cmd/sqlc"]]
 version = "fb627c9c93f089ff1888f6799ca348986b2818e0"
 backend = "go:github.com/coder/sqlc/cmd/sqlc"

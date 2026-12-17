@@ -18,7 +18,7 @@ import (
 func TestMigration000649PinsOwnedProjects(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDBAt(t, 648)
+	sqlDB, _ := testDBAt(t, 648)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	db := database.New(sqlDB)

@@ -28,7 +28,7 @@ func TestMigration000638QueuedMessagesConcurrentTraffic(t *testing.T) {
 	// transaction.
 	t.Run("UpReadQueueWhileMigrationWaits", func(t *testing.T) {
 		t.Parallel()
-		sqlDB := testSQLDBAt(t, 637)
+		sqlDB, _ := testDBAt(t, 637)
 		migrationSQL, err := os.ReadFile("000638_chat_queued_messages_editing_since.up.sql")
 		require.NoError(t, err)
 
@@ -163,7 +163,7 @@ func TestMigration000638QueuedMessagesConcurrentTraffic(t *testing.T) {
 // chat and owner IDs.
 func setupEditingSinceDown(t *testing.T) (ctx context.Context, sqlDB *sql.DB, migrationSQL []byte, chatID, userID uuid.UUID) {
 	t.Helper()
-	sqlDB = testSQLDBAt(t, 638)
+	sqlDB, _ = testDBAt(t, 638)
 	migrationSQL, err := os.ReadFile("000638_chat_queued_messages_editing_since.down.sql")
 	require.NoError(t, err)
 
