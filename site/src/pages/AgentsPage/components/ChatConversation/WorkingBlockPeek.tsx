@@ -102,21 +102,9 @@ export const getPeekRows = (
 	return peekRows.length > 0 ? peekRows : undefined;
 };
 
-const getVisibleRowCount = (rows: readonly PeekRow[]) =>
+/** How many of a block's rows its peek shows, which sets the peek's height. */
+export const getVisiblePeekRows = (rows: readonly PeekRow[]) =>
 	Math.min(rows.length, VISIBLE_ROWS);
-
-/**
- * One key per row a block's peek shows, which sets its height: the keys lose
- * one exactly when the peek shrinks, and only gain keys as it grows.
- */
-export const getPeekHeightKeys = (
-	itemKey: string,
-	rows: readonly PeekRow[] | undefined,
-) =>
-	Array.from(
-		{ length: rows ? getVisibleRowCount(rows) : 0 },
-		(_, slot) => `${itemKey}:peek:${slot}`,
-	);
 
 type WorkingBlockPeekProps = {
 	rows: readonly PeekRow[];
@@ -131,7 +119,7 @@ type WorkingBlockPeekProps = {
  */
 export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 	const preferences = useQuery(preferenceSettings()).data;
-	const visibleRows = getVisibleRowCount(rows);
+	const visibleRows = getVisiblePeekRows(rows);
 	const first = rows.length - visibleRows;
 	// The rows that slide out above stay mounted for the slide.
 	const start = Math.max(0, first - VISIBLE_ROWS);

@@ -15,29 +15,26 @@ type FocusItem = {
 	isFold: boolean;
 };
 
-/** A timeline item; a block carries the scroller key it renders under. */
-type TimelineItem =
+/** A timeline item with the scroller key it renders under. */
+type TimelineItem = { itemKey: string } & (
 	| { type: "slice"; slice: RowSlice }
-	| { type: "block"; block: WorkingBlock; itemKey: string };
+	| { type: "block"; block: WorkingBlock }
+);
 
 /** Each item's scroller key and rows, marking ended-turn blocks as folds. */
 export const foldFocusItems = (
 	items: readonly TimelineItem[],
 	rows: readonly TimelineRow[],
 ): FocusItem[] =>
-	items.map((item) =>
-		item.type === "block"
+	items.map((item) => ({
+		itemKey: item.itemKey,
+		...(item.type === "block"
 			? {
-					itemKey: item.itemKey,
 					memberIds: item.block.memberIds,
 					isFold: item.block.turnKey !== undefined,
 				}
-			: {
-					itemKey: item.slice.key,
-					memberIds: rowMessageIds(rows[item.slice.rowIndex]),
-					isFold: false,
-				},
-	);
+			: { memberIds: rowMessageIds(rows[item.slice.rowIndex]), isFold: false }),
+	}));
 
 type FoldFocusRestorerProps = {
 	/** Every timeline item, working blocks and row slices. */

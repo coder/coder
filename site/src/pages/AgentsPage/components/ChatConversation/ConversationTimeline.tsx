@@ -58,7 +58,7 @@ import type {
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
 import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
-import { getPeekHeightKeys, getPeekRows } from "./WorkingBlockPeek";
+import { getPeekRows, getVisiblePeekRows } from "./WorkingBlockPeek";
 import {
 	getBlockSources,
 	getBlockTurnAttachments,
@@ -624,9 +624,10 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 					}),
 		});
 
+		const live = { blocks: liveBlocks, tools: liveTools, status: liveStatus };
 		const items = layout.items.map((item) => {
 			if (item.type === "slice") {
-				return item;
+				return { ...item, itemKey: item.slice.key, peekRows: undefined };
 			}
 			const itemKey =
 				nextLiveBlockKeys.itemKeys.get(item.block.key) ?? item.block.key;
@@ -638,12 +639,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				expandedKey !== undefined && expandedBlocks.get(expandedKey) === true;
 			const peekRows = expanded
 				? undefined
-				: getPeekRows(
-						item.block,
-						renderRows,
-						{ blocks: liveBlocks, tools: liveTools, status: liveStatus },
-						getRowEnvironment,
-					);
+				: getPeekRows(item.block, renderRows, live, getRowEnvironment);
 			return { ...item, itemKey, expansionKeys, expanded, peekRows };
 		});
 
@@ -652,11 +648,14 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		// frame, so the layout effect syncs before paint rather than painting a
 		// clamped scroll position. An append cannot shrink it, and while
 		// following the end, handleResize scrolls there, away from a new prompt.
-		const itemKeys = items.flatMap((item) =>
-			item.type === "slice"
-				? [item.slice.key]
-				: [item.itemKey, ...getPeekHeightKeys(item.itemKey, item.peekRows)],
-		);
+		// A peek keys each row it shows, so it removes a key only as it shrinks.
+		const itemKeys = items.flatMap(({ itemKey, peekRows }) => [
+			itemKey,
+			...Array.from(
+				{ length: peekRows ? getVisiblePeekRows(peekRows) : 0 },
+				(_, slot) => `${itemKey}:peek:${slot}`,
+			),
+		]);
 		useLayoutEffect(() => {
 			const keys = new Set(itemKeys);
 			const removed = committedItemKeys.current.some((key) => !keys.has(key));
