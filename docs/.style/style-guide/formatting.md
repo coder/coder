@@ -253,6 +253,8 @@ Every sample runs as written once the reader replaces the placeholders that the 
 - Put a command the reader runs in an `sh` block, and its output in a separate `txt` block, so the copied text holds only the command.
 - On an API endpoint page, give a near-complete snippet: the method, the full path, the authentication header, and a request body that the endpoint accepts.
 - In a configuration edit, show only the keys the reader changes, with the parent keys that place them.
+- Write a value that depends on the reader's deployment, such as the access URL, as a clear placeholder, for example `https://coder.example.com`.
+  Only docs shown inside the Coder product may fill in values from the reader's own deployment, and those docs don't exist yet.
 
 **Do**:
 
