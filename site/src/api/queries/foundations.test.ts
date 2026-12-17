@@ -7,15 +7,19 @@ import {
 } from "#/testHelpers/entities";
 import {
 	MockFoundation,
+	MockFoundationPlanBuild,
 	MockFoundationVersion,
 } from "#/testHelpers/foundations";
 import {
+	cancelFoundationBuild,
 	createFoundation,
 	deleteFoundation,
 	foundationBuildKey,
 	foundationKey,
 	foundationsByOrganizationKey,
+	foundationVersionKey,
 	foundationVersionsKey,
+	latestFoundationBuildsKey,
 	pushFoundationVersion,
 	updateFoundation,
 } from "./foundations";
@@ -200,5 +204,47 @@ describe("pushFoundationVersion", () => {
 		expect(queryClient.getQueryState(otherVersionsKey)?.isInvalidated).toBe(
 			false,
 		);
+	});
+});
+
+describe("foundation build mutations", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const organization = MockOrganization.name;
+	const name = MockFoundation.name;
+
+	it("invalidates the foundation and its builds only on a cancel", async () => {
+		const queryClient = new QueryClient();
+		const invalidated = [
+			foundationKey(organization, name),
+			foundationBuildKey(organization, name, MockFoundationPlanBuild.id),
+			latestFoundationBuildsKey(organization, name),
+		];
+		const kept = [
+			foundationVersionKey(organization, name, MockFoundationVersion.id),
+			foundationKey(organization, "other"),
+			foundationBuildKey(organization, "other", MockFoundationPlanBuild.id),
+			latestFoundationBuildsKey(organization, "other"),
+		];
+		for (const key of [...invalidated, ...kept]) {
+			queryClient.setQueryData(key, {});
+		}
+		vi.spyOn(API.experimental, "cancelFoundationBuild").mockResolvedValue({
+			message: "",
+		});
+
+		await new MutationObserver(
+			queryClient,
+			cancelFoundationBuild(queryClient, organization, name),
+		).mutate({ buildId: MockFoundationPlanBuild.id, force: false });
+
+		for (const key of invalidated) {
+			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+		}
+		for (const key of kept) {
+			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+		}
 	});
 });

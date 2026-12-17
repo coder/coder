@@ -1,7 +1,9 @@
 import { ArrowDownIcon } from "lucide-react";
+import { Link as RouterLink } from "react-router";
 import type { FoundationBuild } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
+import { Link } from "#/components/Link/Link";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
@@ -21,9 +23,12 @@ import { FoundationBuildStatusBadge } from "#/modules/foundations/FoundationBuil
 import { foundationBuildDuration } from "#/modules/foundations/foundationBuildDuration";
 import { foundationBuildName } from "#/modules/foundations/foundationBuildName";
 import { foundationVersionLabel } from "#/modules/foundations/foundationVersions";
+import { linkToFoundationBuild } from "#/modules/navigation";
 import { timeFrom } from "#/utils/time";
 
 type FoundationBuildsPageViewProps = {
+	organizationName: string;
+	foundationName: string;
 	/** The loaded pages of builds, newest first. */
 	builds: readonly FoundationBuild[] | undefined;
 	error: unknown;
@@ -36,7 +41,16 @@ type FoundationBuildsPageViewProps = {
 /** The Builds tab: a foundation's builds, newest first, a page at a time. */
 export const FoundationBuildsPageView: React.FC<
 	FoundationBuildsPageViewProps
-> = ({ builds, error, hasNextPage, isFetchingNextPage, onLoadMore, now }) => {
+> = ({
+	organizationName,
+	foundationName,
+	builds,
+	error,
+	hasNextPage,
+	isFetchingNextPage,
+	onLoadMore,
+	now,
+}) => {
 	return (
 		<div className="flex flex-col gap-4">
 			{Boolean(error) && <ErrorAlert error={error} />}
@@ -52,7 +66,13 @@ export const FoundationBuildsPageView: React.FC<
 					</TableRow>
 				</TableHeader>
 				<TableBody>
-					<BuildRows builds={builds} isLoading={!builds && !error} now={now} />
+					<BuildRows
+						organizationName={organizationName}
+						foundationName={foundationName}
+						builds={builds}
+						isLoading={!builds && !error}
+						now={now}
+					/>
 				</TableBody>
 			</Table>
 
@@ -74,12 +94,20 @@ export const FoundationBuildsPageView: React.FC<
 };
 
 type BuildRowsProps = {
+	organizationName: string;
+	foundationName: string;
 	builds: readonly FoundationBuild[] | undefined;
 	isLoading: boolean;
 	now: Date;
 };
 
-const BuildRows: React.FC<BuildRowsProps> = ({ builds, isLoading, now }) => {
+const BuildRows: React.FC<BuildRowsProps> = ({
+	organizationName,
+	foundationName,
+	builds,
+	isLoading,
+	now,
+}) => {
 	if (isLoading) {
 		return (
 			<TableLoaderSkeleton>
@@ -103,8 +131,21 @@ const BuildRows: React.FC<BuildRowsProps> = ({ builds, isLoading, now }) => {
 
 	return builds.map((build) => (
 		<TableRow key={build.id}>
-			<TableCell className="font-medium text-content-primary">
-				{foundationBuildName(build)}
+			<TableCell>
+				<Link
+					asChild
+					className="pl-0 text-content-primary visited:text-content-primary"
+				>
+					<RouterLink
+						to={linkToFoundationBuild(
+							organizationName,
+							foundationName,
+							build.build_number,
+						)}
+					>
+						{foundationBuildName(build)}
+					</RouterLink>
+				</Link>
 			</TableCell>
 			<TableCell>
 				{foundationVersionLabel({ name: build.foundation_version_name })}

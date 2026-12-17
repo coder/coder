@@ -23,6 +23,8 @@ const FoundationBuildsPage: React.FC<FoundationBuildsPageProps> = ({
 				{pageTitle(foundation.display_name || foundation.name, "Builds")}
 			</title>
 			<FoundationBuildsPageView
+				organizationName={organizationName}
+				foundationName={foundationName}
 				builds={buildsQuery.data?.pages.flat()}
 				error={buildsQuery.error}
 				hasNextPage={buildsQuery.hasNextPage}

@@ -315,6 +315,88 @@ output "registry_token" {
 `,
 };
 
+export const MockFoundationPlanLogs: TypesGen.ProvisionerJobLog[] = [
+	{
+		id: 1,
+		created_at: "2026-12-16T11:58:00Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Setting up",
+		output: "",
+	},
+	{
+		id: 2,
+		created_at: "2026-12-16T11:58:01Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Planning foundation",
+		output: "Terraform 1.17.1",
+	},
+	{
+		id: 3,
+		created_at: "2026-12-16T11:58:03Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Planning foundation",
+		output:
+			"kubernetes_namespace.workspaces: Refreshing state... [id=coder-workspaces]",
+	},
+	{
+		id: 4,
+		created_at: "2026-12-16T11:58:05Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Planning foundation",
+		output:
+			"kubernetes_network_policy.egress: Refreshing state... [id=coder-workspaces/workspace-egress]",
+	},
+	{
+		id: 5,
+		created_at: "2026-12-16T11:58:09Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Planning foundation",
+		output: "Plan: 0 to add, 1 to change, 0 to destroy.",
+	},
+];
+
+export const MockFoundationApplyLogs: TypesGen.ProvisionerJobLog[] = [
+	{
+		id: 1,
+		created_at: "2026-12-16T11:59:40Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Setting up",
+		output: "",
+	},
+	{
+		id: 2,
+		created_at: "2026-12-16T11:59:42Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Applying foundation",
+		output:
+			"kubernetes_network_policy.egress: Modifying... [id=coder-workspaces/workspace-egress]",
+	},
+	{
+		id: 3,
+		created_at: "2026-12-16T11:59:43Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Applying foundation",
+		output:
+			"kubernetes_network_policy.egress: Modifications complete after 1s [id=coder-workspaces/workspace-egress]",
+	},
+	{
+		id: 4,
+		created_at: "2026-12-16T11:59:44Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Applying foundation",
+		output: "Apply complete! Resources: 0 added, 1 changed, 0 destroyed.",
+	},
+];
+
 /** Plan #22 of the latest version, running on a provisioner. */
 export const MockFoundationRunningPlanBuild: TypesGen.FoundationBuild = {
 	...MockFoundationPlanBuild,

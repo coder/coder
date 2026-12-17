@@ -1,6 +1,9 @@
+import { Link as RouterLink } from "react-router";
 import type { FoundationBuild, FoundationVersion } from "#/api/typesGenerated";
 import { Alert } from "#/components/Alert/Alert";
+import { Button } from "#/components/Button/Button";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { BannerText } from "#/modules/foundations/BannerText";
 import { foundationBuildName } from "#/modules/foundations/foundationBuildName";
 import { foundationBuildStatusText } from "#/modules/foundations/foundationBuildStatus";
 import { foundationVersionLabel } from "#/modules/foundations/foundationVersions";
@@ -66,7 +69,18 @@ const OverviewBannerAlert: React.FC<OverviewBannerAlertProps> = ({
 			);
 		case "inProgress":
 			return (
-				<Alert role="note">
+				<Alert
+					role="note"
+					actions={
+						inProgressBuild.data && (
+							<Button asChild variant="outline" size="sm">
+								<RouterLink to={`builds/${inProgressBuild.data.build_number}`}>
+									View {foundationBuildName(inProgressBuild.data)}
+								</RouterLink>
+							</Button>
+						)
+					}
+				>
 					<BannerText
 						title={
 							inProgressBuild.data
@@ -113,20 +127,6 @@ const OverviewBannerAlert: React.FC<OverviewBannerAlertProps> = ({
 				</Alert>
 			);
 	}
-};
-
-type BannerTextProps = {
-	title: React.ReactNode;
-	children?: React.ReactNode;
-};
-
-const BannerText: React.FC<BannerTextProps> = ({ title, children }) => {
-	return (
-		<div className="flex flex-wrap items-baseline gap-x-1">
-			<div className="font-semibold text-content-primary">{title}</div>
-			{children && <div className="text-content-secondary">{children}</div>}
-		</div>
-	);
 };
 
 const StateNote: React.FC = () => {

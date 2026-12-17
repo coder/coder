@@ -152,6 +152,9 @@ export const deleteFoundation = (queryClient: QueryClient) =>
 		},
 	});
 
+const foundationBuildReadsKey = (organization: string, foundation: string) =>
+	[...foundationKey(organization, foundation), "build"] as const;
+
 /**
  * The key of one build, read by its ID or by its number; the two forms are
  * separate entries, and invalidating `foundationKey` covers both.
@@ -160,7 +163,7 @@ export const foundationBuildKey = (
 	organization: string,
 	foundation: string,
 	build: string,
-) => [...foundationKey(organization, foundation), "build", build] as const;
+) => [...foundationBuildReadsKey(organization, foundation), build] as const;
 
 /**
  * Reads a build, again on an interval while its job is active, until a read
@@ -211,8 +214,10 @@ const foundationBuildsKey = (organization: string, foundation: string) =>
 	[...foundationKey(organization, foundation), "builds"] as const;
 
 /** The key of the first page of a foundation's builds. */
-const latestFoundationBuildsKey = (organization: string, foundation: string) =>
-	[...foundationBuildsKey(organization, foundation), "latest"] as const;
+export const latestFoundationBuildsKey = (
+	organization: string,
+	foundation: string,
+) => [...foundationBuildsKey(organization, foundation), "latest"] as const;
 
 /** The key of the pages of a foundation's builds. */
 export const infiniteFoundationBuildsKey = (
@@ -379,6 +384,44 @@ export const pushFoundationVersion = (queryClient: QueryClient) =>
 				}),
 			]);
 		},
+	});
+
+/** Invalidates the foundation and every read of its builds. */
+const invalidateFoundationBuilds = async (
+	queryClient: QueryClient,
+	organization: string,
+	foundation: string,
+) => {
+	await Promise.all([
+		queryClient.invalidateQueries({
+			queryKey: foundationKey(organization, foundation),
+			exact: true,
+		}),
+		queryClient.invalidateQueries({
+			queryKey: foundationBuildReadsKey(organization, foundation),
+		}),
+		queryClient.invalidateQueries({
+			queryKey: foundationBuildsKey(organization, foundation),
+		}),
+	]);
+};
+
+/** Cancels a build, or with `force` ends it at once. */
+export const cancelFoundationBuild = (
+	queryClient: QueryClient,
+	organization: string,
+	foundation: string,
+) =>
+	mutationOptions({
+		mutationFn: ({ buildId, force }: { buildId: string; force: boolean }) =>
+			API.experimental.cancelFoundationBuild(
+				organization,
+				foundation,
+				buildId,
+				force ? { force } : undefined,
+			),
+		onSuccess: () =>
+			invalidateFoundationBuilds(queryClient, organization, foundation),
 	});
 
 /**
