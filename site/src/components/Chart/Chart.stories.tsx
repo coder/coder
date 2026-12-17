@@ -112,10 +112,14 @@ export const Default: Story = {
 };
 
 // recharts reads page coordinates, which user-event does not derive.
-const hoverAt = (chart: Element, fraction: number) => {
+const hoverAt = (chart: Element) => {
+	// (chartFractionX, chartFractionY) represents a point on the chart that
+	// would display a tooltip for the rightmost data point on mouseover
+	const chartFractionX = 0.95;
+	const chartFractionY = 0.6;
 	const { left, top, width, height } = chart.getBoundingClientRect();
-	const pageX = left + width * fraction + window.scrollX;
-	const pageY = top + height * 0.6 + window.scrollY;
+	const pageX = left + width * chartFractionX + window.scrollX;
+	const pageY = top + height * chartFractionY + window.scrollY;
 	return userEvent.pointer({ target: chart, coords: { pageX, pageY } });
 };
 
@@ -126,7 +130,7 @@ export const HoveredAfterKeyboard: Story = {
 		const chart = await canvas.findByRole("group", { name: "Users" });
 		chart.focus();
 		await userEvent.keyboard("{ArrowRight}");
-		await hoverAt(chart, 0.95);
+		await hoverAt(chart);
 		await canvas.findByRole("img", { name: "214 users, June" });
 	},
 };
@@ -139,7 +143,7 @@ export const KeyboardFocusAfterPointerLeaves: Story = {
 		const chart = await canvas.findByRole("group", { name: "Users" });
 		chart.focus();
 		await userEvent.keyboard("{ArrowRight}");
-		await hoverAt(chart, 0.95);
+		await hoverAt(chart);
 		await userEvent.unhover(chart);
 		await canvas.findByRole("img", { name: "305 users, February" });
 	},
