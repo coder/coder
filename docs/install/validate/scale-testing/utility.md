@@ -105,6 +105,23 @@ The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
    - `wsec`: WebSocket echo
    - `wsra`: WebSocket read
 
+#### Traffic generator diagnostics
+
+By default, `workspace-traffic` aggregates its traffic byte, error, and latency metrics across all workspaces.
+For small runs, add `--per-workspace-metrics` to label those metrics by `username`, `workspace_name`, and `agent_name`.
+
+To profile a generator, add `--pprof-port 6060`.
+Profiling is off by default.
+The generator listens only on `127.0.0.1` and serves CPU profiles at `/debug/pprof/profile` and heap profiles at `/debug/pprof/heap`.
+
+When you run several generators, confirm in Prometheus that `up` is `1` for each generator's `--scaletest-prometheus-address` target before you interpret traffic totals.
+A target that Prometheus can't scrape is missing from the totals.
+
+While the test runs, the command writes progress lines and up to 5 failure examples every 10&nbsp;seconds to stderr.
+The next progress line reports how many failure lines it suppressed.
+When the run completes, `--output json:<path>` writes every case.
+Each case keeps the first 4&nbsp;KiB and the last 28&nbsp;KiB of its logs, with a marker that reports how many bytes it truncated.
+
 ### Cleanup
 
 The scaletest utility will attempt to clean up all workspaces it creates.
