@@ -9,6 +9,7 @@ import {
 	MockDefaultOrganization,
 	MockNoPermissions,
 	MockOrganization2,
+	MockSecondTemplate,
 	MockTemplate,
 	MockUserOwner,
 	mockApiError,
@@ -28,15 +29,7 @@ vi.mock("#/modules/dashboard/useDashboard", () => ({
 	}),
 }));
 
-const mockSecondTemplate: Template = {
-	...MockTemplate,
-	id: "second-template",
-	name: "second-template",
-	display_name: "Second Template",
-};
-
 afterEach(() => {
-	toast.dismiss();
 	vi.restoreAllMocks();
 });
 
@@ -54,7 +47,7 @@ describe("TemplatesPage", () => {
 		const first = createDeferred<Template | null>();
 		const second = createDeferred<Template | null>();
 		const retry = createDeferred<Template | null>();
-		let refetchedTemplates: Template[] = [MockTemplate, mockSecondTemplate];
+		let refetchedTemplates: Template[] = [MockTemplate, MockSecondTemplate];
 		const updateTemplateMeta = vi
 			.spyOn(API, "updateTemplateMeta")
 			.mockResolvedValue(null)
@@ -67,7 +60,7 @@ describe("TemplatesPage", () => {
 				const query = options && "q" in options ? options.q : "";
 				return query === "Second"
 					? refetchedTemplates.filter(
-							(template) => template.id === mockSecondTemplate.id,
+							(template) => template.id === MockSecondTemplate.id,
 						)
 					: refetchedTemplates;
 			});
@@ -87,7 +80,7 @@ describe("TemplatesPage", () => {
 		});
 		expect(updateTemplateMeta).toHaveBeenNthCalledWith(
 			2,
-			mockSecondTemplate.id,
+			MockSecondTemplate.id,
 			{ agents_allowed: false },
 		);
 
@@ -95,7 +88,7 @@ describe("TemplatesPage", () => {
 		await waitFor(() => expect(firstSwitch).toBeEnabled());
 		expect(firstSwitch).toBeChecked();
 		expect(secondSwitch).toBeDisabled();
-		const mockUpdatedSecond = { ...mockSecondTemplate, agents_allowed: false };
+		const mockUpdatedSecond = { ...MockSecondTemplate, agents_allowed: false };
 		refetchedTemplates = [MockTemplate, mockUpdatedSecond];
 		second.resolve(mockUpdatedSecond);
 		await waitFor(() => expect(secondSwitch).toBeEnabled());
