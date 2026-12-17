@@ -1,5 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	screen,
+	spyOn,
+	userEvent,
+	waitFor,
+	within,
+} from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -422,6 +429,19 @@ export const WithMemberAIBudget: Story = {
 		await body.findByText(
 			/The group or individual budget currently responsible for this user's AI spend\./,
 		);
+	},
+};
+
+export const AISpendTooltipWithGroupDefault: Story = {
+	parameters: WithMemberAIBudget.parameters,
+	play: async ({ canvasElement }) => {
+		const header = await within(canvasElement).findByRole("columnheader", {
+			name: /AI spend/,
+		});
+		await userEvent.hover(
+			within(header).getByRole("button", { name: "More info" }),
+		);
+		await screen.findByRole("dialog");
 	},
 };
 
