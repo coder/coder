@@ -7,6 +7,7 @@ import {
 import { API } from "#/api/api";
 import { getErrorStatus } from "#/api/errors";
 import type {
+	CreateFoundationPlanRequest,
 	CreateFoundationRequest,
 	CreateFoundationVersionRequest,
 	DeleteFoundationOptions,
@@ -166,9 +167,10 @@ export const foundationBuildKey = (
 ) => [...foundationBuildReadsKey(organization, foundation), build] as const;
 
 /**
- * Reads a build, again on an interval while its job is active, until a read
- * is refused. When the foundation's in-progress build completes, the
- * foundation is read again.
+ * Reads a build, again on an interval while its job is active or while it is
+ * a Plan that waits for an apply or destroy to finish, until a read is
+ * refused. When the foundation's in-progress build completes, the foundation
+ * is read again.
  *
  * @param build Can be the build's ID or number
  */
@@ -205,7 +207,8 @@ export const foundationBuild = (
 		refetchInterval: ({ state }) =>
 			!isRefusedRead(state.error) &&
 			state.data !== undefined &&
-			isActiveFoundationBuild(state.data)
+			(isActiveFoundationBuild(state.data) ||
+				state.data.plan_review?.blocked_reason === "build_in_progress")
 				? buildPollInterval
 				: false,
 	});
@@ -250,6 +253,20 @@ export const infiniteFoundationBuilds = (
 			state.data?.pages.some((page) => page.some(isActiveFoundationBuild))
 				? buildPollInterval
 				: false,
+	});
+
+/** Reads the first page of a foundation's builds, newest first. */
+export const latestFoundationBuilds = (
+	organization: string,
+	foundation: string,
+) =>
+	queryOptions({
+		queryKey: latestFoundationBuildsKey(organization, foundation),
+		queryFn: () =>
+			API.experimental.getFoundationBuilds(organization, foundation, {
+				limit: buildsPageSize,
+				offset: 0,
+			}),
 	});
 
 /** The key of the first page of builds as the Overview reads it. */
@@ -422,6 +439,20 @@ export const cancelFoundationBuild = (
 			),
 		onSuccess: () =>
 			invalidateFoundationBuilds(queryClient, organization, foundation),
+	});
+
+export const createFoundationPlan = (
+	queryClient: QueryClient,
+	organization: string,
+	foundation: string,
+) =>
+	mutationOptions({
+		mutationFn: (request: CreateFoundationPlanRequest) =>
+			API.experimental.createFoundationPlan(organization, foundation, request),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: foundationBuildsKey(organization, foundation),
+			}),
 	});
 
 /**

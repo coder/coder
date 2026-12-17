@@ -2,7 +2,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { API } from "#/api/api";
-import type { FoundationBuild } from "#/api/typesGenerated";
+import type {
+	CreateFoundationPlanRequest,
+	FoundationBuild,
+} from "#/api/typesGenerated";
 import FoundationLayout from "#/pages/FoundationPage/FoundationLayout";
 import { MockOrganization } from "#/testHelpers/entities";
 import {
@@ -33,6 +36,7 @@ const renderPage = (builds: readonly FoundationBuild[]) => {
 		http.get(`${foundationRoutePath}/versions/:version`, () =>
 			HttpResponse.json(MockFoundationVersion),
 		),
+		http.get(`${foundationRoutePath}/builds`, () => HttpResponse.json([])),
 		http.get(`${foundationRoutePath}/builds/:build`, () => {
 			const build = builds[Math.min(buildReads, builds.length - 1)];
 			buildReads++;
@@ -125,6 +129,44 @@ describe("FoundationBuildPage", () => {
 
 		await vi.advanceTimersByTimeAsync(15_000);
 		expect(buildReads()).toBe(2);
+	});
+
+	it.each<[string, FoundationBuild, CreateFoundationPlanRequest]>([
+		[
+			"a plan of its version",
+			MockFoundationPlanBuild,
+			{
+				plan_mode: "normal",
+				version_id: MockFoundationPlanBuild.foundation_version_id,
+			},
+		],
+		[
+			"a destroy plan with no version",
+			{ ...MockFoundationPlanBuild, plan_mode: "destroy" },
+			{ plan_mode: "destroy" },
+		],
+	])("starts %s again and goes to the new plan", async (_, plan, expected) => {
+		const requests: unknown[] = [];
+		const user = userEvent.setup();
+		const { router } = renderPage([plan]);
+		server.use(
+			http.post(`${foundationRoutePath}/plan`, async ({ request }) => {
+				requests.push(await request.json());
+				return HttpResponse.json(
+					{ ...plan, id: "test-foundation-build-23", build_number: 23 },
+					{ status: 201 },
+				);
+			}),
+		);
+
+		await user.click(await screen.findByRole("button", { name: "Plan again" }));
+
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				`/foundations/${MockOrganization.name}/${MockFoundation.name}/builds/23`,
+			),
+		);
+		expect(requests).toEqual([expected]);
 	});
 
 	it("opens the logs again after the last log when the stream of an active build closes", async () => {

@@ -1,6 +1,7 @@
 import type { FoundationBuild } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildStatus";
 
 type BuildActionsProps = {
 	build: FoundationBuild;
@@ -9,6 +10,9 @@ type BuildActionsProps = {
 	onCancel: () => void;
 	forceCancelButtonRef: React.Ref<HTMLButtonElement>;
 	onOpenForceCancel: () => void;
+	canPlanAgain: boolean;
+	isPlanning: boolean;
+	onPlanAgain: () => void;
 };
 
 /** The buttons of a build's page; nothing when no action applies. */
@@ -19,16 +23,22 @@ export const BuildActions: React.FC<BuildActionsProps> = ({
 	onCancel,
 	forceCancelButtonRef,
 	onOpenForceCancel,
+	canPlanAgain,
+	isPlanning,
+	onPlanAgain,
 }) => {
 	const { status } = build.job;
+	const isPlan = build.action === "plan";
 	const showCancel =
 		canCancel && (status === "pending" || status === "running");
 	const showForceCancel =
 		canCancel &&
 		Boolean(build.job.worker_id) &&
 		(status === "running" || status === "canceling");
+	const showPlanAgain =
+		canPlanAgain && isPlan && !isActiveFoundationBuild(build);
 
-	if (!showCancel && !showForceCancel) {
+	if (!showCancel && !showForceCancel && !showPlanAgain) {
 		return null;
 	}
 
@@ -47,6 +57,12 @@ export const BuildActions: React.FC<BuildActionsProps> = ({
 					onClick={onOpenForceCancel}
 				>
 					Force cancel
+				</Button>
+			)}
+			{showPlanAgain && (
+				<Button variant="outline" disabled={isPlanning} onClick={onPlanAgain}>
+					<Spinner loading={isPlanning} />
+					Plan again
 				</Button>
 			)}
 		</div>

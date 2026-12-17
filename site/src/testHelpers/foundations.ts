@@ -58,6 +58,27 @@ export const MockFoundationVersion: TypesGen.FoundationVersion = {
 	created_at: "2026-12-16T11:54:00Z",
 };
 
+const mockFoundationTemplates: TypesGen.FoundationTemplate[] = [
+	{
+		id: "test-template-kubernetes-dev",
+		name: "kubernetes-dev",
+		attached: true,
+		dependent_workspaces: 53,
+		running_workspaces: 41,
+		stopped_workspaces: 12,
+		active_builds: 0,
+	},
+	{
+		id: "test-template-python-agents",
+		name: "python-agents",
+		attached: true,
+		dependent_workspaces: 21,
+		running_workspaces: 18,
+		stopped_workspaces: 3,
+		active_builds: 0,
+	},
+];
+
 /** Apply #12 of version 1, the applied build of `MockFoundation`. */
 export const MockFoundationApplyBuild: TypesGen.FoundationBuild = {
 	id: "test-foundation-build-12",
@@ -119,9 +140,34 @@ export const MockFoundationPlanBuild: TypesGen.FoundationBuild = {
 		],
 		output_changes: [],
 	},
+	plan_diff: [
+		"  # kubernetes_network_policy.egress will be updated in-place",
+		'  ~ resource "kubernetes_network_policy" "egress" {',
+		'        id = "coder-workspaces/workspace-egress"',
+		"      ~ spec {",
+		"            # (1 unchanged attribute hidden)",
+		"          ~ egress {",
+		"              ~ to {",
+		"                  ~ ip_block {",
+		'                      ~ cidr = "10.0.0.0/8" -> "10.20.0.0/16"',
+		"                    }",
+		"                }",
+		"              + to {",
+		"                  + ip_block {",
+		'                      + cidr = "140.82.112.0/20"',
+		"                    }",
+		"                }",
+		"            }",
+		"            # (1 unchanged block hidden)",
+		"        }",
+		"        # (1 unchanged block hidden)",
+		"    }",
+		"",
+		"Plan: 0 to add, 1 to change, 0 to destroy.",
+	].join("\n"),
 	plan_review: {
 		can_apply: true,
-		templates: [],
+		templates: mockFoundationTemplates,
 	},
 };
 
@@ -159,26 +205,7 @@ export const MockFoundation: TypesGen.Foundation = {
 		},
 		{ name: "registry_token", type: "string", sensitive: true },
 	],
-	templates: [
-		{
-			id: "test-template-kubernetes-dev",
-			name: "kubernetes-dev",
-			attached: true,
-			dependent_workspaces: 53,
-			running_workspaces: 41,
-			stopped_workspaces: 12,
-			active_builds: 0,
-		},
-		{
-			id: "test-template-python-agents",
-			name: "python-agents",
-			attached: true,
-			dependent_workspaces: 21,
-			running_workspaces: 18,
-			stopped_workspaces: 3,
-			active_builds: 0,
-		},
-	],
+	templates: mockFoundationTemplates,
 };
 
 /** Apply #12 when it applied the latest version. */

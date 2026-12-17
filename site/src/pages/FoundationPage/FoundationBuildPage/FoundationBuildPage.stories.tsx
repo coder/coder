@@ -5,7 +5,10 @@ import {
 	reactRouterParameters,
 } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
-import { foundationKey } from "#/api/queries/foundations";
+import {
+	foundationKey,
+	latestFoundationBuildsKey,
+} from "#/api/queries/foundations";
 import FoundationLayout from "#/pages/FoundationPage/FoundationLayout";
 import {
 	MockOrganization,
@@ -35,6 +38,7 @@ const meta: Meta<typeof FoundationBuildPage> = {
 		experiments: ["foundations"],
 		queries: [
 			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: latestFoundationBuildsKey(organization, name), data: [] },
 			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
 		],
 		reactRouter: reactRouterParameters({

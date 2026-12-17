@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { spyOn } from "storybook/test";
+import { spyOn, userEvent, within } from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -83,6 +83,33 @@ export const LatestAndApplied: Story = {
 				data: MockFoundationApplyBuild,
 			},
 		],
+	},
+};
+
+export const RowMenu: Story = {
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{ key: foundationVersionsKey(organization, name), data: mockVersions },
+			{
+				key: foundationBuildKey(
+					organization,
+					name,
+					MockFoundationApplyBuild.id,
+				),
+				data: MockFoundationApplyBuild,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const table = await within(canvasElement).findByRole("table", {
+			name: "Versions",
+		});
+		const [firstRowMenu] = within(table).getAllByRole("button", {
+			name: "Open menu",
+		});
+		await userEvent.click(firstRowMenu);
 	},
 };
 

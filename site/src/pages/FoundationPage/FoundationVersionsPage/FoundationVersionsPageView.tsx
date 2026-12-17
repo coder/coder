@@ -1,9 +1,15 @@
-import { ArrowDownIcon } from "lucide-react";
+import { ArrowDownIcon, EllipsisVerticalIcon } from "lucide-react";
 import { Link as RouterLink } from "react-router";
 import type { FoundationVersion } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/components/DropdownMenu/DropdownMenu";
 import { Link } from "#/components/Link/Link";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
@@ -29,6 +35,13 @@ type FoundationVersionsPageViewProps = {
 	hasMore: boolean;
 	isLoadingMore: boolean;
 	onLoadMore: () => void;
+	/** Whether a row's menu offers a Plan of its version. */
+	canPlan: boolean;
+	/** Whether a row's menu offers a destroy Plan. */
+	canPlanDestroy: boolean;
+	isPlanning: boolean;
+	onPlan: (version: FoundationVersion) => void;
+	onPlanDestroy: () => void;
 	now: Date;
 };
 
@@ -45,6 +58,11 @@ export const FoundationVersionsPageView: React.FC<
 	hasMore,
 	isLoadingMore,
 	onLoadMore,
+	canPlan,
+	canPlanDestroy,
+	isPlanning,
+	onPlan,
+	onPlanDestroy,
 	now,
 }) => {
 	if (error && !versions) {
@@ -62,6 +80,11 @@ export const FoundationVersionsPageView: React.FC<
 						<TableHead className="w-1/3">Version</TableHead>
 						<TableHead className="w-1/3">Message</TableHead>
 						<TableHead>Created</TableHead>
+						{canPlan && (
+							<TableHead className="w-12">
+								<span className="sr-only">Actions</span>
+							</TableHead>
+						)}
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -77,6 +100,16 @@ export const FoundationVersionsPageView: React.FC<
 							isLatest={version.id === latestVersionId}
 							isApplied={version.id === appliedVersionId}
 							now={now}
+							menu={
+								canPlan && (
+									<VersionMenu
+										canPlanDestroy={canPlanDestroy}
+										isPlanning={isPlanning}
+										onPlan={() => onPlan(version)}
+										onPlanDestroy={onPlanDestroy}
+									/>
+								)
+							}
 						/>
 					))}
 				</TableBody>
@@ -104,6 +137,8 @@ type FoundationVersionRowProps = {
 	isLatest: boolean;
 	isApplied: boolean;
 	now: Date;
+	/** The row's trailing cell, when the user may act on the version. */
+	menu: React.ReactNode;
 };
 
 const FoundationVersionRow: React.FC<FoundationVersionRowProps> = ({
@@ -112,6 +147,7 @@ const FoundationVersionRow: React.FC<FoundationVersionRowProps> = ({
 	isLatest,
 	isApplied,
 	now,
+	menu,
 }) => {
 	return (
 		<TableRow>
@@ -139,6 +175,41 @@ const FoundationVersionRow: React.FC<FoundationVersionRowProps> = ({
 			<TableCell className="text-content-secondary">
 				{timeFrom(version.created_at, now)}
 			</TableCell>
+			{menu && <TableCell className="text-right">{menu}</TableCell>}
 		</TableRow>
+	);
+};
+
+type VersionMenuProps = {
+	canPlanDestroy: boolean;
+	isPlanning: boolean;
+	onPlan: () => void;
+	onPlanDestroy: () => void;
+};
+
+const VersionMenu: React.FC<VersionMenuProps> = ({
+	canPlanDestroy,
+	isPlanning,
+	onPlan,
+	onPlanDestroy,
+}) => {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button size="icon" variant="subtle" aria-label="Open menu">
+					<EllipsisVerticalIcon aria-hidden="true" />
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				<DropdownMenuItem disabled={isPlanning} onSelect={onPlan}>
+					Plan
+				</DropdownMenuItem>
+				{canPlanDestroy && (
+					<DropdownMenuItem disabled={isPlanning} onSelect={onPlanDestroy}>
+						Plan a destroy
+					</DropdownMenuItem>
+				)}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 };

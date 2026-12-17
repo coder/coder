@@ -1,18 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import {
 	cancelFoundationBuild,
 	foundationBuild,
 	foundationVersion,
+	latestFoundationBuilds,
 } from "#/api/queries/foundations";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { toast } from "#/components/Toaster/toast";
 import { foundationBuildName } from "#/modules/foundations/foundationBuildName";
+import { canStartFoundationPlan } from "#/modules/foundations/foundationState";
 import { useFoundationBuildLogs } from "#/modules/foundations/useFoundationBuildLogs";
+import { useStartFoundationPlan } from "#/modules/foundations/useStartFoundationPlan";
 import { useFoundationLayoutContext } from "#/pages/FoundationPage/FoundationLayout";
 import { pageTitle } from "#/utils/page";
+import { foundationBuildTabs, selectedFoundationBuildTab } from "./buildTabs";
 import { FoundationBuildPageView } from "./FoundationBuildPageView";
 
 type FoundationBuildPageProps = {
@@ -23,6 +27,8 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 	now = new Date(),
 }) => {
 	const queryClient = useQueryClient();
+	const [searchParams] = useSearchParams();
+	const pickedTab = searchParams.get("tab");
 	const { buildNumber = "" } = useParams();
 	const {
 		foundation,
@@ -40,8 +46,13 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 			foundationName,
 			build?.foundation_version_id ?? "",
 		),
-		enabled: Boolean(build),
+		enabled:
+			build !== undefined &&
+			selectedFoundationBuildTab(build, pickedTab) === "files",
 	});
+	const buildsQuery = useQuery(
+		latestFoundationBuilds(organization, foundationName),
+	);
 	const { logs, hasFailed: logsFailed } = useFoundationBuildLogs(
 		organization,
 		foundationName,
@@ -49,6 +60,10 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 	);
 	const cancelMutation = useMutation(
 		cancelFoundationBuild(queryClient, organization, foundationName),
+	);
+	const { startPlan, isPlanning } = useStartFoundationPlan(
+		organization,
+		foundationName,
 	);
 
 	if (!build) {
@@ -84,10 +99,13 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 				organizationName={organization}
 				foundationName={foundationName}
 				build={build}
-				error={buildQuery.error}
+				builds={buildsQuery.data}
+				error={buildQuery.error ?? buildsQuery.error}
 				version={versionQuery}
 				logs={logs}
 				logsFailed={logsFailed}
+				tabs={foundationBuildTabs(build)}
+				tab={selectedFoundationBuildTab(build, pickedTab)}
 				canCancel={
 					build.action === "plan"
 						? permissions.canUpdateFoundation
@@ -96,6 +114,11 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 				isCanceling={cancelMutation.isPending}
 				onCancel={() => cancel(false)}
 				onForceCancel={() => cancel(true)}
+				canPlanAgain={canStartFoundationPlan(foundation, permissions)}
+				isPlanning={isPlanning}
+				onPlanAgain={() =>
+					startPlan(build.plan_mode ?? "normal", build.foundation_version_id)
+				}
 				now={now}
 			/>
 		</>

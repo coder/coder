@@ -1,13 +1,11 @@
 import { ChevronLeftIcon } from "lucide-react";
 import { Link as RouterLink } from "react-router";
-import type { FoundationBuild, FoundationVersion } from "#/api/typesGenerated";
+import type { FoundationBuild } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
-import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { FoundationBuildStatusBadge } from "#/modules/foundations/FoundationBuildStatusBadge";
 import { foundationBuildDuration } from "#/modules/foundations/foundationBuildDuration";
 import { foundationBuildName } from "#/modules/foundations/foundationBuildName";
 import { foundationVersionLabel } from "#/modules/foundations/foundationVersions";
-import type { QueryRead } from "#/modules/foundations/queryRead";
 import { linkToFoundationBuilds } from "#/modules/navigation";
 import { timeFrom } from "#/utils/time";
 
@@ -15,7 +13,6 @@ type FoundationBuildHeaderProps = {
 	organizationName: string;
 	foundationName: string;
 	build: FoundationBuild;
-	version: QueryRead<FoundationVersion>;
 	actions: React.ReactNode;
 	now: Date;
 };
@@ -25,7 +22,6 @@ export const FoundationBuildHeader: React.FC<FoundationBuildHeaderProps> = ({
 	organizationName,
 	foundationName,
 	build,
-	version,
 	actions,
 	now,
 }) => {
@@ -52,7 +48,7 @@ export const FoundationBuildHeader: React.FC<FoundationBuildHeaderProps> = ({
 					<span>
 						Version{" "}
 						<span className="font-mono text-content-primary">
-							<VersionLabel version={version} />
+							{foundationVersionLabel({ name: build.foundation_version_name })}
 						</span>
 					</span>
 					<span aria-hidden="true">·</span>
@@ -74,18 +70,4 @@ export const FoundationBuildHeader: React.FC<FoundationBuildHeaderProps> = ({
 			{actions}
 		</div>
 	);
-};
-
-type VersionLabelProps = {
-	version: QueryRead<FoundationVersion>;
-};
-
-const VersionLabel: React.FC<VersionLabelProps> = ({ version }) => {
-	if (version.data) {
-		return foundationVersionLabel(version.data);
-	}
-	if (version.error) {
-		return "Unknown";
-	}
-	return <Skeleton className="inline-block" width={120} />;
 };

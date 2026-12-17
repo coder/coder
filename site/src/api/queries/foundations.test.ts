@@ -13,6 +13,7 @@ import {
 import {
 	cancelFoundationBuild,
 	createFoundation,
+	createFoundationPlan,
 	deleteFoundation,
 	foundationBuildKey,
 	foundationKey,
@@ -215,22 +216,37 @@ describe("foundation build mutations", () => {
 	const organization = MockOrganization.name;
 	const name = MockFoundation.name;
 
-	it("invalidates the foundation and its builds only on a cancel", async () => {
+	const invalidated = [
+		foundationKey(organization, name),
+		foundationBuildKey(organization, name, MockFoundationPlanBuild.id),
+		latestFoundationBuildsKey(organization, name),
+	];
+	const kept = [
+		foundationVersionKey(organization, name, MockFoundationVersion.id),
+		foundationKey(organization, "other"),
+		foundationBuildKey(organization, "other", MockFoundationPlanBuild.id),
+		latestFoundationBuildsKey(organization, "other"),
+	];
+
+	const seededQueryClient = () => {
 		const queryClient = new QueryClient();
-		const invalidated = [
-			foundationKey(organization, name),
-			foundationBuildKey(organization, name, MockFoundationPlanBuild.id),
-			latestFoundationBuildsKey(organization, name),
-		];
-		const kept = [
-			foundationVersionKey(organization, name, MockFoundationVersion.id),
-			foundationKey(organization, "other"),
-			foundationBuildKey(organization, "other", MockFoundationPlanBuild.id),
-			latestFoundationBuildsKey(organization, "other"),
-		];
 		for (const key of [...invalidated, ...kept]) {
 			queryClient.setQueryData(key, {});
 		}
+		return queryClient;
+	};
+
+	const expectBuildsInvalidated = (queryClient: QueryClient) => {
+		for (const key of invalidated) {
+			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+		}
+		for (const key of kept) {
+			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+		}
+	};
+
+	it("invalidates the foundation and its builds only on a cancel", async () => {
+		const queryClient = seededQueryClient();
 		vi.spyOn(API.experimental, "cancelFoundationBuild").mockResolvedValue({
 			message: "",
 		});
@@ -240,10 +256,29 @@ describe("foundation build mutations", () => {
 			cancelFoundationBuild(queryClient, organization, name),
 		).mutate({ buildId: MockFoundationPlanBuild.id, force: false });
 
-		for (const key of invalidated) {
-			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
-		}
-		for (const key of kept) {
+		expectBuildsInvalidated(queryClient);
+	});
+
+	it("invalidates only the foundation's build lists on a plan", async () => {
+		const queryClient = seededQueryClient();
+		vi.spyOn(API.experimental, "createFoundationPlan").mockResolvedValue(
+			MockFoundationPlanBuild,
+		);
+
+		await new MutationObserver(
+			queryClient,
+			createFoundationPlan(queryClient, organization, name),
+		).mutate({ plan_mode: "normal" });
+
+		expect(
+			queryClient.getQueryState(latestFoundationBuildsKey(organization, name))
+				?.isInvalidated,
+		).toBe(true);
+		for (const key of [
+			foundationKey(organization, name),
+			foundationBuildKey(organization, name, MockFoundationPlanBuild.id),
+			...kept,
+		]) {
 			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
 		}
 	});

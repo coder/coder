@@ -27,7 +27,12 @@ import {
 	latestFoundationVersionId,
 } from "#/modules/foundations/foundationVersions";
 import type { QueryRead } from "#/modules/foundations/queryRead";
-import { linkToTemplate, useLinks } from "#/modules/navigation";
+import { SectionHeading } from "#/modules/foundations/SectionHeading";
+import {
+	linkToFoundationBuild,
+	linkToTemplate,
+	useLinks,
+} from "#/modules/navigation";
 import { timeFrom } from "#/utils/time";
 import { FoundationOverviewBanners } from "./FoundationOverviewBanners";
 import {
@@ -81,6 +86,13 @@ export const FoundationOverviewPageView: React.FC<
 					{Boolean(readError) && <ErrorAlert error={readError} />}
 					<FoundationOverviewBanners
 						banners={banners}
+						getBuildLink={(build) =>
+							linkToFoundationBuild(
+								organizationName,
+								foundation.name,
+								build.build_number,
+							)
+						}
 						latestVersion={latestVersion}
 						inProgressBuild={inProgressBuild}
 						planState={planState}
@@ -173,27 +185,6 @@ export const FoundationOverviewPageView: React.FC<
 					</TableBody>
 				</Table>
 			</section>
-		</div>
-	);
-};
-
-type SectionHeadingProps = {
-	title: string;
-	description: React.ReactNode;
-};
-
-const SectionHeading: React.FC<SectionHeadingProps> = ({
-	title,
-	description,
-}) => {
-	return (
-		<div className="flex flex-col gap-1">
-			<h2 className="m-0 text-base font-semibold text-content-primary">
-				{title}
-			</h2>
-			{description && (
-				<p className="m-0 text-sm text-content-secondary">{description}</p>
-			)}
 		</div>
 	);
 };

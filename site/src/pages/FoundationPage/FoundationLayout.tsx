@@ -10,6 +10,12 @@ import { Loader } from "#/components/Loader/Loader";
 import { Margins } from "#/components/Margins/Margins";
 import { LinkTabs, LinkTabsList, TabLink } from "#/components/Tabs/Tabs";
 import {
+	canStartFoundationDestroyPlan,
+	canStartFoundationPlan,
+} from "#/modules/foundations/foundationState";
+import { latestFoundationVersionId } from "#/modules/foundations/foundationVersions";
+import { useStartFoundationPlan } from "#/modules/foundations/useStartFoundationPlan";
+import {
 	type FoundationPermissions,
 	foundationPermissionChecks,
 } from "#/modules/permissions/foundations";
@@ -45,6 +51,10 @@ const FoundationLayout: React.FC = () => {
 	const queryClient = useQueryClient();
 	const { organization = "", foundation: foundationName = "" } = useParams();
 	const tabMatch = useMatch("/foundations/:organization/:foundation/:tab/*");
+	const buildMatch = useMatch(
+		"/foundations/:organization/:foundation/builds/:buildNumber",
+	);
+	const shownBuildNumber = buildMatch?.params.buildNumber;
 	const foundationQuery = useQuery(
 		foundation(queryClient, organization, foundationName),
 	);
@@ -68,6 +78,19 @@ const FoundationLayout: React.FC = () => {
 		),
 		enabled: Boolean(inProgressBuildId),
 	});
+	const shownBuildQuery = useQuery({
+		...foundationBuild(
+			queryClient,
+			organization,
+			foundationName,
+			shownBuildNumber ?? "",
+		),
+		enabled: Boolean(shownBuildNumber),
+	});
+	const { startPlan, isPlanning } = useStartFoundationPlan(
+		organization,
+		foundationName,
+	);
 
 	if (getErrorStatus(foundationQuery.error) === 404) {
 		return <NotFoundPage />;
@@ -85,11 +108,29 @@ const FoundationLayout: React.FC = () => {
 		return <Loader />;
 	}
 
+	// A Plan's page offers "Plan again" in place of the header's Plan, so on a
+	// build's page the header shows Plan only once the build is read.
+	const isPlanPage = shownBuildQuery.data?.action === "plan";
+	const isShownBuildUnread =
+		shownBuildNumber !== undefined && !shownBuildQuery.data;
+
 	return (
 		<div className="pb-12">
 			<FoundationPageHeader
 				foundation={foundationQuery.data}
 				organizationName={organization}
+				canPlan={
+					canStartFoundationPlan(foundationQuery.data, permissionsQuery.data) &&
+					latestFoundationVersionId(foundationQuery.data) !== undefined &&
+					!isPlanPage &&
+					!isShownBuildUnread
+				}
+				canPlanDestroy={canStartFoundationDestroyPlan(
+					foundationQuery.data,
+					permissionsQuery.data,
+				)}
+				isPlanning={isPlanning}
+				onPlan={(planMode) => startPlan(planMode)}
 			/>
 
 			<LinkTabs

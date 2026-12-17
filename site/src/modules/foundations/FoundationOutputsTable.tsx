@@ -1,6 +1,4 @@
-import { LockIcon } from "lucide-react";
 import type { FoundationOutput } from "#/api/typesGenerated";
-import { Badge } from "#/components/Badge/Badge";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
 	Table,
@@ -13,6 +11,7 @@ import {
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableRowSkeleton } from "#/components/TableLoader/TableLoader";
 import { formatOutputType, outputValueCell } from "./outputs";
+import { SensitiveBadge } from "./SensitiveBadge";
 
 type FoundationOutputsTableProps = {
 	/** The outputs to list; undefined while they load. */
@@ -78,12 +77,7 @@ type OutputValueProps = {
 const OutputValue: React.FC<OutputValueProps> = ({ output }) => {
 	const cell = outputValueCell(output);
 	if (cell.type === "sensitive") {
-		return (
-			<Badge>
-				<LockIcon aria-hidden="true" />
-				Sensitive
-			</Badge>
-		);
+		return <SensitiveBadge />;
 	}
 	return <span className="font-mono break-all">{cell.text}</span>;
 };

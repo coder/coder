@@ -17,6 +17,7 @@ import { UnappliedVersionPlan } from "./UnappliedVersionPlan";
 
 type FoundationOverviewBannersProps = {
 	banners: readonly OverviewBanner[];
+	getBuildLink: (build: FoundationBuild) => string;
 	latestVersion: QueryRead<FoundationVersion>;
 	inProgressBuild: QueryRead<FoundationBuild>;
 	planState: UnappliedVersionPlanState;
@@ -45,6 +46,7 @@ type OverviewBannerAlertProps = Omit<
 
 const OverviewBannerAlert: React.FC<OverviewBannerAlertProps> = ({
 	banner,
+	getBuildLink,
 	latestVersion,
 	inProgressBuild,
 	planState,
@@ -74,7 +76,7 @@ const OverviewBannerAlert: React.FC<OverviewBannerAlertProps> = ({
 					actions={
 						inProgressBuild.data && (
 							<Button asChild variant="outline" size="sm">
-								<RouterLink to={`builds/${inProgressBuild.data.build_number}`}>
+								<RouterLink to={getBuildLink(inProgressBuild.data)}>
 									View {foundationBuildName(inProgressBuild.data)}
 								</RouterLink>
 							</Button>
@@ -104,6 +106,7 @@ const OverviewBannerAlert: React.FC<OverviewBannerAlertProps> = ({
 						}
 					>
 						<UnappliedVersionPlan
+							getBuildLink={getBuildLink}
 							reason={banner.reason}
 							state={planState}
 							now={now}
