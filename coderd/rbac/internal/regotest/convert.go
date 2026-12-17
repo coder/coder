@@ -73,9 +73,8 @@ func convertQuery(cfg regosql.ConvertConfig, q ast.Body) (sqltypes.BooleanNode, 
 }
 
 func convertExpression(cfg regosql.ConvertConfig, e *ast.Expr) (sqltypes.BooleanNode, error) {
-	if e.IsCall() {
-		//nolint:forcetypeassert
-		n, err := convertCall(cfg, e.Terms.([]*ast.Term))
+	if terms, ok := e.Terms.([]*ast.Term); ok {
+		n, err := convertCall(cfg, terms)
 		if err != nil {
 			return nil, xerrors.Errorf("call: %w", err)
 		}

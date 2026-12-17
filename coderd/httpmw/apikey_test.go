@@ -188,7 +188,6 @@ func TestAPIKey(t *testing.T) {
 
 			_, err = actor.Scope.Expand()
 			assert.NoError(t, err, "actor scope ok")
-
 		}
 
 		auth, ok := httpmw.UserAuthorizationOptional(r.Context())
@@ -199,7 +198,6 @@ func TestAPIKey(t *testing.T) {
 
 			_, err = auth.Scope.Expand()
 			assert.NoError(t, err, "auth scope ok")
-
 		}
 	}
 

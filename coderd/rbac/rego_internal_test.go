@@ -100,7 +100,7 @@ func (a RegoAuthorizer) Authorize(ctx context.Context, subject Subject, action p
 		attribute.Int("object_num_groups", len(object.ACLGroupList)),
 		attribute.Int("object_num_users", len(object.ACLUserList)))
 
-	err := a.authorize(ctx, subject, action, object)
+	err := a.evaluateObject(ctx, subject, action, object)
 	authorized := err == nil
 	span.SetAttributes(attribute.Bool("authorized", authorized))
 
@@ -114,11 +114,7 @@ func (a RegoAuthorizer) Authorize(ctx context.Context, subject Subject, action p
 	return nil
 }
 
-// authorize is the internal function that does the actual authorization.
-// It is a different function so the exported one can add tracing + metrics.
-// That code tends to clutter up the actual logic, so it's separated out.
-// nolint:revive
-func (a RegoAuthorizer) authorize(ctx context.Context, subject Subject, action policy.Action, object Object) error {
+func (a RegoAuthorizer) evaluateObject(ctx context.Context, subject Subject, action policy.Action, object Object) error {
 	if subject.Roles == nil {
 		return xerrors.Errorf("subject must have roles")
 	}
