@@ -141,19 +141,21 @@ type AppSignInPayload struct {
 const (
 	appSignInAudience = "coder_app_signin"
 	// appSignInLifetime and appSignInLeeway keep the window in which a
-	// leaked payload works short. The leeway covers clock skew between
-	// coderd and a workspace proxy.
+	// leaked payload works short. The leeway covers a redeeming server whose
+	// clock is ahead of the minting coderd's.
 	appSignInLifetime = 30 * time.Second
 	appSignInLeeway   = 30 * time.Second
 )
 
 // Fill sets the payload's issuer, audience, validity window and a random ID.
+// NotBefore is a minute early, like the other payloads', so a server whose
+// clock is behind coderd's accepts it. A payload does not exist before it is
+// minted, so this does not lengthen the window in which a leaked one works.
 func (p *AppSignInPayload) Fill(now time.Time) {
 	p.Issuer = "coderd"
 	p.Audience = jwt.Audience{appSignInAudience}
 	p.ID = uuid.NewString()
-	p.IssuedAt = jwt.NewNumericDate(now)
-	p.NotBefore = jwt.NewNumericDate(now)
+	p.NotBefore = jwt.NewNumericDate(now.Add(-time.Minute))
 	p.Expiry = jwt.NewNumericDate(now.Add(appSignInLifetime))
 }
 
