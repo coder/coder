@@ -272,6 +272,14 @@ func (m queryMetricsStore) CalculateAIBridgeInterceptionsTelemetrySummary(ctx co
 	return r0, r1
 }
 
+func (m queryMetricsStore) ChargeWorkspaceBuildQuota(ctx context.Context, arg database.ChargeWorkspaceBuildQuotaParams) (database.ChargeWorkspaceBuildQuotaRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.ChargeWorkspaceBuildQuota(ctx, arg)
+	m.queryLatencies.WithLabelValues("ChargeWorkspaceBuildQuota").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ChargeWorkspaceBuildQuota").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) ClaimChatAutomationInboxDrains(ctx context.Context, arg database.ClaimChatAutomationInboxDrainsParams) ([]database.ChatAutomationMCPSubscription, error) {
 	start := time.Now()
 	r0, r1 := m.s.ClaimChatAutomationInboxDrains(ctx, arg)
@@ -2189,6 +2197,14 @@ func (m queryMetricsStore) GetChatWorkerAcquisitionCandidates(ctx context.Contex
 	r0, r1 := m.s.GetChatWorkerAcquisitionCandidates(ctx, arg)
 	m.queryLatencies.WithLabelValues("GetChatWorkerAcquisitionCandidates").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatWorkerAcquisitionCandidates").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetChatWorkerStartupState(ctx context.Context) (database.GetChatWorkerStartupStateRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatWorkerStartupState(ctx)
+	m.queryLatencies.WithLabelValues("GetChatWorkerStartupState").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatWorkerStartupState").Inc()
 	return r0, r1
 }
 
@@ -4544,6 +4560,14 @@ func (m queryMetricsStore) GetWorkspacesForWorkspaceMetrics(ctx context.Context)
 	return r0, r1
 }
 
+func (m queryMetricsStore) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.HasChatAutomationMCPSubscriptions(ctx)
+	m.queryLatencies.WithLabelValues("HasChatAutomationMCPSubscriptions").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasChatAutomationMCPSubscriptions").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) HasProvisionerDaemonMakingProgress(ctx context.Context, arg database.HasProvisionerDaemonMakingProgressParams) (bool, error) {
 	start := time.Now()
 	r0, r1 := m.s.HasProvisionerDaemonMakingProgress(ctx, arg)
@@ -5616,6 +5640,14 @@ func (m queryMetricsStore) LockProvisionerKeyByIDForShare(ctx context.Context, i
 	return r0, r1
 }
 
+func (m queryMetricsStore) LockWorkspaceQuotaFence(ctx context.Context, arg database.LockWorkspaceQuotaFenceParams) error {
+	start := time.Now()
+	r0 := m.s.LockWorkspaceQuotaFence(ctx, arg)
+	m.queryLatencies.WithLabelValues("LockWorkspaceQuotaFence").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "LockWorkspaceQuotaFence").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) MarkAllInboxNotificationsAsRead(ctx context.Context, arg database.MarkAllInboxNotificationsAsReadParams) error {
 	start := time.Now()
 	r0 := m.s.MarkAllInboxNotificationsAsRead(ctx, arg)
@@ -5805,6 +5837,22 @@ func (m queryMetricsStore) SetChatContextSnapshot(ctx context.Context, arg datab
 	r0 := m.s.SetChatContextSnapshot(ctx, arg)
 	m.queryLatencies.WithLabelValues("SetChatContextSnapshot").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetChatContextSnapshot").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) SetQuotaCommitTimeouts(ctx context.Context, arg database.SetQuotaCommitTimeoutsParams) (database.SetQuotaCommitTimeoutsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.SetQuotaCommitTimeouts(ctx, arg)
+	m.queryLatencies.WithLabelValues("SetQuotaCommitTimeouts").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetQuotaCommitTimeouts").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	start := time.Now()
+	r0 := m.s.SetTransactionIdleTimeout(ctx, idleTimeoutMs)
+	m.queryLatencies.WithLabelValues("SetTransactionIdleTimeout").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetTransactionIdleTimeout").Inc()
 	return r0
 }
 

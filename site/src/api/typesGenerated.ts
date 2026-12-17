@@ -2495,6 +2495,11 @@ export interface ChatAttachment {
 	 */
 	readonly part_index: number;
 	readonly role: ChatAttachmentRole;
+	/**
+	 * The user who posted the message. Absent when the message has no
+	 * author, such as one the agent wrote.
+	 */
+	readonly created_by?: string;
 	readonly file: ChatAttachmentFile;
 }
 
@@ -3087,6 +3092,25 @@ export interface ChatDiffContents {
 	readonly branch?: string;
 	readonly pull_request_url?: string;
 	readonly diff?: string;
+	/**
+	 * ExternalAuthRequired is set when the diff cannot be fetched because
+	 * the chat owner has no usable token for the git provider, either
+	 * because the account was never linked or because the provider
+	 * rejected the stored token. The owner must authenticate.
+	 */
+	readonly external_auth_required?: ChatDiffExternalAuth;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatDiffExternalAuth identifies the external auth provider that the chat
+ * owner must authenticate with to view a chat diff.
+ */
+export interface ChatDiffExternalAuth {
+	readonly provider_id: string;
+	readonly display_name: string;
+	readonly display_icon: string;
+	readonly authenticate_url: string;
 }
 
 // From codersdk/chats.go
@@ -3641,6 +3665,11 @@ export interface ChatModelCallConfig {
  */
 export interface ChatModelCapabilities {
 	readonly reasoning?: boolean;
+	/**
+	 * Lists the reasoning effort levels the model accepts. When the list is
+	 * empty, Coder detects them from the model identifier.
+	 */
+	readonly reasoning_efforts?: readonly string[];
 }
 
 // From codersdk/chats.go
@@ -6082,6 +6111,7 @@ export interface DeploymentValues {
 	readonly pg_auth?: string;
 	readonly pg_conn_max_open?: number;
 	readonly pg_conn_max_idle?: string;
+	readonly workspace_quota_serializable_commits?: boolean;
 	readonly oauth2?: OAuth2Config;
 	readonly oidc?: OIDCConfig;
 	readonly telemetry?: TelemetryConfig;
@@ -8558,6 +8588,13 @@ export interface OAuthConversionResponse {
 	readonly to_type: LoginType;
 	readonly user_id: string;
 }
+
+// From codersdk/client.go
+/**
+ * OAuthConvertCookie is the name of the cookie that stores the signed
+ * JWT for converting a user's login type to OAuth2.
+ */
+export const OAuthConvertCookie = "coder_oauth_convert_jwt";
 
 // From codersdk/users.go
 export interface OIDCAuthMethod extends AuthMethod {
@@ -12528,12 +12565,10 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 // From codersdk/userworkspaceschedule.go
 /**
  * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
- * schedule. Both fields follow UserDefaultWorkspaceSchedule.
+ * schedule.
  */
-export interface UpdateUserDefaultWorkspaceScheduleRequest {
-	readonly autostart_schedule: string;
-	readonly ttl_ms?: number;
-}
+export interface UpdateUserDefaultWorkspaceScheduleRequest
+	extends UserDefaultWorkspaceSchedule {}
 
 // From codersdk/users.go
 /**
@@ -13050,6 +13085,14 @@ export interface UserDefaultWorkspaceSchedule {
 	 * means the workspace uses the template's default TTL.
 	 */
 	readonly ttl_ms?: number;
+	/**
+	 * ApplyToExistingWorkspaces, while true, makes each save of the default
+	 * also copy it onto the user's existing workspaces, except those in
+	 * ExcludedWorkspaceIDs. A workspace's own schedule can still change between
+	 * saves.
+	 */
+	readonly apply_to_existing_workspaces?: boolean;
+	readonly excluded_workspace_ids?: readonly string[];
 }
 
 // From codersdk/insights.go
@@ -13413,6 +13456,15 @@ export interface Workspace {
 	 */
 	readonly is_prebuild: boolean;
 	readonly shared_with?: readonly SharedWorkspaceActor[];
+	/**
+	 * Whether the fields that need the workspace's template are populated.
+	 * It is false when the requester can't read the template, the template
+	 * is deleted, or `include_related` leaves out `template`. Most of those
+	 * fields then hold zero values, `ttl_ms` is omitted, and `outdated` is
+	 * false because it can't be determined. `template_name`,
+	 * `template_display_name`, and `template_icon` are always populated.
+	 */
+	readonly template_loaded: boolean;
 }
 
 // From codersdk/workspaces.go

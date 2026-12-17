@@ -1,10 +1,13 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { API } from "#/api/api";
+import type { ChatMessage } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
 	MockChat,
+	MockChatAttachment,
 	MockChatDiffStatus,
+	MockChatMessage,
 	mockChatCost,
 } from "#/testHelpers/chatEntities";
 import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
@@ -14,15 +17,22 @@ import {
 	getPersistedCollapsedSections,
 	setPersistedSectionCollapsed,
 } from "../utils/overviewCardStorage";
-import { createChatStore } from "./ChatConversation/chatStore";
+import {
+	createChatStore,
+	isPendingRowID,
+	selectOrderedMessageIDs,
+} from "./ChatConversation/chatStore";
 import { ChatOverviewCard, getOverviewCost } from "./ChatOverviewCard";
 
-const renderOverviewCard = () =>
+const renderOverviewCard = (
+	store = createChatStore(),
+	hasMoreMessages = false,
+) =>
 	renderWithAuth(
 		<ChatOverviewCard
 			id="overview"
 			chat={{ ...MockChat, diff_statuses: [MockChatDiffStatus] }}
-			store={createChatStore()}
+			store={store}
 			workspace={undefined}
 			workspaceAgent={undefined}
 			isWorkspaceUnavailable={false}
@@ -38,7 +48,7 @@ const renderOverviewCard = () =>
 					],
 				])
 			}
-			hasMoreMessages={false}
+			hasMoreMessages={hasMoreMessages}
 			onOpenTarget={vi.fn()}
 		/>,
 	);
@@ -88,6 +98,195 @@ describe("getOverviewCost", () => {
 			expect(getOverviewCost(showCost, { data, isError })).toEqual(expected);
 		},
 	);
+});
+
+describe("ChatOverviewCard live attachments", () => {
+	const renderWithAttachments = async (messages: ChatMessage[]) => {
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		const store = createChatStore();
+		store.upsertDurableMessages(messages);
+		renderOverviewCard(store);
+		// Loading the saved order replaces the initial rows with sortable ones.
+		await screen.findByRole("button", { name: "Reorder Attachments" });
+		return store;
+	};
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		{ type: "text/plain", count: 3, trigger: "report-0", dialog: "report-0" },
+		{
+			type: "image/png",
+			count: 6,
+			trigger: "View report-0",
+			dialog: "Image preview",
+		},
+	])(
+		"keeps the $type preview and its focus target when a newer file pushes it past the cap",
+		async ({ type, count, trigger, dialog }) => {
+			const user = userEvent.setup();
+			const mockMessages = Array.from({ length: count + 1 }, (_, index) => ({
+				...MockChatMessage,
+				id: index + 1,
+				content: [
+					{
+						...MockChatAttachment.file,
+						file_id: `file-${index}`,
+						media_type: type,
+						name: `report-${index}`,
+					},
+				],
+			}));
+			vi.spyOn(API.experimental, "getChatFileText").mockResolvedValue("Notes");
+			const store = await renderWithAttachments(mockMessages.slice(0, count));
+			const opener = screen.getByRole("button", { name: trigger });
+			await user.click(opener);
+			const preview = await screen.findByRole("dialog", { name: dialog });
+
+			act(() => store.upsertDurableMessages(mockMessages.slice(count)));
+
+			expect(preview).toHaveFocus();
+			await user.keyboard("{Escape}");
+			await waitFor(() => expect(opener).toHaveFocus());
+		},
+	);
+
+	it("stays on All when a source disappears and later returns", async () => {
+		const user = userEvent.setup();
+		const mockUpload = {
+			...MockChatMessage,
+			content: [MockChatAttachment.file],
+		};
+		const mockReport: ChatMessage = {
+			...MockChatMessage,
+			id: 2,
+			role: "assistant",
+			content: [
+				{ ...MockChatAttachment.file, file_id: "report", name: "report.txt" },
+			],
+		};
+		const store = await renderWithAttachments([mockUpload, mockReport]);
+		const filter = screen.getByRole("button", {
+			name: "Filter attachments: All",
+		});
+		await user.click(filter);
+		await user.click(
+			await screen.findByRole("menuitemradio", { name: /^Agent/ }),
+		);
+		expect(filter).toHaveAccessibleName("Filter attachments: Agent");
+
+		act(() => store.upsertDurableMessages([{ ...mockReport, content: [] }]));
+		act(() => store.upsertDurableMessages([{ ...mockReport, id: 3 }]));
+
+		await user.click(
+			screen.getByRole("button", { name: /Filter attachments/ }),
+		);
+		expect(
+			await screen.findByRole("menuitemradio", { name: /^All/ }),
+		).toBeChecked();
+	});
+});
+
+describe("ChatOverviewCard earlier attachments", () => {
+	const mockOldestLoadedMessage: ChatMessage = { ...MockChatMessage, id: 41 };
+	const mockNewestLoadedMessage: ChatMessage = {
+		...MockChatMessage,
+		id: 42,
+		role: "assistant",
+	};
+	const requestBeforeOldestLoadedMessage = [
+		MockChat.id,
+		{ before_id: mockOldestLoadedMessage.id },
+		expect.any(AbortSignal),
+	];
+
+	const renderWithLoadedMessages = (hasMoreMessages = true) => {
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		const store = createChatStore();
+		store.upsertDurableMessages([
+			mockOldestLoadedMessage,
+			mockNewestLoadedMessage,
+		]);
+		renderOverviewCard(store, hasMoreMessages);
+		return store;
+	};
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		{
+			name: "asks for attachments before the loaded page",
+			hasMoreMessages: true,
+			calls: [requestBeforeOldestLoadedMessage],
+		},
+		{
+			name: "skips the request when all are loaded",
+			hasMoreMessages: false,
+			calls: [],
+		},
+	])("$name", async ({ hasMoreMessages, calls }) => {
+		const getChatAttachments = vi
+			.spyOn(API.experimental, "getChatAttachments")
+			.mockResolvedValue({ attachments: [MockChatAttachment] });
+
+		renderWithLoadedMessages(hasMoreMessages);
+		await screen.findByRole("button", { name: "Repositories" });
+
+		expect(getChatAttachments.mock.calls).toEqual(calls);
+	});
+
+	it("asks for attachments before the oldest stored message while it is edited", async () => {
+		const getChatAttachments = vi
+			.spyOn(API.experimental, "getChatAttachments")
+			.mockResolvedValue({ attachments: [MockChatAttachment] });
+		const store = renderWithLoadedMessages();
+
+		act(() => {
+			void store.runPendingAction(
+				{
+					kind: "edit",
+					editedMessageID: mockOldestLoadedMessage.id,
+					content: [{ type: "text", text: "edited" }],
+				},
+				() => new Promise(() => {}),
+			);
+		});
+		// The oldest shown ID is not a valid before_id.
+		expect(
+			selectOrderedMessageIDs(store.getSnapshot()).every(isPendingRowID),
+		).toBe(true);
+
+		await waitFor(() => expect(getChatAttachments).toHaveBeenCalled());
+		expect(getChatAttachments.mock.calls).toEqual([
+			requestBeforeOldestLoadedMessage,
+		]);
+	});
+
+	it("keeps the failure while the retry runs and retries once", async () => {
+		const user = userEvent.setup();
+		const getChatAttachments = vi
+			.spyOn(API.experimental, "getChatAttachments")
+			.mockRejectedValueOnce(new Error("attachments unavailable"))
+			.mockReturnValue(new Promise(() => {}));
+
+		renderWithLoadedMessages();
+		await user.click(await screen.findByRole("button", { name: "Retry" }));
+		// The retry is pending, so another click must not start a third request.
+		await user.click(screen.getByRole("button", { name: /Retry/ }));
+
+		expect(getChatAttachments.mock.calls).toEqual([
+			requestBeforeOldestLoadedMessage,
+			requestBeforeOldestLoadedMessage,
+		]);
+	});
 });
 
 describe("ChatOverviewCard collapsed sections", () => {

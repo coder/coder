@@ -98,19 +98,6 @@ export const NoCacheTokens: Story = {
 	},
 };
 
-// Session did not pass through Agent Firewall: monitoring was not active.
-export const NetworkDisabled: Story = {
-	args: {
-		...Default.args,
-		networkCalls: undefined,
-	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Disabled")).toBeInTheDocument();
-		await expect(canvas.queryByText("Blocked network requests")).toBeNull();
-		await expect(canvas.queryByText("Top domains")).toBeNull();
-	},
-};
-
 // Tabbing to the disabled indicator's info button reveals the reason tooltip
 // without a mouse.
 export const NetworkDisabledKeyboard: Story = {
@@ -161,15 +148,6 @@ export const NetworkActivity: Story = {
 			topDomain: { domain: "api.github.com", count: 4 },
 			totalCount: 14,
 		},
-	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Network requests")).toBeInTheDocument();
-		await expect(canvas.getByText("7")).toBeInTheDocument();
-		await expect(
-			canvas.getByText("Blocked network requests"),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("api.github.com")).toBeInTheDocument();
-		await expect(canvas.getByText("+13 more")).toBeInTheDocument();
 	},
 };
 

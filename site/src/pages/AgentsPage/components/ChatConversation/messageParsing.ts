@@ -1,6 +1,7 @@
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatAttachmentMediaTypes } from "#/api/typesGenerated";
 import { asRecord, asString } from "../ChatElements/runtimeTypeUtils";
+import { getRenderToolName } from "../ChatElements/tools/coderMCPToolNames";
 import {
 	getProvidedSubagentTitle,
 	getSubagentChatId,
@@ -210,16 +211,18 @@ export const mergeTools = (
 			: options.pendingToolCallIDs?.has(call.id)
 				? "running"
 				: "completed";
+		const mcpServerConfigId =
+			call.mcpServerConfigId || result?.mcpServerConfigId;
 		merged.push({
 			id: call.id,
-			name: call.name,
+			name: getRenderToolName(call.name, mcpServerConfigId),
 			args: call.args,
 			result: result?.result,
 			reasoning: liveResult?.reasoning,
 			isError: result?.isError ?? false,
 			isMedia: result?.isMedia,
 			status,
-			mcpServerConfigId: call.mcpServerConfigId || result?.mcpServerConfigId,
+			mcpServerConfigId,
 			modelIntent,
 			parsedCommands: call.parsedCommands,
 			hookRewritten: call.hookRewritten,
@@ -233,7 +236,7 @@ export const mergeTools = (
 		if (!seen.has(result.id)) {
 			merged.push({
 				id: result.id,
-				name: result.name,
+				name: getRenderToolName(result.name, result.mcpServerConfigId),
 				result: result.result,
 				isError: result.isError,
 				isMedia: result.isMedia,

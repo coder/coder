@@ -3,6 +3,7 @@ package rbac_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -10,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -288,7 +289,7 @@ func benchmarkSetup(orgs []uuid.UUID, users []uuid.UUID, size int, opts ...func(
 // BenchmarkCacher benchmarks the performance of the cacher.
 func BenchmarkCacher(b *testing.B) {
 	ctx := context.Background()
-	authz := rbac.Cacher(&coderdtest.FakeAuthorizer{})
+	authz := rbac.Cacher(&rbactest.FakeAuthorizer{})
 
 	rats := []int{1, 10, 100}
 
@@ -304,7 +305,7 @@ func BenchmarkCacher(b *testing.B) {
 				if i%rat == 0 {
 					// Cache miss
 					b.StopTimer()
-					subj, obj, action = coderdtest.RandomRBACSubject(), coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+					subj, obj, action = rbactest.RandomRBACSubject(), rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
 					b.StartTimer()
 				}
 
@@ -321,10 +322,10 @@ func TestCache(t *testing.T) {
 		t.Parallel()
 
 		ctx := context.Background()
-		rec := &coderdtest.RecordingAuthorizer{
-			Wrapped: &coderdtest.FakeAuthorizer{},
+		rec := &rbactest.RecordingAuthorizer{
+			Wrapped: &rbactest.FakeAuthorizer{},
 		}
-		subj, obj, action := coderdtest.RandomRBACSubject(), coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+		subj, obj, action := rbactest.RandomRBACSubject(), rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
 
 		// Two identical calls
 		_ = rec.Authorize(ctx, subj, action, obj)
@@ -339,11 +340,11 @@ func TestCache(t *testing.T) {
 		t.Parallel()
 
 		ctx := context.Background()
-		rec := &coderdtest.RecordingAuthorizer{
-			Wrapped: &coderdtest.FakeAuthorizer{},
+		rec := &rbactest.RecordingAuthorizer{
+			Wrapped: &rbactest.FakeAuthorizer{},
 		}
 		authz := rbac.Cacher(rec)
-		subj, obj, action := coderdtest.RandomRBACSubject(), coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+		subj, obj, action := rbactest.RandomRBACSubject(), rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
 
 		// Two identical calls
 		_ = authz.Authorize(ctx, subj, action, obj)
@@ -352,6 +353,31 @@ func TestCache(t *testing.T) {
 		// Yields only 1 call to the wrapped Authorizer for that subject
 		rec.AssertActor(t, subj, rec.Pair(action, obj))
 		require.NoError(t, rec.AllAsserted(), "all assertions should have been made")
+	})
+
+	t.Run("ReexpandedBuiltInRoles", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := context.Background()
+		roles := slices.Concat(rbac.SiteBuiltInRoles(), rbac.OrganizationRoles(uuid.New()))
+		for _, role := range roles {
+			rec := &rbactest.RecordingAuthorizer{
+				Wrapped: &rbactest.FakeAuthorizer{},
+			}
+			authz := rbac.Cacher(rec)
+			subj, obj, action := rbactest.RandomRBACSubject(), rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
+
+			// Each request expands its subject's roles again. Map iteration
+			// order is random, so a single expansion can match by chance.
+			for range 20 {
+				expanded, err := rbac.RoleByName(role.Identifier)
+				require.NoError(t, err)
+				subj.Roles = rbac.Roles{expanded}
+				_ = authz.Authorize(ctx, subj, action, obj)
+			}
+
+			assert.Equalf(t, 1, len(rec.AllCalls(nil)), "evaluations for role %s", role.Identifier)
+		}
 	})
 
 	t.Run("DontCacheTransientErrors", func(t *testing.T) {
@@ -365,9 +391,9 @@ func TestCache(t *testing.T) {
 				return testutil.TryReceive(ctx, t, authOut)
 			}
 			ma                = &rbac.MockAuthorizer{AuthorizeFunc: authorizeFunc}
-			rec               = &coderdtest.RecordingAuthorizer{Wrapped: ma}
+			rec               = &rbactest.RecordingAuthorizer{Wrapped: ma}
 			authz             = rbac.Cacher(rec)
-			subj, obj, action = coderdtest.RandomRBACSubject(), coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+			subj, obj, action = rbactest.RandomRBACSubject(), rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
 		)
 
 		// First call will result in a transient error. This should not be cached.
@@ -384,7 +410,7 @@ func TestCache(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Let's change the subject.
-		subj, obj, action = coderdtest.RandomRBACSubject(), coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+		subj, obj, action = rbactest.RandomRBACSubject(), rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
 
 		// A third will be a legit error
 		testutil.RequireSend(ctx, t, authOut, assert.AnError)
@@ -399,23 +425,23 @@ func TestCache(t *testing.T) {
 		t.Parallel()
 
 		ctx := context.Background()
-		rec := &coderdtest.RecordingAuthorizer{
-			Wrapped: &coderdtest.FakeAuthorizer{},
+		rec := &rbactest.RecordingAuthorizer{
+			Wrapped: &rbactest.FakeAuthorizer{},
 		}
 		authz := rbac.Cacher(rec)
-		subj1, obj1, action1 := coderdtest.RandomRBACSubject(), coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+		subj1, obj1, action1 := rbactest.RandomRBACSubject(), rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
 
 		// Two identical calls
 		_ = authz.Authorize(ctx, subj1, action1, obj1)
 		_ = authz.Authorize(ctx, subj1, action1, obj1)
 
 		// Extra unique calls
-		var pairs []coderdtest.ActionObjectPair
-		subj2, obj2, action2 := coderdtest.RandomRBACSubject(), coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+		var pairs []rbactest.ActionObjectPair
+		subj2, obj2, action2 := rbactest.RandomRBACSubject(), rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
 		_ = authz.Authorize(ctx, subj2, action2, obj2)
 		pairs = append(pairs, rec.Pair(action2, obj2))
 
-		obj3, action3 := coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+		obj3, action3 := rbactest.RandomRBACObject(), rbactest.RandomRBACAction()
 		_ = authz.Authorize(ctx, subj2, action3, obj3)
 		pairs = append(pairs, rec.Pair(action3, obj3))
 

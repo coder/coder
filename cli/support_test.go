@@ -63,6 +63,7 @@ func TestSupportBundle(t *testing.T) {
 	// generation, not healthcheck correctness, a canned report is
 	// sufficient.
 	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		BackgroundStats:  true,
 		DeploymentValues: dc.Values,
 		// Enable rate limiting, which rejects the bypass header from non-owners.
 		APIRateLimit: 100000,
@@ -374,6 +375,7 @@ func TestSupportBundleCollectsWorkspaceFiles(t *testing.T) {
 	secretValue := uuid.NewString()
 	seedSecretDeploymentOptions(t, &dc, secretValue)
 	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		BackgroundStats:  true,
 		DeploymentValues: dc.Values,
 		HealthcheckFunc: func(_ context.Context, _ string, _ *healthcheck.Progress) *healthsdk.HealthcheckReport {
 			return &healthsdk.HealthcheckReport{
