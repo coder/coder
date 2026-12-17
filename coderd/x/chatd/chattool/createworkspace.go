@@ -3,6 +3,7 @@ package chattool
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,11 +18,13 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/util/namesgenerator"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
+	"github.com/coder/coder/v2/provisionersdk"
 )
 
 const (
@@ -72,6 +75,7 @@ type AgentConnFunc func(
 
 // CreateWorkspaceOptions configures the create_workspace tool.
 type CreateWorkspaceOptions struct {
+	Pubsub                         pubsub.Subscriber
 	OwnerID                        uuid.UUID
 	CreateFn                       CreateWorkspaceFn
 	AgentConnFn                    AgentConnFunc
@@ -267,7 +271,7 @@ func CreateWorkspace(db database.Store, organizationID, chatID uuid.UUID, option
 			// workspace immediately.
 			buildID := workspace.LatestBuild.ID
 			if buildID != uuid.Nil {
-				if err := waitForBuild(ctx, db, buildID); err != nil {
+				if err := waitForBuild(ctx, db, options.Pubsub, buildID); err != nil {
 					return buildFailureToolResponse(
 						ctx,
 						options.Logger,
@@ -404,7 +408,7 @@ func (o CreateWorkspaceOptions) checkExistingWorkspace(
 		if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, o.OnChatUpdated); err != nil {
 			return existingWorkspaceResult{Err: err}
 		}
-		if err := waitForBuild(ctx, db, build.ID); err != nil {
+		if err := waitForBuild(ctx, db, o.Pubsub, build.ID); err != nil {
 			action := buildFailureActionCreate
 			if build.Transition == database.WorkspaceTransitionStart {
 				action = buildFailureActionStart
@@ -516,11 +520,12 @@ func (o CreateWorkspaceOptions) checkExistingWorkspace(
 	}
 }
 
-// waitForBuild polls the specified build until its provisioner job
-// completes or the context expires.
+// waitForBuild checks the job on completion notifications and polls as a
+// fallback if the subscription fails or a notification is lost.
 func waitForBuild(
 	ctx context.Context,
 	db database.Store,
+	ps pubsub.Subscriber,
 	buildID uuid.UUID,
 ) error {
 	buildCtx, cancel := context.WithTimeout(ctx, buildTimeout)
@@ -529,10 +534,29 @@ func waitForBuild(
 	ticker := time.NewTicker(buildPollInterval)
 	defer ticker.Stop()
 
-	for {
+	completed := make(chan struct{}, 1)
+	for first := true; ; first = false {
 		build, err := db.GetWorkspaceBuildByID(buildCtx, buildID)
 		if err != nil {
 			return xerrors.Errorf("get build: %w", err)
+		}
+
+		// Subscribe before reading status so completion can't fall between
+		// the first read and the subscription. Only the database decides success.
+		if first && ps != nil {
+			unsubscribe, err := ps.Subscribe(provisionersdk.ProvisionerJobLogsNotifyChannel(build.JobID), func(_ context.Context, data []byte) {
+				var msg provisionersdk.ProvisionerJobLogsNotifyMessage
+				if json.Unmarshal(data, &msg) != nil || !msg.EndOfLogs {
+					return
+				}
+				select {
+				case completed <- struct{}{}:
+				default:
+				}
+			})
+			if err == nil {
+				defer unsubscribe()
+			}
 		}
 
 		job, err := db.GetProvisionerJobByID(buildCtx, build.JobID)
@@ -569,6 +593,7 @@ func waitForBuild(
 				"timed out waiting for workspace build: %w",
 				buildCtx.Err(),
 			)
+		case <-completed:
 		case <-ticker.C:
 		}
 	}
