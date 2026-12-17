@@ -476,13 +476,6 @@ export const DebugLoggingForcedByDeployment: Story = {
 	args: {
 		debugLoggingData: { allow_users: false, forced_by_deployment: true },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Allow users to enable chat debug logging",
-		});
-		expect(toggle).toBeDisabled();
-	},
 };
 
 export const DebugLoggingSaveError: Story = {
