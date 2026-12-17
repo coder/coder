@@ -115,8 +115,10 @@ const firstShown = (count: number) => Math.max(0, count - VISIBLE_ROWS);
  * they moved down. It follows the survivor, the newest step in the next rows
  * that the previous rows hold, and is zero without one. The survivor's move
  * is limited to between zero and the rows that the net change after it pushed
- * out of the top, so changes above it snap, and then to the rows rendered
- * beyond the window.
+ * out of the top, so changes above it snap. A slide never starts with more
+ * than one empty slot: an arrival can use the rows rendered above the window,
+ * but a departure starts with the departed rows' slots empty, so it moves at
+ * most one row and snaps the rest.
  */
 export const getPeekAdvance = (
 	previous: readonly PeekRow[],
@@ -137,7 +139,7 @@ export const getPeekAdvance = (
 				(index - firstShown(next.length));
 			return clamp(
 				clamp(movedUp, Math.min(0, push), Math.max(0, push)),
-				-VISIBLE_ROWS,
+				-1,
 				VISIBLE_ROWS,
 			);
 		}
