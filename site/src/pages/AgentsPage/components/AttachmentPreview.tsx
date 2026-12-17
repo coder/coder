@@ -14,6 +14,7 @@ import {
 	formatTextAttachmentPreview,
 	getTextAttachmentErrorMessage,
 } from "../utils/fetchTextAttachment";
+import { useAttachmentGalleryItems } from "./attachmentGallery";
 
 export type UploadState = {
 	// "processing" covers any pre-upload client work (e.g. resize),
@@ -73,6 +74,7 @@ export const AttachmentPreview: React.FC<{
 	onInlineText,
 }) => {
 	const textAttachmentRequest = useLatestAbortController();
+	const { previewButtonProps } = useAttachmentGalleryItems();
 
 	if (attachments.length === 0) return null;
 
@@ -143,10 +145,7 @@ export const AttachmentPreview: React.FC<{
 
 	return (
 		<div className="border-b border-border/50">
-			<div
-				data-attachment-group
-				className="flex gap-2 overflow-x-auto px-3 py-2"
-			>
+			<div className="flex gap-2 overflow-x-auto px-3 py-2">
 				{attachments.map((file, index) => {
 					const uploadState = uploadStates?.get(file);
 					const previewUrl = previewUrls?.get(file) ?? "";
@@ -168,10 +167,9 @@ export const AttachmentPreview: React.FC<{
 								<button
 									type="button"
 									className="bg-transparent p-0 cursor-pointer transition-opacity hover:opacity-80"
-									data-attachment-preview
-									onClick={(event) =>
-										onPreview(previewUrl, event.currentTarget)
-									}
+									{...previewButtonProps(file, (trigger) =>
+										onPreview(previewUrl, trigger),
+									)}
 								>
 									<ImageThumbnail previewUrl={previewUrl} alt={file.name} />
 								</button>
@@ -180,10 +178,11 @@ export const AttachmentPreview: React.FC<{
 									type="button"
 									aria-label={`View ${file.name}`}
 									className="flex h-16 w-28 flex-col items-start justify-start overflow-hidden rounded-md bg-surface-tertiary p-2 text-left transition-colors hover:bg-surface-quaternary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
-									data-attachment-preview
-									onClick={({ currentTarget }) =>
-										handleTextPreview(file, textFileId, currentTarget)
-									}
+									{...previewButtonProps(
+										file,
+										(trigger) =>
+											void handleTextPreview(file, textFileId, trigger),
+									)}
 								>
 									<span className="line-clamp-3 w-full font-mono text-2xs text-content-secondary">
 										{formatTextAttachmentPreview(textContent ?? "")}

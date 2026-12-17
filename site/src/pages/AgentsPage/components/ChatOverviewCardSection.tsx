@@ -218,7 +218,6 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 		<Collapsible asChild open={!collapsed} onOpenChange={onToggle}>
 			<section
 				ref={sectionRef}
-				data-attachment-group={section === "attachments" ? true : undefined}
 				aria-labelledby={headingId}
 				className={cn(
 					// Its own background keeps the section opaque while it is

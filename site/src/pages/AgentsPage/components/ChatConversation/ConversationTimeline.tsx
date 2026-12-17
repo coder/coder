@@ -11,17 +11,14 @@ import {
 	useMessageScroller,
 	useMessageScrollerContext,
 } from "#/vendor/message-scroller";
-import { attachmentDialogProps } from "../attachmentDialog";
 import { ConversationItem } from "../ChatElements/Conversation";
 import { Message, MessageContent } from "../ChatElements/Message";
 import { Response } from "../ChatElements/Response";
 import type { SubagentVariant } from "../ChatElements/tools/subagentDescriptor";
 import WebSearchSources from "../ChatElements/tools/WebSearchSources";
-import { ImageLightbox } from "../ImageLightbox";
-import { LightboxHost, useLightbox } from "../LightboxHost";
-import { TextPreviewDialog } from "../TextPreviewDialog";
+import { LightboxHost } from "../LightboxHost";
+import { useAttachmentPreviews } from "../useAttachmentPreviews";
 import { AssistantOutput } from "./AssistantOutput";
-import type { PreviewTextAttachment } from "./AttachmentBlocks";
 import { isActiveChatStatus, isPendingRowID } from "./chatStore";
 import { FileProbeProvider } from "./FileProbeContext";
 import { FoldFocusRestorer, foldFocusItems } from "./FoldFocusRestorer";
@@ -195,26 +192,8 @@ const ChatMessageItem = memo<{
 		const isUser = message?.role === "user";
 		const messageId = message?.id;
 
-		const { openLightbox } = useLightbox();
-		const openImagePreview = (src: string, trigger: HTMLButtonElement) => {
-			openLightbox((close) => (
-				<ImageLightbox src={src} {...attachmentDialogProps(trigger, close)} />
-			));
-		};
-
-		const openTextPreview = (
-			{ content, fileName, mediaType }: PreviewTextAttachment,
-			trigger: HTMLButtonElement,
-		) => {
-			openLightbox((close) => (
-				<TextPreviewDialog
-					content={content}
-					fileName={fileName}
-					mediaType={mediaType}
-					{...attachmentDialogProps(trigger, close)}
-				/>
-			));
-		};
+		const { gallery, openImagePreview, openTextPreview } =
+			useAttachmentPreviews();
 
 		const { blocks, tools, endsRow, coversRow } = getSliceContent(
 			parsed?.blocks ?? liveBlocks,
@@ -288,7 +267,6 @@ const ChatMessageItem = memo<{
 
 		return (
 			<div
-				data-attachment-group
 				data-testid={`chat-message-${renderKey}${inWorkingBlock && !coversRow ? "-work" : ""}`}
 				className={cn(
 					isAfterEditingMessage && "opacity-40 pointer-events-none",
@@ -304,6 +282,7 @@ const ChatMessageItem = memo<{
 							isEditing={
 								messageId !== undefined && editingMessageId === messageId
 							}
+							attachmentGallery={gallery}
 							onImageClick={openImagePreview}
 							onTextFileClick={openTextPreview}
 							urlTransform={urlTransform}
@@ -332,6 +311,7 @@ const ChatMessageItem = memo<{
 									hasUserResponseAfterAskQuestion={
 										hasUserResponseAfterAskQuestion
 									}
+									attachmentGallery={gallery}
 									onImageClick={openImagePreview}
 									onTextFileClick={openTextPreview}
 									urlTransform={urlTransform}

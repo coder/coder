@@ -11,7 +11,10 @@ import {
 	getTextAttachmentErrorMessage,
 } from "../../utils/fetchTextAttachment";
 import { ImageThumbnail } from "../AttachmentPreview";
-import { attachmentDialogProps } from "../attachmentDialog";
+import {
+	type AttachmentDialogProps,
+	useAttachmentGalleryItems,
+} from "../attachmentGallery";
 import { ImageLightbox } from "../ImageLightbox";
 import { TextPreviewDialog } from "../TextPreviewDialog";
 import {
@@ -35,6 +38,7 @@ type AttachmentFile = MessageAttachment["file"];
 export const useAttachmentViewer = (
 	onViewingChange?: (open: boolean) => void,
 ) => {
+	const { dialogProps } = useAttachmentGalleryItems();
 	const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 	const close = () => {
 		setTrigger(null);
@@ -42,16 +46,14 @@ export const useAttachmentViewer = (
 	};
 	return {
 		isViewing: trigger !== null,
-		open: (event: React.MouseEvent<HTMLButtonElement>) => {
-			setTrigger(event.currentTarget);
+		open: (trigger: HTMLButtonElement) => {
+			setTrigger(trigger);
 			onViewingChange?.(true);
 		},
 		close,
-		dialogProps: trigger && attachmentDialogProps(trigger, close),
+		dialogProps: trigger && dialogProps(trigger, close),
 	};
 };
-
-type AttachmentDialogProps = ReturnType<typeof attachmentDialogProps>;
 
 type ViewableFileCardProps = {
 	file: AttachmentFile;
@@ -63,7 +65,7 @@ type ViewableFileCardProps = {
 	ref?: React.RefCallback<HTMLElement>;
 } & (
 	| {
-			onView: (event: React.MouseEvent<HTMLButtonElement>) => void;
+			onView: (trigger: HTMLButtonElement) => void;
 			/**
 			 * The file is gone: the button keeps focus but no longer views or
 			 * downloads it.
@@ -88,6 +90,8 @@ const ViewableFileCard: React.FC<ViewableFileCardProps> = ({
 }) => {
 	const nameId = useId();
 	const statusId = useId();
+	const { previewButtonProps } = useAttachmentGalleryItems();
+	const view = expired ? undefined : onView;
 
 	return (
 		<div
@@ -102,8 +106,7 @@ const ViewableFileCard: React.FC<ViewableFileCardProps> = ({
 				aria-labelledby={`${nameId} ${statusId}`}
 				aria-disabled={expired || undefined}
 				className="flex h-full min-w-0 flex-1 items-center gap-3 bg-transparent py-2 pl-3 text-left focus-visible:outline-hidden aria-disabled:cursor-default"
-				data-attachment-preview={expired ? undefined : true}
-				onClick={expired ? undefined : onView}
+				{...(view && previewButtonProps(file, view))}
 			>
 				<FileCardDetails
 					block={file}
@@ -270,10 +273,10 @@ export const useStoredTextPreview = (
 		loadError: textQuery.isError
 			? getTextAttachmentErrorMessage(textQuery.error)
 			: null,
-		view: (event: React.MouseEvent<HTMLButtonElement>) => {
+		view: (trigger: HTMLButtonElement) => {
 			// The preview opens before the text loads, so no other file
 			// can open a second one meanwhile.
-			viewer.open(event);
+			viewer.open(trigger);
 			if (textQuery.data !== undefined) {
 				return;
 			}

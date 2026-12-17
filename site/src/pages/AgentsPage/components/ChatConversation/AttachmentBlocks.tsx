@@ -27,6 +27,7 @@ import {
 	formatTextAttachmentPreview,
 } from "../../utils/fetchTextAttachment";
 import { ImageThumbnail } from "../AgentChatInput";
+import { useAttachmentGalleryItems } from "../attachmentGallery";
 import {
 	type AttachmentDownload,
 	AttachmentDownloadLink,
@@ -311,23 +312,29 @@ const AttachmentFallbackTile: React.FC<{
 };
 
 const InlineTextAttachmentButton: React.FC<{
+	block: FileAttachmentBlock;
 	content: string;
 	fileName: string;
 	onPreview: (trigger: HTMLButtonElement) => void | Promise<void>;
 	isPlaceholder: boolean;
 	icon?: React.ReactNode;
-}> = ({ content, fileName, onPreview, isPlaceholder, icon }) => {
+}> = ({ block, content, fileName, onPreview, isPlaceholder, icon }) => {
+	const { previewButtonProps } = useAttachmentGalleryItems();
+	const { ref, onClick } = previewButtonProps(
+		block,
+		(trigger) => void onPreview(trigger),
+	);
 	return (
 		<button
 			type="button"
-			data-attachment-preview
+			ref={ref}
 			aria-label={
 				fileName !== "Pasted text" ? `View ${fileName}` : "View text attachment"
 			}
 			className="inline-flex h-16 max-w-sm items-center gap-2 rounded-md bg-surface-tertiary px-3 py-2 text-left transition-colors hover:bg-surface-quaternary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
 			onClick={(event) => {
 				event.stopPropagation();
-				void onPreview(event.currentTarget);
+				onClick(event);
 			}}
 		>
 			{icon ?? (
@@ -349,6 +356,7 @@ const InlineTextAttachmentButton: React.FC<{
 };
 
 const RemoteTextAttachmentButton: React.FC<{
+	block: FileAttachmentBlock;
 	fileId: string;
 	fileName: string;
 	mediaType: string;
@@ -358,7 +366,15 @@ const RemoteTextAttachmentButton: React.FC<{
 		attachment: PreviewTextAttachment,
 		trigger: HTMLButtonElement,
 	) => void | Promise<void>;
-}> = ({ fileId, fileName, mediaType, frameHref, downloadName, onPreview }) => {
+}> = ({
+	block,
+	fileId,
+	fileName,
+	mediaType,
+	frameHref,
+	downloadName,
+	onPreview,
+}) => {
 	const { hasExpired, markExpired } = useFileProbes();
 	const isKnownExpired = hasExpired(fileId);
 	const [content, setContent] = useState<string | null>(null);
@@ -389,6 +405,7 @@ const RemoteTextAttachmentButton: React.FC<{
 
 	const button = (
 		<InlineTextAttachmentButton
+			block={block}
 			content={content ?? fileName}
 			fileName={fileName}
 			icon={
@@ -479,11 +496,13 @@ const RemoteTextAttachmentButton: React.FC<{
 };
 
 const RemoteImageBlock: React.FC<{
+	block: FileAttachmentBlock;
 	fileId?: string;
 	href: string;
 	displayName: string;
 	onImageClick: (src: string, trigger: HTMLButtonElement) => void;
-}> = ({ fileId, href, displayName, onImageClick }) => {
+}> = ({ block, fileId, href, displayName, onImageClick }) => {
+	const { previewButtonProps } = useAttachmentGalleryItems();
 	const {
 		hasExpired,
 		markExpired,
@@ -518,15 +537,18 @@ const RemoteImageBlock: React.FC<{
 		);
 	}
 
+	const { ref, onClick } = previewButtonProps(block, (trigger) =>
+		onImageClick(href, trigger),
+	);
 	return (
 		<button
 			type="button"
-			data-attachment-preview
+			ref={ref}
 			aria-label={`View ${displayName}`}
 			className="inline-block rounded-md bg-transparent p-0"
 			onClick={(event) => {
 				event.stopPropagation();
-				onImageClick(href, event.currentTarget);
+				onClick(event);
 			}}
 		>
 			<ImageThumbnail
@@ -684,6 +706,7 @@ export const AttachmentBlock: React.FC<{
 		if (block.file_id) {
 			return (
 				<RemoteTextAttachmentButton
+					block={block}
 					fileId={block.file_id}
 					fileName={displayName}
 					mediaType={block.media_type}
@@ -699,6 +722,7 @@ export const AttachmentBlock: React.FC<{
 		const content = decodeInlineTextAttachment(block.data);
 		const button = (
 			<InlineTextAttachmentButton
+				block={block}
 				content={revealedInlineText ? content : "Pasted text"}
 				fileName={displayName}
 				isPlaceholder={!revealedInlineText}
@@ -731,6 +755,7 @@ export const AttachmentBlock: React.FC<{
 		}
 		const image = (
 			<RemoteImageBlock
+				block={block}
 				fileId={block.file_id ?? undefined}
 				href={href}
 				displayName={displayName}

@@ -429,7 +429,12 @@ describe("ConversationTimeline working blocks", () => {
 
 		await user.click(screen.getByRole("button", { name: /^Working for/ }));
 		await user.click(screen.getByRole("button", { name: "View chart.png" }));
+		await user.keyboard("{ArrowRight}");
 		const lightbox = screen.getByRole("dialog", { name: "Image preview" });
+		expect(within(lightbox).getByRole("img")).toHaveAttribute(
+			"src",
+			expect.stringContaining("trend-file"),
+		);
 
 		rerenderStage({
 			messages: [...messages, mockAnswer],
