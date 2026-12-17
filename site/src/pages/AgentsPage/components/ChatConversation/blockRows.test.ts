@@ -22,10 +22,21 @@ const mockSecondReadFileTool: MergedTool = {
 	...mockReadFileTool,
 	id: "read-2",
 };
+const mockStoredFile: RenderBlock = {
+	type: "file",
+	media_type: "text/plain",
+	name: "A.txt",
+	file_id: "report",
+};
+const mockSecondStoredFile: RenderBlock = {
+	...mockStoredFile,
+	name: "B.txt",
+	file_id: "notes",
+};
 const mockThirdReadFileTool: MergedTool = { ...mockReadFileTool, id: "read-3" };
 
 describe("prepareBlockRows", () => {
-	it("renders reads as groups, skips blocks without a row, and appends block-less tools", () => {
+	it("renders reads as groups, a placeholder for an unresolved tool, no rows for sources, and block-less tools last", () => {
 		const rows = prepareBlockRows(
 			[
 				{ type: "tool", id: "read-1" },
@@ -42,19 +53,55 @@ describe("prepareBlockRows", () => {
 				mockExecuteTool,
 				mockBlocklessTool,
 			],
-			{ isStreaming: false },
+			{ isStreaming: true },
 		);
 
 		expect(rows).toEqual([
 			{
 				type: "reads",
-				key: "read-1",
+				key: "call:read-1",
 				tools: [mockReadFileTool, mockSecondReadFileTool],
 			},
-			{ type: "reads", key: "read-3", tools: [mockThirdReadFileTool] },
-			{ type: "tool", key: "execute-1", tool: mockExecuteTool },
-			{ type: "tool", key: "blockless", tool: mockBlocklessTool },
+			{ type: "reads", key: "call:read-3", tools: [mockThirdReadFileTool] },
+			{ type: "tool", key: "call:execute-1", tool: mockExecuteTool },
+			{
+				type: "tool",
+				key: "call:unresolved",
+				tool: {
+					id: "unresolved",
+					name: "Tool",
+					status: "running",
+					isError: false,
+				},
+			},
+			{ type: "tool", key: "call:blockless", tool: mockBlocklessTool },
 		]);
+	});
+
+	it("keys stored files by their file ID", () => {
+		const keyOf = (file: RenderBlock) =>
+			prepareBlockRows([file], [], { isStreaming: true })[0].key;
+
+		expect(keyOf(mockStoredFile)).not.toBe(keyOf(mockSecondStoredFile));
+	});
+
+	it("keeps a call ID shaped like another row's key unique", () => {
+		const keys = prepareBlockRows(
+			[
+				{ type: "thinking", text: "plan" },
+				{ type: "tool", id: "thinking:0" },
+				{ type: "file", media_type: "text/plain", data: "aGVsbG8=" },
+				{ type: "tool", id: "file:report" },
+				mockStoredFile,
+			],
+			[
+				{ ...mockExecuteTool, id: "thinking:0" },
+				{ ...mockExecuteTool, id: "file:report" },
+			],
+			{ isStreaming: false },
+		).map((row) => row.key);
+
+		expect(new Set(keys).size).toBe(keys.length);
 	});
 
 	it.each<[string, RenderBlock[], boolean[]]>([
@@ -112,7 +159,7 @@ describe("prepareBlockRows", () => {
 			],
 			{ tools: [], isStreaming: true },
 			{ tools: [], isStreaming: false },
-			["execute-1"],
+			["call:execute-1"],
 		],
 		[
 			"a tool resolves as a read that joins a group",
@@ -124,7 +171,7 @@ describe("prepareBlockRows", () => {
 			],
 			{ tools: [mockReadFileTool], isStreaming: true },
 			{ tools: [mockReadFileTool, mockSecondReadFileTool], isStreaming: true },
-			["read-2"],
+			["call:read-2"],
 		],
 	])("keeps unique row keys when %s", (_, blocks, before, after, dropped) => {
 		const keys = ({ tools, isStreaming }: Snapshot) =>

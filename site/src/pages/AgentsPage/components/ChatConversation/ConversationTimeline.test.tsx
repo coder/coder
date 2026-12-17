@@ -14,7 +14,11 @@ import { QueryClientProvider } from "react-query";
 import { defaultUrlTransform } from "streamdown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { preferenceSettingsKey } from "#/api/queries/users";
-import type { ChatMessage, ChatMessagePart } from "#/api/typesGenerated";
+import type {
+	ChatFilePart,
+	ChatMessage,
+	ChatMessagePart,
+} from "#/api/typesGenerated";
 import {
 	MockChatAttachment,
 	MockChatFileMetadata,
@@ -1460,7 +1464,74 @@ const mockLinkedSpecAndNewerFiles = ["spec-file", "newer-file"].map((id) => ({
 	id,
 }));
 
+const mockLiveReportFile: ChatFilePart = {
+	type: "file",
+	media_type: "text/plain",
+	name: "report.txt",
+	file_id: "report",
+};
+const mockLiveNotesFile: ChatFilePart = {
+	...mockLiveReportFile,
+	name: "notes.txt",
+	file_id: "notes",
+};
+const mockAttachReportCall: ChatMessagePart = {
+	type: "tool-call",
+	tool_call_id: "attach-report",
+	tool_name: "attach_file",
+	args: { path: "/home/coder/report.txt" },
+	created_at: workingFixtureTime(1),
+};
+const mockAttachNotesCall: ChatMessagePart = {
+	...mockAttachReportCall,
+	tool_call_id: "attach-notes",
+	args: { path: "/home/coder/notes.txt" },
+	created_at: workingFixtureTime(3),
+};
+
 describe("ConversationTimeline attachment previews", () => {
+	it("fetches a live file attached where an earlier one just persisted", async () => {
+		const user = userEvent.setup();
+		const requestedFileIds: string[] = [];
+		server.use(
+			http.get("/api/v2/chats/files/:fileId", ({ params }) => {
+				requestedFileIds.push(String(params.fileId));
+				return HttpResponse.text(`${params.fileId} contents`);
+			}),
+		);
+		const prompt = MockWorkingMessages.slice(0, 1);
+		const { rerenderStage } = renderTimeline({
+			messages: prompt,
+			chatStatus: "running",
+			...buildStreamRenderState([mockAttachReportCall, mockLiveReportFile]),
+		});
+		await user.click(screen.getByRole("button", { name: /^Working for/ }));
+		await user.click(screen.getByRole("button", { name: "View report.txt" }));
+		await screen.findByRole("dialog");
+		await user.keyboard("{Escape}");
+
+		rerenderStage({
+			messages: [
+				...prompt,
+				...attachmentStepMessages({
+					id: 2,
+					toolCallId: "attach-report",
+					callAt: 1,
+					toolName: "attach_file",
+					args: { path: "/home/coder/report.txt" },
+					file: mockLiveReportFile,
+					result: { name: "report.txt" },
+				}),
+			],
+			chatStatus: "running",
+			...buildStreamRenderState([mockAttachNotesCall, mockLiveNotesFile]),
+		});
+		await user.click(screen.getByRole("button", { name: "View notes.txt" }));
+		await screen.findByRole("dialog");
+
+		expect(requestedFileIds).toEqual(["report", "notes"]);
+	});
+
 	it.each([
 		["an image", mockImageMessage, "View Attached image"],
 		["a text file", mockInlineTextMessage, "View text attachment"],

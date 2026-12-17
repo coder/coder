@@ -13,23 +13,20 @@ type CallRow =
 	| { type: "tool"; tool: MergedTool };
 
 /**
- * One rendered row of a message. Keys are unique within a message and stay
- * the same as the message streams and its tool calls resolve, including when
- * a placeholder goes away or a read joins the group before it.
+ * One rendered row of a message. A row with an identity in the data is keyed
+ * by it: tool rows and the streaming placeholder by their call ID, read groups
+ * by their first call ID, stored files by their file ID. Other rows are keyed
+ * by their ordinal among rows of their kind. Each kind of key has its own
+ * prefix, so keys are unique within a message whenever its call and file IDs
+ * are, and a row keeps its key as the message streams and its calls resolve.
  */
 export type BlockRow = (ContentRow | CallRow) & { key: string };
 
-const pendingTool = (id: string): MergedTool => ({
-	id,
-	name: "Tool",
-	status: "running",
-	isError: false,
-});
-
 /**
- * Prepares a message's rows. Pass the full block list: a block that renders
- * no row still ends the reasoning before it streaming. While streaming, a
- * tool call whose tool has not resolved renders as a running placeholder.
+ * Prepares a message's rows. Pass the full block list: reasoning streams only
+ * while it is the last block, and any later block ends it, even one that
+ * renders no row. While streaming, a tool call whose tool has not resolved
+ * renders as a running placeholder.
  */
 export const prepareBlockRows = (
 	blocks: readonly RenderBlock[],
@@ -39,34 +36,46 @@ export const prepareBlockRows = (
 	const toolByID = new Map(tools.map((tool) => [tool.id, tool]));
 	const displayBlocks = groupSequentialReadFileBlocks(blocks, tools);
 	const rows: BlockRow[] = [];
-	const ordinals = new Map<ContentRow["type"], number>();
-	const pushContent = (row: ContentRow) => {
-		const ordinal = ordinals.get(row.type) ?? 0;
-		ordinals.set(row.type, ordinal + 1);
-		rows.push({ ...row, key: `${row.type}/${ordinal}` });
+	const ordinals = new Map<string, number>();
+	const ordinalKey = (kind: string) => {
+		const ordinal = ordinals.get(kind) ?? 0;
+		ordinals.set(kind, ordinal + 1);
+		return `${kind}:${ordinal}`;
 	};
 	for (const [index, block] of displayBlocks.entries()) {
 		switch (block.type) {
 			case "response":
-				pushContent({ type: block.type, text: block.text, isStreaming });
+				rows.push({
+					type: block.type,
+					key: ordinalKey(block.type),
+					text: block.text,
+					isStreaming,
+				});
 				break;
 			case "thinking":
-				pushContent({
+				rows.push({
 					type: block.type,
+					key: ordinalKey(block.type),
 					text: block.text,
 					isStreaming: isStreaming && index === displayBlocks.length - 1,
 				});
 				break;
 			case "file-reference":
-				pushContent({ type: block.type, block });
+				rows.push({ type: block.type, key: ordinalKey(block.type), block });
 				break;
 			case "file":
-				pushContent({ type: block.type, block });
+				rows.push({
+					type: block.type,
+					key: block.file_id
+						? `file:${block.file_id}`
+						: ordinalKey("inline-file"),
+					block,
+				});
 				break;
 			case "tool-group":
 				rows.push({
 					type: "reads",
-					key: block.tools[0].id,
+					key: `call:${block.tools[0].id}`,
 					tools: block.tools,
 				});
 				break;
@@ -75,14 +84,19 @@ export const prepareBlockRows = (
 				if (tool) {
 					rows.push(
 						tool.name === "read_file"
-							? { type: "reads", key: tool.id, tools: [tool] }
-							: { type: "tool", key: tool.id, tool },
+							? { type: "reads", key: `call:${tool.id}`, tools: [tool] }
+							: { type: "tool", key: `call:${tool.id}`, tool },
 					);
 				} else if (isStreaming) {
 					rows.push({
 						type: "tool",
-						key: block.id,
-						tool: pendingTool(block.id),
+						key: `call:${block.id}`,
+						tool: {
+							id: block.id,
+							name: "Tool",
+							status: "running",
+							isError: false,
+						},
 					});
 				}
 				break;
@@ -105,7 +119,9 @@ export const prepareBlockRows = (
 	rows.push(
 		...tools
 			.filter((tool) => !blockToolIDs.has(tool.id))
-			.map((tool): BlockRow => ({ type: "tool", key: tool.id, tool })),
+			.map(
+				(tool): BlockRow => ({ type: "tool", key: `call:${tool.id}`, tool }),
+			),
 	);
 	return rows;
 };
