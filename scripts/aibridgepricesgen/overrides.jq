@@ -1,7 +1,8 @@
 # Patches applied to the raw models.dev api.json before aibridgepricesgen
 # consumes it. The Makefile pipes the fetched payload through this filter
-# (jq -f scripts/aibridgepricesgen/overrides.jq) and both generated outputs
-# (prices.json and knownModelsGenerated.json) read the patched snapshot.
+# (jq -f scripts/aibridgepricesgen/overrides.jq) and every generated output
+# (prices.json, knownModelsGenerated.json and capabilities.json) reads the
+# patched snapshot.
 #
 # Every patch guards its assumption about upstream, so a stale override
 # fails the pipeline loudly instead of silently patching nothing.
