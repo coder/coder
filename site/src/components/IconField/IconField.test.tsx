@@ -65,7 +65,7 @@ describe("IconField", () => {
 		expect(onPickEmoji).toHaveBeenCalledWith(value);
 	});
 
-	it("picks a Unicode emoji as its Apple image path", async () => {
+	it("picks a Unicode emoji as its Noto image path", async () => {
 		const onPickEmoji = vi.fn();
 		renderComponent(<IconField onPickEmoji={onPickEmoji} />);
 		const { user, search } = await openPicker();
