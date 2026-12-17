@@ -11,7 +11,7 @@ if len(sys.argv) > 1:
         path = root / pkg.replace('/', '-')
         path.mkdir(parents=True, exist_ok=True)
         args += [f'-test.cpuprofile={path}/cpu', f'-test.blockprofile={path}/block',
-                 '-test.blockprofilerate=1000000', f'-test.trace={path}/trace']
+                 '-test.blockprofilerate=1000000']
     os.execv(args[0], args)
 
 
@@ -26,11 +26,7 @@ def report(path, options, label):
 
 
 for path in root.iterdir():
-    focus = ['-cum', '-show=github.com/coder/coder/v2/', '-ignore=testing.tRunner.func']
     report(path / 'cpu', [], 'cpu')
-    report(path / 'cpu', focus, 'app')
-    report(path / 'block', focus, 'block')
-    for mode in ('sched', 'net'):
-        with (path / mode).open('wb') as out:
-            subprocess.run(['go', 'tool', 'trace', '-pprof=' + mode, str(path / 'trace')], stdout=out, check=True)
-        report(path / mode, focus, mode)
+    for label, pattern in [('auth', 'rbac/|rbac\\.|open-policy-agent/opa/v1/'), ('init', 'coderdtest\\.|coderd\\.New$|dbtestutil|agentssh|agentrsa|coderd/database/dbauthz\\.New|coderdenttest'), ('cost', 'math/big|crypto/rsa|runtime.gc|tlru|bcrypt|encoding/json|slog|database/sql|prometheus|regexp')]:
+        report(path / 'cpu', ['-cum', '-show=' + pattern], label)
+    report(path / 'block', ['-cum', '-show=coderdtest\\.|dbtestutil|coderdenttest|rbactest'], 'setup-block')

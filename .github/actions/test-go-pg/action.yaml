@@ -236,7 +236,9 @@ runs:
             -OutputDirectory "${RUNNER_TEMP}/postgres-diagnostics" \
             -DatabasePath "${EMBEDDED_PG_PATH}" -Target "$target"
         elif [[ ${RACE_DETECTION} == true ]]; then
-          PROFILE_EXEC="$PWD/.github/scripts/profile-tests.py" TEST_COUNT=1 make test-race
+          make test-race
+        elif [[ ${RUNNER_OS} == Linux && -z ${TEST_PG_SHARDS:-} ]]; then
+          PROFILE_EXEC="$PWD/.github/scripts/profile-tests.py" TEST_COUNT=1 make test
           python3 .github/scripts/profile-tests.py
         else
           make test
