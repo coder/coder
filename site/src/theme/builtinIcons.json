@@ -538,6 +538,7 @@
 		"description": "Remote Desktop icon",
 		"sources": ["/icon/rdp.svg"]
 	},
+	{ "name": "Rex", "description": "Rex logo", "sources": ["/icon/rex.svg"] },
 	{
 		"name": "Rider",
 		"description": "Rider logo",

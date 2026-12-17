@@ -36,7 +36,6 @@ import { chatOverviewReserveClassName } from "../components/ChatOverviewCardShel
 import type { OverviewTarget } from "../components/ChatOverviewCardView";
 import type { SendChatMessageOptions } from "../components/ChatPageContent";
 import { ChatPageInput, ChatPageTimeline } from "../components/ChatPageContent";
-import { ChatSummaryPanel } from "../components/ChatSummaryPanel";
 import {
 	SidebarTab,
 	SidebarTabView,
@@ -903,14 +902,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 								/>
 							)}
 						>
-							<SidebarTab id="summary" label="Summary">
-								<ChatSummaryPanel
-									chatId={agentId}
-									store={store}
-									hasMoreMessages={hasMoreMessages}
-								/>
-							</SidebarTab>
-
 							<SidebarTab id="git" label="Git">
 								<GitPanel
 									chatId={agentId}

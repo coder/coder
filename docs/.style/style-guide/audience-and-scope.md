@@ -252,6 +252,23 @@ This is the complement of [gating privileged pages](#gate-privileged-pages-with-
 *Documentation-only.
 No Vale rule.*
 
+## Know what each audience already knows
+
+Each audience brings knowledge that a page can assume.
+Do not explain what the reader already knows.
+When you aren't sure the reader knows a third-party tool, link to that tool's documentation instead of teaching it.
+
+| Audience                                       | What a page can assume                                                                  |
+|------------------------------------------------|-----------------------------------------------------------------------------------------|
+| Administrators who install Coder on Kubernetes | They know Kubernetes.                                                                   |
+| Template authors and administrators            | They know enough Terraform. Link to the Terraform documentation where that's uncertain. |
+| CLI users                                      | They're comfortable with a command line.                                                |
+| API users                                      | They can program in at least one language, or they use an agent.                        |
+| End users                                      | Nothing about Kubernetes.                                                               |
+
+*Documentation-only.
+No Vale rule.*
+
 ## Lead with the surface the reader uses
 
 When the reader can do a task in more than one place, such as the dashboard, the CLI, the API, or a configuration file, lead with the place the page's persona uses.

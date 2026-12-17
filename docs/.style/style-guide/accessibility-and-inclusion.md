@@ -13,6 +13,21 @@ They also cover plain English for international readers, page descriptions, and 
 > Color contrast and other rendered-output accessibility concerns belong to the docs site theme, not to prose conventions.
 > The Coder docs team tracks color-contrast conformance separately.
 
+## Do not assume the reader's abilities
+
+Never assume what the reader can do: their sight, their mobility, how comfortable they are with a technology, or how hard a procedure is for them.
+The rules on this page and the following rules apply the principle to specific cases:
+
+- [Directional language](#directional-language), for readers who don't see the page layout.
+- [Input-device-agnostic language](#input-device-agnostic-language), for readers who don't use a mouse.
+- [Alt text for images](#alt-text-for-images), for readers who don't see images.
+- [Don't assume simplicity or difficulty](./word-choice.md#dont-assume-simplicity-or-difficulty), for comfort and difficulty.
+
+When no specific rule covers a case, apply the principle directly.
+
+*Documentation-only.
+No Vale rule.*
+
 ## Heading structure and placement
 
 Each page has exactly one H1.
