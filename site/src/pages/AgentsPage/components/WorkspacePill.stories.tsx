@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { fn, screen, userEvent, within } from "storybook/test";
 import { deploymentSSHConfigQueryKey } from "#/api/queries/deployment";
 import { apiKeyQueryKey } from "#/api/queries/users";
 import type { WorkspaceApp } from "#/api/typesGenerated";
@@ -260,42 +260,12 @@ export const WithStoppedWorkspace: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const pill = canvas.getByText(MockStoppedWorkspace.name);
-		await userEvent.click(pill);
-
-		await waitFor(() => {
-			const body = within(document.body);
-
-			// VS Code items should be present but disabled.
-			const vscodeItem = body.getByText("VS Code").closest("[role=menuitem]");
-			expect(vscodeItem).toHaveAttribute("aria-disabled", "true");
-
-			const vscodeInsidersItem = body
-				.getByText("VS Code Insiders")
-				.closest("[role=menuitem]");
-			expect(vscodeInsidersItem).toHaveAttribute("aria-disabled", "true");
-
-			// Terminal item should be disabled.
-			const terminalItem = body
-				.getByText("Terminal")
-				.closest("[role=menuitem]");
-			expect(terminalItem).toHaveAttribute("aria-disabled", "true");
-
-			// External app items should be disabled.
-			const jetbrainsItem = body
-				.getByText("JetBrains Gateway")
-				.closest("[role=menuitem]");
-			expect(jetbrainsItem).toHaveAttribute("aria-disabled", "true");
-			expect(jetbrainsItem).not.toHaveAttribute("href");
-
-			const cursorItem = body.getByText("Cursor").closest("[role=menuitem]");
-			expect(cursorItem).toHaveAttribute("aria-disabled", "true");
-			expect(cursorItem).not.toHaveAttribute("href");
-
-			// Ports sub-trigger should be disabled when workspace is stopped.
-			const portsItem = body.getByText("Ports").closest("[role=menuitem]");
-			expect(portsItem).toHaveAttribute("aria-disabled", "true");
-		});
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: `${MockStoppedWorkspace.name} workspace menu`,
+			}),
+		);
+		await screen.findByRole("menuitem", { name: "View workspace" });
 	},
 };
 

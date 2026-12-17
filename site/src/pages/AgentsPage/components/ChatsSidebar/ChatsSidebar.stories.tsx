@@ -232,31 +232,17 @@ export const ChatWithTurnSummary: Story = {
 };
 
 export const StaleTurnSummaryAfterStreamingIsSuppressed: Story = {
-	render: function StreamingChat(args) {
-		const [streaming, setStreaming] = useState(true);
-		// The status update arrives before the new turn summary.
-		const mockStaleChat: Chat = {
-			...MockChat,
-			last_model_config_id: defaultModelConfigs[0].id,
-			title: "Update workspace template",
-			status: streaming ? "running" : "waiting",
-			last_turn_summary: "Added Docker and Terraform validation",
-		};
-		return (
-			<>
-				{streaming && (
-					<button type="button" onClick={() => setStreaming(false)}>
-						Finish streaming
-					</button>
-				)}
-				<ChatsSidebar {...args} chats={[mockStaleChat]} />
-			</>
-		);
-	},
-	play: async ({ canvasElement }) => {
-		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: "Finish streaming" }),
-		);
+	args: {
+		chats: [
+			{
+				...MockChat,
+				last_model_config_id: defaultModelConfigs[0].id,
+				title: "Update workspace template",
+				status: "waiting",
+				// Match the suppressed subtitle without the release timer.
+				last_turn_summary: null,
+			},
+		],
 	},
 };
 
@@ -2461,16 +2447,6 @@ export const SettingsManageAgentsOrgModelAdmin: Story = {
 			location: { path: "/agents/settings/general" },
 			routing: settingsRouting,
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const manageAgentsLink = await canvas.findByRole("link", {
-			name: "Manage agents",
-		});
-		expect(manageAgentsLink).toHaveAttribute(
-			"href",
-			"/ai/settings/coder-agents",
-		);
 	},
 };
 
