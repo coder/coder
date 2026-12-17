@@ -123,7 +123,7 @@ export const RowWithDetail: Story = {
 	),
 };
 
-const toolEnvironment = {
+const toolEnvironment: Omit<React.ComponentProps<typeof Tool>, "name"> = {
 	organizationId: MockChatModel.organization_id,
 	mcpServers: [],
 	isError: false,
@@ -131,7 +131,7 @@ const toolEnvironment = {
 	subagentVariants: new Map(),
 	shellToolDisplayMode: "auto",
 	codeDiffDisplayMode: "auto",
-} satisfies Partial<React.ComponentProps<typeof Tool>>;
+};
 
 export const OneLineRows: Story = {
 	render: () => (
