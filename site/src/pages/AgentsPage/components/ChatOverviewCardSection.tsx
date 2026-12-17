@@ -5,6 +5,7 @@ import {
 	ArrowUpIcon,
 	ChevronDownIcon,
 	ChevronRightIcon,
+	FolderGit2Icon,
 	GripVerticalIcon,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -247,6 +248,79 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 	);
 };
 
+type OverviewListSectionProps<T> = Omit<
+	ChatOverviewCardSectionProps,
+	"children"
+> & {
+	items: readonly T[];
+	render: (item: T) => React.ReactNode;
+	groupByRepo?: (item: T) => string;
+};
+
+/**
+ * One cap applies across repositories so a busy repo cannot hide a higher
+ * priority row. The toggle stays rendered after expansion so it keeps focus.
+ */
+export const OverviewListSection = <T,>({
+	items,
+	render,
+	groupByRepo,
+	...sectionProps
+}: OverviewListSectionProps<T>) => {
+	const [showAll, setShowAll] = useState(false);
+	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
+	const visible = showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS);
+	const groups = new Map<string, T[]>();
+	if (groupByRepo) {
+		for (const item of visible) {
+			const repo = groupByRepo(item);
+			const group = groups.get(repo) ?? [];
+			group.push(item);
+			groups.set(repo, group);
+		}
+	}
+	return (
+		<ChatOverviewCardSection {...sectionProps}>
+			{groupByRepo
+				? Array.from(groups, ([repo, rows]) => (
+						<div
+							key={repo}
+							role="group"
+							aria-label={repo}
+							className="flex flex-col"
+						>
+							<span
+								className={cn(
+									"mx-1.5 my-1 flex items-center gap-1 self-start rounded-md px-2 py-1",
+									"bg-surface-tertiary text-xs text-content-secondary",
+								)}
+							>
+								<FolderGit2Icon aria-hidden className="size-3 shrink-0" />
+								<span className="wrap-anywhere">{repo}</span>
+							</span>
+							{rows.map(render)}
+						</div>
+					))
+				: visible.map(render)}
+			{hiddenCount > 0 && (
+				<ChatOverviewCardRowsToggle
+					section={sectionProps.section}
+					hiddenCount={hiddenCount}
+					showAll={showAll}
+					onToggle={() => setShowAll(!showAll)}
+				/>
+			)}
+		</ChatOverviewCardSection>
+	);
+};
+
+const rowNames: Record<OverviewSectionId, string> = {
+	repositories: "repository",
+	pull_requests: "branch",
+	subagents: "subagent",
+	attachments: "attachment",
+};
+
 type ChatOverviewCardRowsToggleProps = {
 	section: OverviewSectionId;
 	hiddenCount: number;
@@ -268,10 +342,11 @@ export const ChatOverviewCardRowsToggle: React.FC<
 		onClick={onToggle}
 		className="mx-1.5 mt-1"
 	>
-		{showAll ? "Show fewer" : `Show ${hiddenCount} more`}
+		{showAll ? "Show fewer" : `Show ${hiddenCount} more`}{" "}
 		<span className="sr-only">
-			{" "}
-			{overviewSectionNames[section].toLowerCase()}
+			{hiddenCount === 1 && !showAll
+				? rowNames[section]
+				: overviewSectionNames[section].toLowerCase()}
 		</span>
 	</Button>
 );

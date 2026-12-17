@@ -40,13 +40,7 @@ const mockChatOverview: ChatOverview = {
 			deletions: 33,
 		},
 	],
-	pullRequests: [
-		{
-			number: "123",
-			status: { ...MockChatDiffStatus, pull_request_title: "Queue jobs" },
-			isSelectable: true,
-		},
-	],
+	branches: [{ ...MockChatDiffStatus, pull_request_title: "Queue jobs" }],
 	subagents: [{ id: "child-1", title: "Find the flake", status: "running" }],
 	attachments: [
 		{
@@ -224,7 +218,7 @@ describe("ChatOverviewCardView", () => {
 
 	it.each<{ name: string | RegExp; section: OverviewSectionId }>([
 		{ name: "Repositories", section: "repositories" },
-		{ name: "Pull requests", section: "pull_requests" },
+		{ name: "1 branch", section: "pull_requests" },
 		{ name: /^Subagents/, section: "subagents" },
 		{ name: "1 attachment", section: "attachments" },
 	])(
@@ -281,6 +275,50 @@ describe("ChatOverviewCardView", () => {
 		]);
 	});
 
+	it("opens the right diff for matching PR numbers across repos and a branch past the cap", async () => {
+		const user = userEvent.setup();
+		const mockDocsPR = {
+			...MockChatDiffStatus,
+			remote_origin: "https://github.example.com/coder/docs.git",
+			url: "https://github.example.com/coder/docs/pull/123",
+			approved: true,
+		};
+		const mockBranch = {
+			...MockChatDiffStatus,
+			git_branch: "fix/cache",
+			url: undefined,
+			pr_number: undefined,
+			pull_request_state: undefined,
+			pull_request_title: "",
+		};
+		const { onOpenTarget } = renderCard({
+			...mockChatOverview,
+			branches: [
+				mockDocsPR,
+				mockBranch,
+				{ ...mockBranch, git_branch: "fix/docs" },
+				MockChatDiffStatus,
+			],
+		});
+		const section = within(
+			screen.getByRole("region", { name: "4 branches in 2 repos" }),
+		);
+		const docs = within(section.getByRole("group", { name: "coder/docs" }));
+		await user.click(docs.getByRole("button", { name: /#123/ }));
+		expect(onOpenTarget).toHaveBeenLastCalledWith({
+			tabId: "git",
+			view: { type: "remote", refId: viewIdFor(mockDocsPR) },
+		});
+		await user.click(
+			section.getByRole("button", { name: "Show 1 more branch" }),
+		);
+		await user.click(section.getByRole("button", { name: /fix\/cache/ }));
+		expect(onOpenTarget).toHaveBeenLastCalledWith({
+			tabId: "git",
+			view: { type: "remote", refId: viewIdFor(mockBranch) },
+		});
+	});
+
 	it("opens nothing from a repository without changes", async () => {
 		const user = userEvent.setup();
 		const { onOpenTarget } = renderCard({
@@ -335,7 +373,7 @@ describe("ChatOverviewCardView", () => {
 		await user.hover(row);
 
 		await waitFor(() =>
-			expect(row).toHaveAccessibleDescription("#123 Queue jobs"),
+			expect(row).toHaveAccessibleDescription("#123 Queue jobs In review"),
 		);
 	});
 
@@ -363,7 +401,7 @@ describe("ChatOverviewCardView", () => {
 		);
 		await user.tab();
 
-		expect(screen.getByRole("button", { name: "Pull requests" })).toHaveFocus();
+		expect(screen.getByRole("button", { name: "1 branch" })).toHaveFocus();
 	});
 
 	it("opens a truncated subagent row's tooltip from the keyboard", async () => {

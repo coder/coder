@@ -79,16 +79,10 @@ const mockChatOverview: ChatOverview = {
 	isSubagent: false,
 	workspace: mockOverviewWorkspace,
 	repos: [mockRepo("coder", "ci/queue-only-jobs", 82, 33)],
-	pullRequests: [
+	branches: [
 		{
-			number: "4821",
-			status: {
-				...MockChatDiffStatus,
-				pull_request_title: "ci: queue only the jobs a change needs",
-				additions: 120,
-				deletions: 41,
-			},
-			isSelectable: true,
+			...MockChatDiffStatus,
+			pull_request_title: "ci: queue only the jobs a change needs",
 		},
 	],
 	subagents: [
@@ -109,7 +103,7 @@ const mockEmptyChatOverview: ChatOverview = {
 	isSubagent: false,
 	workspace: undefined,
 	repos: [],
-	pullRequests: [],
+	branches: [],
 	subagents: [],
 	attachments: [],
 	hasEvictedAttachments: false,
@@ -150,6 +144,97 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+const mockBranch = {
+	...MockChatDiffStatus,
+	git_branch: "docs/migration",
+	url: undefined,
+	pr_number: undefined,
+	pull_request_state: undefined,
+	pull_request_title: "",
+};
+
+const mockMultiRepoOverview: ChatOverview = {
+	...mockEmptyChatOverview,
+	branches: [
+		{
+			...MockChatDiffStatus,
+			git_branch: "fix/timing",
+			pr_number: 120,
+			url: "https://github.example.com/coder/coder/pull/120",
+			pull_request_state: "merged",
+		},
+		mockBranch,
+		{
+			...MockChatDiffStatus,
+			git_branch: "ci/cache",
+			pr_number: 121,
+			url: "https://github.example.com/coder/coder/pull/121",
+			pull_request_title: "ci: cache Go modules",
+			pull_request_draft: true,
+		},
+		{
+			...MockChatDiffStatus,
+			remote_origin: "git@github.example.com:coder/docs.git",
+			url: "https://github.example.com/coder/docs/pull/123",
+			pull_request_title: "docs: update migration guide",
+			changes_requested: true,
+		},
+		{ ...MockChatDiffStatus, approved: true },
+	],
+};
+
+export const MultipleRepos: Story = {
+	args: { overview: mockMultiRepoOverview },
+};
+
+export const MultipleReposExpanded: Story = {
+	args: { overview: mockMultiRepoOverview },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: "Show 2 more branches",
+			}),
+		);
+	},
+};
+
+export const OnlyOneRepoWithPRs: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [
+				{
+					...mockBranch,
+					remote_origin: "https://github.example.com/coder/docs",
+				},
+				{ ...MockChatDiffStatus, pull_request_draft: true },
+			],
+		},
+	},
+};
+
+export const UnknownPRStatus: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [{ ...MockChatDiffStatus, pull_request_state: undefined }],
+		},
+	},
+};
+
+export const BranchesWithoutOpenPRs: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [
+				{ ...mockBranch, git_branch: undefined },
+				mockBranch,
+				{ ...MockChatDiffStatus, pull_request_state: "closed" },
+			],
+		},
+	},
+};
 
 export const CollapsedSections: Story = {
 	args: { collapsedSections: overviewSectionIds },
@@ -200,9 +285,7 @@ export const SectionMoveMenuClosedByHandle: Story = {
 export const SectionWithoutSavedOrder: Story = {
 	args: { onReorderSections: undefined },
 	play: async ({ canvasElement }) => {
-		within(canvasElement)
-			.getByRole("button", { name: "Pull requests" })
-			.focus();
+		within(canvasElement).getByRole("button", { name: "1 branch" }).focus();
 	},
 };
 
@@ -210,8 +293,8 @@ export const SectionWithoutSavedOrder: Story = {
 export const SectionDragged: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		canvas.getByRole("button", { name: "Pull requests" }).focus();
-		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		canvas.getByRole("button", { name: "1 branch" }).focus();
+		canvas.getByRole("button", { name: "Reorder Branches" }).focus();
 		await userEvent.keyboard("[Space]");
 	},
 };
@@ -220,8 +303,8 @@ export const SectionDragged: Story = {
 export const SectionDroppedWithKeyboard: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		canvas.getByRole("button", { name: "Pull requests" }).focus();
-		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		canvas.getByRole("button", { name: "1 branch" }).focus();
+		canvas.getByRole("button", { name: "Reorder Branches" }).focus();
 		await userEvent.keyboard("[Space]");
 		await userEvent.keyboard("[Space]");
 	},

@@ -1000,6 +1000,9 @@ describe("AgentChatPage", () => {
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
+		await user.click(
+			within(card).getByRole("button", { name: "1 branch", expanded: false }),
+		);
 		await user.click(within(card).getByRole("button", { name: /#123/ }));
 		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
 		screen.getByRole("button", { name: "Toggle panel", expanded: true });
@@ -1121,7 +1124,7 @@ describe("AgentChatPage", () => {
 		await findOverviewToggle({ expanded: true });
 
 		within(screen.getByRole("complementary", { name: "Overview" }))
-			.getByRole("button", { name: /#123/ })
+			.getByRole("button", { name: "1 branch" })
 			.focus();
 		await user.keyboard("{Escape}");
 		expect(await findOverviewToggle({ expanded: false })).toHaveFocus();
@@ -1140,6 +1143,7 @@ describe("AgentChatPage", () => {
 			);
 
 		await user.click(await findOverviewToggle({ expanded: false }));
+		await user.click(await screen.findByRole("button", { name: "1 branch" }));
 		await clickPullRequestRow();
 		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
 		await findOverviewToggle({ expanded: false });
@@ -1190,6 +1194,7 @@ describe("AgentChatPage", () => {
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
+		await user.click(within(card).getByRole("button", { name: "2 branches" }));
 		await user.click(within(card).getByRole("button", { name: /#23020/ }));
 
 		await waitFor(() =>
@@ -1230,7 +1235,8 @@ describe("AgentChatPage", () => {
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
-		await user.click(within(card).getByText(/#23019/));
+		await user.click(within(card).getByRole("button", { name: "2 branches" }));
+		await user.click(within(card).getByText(/^#23019/));
 
 		expect(screen.getByRole("tab", { name: "Git" })).not.toHaveFocus();
 		screen.getByRole("button", { name: "Toggle panel", expanded: false });
