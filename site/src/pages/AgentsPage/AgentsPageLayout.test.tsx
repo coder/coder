@@ -1330,7 +1330,9 @@ describe("AgentsPageLayout project chats", () => {
 		await act(() => vi.advanceTimersByTimeAsync(2000));
 		expect(getSummaries).toHaveBeenCalledTimes(1);
 	});
+});
 
+describe("AgentsPageLayout organization switching", () => {
 	it("refetches organization-scoped MCP servers when switching organizations", async () => {
 		vi.spyOn(API, "getAuthenticatedUser").mockResolvedValue({
 			...MockUserOwner,
