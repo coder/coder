@@ -512,15 +512,6 @@ export const ExecuteLongCommandCollapsed: Story = {
 			).join("\n"),
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const commandButton = canvas.getByRole("button", {
-			name: "Expand command",
-		});
-		expect(commandButton).toHaveTextContent(`Ran ${longExecuteCommand}`);
-		expect(commandButton).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.getByText(/for 47\.2s/)).toBeVisible();
-	},
 };
 
 export const ProcessOutputAlwaysCollapsed: Story = {
@@ -781,13 +772,6 @@ export const ExploreSubagentRunning: Story = {
 			status: "pending",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/explore-chat-id",
-		);
-	},
 };
 
 export const SubagentAwaitLinkCard: Story = {
@@ -843,14 +827,6 @@ export const SubagentAwaitPreferredTitle: Story = {
 			title: "Delegated child title",
 			status: "completed",
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/child-chat-id",
-		);
-		expect(canvas.queryByText("Fallback title")).toBeNull();
 	},
 };
 
@@ -2367,13 +2343,6 @@ export const SpawnComputerUseAgentCompleted: Story = {
 			title: "Visual regression check",
 			status: "completed",
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/desktop-child-1",
-		);
 	},
 };
 

@@ -3038,6 +3038,23 @@ describe("ChatsSidebar pull requests", () => {
 	});
 });
 
+it("opens Manage agents for an organization model admin", async () => {
+	const user = userEvent.setup();
+	render(
+		<Wrapper initialEntry="/agents/settings/general">
+			<ChatsSidebar {...defaultProps} isAdmin={false} canManageAgentSettings />
+			<ProjectLocationProbe />
+		</Wrapper>,
+	);
+
+	await user.click(screen.getByRole("link", { name: "Manage agents" }));
+	await waitFor(() =>
+		expect(screen.getByTestId("location-pathname").textContent).toBe(
+			"/ai/settings/coder-agents",
+		),
+	);
+});
+
 describe("ChatsSidebar subtitles", () => {
 	const modelConfigs: TypesGen.ChatModel[] = [
 		{
@@ -3049,6 +3066,35 @@ describe("ChatsSidebar subtitles", () => {
 			updated_at: oneWeekAgo,
 		},
 	];
+
+	it("suppresses a cached turn summary after streaming and shows its replacement", () => {
+		const chat = buildChat({
+			title: "Summary chat",
+			status: "running",
+			last_turn_summary: "Updated the Terraform template",
+		});
+		const sidebar = (chat: Chat) => (
+			<ChatsSidebar
+				{...defaultProps}
+				chats={[chat]}
+				modelConfigs={modelConfigs}
+			/>
+		);
+		const { rerender } = render(sidebar(chat), { wrapper: Wrapper });
+		const chatLink = () => screen.getByRole("link", { name: /^Summary chat/ });
+		expect(chatLink()).toHaveAccessibleName("Summary chat GPT-4o streaming…");
+
+		const finishedChat: Chat = { ...chat, status: "waiting" };
+		rerender(sidebar(finishedChat));
+		expect(chatLink()).toHaveAccessibleName("Summary chat GPT-4o");
+
+		rerender(
+			sidebar({ ...finishedChat, last_turn_summary: "Validated the template" }),
+		);
+		expect(chatLink()).toHaveAccessibleName(
+			"Summary chat Validated the template",
+		);
+	});
 
 	it("shows the last turn summary when present and no error exists", () => {
 		render(
