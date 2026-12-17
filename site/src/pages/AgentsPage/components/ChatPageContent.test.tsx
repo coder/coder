@@ -513,9 +513,10 @@ describe("ChatPageInput", () => {
 		store.applyServerChatStatus("running");
 
 		renderChatPageInput(store, { onInterrupt });
-		await user.click(
-			await screen.findByRole("textbox", { name: "Chat message" }),
-		);
+		const textbox = await screen.findByRole("textbox", {
+			name: "Chat message",
+		});
+		await user.click(textbox);
 		await user.keyboard("{Escape}");
 		expect(onInterrupt).toHaveBeenCalledTimes(1);
 
@@ -523,6 +524,8 @@ describe("ChatPageInput", () => {
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"Interrupting. Waiting for the agent to stop.",
 		);
+		await user.click(textbox);
+		expect(textbox).toHaveFocus();
 		await user.keyboard("{Escape}");
 		await user.click(screen.getByRole("button", { name: "Stop" }));
 		expect(onInterrupt).toHaveBeenCalledTimes(1);
