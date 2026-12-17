@@ -55,7 +55,7 @@ export const ChatOverviewCardSummary: React.FC<
 					)}
 				>
 					<CellLabel>
-						<CoinsIcon aria-hidden className="size-4 shrink-0" />
+						<CoinsIcon aria-hidden className="size-3 shrink-0" />
 						Cost
 					</CellLabel>
 					{cost === "unavailable" ? (
@@ -139,7 +139,7 @@ const WorkspaceCell: React.FC<WorkspaceCellProps> = ({ workspace }) => {
 				{workspace !== "unavailable" && (
 					<StatusIcon
 						type={workspaceStatusDisplay[workspace.status.kind].icon}
-						className="size-4 shrink-0"
+						className="size-3 shrink-0"
 					/>
 				)}
 				Workspace
