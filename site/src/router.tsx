@@ -60,6 +60,12 @@ const AppearancePage = lazy(
 const SchedulePage = lazy(
 	() => import("./pages/UserSettingsPage/SchedulePage/SchedulePage"),
 );
+const UserWorkspaceSchedulePage = lazy(
+	() =>
+		import(
+			"./pages/UserSettingsPage/WorkspaceSchedulePage/UserWorkspaceSchedulePage"
+		),
+);
 const SecurityPage = lazy(
 	() => import("./pages/UserSettingsPage/SecurityPage/SecurityPage"),
 );
@@ -717,6 +723,10 @@ export const router = createBrowserRouter(
 						<Route path="account" element={<AccountPage />} />
 						<Route path="appearance" element={<AppearancePage />} />
 						<Route path="schedule" element={<SchedulePage />} />
+						<Route
+							path="workspace-schedule"
+							element={<UserWorkspaceSchedulePage />}
+						/>
 						<Route path="security" element={<SecurityPage />} />
 						<Route path="ssh-keys" element={<SSHKeysPage />} />
 						<Route

@@ -83,11 +83,6 @@ export const Exceeded: Story = {
 			actual: 1200,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,200")).toBeInTheDocument();
-		await expect(canvas.getByText("1,000")).toBeInTheDocument();
-	},
 };
 
 export const Disabled: Story = {

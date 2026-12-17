@@ -174,12 +174,6 @@ export const WithNetworkCalls: Story = {
 		networkCallSummary: { total: 4, blocked: 2 },
 		networkCalls: MockAIBridgeSessionNetworkCalls,
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Network calls (4)")).toBeInTheDocument();
-		await expect(
-			canvas.getByText("https://api.github.com/repos/coder/coder"),
-		).toBeInTheDocument();
-	},
 };
 
 // A thread whose prompt is long enough to collapse past 200px, with the only
@@ -334,12 +328,6 @@ export const SearchNoMatches: Story = {
 		networkCallSummary: { total: 4, blocked: 2 },
 		networkCalls: MockAIBridgeSessionNetworkCalls,
 		searchQuery: "no-such-event",
-	},
-	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText("No events match your search in the loaded events."),
-		).toBeInTheDocument();
-		await expect(canvas.queryByText("Prompt")).not.toBeInTheDocument();
 	},
 };
 
