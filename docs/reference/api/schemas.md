@@ -19052,15 +19052,17 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ```json
 {
-  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "media_type": "string"
 }
 ```
 
 ### Properties
 
-| Name | Type   | Required | Restrictions | Description |
-|------|--------|----------|--------------|-------------|
-| `id` | string | false    |              |             |
+| Name         | Type   | Required | Restrictions | Description                                                                                                                                |
+|--------------|--------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `id`         | string | false    |              |                                                                                                                                            |
+| `media_type` | string | false    |              | The type the file is stored with. Coder works it out from the file's bytes and name, so it can differ from the Content-Type of the upload. |
 
 ## codersdk.UploadChatWorkspaceFileResponse
 

@@ -2,6 +2,7 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { Suspense } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
+import type { UploadChatFileResponse } from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	persistedAttachmentsStorageKey,
@@ -30,8 +31,8 @@ const renderAttachments = (initialProps: { orgId: string | undefined }) =>
 		{ initialProps },
 	);
 
-const mockDeferredUpload = (): ((value: { id: string }) => void) => {
-	const deferred = createDeferred<{ id: string }>();
+const mockDeferredUpload = (): ((value: UploadChatFileResponse) => void) => {
+	const deferred = createDeferred<UploadChatFileResponse>();
 	vi.spyOn(API.experimental, "uploadChatFile").mockReturnValue(
 		deferred.promise,
 	);
@@ -155,7 +156,7 @@ describe("useFileAttachments org scoping", () => {
 			expect(result.current.organizationAdopted).toBe(true);
 		});
 		await act(async () => {
-			resolveUpload({ id: "file-x" });
+			resolveUpload({ id: "file-x", media_type: "text/plain" });
 		});
 
 		expect(uploadedFileIds(result.current)).toStrictEqual([]);
@@ -181,7 +182,7 @@ describe("useFileAttachments org scoping", () => {
 			expect(result.current.organizationAdopted).toBe(true);
 		});
 		await act(async () => {
-			resolveUpload({ id: "file-x" });
+			resolveUpload({ id: "file-x", media_type: "text/plain" });
 		});
 
 		expect(uploadedFileIds(result.current)).toStrictEqual([]);
@@ -220,6 +221,7 @@ describe("useFileAttachments org scoping", () => {
 		);
 		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
 			id: "file-x",
+			media_type: "text/plain",
 		});
 		const { result, rerender } = renderHook(
 			({ orgId }: { orgId: string }) =>

@@ -1139,6 +1139,9 @@ type EditChatMessageResponse struct {
 // UploadChatFileResponse is the response from uploading a chat file.
 type UploadChatFileResponse struct {
 	ID uuid.UUID `json:"id" format:"uuid"`
+	// The type the file is stored with. Coder works it out from the file's
+	// bytes and name, so it can differ from the Content-Type of the upload.
+	MediaType string `json:"media_type"`
 }
 
 // ChatFileDownloadURLResponse contains a short-lived URL for downloading a chat file.

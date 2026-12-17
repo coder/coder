@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
+import type { UploadChatFileResponse } from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import { chatDraftAttachmentStorageKey } from "../utils/chatDraftAttachmentStorage";
 import {
@@ -50,7 +51,7 @@ describe("useChatDraftAttachments", () => {
 	});
 
 	it("restores chat draft attachments by organization and chat without duplicating active uploads", async () => {
-		const upload = createDeferred<{ id: string }>();
+		const upload = createDeferred<UploadChatFileResponse>();
 		const uploadSpy = vi
 			.spyOn(API.experimental, "uploadChatFile")
 			.mockReturnValue(upload.promise);
@@ -104,7 +105,7 @@ describe("useChatDraftAttachments", () => {
 		expect(uploadSpy).toHaveBeenCalledTimes(1);
 
 		await act(async () => {
-			upload.resolve({ id: "file-1" });
+			upload.resolve({ id: "file-1", media_type: "text/plain" });
 		});
 		await vi.waitFor(() => {
 			const state = restored.result.current.uploadStates.get(
@@ -120,7 +121,7 @@ describe("useChatDraftAttachments", () => {
 	});
 
 	it("shares an active upload across simultaneous hook instances", async () => {
-		const upload = createDeferred<{ id: string }>();
+		const upload = createDeferred<UploadChatFileResponse>();
 		const uploadSpy = vi
 			.spyOn(API.experimental, "uploadChatFile")
 			.mockReturnValue(upload.promise);
@@ -146,7 +147,7 @@ describe("useChatDraftAttachments", () => {
 		expect(uploadSpy).toHaveBeenCalledTimes(1);
 
 		await act(async () => {
-			upload.resolve({ id: "file-shared" });
+			upload.resolve({ id: "file-shared", media_type: "text/plain" });
 		});
 		await vi.waitFor(() => {
 			const firstState = first.result.current.uploadStates.get(
@@ -170,7 +171,7 @@ describe("useChatDraftAttachments", () => {
 	});
 
 	it("does not resurrect removed in-flight attachments after upload completion", async () => {
-		const upload = createDeferred<{ id: string }>();
+		const upload = createDeferred<UploadChatFileResponse>();
 		vi.spyOn(API.experimental, "uploadChatFile").mockReturnValue(
 			upload.promise,
 		);
@@ -196,7 +197,7 @@ describe("useChatDraftAttachments", () => {
 		expect(localStorage.getItem(storageKey)).toBeNull();
 
 		await act(async () => {
-			upload.resolve({ id: "file-removed" });
+			upload.resolve({ id: "file-removed", media_type: "image/png" });
 		});
 		expect(result.current.attachments).toHaveLength(0);
 		expect(localStorage.getItem(storageKey)).toBeNull();
@@ -204,7 +205,7 @@ describe("useChatDraftAttachments", () => {
 	});
 
 	it("keeps failed uploads attached with an error state", async () => {
-		const upload = createDeferred<{ id: string }>();
+		const upload = createDeferred<UploadChatFileResponse>();
 		vi.spyOn(API.experimental, "uploadChatFile").mockReturnValue(
 			upload.promise,
 		);
@@ -237,7 +238,7 @@ describe("useChatDraftAttachments", () => {
 	});
 
 	it("keeps quota-limited attachments in memory and clears the warning after metadata persists", async () => {
-		const upload = createDeferred<{ id: string }>();
+		const upload = createDeferred<UploadChatFileResponse>();
 		vi.spyOn(API.experimental, "uploadChatFile").mockReturnValue(
 			upload.promise,
 		);
@@ -271,7 +272,7 @@ describe("useChatDraftAttachments", () => {
 		expect(localStorage.getItem(storageKey)).toBeNull();
 
 		await act(async () => {
-			upload.resolve({ id: "file-lightweight" });
+			upload.resolve({ id: "file-lightweight", media_type: "text/plain" });
 		});
 		await vi.waitFor(() => {
 			const state = result.current.uploadStates.get(file);
@@ -292,7 +293,7 @@ describe("useChatDraftAttachments", () => {
 	});
 
 	it("keeps uploaded attachments usable when metadata cannot be persisted", async () => {
-		const upload = createDeferred<{ id: string }>();
+		const upload = createDeferred<UploadChatFileResponse>();
 		vi.spyOn(API.experimental, "uploadChatFile").mockReturnValue(
 			upload.promise,
 		);
@@ -323,7 +324,7 @@ describe("useChatDraftAttachments", () => {
 		});
 
 		await act(async () => {
-			upload.resolve({ id: "file-unpersisted" });
+			upload.resolve({ id: "file-unpersisted", media_type: "text/plain" });
 		});
 		await vi.waitFor(() => {
 			const state = result.current.uploadStates.get(file);
@@ -362,7 +363,7 @@ describe("useChatDraftAttachments", () => {
 	});
 
 	it("resetAttachments clears storage, registry entries, and previews", async () => {
-		const upload = createDeferred<{ id: string }>();
+		const upload = createDeferred<UploadChatFileResponse>();
 		vi.spyOn(API.experimental, "uploadChatFile").mockReturnValue(
 			upload.promise,
 		);
@@ -389,7 +390,7 @@ describe("useChatDraftAttachments", () => {
 		expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:attachment-preview");
 
 		await act(async () => {
-			upload.resolve({ id: "file-reset" });
+			upload.resolve({ id: "file-reset", media_type: "image/png" });
 		});
 		expect(result.current.attachments).toHaveLength(0);
 		expect(localStorage.getItem(storageKey)).toBeNull();
@@ -397,8 +398,8 @@ describe("useChatDraftAttachments", () => {
 	});
 
 	it("stale reset clears its original chat without clearing the current chat", async () => {
-		const firstUpload = createDeferred<{ id: string }>();
-		const secondUpload = createDeferred<{ id: string }>();
+		const firstUpload = createDeferred<UploadChatFileResponse>();
+		const secondUpload = createDeferred<UploadChatFileResponse>();
 		vi.spyOn(API.experimental, "uploadChatFile")
 			.mockReturnValueOnce(firstUpload.promise)
 			.mockReturnValueOnce(secondUpload.promise);
@@ -442,8 +443,8 @@ describe("useChatDraftAttachments", () => {
 		expect(result.current.attachments[0].name).toBe("second.txt");
 
 		await act(async () => {
-			firstUpload.resolve({ id: "file-first" });
-			secondUpload.resolve({ id: "file-second" });
+			firstUpload.resolve({ id: "file-first", media_type: "text/plain" });
+			secondUpload.resolve({ id: "file-second", media_type: "text/plain" });
 		});
 		await vi.waitFor(() => {
 			expect(result.current.uploadStates.get(secondFile)).toMatchObject({
@@ -544,7 +545,7 @@ describe("useChatDraftAttachments", () => {
 		});
 
 		it("swaps the original for a smaller resized File and starts the upload", async () => {
-			const upload = createDeferred<{ id: string }>();
+			const upload = createDeferred<UploadChatFileResponse>();
 			const uploadSpy = vi
 				.spyOn(API.experimental, "uploadChatFile")
 				.mockReturnValue(upload.promise);
@@ -588,7 +589,7 @@ describe("useChatDraftAttachments", () => {
 			expect(uploadSpy).toHaveBeenCalledWith(replacement, orgID);
 
 			await act(async () => {
-				upload.resolve({ id: "file-resized" });
+				upload.resolve({ id: "file-resized", media_type: "image/webp" });
 			});
 			await vi.waitFor(() => {
 				expect(result.current.uploadStates.get(replacement)).toMatchObject({
@@ -754,7 +755,7 @@ describe("useChatDraftAttachments", () => {
 		});
 
 		it("uses the default 10 MiB budget for non-Anthropic providers (no resize for sub-10MiB images)", async () => {
-			const upload = createDeferred<{ id: string }>();
+			const upload = createDeferred<UploadChatFileResponse>();
 			const uploadSpy = vi
 				.spyOn(API.experimental, "uploadChatFile")
 				.mockReturnValue(upload.promise);
@@ -784,7 +785,7 @@ describe("useChatDraftAttachments", () => {
 			});
 
 			await act(async () => {
-				upload.resolve({ id: "file-direct" });
+				upload.resolve({ id: "file-direct", media_type: "image/png" });
 			});
 			await vi.waitFor(() => {
 				expect(result.current.uploadStates.get(file)).toMatchObject({
