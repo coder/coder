@@ -1203,13 +1203,19 @@ gen: gen/db $(if $(GEN_SKIP_GOLDEN),,gen/golden-files) $(GEN_FILES)
 gen/db: $(DB_GEN_FILES)
 .PHONY: gen/db
 
+# The models.dev v2 catalog, which lists the default reasoning effort of a
+# model; api.json does not. Phony so each invocation refreshes it.
+_gen/models-dev-v2.json: | _gen
+	$(call atomic_write,curl -fsSL https://models.dev/experimental/v2.0/api.json)
+.PHONY: _gen/models-dev-v2.json
+
 # Patched snapshot of the models.dev catalog. Fetched once per
 # gen/aibridge-prices run, with upstream corrections applied by
 # overrides.jq; prices.json, the frontend known-models catalog and the model
 # capability data are generated from this single snapshot. Phony so each
 # invocation refreshes it.
-_gen/models-dev.json: | _gen
-	set -o pipefail; $(call atomic_write,curl -fsSL https://models.dev/api.json | jq -f scripts/aibridgepricesgen/overrides.jq)
+_gen/models-dev.json: _gen/models-dev-v2.json | _gen
+	set -o pipefail; $(call atomic_write,curl -fsSL https://models.dev/api.json | jq --slurpfile v2 _gen/models-dev-v2.json -f scripts/aibridgepricesgen/overrides.jq)
 .PHONY: _gen/models-dev.json
 
 # Refresh the AI Bridge pricing seed file from the patched models.dev

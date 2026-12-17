@@ -42,7 +42,14 @@ type upstreamModel struct {
 	// Reasoning is nil when upstream does not say whether the model reasons.
 	Reasoning        *bool                     `json:"reasoning"`
 	ReasoningOptions []upstreamReasoningOption `json:"reasoning_options"`
-	Modalities       upstreamModalities        `json:"modalities"`
+	// ReasoningDefault is the reasoning effort the model runs at when a
+	// request names none. overrides.jq adds it. It is empty when upstream
+	// lists none.
+	ReasoningDefault string `json:"reasoning_default"`
+	// CanonicalModelID names the same model on the provider that makes it,
+	// as "provider/model".
+	CanonicalModelID string             `json:"canonical_model_id"`
+	Modalities       upstreamModalities `json:"modalities"`
 }
 
 type upstreamModalities struct {

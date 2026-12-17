@@ -10,3 +10,9 @@ accepts and whether the model takes images as input. It comes from the same
 patched models.dev snapshot as the AI Bridge price seed, described in
 `coderd/aibridge/prices/data/README.md`. To correct a model, change
 `scripts/aibridgepricesgen/overrides.jq`.
+
+The default reasoning effort of a model comes from the models.dev v2 catalog,
+which `overrides.jq` copies into the snapshot. For some Anthropic and OpenAI
+models that the catalog gives no default, `overrides.jq` sets one. A model that
+still has no default takes the default of the same model on the provider that
+makes it. A default that is not one of the levels the model accepts is dropped.

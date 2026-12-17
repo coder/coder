@@ -48,6 +48,27 @@ func TestBuildCapabilities(t *testing.T) {
 					"reasoning_options": [{"type": "summary"}, {"type": "effort", "values": ["low"]}]
 				},
 				"gpt-no-options": {"reasoning": true},
+				"gpt-default": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low", "high"]}],
+					"reasoning_default": "low",
+					"canonical_model_id": "mistral/mistral-x"
+				},
+				"gpt-default-unlisted": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low", "high"]}],
+					"reasoning_default": "medium"
+				},
+				"gpt-maker-default": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low", "high"]}],
+					"canonical_model_id": "mistral/mistral-x"
+				},
+				"gpt-maker-unlisted": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low"]}],
+					"canonical_model_id": "mistral/mistral-x"
+				},
 				"gpt-plain": {"reasoning": false, "reasoning_options": null},
 				"gpt-not-described": {"name": "GPT Not Described"},
 				"gpt-vision": {
@@ -90,7 +111,7 @@ func TestBuildCapabilities(t *testing.T) {
 		},
 		"mistral": {
 			"models": {
-				"mistral-x": {"reasoning": true}
+				"mistral-x": {"reasoning": true, "reasoning_default": "high"}
 			}
 		}
 	}`)
@@ -105,6 +126,10 @@ func TestBuildCapabilities(t *testing.T) {
 			"gpt-unknown-level":     {Reasoning: true, ReasoningEfforts: []string{"low", "high"}},
 			"gpt-unknown-option":    {Reasoning: true, ReasoningEfforts: []string{"low"}},
 			"gpt-no-options":        {Reasoning: true},
+			"gpt-default":           {Reasoning: true, ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: "low"},
+			"gpt-default-unlisted":  {Reasoning: true, ReasoningEfforts: []string{"low", "high"}},
+			"gpt-maker-default":     {Reasoning: true, ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: "high"},
+			"gpt-maker-unlisted":    {Reasoning: true, ReasoningEfforts: []string{"low"}},
 			"gpt-plain":             {},
 			"gpt-vision":            {ImageInput: ptr.Ref(true)},
 			"gpt-draws":             {ImageInput: ptr.Ref(false)},
@@ -152,9 +177,24 @@ func TestBuildCapabilitiesErrors(t *testing.T) {
 			errContains: "no model lists a reasoning effort",
 		},
 		{
+			name: "NoModelHasADefaultReasoningEffort",
+			upstream: `{"openai": {"models": {
+				"gpt-x": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low"]}],
+					"modalities": {"input": ["text", "image"]}
+				}
+			}}}`,
+			errContains: "no model has a default reasoning effort",
+		},
+		{
 			name: "NoModelListsItsInput",
 			upstream: `{"openai": {"models": {
-				"gpt-x": {"reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low"]}]}
+				"gpt-x": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low"]}],
+					"reasoning_default": "low"
+				}
 			}}}`,
 			errContains: "no model takes images as input",
 		},
@@ -164,6 +204,7 @@ func TestBuildCapabilitiesErrors(t *testing.T) {
 				"gpt-x": {
 					"reasoning": true,
 					"reasoning_options": [{"type": "effort", "values": ["low"]}],
+					"reasoning_default": "low",
 					"modalities": {"input": ["text", "vision"]}
 				}
 			}}}`,

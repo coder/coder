@@ -7,11 +7,33 @@
 # Every patch guards its assumption about upstream, so a stale override
 # fails the pipeline loudly instead of silently patching nothing.
 
+# Default reasoning effort: api.json does not list it, and the models.dev v2
+# catalog does. The Makefile passes that catalog as $v2. Copy the level onto
+# each model as reasoning_default, so the patches below and the generator read
+# this one snapshot.
+[
+  $v2[0] | to_entries[] | .key as $provider
+  | (.value.models // {}) | to_entries[]
+  | select(.value.capabilities.reasoning.default.type == "effort")
+  | {provider: $provider, model: .key, effort: .value.capabilities.reasoning.default.value}
+] as $defaults
+| if ($defaults | length) == 0 then
+    error("overrides.jq: the v2 catalog lists no default reasoning effort; its schema may have changed")
+  else
+    reduce $defaults[] as $default (.;
+      if (.[$default.provider].models // {} | has($default.model)) then
+        .[$default.provider].models[$default.model].reasoning_default = $default.effort
+      else
+        .
+      end
+    )
+  end
+
 # gemini-4-argon: models.dev lists 32,768 output tokens, but Google documents
 # 65,536 as the default synchronous limit. The limit includes thinking tokens,
 # so the lower value cuts long coding turns short.
 # Ref: https://ai.google.dev/gemini-api/docs/models/gemini-4-argon
-if (.google.models | has("gemini-4-argon") | not) then
+| if (.google.models | has("gemini-4-argon") | not) then
     error("overrides.jq: google/gemini-4-argon gone from upstream; drop its output pin")
   elif .google.models."gemini-4-argon".limit.output != 32768 then
     error("overrides.jq: google/gemini-4-argon output limit changed upstream; review or drop its output pin")
@@ -41,6 +63,40 @@ if (.google.models | has("gemini-4-argon") | not) then
       error("overrides.jq: google/\($model.id) now present upstream; review and drop the injection")
     else
       .google.models[$model.id] = ($model | .reasoning = false)
+    end
+  )
+
+# Default reasoning effort of the models that models.dev lists none for. The
+# levels are editorial: they are what Coder runs these models at when an admin
+# sets no default. They come before the copies below, which take them over.
+| reduce (
+    {
+      anthropic: {
+        high: [
+          "claude-fable-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
+          "claude-opus-4-6", "claude-sonnet-5"
+        ],
+        medium: ["claude-sonnet-4-6"]
+      },
+      openai: {
+        high: ["gpt-5.5-pro"],
+        medium: [
+          "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.1-sol",
+          "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+          "gpt-5.5", "gpt-5.4-mini", "gpt-5.3-codex"
+        ]
+      }
+    }
+    | to_entries[] | .key as $provider
+    | .value | to_entries[] | .key as $effort
+    | .value[] | {provider: $provider, model: ., effort: $effort}
+  ) as $default (.;
+    if (.[$default.provider].models | has($default.model) | not) then
+      error("overrides.jq: \($default.provider)/\($default.model) gone from upstream; drop its default reasoning effort")
+    elif .[$default.provider].models[$default.model].reasoning_default != null then
+      error("overrides.jq: \($default.provider)/\($default.model) now has a default reasoning effort upstream; drop the override")
+    else
+      .[$default.provider].models[$default.model].reasoning_default = $default.effort
     end
   )
 

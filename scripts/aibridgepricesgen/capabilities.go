@@ -27,12 +27,12 @@ type upstreamReasoningOption struct {
 // buildCapabilities converts the upstream reasoning and input fields into the
 // model capability catalog for the configured providers. A model with no
 // reasoning field gets no row. A provider with no row is an error, and so is
-// a catalog in which no model lists a reasoning effort, or none takes images
-// as input, so an upstream schema change does not ship a catalog that has
-// lost a field.
+// a catalog in which no model lists a reasoning effort, none has a default
+// reasoning effort, or none takes images as input, so an upstream schema
+// change does not ship a catalog that has lost a field.
 func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []string) (modelcaps.Catalog, error) {
 	catalog := make(modelcaps.Catalog, len(providerIDs))
-	listsEffort, takesImages := false, false
+	listsEffort, listsDefault, takesImages := false, false, false
 	for _, providerID := range providerIDs {
 		rows := make(map[string]modelcaps.Capabilities)
 		for modelID, m := range upstream[providerID].Models {
@@ -42,9 +42,11 @@ func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []strin
 			var capabilities modelcaps.Capabilities
 			if *m.Reasoning {
 				capabilities = reasoningCapabilities(providerID+"/"+modelID, m.ReasoningOptions)
+				capabilities.DefaultReasoningEffort = defaultReasoningEffort(m, upstream, capabilities.ReasoningEfforts)
 			}
 			capabilities.ImageInput = imageInput(m.Modalities.Input)
 			listsEffort = listsEffort || len(capabilities.ReasoningEfforts) > 0
+			listsDefault = listsDefault || capabilities.DefaultReasoningEffort != ""
 			takesImages = takesImages || ptr.NilToEmpty(capabilities.ImageInput)
 			// Lookups ignore case, so two IDs that differ only in case would
 			// share one row.
@@ -62,10 +64,29 @@ func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []strin
 	if !listsEffort {
 		return nil, xerrors.New("no model lists a reasoning effort; upstream schema may have changed")
 	}
+	if !listsDefault {
+		return nil, xerrors.New("no model has a default reasoning effort; upstream schema may have changed")
+	}
 	if !takesImages {
 		return nil, xerrors.New("no model takes images as input; upstream schema may have changed")
 	}
 	return catalog, nil
+}
+
+// defaultReasoningEffort returns the level a model runs at when a request
+// names none: the one upstream lists for the model, else the one it lists for
+// the same model on the provider that makes it. It returns "" when that level
+// is not one of the levels the model accepts.
+func defaultReasoningEffort(m upstreamModel, upstream map[string]upstreamProvider, accepted []string) string {
+	effort := m.ReasoningDefault
+	if effort == "" {
+		makerID, makerModelID, _ := strings.Cut(m.CanonicalModelID, "/")
+		effort = upstream[makerID].Models[makerModelID].ReasoningDefault
+	}
+	if !slices.Contains(accepted, effort) {
+		return ""
+	}
+	return effort
 }
 
 // imageInput reports whether a model takes images, given what upstream lists
