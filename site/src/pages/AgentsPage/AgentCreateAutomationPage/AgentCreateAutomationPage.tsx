@@ -1,4 +1,4 @@
-import { useFormik } from "formik";
+import { type FormikProps, useFormik } from "formik";
 import { useEffect, useRef, useState } from "react";
 import {
 	useInfiniteQuery,
@@ -18,6 +18,7 @@ import { chatModels, infiniteChats } from "#/api/queries/chats";
 import type {
 	ChatAutomation,
 	CreateChatAutomationRequest,
+	Organization,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Badge } from "#/components/Badge/Badge";
@@ -41,7 +42,7 @@ import {
 	type CreateAutomationFormValues,
 } from "./AgentCreateAutomationForm";
 
-const validate = (values: CreateAutomationFormValues) => {
+const validateAutomationText = (values: CreateAutomationFormValues) => {
 	const errors: Partial<Record<keyof CreateAutomationFormValues, string>> = {};
 	const name = values.name.trim();
 	if (!name) {
@@ -51,15 +52,20 @@ const validate = (values: CreateAutomationFormValues) => {
 	} else if (name.includes("\0")) {
 		errors.name = "The name cannot contain null characters.";
 	}
-	if (!values.organization_id) {
-		errors.organization_id = "Select an organization.";
-	}
 	if (!values.prompt.trim()) {
 		errors.prompt = "Enter a prompt.";
 	} else if (new TextEncoder().encode(values.prompt).length > 131_072) {
 		errors.prompt = "Use a prompt of 131,072 bytes or fewer.";
 	} else if (values.prompt.includes("\0")) {
 		errors.prompt = "The prompt cannot contain null characters.";
+	}
+	return errors;
+};
+
+const validate = (values: CreateAutomationFormValues) => {
+	const errors = validateAutomationText(values);
+	if (!values.organization_id) {
+		errors.organization_id = "Select an organization.";
 	}
 	if (values.target_mode === "new_chat") {
 		if (!values.new_chat_model_config_id) {
@@ -77,18 +83,102 @@ const validate = (values: CreateAutomationFormValues) => {
 	return errors;
 };
 
+const useAutomationResources = (
+	values: CreateAutomationFormValues,
+	enabled: boolean,
+) => {
+	const { user } = useAuthenticated();
+	const selectingNewChat = values.target_mode === "new_chat";
+	const modelsQuery = useQuery({
+		...chatModels(values.organization_id),
+		enabled: enabled && selectingNewChat,
+	});
+	const { options: modelOptions } = resolveModelSelector(
+		values.organization_id,
+		modelsQuery,
+	);
+	const projectsQuery = useQuery({
+		...chatProjects(),
+		enabled: enabled && selectingNewChat,
+	});
+	const projects = (projectsQuery.data ?? []).filter(
+		(project) => project.organization_id === values.organization_id,
+	);
+	const chatsQuery = useInfiniteQuery({
+		...infiniteChats({ sources: ["created_by_me"] }),
+		enabled: enabled && !selectingNewChat,
+	});
+	const chats = (chatsQuery.data?.pages.flat() ?? []).filter(
+		(chat) =>
+			chat.organization_id === values.organization_id &&
+			chat.owner_id === user.id &&
+			!chat.parent_chat_id &&
+			!chat.archived,
+	);
+	const resourceQueries = selectingNewChat
+		? [
+				{ name: "models", query: modelsQuery },
+				{ name: "projects", query: projectsQuery },
+			]
+		: [{ name: "chats", query: chatsQuery }];
+	return {
+		modelsQuery,
+		projectsQuery,
+		chatsQuery,
+		modelOptions,
+		projects,
+		chats,
+		resourceQueries,
+	};
+};
+
+const validateResources = (
+	values: CreateAutomationFormValues,
+	{
+		modelOptions,
+		projects,
+		chats,
+	}: Pick<
+		ReturnType<typeof useAutomationResources>,
+		"modelOptions" | "projects" | "chats"
+	>,
+	canCreate: boolean,
+) => {
+	const errors: Partial<Record<keyof CreateAutomationFormValues, string>> = {};
+	if (!canCreate) {
+		errors.organization_id = "Select an accessible organization.";
+	}
+	if (values.target_mode === "new_chat") {
+		if (
+			!modelOptions.some(
+				(option) => option.id === values.new_chat_model_config_id,
+			)
+		) {
+			errors.new_chat_model_config_id =
+				"Select an available model in this organization.";
+		}
+		if (
+			values.project_id &&
+			!projects.some((project) => project.id === values.project_id)
+		) {
+			errors.project_id = "Select an available project or none.";
+		}
+	} else if (!chats.some((chat) => chat.id === values.target_chat_id)) {
+		errors.target_chat_id =
+			"Select one of your active chats in this organization.";
+	}
+	return errors;
+};
+
 const AgentCreateAutomationPage: React.FC = () => {
 	const { organizations, experiments } = useDashboard();
-	const { user } = useAuthenticated();
 	const enabled = experiments.includes("chat-automations");
-	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const createMutation = useMutation(createChatAutomation(queryClient));
 	const submissionInFlight = useRef(false);
 	const [submitError, setSubmitError] = useState<ApiErrorResponse>();
 	const [created, setCreated] = useState<ChatAutomation>();
 	const successRef = useRef<HTMLElement>(null);
-	const leaveTriggerRef = useRef<HTMLElement | null>(null);
 	const form = useFormik<CreateAutomationFormValues>({
 		initialValues: {
 			organization_id:
@@ -108,30 +198,11 @@ const AgentCreateAutomationPage: React.FC = () => {
 			if (submissionInFlight.current) {
 				return;
 			}
-			const errors: Partial<Record<keyof CreateAutomationFormValues, string>> =
-				{};
-			if (!enabled || !organization) {
-				errors.organization_id = "Select an accessible organization.";
-			}
-			if (values.target_mode === "new_chat") {
-				if (
-					!modelOptions.some(
-						(option) => option.id === values.new_chat_model_config_id,
-					)
-				) {
-					errors.new_chat_model_config_id =
-						"Select an available model in this organization.";
-				}
-				if (
-					values.project_id &&
-					!projects.some((project) => project.id === values.project_id)
-				) {
-					errors.project_id = "Select an available project or none.";
-				}
-			} else if (!chats.some((chat) => chat.id === values.target_chat_id)) {
-				errors.target_chat_id =
-					"Select one of your active chats in this organization.";
-			}
+			const errors = validateResources(
+				values,
+				resources,
+				enabled && Boolean(organization),
+			);
 			if (Object.keys(errors).length > 0) {
 				helpers.setErrors(errors);
 				helpers.setSubmitting(false);
@@ -190,55 +261,15 @@ const AgentCreateAutomationPage: React.FC = () => {
 	const organization = organizations.find(
 		(item) => item.id === form.values.organization_id,
 	);
-	const selectingNewChat = form.values.target_mode === "new_chat";
-	const canLoad = enabled && Boolean(organization) && !created;
-	const modelsQuery = useQuery({
-		...chatModels(form.values.organization_id),
-		enabled: canLoad && selectingNewChat,
-	});
-	const { options: modelOptions } = resolveModelSelector(
-		form.values.organization_id,
-		modelsQuery,
-	);
-	const projectsQuery = useQuery({
-		...chatProjects(),
-		enabled: canLoad && selectingNewChat,
-	});
-	const projects = (projectsQuery.data ?? []).filter(
-		(project) => project.organization_id === form.values.organization_id,
-	);
-	const chatsQuery = useInfiniteQuery({
-		...infiniteChats({ sources: ["created_by_me"] }),
-		enabled: canLoad && !selectingNewChat,
-	});
-	const chats = (chatsQuery.data?.pages.flat() ?? []).filter(
-		(chat) =>
-			chat.organization_id === form.values.organization_id &&
-			chat.owner_id === user.id &&
-			!chat.parent_chat_id &&
-			!chat.archived,
+	const resources = useAutomationResources(
+		form.values,
+		enabled && Boolean(organization) && !created,
 	);
 	const isPending = createMutation.isPending || form.isSubmitting;
-	const leavePrompt = useUnsavedChangesPrompt(
-		enabled && (isPending || (!created && form.dirty)),
-	);
-
-	useEffect(() => {
-		if (created && !leavePrompt.isOpen) {
-			successRef.current?.focus();
-		}
-	}, [created, leavePrompt.isOpen]);
 
 	if (!enabled) {
 		return <Navigate to="/agents" replace />;
 	}
-
-	const resourceQueries = selectingNewChat
-		? [
-				{ name: "models", query: modelsQuery },
-				{ name: "projects", query: projectsQuery },
-			]
-		: [{ name: "chats", query: chatsQuery }];
 
 	return (
 		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
@@ -263,98 +294,153 @@ const AgentCreateAutomationPage: React.FC = () => {
 						</Button>
 					</section>
 				) : (
-					<section className="mx-auto flex w-full max-w-2xl flex-col gap-8">
-						<SectionHeader
-							label="Create automation"
-							description="Configure a scheduled prompt for an agent."
-							badge={<Badge variant="purple">Experimental</Badge>}
-						/>
-						<p className="m-0 text-sm text-content-secondary">
-							Enabled automations run on their schedule, not immediately when
-							saved. Runs may be skipped if the chat worker is unavailable or
-							the chat is busy.
-						</p>
-						{organizations.length === 0 ? (
-							<div className="flex flex-col items-start gap-4">
-								<p className="m-0 text-sm text-content-secondary">
-									You need access to an organization to create an automation.
-								</p>
-								<Button asChild variant="outline">
-									<Link to="/agents/automations">Back to automations</Link>
-								</Button>
-							</div>
-						) : (
-							<>
-								{resourceQueries.map(({ name, query }) =>
-									query.error ? (
-										<ErrorAlert
-											key={name}
-											error={query.error}
-											showDebugDetail={false}
-											actions={
-												!isPending && (
-													<RetryButton
-														aria-label={`Retry loading ${name}`}
-														isRetrying={query.isFetching}
-														onRetry={() => void query.refetch()}
-													/>
-												)
-											}
-										/>
-									) : null,
-								)}
-								<AgentCreateAutomationForm
-									form={form}
-									organizations={organizations}
-									modelOptions={modelOptions}
-									projects={projects}
-									chats={chats}
-									loadingModels={modelsQuery.isLoading}
-									loadingProjects={projectsQuery.isLoading}
-									loadingChats={chatsQuery.isLoading}
-									hasMoreChats={chatsQuery.hasNextPage}
-									loadingMoreChats={chatsQuery.isFetchingNextPage}
-									onLoadMoreChats={() => void chatsQuery.fetchNextPage()}
-									isPending={isPending}
-									submitError={submitError}
-									onCancel={() => navigate("/agents/automations")}
-								/>
-							</>
-						)}
-					</section>
+					<AutomationSetupSection
+						form={form}
+						organizations={organizations}
+						resources={resources}
+						isPending={isPending}
+						submitError={submitError}
+					/>
 				)}
 			</div>
-			<ConfirmDialog
-				open={leavePrompt.isOpen}
-				title={isPending ? "Creating automation" : "Leave this page?"}
-				description={
-					isPending
-						? "Wait for creation to finish before leaving so you can confirm whether the automation was saved."
-						: "Your automation has not been saved. Leave anyway?"
-				}
-				hideCancel={false}
-				cancelText="Stay"
-				confirmText="Leave"
-				disabled={isPending}
-				onClose={leavePrompt.onCancel}
-				onConfirm={leavePrompt.onConfirm}
-				onOpenAutoFocus={() => {
-					leaveTriggerRef.current =
-						document.activeElement instanceof HTMLElement
-							? document.activeElement
-							: null;
-				}}
-				onCloseAutoFocus={(event) => {
-					const target = leaveTriggerRef.current?.isConnected
-						? leaveTriggerRef.current
-						: successRef.current;
-					if (target) {
-						event.preventDefault();
-						target.focus();
-					}
-				}}
+			<AutomationLeaveDialog
+				isPending={isPending}
+				isDirty={form.dirty}
+				isCreated={Boolean(created)}
+				successRef={successRef}
 			/>
 		</ScrollArea>
+	);
+};
+
+const AutomationSetupSection: React.FC<{
+	form: FormikProps<CreateAutomationFormValues>;
+	organizations: readonly Organization[];
+	resources: ReturnType<typeof useAutomationResources>;
+	isPending: boolean;
+	submitError: ApiErrorResponse | undefined;
+}> = ({ form, organizations, resources, isPending, submitError }) => {
+	const navigate = useNavigate();
+	const {
+		modelsQuery,
+		projectsQuery,
+		chatsQuery,
+		modelOptions,
+		projects,
+		chats,
+		resourceQueries,
+	} = resources;
+
+	return (
+		<section className="mx-auto flex w-full max-w-2xl flex-col gap-8">
+			<SectionHeader
+				label="Create automation"
+				description="Configure a scheduled prompt for an agent."
+				badge={<Badge variant="purple">Experimental</Badge>}
+			/>
+			<p className="m-0 text-sm text-content-secondary">
+				Enabled automations run on their schedule, not immediately when saved.
+				Runs may be skipped if the chat worker is unavailable or the chat is
+				busy.
+			</p>
+			{organizations.length === 0 ? (
+				<div className="flex flex-col items-start gap-4">
+					<p className="m-0 text-sm text-content-secondary">
+						You need access to an organization to create an automation.
+					</p>
+					<Button asChild variant="outline">
+						<Link to="/agents/automations">Back to automations</Link>
+					</Button>
+				</div>
+			) : (
+				<>
+					{resourceQueries.map(({ name, query }) =>
+						query.error ? (
+							<ErrorAlert
+								key={name}
+								error={query.error}
+								showDebugDetail={false}
+								actions={
+									!isPending && (
+										<RetryButton
+											aria-label={`Retry loading ${name}`}
+											isRetrying={query.isFetching}
+											onRetry={() => void query.refetch()}
+										/>
+									)
+								}
+							/>
+						) : null,
+					)}
+					<AgentCreateAutomationForm
+						form={form}
+						organizations={organizations}
+						modelOptions={modelOptions}
+						projects={projects}
+						chats={chats}
+						loadingModels={modelsQuery.isLoading}
+						loadingProjects={projectsQuery.isLoading}
+						loadingChats={chatsQuery.isLoading}
+						hasMoreChats={chatsQuery.hasNextPage}
+						loadingMoreChats={chatsQuery.isFetchingNextPage}
+						onLoadMoreChats={() => void chatsQuery.fetchNextPage()}
+						isPending={isPending}
+						submitError={submitError}
+						onCancel={() => navigate("/agents/automations")}
+					/>
+				</>
+			)}
+		</section>
+	);
+};
+
+const AutomationLeaveDialog: React.FC<{
+	isPending: boolean;
+	isDirty: boolean;
+	isCreated: boolean;
+	successRef: React.RefObject<HTMLElement | null>;
+}> = ({ isPending, isDirty, isCreated, successRef }) => {
+	const leaveTriggerRef = useRef<HTMLElement | null>(null);
+	const leavePrompt = useUnsavedChangesPrompt(
+		isPending || (!isCreated && isDirty),
+	);
+	useEffect(() => {
+		if (isCreated && !leavePrompt.isOpen) {
+			successRef.current?.focus();
+		}
+	}, [isCreated, leavePrompt.isOpen, successRef]);
+
+	return (
+		<ConfirmDialog
+			open={leavePrompt.isOpen}
+			title={isPending ? "Creating automation" : "Leave this page?"}
+			description={
+				isPending
+					? "Wait for creation to finish before leaving so you can confirm whether the automation was saved."
+					: "Your automation has not been saved. Leave anyway?"
+			}
+			hideCancel={false}
+			cancelText="Stay"
+			confirmText="Leave"
+			disabled={isPending}
+			onClose={leavePrompt.onCancel}
+			onConfirm={leavePrompt.onConfirm}
+			onOpenAutoFocus={() => {
+				leaveTriggerRef.current =
+					document.activeElement instanceof HTMLElement
+						? document.activeElement
+						: null;
+			}}
+			onCloseAutoFocus={(event) => {
+				const target = leaveTriggerRef.current?.isConnected
+					? leaveTriggerRef.current
+					: successRef.current;
+				if (target) {
+					event.preventDefault();
+					target.focus();
+				}
+			}}
+		/>
 	);
 };
 
