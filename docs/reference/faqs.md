@@ -127,6 +127,8 @@ resource "coder_app" "code-server" {
 }
 ```
 
+A shared code-server can't register service workers, so webviews such as Markdown preview and extension panels don't load in it.
+
 ## I installed Coder and created a workspace but the icons do not load
 
 An important concept to understand is that Coder creates workspaces which have an agent that must be able to reach the control plane.

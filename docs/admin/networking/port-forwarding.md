@@ -116,12 +116,19 @@ Coder will also detect if apps inside the workspace are listening on ports, and 
 We allow developers to share ports as URLs, either with other authenticated coder users or publicly.
 Using the open ports interface, developers can assign a sharing level to a port.
 
-- `owner` (Default): The implicit sharing level for all listening ports, only visible to the workspace owner
+- `owner` (Default): The implicit sharing level for all listening ports, accessible by the workspace owner, users the workspace is shared with, and users with the Owner role unless the deployment sets `CODER_DISABLE_OWNER_WORKSPACE_ACCESS`.
 - `organization`: Accessible by authenticated users in the same organization as the workspace.
 - `authenticated`: Accessible by other authenticated Coder users on the same deployment.
 - `public`: Accessible by any user with the associated URL.
 
 Once a port is shared at either `authenticated` or `public` levels, it will stay pinned in the open ports UI for better accessibility regardless of whether or not it is still accessible.
+
+Apps and ports shared at the `organization`, `authenticated`, or `public` level can't register a service worker.
+A service worker stays installed in each visitor's browser and keeps handling that visitor's requests to the app's URL, even after the app or port is no longer shared.
+Coder answers the browser's request for the service worker script with `403 Forbidden`.
+Apps and ports at the `owner` level aren't affected.
+Browsers keep service workers that apps registered before you upgraded Coder and your workspace proxies.
+To remove one, clear the site data for the app's URL in the browser.
 
 ![Annotated port controls in the UI](../../images/networking/annotatedports.png)
 
