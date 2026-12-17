@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import clamp from "lodash/clamp";
 import { useState } from "react";
 import { useQuery } from "react-query";
 import { preferenceSettings } from "#/api/queries/users";
@@ -110,24 +111,34 @@ export const getVisiblePeekRows = (rows: readonly PeekRow[]) =>
 const firstShown = (count: number) => Math.max(0, count - VISIBLE_ROWS);
 
 /**
- * How many rows arrivals pushed out of the top of the peek between two
- * renders. The arrivals are the net rows gained after the newest step present
- * in both, Thinking included; with no such step there are none. Removals,
- * merges and prepends arrive nothing, so they snap.
+ * How many slots the peek's rows moved up between two renders, negative when
+ * they moved down. It follows the survivor, the newest step in the next rows
+ * that the previous rows hold, and is zero without one. The survivor's move
+ * is limited to between zero and the rows that the net change after it pushed
+ * out of the top, so changes above it snap, and then to the rows rendered
+ * beyond the window.
  */
 export const getPeekAdvance = (
 	previous: readonly PeekRow[],
 	next: readonly PeekRow[],
 ): number => {
-	const nextIndexes = new Map(next.map((row, index) => [row.key, index]));
-	for (let index = previous.length - 1; index >= 0; index--) {
-		const row = previous[index];
-		const nextIndex = nextIndexes.get(row.key);
-		if (row.type === "step" && nextIndex !== undefined) {
-			const arrived = next.length - nextIndex - (previous.length - index);
-			return Math.max(
-				0,
-				firstShown(next.length) - firstShown(next.length - arrived),
+	const previousIndexes = new Map(
+		previous.map((row, index) => [row.key, index]),
+	);
+	for (let index = next.length - 1; index >= 0; index--) {
+		const row = next[index];
+		const previousIndex = previousIndexes.get(row.key);
+		if (row.type === "step" && previousIndex !== undefined) {
+			const arrived = next.length - index - (previous.length - previousIndex);
+			const push = firstShown(next.length) - firstShown(next.length - arrived);
+			const movedUp =
+				previousIndex -
+				firstShown(previous.length) -
+				(index - firstShown(next.length));
+			return clamp(
+				clamp(movedUp, Math.min(0, push), Math.max(0, push)),
+				-VISIBLE_ROWS,
+				VISIBLE_ROWS,
 			);
 		}
 	}
@@ -140,9 +151,8 @@ type WorkingBlockPeekProps = {
 
 /**
  * A block's newest rows, one line each, newest at the bottom. Rows are laid
- * out in flow, so they never overlap; when rows arrive, the outer layer slides
- * them up by the slots they advanced, and every other change snaps into
- * place.
+ * out in flow, so they never overlap; the outer layer slides them by each
+ * advance, and every other change snaps into place.
  */
 export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 	const preferences = useQuery(preferenceSettings()).data;
