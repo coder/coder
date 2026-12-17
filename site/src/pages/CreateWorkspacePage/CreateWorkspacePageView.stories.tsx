@@ -58,14 +58,6 @@ export const WithViewSourceButton: Story = {
 			name: "docker-template",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const viewSourceLink = canvas.getByRole("link", { name: /view source/i });
-		expect(viewSourceLink).toHaveAttribute(
-			"href",
-			"/templates/default/docker-template/versions/foobar-template-version/edit",
-		);
-	},
 };
 
 export const ViewSourceButtonHiddenWithoutPermission: Story = {

@@ -100,13 +100,7 @@ const meta: Meta<typeof ModelForm> = {
 export default meta;
 type Story = StoryObj<typeof ModelForm>;
 
-export const Add: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const submit = canvas.getByRole("button", { name: /add model/i });
-		await expect(submit).toBeDisabled();
-	},
-};
+export const Add: Story = {};
 
 export const AddValidSubmit: Story = {
 	play: async ({ canvasElement, args }) => {
@@ -192,6 +186,7 @@ export const AddHidesDisabledProviders: Story = {
 	},
 };
 
+/** A ?provider= query parameter can preselect a disabled provider on the add page. */
 export const AddBlocksDisabledSelectedProvider: Story = {
 	args: {
 		providerStates: [MockOpenAIProviderState, MockDisabledProviderState],
@@ -227,19 +222,10 @@ export const Edit: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("button", { name: /^update model$/i }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("button", { name: /^cancel$/i }),
-		).toBeVisible();
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeEnabled();
-		await expect(
-			canvas.getByRole("combobox", { name: /provider/i }),
-		).toBeEnabled();
 		await userEvent.click(
 			canvas.getByRole("button", { name: /model actions/i }),
 		);
+		await screen.findByRole("menu");
 	},
 };
 

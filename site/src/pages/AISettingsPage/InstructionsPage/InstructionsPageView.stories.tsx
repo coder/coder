@@ -43,6 +43,7 @@ const baseArgs: InstructionsPageViewProps = {
 	organizationInstructions: null,
 };
 
+// Stories without a play can opt back into Pixel capture.
 const pixelCapture = { pixel: { exclude: false } };
 
 const meta = {
@@ -72,6 +73,7 @@ export const AdminWithDefaultToggleOff: Story = {
 };
 
 export const InvisibleUnicodeWarningSystemPrompt: Story = {
+	parameters: pixelCapture,
 	args: {
 		systemPromptData: {
 			system_prompt:
@@ -80,7 +82,6 @@ export const InvisibleUnicodeWarningSystemPrompt: Story = {
 			default_system_prompt: mockDefaultSystemPrompt,
 		},
 	},
-	parameters: pixelCapture,
 };
 
 export const NoWarningForCleanPrompt: Story = {
@@ -169,7 +170,8 @@ export const SavesPlanModeInstructions: Story = {
 	},
 };
 
-export const SystemPromptSaveErrorThenCancel: Story = {
+export const SystemPromptSaveError: Story = {
+	parameters: pixelCapture,
 	args: {
 		systemPromptData: {
 			system_prompt: "Baseline system prompt.",
@@ -180,7 +182,6 @@ export const SystemPromptSaveErrorThenCancel: Story = {
 		onResetPlanModeInstructionsSave: fn(),
 		isSaveSystemPromptError: true,
 	},
-	parameters: pixelCapture,
 };
 
 export const PlanModeInstructionsSaveError: Story = {

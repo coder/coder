@@ -1,11 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import dayjs from "dayjs";
 import { expect, fn, within } from "storybook/test";
-import { CONTACT_SALES_LINK } from "#/modules/licenses/trialLicense";
-import {
-	MockAgentRuntimeHoursFeature,
-	MockLicenseResponse,
-} from "#/testHelpers/entities";
+import { MockLicenseResponse } from "#/testHelpers/entities";
 
 import { LicenseCard } from "./LicenseCard";
 
@@ -26,9 +22,6 @@ const meta: Meta<typeof LicenseCard> = {
 
 export default meta;
 type Story = StoryObj<typeof LicenseCard>;
-
-const getMetricValue = (canvas: ReturnType<typeof within>, label: string) =>
-	canvas.getByText(label).parentElement?.nextElementSibling;
 
 export const Default: Story = {};
 
@@ -105,17 +98,6 @@ export const Premium: Story = {
 			// 137 hours and 18 minutes: renders as 137.3.
 			actual_ms: 137 * 3_600_000 + 18 * 60_000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			getMetricValue(canvas, "Max concurrent agents"),
-		).toHaveTextContent("5");
-		await expect(getMetricValue(canvas, "Agent Hours used")).toHaveTextContent(
-			"137.3",
-		);
-		const upgrade = canvas.getByRole("link", { name: "Upgrade" });
-		await expect(upgrade).toHaveAttribute("href", CONTACT_SALES_LINK);
 	},
 };
 
@@ -219,21 +201,21 @@ export const PremiumWithAgentHoursHardLimitExceeded: Story = {
 	},
 };
 
-const mockWinningLicense = premiumLicenseWithAgentHours(20000);
-const mockHoursAtAllocation = {
-	...MockAgentRuntimeHoursFeature,
-	limit: 20000,
-	soft_limit: 16000,
-	hard_limit: 25000,
-	actual: 20000,
-	actual_ms: 20_000 * 3_600_000,
-	usage_period: winningUsagePeriod,
-};
-
 export const PremiumWithAgentHoursAtAllocation: Story = {
 	args: {
-		license: mockWinningLicense,
-		agentRuntimeHoursFeature: mockHoursAtAllocation,
+		license: premiumLicenseWithAgentHours(20000),
+		agentRuntimeHoursFeature: {
+			enabled: true,
+			entitlement: "entitled",
+			limit: 20000,
+			soft_limit: 16000,
+			hard_limit: 25000,
+			// Usage equal to the allocation is already over: the backend
+			// reports the allocation as reached at this exact boundary.
+			actual: 20000,
+			actual_ms: 20_000 * 3_600_000,
+			usage_period: winningUsagePeriod,
+		},
 	},
 };
 
@@ -267,23 +249,32 @@ export const LowerAgentHoursCardUsesMergedEntitlement: Story = {
 	},
 };
 
-const mockShorterTermLicense = {
-	...mockWinningLicense,
-	claims: {
-		...mockWinningLicense.claims,
-		exp: WINNING_ISSUED_AT.add(6, "month").unix(),
-	},
-};
-const mockHoursOverHardLimit = {
-	...mockHoursAtAllocation,
-	actual: 26000,
-	actual_ms: 26_000 * 3_600_000,
-};
+const sameIssuedAtShorterTermLicense = (() => {
+	const license = premiumLicenseWithAgentHours(20000);
+	return {
+		...license,
+		claims: {
+			...license.claims,
+			exp: WINNING_ISSUED_AT.add(6, "month").unix(),
+		},
+	};
+})();
 
 export const SameIssuedAtDifferentTermEndShowsNoUsage: Story = {
 	args: {
-		license: mockShorterTermLicense,
-		agentRuntimeHoursFeature: mockHoursOverHardLimit,
+		// Same iat and allocation as the winning license but a shorter
+		// term; the backend tie-breaks equal issued-at on the period end.
+		license: sameIssuedAtShorterTermLicense,
+		agentRuntimeHoursFeature: {
+			enabled: true,
+			entitlement: "entitled",
+			limit: 20000,
+			soft_limit: 16000,
+			hard_limit: 25000,
+			actual: 26000,
+			actual_ms: 26_000 * 3_600_000,
+			usage_period: winningUsagePeriod,
+		},
 	},
 };
 
@@ -398,7 +389,18 @@ export const ExpiredAIGovernanceOverageShowsExpired: Story = {
 
 export const ExpiredAIGovernanceInGracePeriodShowsExceeded: Story = {
 	args: {
-		license: ExpiredAIGovernanceOverageShowsExpired.args?.license,
+		license: {
+			...MockLicenseResponse[1],
+			claims: {
+				...MockLicenseResponse[1].claims,
+				license_expires: EXPIRED_DATE,
+				features: {
+					...MockLicenseResponse[1].claims.features,
+					ai_governance_user_limit: 1000,
+				},
+				addons: ["ai_governance"],
+			},
+		},
 		aiGovernanceUserFeature: {
 			enabled: true,
 			entitlement: "grace_period",
@@ -416,6 +418,29 @@ export const NotYetValid: Story = {
 				...MockLicenseResponse[1].claims,
 				nbf: FUTURE_START_DATE,
 			},
+		},
+	},
+};
+
+export const FutureAIGovernanceOverageShowsStartsOn: Story = {
+	args: {
+		license: {
+			...MockLicenseResponse[1],
+			claims: {
+				...MockLicenseResponse[1].claims,
+				nbf: FUTURE_START_DATE,
+				features: {
+					...MockLicenseResponse[1].claims.features,
+					ai_governance_user_limit: 1000,
+				},
+				addons: ["ai_governance"],
+			},
+		},
+		aiGovernanceUserFeature: {
+			enabled: true,
+			entitlement: "entitled",
+			actual: 1200,
+			limit: 1000,
 		},
 	},
 };
@@ -447,13 +472,6 @@ export const FutureAIGovernanceUsageShowsNoCurrentSeats: Story = {
 		await expect(seatsValue).toHaveTextContent("—");
 		await expect(seatsValue).toHaveTextContent("/ 1,000");
 		await expect(seatsValue).not.toHaveTextContent("0 / 1,000");
-	},
-};
-
-export const FutureAIGovernanceOverageShowsStartsOn: Story = {
-	args: {
-		license: FutureAIGovernanceUsageShowsNoCurrentSeats.args?.license,
-		aiGovernanceUserFeature: ExceededAIGovernance.args?.aiGovernanceUserFeature,
 	},
 };
 

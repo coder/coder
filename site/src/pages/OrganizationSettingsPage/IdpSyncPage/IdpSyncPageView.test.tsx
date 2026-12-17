@@ -6,9 +6,40 @@ import { MockGroupSyncSettings } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import * as stories from "./IdpSyncPageView.stories";
 
-const { Default } = composeStories(stories);
+const { Default, RolesTab } = composeStories(stories);
 
 describe("IdpSyncPageView", () => {
+	it.each([
+		{
+			Story: Default,
+			initialTab: "Group",
+			nextTab: "Role",
+			search: "?tab=roles",
+		},
+		{
+			Story: RolesTab,
+			initialTab: "Role",
+			nextTab: "Group",
+			search: "?tab=groups",
+		},
+	])(
+		"selects $initialTab sync settings and links to $nextTab sync settings",
+		async ({ Story, initialTab, nextTab, search }) => {
+			const user = userEvent.setup();
+			const { router } = render(<Story />);
+			const activeTab = screen.getByRole("tab", {
+				name: `${initialTab} sync settings`,
+			});
+			expect(activeTab).toHaveAttribute("aria-selected", "true");
+
+			await user.click(
+				screen.getByRole("tab", { name: `${nextTab} sync settings` }),
+			);
+
+			expect(router.state.location.search).toBe(search);
+		},
+	);
+
 	it("keeps the canceled mapping and submits only the confirmed deletion", async () => {
 		const user = userEvent.setup();
 		const onSubmitGroupSyncSettings =

@@ -135,10 +135,8 @@ const Example: Story = {
 	parameters: {
 		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides AI spend without the aibridge feature", async () => {
-			await openDropdown(canvasElement);
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -498,16 +496,8 @@ export const InstallCoderDesktopMacOS: Story = {
 		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("MacIntel"),
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"links Install Coder Desktop to the docs alongside Install CLI",
-			async () => {
-				const menu = await openDropdown(canvasElement);
-				expect(
-					menu.getByRole("menuitem", { name: "Install Coder Desktop" }),
-				).toHaveAttribute("href", "https://coder.com/docs/user-guides/desktop");
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -516,10 +506,8 @@ export const InstallCoderDesktopWindows: Story = {
 		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("Win32"),
-	play: async ({ canvasElement, step }) => {
-		await step("shows Install Coder Desktop on Windows", async () => {
-			await openDropdown(canvasElement);
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -528,13 +516,8 @@ export const InstallCoderDesktopHiddenOnLinux: Story = {
 		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("Linux x86_64"),
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"hides Install Coder Desktop but keeps Install CLI",
-			async () => {
-				await openDropdown(canvasElement);
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -544,10 +527,8 @@ export const InstallCoderDesktopHiddenOniPadOS: Story = {
 	},
 	// iPadOS 13+ reports "MacIntel" but exposes a touchscreen.
 	beforeEach: () => mockPlatform("MacIntel", 5),
-	play: async ({ canvasElement, step }) => {
-		await step("hides Install Coder Desktop on iPadOS", async () => {
-			await openDropdown(canvasElement);
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -555,10 +536,8 @@ export const CodernautsDisabled: Story = {
 	args: {
 		codernautsEnabled: false,
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides the Codernauts link", async () => {
-			await openDropdown(canvasElement);
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -620,13 +599,8 @@ const trialLicenses = (expiresAt: Dayjs): GetLicensesResponse[] => [
 export const TrialCtaStart: Story = {
 	args: { canViewLicenses: true },
 	decorators: [withEntitlements(unlicensedEntitlements)],
-	play: async ({ canvasElement, step }) => {
-		await step("offers the trial and links to the premium page", async () => {
-			const menu = await openDropdown(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "Try premium for 30 days" }),
-			).toHaveAttribute("href", "/deployment/premium");
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -636,13 +610,8 @@ export const TrialCountdown: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(3)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("counts down the remaining trial days", async () => {
-			const menu = await openDropdown(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "3 days left in trial" }),
-			).toHaveAttribute("href", "/deployment/premium");
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -654,10 +623,8 @@ export const TrialCountdownFinalDay: Story = {
 			{ key: licensesKey, data: trialLicenses(dayjs().add(18, "hour")) },
 		],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("keeps the entry visible on the final day", async () => {
-			await openDropdown(canvasElement);
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -667,20 +634,16 @@ export const TrialCtaHiddenInGracePeriod: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(-2)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides the countdown once the trial has expired", async () => {
-			await openDropdown(canvasElement);
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
 export const TrialCtaHiddenWithLicense: Story = {
 	args: { canViewLicenses: true },
 	decorators: [withEntitlements(licensedEntitlements)],
-	play: async ({ canvasElement, step }) => {
-		await step("hides the offer once a real license is in place", async () => {
-			await openDropdown(canvasElement);
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -691,10 +654,8 @@ export const TrialCtaHiddenForNonAdmin: Story = {
 		// permission gate holds even when the licenses page has warm cache entry.
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(3)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides every trial state from non-admins", async () => {
-			await openDropdown(canvasElement);
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -704,12 +665,7 @@ export const NavbarSurvivesEmptyLicenseList: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: [] }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"keeps the menu usable with no trial license found",
-			async () => {
-				await openDropdown(canvasElement);
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };

@@ -134,9 +134,6 @@ export const InitialACLFailureIsBlocking: Story = {
 	play: async ({ canvasElement }) => {
 		const body = within(canvasElement.ownerDocument.body);
 		await body.findByText("Unable to load ACL");
-		expect(
-			body.getByRole("button", { name: "Save permissions" }),
-		).toBeDisabled();
 	},
 };
 

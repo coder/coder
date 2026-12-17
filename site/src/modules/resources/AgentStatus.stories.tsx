@@ -76,6 +76,8 @@ export const ConnectionTimeout: Story = {
 	},
 };
 
+// start_error renders as Ready regardless of whether a troubleshoot URL is
+// provided, because script errors are surfaced in the per-script log tabs.
 export const StartupScriptFailedNoTroubleshootURL: Story = {
 	args: {
 		agent: {

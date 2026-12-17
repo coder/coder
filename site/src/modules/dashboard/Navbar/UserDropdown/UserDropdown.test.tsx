@@ -8,6 +8,7 @@ import { meOrganizationsAISpendKey } from "#/api/queries/users";
 import {
 	MockBuildInfo,
 	MockEntitlements,
+	MockLicenseResponse,
 	MockMultiOrgExceededUserAISpendStatus,
 	MockMultiOrgExceededUserOrganizationsAISpendStatus,
 	MockOrganization,
@@ -144,6 +145,27 @@ describe("UserDropdown trial license fetch resilience", () => {
 
 	afterEach(() => {
 		trialEntitlement = false;
+	});
+
+	it("links the trial countdown to the Premium page", async () => {
+		const [license] = MockLicenseResponse;
+		vi.spyOn(API, "getLicenses").mockResolvedValue([
+			{
+				...license,
+				claims: {
+					...license.claims,
+					trial: true,
+					license_expires: Math.floor(Date.now() / 1000) + 84 * 60 * 60,
+				},
+			},
+		]);
+		const user = userEvent.setup();
+		render(<TrialCountdown />);
+
+		await user.click(screen.getByRole("button", { name: /User menu/ }));
+		expect(
+			await screen.findByRole("menuitem", { name: "3 days left in trial" }),
+		).toHaveAttribute("href", "/deployment/premium");
 	});
 
 	it.each(["error", "pending"])(

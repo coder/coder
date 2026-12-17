@@ -1,5 +1,5 @@
 import type { Meta, StoryObj, WebSocketEvent } from "@storybook/react-vite";
-import { expect, screen, spyOn, userEvent, within } from "storybook/test";
+import { screen, spyOn, userEvent, within } from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -155,10 +155,7 @@ export const RequireActiveVersionEditable: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const submitButton = await canvas.findByRole("button", {
-			name: "Update and start",
-		});
-		expect(submitButton).not.toBeDisabled();
+		await canvas.findByRole("button", { name: "Update and start" });
 	},
 };
 

@@ -300,8 +300,6 @@ export const SearchNoMatchesWithNextPage: Story = {
 	},
 };
 
-// When a search has matches but more pages remain, a standalone disclosure
-// reminds the user that the search covers only loaded threads.
 export const SearchMatchWithNextPageDisclosure: Story = {
 	args: {
 		threads: [mockThread],

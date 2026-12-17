@@ -62,6 +62,7 @@ type Story = StoryObj<typeof TemplateBuilderPageView>;
 
 export const Default: Story = {};
 
+// Continue shows a validation error instead of advancing when no base is selected.
 export const ContinueShowsValidationError: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);

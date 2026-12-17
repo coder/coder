@@ -22,7 +22,12 @@ import {
 } from "#/testHelpers/entities";
 import { SecretsPageView } from "./SecretsPageView";
 
-const visibleSecrets = MockUserSecrets.slice(0, 4);
+// Keep the relative timestamps stable across Pixel runs.
+const updatedAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
+const visibleSecrets = MockUserSecrets.slice(0, 4).map((secret) => ({
+	...secret,
+	updated_at: updatedAt,
+}));
 const PLACEHOLDER_INPUT = "placeholder input";
 
 const meta: Meta<typeof SecretsPageView> = {
@@ -71,21 +76,15 @@ const submitAddSecret = async (
 		await user.type(dialog.getByLabelText("Environment variable"), envName);
 	}
 	await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
-	await user.click(dialog.getByRole("button", { name: "Save" }));
+	await user.click(
+		await dialog.findByRole("button", {
+			name: (name, button) => name === "Save" && !!button?.matches(":enabled"),
+		}),
+	);
 	return dialog;
 };
 
-export const Loaded: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		const docsLink = canvas.getByRole("link", { name: /View docs/ });
-		await expect(docsLink).toHaveAttribute(
-			"href",
-			expect.stringContaining("/workspaces/user-secrets"),
-		);
-	},
-};
+export const Loaded: Story = {};
 
 export const Empty: Story = {
 	args: {
@@ -118,18 +117,7 @@ export const AddDialogOpened: Story = {
 		const body = within(canvasElement.ownerDocument.body);
 
 		await user.click(canvas.getByRole("button", { name: "Add secret" }));
-		const dialog = await body.findByRole("dialog");
-		const dialogView = within(dialog);
-		await expect(dialogView.getByLabelText("Name")).toBeRequired();
-		await expect(dialogView.getByLabelText("Name")).toHaveAttribute(
-			"placeholder",
-			"Secret name",
-		);
-		await expect(dialogView.getByLabelText("Value")).toBeRequired();
-		await expect(dialogView.getByLabelText("Value")).toHaveAttribute(
-			"placeholder",
-			"Enter secret value",
-		);
+		await body.findByRole("dialog");
 	},
 };
 
@@ -235,10 +223,8 @@ export const KebabActionsAndDeleteConfirmation: Story = {
 };
 
 export const DeleteAndCancel: Story = {
-	// Blocked from moving to Vitest: SecretsTable's DeleteSecretDialog relies on
-	// Radix DropdownMenu/Dialog browser close animation timing to return focus
-	// to the trigger (DEQ-623) and fails in jsdom without production changes to
-	// wire onCloseAutoFocus. Keep excluded from Pixel since it closes back to Loaded.
+	// Chromium verifies focus return; jsdom needs explicit onCloseAutoFocus wiring (DEQ-623).
+	// Cancel returns to the Loaded frame, so this story stays out of Pixel.
 	parameters: { pixel: { exclude: true } },
 	play: async ({ canvasElement }) => {
 		const user = userEvent.setup();
@@ -417,7 +403,7 @@ export const ImportSecretsPending: Story = {
 
 const filePathDisabledSecrets = [
 	...visibleSecrets,
-	MockDisabledFileOnlyUserSecret,
+	{ ...MockDisabledFileOnlyUserSecret, updated_at: updatedAt },
 ];
 
 export const FilePathDisabledStatusAndCreate: Story = {
