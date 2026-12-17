@@ -366,7 +366,10 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
      `make lint/docs-redirects` fails on a chain.
 
      Merge rules that share a destination.
-     When every route under a shared prefix goes to the same page, write one `/*` rule for the prefix instead of a rule for each route.
+     When a whole section leaves the docs for one page, and no page will live under its prefix again, write one `/*` rule for the prefix instead of a rule for each route.
+     Don't fold existing exact rules into a `/*` rule.
+     The redirect check remembers only the prefix of a `/*` rule, so a later change that removes or narrows it can break the old routes without a failure.
+     When you remove or narrow a `/*` rule, add an exact rule for each route it covered.
      A `source` is one route or one prefix, so rules that share a destination but no prefix stay separate.
      One rule for several sources is an [open item](#open-items).
 
