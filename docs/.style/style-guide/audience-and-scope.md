@@ -457,7 +457,7 @@ They need docs that show how to export complete, timestamped evidence: who and w
 *Coder surface:* audit logs, users, service accounts and AI agent identities, roles and group assignments, exports used as audit evidence.
 
 Coder's internal persona definitions also list Trevor the Trader and Theo the Tinkerer, which are still in draft.
-Don't target them until they're defined.
+Do not target them until they are defined.
 
 ## Learn more
 
