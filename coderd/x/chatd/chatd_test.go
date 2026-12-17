@@ -12042,12 +12042,10 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectPerPreparation(t *testing
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// A tool-call turn runs at least three preparations: the
-	// assistant step that requests the tool, the local tool
-	// execution step, and the assistant step that consumes the
-	// result. Each preparation reconnects to the MCP server and
-	// must contribute its connect outcome to the finalized run.
-	require.GreaterOrEqual(t, len(summary.MCPConnect), 3)
+	// A steady-state tool-call turn reuses one turnSetup across the
+	// assistant step, tool execution step, and follow-up assistant step,
+	// so MCP connects once and records that connect outcome on the run.
+	require.Len(t, summary.MCPConnect, 1)
 	for _, entry := range summary.MCPConnect {
 		require.Equal(t, "test-mcp", entry.Slug)
 		require.Equal(t, "connected", entry.Outcome)
@@ -12158,13 +12156,13 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnDecisionError(t *testin
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// The turn performs six preparations: the first assistant step,
-	// its tool execution, the compaction, the post-compaction
-	// assistant step, its tool execution, and the preparation whose
-	// decision fails with still-over-limit. Each one must
-	// contribute its connect outcome, including the final
-	// preparation that exits through the decision error.
-	require.GreaterOrEqual(t, len(summary.MCPConnect), 6)
+	// The turn builds one turnSetup before compaction (reused across
+	// the first assistant step, tool execution, and compaction) and
+	// rebuilds once after compaction drops the setup (reused across
+	// the post-compaction assistant step, tool execution, and the
+	// still-over-limit decision error). Both preparations must record
+	// their connect outcome on the finalized run.
+	require.Len(t, summary.MCPConnect, 2)
 	for _, entry := range summary.MCPConnect {
 		require.Equal(t, "test-mcp", entry.Slug)
 		require.Equal(t, "connected", entry.Outcome)
@@ -12198,22 +12196,25 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 	mcpTS := httptest.NewServer(testMCPHTTPHandler(mcpSrv))
 	t.Cleanup(mcpTS.Close)
 
-	// Serving the first assistant stream returns an MCP tool call and arms
-	// the failure, so the following tool-step preparation completes its MCP
-	// connect phase and then fails reading the compaction override before
-	// returning a prepared generation.
+	// The first assistant response exceeds the compaction threshold so the
+	// next step runs compaction (which closes the cached turnSetup), and
+	// arms the override read failure so the post-compaction preparation
+	// rebuilds, connects to the MCP server, and then fails reading the
+	// compaction override before returning a prepared setup.
 	var failOverrideReads atomic.Bool
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
+	anthropicURL := chattest.NewAnthropic(t, func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
+		if strings.Contains(anthropicRequestBody(t, *req), "You are performing a context compaction") {
+			failOverrideReads.Store(true)
+			return anthropicCompactionResponse(t, req, "summary text for compaction")
 		}
-		failOverrideReads.Store(true)
-		return chattest.OpenAIStreamingResponse(
-			chattest.OpenAIToolCallChunk("test-mcp__echo", `{"text":"hi"}`),
-		)
+		if !req.Stream {
+			return chattest.AnthropicNonStreamingResponse("title")
+		}
+		return highUsageReadFileResponse("/tmp/a.txt")
 	})
 
-	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+	user, org, model := seedAnthropicChatDependencies(t, db, anthropicURL)
+	model = updateChatModelCompressionThreshold(t, db, model, 100, 70)
 	mcpConfig := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
 		OrganizationID: org.ID,
 		DisplayName:    "Test MCP",
@@ -12222,20 +12223,34 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 		CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
 		UpdatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
 	})
+	ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+
+	ctrl := gomock.NewController(t)
+	mockConn := agentconnmock.NewMockAgentConn(ctrl)
+	setupToolExecutionAgentConn(t, mockConn)
+	mockConn.EXPECT().ReadFileLines(gomock.Any(), "/tmp/a.txt", int64(1), int64(0), gomock.Any()).
+		Return(workspacesdk.ReadFileLinesResponse{Success: true, FileSize: 12, TotalLines: 1, LinesRead: 1, Content: "1\tpackage main"}, nil).
+		Times(1)
 
 	server := newActiveTestServer(t, &overrideReadFailStore{Store: db, fail: &failOverrideReads}, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, anthropicURL, chattest.WithPreservePath()))
 		cfg.AlwaysEnableDebugLogs = true
+		cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			require.Equal(t, dbAgent.ID, agentID)
+			return mockConn, func() {}, nil
+		}
 	})
 
 	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
 		OrganizationID: org.ID,
 		OwnerID:        user.ID,
+		WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+		AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
 		Title:          "mcp-connect-prepare-error-test",
 		ModelConfigID:  model.ID,
 		MCPServerIDs:   []uuid.UUID{mcpConfig.ID},
 		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("Say done."),
+			codersdk.ChatMessageText("Read the file."),
 		},
 	})
 	require.NoError(t, err)

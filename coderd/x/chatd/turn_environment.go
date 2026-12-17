@@ -43,9 +43,10 @@ import (
 
 // turnSetup holds the turn-scoped dependencies prepared before step rendering:
 // owner permissions, model source, MCP connections, workspace binding, skills,
-// instructions, tools, and compaction triggers. runGenerationStep currently
-// builds a fresh setup per step; a follow-up caches it across steps of a turn
-// and invalidates it whenever chat configuration or workspace bindings change.
+// instructions, tools, and compaction triggers. The runner caches one setup
+// across sequential steps of a turn and rebuilds it on a new user turn, steer,
+// edit, chat configuration change, OAuth expiry, MCP session drop, compaction,
+// or advisor batch.
 type turnSetup struct {
 	server *Server
 	chat   database.Chat
@@ -95,6 +96,11 @@ type turnSetup struct {
 	compactionOverride      *resolvedModelOverride
 	compactionOtherTrigger  compactionTrigger
 
+	turnKey     int64
+	configKey   turnSetupConfigKey
+	stale       *atomic.Bool
+	oauthTokens []database.MCPServerUserToken
+
 	cleanup func()
 }
 
@@ -102,6 +108,15 @@ type turnSetup struct {
 func (s *turnSetup) Close() {
 	if s != nil && s.cleanup != nil {
 		s.cleanup()
+	}
+}
+
+// syncChat refreshes the workspace context's cached chat snapshot when a
+// cached setup is reused on a later step of the same turn so non-config
+// columns (such as HistoryVersion or CompactionRequestedAt) stay current.
+func (s *turnSetup) syncChat(chat database.Chat) {
+	if s != nil && s.workspaceCtx != nil {
+		s.workspaceCtx.setCurrentChat(chat)
 	}
 }
 
@@ -498,6 +513,7 @@ func (p *Server) buildTurnSetup(
 		instruction         string
 		mcpTools            []fantasy.AgentTool
 		mcpSummaries        []mcpclient.ConnectSummary
+		mcpConnectedServers []mcpclient.Server
 		inlineMCPTools      []fantasy.AgentTool
 		inlineMCPSummaries  []mcpclient.ConnectSummary
 		workspaceMCPTools   []fantasy.AgentTool
@@ -513,6 +529,14 @@ func (p *Server) buildTurnSetup(
 		planPathBlock       string
 	)
 
+	stale := &atomic.Bool{}
+	markStale := func() { stale.Store(true) }
+
+	// Freeze configKey using the chat row inputs plus the initial agent/build
+	// binding resolved before instructions and skills are read. A later dial
+	// inside g2 (or a tool call) that switches agents updates the DB row and
+	// mismatches this key on the next step.
+	configBaseline := chat
 	if chat.WorkspaceID.Valid {
 		// Resolve the workspace agent so the chat row's AgentID and
 		// BuildID bindings are up to date before the chatworker
@@ -528,6 +552,12 @@ func (p *Server) buildTurnSetup(
 			}
 			logger.Debug(ctx, "workspace agent lookup failed, instruction header stays undecorated", slog.Error(agentErr))
 		}
+		if snap := workspaceCtx.currentChatSnapshot(); snap.ID != uuid.Nil {
+			configBaseline.WorkspaceID = snap.WorkspaceID
+			configBaseline.BuildID = snap.BuildID
+			configBaseline.AgentID = snap.AgentID
+			configBaseline.ContextAggregateHash = snap.ContextAggregateHash
+		}
 
 		// API-created chats bind their agent lazily here, after
 		// hydrateChatContextOnCreate ran with no agent. Pin the chat to the
@@ -535,7 +565,9 @@ func (p *Server) buildTurnSetup(
 		// first turn reads workspace context instead of waiting for the
 		// agent's next push. Idempotent and snapshot-gated; runs before the
 		// pinned context is read below.
-		p.ensureChatContextPinnedOnFirstTurn(ctx, workspaceCtx.currentChatSnapshot())
+		if pinnedHash := p.ensureChatContextPinnedOnFirstTurn(ctx, workspaceCtx.currentChatSnapshot()); pinnedHash != nil {
+			configBaseline.ContextAggregateHash = pinnedHash
+		}
 
 		var listErr error
 		pinnedResources, listErr = p.db.ListChatContextResourcesByChatID(ctx, chat.ID)
@@ -547,6 +579,7 @@ func (p *Server) buildTurnSetup(
 	// Mark pinned resources loaded for non-workspace chats as well so acpTools
 	// does not issue a redundant DB read when no workspace is bound.
 	hasPinnedResources = true
+	configKey := turnSetupConfigKeyOf(configBaseline)
 
 	// Build the debug context before the connect phase so its
 	// outcomes can be recorded with run-creation context even when a
@@ -636,7 +669,9 @@ func (p *Server) buildTurnSetup(
 				}
 				mcpServers = append(mcpServers, srv)
 			}
+			mcpConnectedServers = mcpServers
 			connectCtx, connectSpan := p.stages.Start(ctx, chatloop.StageMCPConnect)
+			connectCtx = mcpclient.WithSessionInvalidated(connectCtx, markStale)
 			mcpTools, mcpSummaries, mcpCleanup = mcpclient.ConnectAll(
 				connectCtx,
 				logger,
@@ -660,7 +695,7 @@ func (p *Server) buildTurnSetup(
 	if len(inlineMCPConnectServers) > 0 {
 		g2.Go(func() error {
 			inlineMCPTools, inlineMCPSummaries, inlineMCPCleanup = mcpclient.ConnectInline(
-				ctx,
+				mcpclient.WithSessionInvalidated(ctx, markStale),
 				logger,
 				inlineMCPConnectServers,
 				chatprovider.CoderHeaders(chat),
@@ -676,7 +711,7 @@ func (p *Server) buildTurnSetup(
 	if len(internalMCPConnectServers) > 0 {
 		g2.Go(func() error {
 			internalMCPTools, internalMCPSummaries, internalMCPCleanup = mcpclient.ConnectInProcess(
-				ctx,
+				mcpclient.WithSessionInvalidated(ctx, markStale),
 				logger,
 				internalMCPConnectServers,
 			)
@@ -767,6 +802,7 @@ func (p *Server) buildTurnSetup(
 			isPlanModeTurn:     isPlanModeTurn,
 			pinnedResources:    pinnedResources,
 			hasPinnedResources: hasPinnedResources,
+			markSetupStale:     markStale,
 		})
 		if err != nil {
 			return nil, err
@@ -1039,6 +1075,10 @@ func (p *Server) buildTurnSetup(
 		compactionBindingSource: bindingSource,
 		compactionOverride:      compactionOverride,
 		compactionOtherTrigger:  otherTrigger,
+		turnKey:                 turnPromptKey(input.Messages),
+		configKey:               configKey,
+		stale:                   stale,
+		oauthTokens:             trackableOAuthTokens(mcpConnectedServers, mcpSummaries, mcpTokens),
 		cleanup:                 cleanup,
 	}, nil
 }
@@ -1108,9 +1148,21 @@ func (s *turnSetup) renderStep(ctx context.Context, input stepRenderInput) (turn
 	promptRows := input.PromptRows
 
 	resolved := s.resolved
+	modelOpts := s.modelOpts
 	if input.FreshModel {
 		spec := s.modelSpec
 		spec.chat = chat
+		if input.FullPrompt {
+			// Re-resolve the synthetic gateway key before a model call so a
+			// key deleted mid-turn is re-minted on the next request instead of
+			// failing with 403 ErrUnknownKey.
+			apiKeyID, err := s.server.ensureSyntheticAPIKeyID(ctx, chat.OwnerID)
+			if err != nil {
+				return turnEnvironment{}, xerrors.Errorf("ensure synthetic API key: %w", err)
+			}
+			modelOpts.ActiveAPIKeyID = apiKeyID
+			spec.buildOptions = modelOpts
+		}
 		var err error
 		resolved, err = s.server.newModelCall(ctx, spec, s.modelSource)
 		if err != nil {
@@ -1318,7 +1370,7 @@ func (s *turnSetup) renderStep(ctx context.Context, input stepRenderInput) (turn
 		ActiveTools:          activeToolNames,
 		AllowInactiveTools:   allowInactiveTools,
 		ProviderTools:        s.providerTools,
-		ModelBuildOptions:    s.modelOpts,
+		ModelBuildOptions:    modelOpts,
 		ResolvedProvider:     resolved.resolvedProvider,
 		ReasoningProvenance:  reasoningSource,
 		ReasoningRejected:    resolved.reasoningRejected,
@@ -1679,9 +1731,11 @@ func (c *turnWorkspaceContext) persistBuildAgentBinding(
 			return nil
 		}
 		//nolint:gocritic // Chatd re-pins chats it does not own as the daemon subject.
-		if err := repinChatContext(dbauthz.AsChatd(ctx), tx, chatSnapshot.ID, uuid.NullUUID{UUID: agentID, Valid: true}); err != nil {
+		repinnedHash, err := repinChatContext(dbauthz.AsChatd(ctx), tx, chatSnapshot.ID, uuid.NullUUID{UUID: agentID, Valid: true})
+		if err != nil {
 			return xerrors.Errorf("re-pin chat context after agent rebind: %w", err)
 		}
+		updatedChat.ContextAggregateHash = repinnedHash
 		return nil
 	})
 	if err != nil {
@@ -1843,29 +1897,40 @@ func isNoUsableWorkspaceAgent(err error) bool {
 		xerrors.Is(err, agentselect.ErrMultipleChatAgents)
 }
 
-func (c *turnWorkspaceContext) latestWorkspaceAgentID(
+func (c *turnWorkspaceContext) latestWorkspaceAgent(
 	ctx context.Context,
 	workspaceID uuid.UUID,
-) (uuid.UUID, error) {
+) (database.WorkspaceAgent, error) {
 	agents, err := c.server.db.GetWorkspaceAgentsInLatestBuildByWorkspaceID(
 		ctx,
 		workspaceID,
 	)
 	if err != nil {
-		return uuid.Nil, xerrors.Errorf(
+		return database.WorkspaceAgent{}, xerrors.Errorf(
 			"get workspace agents in latest build: %w",
 			err,
 		)
 	}
 	if len(agents) == 0 {
-		return uuid.Nil, errChatHasNoWorkspaceAgent
+		return database.WorkspaceAgent{}, errChatHasNoWorkspaceAgent
 	}
 	selected, err := agentselect.FindChatAgent(agents)
 	if err != nil {
-		return uuid.Nil, xerrors.Errorf(
+		return database.WorkspaceAgent{}, xerrors.Errorf(
 			"find chat agent: %w",
 			err,
 		)
+	}
+	return selected, nil
+}
+
+func (c *turnWorkspaceContext) latestWorkspaceAgentID(
+	ctx context.Context,
+	workspaceID uuid.UUID,
+) (uuid.UUID, error) {
+	selected, err := c.latestWorkspaceAgent(ctx, workspaceID)
+	if err != nil {
+		return uuid.Nil, err
 	}
 	return selected.ID, nil
 }
@@ -2026,12 +2091,23 @@ func (c *turnWorkspaceContext) externalAgentPreflightError(
 
 	// Stale agent bindings rely on dialWithLazyValidation to discover
 	// replacement agents, so only skip the dial when this agent is still
-	// the latest selected chat agent for the workspace.
-	latestAgentID, err := c.latestWorkspaceAgentID(ctx, chatSnapshot.WorkspaceID.UUID)
-	if err != nil || latestAgentID != agent.ID {
+	// the latest selected chat agent for the workspace. Inspect the freshly
+	// loaded latest agent row so an external agent that reconnected with the
+	// same ID after a cached turnSetup loaded an offline snapshot is not
+	// rejected without dialing.
+	latestAgent, err := c.latestWorkspaceAgent(ctx, chatSnapshot.WorkspaceID.UUID)
+	if err != nil || latestAgent.ID != agent.ID {
 		return nil
 	}
-	return newChatExternalAgentUnavailableError(agent)
+	c.mu.Lock()
+	if c.agentLoaded && c.agent.ID == latestAgent.ID {
+		c.agent = latestAgent
+	}
+	c.mu.Unlock()
+	if !isAgentUnreachable(c.server.clock.Now(), latestAgent, c.server.agentInactiveDisconnectTimeout) {
+		return nil
+	}
+	return newChatExternalAgentUnavailableError(latestAgent)
 }
 
 type workspaceBinding struct {
@@ -2533,6 +2609,7 @@ type rootChatToolsOptions struct {
 	// falls back to querying the database directly.
 	pinnedResources    []database.ChatContextResource
 	hasPinnedResources bool
+	markSetupStale     func()
 }
 
 func (p *Server) loadPlanModeInstructions(
@@ -2829,6 +2906,9 @@ func (p *Server) appendRootChatTools(
 ) ([]fantasy.AgentTool, error) {
 	onChatUpdated := func(updatedChat database.Chat) {
 		opts.workspaceCtx.selectWorkspace(updatedChat)
+		if opts.markSetupStale != nil {
+			opts.markSetupStale()
+		}
 		// Notify the frontend immediately so it can start streaming
 		// build logs before the tool completes.
 		p.publishChatPubsubEvent(updatedChat, codersdk.ChatWatchEventKindStatusChange, nil)
@@ -2892,6 +2972,9 @@ func (p *Server) appendRootChatTools(
 	}
 
 	subagentTools, err := p.subagentTools(ctx, func() database.Chat {
+		if snap := opts.workspaceCtx.currentChatSnapshot(); snap.ID != uuid.Nil {
+			return snap
+		}
 		return opts.chat
 	}, opts.modelConfigID)
 	if err != nil {

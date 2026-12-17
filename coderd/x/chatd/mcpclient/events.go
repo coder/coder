@@ -224,7 +224,7 @@ func ConnectEvents(
 	eventsHTTPClient := *hc
 	eventsHTTPClient.Transport = &eventsHeaderRoundTripper{base: hc.Transport}
 	headers := buildAuthHeaders(ctx, logger, srv, tokens, uuid.Nil, nil, coderHeaders)
-	tr, err := createTransport(srv, headers, &eventsHTTPClient, maxEventsMessageBytes)
+	tr, err := createTransport(srv, headers, &eventsHTTPClient, maxEventsMessageBytes, nil)
 	if err != nil {
 		return nil, xerrors.Errorf("create transport: %w", err)
 	}

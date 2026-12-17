@@ -32,7 +32,7 @@ func TestHTTPClientWithHeadersRejectsCrossOriginRedirect(t *testing.T) {
 		netip.MustParsePrefix("127.0.0.0/8"),
 		netip.MustParsePrefix("::1/128"),
 	))
-	client := httpClientWithHeaders(base, map[string]string{"Authorization": "Bearer secret"}, "")
+	client := httpClientWithHeaders(base, map[string]string{"Authorization": "Bearer secret"}, "", nil)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, source.URL, nil)
 	require.NoError(t, err)
 	resp, err := client.Do(req)
@@ -53,7 +53,7 @@ func TestHTTPClientWithHeadersGuardsClientWithoutTransport(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := httpClientWithHeaders(&http.Client{}, nil, "")
+	client := httpClientWithHeaders(&http.Client{}, nil, "", nil)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
 	require.NoError(t, err)
 	resp, err := client.Do(req)

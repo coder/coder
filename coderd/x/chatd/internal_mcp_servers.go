@@ -21,8 +21,9 @@ type InternalMCPServer struct {
 	// Slug prefixes the server's tool names, as for inline servers.
 	Slug string
 	// ServerForChat must return a server scoped to chat, or nil to exclude it.
-	// chat can be a subagent. This callback must be fast because chatd calls
-	// it at each step that permits MCP servers.
+	// chat can be a subagent. chatd calls this when building a turn setup (once
+	// per turn unless the chat configuration changes or an MCP session drops),
+	// and reuses the returned server across steps within that turn.
 	ServerForChat func(ctx context.Context, chat database.Chat) (*mcp.Server, error)
 }
 

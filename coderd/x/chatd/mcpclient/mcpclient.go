@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -227,6 +228,26 @@ func ServerFromConfig(cfg database.MCPServerConfig) (Server, error) {
 	return srv, nil
 }
 
+// WithSessionInvalidated attaches a callback to ctx that ConnectAll,
+// ConnectInline, and ConnectInProcess invoke when a retained MCP session ends
+// or its server rejects the session or credentials (HTTP 401 or a POST 404
+// carrying Mcp-Session-Id). Only sessions that successfully connect and stay
+// open arm the callback, so an initial failed server does not invalidate
+// healthy peers.
+func WithSessionInvalidated(ctx context.Context, fn func()) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionInvalidatedKey{}, fn)
+}
+
+type sessionInvalidatedKey struct{}
+
+func sessionInvalidatedFromContext(ctx context.Context) func() {
+	fn, _ := ctx.Value(sessionInvalidatedKey{}).(func())
+	return fn
+}
+
 // ConnectAll connects to all configured MCP servers, discovers
 // their tools, and returns them as fantasy.AgentTool values.
 // Tools are sorted by their prefixed name so callers
@@ -321,6 +342,7 @@ type connectOptions struct {
 	kind       connectionKind
 
 	inProcessServers map[uuid.UUID]*mcp.Server
+	onInvalidated    func()
 }
 
 func connectWithOptions(
@@ -333,6 +355,9 @@ func connectWithOptions(
 	coderHeaders map[string]string,
 	opts connectOptions,
 ) ([]fantasy.AgentTool, []ConnectSummary, func()) {
+	if opts.onInvalidated == nil {
+		opts.onInvalidated = sessionInvalidatedFromContext(ctx)
+	}
 	// Index tokens by server config ID so auth header
 	// construction is O(1) per server.
 	tokensByConfigID := make(
@@ -508,9 +533,18 @@ func connectOne(
 ) ([]fantasy.AgentTool, *mcp.ClientSession, error) {
 	limits, capped := opts.kind.toolLimits()
 	var (
-		tr  mcp.Transport
-		err error
+		tr          mcp.Transport
+		err         error
+		armed       atomic.Bool
+		invalidated func()
 	)
+	if opts.onInvalidated != nil {
+		invalidated = func() {
+			if armed.Load() {
+				opts.onInvalidated()
+			}
+		}
+	}
 	if opts.kind == connectionKindInProcess {
 		tr, err = inMemoryTransport(opts.inProcessServers[srv.ID])
 	} else {
@@ -520,7 +554,27 @@ func connectOne(
 		if opts.kind == connectionKindInline {
 			maxEventSize = maxInlineHTTPResponseBytes
 		}
-		tr, err = createTransport(srv, headers, opts.httpClient, maxEventSize)
+		var onStatus func(*http.Request, *http.Response)
+		if invalidated != nil {
+			onStatus = func(req *http.Request, resp *http.Response) {
+				if req.Method != http.MethodPost {
+					return
+				}
+				// go-sdk decodes JSON-RPC error bodies before 404 classification
+				// and wraps them in ErrRejected without closing the session.
+				// Observing HTTP 401 and session-bearing POST 404 (or any POST
+				// 404 on SSE, where the session lives in the message endpoint
+				// URL rather than Mcp-Session-Id) catches expired credentials
+				// and missing sessions without churning on 429/503 or optional
+				// GET 404s.
+				if resp.StatusCode == http.StatusUnauthorized ||
+					(resp.StatusCode == http.StatusNotFound &&
+						(req.Header.Get("Mcp-Session-Id") != "" || srv.Transport == TransportSSE)) {
+					invalidated()
+				}
+			}
+		}
+		tr, err = createTransport(srv, headers, opts.httpClient, maxEventSize, onStatus)
 	}
 	if err != nil {
 		return nil, nil, xerrors.Errorf(
@@ -534,13 +588,29 @@ func connectOne(
 	}, nil)
 
 	// The timeout covers the entire connect+list sequence, not
-	// each phase individually. The SDK negotiates the protocol
-	// version during Connect; the session outlives connectCtx.
+	// each phase individually. For StreamableHTTP the SDK detaches
+	// the session context internally; for SSE the GET stream stays
+	// bound to the ctx passed into Connect, so pass a dedicated
+	// cancelable context detached from connectCtx and cancel it if
+	// connect/list fails or times out (otherwise cleanup closes the
+	// session, which closes resp.Body and exits the SSE reader).
 	connectCtx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
 
+	trCtx := connectCtx
+	var sseCancel context.CancelFunc
+	if srv.Transport == TransportSSE {
+		trCtx, sseCancel = context.WithCancel(context.WithoutCancel(connectCtx))
+	}
+	releaseSSEOnErr := true
+	defer func() {
+		if releaseSSEOnErr && sseCancel != nil {
+			sseCancel()
+		}
+	}()
+
 	res := awaitConnect(connectCtx, func() connectResult {
-		session, err := mcpClient.Connect(connectCtx, tr, nil)
+		session, err := mcpClient.Connect(trCtx, tr, nil)
 		if err != nil {
 			return connectResult{err: xerrors.Errorf("connect: %w", err)}
 		}
@@ -577,7 +647,7 @@ func connectOne(
 		}
 
 		tools = append(
-			tools, newMCPTool(srv.ID, srv.Slug, mcpTool, session, srv.ModelIntent, redactor, limits.resultBytes, limits.resultTextOnly),
+			tools, newMCPTool(srv.ID, srv.Slug, mcpTool, session, srv.ModelIntent, redactor, limits.resultBytes, limits.resultTextOnly, invalidated),
 		)
 	}
 
@@ -593,6 +663,25 @@ func connectOne(
 		// on a DELETE request after the connection budget expires.
 		go func() { _ = session.Close() }()
 		return nil, nil, nil
+	}
+
+	releaseSSEOnErr = false
+	if sseCancel != nil || invalidated != nil {
+		armed.Store(true)
+		go func() {
+			if err := session.Wait(); err != nil {
+				logger.Debug(context.Background(), "mcp session ended",
+					slog.F("server_slug", redactor.redactString(srv.Slug)),
+					slog.Error(err),
+				)
+			}
+			if sseCancel != nil {
+				sseCancel()
+			}
+			if invalidated != nil {
+				invalidated()
+			}
+		}()
 	}
 
 	return tools, session, nil
@@ -729,12 +818,13 @@ func createTransport(
 	headers map[string]string,
 	baseHTTPClient *http.Client,
 	maxEventSize int,
+	onStatus func(*http.Request, *http.Response),
 ) (mcp.Transport, error) {
 	signingSecret := ""
 	if srv.ForwardCoderHeaders {
 		signingSecret = srv.SigningSecret
 	}
-	httpClient := httpClientWithHeaders(baseHTTPClient, headers, signingSecret)
+	httpClient := httpClientWithHeaders(baseHTTPClient, headers, signingSecret, onStatus)
 
 	switch srv.Transport {
 	case TransportSSE:
@@ -1193,6 +1283,7 @@ type mcpToolWrapper struct {
 	maxResultBytes int
 	// resultTextOnly excludes media from maxResultBytes.
 	resultTextOnly  bool
+	onInvalidated   func()
 	providerOptions fantasy.ProviderOptions
 }
 
@@ -1213,6 +1304,7 @@ func newMCPTool(
 	redactor secretRedactor,
 	maxResultBytes int,
 	resultTextOnly bool,
+	onInvalidated func(),
 ) *mcpToolWrapper {
 	properties, required := splitInputSchema(tool.InputSchema)
 	// Model-visible fields are redacted once here. originalName is
@@ -1230,6 +1322,7 @@ func newMCPTool(
 		redactor:       redactor,
 		maxResultBytes: maxResultBytes,
 		resultTextOnly: resultTextOnly,
+		onInvalidated:  onInvalidated,
 	}
 }
 
@@ -1329,6 +1422,10 @@ func (t *mcpToolWrapper) Run(
 	result, err := t.session.CallTool(callCtx, callParams)
 	var resp fantasy.ToolResponse
 	if err != nil {
+		if t.onInvalidated != nil &&
+			(errors.Is(err, mcp.ErrSessionMissing) || errors.Is(err, mcp.ErrConnectionClosed)) {
+			t.onInvalidated()
+		}
 		resp = fantasy.NewTextErrorResponse(t.redactor.redactString(err.Error()))
 	} else {
 		// Structured content is redacted before ConvertCallResult encodes it

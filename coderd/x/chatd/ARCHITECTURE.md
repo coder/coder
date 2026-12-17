@@ -1118,6 +1118,7 @@ The runner maintains the following local state:
 - its own `WorkerID` and `RunnerID`.
 - a list of goroutines it has spawned to perform side effects, each identified by a unique ID, together with cancellation handles and go channels that the goroutines use to notify they have finished.
 - the ID of the currently active goroutine, if there is one.
+<!-- TODO(human): Document the runner's single-slot turnSetupCache (per-turn reuse of MCP sessions, workspace connections, and resolved turn configuration across sequential generation tasks; invalidated on new user turn/steer/edit, chat config change, OAuth token expiry, MCP session drop, workspace tool mutation, compaction, non-running status, or runner exit). -->
 
 ### Event processing
 

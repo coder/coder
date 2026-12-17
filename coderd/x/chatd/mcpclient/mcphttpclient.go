@@ -145,19 +145,20 @@ func (r *maxResponseReadCloser) Close() error {
 	return r.body.Close()
 }
 
-func httpClientWithHeaders(base *http.Client, headers map[string]string, signingSecret string) *http.Client {
+func httpClientWithHeaders(base *http.Client, headers map[string]string, signingSecret string, onStatus func(req *http.Request, resp *http.Response)) *http.Client {
 	if base == nil || base.Transport == nil {
 		base = NewHTTPClient(base)
 	}
 	client := *base
 	client.CheckRedirect = safedial.CheckSameOriginRedirect
-	if len(headers) == 0 && signingSecret == "" {
+	if len(headers) == 0 && signingSecret == "" && onStatus == nil {
 		return &client
 	}
 	client.Transport = &signingRoundTripper{
 		base:          base.Transport,
 		headers:       headers,
 		signingSecret: signingSecret,
+		onStatus:      onStatus,
 	}
 	return &client
 }
@@ -166,6 +167,7 @@ type signingRoundTripper struct {
 	base          http.RoundTripper
 	headers       map[string]string
 	signingSecret string
+	onStatus      func(req *http.Request, resp *http.Response)
 }
 
 func (s *signingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -185,7 +187,11 @@ func (s *signingRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 			mcpSignatureCanonical(clone, timestamp, body),
 		))
 	}
-	return s.base.RoundTrip(clone)
+	resp, err := s.base.RoundTrip(clone)
+	if err == nil && resp != nil && s.onStatus != nil {
+		s.onStatus(clone, resp)
+	}
+	return resp, err
 }
 
 // eventsHeadersKey carries the routing headers of one events/* request

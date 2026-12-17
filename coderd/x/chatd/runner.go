@@ -51,6 +51,7 @@ type runner struct {
 	turnSpan      *runnerTurnSpan
 	sessionStart  sessionStartTracker
 	stopNudges    stopNudgeTracker
+	setupCache    turnSetupCache
 }
 
 func newRunner(ctx context.Context, mgr *runnerManager, rec *runnerRecord, opts chatWorkerOptions) *runner {
@@ -76,6 +77,7 @@ func (r *runner) run() {
 			r.processState(state)
 		case <-r.ctx.Done():
 			r.cancelActiveTask()
+			r.setupCache.Close()
 			r.waitForTasks()
 			r.closeDebugTurn()
 			r.turnSpan.End(nil)
@@ -144,6 +146,7 @@ func (r *runner) processState(state runnerStateUpdate) {
 	r.removeFinishedTasks()
 
 	if !uuidPtrEqual(state.WorkerID, r.rec.workerID) || !uuidPtrEqual(state.RunnerID, r.rec.key.RunnerID) {
+		r.setupCache.Close()
 		r.acceptState(state)
 		r.mgr.requestCleanup(r.ctx, r.rec.key)
 		return
@@ -156,6 +159,9 @@ func (r *runner) processState(state runnerStateUpdate) {
 	if !changed {
 		r.acceptState(state)
 		return
+	}
+	if state.Archived || state.Status != database.ChatStatusRunning {
+		r.setupCache.Clear()
 	}
 	r.cancelActiveTask()
 	r.spawnForState(state)
@@ -209,6 +215,7 @@ func (r *runner) spawnTask(kind taskKind, state runnerStateUpdate) {
 		TurnSpan:                 r.turnSpan,
 		SessionStart:             &r.sessionStart,
 		StopNudges:               &r.stopNudges,
+		SetupCache:               &r.setupCache,
 	}
 	go r.runTask(taskCtx, kind, key, input, done)
 }
