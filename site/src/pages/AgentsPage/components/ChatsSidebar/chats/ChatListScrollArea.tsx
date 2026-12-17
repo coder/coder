@@ -6,10 +6,7 @@ type ChatListScrollAreaProps = {
 	readonly children: React.ReactNode;
 };
 
-/**
- * Fades both edges on mobile. On desktop, fades only the top edge once rows
- * scroll under the nav.
- */
+/** Sidebar chat list that fades its top edge on desktop once scrolled. */
 export const ChatListScrollArea: React.FC<ChatListScrollAreaProps> = ({
 	children,
 }) => {
@@ -20,13 +17,10 @@ export const ChatListScrollArea: React.FC<ChatListScrollAreaProps> = ({
 		<ScrollArea
 			className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:block!"
 			scrollBarClassName="w-1.5"
-			// The default 24px hit-target extends ~18px left of this narrow
-			// scrollbar, onto the row controls (actions menu, timestamp,
-			// indicators). Disable it so those controls stay clickable.
+			// The thumb's hit-target overlaps the row controls.
 			scrollThumbClassName="before:hidden"
 			viewportRef={viewportRef}
-			// Scroll events do not bubble, so listen in the capture phase
-			// and ignore scrolls from nested scrollers.
+			// Scroll does not bubble from the viewport, so capture it.
 			onScrollCapture={(event) => {
 				const viewport = viewportRef.current;
 				if (viewport && event.target === viewport) {
