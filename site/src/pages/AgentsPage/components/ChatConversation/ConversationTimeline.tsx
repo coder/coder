@@ -638,17 +638,12 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const askUserQuestionResponseTextByToolId = new Map<string, string>();
 		let pendingAskUserQuestionToolId: string | undefined;
 		for (const { message, parsed } of parsedMessages) {
-			let askUserQuestionToolIdInMessage: string | undefined;
 			for (const tool of parsed.tools) {
 				if (tool.name === "ask_user_question") {
-					askUserQuestionToolIdInMessage = tool.id;
+					pendingAskUserQuestionToolId = tool.id;
 					latestAskUserQuestionToolId = tool.id;
 					hasUserResponseAfterAskQuestion = false;
 				}
-			}
-
-			if (askUserQuestionToolIdInMessage) {
-				pendingAskUserQuestionToolId = askUserQuestionToolIdInMessage;
 			}
 
 			if (pendingAskUserQuestionToolId && message.role === "user") {
