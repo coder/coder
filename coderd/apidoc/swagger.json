@@ -35495,6 +35495,14 @@
 					"type": "string",
 					"format": "date-time"
 				},
+				"deadline_change": {
+					"description": "DeadlineChange explains why the deadline changed. Older servers omit it.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.WorkspaceBuildDeadlineChange"
+						}
+					]
+				},
 				"has_external_agent": {
 					"type": "boolean"
 				},
@@ -35568,6 +35576,105 @@
 					"type": "string"
 				}
 			}
+		},
+		"codersdk.WorkspaceBuildDeadlineChange": {
+			"type": "object",
+			"properties": {
+				"changed_at": {
+					"description": "ChangedAt is when the deadline last changed, or null if unknown.",
+					"type": "string",
+					"format": "date-time"
+				},
+				"changed_by": {
+					"description": "ChangedBy identifies the user who made the change, if known.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.MinimalUser"
+						}
+					]
+				},
+				"reason": {
+					"description": "Reason is null if the cause is unknown. Treat unrecognized values as null.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.WorkspaceBuildDeadlineReason"
+						}
+					]
+				},
+				"sources": {
+					"description": "Sources lists the activity that extended the deadline, busiest first.\nIt's empty unless Reason is \"activity\". Ignore unknown source types.",
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.WorkspaceBuildDeadlineSource"
+					}
+				}
+			}
+		},
+		"codersdk.WorkspaceBuildDeadlineReason": {
+			"type": "string",
+			"enum": [
+				"build",
+				"activity",
+				"user_changed",
+				"autostop_disabled",
+				"template_schedule"
+			],
+			"x-enum-varnames": [
+				"WorkspaceBuildDeadlineReasonBuild",
+				"WorkspaceBuildDeadlineReasonActivity",
+				"WorkspaceBuildDeadlineReasonUserChanged",
+				"WorkspaceBuildDeadlineReasonAutostopDisabled",
+				"WorkspaceBuildDeadlineReasonTemplateSchedule"
+			]
+		},
+		"codersdk.WorkspaceBuildDeadlineSource": {
+			"type": "object",
+			"properties": {
+				"agent_id": {
+					"description": "AgentID is the agent that reported the activity. It is set for app and\nconnection sources.",
+					"type": "string",
+					"format": "uuid"
+				},
+				"app_id": {
+					"description": "AppID identifies the workspace app when Method is \"workspace_app\".",
+					"type": "string",
+					"format": "uuid"
+				},
+				"app_name": {
+					"description": "AppName is the normalized session name, such as \"ssh\".\nWorkspace apps use AppID instead.",
+					"type": "string"
+				},
+				"display_name": {
+					"description": "DisplayName is a human-readable label, such as \"VS Code\". It is not a\nstable identifier.",
+					"type": "string"
+				},
+				"method": {
+					"description": "Method describes how the app connects to the workspace.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.ConnectionLogMethod"
+						}
+					]
+				},
+				"type": {
+					"description": "Type is the kind of activity.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.WorkspaceBuildDeadlineSourceType"
+						}
+					]
+				}
+			}
+		},
+		"codersdk.WorkspaceBuildDeadlineSourceType": {
+			"type": "string",
+			"enum": ["app", "connection", "chat_heartbeat", "chat_workspace_upload"],
+			"x-enum-varnames": [
+				"WorkspaceBuildDeadlineSourceTypeApp",
+				"WorkspaceBuildDeadlineSourceTypeConnection",
+				"WorkspaceBuildDeadlineSourceTypeChatHeartbeat",
+				"WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload"
+			]
 		},
 		"codersdk.WorkspaceBuildDebugEventRequest": {
 			"type": "object",

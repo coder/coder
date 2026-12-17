@@ -14230,6 +14230,84 @@ export interface WorkspaceBuild {
 	readonly matched_provisioners?: MatchedProvisioners;
 	readonly template_version_preset_id: string | null;
 	readonly has_external_agent?: boolean;
+	/**
+	 * DeadlineChange explains why the deadline changed. Older servers omit it.
+	 */
+	readonly deadline_change?: WorkspaceBuildDeadlineChange;
+}
+
+// From codersdk/workspacebuilds.go
+/**
+ * WorkspaceBuildDeadlineChange explains the last change to a build's deadline.
+ */
+export interface WorkspaceBuildDeadlineChange {
+	/**
+	 * Reason is null if the cause is unknown. Treat unrecognized values as null.
+	 */
+	readonly reason: WorkspaceBuildDeadlineReason | null;
+	/**
+	 * ChangedAt is when the deadline last changed, or null if unknown.
+	 */
+	readonly changed_at: string | null;
+	/**
+	 * ChangedBy identifies the user who made the change, if known.
+	 */
+	readonly changed_by: MinimalUser | null;
+	/**
+	 * Sources lists the activity that extended the deadline, busiest first.
+	 * It's empty unless Reason is "activity". Ignore unknown source types.
+	 */
+	readonly sources: readonly WorkspaceBuildDeadlineSource[];
+}
+
+// From codersdk/dbenums_gen.go
+export type WorkspaceBuildDeadlineReason =
+	| "activity"
+	| "autostop_disabled"
+	| "build"
+	| "template_schedule"
+	| "user_changed";
+
+export const WorkspaceBuildDeadlineReasons: WorkspaceBuildDeadlineReason[] = [
+	"activity",
+	"autostop_disabled",
+	"build",
+	"template_schedule",
+	"user_changed",
+];
+
+// From codersdk/workspacebuilds.go
+/**
+ * WorkspaceBuildDeadlineSource identifies activity that extended a deadline.
+ */
+export interface WorkspaceBuildDeadlineSource {
+	/**
+	 * Type is the kind of activity.
+	 */
+	readonly type: WorkspaceBuildDeadlineSourceType;
+	/**
+	 * Method describes how the app connects to the workspace.
+	 */
+	readonly method?: ConnectionLogMethod;
+	/**
+	 * AppName is the normalized session name, such as "ssh".
+	 * Workspace apps use AppID instead.
+	 */
+	readonly app_name?: string;
+	/**
+	 * AppID identifies the workspace app when Method is "workspace_app".
+	 */
+	readonly app_id?: string;
+	/**
+	 * AgentID is the agent that reported the activity. It is set for app and
+	 * connection sources.
+	 */
+	readonly agent_id?: string;
+	/**
+	 * DisplayName is a human-readable label, such as "VS Code". It is not a
+	 * stable identifier.
+	 */
+	readonly display_name: string;
 }
 
 // From codersdk/workspacebuilds.go
