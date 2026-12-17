@@ -80,6 +80,12 @@ type Workspace struct {
 	// and IsPrebuild returns false.
 	IsPrebuild bool                   `json:"is_prebuild" wsrelated:""`
 	SharedWith []SharedWorkspaceActor `json:"shared_with,omitempty" wsrelated:""`
+
+	// TemplateFoundationStatus is the status of the foundation that the
+	// workspace's template is attached to. It is absent while the
+	// foundations experiment is off, when the template is attached to no
+	// foundation, and in a create response.
+	TemplateFoundationStatus FoundationStatus `json:"template_foundation_status,omitempty" wsrelated:"template"`
 }
 
 func (w Workspace) FullName() string {

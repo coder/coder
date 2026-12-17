@@ -13579,6 +13579,13 @@ export interface Workspace {
 	 */
 	readonly is_prebuild: boolean;
 	readonly shared_with?: readonly SharedWorkspaceActor[];
+	/**
+	 * TemplateFoundationStatus is the status of the foundation that the
+	 * workspace's template is attached to. It is absent while the
+	 * foundations experiment is off, when the template is attached to no
+	 * foundation, and in a create response.
+	 */
+	readonly template_foundation_status?: FoundationStatus;
 }
 
 // From codersdk/workspaces.go

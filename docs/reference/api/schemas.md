@@ -20432,6 +20432,7 @@ If the schedule is empty, the user will be updated to use the default schedule.|
   "template_active_version_id": "b0da9c29-67d8-4c87-888c-bafe356f7f3c",
   "template_allow_user_cancel_workspace_jobs": true,
   "template_display_name": "string",
+  "template_foundation_status": "never_applied",
   "template_icon": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "template_name": "string",
@@ -20471,6 +20472,7 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 | `template_active_version_id`                | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                             |
 | `template_allow_user_cancel_workspace_jobs` | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                                             |
 | `template_display_name`                     | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                             |
+| `template_foundation_status`                | [codersdk.FoundationStatus](#codersdkfoundationstatus)                  | false    |              | Template foundation status is the status of the foundation that the workspace's template is attached to. It is absent while the foundations experiment is off, when the template is attached to no foundation, and in a create response.                                                                                                    |
 | `template_icon`                             | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                             |
 | `template_id`                               | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                             |
 | `template_name`                             | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                             |
@@ -22730,6 +22732,7 @@ If the schedule is empty, the user will be updated to use the default schedule.|
       "template_active_version_id": "b0da9c29-67d8-4c87-888c-bafe356f7f3c",
       "template_allow_user_cancel_workspace_jobs": true,
       "template_display_name": "string",
+      "template_foundation_status": "never_applied",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
       "template_name": "string",

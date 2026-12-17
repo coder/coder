@@ -842,6 +842,25 @@ var (
 		Scope: rbac.ScopeAll,
 	}.WithCachedASTValue()
 
+	subjectFoundationStatusReader = rbac.Subject{
+		Type:         rbac.SubjectTypeFoundationStatusReader,
+		FriendlyName: "Foundation Status Reader",
+		ID:           uuid.Nil.String(),
+		Roles: rbac.Roles([]rbac.Role{
+			{
+				Identifier:  rbac.RoleIdentifier{Name: "foundation-status-reader"},
+				DisplayName: "Foundation Status Reader",
+				Site: rbac.Permissions(map[string][]policy.Action{
+					// GetFoundationSummariesByIDs for a workspace's template.
+					rbac.ResourceFoundation.Type: {policy.ActionRead},
+				}),
+				User:    []rbac.Permission{},
+				ByOrgID: map[string]rbac.OrgPermissions{},
+			},
+		}),
+		Scope: rbac.ScopeAll,
+	}.WithCachedASTValue()
+
 	subjectChatd = rbac.Subject{
 		Type:         rbac.SubjectTypeChatd,
 		FriendlyName: "Chatd",
@@ -1122,6 +1141,12 @@ func AsBoundaryUsageTracker(ctx context.Context) context.Context {
 // reading provisioner state (which requires template update permission).
 func AsWorkspaceBuilder(ctx context.Context) context.Context {
 	return As(ctx, subjectWorkspaceBuilder)
+}
+
+// AsFoundationStatusReader returns a context with an actor that can read
+// foundations.
+func AsFoundationStatusReader(ctx context.Context) context.Context {
+	return As(ctx, subjectFoundationStatusReader)
 }
 
 // AsChatd returns a context with an actor scoped to the chat

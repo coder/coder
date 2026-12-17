@@ -34543,6 +34543,14 @@
 				"template_display_name": {
 					"type": "string"
 				},
+				"template_foundation_status": {
+					"description": "TemplateFoundationStatus is the status of the foundation that the\nworkspace's template is attached to. It is absent while the\nfoundations experiment is off, when the template is attached to no\nfoundation, and in a create response.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.FoundationStatus"
+						}
+					]
+				},
 				"template_icon": {
 					"type": "string"
 				},

@@ -9184,6 +9184,80 @@ func TestWorkspaceBuildFoundationBuildsSubjects(t *testing.T) {
 	})
 }
 
+// TestAsFoundationStatusReader holds what the foundation status reader may
+// read and write.
+func TestAsFoundationStatusReader(t *testing.T) {
+	t.Parallel()
+
+	ctx := dbauthz.AsFoundationStatusReader(context.Background())
+	actor, ok := dbauthz.ActorFromContext(ctx)
+	require.True(t, ok, "actor must be present")
+	require.Equal(t, rbac.SubjectTypeFoundationStatusReader, actor.Type)
+
+	t.Run("Foundations", func(t *testing.T) {
+		t.Parallel()
+
+		auth := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+		resource := rbac.ResourceFoundation.WithID(uuid.New()).InOrg(uuid.New())
+		for _, action := range rbac.ResourceFoundation.AvailableActions() {
+			err := auth.Authorize(ctx, actor, action, resource)
+			if action == policy.ActionRead {
+				require.NoError(t, err, "foundations should allow %s", action)
+				continue
+			}
+			require.Error(t, err, "foundations should deny %s", action)
+		}
+	})
+
+	t.Run("Queries", func(t *testing.T) {
+		t.Parallel()
+
+		rawDB, _ := dbtestutil.NewDB(t)
+		authz := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+		db := dbauthz.New(rawDB, authz, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+
+		user := dbgen.User(t, rawDB, database.User{})
+		file := dbgen.File(t, rawDB, database.File{CreatedBy: user.ID})
+		// A foundation in each of two organizations, each with a Plan.
+		var foundationIDs []uuid.UUID
+		var plans []database.FoundationBuild
+		for range 2 {
+			org := dbgen.Organization(t, rawDB, database.Organization{})
+			foundation := dbgen.Foundation(t, rawDB, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+			version := dbgen.FoundationVersion(t, rawDB, database.FoundationVersion{
+				FoundationID: foundation.ID,
+				FileID:       file.ID,
+				CreatedBy:    user.ID,
+			})
+			plans = append(plans, dbgen.FoundationBuild(t, rawDB, database.FoundationBuildTable{
+				FoundationID:        foundation.ID,
+				OrganizationID:      org.ID,
+				FoundationVersionID: version.ID,
+				InitiatorID:         user.ID,
+				JobID: dbgen.ProvisionerJob(t, rawDB, nil, database.ProvisionerJob{
+					OrganizationID: org.ID,
+					InitiatorID:    user.ID,
+					Type:           database.ProvisionerJobTypeFoundationBuild,
+				}).ID,
+				ProvisionerState: []byte("state"),
+				PlanFile:         []byte("plan file"),
+			}))
+			foundationIDs = append(foundationIDs, foundation.ID)
+		}
+
+		summaries, err := db.GetFoundationSummariesByIDs(ctx, foundationIDs)
+		require.NoError(t, err)
+		require.Len(t, summaries, 2, "the summary of the foundation of each organization")
+
+		for _, plan := range plans {
+			_, err = db.GetFoundationBuildProvisionerStateByID(ctx, plan.ID)
+			require.True(t, dbauthz.IsNotAuthorizedError(err), "the provisioner state: %v", err)
+			_, err = db.GetFoundationBuildPlanFileByID(ctx, plan.ID)
+			require.True(t, dbauthz.IsNotAuthorizedError(err), "the plan file: %v", err)
+		}
+	})
+}
+
 func TestAsChatdKeyMinter(t *testing.T) {
 	t.Parallel()
 

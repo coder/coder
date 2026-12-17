@@ -27,6 +27,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/provisionerjobs"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/httpmw"
@@ -155,6 +156,7 @@ func (api *API) workspace(rw http.ResponseWriter, r *http.Request) {
 		workspace,
 		build,
 		template,
+		data.templateFoundationStatus(template),
 		api.AllowWorkspaceRenames,
 		appStatus,
 	)
@@ -398,6 +400,7 @@ func (api *API) workspaceByOwnerAndName(rw http.ResponseWriter, r *http.Request)
 		workspace,
 		build,
 		template,
+		data.templateFoundationStatus(template),
 		api.AllowWorkspaceRenames,
 		appStatus,
 	)
@@ -935,6 +938,8 @@ func createWorkspace(
 		workspace,
 		apiBuild,
 		template,
+		// A create response carries no foundation status.
+		"",
 		api.AllowWorkspaceRenames,
 		codersdk.WorkspaceAppStatus{},
 	)
@@ -1706,6 +1711,7 @@ func (api *API) putWorkspaceDormant(rw http.ResponseWriter, r *http.Request) {
 		workspace,
 		data.builds[0],
 		data.templates[0],
+		data.templateFoundationStatus(data.templates[0]),
 		api.AllowWorkspaceRenames,
 		appStatus,
 	)
@@ -2274,6 +2280,7 @@ func (api *API) watchWorkspace(
 			workspace,
 			data.builds[0],
 			data.templates[0],
+			data.templateFoundationStatus(data.templates[0]),
 			api.AllowWorkspaceRenames,
 			appStatus,
 		)
@@ -2701,6 +2708,9 @@ type workspaceData struct {
 	templates   []database.Template
 	builds      []codersdk.WorkspaceBuild
 	appStatuses []codersdk.WorkspaceAppStatus
+	// foundationStatuses is the status of each foundation that a template
+	// is attached to, by foundation ID.
+	foundationStatuses map[uuid.UUID]codersdk.FoundationStatus
 	// deploymentAllowsRenames is the deprecated deployment-wide rename flag.
 	deploymentAllowsRenames bool
 }
@@ -2833,6 +2843,12 @@ func (api *API) workspaceData(ctx context.Context, workspaces []database.Workspa
 		return workspaceData{}, err
 	}
 
+	foundationStatuses, err := api.templateFoundationStatuses(ctx, templates)
+	if err != nil {
+		// Every foundation status stays absent.
+		api.Logger.Warn(ctx, "get template foundation statuses", slog.Error(err))
+	}
+
 	var data workspaceBuildsData
 	var latestBuildCfg wsrelated.LatestBuild
 	if cfg.LatestBuild != nil {
@@ -2867,8 +2883,50 @@ func (api *API) workspaceData(ctx context.Context, workspaces []database.Workspa
 		templates:               templates,
 		appStatuses:             db2sdk.WorkspaceAppStatuses(appStatuses),
 		builds:                  apiBuilds,
+		foundationStatuses:      foundationStatuses,
 		deploymentAllowsRenames: api.AllowWorkspaceRenames,
 	}, nil
+}
+
+// templateFoundationStatuses returns the status of each foundation that the
+// templates are attached to, by foundation ID, from one read of their
+// summaries. It reads nothing while the foundations experiment is off or when
+// no template is attached to a foundation.
+func (api *API) templateFoundationStatuses(ctx context.Context, templates []database.Template) (map[uuid.UUID]codersdk.FoundationStatus, error) {
+	statuses := map[uuid.UUID]codersdk.FoundationStatus{}
+	if !api.Experiments.Enabled(codersdk.ExperimentFoundations) {
+		return statuses, nil
+	}
+	foundationIDs := make([]uuid.UUID, 0, len(templates))
+	for _, template := range templates {
+		if template.FoundationID.Valid {
+			foundationIDs = append(foundationIDs, template.FoundationID.UUID)
+		}
+	}
+	if len(foundationIDs) == 0 {
+		return statuses, nil
+	}
+	foundationIDs = slice.Unique(foundationIDs)
+
+	//nolint:gocritic // Reading the status of the foundation of a workspace's template.
+	summaries, err := foundations.Summaries(dbauthz.AsFoundationStatusReader(ctx), api.Database, foundationIDs)
+	if err != nil {
+		return nil, xerrors.Errorf("get summaries of template foundations: %w", err)
+	}
+	for id, summary := range summaries {
+		statuses[id] = summary.Status()
+	}
+	return statuses, nil
+}
+
+// templateFoundationStatus returns the status of the foundation that the
+// template is attached to. It is empty when the template is attached to none
+// or the status was not read.
+func (d workspaceData) templateFoundationStatus(template database.Template) codersdk.FoundationStatus {
+	if !template.FoundationID.Valid {
+		return ""
+	}
+	return d.foundationStatuses[template.FoundationID.UUID]
 }
 
 // errWorkspaceTemplateUnauthorized indicates the actor requested a workspace's
@@ -2986,6 +3044,7 @@ func convertWorkspaces(
 			workspace,
 			build,
 			template,
+			data.templateFoundationStatus(template),
 			data.deploymentAllowsRenames,
 			appStatus,
 		)
@@ -3005,6 +3064,7 @@ func convertWorkspace(
 	workspace database.Workspace,
 	workspaceBuild codersdk.WorkspaceBuild,
 	template database.Template,
+	templateFoundationStatus codersdk.FoundationStatus,
 	deploymentAllowsRenames bool,
 	latestAppStatus codersdk.WorkspaceAppStatus,
 ) (codersdk.Workspace, error) {
@@ -3098,6 +3158,8 @@ func convertWorkspace(
 		NextStartAt:      nextStartAt,
 		IsPrebuild:       workspace.IsPrebuild(),
 		SharedWith:       sharedWorkspaceActors(ctx, logger, workspace),
+
+		TemplateFoundationStatus: templateFoundationStatus,
 	}, nil
 }
 

@@ -476,6 +476,7 @@ func newWSRelatedFixture() wsrelatedFixture {
 		RequireActiveVersion:         true,
 		UseClassicParameterFlow:      true,
 		AllowWorkspaceRenames:        true,
+		FoundationID:                 uuid.NullUUID{UUID: uuid.New(), Valid: true},
 	}
 	f.version = database.TemplateVersion{ID: uuid.New(), Name: "version"}
 
@@ -688,6 +689,8 @@ func (f wsrelatedFixture) newAPI(t *testing.T) *API {
 		Return([]database.WorkspaceAgentLogSource{f.logSource}, nil).AnyTimes()
 	db.EXPECT().GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(gomock.Any(), gomock.Any()).
 		Return([]database.WorkspaceBuildFoundationBuild{f.pin}, nil).AnyTimes()
+	db.EXPECT().GetFoundationSummariesByIDs(gomock.Any(), gomock.Any()).
+		Return([]database.GetFoundationSummariesByIDsRow{{FoundationID: f.template.FoundationID.UUID}}, nil).AnyTimes()
 
 	coordinator := tailnettest.NewMockCoordinator(ctrl)
 	coordinator.EXPECT().Node(gomock.Any()).Return(&tailnet.Node{
@@ -761,7 +764,7 @@ func TestWorkspaceWSRelatedTags(t *testing.T) {
 			if len(data.appStatuses) > 0 {
 				appStatus = data.appStatuses[0]
 			}
-			ws, err := convertWorkspace(ctx, apis[i].Logger, f.workspace.OwnerID, f.workspace, build, template, apis[i].AllowWorkspaceRenames, appStatus)
+			ws, err := convertWorkspace(ctx, apis[i].Logger, f.workspace.OwnerID, f.workspace, build, template, data.templateFoundationStatus(template), apis[i].AllowWorkspaceRenames, appStatus)
 			require.NoError(t, err)
 			results[field.Tag] = append(results[field.Tag], ws)
 		}

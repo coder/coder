@@ -99,6 +99,7 @@ These endpoints never populate a field marked Not returned.
 | `template_active_version_id`                                   | `template`                                    |
 | `template_allow_user_cancel_workspace_jobs`                    | `template`                                    |
 | `template_display_name`                                        | Always returned                               |
+| `template_foundation_status`                                   | `template`                                    |
 | `template_icon`                                                | Always returned                               |
 | `template_id`                                                  | Always returned                               |
 | `template_name`                                                | Always returned                               |
