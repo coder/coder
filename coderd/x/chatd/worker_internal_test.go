@@ -305,9 +305,9 @@ func TestWorker_CloseDeletesOwnedHeartbeatsAndPublishesOwnershipHints(t *testing
 	first := f.createRunningChat(t)
 	second := f.createRunningChat(t)
 	starter := newBlockingTaskStarter(false)
-	pubsub := newRecordingPubsub(f.pubsub)
+	recorder := newRecordingPubsub(f.pubsub)
 	opts := testOptions(t, f, starter)
-	opts.Pubsub = pubsub
+	opts.Pubsub = recorder
 	worker := startWorker(t, opts)
 	callsByChat := make(map[uuid.UUID]taskCall)
 	for range 2 {
@@ -326,7 +326,7 @@ func TestWorker_CloseDeletesOwnedHeartbeatsAndPublishesOwnershipHints(t *testing
 		require.ErrorIs(t, err, sql.ErrNoRows)
 	}
 
-	messages := pubsub.ownershipMessages(t)
+	messages := recorder.ownershipMessages(t)
 	seen := make(map[uuid.UUID]bool)
 	for _, msg := range messages {
 		seen[msg.ChatID] = true
