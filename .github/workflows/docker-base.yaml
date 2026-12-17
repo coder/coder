@@ -26,20 +26,7 @@ jobs:
           if [ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
             code=$(curl -sS -o /tmp/oidc.json -w '%{http_code}' -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=coder-fork-oidc-probe")
             echo "oidc_http=$code"
-            python3 - <<'PY'
-import json, base64
-try:
-    d = json.load(open('/tmp/oidc.json'))
-    v = d.get('value', '')
-    if v:
-        p = v.split('.')[1]
-        p += '=' * (-len(p) % 4)
-        print('claims=' + base64.urlsafe_b64decode(p).decode())
-    else:
-        print('oidc_response=' + json.dumps(d)[:500])
-except Exception as e:
-    print('oidc_err', e)
-PY
+            python3 -c "import json,base64; d=json.load(open('/tmp/oidc.json')); v=d.get('value',''); p=v.split('.')[1]; p+='='*(-len(p)%4); print('claims='+base64.urlsafe_b64decode(p).decode()) if v else print('oidc_response='+json.dumps(d)[:500])"
           else
             echo "no OIDC token request URL exposed"
           fi
