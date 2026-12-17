@@ -643,7 +643,6 @@ export const ToolCall = {
 	HeaderButton,
 	LeadingIcon,
 	Label,
-	Status,
 	Chevron,
 	Actions,
 	HeaderActions,
