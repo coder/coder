@@ -534,6 +534,11 @@
 		"sources": ["/icon/pytorch.svg"]
 	},
 	{
+		"name": "Runtime Conditions",
+		"description": "Runtime Conditions (rc) logo",
+		"sources": ["/icon/rc-cli.svg"]
+	},
+	{
 		"name": "rc-pade",
 		"description": "rc-pade logo",
 		"sources": ["/icon/rc-pade.svg"]
