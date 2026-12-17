@@ -632,3 +632,7 @@ func containsAnySubstring(s string, substrings []string) bool {
 	}
 	return false
 }
+
+// BenchBaselineNoop does nothing. It only changes this package for a CI
+// baseline comparison.
+func BenchBaselineNoop() {}
