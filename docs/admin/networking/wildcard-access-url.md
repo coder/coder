@@ -65,6 +65,12 @@ The sign-in hostname uses the same port as the app links in the dashboard.
 The DNS and TLS wildcards for your wildcard access URL already cover the sign-in hostname.
 If your load balancer, ingress, or firewall lists hostnames under the wildcard, add the sign-in hostname and route it to Coder with the original `Host` header.
 
+The sign-in hostname sets the app session cookie on the wildcard's parent domain, without the port, so browsers send it to every hostname under that domain.
+For `*.apps.example.com` that domain is `apps.example.com`, and for `*-apps.example.com` it's `example.com`.
+The cookie holds an API key that can open the user's workspace apps, so with the suffix pattern, use a parent domain that only Coder serves, or a dedicated apps domain such as `*.apps.example.com`.
+Browsers refuse the cookie when the parent domain is a single label, such as `localhost` for `*.localhost:3000` or `*-apps.localhost:3000`, and subdomain apps can't sign in.
+For a local deployment, use a wildcard such as `*.apps.localhost:3000`.
+
 ### TLS Certificate Setup
 
 Wildcard access URLs require a TLS certificate that covers the wildcard domain.
