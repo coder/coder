@@ -24,6 +24,27 @@ import (
 func TestWorkspaceBuildTemplateVersion(t *testing.T) {
 	t.Parallel()
 
+	// Each case builds its own workspace. The active version and both
+	// non-active targets stay fixed across all commands.
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	target := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID,
+		prepareEchoResponses([]*proto.RichParameter{
+			{Name: "target_parameter", Type: "string", Mutable: true, DefaultValue: "target"},
+		}), func(req *codersdk.CreateTemplateVersionRequest) {
+			req.TemplateID = template.ID
+		})
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, target.ID)
+	stopTarget := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil,
+		func(req *codersdk.CreateTemplateVersionRequest) {
+			req.TemplateID = template.ID
+		})
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, stopTarget.ID)
+
 	for _, tc := range []struct {
 		name        string
 		command     string
@@ -58,12 +79,6 @@ func TestWorkspaceBuildTemplateVersion(t *testing.T) {
 			if tc.byID {
 				missingVersion = uuid.NewString()
 			}
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
-			version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
-			coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-			template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
 			workspace := coderdtest.CreateWorkspace(t, member, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
 				req.AutomaticUpdates = codersdk.AutomaticUpdatesAlways
 			})
@@ -72,19 +87,6 @@ func TestWorkspaceBuildTemplateVersion(t *testing.T) {
 				coderdtest.MustTransitionWorkspace(t, member, workspace.ID,
 					codersdk.WorkspaceTransitionStart, codersdk.WorkspaceTransitionStop)
 			}
-
-			target := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID,
-				prepareEchoResponses([]*proto.RichParameter{
-					{Name: "target_parameter", Type: "string", Mutable: true, DefaultValue: "target"},
-				}), func(req *codersdk.CreateTemplateVersionRequest) {
-					req.TemplateID = template.ID
-				})
-			coderdtest.AwaitTemplateVersionJobCompleted(t, client, target.ID)
-			stopTarget := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil,
-				func(req *codersdk.CreateTemplateVersionRequest) {
-					req.TemplateID = template.ID
-				})
-			coderdtest.AwaitTemplateVersionJobCompleted(t, client, stopTarget.ID)
 
 			// Keep the workspace current so explicit update flags must bypass
 			// the up-to-date shortcut. Targets remain non-active.
