@@ -402,7 +402,9 @@ const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = ({
 				{...getAttachmentDownload(file, href)}
 				className="top-auto bottom-1"
 			/>
-			{viewer.isViewing && <ImageLightbox src={href} {...viewer.dialogProps} />}
+			{viewer.dialogProps && (
+				<ImageLightbox src={href} {...viewer.dialogProps} />
+			)}
 		</li>
 	);
 };

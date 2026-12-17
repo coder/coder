@@ -47,15 +47,11 @@ export const useAttachmentViewer = (
 			onViewingChange?.(true);
 		},
 		close,
-		dialogProps: trigger
-			? attachmentDialogProps(trigger, close)
-			: { onClose: close },
+		dialogProps: trigger && attachmentDialogProps(trigger, close),
 	};
 };
 
-type AttachmentDialogProps = ReturnType<
-	typeof useAttachmentViewer
->["dialogProps"];
+type AttachmentDialogProps = ReturnType<typeof attachmentDialogProps>;
 
 type ViewableFileCardProps = {
 	file: AttachmentFile;
@@ -233,7 +229,9 @@ const ImageAttachmentCard: React.FC<ExpirableAttachmentCardProps> = ({
 				onView={viewer.open}
 				ref={swapFocusRef}
 			/>
-			{viewer.isViewing && <ImageLightbox src={href} {...viewer.dialogProps} />}
+			{viewer.dialogProps && (
+				<ImageLightbox src={href} {...viewer.dialogProps} />
+			)}
 		</>
 	);
 };
@@ -312,7 +310,7 @@ const StoredTextAttachmentCard: React.FC<StoredTextAttachmentCardProps> = ({
 				status={isLoading ? "Loading file" : loadError}
 				onView={view}
 			/>
-			{viewer.isViewing && (
+			{viewer.dialogProps && (
 				<TextAttachmentDialog
 					file={file}
 					content={content}
@@ -355,7 +353,7 @@ const InlineTextAttachmentCard: React.FC<InlineTextAttachmentCardProps> = ({
 	return (
 		<>
 			<ViewableFileCard file={file} href={href} onView={viewer.open} />
-			{viewer.isViewing && (
+			{viewer.dialogProps && (
 				<TextAttachmentDialog
 					file={file}
 					content={decodeInlineTextAttachment(data)}

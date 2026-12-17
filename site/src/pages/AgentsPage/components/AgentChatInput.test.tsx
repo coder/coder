@@ -476,6 +476,32 @@ describe("AgentChatInput", () => {
 		);
 	});
 
+	it("cycles through draft previews and focuses the last viewed thumbnail", async () => {
+		const user = userEvent.setup();
+		const image = createMockFile("photo.png", "image/png");
+		const text = createMockFile("notes.txt", "text/plain");
+		renderInput(
+			<AgentChatInput
+				{...inputProps}
+				attachments={[image, text]}
+				onRemoveAttachment={vi.fn()}
+				previewUrls={new Map([[image, "blob:photo"]])}
+				textContents={new Map([[text, "Notes"]])}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "photo.png" }));
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("dialog", { name: "notes.txt" });
+		await user.keyboard("{Escape}");
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "View notes.txt" }),
+			).toHaveFocus(),
+		);
+	});
+
 	it("turns a server off from the group pill's menu", async () => {
 		const user = userEvent.setup();
 		const onMCPSelectionChange = vi.fn();

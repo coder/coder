@@ -70,7 +70,7 @@ const StoredTextAttachmentRow: React.FC<StoredTextAttachmentRowProps> = ({
 				isExpired={isExpired}
 				status={loadError}
 			/>
-			{viewer.isViewing && (
+			{viewer.dialogProps && (
 				<TextAttachmentDialog
 					file={props.attachment.file}
 					content={content}
@@ -93,7 +93,7 @@ const InlineTextAttachmentRow: React.FC<InlineTextAttachmentRowProps> = ({
 	return (
 		<>
 			<AttachmentRow {...props} onView={viewer.open} />
-			{viewer.isViewing && (
+			{viewer.dialogProps && (
 				<TextAttachmentDialog
 					file={props.attachment.file}
 					content={decodeInlineTextAttachment(data)}
