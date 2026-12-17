@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import { OctagonXIcon } from "lucide-react";
 import type React from "react";
+import { useState } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { CopyButton } from "#/components/CopyButton/CopyButton";
 import {
@@ -8,6 +9,8 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useTime } from "#/hooks/useTime";
+import { humanDurationShort } from "#/utils/time";
 import {
 	type AgentDisplayState,
 	resolveAgentDisplayState,
@@ -17,7 +20,6 @@ import { ToolCall } from "./ToolCall";
 import type { ExecuteTranscriptBlock } from "./toolVisibility";
 import {
 	formatShellDurationMs,
-	sanitizeExecuteModelIntent,
 	signalTooltipLabel,
 	summarizeParsedCommands,
 	type ToolStatus,
@@ -28,13 +30,13 @@ type ExecuteToolProps = {
 	transcriptBlocks: readonly ExecuteTranscriptBlock[];
 	status: ToolStatus;
 	isError: boolean;
-	errorText?: string;
+	errorText: string;
 	durationMs?: number;
-	isBackgrounded?: boolean;
+	isBackgrounded: boolean;
 	killedBySignal?: "kill" | "terminate";
-	modelIntent?: string;
 	parsedCommands?: readonly string[][];
-	shellToolDisplayMode?: TypesGen.AgentDisplayMode;
+	startedAt?: string;
+	shellToolDisplayMode: TypesGen.AgentDisplayMode;
 };
 
 export const ExecuteTool: React.FC<ExecuteToolProps> = ({
@@ -44,10 +46,10 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 	isError,
 	errorText,
 	durationMs,
-	isBackgrounded = false,
+	isBackgrounded,
 	killedBySignal,
-	modelIntent,
 	parsedCommands,
+	startedAt,
 	shellToolDisplayMode,
 }) => {
 	const hasTranscriptBlocks = transcriptBlocks.length > 0;
@@ -62,7 +64,6 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 	const durationLabel = isBackgrounded ? "" : formatShellDurationMs(durationMs);
 	const { commandLabel, durationSuffix } = getShellCommandLine({
 		command,
-		modelIntent,
 		parsedCommands,
 		durationLabel,
 		isRunning,
@@ -76,7 +77,7 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 
 	return (
 		<ToolCall.Root
-			key={`${shellToolDisplayMode ?? "auto"}:${autoDisplayState}`}
+			key={`${shellToolDisplayMode}:${autoDisplayState}`}
 			className="group/exec grid w-full grid-cols-[minmax(0,1fr)_auto] items-start rounded-md bg-surface-primary font-sans font-normal text-xs leading-5"
 			status={status}
 			isError={isError}
@@ -125,6 +126,11 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 					transcriptBlocks={transcriptBlocks}
 					isError={isError}
 					isRunning={isRunning}
+					headerTrailing={
+						isRunning && !isBackgrounded ? (
+							<ElapsedTime startedAt={startedAt} />
+						) : undefined
+					}
 				/>
 			</ToolCall.Content>
 		</ToolCall.Root>
@@ -133,7 +139,6 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 
 type ShellCommandLineInput = {
 	command: string;
-	modelIntent?: string;
 	parsedCommands?: readonly string[][];
 	durationLabel: string;
 	isRunning: boolean;
@@ -143,7 +148,6 @@ type ShellCommandLineInput = {
 
 const getShellCommandLine = ({
 	command,
-	modelIntent,
 	parsedCommands,
 	durationLabel,
 	isRunning,
@@ -155,15 +159,11 @@ const getShellCommandLine = ({
 			? summarizeParsedCommands(parsedCommands)
 			: "";
 	const commandDisplay = summary || command;
-	const intentLabel = sanitizeExecuteModelIntent(modelIntent, command);
-	let commandLabel = intentLabel
-		? `${intentLabel} using ${commandDisplay}`
-		: `Ran ${commandDisplay}`;
-	if (intentLabel && isBackgrounded) {
-		commandLabel = `${intentLabel} in the background using ${commandDisplay}`;
-	} else if (isBackgrounded) {
-		commandLabel = `Started ${commandDisplay} in the background`;
-	}
+	let commandLabel = isBackgrounded
+		? `Started ${commandDisplay} in the background`
+		: isRunning
+			? `Running ${commandDisplay}…`
+			: `Ran ${commandDisplay}`;
 	if (!isRunning && isError) {
 		commandLabel = `Failed to run ${commandDisplay}`;
 	}
@@ -179,19 +179,21 @@ const ShellTranscriptBody: React.FC<{
 	transcriptBlocks: readonly ExecuteTranscriptBlock[];
 	isError: boolean;
 	isRunning: boolean;
-}> = ({ command, transcriptBlocks, isError, isRunning }) => {
+	headerTrailing?: React.ReactNode;
+}> = ({ command, transcriptBlocks, isError, isRunning, headerTrailing }) => {
 	return (
 		<TerminalOutput
 			ariaLabel="Command output"
 			command={command}
 			className="col-start-1 col-span-2 mt-2"
 			streaming={isRunning}
+			headerTrailing={headerTrailing}
 		>
 			{transcriptBlocks.map((block) => (
 				<pre
 					key={block.kind}
 					className={cn(
-						"m-0 whitespace-pre-wrap break-all border-0 bg-transparent p-0 font-mono text-xs font-normal leading-5",
+						"m-0 whitespace-pre-wrap break-all bg-transparent p-0 font-mono text-xs font-normal leading-5",
 						block.kind === "error" || isError
 							? "text-content-destructive"
 							: "text-content-secondary",
@@ -201,5 +203,32 @@ const ShellTranscriptBody: React.FC<{
 				</pre>
 			))}
 		</TerminalOutput>
+	);
+};
+
+/**
+ * Live elapsed-time readout for a running command, anchored to the tool
+ * call's server-side created_at so it survives reloads and reconnects.
+ * Falls back to mount time until a valid timestamp arrives. Kept as a
+ * leaf so the tick re-renders only this span.
+ */
+const ElapsedTime: React.FC<{ startedAt?: string }> = ({ startedAt }) => {
+	const [mountedAt] = useState(() => Date.now());
+	// Date.parse yields NaN for missing or malformed input, which falls through.
+	const startMs = Date.parse(startedAt ?? "") || mountedAt;
+	const label = useTime(
+		() => humanDurationShort(Math.max(0, Date.now() - startMs)),
+		{
+			interval: 250,
+		},
+	);
+
+	return (
+		<span
+			title="Elapsed time"
+			className="shrink-0 font-mono text-xs tabular-nums leading-5 text-content-secondary"
+		>
+			{label}
+		</span>
 	);
 };

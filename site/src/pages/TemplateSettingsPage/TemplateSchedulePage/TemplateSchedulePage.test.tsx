@@ -6,6 +6,7 @@ import {
 	MockTemplate,
 } from "#/testHelpers/entities";
 import {
+	render,
 	renderWithTemplateSettingsLayout,
 	waitForLoaderToBeRemoved,
 } from "#/testHelpers/renderHelpers";
@@ -13,7 +14,15 @@ import {
 	getValidationSchema,
 	type TemplateScheduleFormValues,
 } from "./formHelpers";
+import { TemplateScheduleForm } from "./TemplateScheduleForm";
 import TemplateSchedulePage from "./TemplateSchedulePage";
+
+beforeEach(() => {
+	vi.spyOn(API, "getInboxNotifications").mockResolvedValue({
+		notifications: [],
+		unread_count: 0,
+	});
+});
 
 const validFormValues: TemplateScheduleFormValues = {
 	default_ttl_ms: 1,
@@ -84,7 +93,7 @@ const fillAndSubmitForm = async ({
 
 	if (time_til_dormant_ms) {
 		const inactivityTtlField = screen.getByRole("switch", {
-			name: /Dormancy Threshold/i,
+			name: /Dormancy threshold/i,
 		});
 		await user.click(inactivityTtlField);
 	}
@@ -145,6 +154,96 @@ describe("TemplateSchedulePage", () => {
 		expect(updateCall[1]).not.toHaveProperty("agents_allowed");
 	}, 15_000);
 
+	it.each([
+		{
+			name: "disables default autostop while preserving activity bump",
+			defaultHours: "0",
+			bumpHours: "1",
+			allowUserAutostop: true,
+			expectedDefault: 0,
+			expectedBump: 1000 * 60 * 60,
+		},
+		{
+			name: "disables activity bump while preserving default autostop",
+			defaultHours: "8",
+			bumpHours: "0",
+			allowUserAutostop: true,
+			expectedDefault: 8 * 1000 * 60 * 60,
+			expectedBump: 0,
+		},
+		{
+			name: "disables both default autostop and activity bump",
+			defaultHours: "0",
+			bumpHours: "0",
+			allowUserAutostop: true,
+			expectedDefault: 0,
+			expectedBump: 0,
+		},
+		{
+			name: "clears stale activity bump when autostop customization is disabled",
+			defaultHours: "0",
+			bumpHours: "1",
+			allowUserAutostop: false,
+			expectedDefault: 0,
+			expectedBump: 0,
+		},
+		{
+			name: "converts nonzero autostop and activity bump hours to milliseconds",
+			defaultHours: "2",
+			bumpHours: "3",
+			allowUserAutostop: true,
+			expectedDefault: 2 * 1000 * 60 * 60,
+			expectedBump: 3 * 1000 * 60 * 60,
+		},
+	])(
+		"$name",
+		async ({
+			defaultHours,
+			bumpHours,
+			allowUserAutostop,
+			expectedDefault,
+			expectedBump,
+		}) => {
+			const template = {
+				...MockTemplate,
+				default_ttl_ms: 8 * 1000 * 60 * 60,
+				activity_bump_ms: 1000 * 60 * 60,
+				allow_user_autostop: allowUserAutostop,
+			};
+			const onSubmit = vi.fn();
+			render(
+				<TemplateScheduleForm
+					template={template}
+					onSubmit={onSubmit}
+					onCancel={() => {}}
+					isSubmitting={false}
+					allowAdvancedScheduling
+				/>,
+			);
+			const user = userEvent.setup();
+			const bumpField = screen.getByRole("spinbutton", {
+				name: "Activity bump (hours)",
+			});
+			await user.clear(bumpField);
+			await user.type(bumpField, bumpHours);
+			const defaultField = screen.getByRole("spinbutton", {
+				name: "Default autostop (hours)",
+			});
+			await user.clear(defaultField);
+			await user.type(defaultField, defaultHours);
+			await user.click(screen.getByRole("button", { name: "Save" }));
+
+			await waitFor(() => {
+				expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({
+						default_ttl_ms: expectedDefault,
+						activity_bump_ms: expectedBump,
+					}),
+				);
+			});
+		},
+	);
+
 	test("default is converted to and from hours", async () => {
 		await renderTemplateSchedulePage();
 
@@ -201,7 +300,7 @@ describe("TemplateSchedulePage", () => {
 			default_ttl_ms: 24 * 7,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows default ttl of 0", () => {
@@ -210,7 +309,7 @@ describe("TemplateSchedulePage", () => {
 			default_ttl_ms: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows a default ttl of 30 days", () => {
@@ -219,7 +318,7 @@ describe("TemplateSchedulePage", () => {
 			default_ttl_ms: 24 * 30,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a default ttl of 30 days + 1 hour", () => {
@@ -228,7 +327,7 @@ describe("TemplateSchedulePage", () => {
 			default_ttl_ms: 24 * 30 + 1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError(
+		expect(validate).toThrow(
 			"Please enter a limit that is less than or equal to 720 hours (30 days).",
 		);
 	});
@@ -239,7 +338,7 @@ describe("TemplateSchedulePage", () => {
 			failure_ttl_ms: 86400000 * 7,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows failure ttl of 0", () => {
@@ -248,7 +347,7 @@ describe("TemplateSchedulePage", () => {
 			failure_ttl_ms: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a negative failure ttl", () => {
@@ -257,9 +356,7 @@ describe("TemplateSchedulePage", () => {
 			failure_ttl_ms: -1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError(
-			"Failure cleanup days must not be less than 0.",
-		);
+		expect(validate).toThrow("Failure cleanup days must not be less than 0.");
 	});
 
 	it("allows an inactivity ttl of 7 days", () => {
@@ -268,7 +365,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_ms: 86400000 * 7,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows an inactivity ttl of 0", () => {
@@ -277,7 +374,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_ms: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a negative inactivity ttl", () => {
@@ -286,9 +383,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_ms: -1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError(
-			"Dormancy threshold must not be less than 0.",
-		);
+		expect(validate).toThrow("Dormancy threshold must not be less than 0.");
 	});
 
 	it("allows a dormancy ttl of 7 days", () => {
@@ -297,7 +392,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_autodelete_ms: 86400000 * 7,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows a dormancy ttl of 0", () => {
@@ -306,7 +401,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_autodelete_ms: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a negative inactivity ttl", () => {
@@ -315,7 +410,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_autodelete_ms: -1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError(
+		expect(validate).toThrow(
 			"Dormancy auto-deletion days must not be less than 0.",
 		);
 	});
@@ -327,7 +422,7 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows a autostop requirement weeks of 16", () => {
@@ -336,7 +431,7 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 16,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a autostop requirement weeks of 0", () => {
@@ -345,7 +440,12 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError();
+		expect(validate).toThrow(
+			expect.objectContaining({
+				path: "autostop_requirement_weeks",
+				type: "min",
+			}),
+		);
 	});
 
 	it("disallows a autostop requirement weeks of 17", () => {
@@ -354,6 +454,11 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 17,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError();
+		expect(validate).toThrow(
+			expect.objectContaining({
+				path: "autostop_requirement_weeks",
+				type: "max",
+			}),
+		);
 	});
 });

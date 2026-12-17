@@ -5,7 +5,6 @@ import duration from "dayjs/plugin/duration";
 import relativeTime from "dayjs/plugin/relativeTime";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
-import type { ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
 import type { Template, Workspace } from "#/api/typesGenerated";
 import { HelpPopoverTitle } from "#/components/HelpPopover/HelpPopover";
@@ -84,8 +83,8 @@ export const autostopDisplay = (
 	activityStatus: WorkspaceActivityStatus,
 	template: Template,
 ): {
-	message: ReactNode;
-	tooltip?: ReactNode;
+	message: React.ReactNode;
+	tooltip?: React.ReactNode;
 	danger?: boolean;
 } => {
 	const ttl = workspace.ttl_ms;
@@ -130,9 +129,9 @@ export const autostopDisplay = (
 			};
 		}
 		let title = (
-			<HelpPopoverTitle>Template Autostop requirement</HelpPopoverTitle>
+			<HelpPopoverTitle>Template autostop requirement</HelpPopoverTitle>
 		);
-		let reason: ReactNode = ` because the ${template.display_name} template has an autostop requirement.`;
+		let reason: React.ReactNode = ` because the ${template.display_name} template has an autostop requirement.`;
 		if (template.autostop_requirement && template.allow_user_autostop) {
 			title = <HelpPopoverTitle>Autostop schedule</HelpPopoverTitle>;
 			reason = (
@@ -140,7 +139,7 @@ export const autostopDisplay = (
 					{" "}
 					because this workspace has enabled autostop. You can disable autostop
 					from this workspace&apos;s{" "}
-					<Link asChild showExternalIcon={false} size="sm" className="p-0">
+					<Link asChild showExternalIcon={false} size="sm" className="pl-0">
 						<RouterLink to="settings/schedule">schedule settings</RouterLink>
 					</Link>
 					.
@@ -175,16 +174,31 @@ export const autostopDisplay = (
 	};
 };
 
-const isShutdownSoon = (workspace: Workspace): boolean => {
+/** Whether the workspace's deadline is less than one hour away. */
+export const isShutdownSoon = (
+	workspace: Workspace,
+	now: Dayjs = dayjs(),
+): boolean => {
 	const deadline = workspace.latest_build.deadline;
 	if (!deadline) {
 		return false;
 	}
-	const deadlineDate = new Date(deadline);
-	const now = new Date();
-	const diff = deadlineDate.getTime() - now.getTime();
 	const oneHour = 1000 * 60 * 60;
-	return diff < oneHour;
+	return dayjs(deadline).diff(now) < oneHour;
+};
+
+/**
+ * Whether the template's autostop requirement stops the workspace in less
+ * than two hours.
+ */
+export const isRequiredStopSoon = (
+	workspace: Workspace,
+	now: Dayjs = dayjs(),
+): boolean => {
+	const maxDeadline = workspace.latest_build.max_deadline;
+	return (
+		Boolean(maxDeadline) && dayjs(maxDeadline).isBefore(now.add(2, "hour"))
+	);
 };
 
 export const deadlineExtensionMin = dayjs.duration(30, "minutes");

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
 	"golang.org/x/mod/semver"
+	"golang.org/x/net/http/httpguts"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"golang.org/x/xerrors"
@@ -378,42 +380,40 @@ func (set FeatureSet) Features() []FeatureName {
 type Feature struct {
 	Entitlement Entitlement `json:"entitlement"`
 	Enabled     bool        `json:"enabled"`
-	// Limit is the maximum value the license grants for the feature, in the
-	// feature's own unit. For FeatureAgentRuntimeHours, an enabled feature
-	// with Limit omitted means the license grants unlimited runtime hours.
+	// The maximum value the license grants for the feature, in the feature's own
+	// unit. For FeatureAgentRuntimeHours, an enabled feature with `limit` omitted
+	// means the license grants unlimited runtime hours.
 	Limit *int64 `json:"limit,omitempty"`
-	// SoftLimit is the advisory warning threshold that accompanies Limit for
-	// features whose license carries it. For these features, Limit carries
-	// the purchased allocation; an unlimited allocation has no thresholds,
-	// so SoftLimit is omitted alongside the omitted Limit. Only
-	// FeatureAgentRuntimeHours sets this field.
+	// The advisory warning threshold that accompanies `limit` for features whose
+	// license carries it. For these features, `limit` carries the purchased
+	// allocation. An unlimited allocation has no thresholds, so this field is
+	// omitted alongside the omitted `limit`. Only FeatureAgentRuntimeHours sets
+	// this field.
 	SoftLimit *int64 `json:"soft_limit,omitempty"`
-	// HardLimit is the enforcement threshold that accompanies Limit for
-	// features whose license carries it. See SoftLimit for the set of
-	// features that use these thresholds.
+	// The enforcement threshold that accompanies `limit` for features whose
+	// license carries it. See `soft_limit` for the set of features that use these
+	// thresholds.
 	HardLimit *int64 `json:"hard_limit,omitempty"`
-	// Actual is the usage measured against Limit, when known: a
-	// point-in-time count for most features, or usage accumulated over
-	// UsagePeriod for features that set one. Its unit matches Limit's;
-	// FeatureAgentRuntimeHours reports whole hours floored from the
-	// recorded milliseconds, with the precise value available in
-	// ActualMs. FeatureAgentRuntimeHours usage can trail by roughly one
-	// hour because the current hour is not emitted, plus the entitlement
-	// refresh interval.
+	// The usage measured against `limit`, when known: a point-in-time count for
+	// most features, or usage accumulated over `usage_period` for features that
+	// set one. Its unit matches that of `limit`. FeatureAgentRuntimeHours reports
+	// whole hours floored from the recorded milliseconds, with the precise value
+	// available in `actual_ms`. FeatureAgentRuntimeHours usage can trail by
+	// roughly one hour because the current hour is not emitted, plus the
+	// entitlement refresh interval.
 	Actual *int64 `json:"actual,omitempty"`
-	// ActualMs is the precise usage backing Actual, in milliseconds, for
-	// features measured in time. It has the same freshness as Actual.
-	// Only FeatureAgentRuntimeHours sets this field.
+	// The precise usage backing `actual`, in milliseconds, for features measured
+	// in time. It has the same freshness as `actual`. Only
+	// FeatureAgentRuntimeHours sets this field.
 	ActualMs *int64 `json:"actual_ms,omitempty"`
 
 	// Below is only for features that use usage periods.
 
-	// UsagePeriod denotes that the usage is a counter that accumulates over
-	// this period (and most likely resets with the issuance of the next
-	// license). These dates are determined from the license that this
-	// entitlement comes from, see enterprise/coderd/license/license.go.
-	// Only FeatureManagedAgentLimit and FeatureAgentRuntimeHours set this
-	// field.
+	// Denotes that the usage is a counter that accumulates over this period (and
+	// most likely resets with the issuance of the next license). These dates are
+	// determined from the license that this entitlement comes from, see
+	// enterprise/coderd/license/license.go. Only FeatureManagedAgentLimit and
+	// FeatureAgentRuntimeHours set this field.
 	UsagePeriod *UsagePeriod `json:"usage_period,omitempty"`
 }
 
@@ -614,6 +614,42 @@ var PostgresAuthDrivers = []string{
 // based on max open connections.
 const PostgresConnMaxIdleAuto = "auto"
 
+// AIStructuredLoggingSource selects which process emits AI Gateway
+// interception records when structured logging is enabled. Both processes
+// produce the same format; the gateway cannot resolve thread_parent_id and
+// thread_root_id, which are looked up in the database by coderd.
+type AIStructuredLoggingSource string
+
+const (
+	// AIStructuredLoggingSourceCoderd emits from coderd, as records arrive
+	// over DRPC. Records the gateway does not send are not reported.
+	AIStructuredLoggingSourceCoderd AIStructuredLoggingSource = "coderd"
+	// AIStructuredLoggingSourceGateway emits from the AI Gateway, where the
+	// records originate, so that records which are never persisted are still
+	// reported. A standalone gateway must be configured to emit them, and its
+	// logs shipped, rather than coderd's.
+	AIStructuredLoggingSourceGateway AIStructuredLoggingSource = "gateway"
+	// AIStructuredLoggingSourceBoth emits from both, for verifying a move
+	// from one to the other. Records that reach coderd are reported twice.
+	AIStructuredLoggingSourceBoth AIStructuredLoggingSource = "both"
+)
+
+var AIStructuredLoggingSources = []string{
+	string(AIStructuredLoggingSourceCoderd),
+	string(AIStructuredLoggingSourceGateway),
+	string(AIStructuredLoggingSourceBoth),
+}
+
+// NewAIStructuredLoggingSourceFromString converts s to an
+// AIStructuredLoggingSource, falling back to AIStructuredLoggingSourceCoderd
+// when s is empty or not a recognized source.
+func NewAIStructuredLoggingSourceFromString(s string) AIStructuredLoggingSource {
+	if slices.Contains(AIStructuredLoggingSources, s) {
+		return AIStructuredLoggingSource(s)
+	}
+	return AIStructuredLoggingSourceCoderd
+}
+
 // AIBudgetPolicy determines how the effective group is selected when a user
 // belongs to multiple groups with AI budgets configured.
 type AIBudgetPolicy string
@@ -683,7 +719,7 @@ type DeploymentValues struct {
 	WildcardAccessURL   serpent.String `json:"wildcard_access_url,omitempty"`
 	DocsURL             serpent.URL    `json:"docs_url,omitempty"`
 	RedirectToAccessURL serpent.Bool   `json:"redirect_to_access_url,omitempty"`
-	// HTTPAddress is a string because it may be set to zero to disable.
+	// A string because it may be set to zero to disable.
 	HTTPAddress                             serpent.String                       `json:"http_address,omitempty" typescript:",notnull"`
 	AutobuildPollInterval                   serpent.Duration                     `json:"autobuild_poll_interval,omitempty"`
 	JobReaperDetectorInterval               serpent.Duration                     `json:"job_hang_detector_interval,omitempty"`
@@ -699,6 +735,7 @@ type DeploymentValues struct {
 	PostgresAuth                            string                               `json:"pg_auth,omitempty" typescript:",notnull"`
 	PostgresConnMaxOpen                     serpent.Int64                        `json:"pg_conn_max_open,omitempty" typescript:",notnull"`
 	PostgresConnMaxIdle                     serpent.String                       `json:"pg_conn_max_idle,omitempty" typescript:",notnull"`
+	WorkspaceQuotaSerializableCommits       serpent.Bool                         `json:"workspace_quota_serializable_commits,omitempty" typescript:",notnull"`
 	OAuth2                                  OAuth2Config                         `json:"oauth2,omitempty" typescript:",notnull"`
 	OIDC                                    OIDCConfig                           `json:"oidc,omitempty" typescript:",notnull"`
 	Telemetry                               TelemetryConfig                      `json:"telemetry,omitempty" typescript:",notnull"`
@@ -731,13 +768,16 @@ type DeploymentValues struct {
 	ExternalAuthGithubDefaultProviderEnable serpent.Bool                         `json:"external_auth_github_default_provider_enable,omitempty" typescript:",notnull"`
 	SSHConfig                               SSHConfig                            `json:"config_ssh,omitempty" typescript:",notnull"`
 	WgtunnelHost                            serpent.String                       `json:"wgtunnel_host,omitempty" typescript:",notnull"`
+	SetupToken                              serpent.String                       `json:"setup_token,omitempty" typescript:",notnull"`
 	DisableOwnerWorkspaceExec               serpent.Bool                         `json:"disable_owner_workspace_exec,omitempty" typescript:",notnull"`
 	DisableWorkspaceSharing                 serpent.Bool                         `json:"disable_workspace_sharing,omitempty" typescript:",notnull"`
 	DisableChatSharing                      serpent.Bool                         `json:"disable_chat_sharing,omitempty" typescript:",notnull"`
+	DisableChatCallerSuppliedTools          serpent.Bool                         `json:"disable_chat_caller_supplied_tools,omitempty" typescript:",notnull"`
 	DisableWorkspaceAgentContextSync        serpent.Bool                         `json:"disable_workspace_agent_context_sync,omitempty" typescript:",notnull"`
 	DisableUserSecretFilePath               serpent.Bool                         `json:"disable_user_secret_file_path,omitempty" typescript:",notnull"`
 	ProxyHealthStatusInterval               serpent.Duration                     `json:"proxy_health_status_interval,omitempty" typescript:",notnull"`
 	EnableTerraformDebugMode                serpent.Bool                         `json:"enable_terraform_debug_mode,omitempty" typescript:",notnull"`
+	DynamicParametersFullEvaluation         serpent.Bool                         `json:"dynamic_parameters_full_evaluation,omitempty" typescript:",notnull"`
 	UserQuietHoursSchedule                  UserQuietHoursScheduleConfig         `json:"user_quiet_hours_schedule,omitempty" typescript:",notnull"`
 	WebTerminalRenderer                     serpent.String                       `json:"web_terminal_renderer,omitempty" typescript:",notnull"`
 	// Deprecated: Use the per-template allow_workspace_renames setting instead.
@@ -830,17 +870,175 @@ func ValidateWorkspaceHostnameSuffix(suffix string) error {
 
 // ValidateWorkspaceHostnamePrefix validates a deployment-provided SSH hostname
 // prefix before it is made available to clients. Unlike the suffix, a prefix
-// may legitimately contain a trailing dot (the default is "coder."), so only
-// the single-token requirement is enforced.
+// may legitimately contain a trailing dot (the default is "coder."), so the
+// leading-dot rule does not apply. Glob characters are rejected because the
+// prefix is written as "Host <prefix>*": a prefix of "*" would produce
+// "Host **" and apply Coder's SSH options to every host the user connects to.
 func ValidateWorkspaceHostnamePrefix(prefix string) error {
 	if !isSingleHostPatternToken(prefix) {
 		return xerrors.Errorf("workspace hostname prefix %q must not contain whitespace or control characters", prefix)
 	}
+	if strings.ContainsAny(prefix, "*?") {
+		return xerrors.Errorf("workspace hostname prefix %q must not contain glob characters", prefix)
+	}
 	return nil
 }
 
-// ValidateSSHConfigOptions validates deployment SSH settings before they are
-// written to users' local SSH configs.
+// AllowedSSHConfigOption is a lowercase SSH option a deployment may write into
+// users' SSH configs. FilterSSHConfigOptions drops every other option.
+type AllowedSSHConfigOption string
+
+const (
+	AllowedSSHConfigOptionAddressFamily                    AllowedSSHConfigOption = "addressfamily"
+	AllowedSSHConfigOptionBatchMode                        AllowedSSHConfigOption = "batchmode"
+	AllowedSSHConfigOptionBindAddress                      AllowedSSHConfigOption = "bindaddress"
+	AllowedSSHConfigOptionBindInterface                    AllowedSSHConfigOption = "bindinterface"
+	AllowedSSHConfigOptionCASignatureAlgorithms            AllowedSSHConfigOption = "casignaturealgorithms"
+	AllowedSSHConfigOptionChallengeResponseAuthentication  AllowedSSHConfigOption = "challengeresponseauthentication"
+	AllowedSSHConfigOptionChannelTimeout                   AllowedSSHConfigOption = "channeltimeout"
+	AllowedSSHConfigOptionCheckHostIP                      AllowedSSHConfigOption = "checkhostip"
+	AllowedSSHConfigOptionCiphers                          AllowedSSHConfigOption = "ciphers"
+	AllowedSSHConfigOptionClearAllForwardings              AllowedSSHConfigOption = "clearallforwardings"
+	AllowedSSHConfigOptionCompression                      AllowedSSHConfigOption = "compression"
+	AllowedSSHConfigOptionConnectionAttempts               AllowedSSHConfigOption = "connectionattempts"
+	AllowedSSHConfigOptionConnectTimeout                   AllowedSSHConfigOption = "connecttimeout"
+	AllowedSSHConfigOptionControlMaster                    AllowedSSHConfigOption = "controlmaster"
+	AllowedSSHConfigOptionControlPersist                   AllowedSSHConfigOption = "controlpersist"
+	AllowedSSHConfigOptionEscapeChar                       AllowedSSHConfigOption = "escapechar"
+	AllowedSSHConfigOptionExitOnForwardFailure             AllowedSSHConfigOption = "exitonforwardfailure"
+	AllowedSSHConfigOptionFingerprintHash                  AllowedSSHConfigOption = "fingerprinthash"
+	AllowedSSHConfigOptionHashKnownHosts                   AllowedSSHConfigOption = "hashknownhosts"
+	AllowedSSHConfigOptionHostbasedAcceptedAlgorithms      AllowedSSHConfigOption = "hostbasedacceptedalgorithms"
+	AllowedSSHConfigOptionHostKeyAlgorithms                AllowedSSHConfigOption = "hostkeyalgorithms"
+	AllowedSSHConfigOptionIdentitiesOnly                   AllowedSSHConfigOption = "identitiesonly"
+	AllowedSSHConfigOptionIPQoS                            AllowedSSHConfigOption = "ipqos"
+	AllowedSSHConfigOptionKbdInteractiveAuthentication     AllowedSSHConfigOption = "kbdinteractiveauthentication"
+	AllowedSSHConfigOptionKbdInteractiveDevices            AllowedSSHConfigOption = "kbdinteractivedevices"
+	AllowedSSHConfigOptionKexAlgorithms                    AllowedSSHConfigOption = "kexalgorithms"
+	AllowedSSHConfigOptionLogLevel                         AllowedSSHConfigOption = "loglevel"
+	AllowedSSHConfigOptionLogVerbose                       AllowedSSHConfigOption = "logverbose"
+	AllowedSSHConfigOptionMACs                             AllowedSSHConfigOption = "macs"
+	AllowedSSHConfigOptionNoHostAuthenticationForLocalhost AllowedSSHConfigOption = "nohostauthenticationforlocalhost"
+	AllowedSSHConfigOptionNumberOfPasswordPrompts          AllowedSSHConfigOption = "numberofpasswordprompts"
+	AllowedSSHConfigOptionObscureKeystrokeTiming           AllowedSSHConfigOption = "obscurekeystroketiming"
+	AllowedSSHConfigOptionPasswordAuthentication           AllowedSSHConfigOption = "passwordauthentication"
+	AllowedSSHConfigOptionPort                             AllowedSSHConfigOption = "port"
+	AllowedSSHConfigOptionPreferredAuthentications         AllowedSSHConfigOption = "preferredauthentications"
+	AllowedSSHConfigOptionPubkeyAcceptedAlgorithms         AllowedSSHConfigOption = "pubkeyacceptedalgorithms"
+	AllowedSSHConfigOptionPubkeyAcceptedKeyTypes           AllowedSSHConfigOption = "pubkeyacceptedkeytypes"
+	AllowedSSHConfigOptionPubkeyAuthentication             AllowedSSHConfigOption = "pubkeyauthentication"
+	AllowedSSHConfigOptionRekeyLimit                       AllowedSSHConfigOption = "rekeylimit"
+	AllowedSSHConfigOptionRequestTTY                       AllowedSSHConfigOption = "requesttty"
+	AllowedSSHConfigOptionRequiredRSASize                  AllowedSSHConfigOption = "requiredrsasize"
+	AllowedSSHConfigOptionServerAliveCountMax              AllowedSSHConfigOption = "serveralivecountmax"
+	AllowedSSHConfigOptionServerAliveInterval              AllowedSSHConfigOption = "serveraliveinterval"
+	AllowedSSHConfigOptionSyslogFacility                   AllowedSSHConfigOption = "syslogfacility"
+	AllowedSSHConfigOptionTCPKeepAlive                     AllowedSSHConfigOption = "tcpkeepalive"
+	AllowedSSHConfigOptionVerifyHostKeyDNS                 AllowedSSHConfigOption = "verifyhostkeydns"
+	AllowedSSHConfigOptionVisualHostKey                    AllowedSSHConfigOption = "visualhostkey"
+)
+
+// allowedSSHConfigOptions lists every AllowedSSHConfigOption constant.
+var allowedSSHConfigOptions = []AllowedSSHConfigOption{
+	AllowedSSHConfigOptionAddressFamily,
+	AllowedSSHConfigOptionBatchMode,
+	AllowedSSHConfigOptionBindAddress,
+	AllowedSSHConfigOptionBindInterface,
+	AllowedSSHConfigOptionCASignatureAlgorithms,
+	AllowedSSHConfigOptionChallengeResponseAuthentication,
+	AllowedSSHConfigOptionChannelTimeout,
+	AllowedSSHConfigOptionCheckHostIP,
+	AllowedSSHConfigOptionCiphers,
+	AllowedSSHConfigOptionClearAllForwardings,
+	AllowedSSHConfigOptionCompression,
+	AllowedSSHConfigOptionConnectionAttempts,
+	AllowedSSHConfigOptionConnectTimeout,
+	AllowedSSHConfigOptionControlMaster,
+	AllowedSSHConfigOptionControlPersist,
+	AllowedSSHConfigOptionEscapeChar,
+	AllowedSSHConfigOptionExitOnForwardFailure,
+	AllowedSSHConfigOptionFingerprintHash,
+	AllowedSSHConfigOptionHashKnownHosts,
+	AllowedSSHConfigOptionHostbasedAcceptedAlgorithms,
+	AllowedSSHConfigOptionHostKeyAlgorithms,
+	AllowedSSHConfigOptionIdentitiesOnly,
+	AllowedSSHConfigOptionIPQoS,
+	AllowedSSHConfigOptionKbdInteractiveAuthentication,
+	AllowedSSHConfigOptionKbdInteractiveDevices,
+	AllowedSSHConfigOptionKexAlgorithms,
+	AllowedSSHConfigOptionLogLevel,
+	AllowedSSHConfigOptionLogVerbose,
+	AllowedSSHConfigOptionMACs,
+	AllowedSSHConfigOptionNoHostAuthenticationForLocalhost,
+	AllowedSSHConfigOptionNumberOfPasswordPrompts,
+	AllowedSSHConfigOptionObscureKeystrokeTiming,
+	AllowedSSHConfigOptionPasswordAuthentication,
+	AllowedSSHConfigOptionPort,
+	AllowedSSHConfigOptionPreferredAuthentications,
+	AllowedSSHConfigOptionPubkeyAcceptedAlgorithms,
+	AllowedSSHConfigOptionPubkeyAcceptedKeyTypes,
+	AllowedSSHConfigOptionPubkeyAuthentication,
+	AllowedSSHConfigOptionRekeyLimit,
+	AllowedSSHConfigOptionRequestTTY,
+	AllowedSSHConfigOptionRequiredRSASize,
+	AllowedSSHConfigOptionServerAliveCountMax,
+	AllowedSSHConfigOptionServerAliveInterval,
+	AllowedSSHConfigOptionSyslogFacility,
+	AllowedSSHConfigOptionTCPKeepAlive,
+	AllowedSSHConfigOptionVerifyHostKeyDNS,
+	AllowedSSHConfigOptionVisualHostKey,
+}
+
+// CheckedSSHConfigOption is a lowercase SSH option clients write only with an
+// accepted value.
+type CheckedSSHConfigOption string
+
+const (
+	// CheckedSSHConfigOptionForwardAgent accepts "yes" or "no"; other values
+	// name a local socket to forward.
+	CheckedSSHConfigOptionForwardAgent CheckedSSHConfigOption = "forwardagent"
+	// CheckedSSHConfigOptionSetEnv accepts space-separated NAME=value pairs.
+	CheckedSSHConfigOptionSetEnv CheckedSSHConfigOption = "setenv"
+)
+
+// isAcceptedCheckedSSHConfigOptionValue reports whether a deployment may write
+// the lowercase checked option with this value.
+func isAcceptedCheckedSSHConfigOptionValue(option, value string) bool {
+	switch CheckedSSHConfigOption(option) {
+	case CheckedSSHConfigOptionForwardAgent:
+		return strings.EqualFold(value, "yes") || strings.EqualFold(value, "no")
+	case CheckedSSHConfigOptionSetEnv:
+		// Quotes, backslashes and "#" change how ssh parses the value, and
+		// OpenSSH 10.0+ expands "$" and "%" locally. TODO: support quotes.
+		for _, pair := range strings.Split(value, " ") {
+			if strings.Index(pair, "=") < 1 || strings.ContainsAny(pair, `"'\#$%`) || strings.ContainsFunc(pair, unicode.IsControl) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// rejectedSSHConfigOptions are lowercase options ValidateSSHConfigOption
+// rejects: in a user's SSH config they can run code, load libraries, or
+// override Coder's managed settings.
+var rejectedSSHConfigOptions = []string{
+	// Structural directives that escape Coder's managed block.
+	"host", "match", "include",
+	// Directives that run an attacker-supplied command string.
+	"proxycommand", "localcommand", "permitlocalcommand", "remotecommand", "knownhostscommand",
+	// Directives that dlopen an attacker-controlled shared library.
+	"pkcs11provider", "securitykeyprovider", "smartcarddevice",
+	// Directives that execute a command for X11 authentication.
+	"xauthlocation",
+	// Conflicts with Coder's managed ProxyCommand.
+	"proxyjump",
+}
+
+// ValidateSSHConfigOptions checks that deployment SSH options are well formed
+// and not rejected. FilterSSHConfigOptions decides which ones clients write.
 func ValidateSSHConfigOptions(options map[string]string) error {
 	// Sort the keys so that, when several options are invalid, the surfaced
 	// error is deterministic across restarts rather than dependent on map
@@ -858,8 +1056,8 @@ func ValidateSSHConfigOptions(options map[string]string) error {
 	return nil
 }
 
-// ValidateSSHConfigOption validates one deployment SSH option before it is
-// written to users' local SSH configs.
+// ValidateSSHConfigOption checks that one deployment SSH option is well formed
+// and not rejected.
 func ValidateSSHConfigOption(key, value string) error {
 	if key == "" {
 		return xerrors.New("ssh config option key must not be empty")
@@ -867,30 +1065,38 @@ func ValidateSSHConfigOption(key, value string) error {
 	if strings.ContainsAny(key, "=\r\n\x00") || strings.ContainsFunc(key, unicode.IsSpace) {
 		return xerrors.Errorf("ssh config option key %q is invalid", key)
 	}
-	// These options are rejected because, written into a user's SSH config by a
-	// deployment, they can execute code, load shared libraries, or override
-	// Coder's managed SSH settings on the client machine. When extending this
-	// list, classify the directive against these categories; the newline and
-	// whitespace checks above already prevent multi-line injection, so only
-	// single-line dangerous directives belong here.
-	switch strings.ToLower(key) {
-	// Structural directives that escape Coder's managed block.
-	case "host", "match", "include",
-		// Directives that run an attacker-supplied command string.
-		"proxycommand", "localcommand", "permitlocalcommand", "remotecommand", "knownhostscommand",
-		// Directives that dlopen an attacker-controlled shared library.
-		"pkcs11provider", "securitykeyprovider", "smartcarddevice",
-		// Directives that execute a command for X11 authentication.
-		"xauthlocation":
+	if slices.Contains(rejectedSSHConfigOptions, strings.ToLower(key)) {
 		return xerrors.Errorf("ssh config option %q is not allowed: it can execute code, load shared libraries, or override Coder's managed SSH settings on client machines", key)
-	// ProxyJump conflicts with Coder's managed ProxyCommand.
-	case "proxyjump":
-		return xerrors.Errorf("ssh config option %q is not allowed: it conflicts with Coder's managed ProxyCommand", key)
 	}
 	if strings.ContainsAny(value, "\r\n\x00") {
 		return xerrors.Errorf("ssh config option %q must not contain carriage return, newline, or NUL characters", key)
 	}
 	return nil
+}
+
+// FilterSSHConfigOptions splits options into the ones a deployment may write
+// into users' SSH configs and the sorted keys of the rest: keys outside the
+// allowed and checked lists, checked keys with values that are not accepted,
+// and keys set more than once in different cases.
+func FilterSSHConfigOptions(options map[string]string) (allowed map[string]string, dropped []string) {
+	count := make(map[string]int, len(options))
+	for key := range options {
+		count[strings.ToLower(key)]++
+	}
+	allowed = make(map[string]string, len(options))
+	for key, value := range options {
+		name := strings.ToLower(key)
+		accepted := slices.Contains(allowedSSHConfigOptions, AllowedSSHConfigOption(name)) ||
+			isAcceptedCheckedSSHConfigOptionValue(name, value)
+		setInSeveralCases := count[name] > 1
+		if !accepted || setInSeveralCases {
+			dropped = append(dropped, key)
+			continue
+		}
+		allowed[key] = value
+	}
+	slices.Sort(dropped)
+	return allowed, dropped
 }
 
 // SessionLifetime refers to "sessions" authenticating into Coderd. Coder has
@@ -909,17 +1115,16 @@ func ValidateSSHConfigOption(key, value string) error {
 // 'LifetimeSeconds' and 'DefaultLifetime'. Which does not directly correlate to
 // the config options here.
 type SessionLifetime struct {
-	// DisableExpiryRefresh will disable automatically refreshing api
-	// keys when they are used from the api. This means the api key lifetime at
-	// creation is the lifetime of the api key.
+	// Turns off automatically refreshing api keys when they are used from the api.
+	// This means the api key lifetime at creation is the lifetime of the api key.
 	DisableExpiryRefresh serpent.Bool `json:"disable_expiry_refresh,omitempty" typescript:",notnull"`
 
-	// DefaultDuration is only for browser, workspace app and oauth sessions.
+	// Only for browser, workspace app and oauth sessions.
 	DefaultDuration serpent.Duration `json:"default_duration" typescript:",notnull"`
 
-	// RefreshDefaultDuration is the default lifetime for OAuth2 refresh tokens.
-	// This should generally be longer than access token lifetimes to allow
-	// refreshing after access token expiry.
+	// The default lifetime for OAuth2 refresh tokens. This should generally be
+	// longer than access token lifetimes to allow refreshing after access token
+	// expiry.
 	RefreshDefaultDuration serpent.Duration `json:"refresh_default_duration,omitempty" typescript:",notnull"`
 
 	DefaultTokenDuration serpent.Duration `json:"default_token_lifetime,omitempty" typescript:",notnull"`
@@ -968,6 +1173,7 @@ type PrometheusConfig struct {
 	CollectAgentStats     serpent.Bool        `json:"collect_agent_stats" typescript:",notnull"`
 	CollectDBMetrics      serpent.Bool        `json:"collect_db_metrics" typescript:",notnull"`
 	AggregateAgentStatsBy serpent.StringArray `json:"aggregate_agent_stats_by" typescript:",notnull"`
+	CollectWorkspaceStats serpent.Bool        `json:"collect_workspace_stats" typescript:",notnull"`
 }
 
 type PprofConfig struct {
@@ -1005,7 +1211,8 @@ type OIDCConfig struct {
 	AllowSignups serpent.Bool   `json:"allow_signups" typescript:",notnull"`
 	ClientID     serpent.String `json:"client_id" typescript:",notnull"`
 	ClientSecret serpent.String `json:"client_secret" typescript:",notnull"`
-	// ClientKeyFile & ClientCertFile are used in place of ClientSecret for PKI auth.
+	// Along with `client_cert_file`, used in place of `client_secret` for PKI
+	// auth.
 	ClientKeyFile       serpent.String                    `json:"client_key_file" typescript:",notnull"`
 	ClientCertFile      serpent.String                    `json:"client_cert_file" typescript:",notnull"`
 	EmailDomain         serpent.StringArray               `json:"email_domain" typescript:",notnull"`
@@ -1016,16 +1223,16 @@ type OIDCConfig struct {
 	NameField           serpent.String                    `json:"name_field" typescript:",notnull"`
 	EmailField          serpent.String                    `json:"email_field" typescript:",notnull"`
 	AuthURLParams       serpent.Struct[map[string]string] `json:"auth_url_params" typescript:",notnull"`
-	// IgnoreUserInfo & UserInfoFromAccessToken are mutually exclusive. Only 1
-	// can be set to true. Ideally this would be an enum with 3 states, ['none',
+	// Mutually exclusive with `source_user_info_from_access_token`. Only 1 can be
+	// set to true. Ideally this would be an enum with 3 states, ['none',
 	// 'userinfo', 'access_token']. However, for backward compatibility,
 	// `ignore_user_info` must remain. And `access_token` is a niche, non-spec
-	// compliant edge case. So it's use is rare, and should not be advised.
+	// compliant edge case. So its use is rare, and should not be advised.
 	IgnoreUserInfo serpent.Bool `json:"ignore_user_info" typescript:",notnull"`
-	// UserInfoFromAccessToken as mentioned above is an edge case. This allows
-	// sourcing the user_info from the access token itself instead of a user_info
-	// endpoint. This assumes the access token is a valid JWT with a set of claims to
-	// be merged with the id_token.
+	// An edge case, as described for `ignore_user_info`. This allows sourcing the
+	// user_info from the access token itself instead of a user_info endpoint. This
+	// assumes the access token is a valid JWT with a set of claims to be merged
+	// with the id_token.
 	UserInfoFromAccessToken   serpent.Bool                           `json:"source_user_info_from_access_token" typescript:",notnull"`
 	OrganizationField         serpent.String                         `json:"organization_field" typescript:",notnull"`
 	OrganizationMapping       serpent.Struct[map[string][]uuid.UUID] `json:"organization_mapping" typescript:",notnull"`
@@ -1043,27 +1250,25 @@ type OIDCConfig struct {
 	SignupsDisabledText       serpent.String                         `json:"signups_disabled_text" typescript:",notnull"`
 	SkipIssuerChecks          serpent.Bool                           `json:"skip_issuer_checks" typescript:",notnull"`
 
-	// RedirectURL is optional, defaulting to 'ACCESS_URL'. Only useful in niche
-	// situations where the OIDC callback domain is different from the ACCESS_URL
-	// domain. The path component is ignored.
+	// Optional, defaulting to 'ACCESS_URL'. Only useful in niche situations where
+	// the OIDC callback domain is different from the ACCESS_URL domain. The path
+	// component is ignored.
 	RedirectURL serpent.URL `json:"redirect_url" typescript:",notnull"`
 
 	AutoRepairLinks serpent.Bool `json:"auto_repair_links" typescript:",notnull"`
 
-	// EmailFallback allows OIDC logins to fall back to email-based matching
-	// when the `linked_id` (issuer+subject) does not match an existing user
-	// link. INSECURE: weakens the linked_id check. It exists for IdP
-	// brokers that do not issue a stable `sub` for the same user across
-	// connections.
+	// Allows OIDC logins to fall back to email-based matching when the `linked_id`
+	// (issuer+subject) does not match an existing user link. INSECURE: weakens the
+	// linked_id check. It exists for IdP brokers that do not issue a stable `sub`
+	// for the same user across connections.
 	EmailFallback serpent.Bool `json:"email_fallback" typescript:",notnull"`
 
-	// RedirectAllowedHosts is an allowlist of hostnames that may be used as
-	// the host of the OIDC redirect_uri. When non-empty, the redirect_uri is
-	// constructed from the incoming request's Host header (validated against
-	// this list) instead of from AccessURL. Every listed host must also be
-	// registered as a valid redirect URI in the OIDC provider. This setting
-	// is mutually exclusive with RedirectURL: if RedirectURL is set, this
-	// allowlist is ignored.
+	// An allowlist of hostnames that may be used as the host of the OIDC
+	// redirect_uri. When non-empty, the redirect_uri is constructed from the
+	// incoming request's Host header (validated against this list) instead of from
+	// AccessURL. Every listed host must also be registered as a valid redirect URI
+	// in the OIDC provider. This setting is mutually exclusive with
+	// `redirect_url`: if `redirect_url` is set, this allowlist is ignored.
 	RedirectAllowedHosts serpent.StringArray `json:"redirect_allowed_hosts" typescript:",notnull"`
 }
 
@@ -1103,11 +1308,17 @@ type HTTPCookieConfig struct {
 	EnableHostPrefix bool         `json:"host_prefix,omitempty" typescript:",notnull"`
 }
 
-// cookiesToPrefix is the set of cookies that should be prefixed with the host prefix if EnableHostPrefix is true.
-// This is a constant, do not ever mutate it.
-var cookiesToPrefix = map[string]struct{}{
-	SessionTokenCookie: {},
-}
+// cookiesToPrefix names the cookies that get the host prefix when EnableHostPrefix is true. It is read-only after init.
+var cookiesToPrefix = func() map[string]struct{} {
+	m := map[string]struct{}{
+		SessionTokenCookie: {},
+		OAuthConvertCookie: {},
+	}
+	for _, name := range OAuth2FlowCookies() {
+		m[name] = struct{}{}
+	}
+	return m
+}()
 
 // Middleware handles some cookie mutation the requests.
 //
@@ -1193,19 +1404,19 @@ func (cfg HTTPCookieConfig) HTTPSameSite() http.SameSite {
 }
 
 type ExternalAuthConfig struct {
-	// Type is the type of external auth config.
+	// The type of external auth config.
 	Type         string `json:"type" yaml:"type"`
 	ClientID     string `json:"client_id" yaml:"client_id"`
 	ClientSecret string `json:"-" yaml:"client_secret"`
-	// ID is a unique identifier for the auth config.
-	// It defaults to `type` when not provided.
+	// A unique identifier for the auth config. It defaults to `type` when not
+	// provided.
 	ID          string `json:"id" yaml:"id"`
 	AuthURL     string `json:"auth_url" yaml:"auth_url"`
 	TokenURL    string `json:"token_url" yaml:"token_url"`
 	ValidateURL string `json:"validate_url" yaml:"validate_url"`
-	// RedirectURL is optional, defaulting to 'ACCESS_URL'. Only useful in niche
-	// situations where the OAuth callback domain is different from the ACCESS_URL
-	// domain. The path component is ignored.
+	// Optional, defaulting to 'ACCESS_URL'. Only useful in niche situations where
+	// the OAuth callback domain is different from the ACCESS_URL domain. The path
+	// component is ignored.
 	RedirectURL         string   `json:"redirect_url" yaml:"redirect_url"`
 	RevokeURL           string   `json:"revoke_url" yaml:"revoke_url"`
 	AppInstallURL       string   `json:"app_install_url" yaml:"app_install_url"`
@@ -1221,37 +1432,37 @@ type ExternalAuthConfig struct {
 	MCPToolAllowRegex string `json:"mcp_tool_allow_regex" yaml:"mcp_tool_allow_regex"`
 	// Deprecated: Injected MCP in AI Bridge is deprecated and will be removed in a future release.
 	MCPToolDenyRegex string `json:"mcp_tool_deny_regex" yaml:"mcp_tool_deny_regex"`
-	// Regex allows API requesters to match an auth config by
-	// a string (e.g. coder.com) instead of by it's type.
+	// Allows API requesters to match an auth config by a string (e.g. coder.com)
+	// instead of by its type. Git clone makes use of this by parsing the URL from:
+	// 'Username for "https://github.com":' And sending it to the control plane to
+	// match against the `regex`.
 	//
 	// Git clone makes use of this by parsing the URL from:
 	// 'Username for "https://github.com":'
-	// And sending it to the Coder server to match against the Regex.
+	// And sending it to the control plane to match against the Regex.
 	Regex string `json:"regex" yaml:"regex"`
-	// APIBaseURL is the base URL for provider REST API calls
-	// (e.g., "https://api.github.com" for GitHub). Derived from
-	// defaults when not explicitly configured.
+	// The base URL for provider REST API calls (e.g., "https://api.github.com" for
+	// GitHub). Derived from defaults when not explicitly configured.
 	APIBaseURL string `json:"api_base_url" yaml:"api_base_url"`
-	// DisplayName is shown in the UI to identify the auth config.
+	// Shown in the UI to identify the auth config.
 	DisplayName string `json:"display_name" yaml:"display_name"`
-	// DisplayIcon is a URL to an icon to display in the UI.
+	// A URL to an icon to display in the UI.
 	DisplayIcon string `json:"display_icon" yaml:"display_icon"`
-	// CodeChallengeMethodsSupported lists the PKCE code challenge methods
-	// The only one supported by Coder is "S256".
+	// Lists the PKCE code challenge methods. The only one supported by Coder is
+	// "S256".
 	CodeChallengeMethodsSupported []string `json:"code_challenge_methods_supported" yaml:"code_challenge_methods_supported"`
 }
 
 type ProvisionerConfig struct {
-	// Daemons is the number of built-in terraform provisioners.
+	// The number of built-in terraform provisioners.
 	Daemons             serpent.Int64       `json:"daemons" typescript:",notnull"`
 	DaemonTypes         serpent.StringArray `json:"daemon_types" typescript:",notnull"`
 	DaemonPollInterval  serpent.Duration    `json:"daemon_poll_interval" typescript:",notnull"`
 	DaemonPollJitter    serpent.Duration    `json:"daemon_poll_jitter" typescript:",notnull"`
 	ForceCancelInterval serpent.Duration    `json:"force_cancel_interval" typescript:",notnull"`
 	DaemonPSK           serpent.String      `json:"daemon_psk" typescript:",notnull"`
-	// DisableModuleCache disables the reuse of Terraform modules cached at
-	// template import for every template in the deployment. Templates cannot
-	// opt back in.
+	// Turns off the reuse of Terraform modules cached at template import for every
+	// template in the deployment. Templates cannot opt back in.
 	DisableModuleCache serpent.Bool `json:"disable_module_cache" typescript:",notnull"`
 }
 
@@ -1296,25 +1507,24 @@ type HealthcheckConfig struct {
 // before being automatically purged. Setting a value to 0 disables retention for that
 // data type (data is kept indefinitely).
 type RetentionConfig struct {
-	// AuditLogs controls how long audit log entries are retained.
-	// Set to 0 to disable (keep indefinitely).
+	// Controls how long audit log entries are retained. Set to 0 to disable (keep
+	// indefinitely).
 	AuditLogs serpent.Duration `json:"audit_logs" typescript:",notnull"`
-	// ConnectionLogs controls how long connection log entries are retained.
-	// Set to 0 to disable (keep indefinitely).
+	// Controls how long connection log entries are retained. Set to 0 to disable
+	// (keep indefinitely).
 	ConnectionLogs serpent.Duration `json:"connection_logs" typescript:",notnull"`
-	// APIKeys controls how long expired API keys are retained before being deleted.
-	// Keys are only deleted if they have been expired for at least this duration.
+	// Controls how long expired API keys are retained before being deleted. Keys
+	// are only deleted if they have been expired for at least this duration.
 	// Defaults to 7 days to preserve existing behavior.
 	APIKeys serpent.Duration `json:"api_keys" typescript:",notnull"`
-	// WorkspaceAgentLogs controls how long workspace agent logs are retained.
-	// Logs are deleted if the agent hasn't connected within this period.
-	// Logs from the latest build are always retained regardless of age.
-	// Defaults to 7 days to preserve existing behavior.
+	// Controls how long workspace agent logs are retained. Logs are deleted if the
+	// agent hasn't connected within this period. Logs from the latest build are
+	// always retained regardless of age. Defaults to 7 days to preserve existing
+	// behavior.
 	WorkspaceAgentLogs serpent.Duration `json:"workspace_agent_logs" typescript:",notnull"`
-	// BoundaryLogs controls how long boundary audit log entries are
-	// retained. Boundary logs record every HTTP request processed by
-	// a Boundary confinement proxy. Set to 0 to disable automatic
-	// deletion (keep indefinitely). Adjust to match your
+	// Controls how long boundary audit log entries are retained. Boundary logs
+	// record every HTTP request processed by a Boundary confinement proxy. Set to
+	// 0 to disable automatic deletion (keep indefinitely). Adjust to match your
 	// organization's regulatory requirements.
 	BoundaryLogs serpent.Duration `json:"boundary_logs" typescript:",notnull"`
 }
@@ -1351,11 +1561,11 @@ type NotificationsConfig struct {
 	Method serpent.String `json:"method"`
 	// How long to wait while a notification is being sent before giving up.
 	DispatchTimeout serpent.Duration `json:"dispatch_timeout"`
-	// SMTP settings.
+	// The `email` settings.
 	SMTP NotificationsEmailConfig `json:"email" typescript:",notnull"`
-	// Webhook settings.
+	// The webhook settings.
 	Webhook NotificationsWebhookConfig `json:"webhook" typescript:",notnull"`
-	// Inbox settings.
+	// The inbox settings.
 	Inbox NotificationsInboxConfig `json:"inbox" typescript:",notnull"`
 }
 
@@ -1378,18 +1588,18 @@ type NotificationsEmailConfig struct {
 
 	// Authentication details.
 	Auth NotificationsEmailAuthConfig `json:"auth" typescript:",notnull"`
-	// TLS details.
+	// The `tls` details.
 	TLS NotificationsEmailTLSConfig `json:"tls" typescript:",notnull"`
-	// ForceTLS causes a TLS connection to be attempted.
+	// Causes a `tls` connection to be attempted.
 	ForceTLS serpent.Bool `json:"force_tls" typescript:",notnull"`
 }
 
 type NotificationsEmailAuthConfig struct {
-	// Identity for PLAIN auth.
+	// The identity for PLAIN auth.
 	Identity serpent.String `json:"identity" typescript:",notnull"`
-	// Username for LOGIN/PLAIN auth.
+	// The username for LOGIN/PLAIN auth.
 	Username serpent.String `json:"username" typescript:",notnull"`
-	// Password for LOGIN/PLAIN auth.
+	// The password for LOGIN/PLAIN auth.
 	Password serpent.String `json:"password" typescript:",notnull"`
 	// File from which to load the password for LOGIN/PLAIN auth.
 	PasswordFile serpent.String `json:"password_file" typescript:",notnull"`
@@ -1400,17 +1610,17 @@ func (c *NotificationsEmailAuthConfig) Empty() bool {
 }
 
 type NotificationsEmailTLSConfig struct {
-	// StartTLS attempts to upgrade plain connections to TLS.
+	// Attempts to upgrade plain connections to TLS.
 	StartTLS serpent.Bool `json:"start_tls" typescript:",notnull"`
-	// ServerName to verify the hostname for the targets.
+	// The server name to verify the hostname for the targets.
 	ServerName serpent.String `json:"server_name" typescript:",notnull"`
-	// InsecureSkipVerify skips target certificate validation.
+	// Skips target certificate validation.
 	InsecureSkipVerify serpent.Bool `json:"insecure_skip_verify" typescript:",notnull"`
-	// CAFile specifies the location of the CA certificate to use.
+	// Specifies the location of the CA certificate to use.
 	CAFile serpent.String `json:"ca_file" typescript:",notnull"`
-	// CertFile specifies the location of the certificate to use.
+	// Specifies the location of the certificate to use.
 	CertFile serpent.String `json:"cert_file" typescript:",notnull"`
-	// KeyFile specifies the location of the key to use.
+	// Specifies the location of the key to use.
 	KeyFile serpent.String `json:"key_file" typescript:",notnull"`
 }
 
@@ -1424,21 +1634,21 @@ type NotificationsWebhookConfig struct {
 }
 
 type PrebuildsConfig struct {
-	// ReconciliationInterval defines how often the workspace prebuilds state should be reconciled.
+	// Defines how often the workspace prebuilds state should be reconciled.
 	ReconciliationInterval serpent.Duration `json:"reconciliation_interval" typescript:",notnull"`
 
-	// ReconciliationBackoffInterval specifies the amount of time to increase the backoff interval
-	// when errors occur during reconciliation.
+	// Specifies the amount of time to increase the backoff interval when errors
+	// occur during reconciliation.
 	ReconciliationBackoffInterval serpent.Duration `json:"reconciliation_backoff_interval" typescript:",notnull"`
 
-	// ReconciliationBackoffLookback determines the time window to look back when calculating
-	// the number of failed prebuilds, which influences the backoff strategy.
+	// Determines the time window to look back when calculating the number of
+	// failed prebuilds, which influences the backoff strategy.
 	ReconciliationBackoffLookback serpent.Duration `json:"reconciliation_backoff_lookback" typescript:",notnull"`
 
-	// FailureHardLimit defines the maximum number of consecutive failed prebuild attempts allowed
-	// before a preset is considered to be in a hard limit state. When a preset hits this limit,
-	// no new prebuilds will be created until the limit is reset.
-	// FailureHardLimit is disabled when set to zero.
+	// Defines the maximum number of consecutive failed prebuild attempts allowed
+	// before a preset is considered to be in a hard limit state. When a preset
+	// hits this limit, no new prebuilds will be created until the limit is reset.
+	// The limit is disabled when set to zero.
 	FailureHardLimit serpent.Int64 `json:"failure_hard_limit" typescript:"failure_hard_limit"`
 }
 
@@ -1630,7 +1840,7 @@ communicating directly.`,
 			Name: "Telemetry",
 			YAML: "telemetry",
 			Description: `Telemetry is critical to our ability to improve Coder. We strip all personal
- information before sending data to our servers. Please only disable telemetry
+ information before sending data to our servers. Only disable telemetry
  when required by your organization's security policy.`,
 		}
 		deploymentGroupProvisioning = serpent.Group{
@@ -1939,13 +2149,23 @@ communicating directly.`,
 	// AI Gateway options
 	aiGatewayEnabled := serpent.Option{
 		Name:        "AI Gateway Enabled",
-		Description: "Whether to start an in-memory AI Gateway instance.",
+		Description: "Whether to enable AI Gateway. Use --ai-gateway-embedded-enabled to control whether coderd also starts an in-memory AI Gateway instance.",
 		Flag:        "ai-gateway-enabled",
 		Env:         "CODER_AI_GATEWAY_ENABLED",
 		Value:       &c.AI.BridgeConfig.Enabled,
 		Default:     "true",
 		Group:       &deploymentGroupAIGateway,
 		YAML:        "enabled",
+	}
+	aiGatewayEmbeddedEnabled := serpent.Option{
+		Name:        "AI Gateway Embedded Enabled",
+		Description: "Whether to start an in-memory AI Gateway instance inside coderd. Has no effect unless --ai-gateway-enabled is true. Set to false when all AI Gateway traffic is served by standalone AI Gateway instances. Coder Agents requires this option to be set to true.",
+		Flag:        "ai-gateway-embedded-enabled",
+		Env:         "CODER_AI_GATEWAY_EMBEDDED_ENABLED",
+		Value:       &c.AI.BridgeConfig.EmbeddedEnabled,
+		Default:     "true",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "embedded_enabled",
 	}
 	aiGatewayInjectCoderMCPTools := serpent.Option{
 		Name:        "AI Gateway Inject Coder MCP tools",
@@ -1999,6 +2219,26 @@ communicating directly.`,
 		Group:       &deploymentGroupAIGateway,
 		YAML:        "structured_logging",
 	}
+	aiGatewayStructuredLoggingSource := serpent.Option{
+		Name:        "AI Gateway Structured Logging Source",
+		Description: "Which process emits AI Gateway interception records when structured logging is enabled: coderd, the gateway, or both. The gateway emits records that are never persisted, such as those dropped by --ai-gateway-disable-content-recording, but cannot report thread_parent_id or thread_root_id. Use both to verify a move from one to the other; records reaching coderd are then reported twice. A standalone gateway must be configured to emit its own records, and its logs shipped rather than coderd's.",
+		Flag:        "ai-gateway-structured-logging-source",
+		Env:         "CODER_AI_GATEWAY_STRUCTURED_LOGGING_SOURCE",
+		Value:       serpent.EnumOf(&c.AI.BridgeConfig.StructuredLoggingSource, AIStructuredLoggingSources...),
+		Default:     string(AIStructuredLoggingSourceCoderd),
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "structured_logging_source",
+	}
+	aiGatewayDisableContentRecording := serpent.Option{
+		Name:        "AI Gateway Disable Content Recording",
+		Description: "Stop recording the content of intercepted conversations. No user prompt, tool call or model reasoning record is stored, including tool names and the arguments they were called with. Interceptions and token usage are still recorded, so cost controls, budget enforcement and spend reporting are unaffected. Sessions show no conversation detail, prompt and tool call telemetry report zero, and interceptions are no longer grouped into threads for clients that do not send their own session ID. Combine with --ai-gateway-structured-logging-source=gateway to keep exporting these records to a SIEM instead.",
+		Flag:        "ai-gateway-disable-content-recording",
+		Env:         "CODER_AI_GATEWAY_DISABLE_CONTENT_RECORDING",
+		Value:       &c.AI.BridgeConfig.DisableContentRecording,
+		Default:     "false",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "disable_content_recording",
+	}
 	aiGatewayAPIDumpDir := serpent.Option{
 		Name:        "AI Gateway API Dump Directory",
 		Description: "Base directory for dumping AI Gateway request/response pairs to disk for debugging. When set, each provider writes under a subdirectory named after the provider. Sensitive headers are redacted. Leave empty to disable.",
@@ -2009,11 +2249,42 @@ communicating directly.`,
 		Group:       &deploymentGroupAIGateway,
 		YAML:        "api_dump_dir",
 	}
+	aiGatewayActorHeaderID := serpent.Option{
+		Name:        "AI Gateway Actor Header ID",
+		Description: "Header name for the authenticated user's ID. Empty disables this header. Requires AI Gateway actor headers to be enabled.",
+		Flag:        "ai-gateway-actor-header-id",
+		Env:         "CODER_AI_GATEWAY_ACTOR_HEADER_ID",
+		Value:       &c.AI.BridgeConfig.ActorHeaderID,
+		Default:     "X-AI-Bridge-Actor-ID",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "actor_header_id",
+	}
+	aiGatewayActorHeaderUsername := serpent.Option{
+		Name:        "AI Gateway Actor Header Username",
+		Description: "Header name for the authenticated user's username. Empty disables this header. Requires AI Gateway actor headers to be enabled.",
+		Flag:        "ai-gateway-actor-header-username",
+		Env:         "CODER_AI_GATEWAY_ACTOR_HEADER_USERNAME",
+		Value:       &c.AI.BridgeConfig.ActorHeaderUsername,
+		Default:     "X-AI-Bridge-Actor-Metadata-Username",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "actor_header_username",
+	}
+	aiGatewayActorHeaderEmail := serpent.Option{
+		Name:        "AI Gateway Actor Header Email",
+		Description: "Header name for the authenticated user's email address. Empty disables this header. Requires AI Gateway actor headers to be enabled. Applies to every configured provider; email is personal information.",
+		Flag:        "ai-gateway-actor-header-email",
+		Env:         "CODER_AI_GATEWAY_ACTOR_HEADER_EMAIL",
+		Value:       &c.AI.BridgeConfig.ActorHeaderEmail,
+		Default:     "",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "actor_header_email",
+	}
 	aiGatewaySendActorHeaders := serpent.Option{
 		Name: "AI Gateway Send Actor Headers",
-		Description: "Once enabled, extra headers will be added to upstream requests to identify the user (actor) making requests to AI Gateway. " +
-			"This is only needed if you are using a proxy between AI Gateway and an upstream AI provider. " +
-			"This will send X-Ai-Bridge-Actor-Id (the ID of the user making the request) and X-Ai-Bridge-Actor-Metadata-Username (their username).",
+		Description: "Add configured headers identifying the authenticated user to intercepted upstream requests. " +
+			"Use this when a proxy between AI Gateway and an upstream AI provider needs user identity. " +
+			"When enabled, removes client-supplied headers at configured actor-header destinations before adding authenticated values. " +
+			"Client headers starting with X-AI-Bridge-Actor are always removed.",
 		Flag:    "ai-gateway-send-actor-headers",
 		Env:     "CODER_AI_GATEWAY_SEND_ACTOR_HEADERS",
 		Value:   &c.AI.BridgeConfig.SendActorHeaders,
@@ -2608,6 +2879,16 @@ communicating directly.`,
 			Group:   &deploymentGroupIntrospectionPrometheus,
 			YAML:    "collect_db_metrics",
 			Default: "false",
+		},
+		{
+			Name:        "Prometheus Collect Workspace Stats",
+			Description: "Collect per-workspace stats (may increase charges for metrics storage).",
+			Flag:        "prometheus-collect-workspace-stats",
+			Env:         "CODER_PROMETHEUS_COLLECT_WORKSPACE_STATS",
+			Value:       &c.Prometheus.CollectWorkspaceStats,
+			Group:       &deploymentGroupIntrospectionPrometheus,
+			YAML:        "collect_workspace_stats",
+			Default:     "false",
 		},
 		// Pprof settings
 		{
@@ -3246,7 +3527,7 @@ communicating directly.`,
 		},
 		{
 			Name:        "Disable Terraform Module Cache",
-			Description: "Disable the reuse of Terraform modules cached at template import for all templates. Modules are re-downloaded on every workspace build. Individual templates cannot opt back in.",
+			Description: "Disable the reuse of Terraform modules and the provider lock file cached at template import for all templates. Modules are re-downloaded on every workspace build. Individual templates cannot opt back in.",
 			Flag:        "provisioner-disable-module-cache",
 			Env:         "CODER_PROVISIONER_DISABLE_MODULE_CACHE",
 			Default:     "false",
@@ -3345,6 +3626,18 @@ communicating directly.`,
 			YAML:        "enableTerraformDebugMode",
 		},
 		{
+			Name: "Dynamic Parameters Full Evaluation",
+			Description: "Evaluate every resource in a template when rendering dynamic parameters, " +
+				"instead of only the parameter, preset, and tag blocks and what they reference. " +
+				"Slower, and only needed if a template renders incorrectly with the default.",
+			Flag:    "dynamic-parameters-full-evaluation",
+			Env:     "CODER_DYNAMIC_PARAMETERS_FULL_EVALUATION",
+			Default: "false",
+			Value:   &c.DynamicParametersFullEvaluation,
+			Hidden:  true,
+			YAML:    "dynamicParametersFullEvaluation",
+		},
+		{
 			Name: "Additional CSP Policy",
 			Description: "Coder configures a Content Security Policy (CSP) to protect against XSS attacks. " +
 				"This setting allows you to add additional CSP directives, which can open the attack surface of the deployment. " +
@@ -3388,7 +3681,7 @@ communicating directly.`,
 		// Misc. settings
 		{
 			Name:        "Experiments",
-			Description: "Enable one or more experiments. These are not ready for production. Separate multiple experiments with commas, or enter '*' to opt-in to all available experiments.",
+			Description: "Enable one or more experiments. These are not ready for production. Separate multiple experiments with commas, or enter '*' to opt-in to the experiments that are marked safe.",
 			Flag:        "experiments",
 			Env:         "CODER_EXPERIMENTS",
 			Value:       &c.Experiments,
@@ -3539,6 +3832,20 @@ communicating directly.`,
 			Default: PostgresConnMaxIdleAuto,
 			Value:   &c.PostgresConnMaxIdle,
 			YAML:    "pgConnMaxIdle",
+		},
+		{
+			Name: "Workspace Quota Serializable Commits",
+			Description: "Commit workspace quota at SERIALIZABLE isolation instead of READ COMMITTED, as releases before the workspace quota fence did. " +
+				"Quota commits then retry serialization failures instead of waiting for the quota lock in the database. " +
+				"Replicas with and without this option can run together.",
+			Flag:    "workspace-quota-serializable-commits",
+			Env:     "CODER_WORKSPACE_QUOTA_SERIALIZABLE_COMMITS",
+			Default: "false",
+			Value:   &c.WorkspaceQuotaSerializableCommits,
+			YAML:    "workspaceQuotaSerializableCommits",
+			// An escape hatch for operators if READ COMMITTED quota commits
+			// misbehave in a deployment. It is not meant to be tuned.
+			Hidden: true,
 		},
 		{
 			Name:        "Secure Auth Cookie",
@@ -3728,12 +4035,21 @@ communicating directly.`,
 		},
 		{
 			Name:        "Disable Chat Sharing",
-			Description: "Disable chat sharing. Chat ACL checking is disabled and only owners can access their chats.",
+			Description: "Disable chat and chat project sharing. Existing shares stop granting access and new shares are rejected. Owners keep access to their own chats and projects, and administrators keep only the access their roles grant.",
 			Flag:        "disable-chat-sharing",
 			Env:         "CODER_DISABLE_CHAT_SHARING",
 
 			Value: &c.DisableChatSharing,
 			YAML:  "disableChatSharing",
+		},
+		{
+			Name:        "Disable Chat Caller-supplied Tools",
+			Description: "Disable caller-supplied tools in chats. Chat requests that include unsafe_dynamic_tools or inline_mcp_servers are rejected, and existing chats run without their dynamic tools and inline MCP servers.",
+			Flag:        "disable-chat-caller-supplied-tools",
+			Env:         "CODER_DISABLE_CHAT_CALLER_SUPPLIED_TOOLS",
+
+			Value: &c.DisableChatCallerSuppliedTools,
+			YAML:  "disableChatCallerSuppliedTools",
 		},
 		{
 			Name:        "Disable Workspace Agent Context Sync",
@@ -3776,7 +4092,7 @@ communicating directly.`,
 		},
 		{
 			Name:        "Disable Password Authentication",
-			Description: "Disable password authentication. This is recommended for security purposes in production deployments that rely on an identity provider. Any user with the owner role will be able to sign in with their password regardless of this setting to avoid potential lock out. If you are locked out of your account, you can use the `coder server create-admin` command to create a new admin user directly in the database.",
+			Description: "Disable password authentication. This is recommended for security purposes in production deployments that rely on an identity provider. This applies to all users, including owners. Ensure an owner can sign in through your identity provider before enabling this. To recover access, unset this option, restart the server, and use `coder server create-admin-user` if needed.",
 			Flag:        "disable-password-auth",
 			Env:         "CODER_DISABLE_PASSWORD_AUTH",
 
@@ -3809,9 +4125,12 @@ communicating directly.`,
 		workspaceHostnameSuffix,
 		{
 			Name: "SSH Config Options",
-			Description: "These SSH config options will override the default SSH config options. " +
+			Description: "These SSH config options are added to the SSH config that clients generate. " +
 				"Provide options in \"key=value\" or \"key value\" format separated by commas. " +
 				"Using this incorrectly can break SSH to your deployment, use cautiously. " +
+				"Clients apply only connection settings such as timeouts, keepalives, connection sharing, " +
+				"algorithms, authentication methods and logging, plus ForwardAgent yes or no " +
+				"and SetEnv NAME=value pairs without quotes, backslashes, '#', '$' or '%'; the server warns about others at startup. " +
 				"The following options are not allowed: " +
 				"Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, " +
 				"RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, " +
@@ -3826,7 +4145,7 @@ communicating directly.`,
 		},
 		{
 			Name:        "CLI Upgrade Message",
-			Description: "The upgrade message to display to users when a client/server mismatch is detected. By default it instructs users to update using 'curl -L https://coder.com/install.sh | sh'.",
+			Description: "The upgrade message to display to users when a client/server mismatch is detected. By default it instructs users to update using 'curl -fsSL https://coder.com/install.sh | sh'.",
 			Flag:        "cli-upgrade-message",
 			Env:         "CODER_CLI_UPGRADE_MESSAGE",
 			YAML:        "cliUpgradeMessage",
@@ -3882,6 +4201,17 @@ Write out the current server config as YAML to stdout.`,
 			Hidden:      true,
 		},
 		{
+			Name: "Setup Token",
+			Description: "The token that must be supplied to create the first user when the " +
+				"deployment is published through a try.coder.app tunnel. When empty, the " +
+				"server generates one and prints it at startup. It must be at least 24 characters.",
+			Flag:        "setup-token",
+			Env:         "CODER_SETUP_TOKEN",
+			Value:       &c.SetupToken,
+			Group:       &deploymentGroupNetworking,
+			Annotations: serpent.Annotations{}.Mark(annotationSecretKey, "true"),
+		},
+		{
 			Name:        "Proxy Health Check Interval",
 			Description: "The interval in which coderd should be checking the status of workspace proxies.",
 			Flag:        "proxy-health-interval",
@@ -3890,11 +4220,13 @@ Write out the current server config as YAML to stdout.`,
 			Value:       &c.ProxyHealthStatusInterval,
 			Group:       &deploymentGroupNetworkingHTTP,
 			YAML:        "proxyHealthInterval",
-			Annotations: serpent.Annotations{}.Mark(annotationFormatDuration, "true"),
+			Annotations: serpent.Annotations{}.
+				Mark(annotationEnterpriseKey, "true").
+				Mark(annotationFormatDuration, "true"),
 		},
 		{
 			Name:        "Default Quiet Hours Schedule",
-			Description: "The default daily cron schedule applied to users that haven't set a custom quiet hours schedule themselves. The quiet hours schedule determines when workspaces will be force stopped due to the template's autostop requirement, and will round the max deadline up to be within the user's quiet hours window (or default). The format is the same as the standard cron format, but the day-of-month, month and day-of-week must be *. Only one hour and minute can be specified (ranges or comma separated values are not supported).",
+			Description: "The default daily cron schedule applied to users that haven't set a custom quiet hours schedule themselves. The quiet hours schedule determines when workspaces will be force stopped due to the template's autostop requirement, and will set the max deadline to the start of the user's quiet hours window on the next day that the template's autostop requirement applies (or default). The format is the same as the standard cron format, but the day-of-month, month and day-of-week must be *. Only one hour and minute can be specified (ranges or comma separated values are not supported).",
 			Flag:        "default-quiet-hours-schedule",
 			Env:         "CODER_QUIET_HOURS_DEFAULT_SCHEDULE",
 			Default:     "CRON_TZ=UTC 0 0 * * *",
@@ -4371,6 +4703,66 @@ Write out the current server config as YAML to stdout.`,
 			YAML:        "hookAllowInsecure",
 		},
 		{
+			Name:        "Chat: Max Steps Per Turn",
+			Description: "Maximum number of steps in a chat turn. Each model response is one step; compaction summaries, advisor calls, and retried attempts do not count. A turn that reaches the limit runs the tools from the last response, then ends without an error. Must be at least 1.",
+			Flag:        "chat-max-steps-per-turn",
+			Env:         "CODER_CHAT_MAX_STEPS_PER_TURN",
+			Value:       &c.AI.Chat.MaxStepsPerTurn,
+			Default:     strconv.Itoa(DefaultChatMaxStepsPerTurn),
+			Group:       &deploymentGroupChat,
+			YAML:        "maxStepsPerTurn",
+		},
+		{
+			Name:        "Chat: Max Generation Retries",
+			Description: "Maximum number of consecutive retries after a model generation fails with a transient error, such as a rate limit, an overloaded provider, or a stream that stops sending data. The count resets after each successful step. When the retries run out, the chat moves to the error state and shows the provider error. Advisor calls and the generation of chat titles, summaries, and turn status labels use the same limit. Must be at least 1.",
+			Flag:        "chat-max-generation-retries",
+			Env:         "CODER_CHAT_MAX_GENERATION_RETRIES",
+			Value:       &c.AI.Chat.MaxGenerationRetries,
+			Default:     strconv.Itoa(DefaultChatMaxGenerationRetries),
+			Group:       &deploymentGroupChat,
+			YAML:        "maxGenerationRetries",
+		},
+		{
+			Name:        "Chat: Max Queued Messages Per Chat",
+			Description: "Maximum number of messages that can be queued in a chat. Sending a message that would make a full queue longer fails with HTTP 429. Must be at least 1.",
+			Flag:        "chat-max-queued-messages-per-chat",
+			Env:         "CODER_CHAT_MAX_QUEUED_MESSAGES_PER_CHAT",
+			Value:       &c.AI.Chat.MaxQueuedMessagesPerChat,
+			Default:     strconv.Itoa(DefaultChatMaxQueuedMessagesPerChat),
+			Group:       &deploymentGroupChat,
+			YAML:        "maxQueuedMessagesPerChat",
+		},
+		{
+			Name:        "Chat: Max Attachments Per Chat",
+			Description: "Maximum number of files linked to a chat, including user uploads, files the agent attaches, and desktop recordings and their thumbnails. Linking a file beyond the limit permanently deletes the chat's earliest-uploaded files, and earlier messages show them as expired. A message that includes more files than the limit is rejected with HTTP 400. Must be at least 1.",
+			Flag:        "chat-max-attachments-per-chat",
+			Env:         "CODER_CHAT_MAX_ATTACHMENTS_PER_CHAT",
+			Value:       &c.AI.Chat.MaxAttachmentsPerChat,
+			Default:     strconv.Itoa(DefaultChatMaxAttachmentsPerChat),
+			Group:       &deploymentGroupChat,
+			YAML:        "maxAttachmentsPerChat",
+		},
+		{
+			Name:        "Chat: Max Prompt Bytes",
+			Description: "Maximum size in bytes of the deployment system prompt, the plan mode instructions, and each user's custom prompt. Saving a longer prompt fails with HTTP 400. Lowering the limit does not affect prompts that are already saved. Must be at least 1.",
+			Flag:        "chat-max-prompt-bytes",
+			Env:         "CODER_CHAT_MAX_PROMPT_BYTES",
+			Value:       &c.AI.Chat.MaxPromptBytes,
+			Default:     strconv.Itoa(DefaultChatMaxPromptBytes),
+			Group:       &deploymentGroupChat,
+			YAML:        "maxPromptBytes",
+		},
+		{
+			Name:        "Chat: Max Concurrent Recording Uploads",
+			Description: "Maximum number of virtual desktop recordings that each Coder server stores at the same time. Each upload holds the recording and its thumbnail in memory, up to 110 MB. Additional recordings wait for a free slot and are discarded if none frees up within 90 seconds. Must be at least 1.",
+			Flag:        "chat-max-concurrent-recording-uploads",
+			Env:         "CODER_CHAT_MAX_CONCURRENT_RECORDING_UPLOADS",
+			Value:       &c.AI.Chat.MaxConcurrentRecordingUploads,
+			Default:     strconv.Itoa(DefaultChatMaxConcurrentRecordingUploads),
+			Group:       &deploymentGroupChat,
+			YAML:        "maxConcurrentRecordingUploads",
+		},
+		{
 			Name:        "Chat: AI Gateway Routing Enabled",
 			Description: "Deprecated: AI Gateway routing is now the only routing path. Setting this value has no effect. This option will be removed in a future release.",
 			Flag:        "chat-ai-gateway-routing-enabled",
@@ -4380,6 +4772,17 @@ Write out the current server config as YAML to stdout.`,
 			Group:       &deploymentGroupChat,
 			YAML:        "aiGatewayRoutingEnabled",
 			Hidden:      true,
+		},
+		{
+			Name:        "Chat: Stream Silence Timeout",
+			Description: "Maximum time to wait for the next streamed part from the chat model before the attempt is canceled and retried. This also bounds the time to first token. Set to 0 to disable. Must be no more than 24h.",
+			Flag:        "chat-stream-silence-timeout",
+			Env:         "CODER_CHAT_STREAM_SILENCE_TIMEOUT",
+			Value:       &c.AI.Chat.StreamSilenceTimeout,
+			Default:     (10 * time.Minute).String(),
+			Group:       &deploymentGroupChat,
+			YAML:        "streamSilenceTimeout",
+			Annotations: serpent.Annotations{}.Mark(annotationFormatDuration, "true"),
 		},
 		// AI Bridge Options (deprecated in favor of AI Gateway options)
 		{
@@ -4395,6 +4798,7 @@ Write out the current server config as YAML to stdout.`,
 			UseInstead:  serpent.OptionSet{aiGatewayEnabled},
 		},
 		aiGatewayEnabled,
+		aiGatewayEmbeddedEnabled,
 		{
 			Name:        "AI Bridge Inject Coder MCP tools",
 			Description: "Deprecated: Injected MCP in AI Gateway is deprecated and will be removed in a future release. This option is an alias for --ai-gateway-inject-coder-mcp-tools.",
@@ -4461,6 +4865,8 @@ Write out the current server config as YAML to stdout.`,
 			UseInstead:  serpent.OptionSet{aiGatewayStructuredLogging},
 		},
 		aiGatewayStructuredLogging,
+		aiGatewayStructuredLoggingSource,
+		aiGatewayDisableContentRecording,
 		{
 			Name: "AI Bridge Send Actor Headers",
 			Description: "Deprecated: use --ai-gateway-send-actor-headers or CODER_AI_GATEWAY_SEND_ACTOR_HEADERS instead. Once enabled, extra headers will be added to upstream requests to identify the user (actor) making requests to AI Bridge. " +
@@ -4476,6 +4882,9 @@ Write out the current server config as YAML to stdout.`,
 			UseInstead: serpent.OptionSet{aiGatewaySendActorHeaders},
 		},
 		aiGatewaySendActorHeaders,
+		aiGatewayActorHeaderID,
+		aiGatewayActorHeaderUsername,
+		aiGatewayActorHeaderEmail,
 		aiGatewayAPIDumpDir,
 		{
 			Name:        "AI Bridge Allow BYOK",
@@ -4819,14 +5228,23 @@ Write out the current server config as YAML to stdout.`,
 
 type AIBridgeConfig struct {
 	Enabled serpent.Bool `json:"enabled" typescript:",notnull"`
+	// EmbeddedEnabled controls whether coderd starts the in-memory AI
+	// Gateway. It only takes effect when Enabled is true.
+	EmbeddedEnabled serpent.Bool `json:"embedded_enabled" typescript:",notnull"`
 	// Deprecated: Injected MCP in AI Bridge is deprecated and will be removed in a future release.
 	InjectCoderMCPTools serpent.Bool     `json:"inject_coder_mcp_tools" typescript:",notnull"`
 	Retention           serpent.Duration `json:"retention" typescript:",notnull"`
 	MaxConcurrency      serpent.Int64    `json:"max_concurrency" typescript:",notnull"`
 	RateLimit           serpent.Int64    `json:"rate_limit" typescript:",notnull"`
 	StructuredLogging   serpent.Bool     `json:"structured_logging" typescript:",notnull"`
-	SendActorHeaders    serpent.Bool     `json:"send_actor_headers" typescript:",notnull"`
-	AllowBYOK           serpent.Bool     `json:"allow_byok" typescript:",notnull"`
+	// Selects which process emits the records that `structured_logging` enables.
+	// See AIStructuredLoggingSource.
+	StructuredLoggingSource string         `json:"structured_logging_source,omitempty" typescript:",notnull"`
+	SendActorHeaders        serpent.Bool   `json:"send_actor_headers" typescript:",notnull"`
+	ActorHeaderID           serpent.String `json:"actor_header_id" typescript:",notnull"`
+	ActorHeaderUsername     serpent.String `json:"actor_header_username" typescript:",notnull"`
+	ActorHeaderEmail        serpent.String `json:"actor_header_email" typescript:",notnull"`
+	AllowBYOK               serpent.Bool   `json:"allow_byok" typescript:",notnull"`
 	// Budget settings for AI Governance cost controls.
 	BudgetPolicy string `json:"budget_policy,omitempty" typescript:",notnull"`
 	BudgetPeriod string `json:"budget_period,omitempty" typescript:",notnull"`
@@ -4837,10 +5255,25 @@ type AIBridgeConfig struct {
 	CircuitBreakerInterval         serpent.Duration `json:"circuit_breaker_interval" typescript:",notnull"`
 	CircuitBreakerTimeout          serpent.Duration `json:"circuit_breaker_timeout" typescript:",notnull"`
 	CircuitBreakerMaxRequests      serpent.Int64    `json:"circuit_breaker_max_requests" typescript:",notnull"`
-	// APIDumpDir is the base directory under which each provider's
-	// request/response dumps are written, in a subdirectory named after
-	// the provider. Empty disables dumping.
+	// The base directory under which each provider's request/response dumps are
+	// written, in a subdirectory named after the provider. Empty disables dumping.
 	APIDumpDir serpent.String `json:"api_dump_dir" typescript:",notnull"`
+	// Stops user prompts, tool calls and model reasoning from being recorded,
+	// including tool names and their arguments. Interceptions and token usage are
+	// still recorded, so cost controls, budget enforcement and spend reporting are
+	// unaffected.
+	DisableContentRecording serpent.Bool `json:"disable_content_recording" typescript:",notnull"`
+}
+
+// EmitsStructuredLogs reports whether source should emit AI Gateway
+// interception records. Both processes consult this, so that exactly the
+// configured one emits and a record is not reported twice by accident.
+func (c AIBridgeConfig) EmitsStructuredLogs(source AIStructuredLoggingSource) bool {
+	if !c.StructuredLogging.Value() {
+		return false
+	}
+	configured := NewAIStructuredLoggingSourceFromString(c.StructuredLoggingSource)
+	return configured == source || configured == AIStructuredLoggingSourceBoth
 }
 
 type AIBridgeProxyConfig struct {
@@ -4858,14 +5291,31 @@ type AIBridgeProxyConfig struct {
 	APIDumpDir          serpent.String      `json:"api_dump_dir" typescript:",notnull"`
 }
 
+// ChatConfig configures Coder Agents chats.
 type ChatConfig struct {
-	AcquireBatchSize    serpent.Int64    `json:"acquire_batch_size" typescript:",notnull"`
-	DebugLoggingEnabled serpent.Bool     `json:"debug_logging_enabled" typescript:",notnull"`
-	HookURL             serpent.URL      `json:"hook_url" typescript:",notnull"`
-	HookSecret          serpent.String   `json:"hook_secret" typescript:",notnull"`
-	HookTimeout         serpent.Duration `json:"hook_timeout" typescript:",notnull"`
-	HookEnabled         serpent.Bool     `json:"hook_enabled" typescript:",notnull"`
-	HookAllowInsecure   serpent.Bool     `json:"hook_allow_insecure" typescript:",notnull"`
+	AcquireBatchSize     serpent.Int64    `json:"acquire_batch_size" typescript:",notnull"`
+	DebugLoggingEnabled  serpent.Bool     `json:"debug_logging_enabled" typescript:",notnull"`
+	HookURL              serpent.URL      `json:"hook_url" typescript:",notnull"`
+	HookSecret           serpent.String   `json:"hook_secret" typescript:",notnull"`
+	HookTimeout          serpent.Duration `json:"hook_timeout" typescript:",notnull"`
+	HookEnabled          serpent.Bool     `json:"hook_enabled" typescript:",notnull"`
+	HookAllowInsecure    serpent.Bool     `json:"hook_allow_insecure" typescript:",notnull"`
+	StreamSilenceTimeout serpent.Duration `json:"stream_silence_timeout" typescript:",notnull"`
+	// The maximum number of steps in a chat turn.
+	MaxStepsPerTurn serpent.Int64 `json:"max_steps_per_turn" typescript:",notnull"`
+	// The maximum number of consecutive retries after a model generation fails
+	// with a transient error.
+	MaxGenerationRetries serpent.Int64 `json:"max_generation_retries" typescript:",notnull"`
+	// The maximum number of messages that can be queued in a chat.
+	MaxQueuedMessagesPerChat serpent.Int64 `json:"max_queued_messages_per_chat" typescript:",notnull"`
+	// The maximum number of files linked to a chat.
+	MaxAttachmentsPerChat serpent.Int64 `json:"max_attachments_per_chat" typescript:",notnull"`
+	// The maximum size in bytes of the deployment system prompt, the plan mode
+	// instructions, and each user's custom prompt.
+	MaxPromptBytes serpent.Int64 `json:"max_prompt_bytes" typescript:",notnull"`
+	// The maximum number of virtual desktop recordings that each Coder server
+	// stores at the same time.
+	MaxConcurrentRecordingUploads serpent.Int64 `json:"max_concurrent_recording_uploads" typescript:",notnull"`
 	// Deprecated: AI Gateway routing is now the only routing path. Setting this
 	// value has no effect. This option will be removed in a future release.
 	AIGatewayRoutingEnabled serpent.Bool `json:"ai_gateway_routing_enabled" typescript:",notnull" swaggerignore:"true"`
@@ -4921,9 +5371,56 @@ type LinkConfig struct {
 	Location string `json:"location,omitempty" yaml:"location,omitempty" enums:"navbar,dropdown"`
 }
 
+// ValidateActorHeaderNames checks the configurable destinations for trusted
+// actor identity before any upstream requests can be sent.
+func (c AIBridgeConfig) ValidateActorHeaderNames() error {
+	headers := []struct {
+		env      string
+		name     string
+		standard string
+	}{
+		{"CODER_AI_GATEWAY_ACTOR_HEADER_ID", c.ActorHeaderID.Value(), "X-AI-Bridge-Actor-ID"},
+		{"CODER_AI_GATEWAY_ACTOR_HEADER_USERNAME", c.ActorHeaderUsername.Value(), "X-AI-Bridge-Actor-Metadata-Username"},
+		{"CODER_AI_GATEWAY_ACTOR_HEADER_EMAIL", c.ActorHeaderEmail.Value(), "X-AI-Bridge-Actor-Metadata-Email"},
+	}
+	seen := make(map[string]string, len(headers))
+	for _, header := range headers {
+		if header.name == "" {
+			continue
+		}
+		if !httpguts.ValidHeaderFieldName(header.name) {
+			return xerrors.Errorf("invalid AI Gateway actor header name %q for %s", header.name, header.env)
+		}
+		canonical := http.CanonicalHeaderKey(header.name)
+		if prior, ok := seen[canonical]; ok {
+			return xerrors.Errorf("duplicate AI Gateway actor header name %q for %s and %s", header.name, prior, header.env)
+		}
+		seen[canonical] = header.env
+		if strings.EqualFold(header.name, header.standard) {
+			continue
+		}
+		switch canonical {
+		case "Authorization", "X-Api-Key", "Proxy-Authorization", "Proxy-Authenticate",
+			"Cookie", "Set-Cookie", "Host", "User-Agent", "Content-Length", "Content-Type", "Content-Encoding", "Accept-Encoding",
+			"Connection", "Keep-Alive", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
+			"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Port",
+			"Coder-Session-Token", "X-Coder-Ai-Governance-Token", "X-Coder-Ai-Governance-Request-Id",
+			"X-Coder-Agent-Firewall-Session-Id", "X-Coder-Agent-Firewall-Sequence-Number":
+			return xerrors.Errorf("reserved AI Gateway actor header name %q", header.name)
+		}
+		if strings.HasPrefix(canonical, "X-Ai-Bridge-Actor") {
+			return xerrors.Errorf("reserved AI Gateway actor header name %q", header.name)
+		}
+	}
+	return nil
+}
+
 // Validate checks cross-field constraints for deployment values.
 // It must be called after all values are loaded from flags/env/YAML.
 func (c *DeploymentValues) Validate() error {
+	if err := c.AI.BridgeConfig.ValidateActorHeaderNames(); err != nil {
+		return err
+	}
 	// For OAuth2, access tokens (API keys) issued via the authorization code/refresh flows
 	// use Sessions.DefaultDuration as their lifetime, while refresh tokens use
 	// Sessions.RefreshDefaultDuration (falling back to DefaultDuration when set to 0).
@@ -4978,6 +5475,26 @@ func (c *DeploymentValues) Validate() error {
 			if hookTimeout <= 0 || hookTimeout > 5*time.Second {
 				return xerrors.Errorf("chat hook timeout (%s) must be greater than zero and no more than 5s; set --chat-hook-timeout to a valid duration", hookTimeout)
 			}
+		}
+	}
+
+	if timeout := c.AI.Chat.StreamSilenceTimeout.Value(); timeout < 0 || timeout > 24*time.Hour {
+		return xerrors.Errorf("chat stream silence timeout (%s) must be between 0 and 24h; set --chat-stream-silence-timeout to a valid duration", timeout)
+	}
+
+	for _, limit := range []struct {
+		flag  string
+		value int64
+	}{
+		{"chat-max-steps-per-turn", c.AI.Chat.MaxStepsPerTurn.Value()},
+		{"chat-max-generation-retries", c.AI.Chat.MaxGenerationRetries.Value()},
+		{"chat-max-queued-messages-per-chat", c.AI.Chat.MaxQueuedMessagesPerChat.Value()},
+		{"chat-max-attachments-per-chat", c.AI.Chat.MaxAttachmentsPerChat.Value()},
+		{"chat-max-prompt-bytes", c.AI.Chat.MaxPromptBytes.Value()},
+		{"chat-max-concurrent-recording-uploads", c.AI.Chat.MaxConcurrentRecordingUploads.Value()},
+	} {
+		if limit.value < 1 || limit.value > math.MaxInt32 {
+			return xerrors.Errorf("--%s (%d) must be between 1 and %d", limit.flag, limit.value, math.MaxInt32)
 		}
 	}
 
@@ -5132,44 +5649,42 @@ func (c *Client) UpdateAppearance(ctx context.Context, appearance UpdateAppearan
 
 // BuildInfoResponse contains build information for this instance of Coder.
 type BuildInfoResponse struct {
-	// ExternalURL references the current Coder version.
-	// For production builds, this will link directly to a release. For development builds, this will link to a commit.
+	// References the current Coder version. For production builds, this will link
+	// directly to a release. For development builds, this will link to a commit.
 	ExternalURL string `json:"external_url"`
-	// Version returns the semantic version of the build.
+	// Returns the semantic version of the build.
 	Version string `json:"version"`
-	// DashboardURL is the URL to hit the deployment's dashboard.
-	// For external workspace proxies, this is the coderd they are connected
-	// to.
+	// The URL to hit the deployment's dashboard. For external workspace proxies,
+	// this is the coderd they are connected to.
 	DashboardURL string `json:"dashboard_url"`
-	// Telemetry is a boolean that indicates whether telemetry is enabled.
+	// A boolean that indicates whether telemetry is enabled.
 	Telemetry bool `json:"telemetry"`
-	// OAuth2Provider reports whether the OAuth 2.1 authorization server is
-	// enabled. The dashboard uses it to show or hide OAuth2 navigation.
+	// Whether the OAuth 2.1 authorization server is enabled. The dashboard uses it
+	// to show or hide OAuth2 navigation.
 	OAuth2Provider bool `json:"oauth2_provider"`
 
 	WorkspaceProxy bool `json:"workspace_proxy"`
 
-	// AgentAPIVersion is the current version of the Agent API (back versions
-	// MAY still be supported).
+	// The current version of the Agent API (back versions MAY still be supported).
 	AgentAPIVersion string `json:"agent_api_version"`
-	// ProvisionerAPIVersion is the current version of the Provisioner API
+	// The current version of the Provisioner API
 	ProvisionerAPIVersion string `json:"provisioner_api_version"`
 
-	// UpgradeMessage is the message displayed to users when an outdated client
-	// is detected.
+	// The message displayed to users when an outdated client is detected.
 	UpgradeMessage string `json:"upgrade_message"`
 
-	// DeploymentID is the unique identifier for this deployment.
+	// The unique identifier for this deployment.
 	DeploymentID string `json:"deployment_id"`
 
-	// WebPushPublicKey is the public key for push notifications via Web Push.
+	// The public key for push notifications via Web Push.
 	WebPushPublicKey string `json:"webpush_public_key,omitempty"`
 }
 
 type WorkspaceProxyBuildInfo struct {
 	// TODO: @emyrk what should we include here?
+
 	WorkspaceProxy bool `json:"workspace_proxy"`
-	// DashboardURL is the URL of the coderd this proxy is connected to.
+	// The URL of the coderd this proxy is connected to.
 	DashboardURL string `json:"dashboard_url"`
 }
 
@@ -5203,26 +5718,30 @@ type Experiment string
 const (
 	// Add new experiments here!
 	ExperimentExample                   Experiment = "example"                     // This isn't used for anything.
-	ExperimentAutoFillParameters        Experiment = "auto-fill-parameters"        // This should not be taken out of experiments until we have redesigned the feature.
 	ExperimentNotifications             Experiment = "notifications"               // Sends notifications via SMTP and webhooks following certain events.
 	ExperimentWorkspaceUsage            Experiment = "workspace-usage"             // Enables the new workspace usage tracking.
 	ExperimentMCPServerHTTP             Experiment = "mcp-server-http"             // Enables the MCP HTTP server functionality.
-	ExperimentMCPToolSearch             Experiment = "mcp-tool-search"             // Defers MCP tool schemas behind a searchable catalog in agent chats.
 	ExperimentWorkspaceBuildUpdates     Experiment = "workspace-build-updates"     // Enables publishing workspace build updates to the all builds pubsub channel.
-	ExperimentNATSPubsub                Experiment = "nats_pubsub"                 // Enables embedded NATS pubsub.
+	ExperimentNoNATSPubsub              Experiment = "no_nats_pubsub"              // Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.
 	ExperimentWorkspaceCapableLicensing Experiment = "workspace-capable-licensing" // Counts only users holding the workspace-create permission toward the license seat limit.
 	ExperimentAIGatewaySeatExclusion    Experiment = "ai-gateway-seat-exclusion"   // Excludes AI Gateway (AI Bridge) usage from AI Governance seat consumption.
-	ExperimentChatAdvisor               Experiment = "chat-advisor"                // Enables the advisor tool for root agent chats.
-	ExperimentChatVirtualDesktop        Experiment = "chat-virtual-desktop"        // Enables virtual desktop and computer use provider for agents.
+	ExperimentAIGatewayReverseProxy     Experiment = "ai-gateway-reverse-proxy"    // Uses stateless reverse proxy routing when MCP injection is not configured.
+	ExperimentChatProjectSharing        Experiment = "chat-project-sharing"        // Enables sharing agent chat projects with other users and groups.
+	ExperimentChatVirtualDesktop        Experiment = "chat-virtual-desktop"        // Enables virtual desktop and computer use for agents.
 	ExperimentAgentLifecycleHooks       Experiment = "agent-lifecycle-hooks"       // Enables chat lifecycle hook webhooks for agent chats.
+	ExperimentChatInlineMCPServers      Experiment = "chat-inline-mcp-servers"     // Enables inline MCP servers declared on POST /chats.
+	ExperimentEnableAIWorkspaceDebug    Experiment = "enable-ai-workspace-debug"   // Enables debugging failed workspace builds with Coder Agents.
+	ExperimentChatStageMetrics          Experiment = "chat-stage-metrics"          // Exposes chat lifecycle stage durations as Prometheus metrics.
+	ExperimentChatACPSubagents          Experiment = "chat-acp-subagents"          // Enables workspace-local ACP subagent tools in root chats.
+	ExperimentChatAutomations           Experiment = "chat-automations"            // Enables webhook and scheduled automations that deliver prompts to agent chats.
+	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
+	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
 )
 
 func (e Experiment) DisplayName() string {
 	switch e {
 	case ExperimentExample:
 		return "Example Experiment"
-	case ExperimentAutoFillParameters:
-		return "Auto-fill Template Parameters"
 	case ExperimentNotifications:
 		return "SMTP and Webhook Notifications"
 	case ExperimentWorkspaceUsage:
@@ -5231,18 +5750,32 @@ func (e Experiment) DisplayName() string {
 		return "MCP HTTP Server Functionality"
 	case ExperimentWorkspaceBuildUpdates:
 		return "Workspace Build Updates Channel"
-	case ExperimentNATSPubsub:
-		return "NATS Pubsub"
+	case ExperimentNoNATSPubsub:
+		return "No NATS Pubsub"
 	case ExperimentWorkspaceCapableLicensing:
 		return "Workspace-Capable Licensing"
 	case ExperimentAIGatewaySeatExclusion:
 		return "AI Gateway Seat Exclusion"
-	case ExperimentChatAdvisor:
-		return "Chat Advisor"
+	case ExperimentAIGatewayReverseProxy:
+		return "AI Gateway Reverse Proxy"
+	case ExperimentChatProjectSharing:
+		return "Chat Project Sharing"
 	case ExperimentChatVirtualDesktop:
 		return "Chat Virtual Desktop"
 	case ExperimentAgentLifecycleHooks:
 		return "Agent Lifecycle Hooks"
+	case ExperimentChatInlineMCPServers:
+		return "Chat Inline MCP Servers"
+	case ExperimentEnableAIWorkspaceDebug:
+		return "AI Workspace Debugging"
+	case ExperimentChatACPSubagents:
+		return "Chat ACP Subagents"
+	case ExperimentChatAutomations:
+		return "Chat Automations"
+	case ExperimentAgentPlugins:
+		return "Agent Plugins"
+	case ExperimentOpenPreview:
+		return "Open Preview"
 	default:
 		// Split on hyphen and convert to title case
 		// e.g. "mcp-server-http" -> "Mcp Server Http"
@@ -5254,25 +5787,42 @@ func (e Experiment) DisplayName() string {
 // ExperimentsKnown should include all experiments defined above.
 var ExperimentsKnown = Experiments{
 	ExperimentExample,
-	ExperimentAutoFillParameters,
 	ExperimentNotifications,
 	ExperimentWorkspaceUsage,
 	ExperimentMCPServerHTTP,
-	ExperimentMCPToolSearch,
-	ExperimentNATSPubsub,
+	ExperimentNoNATSPubsub,
 	ExperimentWorkspaceBuildUpdates,
 	ExperimentWorkspaceCapableLicensing,
 	ExperimentAIGatewaySeatExclusion,
-	ExperimentChatAdvisor,
+	ExperimentAIGatewayReverseProxy,
+	ExperimentChatProjectSharing,
 	ExperimentChatVirtualDesktop,
 	ExperimentAgentLifecycleHooks,
+	ExperimentChatInlineMCPServers,
+	ExperimentEnableAIWorkspaceDebug,
+	ExperimentChatStageMetrics,
+	ExperimentChatACPSubagents,
+	ExperimentChatAutomations,
+	ExperimentAgentPlugins,
+	ExperimentOpenPreview,
 }
 
 // ExperimentsSafe should include all experiments that are safe for
 // users to opt-in to via --experimental='*'.
 // Experiments that are not ready for consumption by all users should
 // not be included here and will be essentially hidden.
-var ExperimentsSafe = Experiments{}
+var ExperimentsSafe = Experiments{
+	ExperimentChatStageMetrics,
+	ExperimentChatProjectSharing,
+}
+
+// ExperimentsUserScoped lists the experiments that accept runtime rules
+// evaluated per user. Experiments not listed here are read only from the
+// startup list and need a restart to change.
+var ExperimentsUserScoped = Experiments{
+	ExperimentExample,
+	ExperimentChatAutomations,
+}
 
 // Experiments is a list of experiments.
 // Multiple experiments may be enabled at the same time.
@@ -5326,8 +5876,8 @@ type DAUsResponse struct {
 }
 
 type DAUEntry struct {
-	// Date is a string formatted as 2024-01-31.
-	// Timezone and time information is not included.
+	// A string formatted as 2024-01-31. Timezone and time information is not
+	// included.
 	Date   string `json:"date"`
 	Amount int    `json:"amount"`
 }
@@ -5386,7 +5936,7 @@ func (c *Client) DeploymentDAUs(ctx context.Context, tzOffset int) (*DAUsRespons
 }
 
 type AppHostResponse struct {
-	// Host is the externally accessible URL for the Coder instance.
+	// The externally accessible URL for the Coder instance.
 	Host string `json:"host"`
 }
 
@@ -5429,20 +5979,26 @@ type WorkspaceDeploymentStats struct {
 }
 
 type SessionCountDeploymentStats struct {
-	VSCode          int64 `json:"vscode"`
-	SSH             int64 `json:"ssh"`
-	JetBrains       int64 `json:"jetbrains"`
+	// Holds one entry per reported app name, each carrying the family it totals
+	// under. The fields below duplicate those totals for one release.
+	Apps map[string]SessionCountApp `json:"apps"`
+	// Deprecated: total Apps by Family instead.
+	VSCode int64 `json:"vscode"`
+	// Deprecated: total Apps by Family instead.
+	SSH int64 `json:"ssh"`
+	// Deprecated: total Apps by Family instead.
+	JetBrains int64 `json:"jetbrains"`
+	// Deprecated: total Apps by Family instead.
 	ReconnectingPTY int64 `json:"reconnecting_pty"`
 }
 
 type DeploymentStats struct {
-	// AggregatedFrom is the time in which stats are aggregated from.
-	// This might be back in time a specific duration or interval.
+	// The time in which stats are aggregated from. This might be back in time a
+	// specific duration or interval.
 	AggregatedFrom time.Time `json:"aggregated_from" format:"date-time"`
-	// CollectedAt is the time in which stats are collected at.
+	// The time in which stats are collected at.
 	CollectedAt time.Time `json:"collected_at" format:"date-time"`
-	// NextUpdateAt is the time when the next batch of stats will
-	// be updated.
+	// The time when the next batch of stats will be updated.
 	NextUpdateAt time.Time `json:"next_update_at" format:"date-time"`
 
 	Workspaces   WorkspaceDeploymentStats    `json:"workspaces"`
@@ -5450,11 +6006,12 @@ type DeploymentStats struct {
 }
 
 type SSHConfigResponse struct {
-	// HostnamePrefix is the prefix we append to workspace names for SSH hostnames.
-	// Deprecated: use HostnameSuffix instead.
+	// The prefix we append to workspace names for SSH hostnames.
+	//
+	// Deprecated: use `hostname_suffix` instead.
 	HostnamePrefix string `json:"hostname_prefix"`
 
-	// HostnameSuffix is the suffix to append to workspace names for SSH hostnames.
+	// The suffix to append to workspace names for SSH hostnames.
 	HostnameSuffix   string            `json:"hostname_suffix"`
 	SSHConfigOptions map[string]string `json:"ssh_config_options"`
 }

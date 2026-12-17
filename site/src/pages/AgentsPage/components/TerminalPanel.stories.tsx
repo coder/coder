@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
 import type { WorkspaceAgentLifecycle } from "#/api/typesGenerated";
 import {
 	MockDeploymentConfig,
 	MockUserAppearanceSettings,
+	MockWorkspace,
 	MockWorkspaceAgent,
 } from "#/testHelpers/entities";
 import { withProxyProvider, withWebSocket } from "#/testHelpers/storybook";
@@ -33,7 +35,11 @@ const meta = {
 	component: TerminalPanel,
 	args: {
 		chatId: "b5a8832c-72db-4679-8393-9a48dff20a20",
-		isHot: true,
+		isPending: false,
+		canAutoFocus: true,
+		onReady: fn(),
+		onShellExit: fn(),
+		workspace: MockWorkspace,
 		workspaceAgent: createAgent("ready"),
 	},
 	parameters: {
@@ -66,12 +72,6 @@ export const Connected: Story = {
 	},
 };
 
-export const AgentUnavailable: Story = {
-	args: {
-		workspaceAgent: undefined,
-	},
-};
-
 export const StartingAgent: Story = {
 	args: {
 		workspaceAgent: createAgent("starting"),
@@ -96,5 +96,15 @@ export const Disconnected: Story = {
 	decorators: [withWebSocket],
 	parameters: {
 		webSocket: [{ event: "error" }],
+	},
+};
+
+export const ProcessExited: Story = {
+	args: {
+		initialCommand: "make test",
+	},
+	decorators: [withWebSocket],
+	parameters: {
+		webSocket: [{ event: "close", code: 4000, reason: "0" }],
 	},
 };

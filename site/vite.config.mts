@@ -32,9 +32,9 @@ const plugins: PluginOption[] = [
 	tailwindcss(),
 	react(),
 	babel({ presets: [compilerPreset] }),
-	checker({
-		typescript: true,
-	}),
+	// Under Vitest the checker costs a whole-project tsc pass per run, cannot
+	// fail the run, and its worker blocks process exit.
+	!process.env.VITEST && checker({ typescript: true }),
 ];
 
 if (process.env.STATS !== undefined) {
@@ -55,7 +55,9 @@ export default defineConfig({
 	build: {
 		outDir: path.resolve(import.meta.dirname, "./out"),
 		emptyOutDir: false, // We need to keep the /bin folder and GITKEEP files
-		sourcemap: isProfilingBuild ? true : "hidden",
+		// Source maps are roughly 100 MB and are embedded in the coder binary,
+		// so only profiling builds include them.
+		sourcemap: isProfilingBuild,
 		rolldownOptions: {
 			input: {
 				index: path.resolve(import.meta.dirname, "./index.html"),
@@ -74,7 +76,7 @@ export default defineConfig({
 					groups: [
 						{ name: "monaco", test: /monaco-editor/ },
 						{ name: "xterm", test: /@xterm/ },
-						{ name: "emoji-mart", test: /emoji-mart/ },
+						{ name: "emoji-picker", test: /frimousse|emojibase-data/ },
 						{ name: "radix-ui", test: /radix-ui/ },
 					],
 				},
@@ -176,19 +178,14 @@ export default defineConfig({
 		],
 	},
 	resolve: {
-		alias: {
-			// In profiling builds, swap the usual reconciler for the profiling
-			// variant so that <Profiler> receives actual timing data.
-			...(isProfilingBuild
-				? { "react-dom/client": "react-dom/profiling" }
-				: {}),
-		},
+		// In profiling builds, swap the usual reconciler for the profiling
+		// variant so that <Profiler> receives actual timing data.
+		alias: isProfilingBuild
+			? { "react-dom/client": "react-dom/profiling" }
+			: {},
 	},
 	test: {
 		silent: "passed-only",
-		// Rolldown's native threads do not terminate on close,
-		// so vitest always hits this timeout. Keep it short.
-		teardownTimeout: 1000,
 		projects: [
 			{
 				extends: true,

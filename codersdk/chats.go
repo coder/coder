@@ -27,14 +27,47 @@ import (
 // threshold settings.
 const ChatCompactionThresholdKeyPrefix = "chat_compaction_threshold_pct:"
 
-// MaxChatFileIDs is the number of most recent attachments a chat
-// keeps. Linking a new file past this cap deletes the oldest files
-// on the chat. A single batch larger than the cap is rejected.
-const MaxChatFileIDs = 50
+// Defaults for the chat limits in [ChatConfig].
+const (
+	// DefaultChatMaxStepsPerTurn is the default maximum number of steps in
+	// a chat turn.
+	DefaultChatMaxStepsPerTurn = 1200
+	// DefaultChatMaxGenerationRetries is the default maximum number of
+	// consecutive retries after a model generation fails with a transient
+	// error.
+	DefaultChatMaxGenerationRetries = 25
+	// DefaultChatMaxQueuedMessagesPerChat is the default maximum number of
+	// messages that can be queued in a chat.
+	DefaultChatMaxQueuedMessagesPerChat = 20
+	// DefaultChatMaxAttachmentsPerChat is the default maximum number of
+	// files linked to a chat.
+	DefaultChatMaxAttachmentsPerChat = 50
+	// DefaultChatMaxPromptBytes is the default maximum size in bytes of the
+	// deployment system prompt, the plan mode instructions, and each
+	// user's custom prompt.
+	DefaultChatMaxPromptBytes = 128 * 1024
+	// DefaultChatMaxConcurrentRecordingUploads is the default maximum
+	// number of virtual desktop recordings that each Coder server stores
+	// at the same time.
+	DefaultChatMaxConcurrentRecordingUploads = 25
+)
 
 // MaxChatFileSizeBytes is the upload-endpoint cap for chat
 // attachments.
 const MaxChatFileSizeBytes = 10 * 1024 * 1024
+
+// Inline MCP server declaration caps. Clients can validate before sending.
+const (
+	MaxInlineMCPServers                = 5
+	MaxInlineMCPServersBytes           = 24 * 1024
+	MaxInlineMCPServerSlugBytes        = 32
+	MaxInlineMCPServerURLBytes         = 2048
+	MaxInlineMCPServerHeaders          = 16
+	MaxInlineMCPServerHeaderNameBytes  = 128
+	MaxInlineMCPServerHeaderValueBytes = 8 * 1024
+	MaxInlineMCPServerToolFilters      = 64
+	MaxInlineMCPServerToolNameBytes    = 128
+)
 
 // AnthropicInlineImageCapBytes is Anthropic's documented per-image
 // wire limit; the same cap applies to Bedrock-hosted Claude. Other
@@ -53,6 +86,7 @@ const (
 	ChatAttachmentMediaTypeImageGIF        ChatAttachmentMediaType = "image/gif"
 	ChatAttachmentMediaTypeImageJPEG       ChatAttachmentMediaType = "image/jpeg"
 	ChatAttachmentMediaTypeImagePNG        ChatAttachmentMediaType = "image/png"
+	ChatAttachmentMediaTypeImageSVG        ChatAttachmentMediaType = "image/svg+xml"
 	ChatAttachmentMediaTypeImageWEBP       ChatAttachmentMediaType = "image/webp"
 	ChatAttachmentMediaTypeTextCSV         ChatAttachmentMediaType = "text/csv"
 	ChatAttachmentMediaTypeTextMarkdown    ChatAttachmentMediaType = "text/markdown"
@@ -69,6 +103,7 @@ var AllChatAttachmentMediaTypes = []ChatAttachmentMediaType{
 	ChatAttachmentMediaTypeImageGIF,
 	ChatAttachmentMediaTypeImageJPEG,
 	ChatAttachmentMediaTypeImagePNG,
+	ChatAttachmentMediaTypeImageSVG,
 	ChatAttachmentMediaTypeImageWEBP,
 	ChatAttachmentMediaTypeTextCSV,
 	ChatAttachmentMediaTypeTextMarkdown,
@@ -90,6 +125,10 @@ const (
 	ChatStatusError          ChatStatus = "error"
 	ChatStatusRequiresAction ChatStatus = "requires_action"
 	ChatStatusInterrupting   ChatStatus = "interrupting"
+	// ChatStatusPaused: a turn finished at a queued message under edit.
+	// The chat continues when that edit ends or the message is promoted
+	// or deleted; new messages queue behind it.
+	ChatStatusPaused ChatStatus = "paused"
 )
 
 // ChatClientType indicates whether a chat was created from the
@@ -101,80 +140,308 @@ const (
 	ChatClientTypeAPI ChatClientType = "api"
 )
 
+// ChatTitleSource is where a chat's title came from.
+type ChatTitleSource string
+
+const (
+	// ChatTitleSourceFallback is derived from the first prompt, or is the
+	// default title of a chat created without one.
+	ChatTitleSourceFallback ChatTitleSource = "fallback"
+	// ChatTitleSourceGenerated is written by automatic title generation.
+	ChatTitleSourceGenerated ChatTitleSource = "generated"
+	// ChatTitleSourceUser is supplied by the caller at creation or by
+	// rename.
+	ChatTitleSourceUser ChatTitleSource = "user"
+)
+
 // Chat represents a chat session with an AI agent.
 type Chat struct {
-	ID                  uuid.UUID    `json:"id" format:"uuid"`
-	OrganizationID      uuid.UUID    `json:"organization_id" format:"uuid"`
-	OwnerID             uuid.UUID    `json:"owner_id" format:"uuid"`
-	OwnerUsername       string       `json:"owner_username,omitempty"`
-	OwnerName           string       `json:"owner_name,omitempty"`
-	WorkspaceID         *uuid.UUID   `json:"workspace_id,omitempty" format:"uuid"`
-	BuildID             *uuid.UUID   `json:"build_id,omitempty" format:"uuid"`
-	AgentID             *uuid.UUID   `json:"agent_id,omitempty" format:"uuid"`
-	ParentChatID        *uuid.UUID   `json:"parent_chat_id,omitempty" format:"uuid"`
-	RootChatID          *uuid.UUID   `json:"root_chat_id,omitempty" format:"uuid"`
-	LastModelConfigID   uuid.UUID    `json:"last_model_config_id" format:"uuid"`
-	LastReasoningEffort *string      `json:"last_reasoning_effort,omitempty"`
-	Title               string       `json:"title"`
-	Status              ChatStatus   `json:"status"`
-	PlanMode            ChatPlanMode `json:"plan_mode,omitempty"`
-	LastError           *ChatError   `json:"last_error,omitempty"`
-	LastTurnSummary     *string      `json:"last_turn_summary"`
-	// Summary is the persisted whole-chat summary, generated in the background.
-	// It is nil until the first summary has been produced.
-	Summary    *string         `json:"summary"`
+	ID             uuid.UUID  `json:"id" format:"uuid"`
+	OrganizationID uuid.UUID  `json:"organization_id" format:"uuid"`
+	OwnerID        uuid.UUID  `json:"owner_id" format:"uuid"`
+	OwnerUsername  string     `json:"owner_username,omitempty"`
+	OwnerName      string     `json:"owner_name,omitempty"`
+	WorkspaceID    *uuid.UUID `json:"workspace_id,omitempty" format:"uuid"`
+	ProjectID      *uuid.UUID `json:"project_id,omitempty" format:"uuid"`
+	BuildID        *uuid.UUID `json:"build_id,omitempty" format:"uuid"`
+	AgentID        *uuid.UUID `json:"agent_id,omitempty" format:"uuid"`
+	ParentChatID   *uuid.UUID `json:"parent_chat_id,omitempty" format:"uuid"`
+	RootChatID     *uuid.UUID `json:"root_chat_id,omitempty" format:"uuid"`
+	// AutomationID is the chat automation whose run created this chat.
+	AutomationID        *uuid.UUID `json:"automation_id,omitempty" format:"uuid"`
+	LastModelConfigID   uuid.UUID  `json:"last_model_config_id" format:"uuid"`
+	LastReasoningEffort *string    `json:"last_reasoning_effort,omitempty"`
+	Title               string     `json:"title"`
+	// Where `title` came from. A title write applies only when the current source
+	// ranks the same as or lower than the incoming one, in the order fallback,
+	// generated, user.
+	TitleSource ChatTitleSource `json:"title_source"`
+	// Orders title changes. Title writes do not change `updated_at`.
+	TitleUpdatedAt  time.Time    `json:"title_updated_at" format:"date-time"`
+	Status          ChatStatus   `json:"status"`
+	PlanMode        ChatPlanMode `json:"plan_mode,omitempty"`
+	LastError       *ChatError   `json:"last_error,omitempty"`
+	LastTurnSummary *string      `json:"last_turn_summary"`
+	// The persisted whole-chat summary, generated in the background. It is nil
+	// until the first summary has been produced.
+	Summary *string `json:"summary"`
+	// The primary pull request. It is the ref with the most recent git report.
 	DiffStatus *ChatDiffStatus `json:"diff_status,omitempty"`
-	CreatedAt  time.Time       `json:"created_at" format:"date-time"`
-	UpdatedAt  time.Time       `json:"updated_at" format:"date-time"`
-	Archived   bool            `json:"archived"`
-	// Shared is true when this chat's root chat has explicit user or group ACL entries.
+	// Lists every ref the chat tracks. The order is stable and follows the first
+	// report of each ref. `diff_status` marks the primary.
+	DiffStatuses []ChatDiffStatus `json:"diff_statuses,omitempty"`
+	CreatedAt    time.Time        `json:"created_at" format:"date-time"`
+	UpdatedAt    time.Time        `json:"updated_at" format:"date-time"`
+	Archived     bool             `json:"archived"`
+	// True when this chat's root chat has explicit user or group ACL entries.
 	Shared       bool               `json:"shared"`
 	PinOrder     int32              `json:"pin_order"`
 	MCPServerIDs []uuid.UUID        `json:"mcp_server_ids" format:"uuid"`
 	Labels       map[string]string  `json:"labels"`
 	Files        []ChatFileMetadata `json:"files,omitempty"`
-	// HasUnread is true when assistant messages exist beyond
-	// the owner's read cursor, which updates on stream
-	// connect and disconnect.
+	// True when assistant messages exist beyond the owner's read cursor, which
+	// updates on stream connect and disconnect and via UpdateChatRequest.Read.
 	HasUnread bool `json:"has_unread"`
-	// Context reports the chat's pinned workspace-context state and
-	// whether it has drifted from the agent's latest pushed snapshot.
-	// Nil when the chat has no pinned context yet.
+	// Reports the chat's pinned workspace-context state and whether it has drifted
+	// from the agent's latest pushed snapshot. Nil when the chat has no pinned
+	// context yet.
 	Context *ChatContext `json:"context,omitempty"`
-	// QueuedForCapacity reports that the chat is waiting for a concurrent
-	// agent slot. Single-chat reads derive it; list responses leave it false.
+	// Reports that the chat is waiting for a concurrent agent slot. Single-chat
+	// reads derive it, and list responses leave it false.
 	QueuedForCapacity bool           `json:"queued_for_capacity,omitempty"`
 	Warnings          []string       `json:"warnings,omitempty"`
 	ClientType        ChatClientType `json:"client_type"`
-	// Children holds child (subagent) chats nested under this root
-	// chat. Always initialized to an empty slice so the JSON field
-	// is present as []. Child chats cannot create their own
-	// subagents, so nesting depth is capped at 1 and this slice is
-	// always empty for child chats.
+	// Lists the inline MCP servers declared on the chat, without headers. Only the
+	// single-chat GET sets it. Experimental.
+	InlineMCPServers []InlineMCPServer `json:"inline_mcp_servers,omitempty"`
+	// Holds child (subagent) chats nested under this root chat. Always initialized
+	// to an empty slice so the JSON field is present as []. Child chats cannot
+	// create their own subagents, so nesting depth is capped at 1 and this slice
+	// is always empty for child chats.
 	Children []Chat `json:"children"`
+}
+
+// ChatProject groups related chats in an organization.
+type ChatProject struct {
+	ID             uuid.UUID `json:"id" format:"uuid"`
+	OrganizationID uuid.UUID `json:"organization_id" format:"uuid"`
+	OwnerID        uuid.UUID `json:"owner_id" format:"uuid"`
+	// A display label that is not unique. `id` identifies the project.
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// A URL, typically an emoji image under /emojis, or empty for the default
+	// folder glyph.
+	Icon string `json:"icon"`
+	// LimitTemplates restricts the project's chats to its attached
+	// templates, and to none when nothing is attached. When false, the chats
+	// can use every template their owner can use.
+	LimitTemplates bool `json:"limit_templates"`
+	// Templates are the attached templates the caller can access. Deprecated
+	// templates and templates that do not allow agents are left out.
+	Templates []ChatProjectTemplate `json:"templates"`
+	// HiddenTemplateCount is the number of attached templates the caller
+	// cannot access. Nothing else about them is returned.
+	HiddenTemplateCount int `json:"hidden_template_count"`
+	// DefaultTemplate is omitted when the project has none or the caller
+	// cannot access it.
+	DefaultTemplate *ChatProjectDefaultTemplate `json:"default_template,omitempty"`
+	// MemberCount is the owner plus the users the project is shared with
+	// directly, as ChatProjectACL lists them. Members of shared groups are
+	// not counted. It is 1 while chat sharing is unavailable.
+	MemberCount int `json:"member_count"`
+	// GroupCount is how many groups the project is shared with, as
+	// ChatProjectACL lists them, including the Everyone group. It is 0 while
+	// chat sharing is unavailable.
+	GroupCount int `json:"group_count"`
+	// SharedWithEveryone reports whether one of those groups is the Everyone
+	// group of the project's organization.
+	SharedWithEveryone bool                   `json:"shared_with_everyone"`
+	CreatedAt          time.Time              `json:"created_at" format:"date-time"`
+	UpdatedAt          time.Time              `json:"updated_at" format:"date-time"`
+	Permissions        ChatProjectPermissions `json:"permissions"`
+}
+
+// ChatProjectPermissions are the actions the caller may take on a project.
+type ChatProjectPermissions struct {
+	Update bool `json:"update"`
+	Delete bool `json:"delete"`
+	Share  bool `json:"share"`
+}
+
+// ChatProjectTemplate is a workspace template attached to a chat project.
+// Attaching a template does not grant access to it.
+type ChatProjectTemplate struct {
+	ID          uuid.UUID `json:"id" format:"uuid"`
+	Name        string    `json:"name"`
+	DisplayName string    `json:"display_name"`
+	Icon        string    `json:"icon"`
+}
+
+// ChatProjectDefaultTemplate is the attached template a project recommends
+// to its chats, with the preset or parameter values to create workspaces
+// from it.
+type ChatProjectDefaultTemplate struct {
+	TemplateID uuid.UUID `json:"template_id" format:"uuid"`
+	// PresetID is a preset of the template's active version, applied when a
+	// chat creates a workspace from the template without choosing a preset.
+	// It is mutually exclusive with Parameters.
+	PresetID *uuid.UUID `json:"preset_id,omitempty" format:"uuid"`
+	// Parameters are parameter values, keyed by name, applied when a chat
+	// creates a workspace from the template. Values the chat passes take
+	// precedence.
+	Parameters map[string]string `json:"parameters,omitempty"`
+}
+
+// ChatProjectSummary is the caller's pin on a project and aggregates over
+// the caller's own top-level, non-archived chats in it. The project itself
+// comes from ListChatProjects.
+type ChatProjectSummary struct {
+	ProjectID uuid.UUID `json:"project_id" format:"uuid"`
+	Pinned    bool      `json:"pinned"`
+	// PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.
+	PinOrder       int32 `json:"pin_order"`
+	OwnChatCount   int64 `json:"own_chat_count"`
+	OwnUnreadCount int64 `json:"own_unread_count"`
+	OwnRunning     bool  `json:"own_running"`
+	// OwnNeedsAttention reports a chat that requires action, failed, or is paused.
+	OwnNeedsAttention bool `json:"own_needs_attention"`
+	// LastActivityAt is the latest update to one of the caller's chats.
+	LastActivityAt *time.Time `json:"last_activity_at,omitempty" format:"date-time"`
+}
+
+// ReorderChatProjectPinsRequest sets the order of the caller's pinned chat
+// projects.
+type ReorderChatProjectPinsRequest struct {
+	// ProjectIDs are the pinned projects in their new order. Pins that are
+	// left out follow the listed ones in their current order, and IDs the
+	// caller has not pinned are ignored.
+	ProjectIDs []uuid.UUID `json:"project_ids" format:"uuid"`
+}
+
+// CreateChatProjectRequest creates a chat project in the organization named
+// by the route.
+type CreateChatProjectRequest struct {
+	Name        string `json:"name" validate:"required"`
+	Description string `json:"description"`
+	Icon        string `json:"icon,omitempty"`
+	// LimitTemplates restricts the project's chats to TemplateIDs.
+	LimitTemplates bool `json:"limit_templates,omitempty"`
+	// TemplateIDs are attached to the new project.
+	TemplateIDs []uuid.UUID `json:"template_ids,omitempty" format:"uuid"`
+	// DefaultTemplate must name one of TemplateIDs.
+	DefaultTemplate *ChatProjectDefaultTemplate `json:"default_template,omitempty"`
+}
+
+// UpdateChatProjectRequest updates a chat project. Templates are attached
+// and detached one at a time with AttachChatProjectTemplate and
+// DetachChatProjectTemplate, so a caller never replaces attachments they
+// cannot see.
+type UpdateChatProjectRequest struct {
+	Name           *string `json:"name,omitempty"`
+	Description    *string `json:"description,omitempty"`
+	Icon           *string `json:"icon,omitempty"`
+	LimitTemplates *bool   `json:"limit_templates,omitempty"`
+	// DefaultTemplate replaces the project's default template, preset, and
+	// parameters as a whole when set. A zero TemplateID clears them.
+	DefaultTemplate *ChatProjectDefaultTemplate `json:"default_template,omitempty"`
+}
+
+// ChatProjectRole is the access a project ACL grants.
+type ChatProjectRole string
+
+const (
+	// ChatProjectRoleUse can start chats and read and write memories.
+	ChatProjectRoleUse ChatProjectRole = "use"
+	// ChatProjectRoleAdmin can also edit the project and its instructions,
+	// which every chat in the project gets as system prompt, and share it, but
+	// not delete it.
+	ChatProjectRoleAdmin   ChatProjectRole = "admin"
+	ChatProjectRoleDeleted ChatProjectRole = ""
+)
+
+type ChatProjectUser struct {
+	MinimalUser
+	Role ChatProjectRole `json:"role" enums:"use,admin"`
+}
+
+type ChatProjectGroup struct {
+	Group
+	Role ChatProjectRole `json:"role" enums:"use,admin"`
+}
+
+// ChatProjectACL lists who a chat project is shared with and who owns
+// it. The Everyone group's ID is the organization ID.
+type ChatProjectACL struct {
+	// Owner is the project owner, who is never listed in Users.
+	Owner  MinimalUser        `json:"owner"`
+	Users  []ChatProjectUser  `json:"users"`
+	Groups []ChatProjectGroup `json:"groups"`
+}
+
+// UpdateChatProjectACL changes only the listed principals.
+// ChatProjectRoleDeleted removes an entry.
+type UpdateChatProjectACL struct {
+	UserRoles  map[string]ChatProjectRole `json:"user_roles,omitempty"`
+	GroupRoles map[string]ChatProjectRole `json:"group_roles,omitempty"`
+}
+
+// ChatProjectInstructions are instructions added to the system prompt of
+// every chat in a project, except chats whose owner can no longer use the
+// project. A project without instructions has an empty Instructions
+// string and nil UpdatedBy and UpdatedAt.
+type ChatProjectInstructions struct {
+	ProjectID    uuid.UUID `json:"project_id" format:"uuid"`
+	Instructions string    `json:"instructions"`
+	// The user who last changed the instructions. It is nil when the instructions
+	// are unset or the user was deleted.
+	UpdatedBy *MinimalUser `json:"updated_by"`
+	UpdatedAt *time.Time   `json:"updated_at" format:"date-time"`
+}
+
+// UpdateChatProjectInstructionsRequest sets a project's instructions. Use
+// DeleteChatProjectInstructions to clear them.
+type UpdateChatProjectInstructionsRequest struct {
+	Instructions string `json:"instructions"`
+}
+
+// ChatProjectMemory is a durable memory shared by chats in a project.
+type ChatProjectMemory struct {
+	ID                uuid.UUID `json:"id" format:"uuid"`
+	ProjectID         uuid.UUID `json:"project_id" format:"uuid"`
+	OrganizationID    uuid.UUID `json:"organization_id" format:"uuid"`
+	Name              string    `json:"name"`
+	Description       string    `json:"description"`
+	Body              string    `json:"body"`
+	CreatedBy         uuid.UUID `json:"created_by" format:"uuid"`
+	CreatedByUsername string    `json:"created_by_username"`
+	CreatedAt         time.Time `json:"created_at" format:"date-time"`
+}
+
+type CreateChatProjectMemoryRequest struct {
+	Name        string `json:"name" validate:"required"`
+	Description string `json:"description" validate:"required"`
+	Body        string `json:"body" validate:"required"`
 }
 
 // ChatContext reports a chat's pinned workspace context and whether it has
 // drifted from the agent's latest pushed snapshot. The chat stays usable
 // when dirty; refreshing re-pins it to the latest snapshot.
 type ChatContext struct {
-	// Dirty is true when the agent's latest snapshot hash differs from the
-	// chat's pinned hash.
+	// True when the agent's latest snapshot hash differs from the chat's pinned
+	// hash.
 	Dirty bool `json:"dirty"`
-	// DirtySince is when drift was first detected; nil when not dirty.
+	// When drift was first detected, or nil when not dirty.
 	DirtySince *time.Time `json:"dirty_since,omitempty" format:"date-time"`
-	// Error is the snapshot-level error copied from the pinned snapshot
-	// (empty when healthy).
+	// The snapshot-level error copied from the pinned snapshot, or empty when
+	// healthy.
 	Error string `json:"error,omitempty"`
-	// Resources is the chat's pinned context (instruction files and
-	// skills) the prompt is built from, metadata only (no bodies). It is
-	// populated only on the single-chat GET response; list and watch
-	// payloads leave it nil to stay lightweight.
+	// The chat's pinned workspace-context inventory, metadata only (no bodies). It
+	// is populated only on the single-chat GET response. List and watch payloads
+	// leave it nil to stay lightweight.
 	Resources []ChatContextResource `json:"resources,omitempty"`
 }
 
-// ChatContextResourceKind classifies a pinned context resource the prompt
-// uses. Only the kinds that contribute to the prompt are reported.
+// ChatContextResourceKind classifies a pinned workspace-context resource.
 type ChatContextResourceKind string
 
 const (
@@ -182,32 +449,35 @@ const (
 	ChatContextResourceKindSkill           ChatContextResourceKind = "skill"
 	ChatContextResourceKindMCPConfig       ChatContextResourceKind = "mcp_config"
 	ChatContextResourceKindMCPServer       ChatContextResourceKind = "mcp_server"
+	ChatContextResourceKindACPHarness      ChatContextResourceKind = "acp_harness"
 )
 
-// ChatContextResource is one pinned workspace-context resource the chat's
-// prompt is built from. It is metadata only; bodies are omitted. Reported
+// ChatContextResource is one resource in the chat's pinned workspace-context
+// inventory. It is metadata only; bodies are omitted. Reported
 // only on the single-chat GET response.
 type ChatContextResource struct {
-	// Source is the resource locator: the canonical file path for an
-	// instruction file, the skill directory for a skill, the file path for
-	// an MCP config, or the server name for an MCP server.
+	// The resource locator: the canonical file path for an instruction file, the
+	// skill directory for a skill, the file path for an MCP config, the server
+	// name for an MCP server, or an ACP harness slug.
 	Source string                  `json:"source"`
 	Kind   ChatContextResourceKind `json:"kind"`
-	// SizeBytes is the original payload size in bytes.
+	// The configuration directory for an ACP harness.
+	SourcePath string `json:"source_path,omitempty"`
+	// The original payload size in bytes.
 	SizeBytes int64 `json:"size_bytes"`
-	// SkillName and SkillDescription are populated only for skill kinds.
+	// Populated only for skill kinds, as is `skill_description`.
 	SkillName        string `json:"skill_name,omitempty"`
 	SkillDescription string `json:"skill_description,omitempty"`
-	// Tools lists the tools exposed by an MCP server. Populated only for the
-	// mcp_server kind; nil otherwise.
+	// Lists the tools exposed by an MCP server. Populated only for the mcp_server
+	// kind. Nil otherwise.
 	Tools []ChatContextTool `json:"tools,omitempty"`
-	// Status is the resource's health. Non-ok resources (invalid, unreadable,
-	// oversize, excluded) are still reported so the UI can surface why a
-	// resource was dropped from the prompt instead of silently omitting it;
-	// their body-specific fields (skill name, tools) are empty.
+	// The resource's health. Non-ok resources (invalid, unreadable, oversize,
+	// excluded) are still reported so the UI can surface why a resource was
+	// dropped from the prompt instead of silently omitting it. Their body-specific
+	// fields (skill name, tools) are empty.
 	Status ChatContextResourceStatus `json:"status"`
-	// Error explains a non-ok Status; empty when healthy. May also carry a
-	// non-fatal warning when Status is ok.
+	// Explains a non-ok `status`. Empty when healthy. May also carry a non-fatal
+	// warning when `status` is ok.
 	Error string `json:"error,omitempty"`
 }
 
@@ -226,10 +496,10 @@ const (
 // ChatContextTool is one tool exposed by a pinned MCP server, reported on the
 // single-chat GET response. Metadata only; the input schema is omitted.
 type ChatContextTool struct {
-	// Name is the tool name with the `<server>__` prefix the agent adds
-	// stripped, so it reads as the server exposes it.
+	// The tool name with the `<server>__` prefix the agent adds stripped, so it
+	// reads as the server exposes it.
 	Name string `json:"name"`
-	// Description is the tool's human-readable summary; may be empty.
+	// The tool's human-readable summary, which may be empty.
 	Description string `json:"description,omitempty"`
 }
 
@@ -245,6 +515,13 @@ type ChatFileMetadata struct {
 	CreatedAt      time.Time `json:"created_at" format:"date-time"`
 }
 
+// ChatACPTranscriptMessage is a workspace-local ACP message returned by
+// acp_wait_agent without database message metadata.
+type ChatACPTranscriptMessage struct {
+	Role    ChatMessageRole   `json:"role"`
+	Content []ChatMessagePart `json:"content"`
+}
+
 // ChatMessage represents a single message in a chat.
 type ChatMessage struct {
 	ID            int64             `json:"id"`
@@ -255,13 +532,23 @@ type ChatMessage struct {
 	Role          ChatMessageRole   `json:"role"`
 	Content       []ChatMessagePart `json:"content,omitempty"`
 	Usage         *ChatMessageUsage `json:"usage,omitempty"`
+	// The ID of the queued message this message was promoted from. It matches
+	// ChatQueuedMessage.ID in the response that queued the message. It is nil when
+	// the message was not promoted from the queue (edits create a new message
+	// without it) or when a server version that did not record the link created
+	// it.
+	QueuedMessageID *int64 `json:"queued_message_id,omitempty"`
+	// AutomationID is the chat automation whose run sent this message.
+	AutomationID *uuid.UUID `json:"automation_id,omitempty" format:"uuid"`
 }
 
 // ChatMessageUsage contains token usage information for a chat message.
 type ChatMessageUsage struct {
-	InputTokens         *int64 `json:"input_tokens,omitempty"`
-	OutputTokens        *int64 `json:"output_tokens,omitempty"`
-	TotalTokens         *int64 `json:"total_tokens,omitempty"`
+	InputTokens  *int64 `json:"input_tokens,omitempty"`
+	OutputTokens *int64 `json:"output_tokens,omitempty"`
+	TotalTokens  *int64 `json:"total_tokens,omitempty"`
+	// Counts reasoning, which `output_tokens` already includes, so do not add the
+	// two.
 	ReasoningTokens     *int64 `json:"reasoning_tokens,omitempty"`
 	CacheCreationTokens *int64 `json:"cache_creation_tokens,omitempty"`
 	CacheReadTokens     *int64 `json:"cache_read_tokens,omitempty"`
@@ -283,15 +570,20 @@ const (
 type ChatMessagePartType string
 
 const (
-	ChatMessagePartTypeText          ChatMessagePartType = "text"
-	ChatMessagePartTypeReasoning     ChatMessagePartType = "reasoning"
-	ChatMessagePartTypeToolCall      ChatMessagePartType = "tool-call"
-	ChatMessagePartTypeToolResult    ChatMessagePartType = "tool-result"
-	ChatMessagePartTypeSource        ChatMessagePartType = "source"
-	ChatMessagePartTypeFile          ChatMessagePartType = "file"
-	ChatMessagePartTypeFileReference ChatMessagePartType = "file-reference"
-	ChatMessagePartTypeContextFile   ChatMessagePartType = "context-file"
-	ChatMessagePartTypeSkill         ChatMessagePartType = "skill"
+	ChatMessagePartTypeText                   ChatMessagePartType = "text"
+	ChatMessagePartTypeReasoning              ChatMessagePartType = "reasoning"
+	ChatMessagePartTypeToolCall               ChatMessagePartType = "tool-call"
+	ChatMessagePartTypeToolResult             ChatMessagePartType = "tool-result"
+	ChatMessagePartTypeSource                 ChatMessagePartType = "source"
+	ChatMessagePartTypeFile                   ChatMessagePartType = "file"
+	ChatMessagePartTypeFileReference          ChatMessagePartType = "file-reference"
+	ChatMessagePartTypeContextFile            ChatMessagePartType = "context-file"
+	ChatMessagePartTypeSkill                  ChatMessagePartType = "skill"
+	ChatMessagePartTypeWorkspaceFileReference ChatMessagePartType = "workspace-file-reference"
+	// ChatMessagePartTypeSkillInvocation is a skill the user attached to
+	// a message. The server loads the skill body when the message is sent
+	// and renders it into the user's prompt.
+	ChatMessagePartTypeSkillInvocation ChatMessagePartType = "skill-invocation"
 	// ChatMessagePartTypeHookContext is model context injected into a user
 	// prompt by a lifecycle hook. It is included in model prompt assembly
 	// and stripped from every client-facing conversion; the server rejects
@@ -315,6 +607,8 @@ func AllChatMessagePartTypes() []ChatMessagePartType {
 		ChatMessagePartTypeFileReference,
 		ChatMessagePartTypeContextFile,
 		ChatMessagePartTypeSkill,
+		ChatMessagePartTypeWorkspaceFileReference,
+		ChatMessagePartTypeSkillInvocation,
 		ChatMessagePartTypeHookContext,
 		ChatMessagePartTypeHookNotice,
 	}
@@ -346,20 +640,22 @@ func AllChatMessagePartTypes() []ChatMessagePartType {
 type ChatMessagePart struct {
 	Type              ChatMessagePartType `json:"type"`
 	Text              string              `json:"text" variants:"text,reasoning,hook-notice"`
-	ToolCallID        string              `json:"tool_call_id,omitempty" variants:"tool-call?,tool-result?"`
+	ToolCallID        string              `json:"tool_call_id,omitempty" variants:"tool-call?,tool-result?,source?"`
 	ToolName          string              `json:"tool_name,omitempty" variants:"tool-call?,tool-result?"`
 	MCPServerConfigID uuid.NullUUID       `json:"mcp_server_config_id,omitempty" format:"uuid" variants:"tool-call?,tool-result?"`
 	Args              json.RawMessage     `json:"args,omitempty" variants:"tool-call?"`
 	ArgsDelta         string              `json:"args_delta,omitempty" variants:"tool-call?"`
-	// ParsedCommands holds parsed programs from an execute tool call's
-	// shell command, one entry per simple command in source order. Each
-	// entry is [program] or [program, arg] where arg is the first non-flag
-	// positional argument. Program names are normalized to their base
-	// name (e.g. /usr/bin/go becomes go). Only populated when ToolName
-	// is "execute" and the command parses successfully; nil otherwise.
-	ParsedCommands [][]string      `json:"parsed_commands,omitempty" variants:"tool-call?"`
+	// Holds parsed programs from an execute tool call's shell command, one entry
+	// per simple command in source order. Each entry is [program] or [program,
+	// arg] where arg is the first non-flag positional argument. Program names are
+	// normalized to their base name (e.g. /usr/bin/go becomes go). Only populated
+	// when `tool_name` is "execute" and the command parses successfully. Nil
+	// otherwise.
+	ParsedCommands [][]string `json:"parsed_commands,omitempty" variants:"tool-call?"`
+	// The tool output, which can be any JSON value.
 	Result         json.RawMessage `json:"result,omitempty" variants:"tool-result?"`
 	ResultDelta    string          `json:"result_delta,omitempty" variants:"tool-result?"`
+	ReasoningDelta string          `json:"reasoning_delta,omitempty" variants:"tool-result?"`
 	ResultReset    bool            `json:"result_reset,omitempty" variants:"tool-result?"`
 	IsError        bool            `json:"is_error,omitempty" variants:"tool-result?"`
 	IsMedia        bool            `json:"is_media,omitempty" variants:"tool-result?"`
@@ -368,89 +664,128 @@ type ChatMessagePart struct {
 	Title          string          `json:"title,omitempty" variants:"source?"`
 	MediaType      string          `json:"media_type" variants:"file"`
 	Name           string          `json:"name,omitempty" variants:"file?"`
-	Data           []byte          `json:"data,omitempty" variants:"file?"`
-	FileID         uuid.NullUUID   `json:"file_id,omitempty" format:"uuid" variants:"file?"`
-	FileName       string          `json:"file_name" variants:"file-reference"`
-	StartLine      int             `json:"start_line" variants:"file-reference"`
-	EndLine        int             `json:"end_line" variants:"file-reference"`
+	// Data holds an inline file's bytes, which JSON carries as a base64 string.
+	Data      []byte        `json:"data,omitempty" swaggertype:"string" format:"byte" variants:"file?"`
+	FileID    uuid.NullUUID `json:"file_id,omitempty" format:"uuid" variants:"file?"`
+	FileName  string        `json:"file_name" variants:"file-reference"`
+	StartLine int           `json:"start_line" variants:"file-reference"`
+	EndLine   int           `json:"end_line" variants:"file-reference"`
 	// The code content from the diff that was commented on.
 	Content string `json:"content" variants:"file-reference"`
-	// ProviderMetadata holds provider-specific response metadata
-	// (e.g. Anthropic cache control hints) as raw JSON. Internal
-	// only: stripped by db2sdk before API responses.
-	ProviderMetadata json.RawMessage `json:"provider_metadata,omitempty" typescript:"-"`
-	// ProviderExecuted indicates the tool call was executed by
-	// the provider (e.g. Anthropic computer use).
+	// Holds provider-specific response metadata (e.g. Anthropic cache control
+	// hints) as raw JSON. Internal only: stripped by db2sdk before API responses.
+	ProviderMetadata json.RawMessage `json:"provider_metadata,omitempty" typescript:"-" swaggerignore:"true"`
+	// Records the provider that produced a reasoning part, because a model
+	// config's provider can change after the message was written. Internal only:
+	// stripped before API responses.
+	ProviderIdentity string `json:"provider_identity,omitempty" typescript:"-" swaggerignore:"true"`
+	// Records the model that produced a reasoning part, because a model config's
+	// model can change after the message was written. Internal only: stripped
+	// before API responses.
+	ProviderModel string `json:"provider_model,omitempty" typescript:"-" swaggerignore:"true"`
+	// Records whether a reasoning part was produced with the deployment's
+	// credential or the user's personal API key, because encrypted reasoning only
+	// decrypts for the organization behind that credential. Internal only:
+	// stripped before API responses.
+	ProviderCredential string `json:"provider_credential,omitempty" typescript:"-" swaggerignore:"true"`
+	// Records how many times the provider had rejected the chat's encrypted
+	// reasoning from this provider, model, and credential before this reasoning
+	// part was produced. A step that produced no reasoning after a rejection
+	// records its epoch, provider, model, and credential on its first part
+	// instead. Internal only: stripped before API responses.
+	ReasoningEpoch int `json:"reasoning_epoch,omitempty" typescript:"-" swaggerignore:"true"`
+	// Indicates the tool call was executed by the provider (e.g. Anthropic
+	// computer use).
 	ProviderExecuted bool `json:"provider_executed,omitempty" variants:"tool-call?,tool-result?"`
-	// HookRewritten indicates that a lifecycle hook replaced model-proposed tool input.
+	// Indicates that a lifecycle hook replaced model-proposed tool input.
 	HookRewritten bool `json:"hook_rewritten,omitempty" variants:"tool-call?"`
-	// CreatedAt is the timestamp this part carries. The semantics
-	// depend on the part type: for tool-call and tool-result parts
-	// it is the time the call was emitted or the result was
-	// produced (tool duration is the result's created_at minus the
-	// call's created_at); for reasoning parts it is the time
-	// reasoning started streaming.
+	// Marks assistant text that the model labeled as commentary on its work rather
+	// than its answer. Only providers that label their output set it.
+	Narration bool `json:"narration,omitempty" variants:"text?"`
+	// The timestamp this part carries. The semantics depend on the part type. For
+	// tool-call and tool-result parts it is the time the call was emitted or the
+	// result was produced (tool duration is the result's created_at minus the
+	// call's created_at). For reasoning parts it is the time reasoning started
+	// streaming.
 	CreatedAt *time.Time `json:"created_at,omitempty" format:"date-time" variants:"tool-call?,tool-result?,reasoning?"`
-	// CompletedAt is the time a reasoning part finished streaming,
-	// so reasoning duration can be computed as completed_at minus
-	// created_at. For interrupted reasoning, this is the
-	// interruption time. Absent when reasoning timestamp data was
-	// not recorded (e.g. messages persisted before this feature
-	// was added).
+	// The time a reasoning part finished streaming, so reasoning duration can be
+	// computed as completed_at minus created_at. For interrupted reasoning, this
+	// is the interruption time. Absent when reasoning timestamp data was not
+	// recorded (e.g. messages persisted before this feature was added).
 	CompletedAt *time.Time `json:"completed_at,omitempty" format:"date-time" variants:"reasoning?"`
-	// ContextFilePath is the absolute path of a file loaded into
-	// the LLM context (e.g. an AGENTS.md instruction file).
+	// The absolute path of a file loaded into the LLM context (e.g. an AGENTS.md
+	// instruction file).
 	ContextFilePath string `json:"context_file_path" variants:"context-file"`
-	// ContextFileContent holds the file content sent to the LLM.
-	// Internal only: stripped before API responses to keep
-	// payloads small. The backend reads it when building the
+	// Holds the file content sent to the LLM. Internal only: stripped before API
+	// responses to keep payloads small. The backend reads it when building the
 	// prompt via partsToMessageParts.
 	ContextFileContent string `json:"context_file_content,omitempty" typescript:"-"`
-	// ContextFileTruncated indicates the file exceeded the 64KiB
-	// instruction file limit and was truncated.
+	// Indicates the file exceeded the 64KiB instruction file limit and was
+	// truncated.
 	ContextFileTruncated bool `json:"context_file_truncated,omitempty" variants:"context-file?"`
-	// ContextFileAgentID is the workspace agent that provided
-	// this context file. Used to detect when the agent changes
-	// (e.g. workspace rebuilt) so instruction files can be
+	// The workspace agent that provided this context file. Used to detect when the
+	// agent changes (e.g. workspace rebuilt) so instruction files can be
 	// re-persisted with fresh content.
 	ContextFileAgentID uuid.NullUUID `json:"context_file_agent_id,omitempty" format:"uuid" variants:"context-file?"`
-	// ContextFileOS is the operating system of the workspace
-	// agent. Internal only: used during prompt expansion so
-	// the LLM knows the OS even on turns where InsertSystem
-	// is not called.
+	// The operating system of the workspace agent. Internal only: used during
+	// prompt expansion so the LLM knows the OS even on turns where InsertSystem is
+	// not called.
 	ContextFileOS string `json:"context_file_os,omitempty" typescript:"-"`
-	// ContextFileDirectory is the working directory of the
-	// workspace agent. Internal only: same purpose as
-	// ContextFileOS.
+	// The working directory of the workspace agent. Internal only: same purpose as
+	// `context_file_os`.
 	ContextFileDirectory string `json:"context_file_directory,omitempty" typescript:"-"`
-	// SkillName is the kebab-case name of a discovered skill
-	// from the workspace's .agents/skills/ directory.
-	SkillName string `json:"skill_name" variants:"skill"`
-	// SkillDescription is the short description from the skill's
-	// SKILL.md frontmatter.
+	// The kebab-case name of the skill.
+	SkillName string `json:"skill_name" variants:"skill,skill-invocation"`
+	// Where the invoked skill of a skill-invocation part is stored.
+	SkillSource ChatSkillSource `json:"skill_source" variants:"skill-invocation"`
+	// The invoked skill body loaded when the message was sent, so past turns keep
+	// the instructions the model received. Internal only: stripped before API
+	// responses.
+	SkillBody string `json:"skill_body,omitempty" typescript:"-" swaggerignore:"true"`
+	// The short description from the skill's SKILL.md frontmatter.
 	SkillDescription string `json:"skill_description,omitempty" variants:"skill?"`
-	// SkillDir is the absolute path to the skill directory inside
-	// the workspace filesystem. Internal only: used by
-	// read_skill/read_skill_file tools to locate skill files.
+	// The absolute path to the skill directory inside the workspace filesystem.
+	// Internal only: used by read_skill/read_skill_file tools to locate skill
+	// files, and shown to the model for an invoked workspace skill so it can run
+	// the skill's scripts.
 	SkillDir string `json:"skill_dir,omitempty" typescript:"-"`
-	// ContextFileSkillMetaFile is the basename of the skill
-	// meta file (e.g. "SKILL.md") at the time of persistence.
-	// Internal only: restored on subsequent turns so the
-	// read_skill tool uses the correct filename even when the
-	// agent configured a non-default value.
+	// The workspace whose filesystem holds the `skill_dir` of an invoked workspace
+	// skill. Internal only: the prompt shows `skill_dir` only while the chat stays
+	// bound to this workspace.
+	SkillWorkspaceID uuid.UUID `json:"skill_workspace_id,omitzero" format:"uuid" typescript:"-" swaggerignore:"true"`
+	// The basename of the skill meta file (e.g. "SKILL.md") at the time of
+	// persistence. Internal only: restored on subsequent turns so the read_skill
+	// tool uses the correct filename even when the agent configured a non-default
+	// value.
 	ContextFileSkillMetaFile string `json:"context_file_skill_meta_file,omitempty" typescript:"-"`
+	// The absolute path of a workspace upload. The bytes live on the workspace
+	// filesystem, and only metadata is persisted on the message.
+	WorkspaceFilePath string `json:"workspace_file_path" variants:"workspace-file-reference"`
+	// The sanitized basename of a workspace upload.
+	WorkspaceFileName string `json:"workspace_file_name" variants:"workspace-file-reference"`
+	// The byte size of a workspace upload.
+	WorkspaceFileSize int64 `json:"workspace_file_size" variants:"workspace-file-reference"`
+	// The best-effort declared MIME type.
+	WorkspaceFileMediaType string `json:"workspace_file_media_type,omitempty" variants:"workspace-file-reference?"`
+	// Identifies the workspace whose filesystem holds the uploaded bytes.
+	// References are only readable while the chat stays bound to that workspace.
+	WorkspaceFileWorkspaceID uuid.UUID `json:"workspace_file_workspace_id" format:"uuid" variants:"workspace-file-reference"`
 }
 
 // StripInternal removes internal-only fields that must not be
 // sent to API clients. Call before publishing via REST or SSE.
 //
-// Note: ArgsDelta, ResultDelta, and ResultReset are intentionally preserved.
-// They are streaming-only fields consumed by the frontend via SSE
-// message_part events. ArgsDelta is produced by processStepStream in
-// chatloop; ResultDelta and ResultReset are produced by the advisor
-// streaming callbacks in chatd.
+// Note: ArgsDelta, ResultDelta, ReasoningDelta, and ResultReset are
+// intentionally preserved. They are streaming-only fields consumed by the
+// frontend via WebSocket message_part events. ArgsDelta is produced by
+// chatloop; ResultDelta, ReasoningDelta, and ResultReset are produced by
+// the advisor streaming callbacks.
 func (p *ChatMessagePart) StripInternal() {
 	p.ProviderMetadata = nil
+	p.ProviderIdentity = ""
+	p.ProviderModel = ""
+	p.ProviderCredential = ""
+	p.ReasoningEpoch = 0
 	if p.FileID.Valid {
 		p.Data = nil
 	}
@@ -458,7 +793,9 @@ func (p *ChatMessagePart) StripInternal() {
 	p.ContextFileOS = ""
 	p.ContextFileDirectory = ""
 	p.SkillDir = ""
+	p.SkillWorkspaceID = uuid.Nil
 	p.ContextFileSkillMetaFile = ""
+	p.SkillBody = ""
 }
 
 // ChatMessageText builds a text chat message part.
@@ -517,6 +854,30 @@ func ChatMessageFileReference(fileName string, startLine, endLine int, content s
 	}
 }
 
+// ChatMessageWorkspaceFileReference builds a workspace-file-reference
+// chat message part. The bytes live on the filesystem of workspace
+// workspaceID at path; only metadata is persisted on the message.
+func ChatMessageWorkspaceFileReference(workspaceID uuid.UUID, path, name string, size int64, mediaType string) ChatMessagePart {
+	return ChatMessagePart{
+		Type:                     ChatMessagePartTypeWorkspaceFileReference,
+		WorkspaceFilePath:        path,
+		WorkspaceFileName:        name,
+		WorkspaceFileSize:        size,
+		WorkspaceFileMediaType:   mediaType,
+		WorkspaceFileWorkspaceID: workspaceID,
+	}
+}
+
+// ChatMessageSkillInvocation builds a skill-invocation chat message
+// part without a body; the server loads the body at send time.
+func ChatMessageSkillInvocation(source ChatSkillSource, name string) ChatMessagePart {
+	return ChatMessagePart{
+		Type:        ChatMessagePartTypeSkillInvocation,
+		SkillSource: source,
+		SkillName:   name,
+	}
+}
+
 // ChatMessageSource builds a source chat message part.
 func ChatMessageSource(sourceID, sourceURL, title string) ChatMessagePart {
 	return ChatMessagePart{
@@ -531,9 +892,21 @@ func ChatMessageSource(sourceID, sourceURL, title string) ChatMessagePart {
 type ChatInputPartType string
 
 const (
-	ChatInputPartTypeText          ChatInputPartType = "text"
-	ChatInputPartTypeFile          ChatInputPartType = "file"
-	ChatInputPartTypeFileReference ChatInputPartType = "file-reference"
+	ChatInputPartTypeText                   ChatInputPartType = "text"
+	ChatInputPartTypeFile                   ChatInputPartType = "file"
+	ChatInputPartTypeFileReference          ChatInputPartType = "file-reference"
+	ChatInputPartTypeWorkspaceFileReference ChatInputPartType = "workspace-file-reference"
+	ChatInputPartTypeSkillInvocation        ChatInputPartType = "skill-invocation"
+)
+
+// ChatSkillSource identifies where an invoked skill is stored.
+type ChatSkillSource string
+
+const (
+	ChatSkillSourcePersonal     ChatSkillSource = "personal"
+	ChatSkillSourceOrganization ChatSkillSource = "org"
+	ChatSkillSourceProject      ChatSkillSource = "project"
+	ChatSkillSourceWorkspace    ChatSkillSource = "workspace"
 )
 
 // ChatInputPart is a single user input part for creating a chat.
@@ -548,6 +921,20 @@ type ChatInputPart struct {
 	EndLine   int    `json:"end_line,omitempty"`
 	// The code content from the diff that was commented on.
 	Content string `json:"content,omitempty"`
+	// The following fields are only set when Type is
+	// ChatInputPartTypeWorkspaceFileReference.
+	WorkspaceFilePath      string `json:"workspace_file_path,omitempty"`
+	WorkspaceFileName      string `json:"workspace_file_name,omitempty"`
+	WorkspaceFileSize      int64  `json:"workspace_file_size,omitempty"`
+	WorkspaceFileMediaType string `json:"workspace_file_media_type,omitempty"`
+	// The workspace the file was uploaded to, as returned by the upload endpoint.
+	// It must match the chat's currently bound workspace.
+	WorkspaceFileWorkspaceID uuid.UUID `json:"workspace_file_workspace_id,omitempty" format:"uuid"`
+	// The following fields are only set when Type is
+	// ChatInputPartTypeSkillInvocation. The server loads the skill
+	// as the chat owner when the message is sent.
+	SkillSource ChatSkillSource `json:"skill_source,omitempty"`
+	SkillName   string          `json:"skill_name,omitempty"`
 }
 
 // SubmitToolResultsRequest is the body for POST /chats/{id}/tool-results.
@@ -557,63 +944,130 @@ type SubmitToolResultsRequest struct {
 
 // ToolResult is the client's response to a dynamic tool call.
 type ToolResult struct {
-	ToolCallID string          `json:"tool_call_id"`
-	Output     json.RawMessage `json:"output"`
-	IsError    bool            `json:"is_error"`
+	ToolCallID string `json:"tool_call_id"`
+	// Output is the tool output, which can be any JSON value.
+	Output  json.RawMessage `json:"output"`
+	IsError bool            `json:"is_error"`
 }
+
+// MaxChatTitleRunes is the longest title accepted at creation or rename,
+// counted in Unicode code points after trimming.
+const MaxChatTitleRunes = 200
 
 // CreateChatRequest is the request to create a new chat.
 type CreateChatRequest struct {
-	OrganizationID  uuid.UUID         `json:"organization_id" format:"uuid"`
-	Content         []ChatInputPart   `json:"content"`
+	OrganizationID uuid.UUID `json:"organization_id" format:"uuid"`
+	// Makes another user the chat owner. It defaults to the caller. The chat runs
+	// with the owner's credentials, so setting it requires site-wide authority
+	// over that user.
+	OwnerID *uuid.UUID `json:"owner_id,omitempty" format:"uuid"`
+	// The initial user message. It is optional: when empty, the chat is created
+	// idle with no initial user message and generation starts with the first
+	// message POSTed to `/chats/{chat}/messages`.
+	Content []ChatInputPart `json:"content"`
+	// When set, the title is stored as the user title and automatic title
+	// generation does not run. It is trimmed and must then be non-empty and at
+	// most 200 Unicode code points (MaxChatTitleRunes), else the request fails
+	// with 400. When omitted, the title is derived from the first prompt and may
+	// later be replaced by a generated title.
+	Title           *string           `json:"title,omitempty"`
 	SystemPrompt    string            `json:"system_prompt,omitempty"`
 	WorkspaceID     *uuid.UUID        `json:"workspace_id,omitempty" format:"uuid"`
+	ProjectID       *uuid.UUID        `json:"project_id,omitempty" format:"uuid"`
 	ModelConfigID   *uuid.UUID        `json:"model_config_id,omitempty" format:"uuid"`
 	ReasoningEffort *string           `json:"reasoning_effort,omitempty"`
 	MCPServerIDs    []uuid.UUID       `json:"mcp_server_ids,omitempty" format:"uuid"`
 	Labels          map[string]string `json:"labels,omitempty"`
-	// UnsafeDynamicTools declares client-executed tools that the
-	// LLM can invoke. This API is highly experimental and highly
-	// subject to change.
-	UnsafeDynamicTools []DynamicTool  `json:"unsafe_dynamic_tools,omitempty"`
-	PlanMode           ChatPlanMode   `json:"plan_mode,omitempty"`
-	ClientType         ChatClientType `json:"client_type,omitempty"`
+	// Declares client-executed tools that the LLM can invoke. This API is highly
+	// experimental and highly subject to change.
+	UnsafeDynamicTools []DynamicTool `json:"unsafe_dynamic_tools,omitempty"`
+	// Declares MCP servers by value on this chat, next to the org-configured
+	// servers selected by `mcp_server_ids`. Experimental.
+	InlineMCPServers []InlineMCPServerRequest `json:"inline_mcp_servers,omitempty"`
+	PlanMode         ChatPlanMode             `json:"plan_mode,omitempty"`
+	ClientType       ChatClientType           `json:"client_type,omitempty"`
+}
+
+// InlineMCPServerRequest declares a streamable HTTP MCP server by value on
+// one chat. Headers are never returned. Header values are encrypted at
+// rest when database encryption is configured.
+type InlineMCPServerRequest struct {
+	Slug                string            `json:"slug"`
+	URL                 string            `json:"url"`
+	Headers             map[string]string `json:"headers,omitempty"`
+	ToolAllowList       []string          `json:"tool_allow_list,omitempty"`
+	ToolDenyList        []string          `json:"tool_deny_list,omitempty"`
+	AllowInSubagents    bool              `json:"allow_in_subagents,omitempty"`
+	ForwardCoderHeaders bool              `json:"forward_coder_headers,omitempty"`
+}
+
+// InlineMCPServer is the redacted view of an inline MCP server.
+type InlineMCPServer struct {
+	ID   uuid.UUID `json:"id" format:"uuid"`
+	Slug string    `json:"slug"`
+	// Empty unless the chat owner makes the request.
+	URL                 string    `json:"url"`
+	HasCustomHeaders    bool      `json:"has_custom_headers"`
+	ToolAllowList       []string  `json:"tool_allow_list"`
+	ToolDenyList        []string  `json:"tool_deny_list"`
+	AllowInSubagents    bool      `json:"allow_in_subagents"`
+	ForwardCoderHeaders bool      `json:"forward_coder_headers"`
+	CreatedAt           time.Time `json:"created_at" format:"date-time"`
+	UpdatedAt           time.Time `json:"updated_at" format:"date-time"`
 }
 
 // UpdateChatRequest is the request to update a chat.
 type UpdateChatRequest struct {
+	// When set, the title is stored as the user title even when its text is
+	// unchanged, so a generated title never replaces it afterwards. It is
+	// validated like CreateChatRequest.Title.
 	Title       *string    `json:"title,omitempty"`
 	Archived    *bool      `json:"archived,omitempty"`
 	WorkspaceID *uuid.UUID `json:"workspace_id,omitempty" format:"uuid"`
-	// PinOrder controls the chat's pinned state and position.
+	// Moves a root chat, and with it its subagent chats.
+	// - nil: no change.
+	// - uuid.Nil: remove the chat from its project.
+	// - other: move the chat into that project. The chat's owner must own
+	//   the project or have it shared with them, and the project must be
+	//   in the chat's organization.
+	// The server returns 409 while the chat or a subagent chat is not idle.
+	ProjectID *uuid.UUID `json:"project_id,omitempty" format:"uuid"`
+	// Controls the chat's pinned state and position.
 	// - nil: no change to pin state.
 	// - 0: unpin the chat.
-	// - >0 (chat is unpinned): pin the chat, appending it to
+	// - `>0` (chat is unpinned): pin the chat, appending it to
 	//   the end of the pinned list. The specific value is
-	//   ignored; the server assigns the next available position.
-	// - >0 (chat is already pinned): move the chat to the
+	//   ignored, and the server assigns the next available position.
+	// - `>0` (chat is already pinned): move the chat to the
 	//   requested position, shifting neighbors as needed. The
 	//   value is clamped to [1, pinned_count].
 	PinOrder *int32             `json:"pin_order,omitempty"`
 	Labels   *map[string]string `json:"labels,omitempty"`
-	// PlanMode switches the chat's persistent plan mode.
-	// nil: no change, ptr to "plan": enable, ptr to "": clear.
+	// Moves the owner's read cursor, which drives `has_unread`.
+	// - nil: no change.
+	// - true: mark every existing message as read.
+	// - false: clear the cursor so the chat reads as unread again.
+	//
+	// The cursor is owner-scoped, so only the chat owner may set this.
+	// Opening a chat's stream marks it read, so marking the chat the
+	// owner is currently viewing as unread does not persist.
+	Read *bool `json:"read,omitempty"`
+	// Switches the chat's persistent plan mode. nil: no change, ptr to "plan":
+	// enable, ptr to "": clear.
 	PlanMode *ChatPlanMode `json:"plan_mode,omitempty"`
 }
 
-// ChatBusyBehavior controls what happens when a user sends a message
-// while the chat is already processing.
+// ChatBusyBehavior controls when a message sent to a busy chat reaches
+// the model. A waiting chat receives the message at once for every value.
 type ChatBusyBehavior string
 
 const (
-	// ChatBusyBehaviorQueue queues the message for processing after
-	// the current run finishes.
+	// ChatBusyBehaviorSteer delivers the message before the next model
+	// call. This is the default.
+	ChatBusyBehaviorSteer ChatBusyBehavior = "steer"
+	// ChatBusyBehaviorQueue delivers the message after the active turn
+	// ends.
 	ChatBusyBehaviorQueue ChatBusyBehavior = "queue"
-	// ChatBusyBehaviorInterrupt queues the message and interrupts
-	// the active run. The partial assistant response is persisted
-	// before the queued message is promoted, preserving correct
-	// conversation order.
-	ChatBusyBehaviorInterrupt ChatBusyBehavior = "interrupt"
 )
 
 // ChatPlanMode represents the persistent plan mode state of a chat.
@@ -626,12 +1080,17 @@ const (
 
 // CreateChatMessageRequest is the request to add a message to a chat.
 type CreateChatMessageRequest struct {
-	Content       []ChatInputPart  `json:"content"`
-	ModelConfigID *uuid.UUID       `json:"model_config_id,omitempty" format:"uuid"`
-	MCPServerIDs  *[]uuid.UUID     `json:"mcp_server_ids,omitempty" format:"uuid"`
-	BusyBehavior  ChatBusyBehavior `json:"busy_behavior,omitempty" enums:"queue,interrupt"`
-	// PlanMode switches the chat's persistent plan mode.
-	// nil: no change, ptr to "plan": enable, ptr to "": clear.
+	Content       []ChatInputPart `json:"content"`
+	ModelConfigID *uuid.UUID      `json:"model_config_id,omitempty" format:"uuid"`
+	MCPServerIDs  *[]uuid.UUID    `json:"mcp_server_ids,omitempty" format:"uuid"`
+	// Replaces the inline MCP servers. nil: no change, empty: remove all.
+	InlineMCPServers *[]InlineMCPServerRequest `json:"inline_mcp_servers,omitempty"`
+	// Controls when the message reaches the agent if the chat is busy. "steer",
+	// the default, delivers it before the next model call. "queue" delivers it
+	// after the active turn ends.
+	BusyBehavior ChatBusyBehavior `json:"busy_behavior,omitempty"`
+	// Switches the chat's persistent plan mode. nil: no change, ptr to "plan":
+	// enable, ptr to "": clear.
 	PlanMode        *ChatPlanMode `json:"plan_mode,omitempty"`
 	ReasoningEffort *string       `json:"reasoning_effort,omitempty"`
 }
@@ -639,23 +1098,24 @@ type CreateChatMessageRequest struct {
 // EditChatMessageRequest is the request to edit a user message in a chat.
 type EditChatMessageRequest struct {
 	Content []ChatInputPart `json:"content"`
-	// ModelConfigID, when set, overrides the model used for the
-	// replacement user message and the assistant turn that follows.
-	// When nil the original message's model is preserved.
+	// When set, overrides the model used for the replacement user message and the
+	// assistant turn that follows. When nil the original message's model is
+	// preserved.
 	ModelConfigID   *uuid.UUID `json:"model_config_id,omitempty" format:"uuid"`
 	ReasoningEffort *string    `json:"reasoning_effort,omitempty"`
-	// MCPServerIDs, when set, replaces the chat's MCP server selection
-	// before the replacement turn runs. When nil the current selection
-	// is preserved.
+	// When set, replaces the chat's MCP server selection before the replacement
+	// turn runs. When nil the current selection is preserved.
 	MCPServerIDs *[]uuid.UUID `json:"mcp_server_ids,omitempty" format:"uuid"`
 }
 
 // CreateChatMessageResponse is the response from adding a message to a chat.
 type CreateChatMessageResponse struct {
 	Message *ChatMessage `json:"message,omitempty"`
-	// Messages contains all user-visible messages inserted by the send, in
-	// insertion order. A queued send on an errored chat may promote the
-	// previous queue head, so clients must upsert the full batch.
+	// Contains all user-visible messages inserted by the send, in insertion order.
+	// A send to an errored or paused chat can also insert queued messages: a
+	// steer send inserts the queued steer messages before the new message, and a
+	// queue send to an errored chat inserts the steer lane, or the first queue
+	// message when that lane is empty. Clients must upsert the full batch.
 	Messages      []ChatMessage      `json:"messages,omitempty"`
 	QueuedMessage *ChatQueuedMessage `json:"queued_message,omitempty"`
 	Queued        bool               `json:"queued"`
@@ -665,13 +1125,13 @@ type CreateChatMessageResponse struct {
 // EditChatMessageResponse is the response from editing a message in a chat.
 type EditChatMessageResponse struct {
 	Message ChatMessage `json:"message"`
-	// Messages holds every user-visible message inserted by the edit, in
-	// insertion order. Hook-generated suffix messages may follow Message,
-	// so clients must upsert the full batch.
+	// Holds every user-visible message inserted by the edit, in insertion order.
+	// Hook-generated suffix messages may follow `message`, so clients must upsert
+	// the full batch.
 	Messages []ChatMessage `json:"messages,omitempty"`
-	// DeletedMessageIDs holds the IDs of previously visible messages the
-	// edit removed, including stale hook notices from the edited turn.
-	// Clients should drop them from local caches.
+	// Holds the IDs of previously visible messages the edit removed, including
+	// stale hook notices from the edited turn. Clients should drop them from local
+	// caches.
 	DeletedMessageIDs []int64  `json:"deleted_message_ids,omitempty"`
 	Warnings          []string `json:"warnings,omitempty"`
 }
@@ -691,11 +1151,42 @@ type ChatFileDownloadURLResponse struct {
 	MimeType  string    `json:"mime_type"`
 }
 
+// UploadChatWorkspaceFileResponse describes a file uploaded to a
+// chat's workspace filesystem.
+type UploadChatWorkspaceFileResponse struct {
+	// The absolute path of the file on the workspace.
+	Path string `json:"path"`
+	// The final basename of the uploaded file.
+	Name string `json:"name"`
+	// The number of bytes written to the workspace.
+	Size int64 `json:"size"`
+	// The client-declared content type for display.
+	MediaType string `json:"media_type"`
+	// The workspace whose filesystem received the bytes. Message parts referencing
+	// this upload must carry it.
+	WorkspaceID uuid.UUID `json:"workspace_id" format:"uuid"`
+}
+
 // ChatMessagesResponse contains the messages and queued messages for a chat.
 type ChatMessagesResponse struct {
-	Messages       []ChatMessage       `json:"messages"`
+	Messages []ChatMessage `json:"messages"`
+	// QueuedMessages lists the queued messages in delivery order: steer
+	// messages first, then queue messages.
 	QueuedMessages []ChatQueuedMessage `json:"queued_messages"`
 	HasMore        bool                `json:"has_more"`
+	// The ID of the user prompt that starts the turn containing the page's oldest
+	// message. Omitted for after_id-only polls and when no prompt is at or before
+	// that message.
+	TurnStartID *int64 `json:"turn_start_id,omitempty"`
+	// SnapshotVersion is the chat's snapshot version, a number that the
+	// server increases each time it changes the chat's messages, queue or
+	// status. The server sets it only when the request has neither
+	// before_id nor after_id. Pass it as the stream's snapshot_version
+	// parameter. The server reads this version before the page's messages
+	// and queued messages, so the page can include changes made at a
+	// higher version. The stream can send changes that are already in the
+	// page.
+	SnapshotVersion int64 `json:"snapshot_version,omitempty"`
 }
 
 // ChatPrompt is a single user-authored prompt in a chat, returned by
@@ -715,6 +1206,54 @@ type ChatPromptsResponse struct {
 	Prompts []ChatPrompt `json:"prompts"`
 }
 
+// ChatAttachment is a file part of a chat message, returned by
+// GET /api/v2/chats/{chat}/attachments.
+type ChatAttachment struct {
+	MessageID int64 `json:"message_id"`
+	// The file part's position in the message content the messages endpoint
+	// returns.
+	PartIndex int                `json:"part_index"`
+	Role      ChatAttachmentRole `json:"role"`
+	// The user who posted the message. Absent when the message has no
+	// author, such as one the agent wrote.
+	CreatedBy *uuid.UUID         `json:"created_by,omitempty" format:"uuid"`
+	File      ChatAttachmentFile `json:"file"`
+}
+
+// ChatAttachmentRole is the role of the message that holds an attachment.
+// The attachments endpoint lists only user and assistant messages.
+type ChatAttachmentRole string
+
+const (
+	ChatAttachmentRoleUser      ChatAttachmentRole = "user"
+	ChatAttachmentRoleAssistant ChatAttachmentRole = "assistant"
+)
+
+// ChatAttachmentFileType is the part type of a ChatAttachmentFile, which
+// is always a file part.
+type ChatAttachmentFileType string
+
+const ChatAttachmentFileTypeFile ChatAttachmentFileType = "file"
+
+// ChatAttachmentFile holds the fields of a file part, the only part type
+// the attachments endpoint returns.
+type ChatAttachmentFile struct {
+	Type      ChatAttachmentFileType `json:"type"`
+	MediaType string                 `json:"media_type"`
+	Name      string                 `json:"name,omitempty"`
+	// Holds an inline file's bytes, which JSON carries as a base64 string.
+	Data []byte `json:"data,omitempty" swaggertype:"string" format:"byte"`
+	// Omitted, not null, for an inline file.
+	FileID uuid.NullUUID `json:"file_id,omitzero" format:"uuid"`
+}
+
+// ChatAttachmentsResponse is the payload of
+// GET /api/v2/chats/{chat}/attachments. Attachments are returned newest
+// first.
+type ChatAttachmentsResponse struct {
+	Attachments []ChatAttachment `json:"attachments"`
+}
+
 // ChatModelProviderUnavailableReason explains why a provider cannot be used.
 type ChatModelProviderUnavailableReason string
 
@@ -728,7 +1267,7 @@ const (
 // ChatUnsupportedProvider is a configured provider the Agents harness cannot
 // use.
 type ChatUnsupportedProvider struct {
-	// Provider is the provider type, e.g. "copilot".
+	// The provider type, e.g. "copilot".
 	Provider    string `json:"provider"`
 	DisplayName string `json:"display_name"`
 }
@@ -746,6 +1285,18 @@ type ChatSystemPromptResponse struct {
 type UpdateChatSystemPromptRequest struct {
 	SystemPrompt               string `json:"system_prompt"`
 	IncludeDefaultSystemPrompt *bool  `json:"include_default_system_prompt,omitempty"`
+}
+
+// OrganizationChatSystemPromptResponse is the response body for the
+// organization chat system prompt endpoint.
+type OrganizationChatSystemPromptResponse struct {
+	SystemPrompt string `json:"system_prompt"`
+}
+
+// UpdateOrganizationChatSystemPromptRequest is the request body for updating
+// an organization's chat system prompt.
+type UpdateOrganizationChatSystemPromptRequest struct {
+	SystemPrompt string `json:"system_prompt"`
 }
 
 // ChatPlanModeInstructionsResponse is the response body for the
@@ -770,6 +1321,7 @@ const (
 	ChatModelOverrideContextTitleGeneration ChatModelOverrideContext = "title_generation"
 	ChatModelOverrideContextCompaction      ChatModelOverrideContext = "compaction"
 	ChatModelOverrideContextAdvisor         ChatModelOverrideContext = "advisor"
+	ChatModelOverrideContextComputerUse     ChatModelOverrideContext = "computer_use"
 )
 
 // Valid reports whether the override context is one of the supported values.
@@ -779,7 +1331,8 @@ func (c ChatModelOverrideContext) Valid() bool {
 		ChatModelOverrideContextExplore,
 		ChatModelOverrideContextTitleGeneration,
 		ChatModelOverrideContextCompaction,
-		ChatModelOverrideContextAdvisor:
+		ChatModelOverrideContextAdvisor,
+		ChatModelOverrideContextComputerUse:
 		return true
 	default:
 		return false
@@ -794,6 +1347,7 @@ func AllChatModelOverrideContexts() []ChatModelOverrideContext {
 		ChatModelOverrideContextTitleGeneration,
 		ChatModelOverrideContextCompaction,
 		ChatModelOverrideContextAdvisor,
+		ChatModelOverrideContextComputerUse,
 	}
 }
 
@@ -908,19 +1462,14 @@ type UpdateUserChatCompactionThresholdRequest struct {
 }
 
 // AdvisorConfig is the deployment-wide runtime configuration for the
-// experimental chat advisor.
-//
-// EXPERIMENTAL: this type is experimental and is subject to change.
+// chat advisor.
 type AdvisorConfig struct {
-	// Enabled reflects whether the chat-advisor experiment is active.
-	// The experiment flag is the sole gate; this field is read-only and
-	// always matches the experiment state regardless of the stored DB value.
+	// Always true and cannot be changed.
 	Enabled bool `json:"enabled"`
-	// MaxUsesPerRun caps how many times the advisor can be invoked per
-	// chat run. 0 means unlimited.
+	// Caps how many times the advisor can be invoked per chat turn. 0 means
+	// unlimited.
 	MaxUsesPerRun int `json:"max_uses_per_run"`
-	// MaxOutputTokens caps the advisor model response tokens. 0 means
-	// use the runtime default.
+	// Caps the advisor model response tokens. 0 means use the runtime default.
 	MaxOutputTokens int64 `json:"max_output_tokens"`
 }
 
@@ -928,42 +1477,32 @@ type AdvisorConfig struct {
 type UpdateAdvisorConfigRequest struct {
 	MaxUsesPerRun   int   `json:"max_uses_per_run"`
 	MaxOutputTokens int64 `json:"max_output_tokens"`
-	// Deprecated: moved to the organization model override endpoint.
-	DeprecatedModelConfigID *uuid.UUID `json:"model_config_id,omitempty" format:"uuid"`
-	// Deprecated: moved to the organization model override endpoint.
-	DeprecatedReasoningEffort *string `json:"reasoning_effort,omitempty"`
 }
 
-// ChatComputerUseProvider identifies the provider that backs computer use for
-// the virtual desktop.
+// ChatComputerUseProvider identifies the computer use tool flavor. Chatd
+// derives it from the API format of the client for the model that a computer
+// use chat runs on, so a Claude model on AWS Bedrock uses the Anthropic tool.
+// Each value names that client. The openai-compat client speaks the chat
+// completions API, which has no hosted computer tool, so its flavor is an
+// ordinary function tool.
 type ChatComputerUseProvider string
 
 const (
-	ChatComputerUseProviderAnthropic ChatComputerUseProvider = "anthropic"
-	ChatComputerUseProviderOpenAI    ChatComputerUseProvider = "openai"
+	ChatComputerUseProviderAnthropic    ChatComputerUseProvider = "anthropic"
+	ChatComputerUseProviderOpenAI       ChatComputerUseProvider = "openai"
+	ChatComputerUseProviderOpenAICompat ChatComputerUseProvider = "openai-compat"
 )
 
 // AllChatComputerUseProviders contains every ChatComputerUseProvider value.
 var AllChatComputerUseProviders = []ChatComputerUseProvider{
 	ChatComputerUseProviderAnthropic,
 	ChatComputerUseProviderOpenAI,
+	ChatComputerUseProviderOpenAICompat,
 }
 
 // Valid reports whether p is a supported computer use provider.
 func (p ChatComputerUseProvider) Valid() bool {
 	return slices.Contains(AllChatComputerUseProviders, p)
-}
-
-// ChatComputerUseProviderResponse is the response for getting the computer use
-// provider setting.
-type ChatComputerUseProviderResponse struct {
-	Provider ChatComputerUseProvider `json:"provider"`
-}
-
-// UpdateChatComputerUseProviderRequest is the request to update the computer use
-// provider setting.
-type UpdateChatComputerUseProviderRequest struct {
-	Provider ChatComputerUseProvider `json:"provider"`
 }
 
 // ChatDebugLoggingAdminSettings describes the runtime admin setting
@@ -995,7 +1534,7 @@ type UpdateUserChatDebugLoggingRequest struct {
 
 // ChatDebugStatus enumerates the lifecycle states shared by debug
 // runs and steps. These values must match the literals used in
-// FinalizeStaleChatDebugRows and all insert/update callers.
+// insert/update callers.
 type ChatDebugStatus string
 
 const (
@@ -1004,18 +1543,6 @@ const (
 	ChatDebugStatusError       ChatDebugStatus = "error"
 	ChatDebugStatusInterrupted ChatDebugStatus = "interrupted"
 )
-
-// ChatDebugTerminalStatuses returns the statuses that represent a
-// finished lifecycle. The SQL query FinalizeStaleChatDebugRows uses
-// a NOT IN list that must match these exactly. A test in
-// coderd/database asserts this alignment at CI time.
-func ChatDebugTerminalStatuses() []ChatDebugStatus {
-	return []ChatDebugStatus{
-		ChatDebugStatusCompleted,
-		ChatDebugStatusError,
-		ChatDebugStatusInterrupted,
-	}
-}
 
 // AllChatDebugStatuses contains every ChatDebugStatus value.
 // Update this when adding new constants above.
@@ -1136,16 +1663,16 @@ const DefaultChatDebugRetentionDays int32 = 30
 // ChatWorkspaceTTLResponse is the response for getting the chat
 // workspace TTL setting.
 type ChatWorkspaceTTLResponse struct {
-	// WorkspaceTTLMillis is the workspace TTL in milliseconds.
-	// Zero means disabled; the template's own autostop setting applies.
+	// The workspace TTL in milliseconds. Zero means disabled, and the template's
+	// own autostop setting applies.
 	WorkspaceTTLMillis int64 `json:"workspace_ttl_ms"`
 }
 
 // UpdateChatWorkspaceTTLRequest is the request to update the chat
 // workspace TTL setting.
 type UpdateChatWorkspaceTTLRequest struct {
-	// WorkspaceTTLMillis is the workspace TTL in milliseconds.
-	// Zero means disabled; the template's own autostop setting applies.
+	// The workspace TTL in milliseconds. Zero means disabled, and the template's
+	// own autostop setting applies.
 	WorkspaceTTLMillis int64 `json:"workspace_ttl_ms"`
 }
 
@@ -1225,31 +1752,6 @@ type ChatProviderConfig struct {
 	UpdatedAt                  time.Time                `json:"updated_at,omitempty" format:"date-time"`
 }
 
-// CreateChatProviderConfigRequest creates a chat provider config.
-type CreateChatProviderConfigRequest struct {
-	Provider                   string `json:"provider"`
-	DisplayName                string `json:"display_name,omitempty"`
-	Icon                       string `json:"icon,omitempty"`
-	APIKey                     string `json:"api_key,omitempty"`
-	BaseURL                    string `json:"base_url,omitempty"`
-	Enabled                    *bool  `json:"enabled,omitempty"`
-	CentralAPIKeyEnabled       *bool  `json:"central_api_key_enabled,omitempty"`
-	AllowUserAPIKey            *bool  `json:"allow_user_api_key,omitempty"`
-	AllowCentralAPIKeyFallback *bool  `json:"allow_central_api_key_fallback,omitempty"`
-}
-
-// UpdateChatProviderConfigRequest updates a chat provider config.
-type UpdateChatProviderConfigRequest struct {
-	DisplayName                string  `json:"display_name,omitempty"`
-	Icon                       string  `json:"icon,omitempty"`
-	APIKey                     *string `json:"api_key,omitempty"`
-	BaseURL                    *string `json:"base_url,omitempty"`
-	Enabled                    *bool   `json:"enabled,omitempty"`
-	CentralAPIKeyEnabled       *bool   `json:"central_api_key_enabled,omitempty"`
-	AllowUserAPIKey            *bool   `json:"allow_user_api_key,omitempty"`
-	AllowCentralAPIKeyFallback *bool   `json:"allow_central_api_key_fallback,omitempty"`
-}
-
 // AIProviderSummary is provider metadata embedded in other API responses.
 type AIProviderSummary struct {
 	ID          uuid.UUID      `json:"id" format:"uuid"`
@@ -1307,11 +1809,18 @@ type ChatModel struct {
 	ContextLimit         int64                `json:"context_limit"`
 	CompressionThreshold int32                `json:"compression_threshold"`
 	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
-	// ReasoningEfforts lists selectable reasoning effort values through
-	// the model's configured maximum.
-	ReasoningEfforts []string  `json:"reasoning_efforts,omitempty"`
-	CreatedAt        time.Time `json:"created_at" format:"date-time"`
-	UpdatedAt        time.Time `json:"updated_at" format:"date-time"`
+	// Lists the reasoning effort levels a user can select: the levels the model
+	// accepts, up to the model's configured maximum. When every accepted level is
+	// above the maximum, it lists the lowest accepted level alone.
+	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+	// The level a request uses when the user selects no level. It is one of
+	// `reasoning_efforts`.
+	DefaultReasoningEffort string `json:"default_reasoning_effort,omitempty"`
+	// Names the computer use tool that Coder sends for this model. It is omitted
+	// when computer use can't run on the model.
+	ComputerUseProvider ChatComputerUseProvider `json:"computer_use_provider,omitempty"`
+	CreatedAt           time.Time               `json:"created_at" format:"date-time"`
+	UpdatedAt           time.Time               `json:"updated_at" format:"date-time"`
 }
 
 // ChatModelACL is the access control list for an organization-scoped chat
@@ -1361,6 +1870,7 @@ type ChatModelOpenAIProviderOptions struct {
 	Metadata            map[string]any   `json:"metadata,omitempty" description:"Arbitrary metadata to attach to the request" hidden:"true"`
 	PromptCacheKey      *string          `json:"prompt_cache_key,omitempty" description:"Key for enabling cross-request prompt caching"`
 	SafetyIdentifier    *string          `json:"safety_identifier,omitempty" description:"Developer-specific safety identifier for the request" hidden:"true"`
+	ReasoningMode       *string          `json:"reasoning_mode,omitempty" providers:"openai" description:"Supported from the GPT-5.6 Sol generation of OpenAI models. Requests fail when Pro is set on a model that does not support it. Pro increases model work, latency, and token usage." enum:"pro"`
 	ServiceTier         *string          `json:"service_tier,omitempty" description:"Latency tier to use for processing the request" enum:"auto,default,flex,scale,priority"`
 	StructuredOutputs   *bool            `json:"structured_outputs,omitempty" description:"Whether to enable structured JSON output mode" hidden:"true"`
 	StrictJSONSchema    *bool            `json:"strict_json_schema,omitempty" description:"Whether to enforce strict adherence to the JSON schema" hidden:"true"`
@@ -1506,14 +2016,25 @@ type ChatModelCallConfig struct {
 	PresencePenalty  *float64                        `json:"presence_penalty,omitempty" description:"Penalty for tokens that have already appeared in the output"`
 	FrequencyPenalty *float64                        `json:"frequency_penalty,omitempty" description:"Penalty for tokens based on their frequency in the output"`
 	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default and max reasoning effort for the model"`
+	Capabilities     ChatModelCapabilities           `json:"capabilities,omitzero" description:"Overrides of what Coder detects the model supports"`
 	OpenAIConfig     *ChatModelOpenAIConfig          `json:"openai_config,omitempty" description:"OpenAI client construction settings" providers:"openai"`
 	ProviderOptions  *ChatModelProviderOptions       `json:"provider_options,omitempty" description:"Provider-specific option overrides"`
 }
 
+// ChatModelCapabilities overrides what Coder detects a model supports.
+type ChatModelCapabilities struct {
+	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" unset_label:"Auto" description:"Whether this is a reasoning model (Auto detects it from the model identifier)"`
+	// Lists the reasoning effort levels the model accepts. When the list is
+	// empty, Coder detects them from the model identifier.
+	ReasoningEfforts []string `json:"reasoning_efforts,omitempty" label:"Accepted Reasoning Efforts" unset_label:"Auto" description:"Reasoning effort levels this model accepts (Auto detects them from the model identifier)" enum:"none,minimal,low,medium,high,xhigh,max"`
+}
+
 // ChatModelOpenAIConfig holds settings applied once when the OpenAI client
-// is built, not per request.
+// is built, not per request, including OpenAI-format models on Bedrock.
 type ChatModelOpenAIConfig struct {
 	UseResponsesAPI *bool `json:"use_responses_api,omitempty" label:"Use Responses API" description:"Override which OpenAI API this model uses. Leave unset to decide from the provider SDK's known-model list, true to force the Responses API, false to force Chat Completions. Azure OpenAI providers ignore this and always follow the known-model list."`
+	// Deprecated: use ChatModelCapabilities.Reasoning.
+	ReasoningModel *bool `json:"reasoning_model,omitempty" hidden:"true"`
 }
 
 // UnmarshalStrict rejects unknown fields except for removed pricing fields,
@@ -1576,22 +2097,13 @@ type UpdateChatModelRequest struct {
 	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
 }
 
-// ChatGitChange represents a git file change detected during a chat session.
-type ChatGitChange struct {
-	ID          uuid.UUID `json:"id" format:"uuid"`
-	ChatID      uuid.UUID `json:"chat_id" format:"uuid"`
-	FilePath    string    `json:"file_path"`
-	ChangeType  string    `json:"change_type"` // added, modified, deleted, renamed
-	OldPath     *string   `json:"old_path,omitempty"`
-	DiffSummary *string   `json:"diff_summary,omitempty"`
-	DetectedAt  time.Time `json:"detected_at" format:"date-time"`
-}
-
 // ChatDiffStatus represents cached diff status for a chat. The URL
 // may point to a pull request or a branch page depending on whether
 // a PR has been opened.
 type ChatDiffStatus struct {
 	ChatID           uuid.UUID  `json:"chat_id" format:"uuid"`
+	RemoteOrigin     *string    `json:"remote_origin,omitempty"`
+	GitBranch        *string    `json:"git_branch,omitempty"`
 	URL              *string    `json:"url,omitempty"`
 	PullRequestState *string    `json:"pull_request_state,omitempty"`
 	PullRequestTitle string     `json:"pull_request_title"`
@@ -1612,6 +2124,20 @@ type ChatDiffStatus struct {
 	StaleAt          *time.Time `json:"stale_at,omitempty" format:"date-time"`
 }
 
+// DiffStatusRef identifies one ref that a chat tracks. A chat has
+// one diff status for each ref.
+type DiffStatusRef struct {
+	RemoteOrigin string `json:"remote_origin"`
+	GitBranch    string `json:"git_branch"`
+}
+
+// ChangedDiffStatus is the diff status of one ref after a change.
+// When the ref has no stored status, Status has only chat_id.
+type ChangedDiffStatus struct {
+	Ref    DiffStatusRef   `json:"ref"`
+	Status *ChatDiffStatus `json:"status"`
+}
+
 // ChatDiffContents represents the resolved diff text for a chat.
 type ChatDiffContents struct {
 	ChatID         uuid.UUID `json:"chat_id" format:"uuid"`
@@ -1620,23 +2146,32 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
+	// ExternalAuthRequired is set when the diff cannot be fetched because
+	// the chat owner has no usable token for the git provider, either
+	// because the account was never linked or because the provider
+	// rejected the stored token. The owner must authenticate.
+	ExternalAuthRequired *ChatDiffExternalAuth `json:"external_auth_required,omitempty"`
+}
+
+// ChatDiffExternalAuth identifies the external auth provider that the chat
+// owner must authenticate with to view a chat diff.
+type ChatDiffExternalAuth struct {
+	ProviderID      string `json:"provider_id"`
+	DisplayName     string `json:"display_name"`
+	DisplayIcon     string `json:"display_icon"`
+	AuthenticateURL string `json:"authenticate_url"`
 }
 
 // Chat git watch error messages. These are the user-visible messages
 // the server returns in 400 responses from
 // /api/v2/chats/{id}/stream/git when the chat cannot be
-// observed through a workspace agent. They are exported so the CLI
-// (and any future consumer) can match them structurally via
-// IsChatGitWatchFallbackMessage instead of coupling to exact wording.
-// Keep these in sync with coderd/exp_chats.go.
+// observed through a workspace agent.
 const (
 	ChatGitWatchNoWorkspaceMessage       = "Chat has no workspace to watch."
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."
 	ChatGitWatchNoEligibleAgentMessage   = "No eligible agent found for chat workspace."
 	// ChatGitWatchAgentStatePrefix is the common prefix of the
-	// message produced by ChatGitWatchAgentStateMessage. The CLI
-	// uses it as a mechanical fingerprint for the "agent not yet
-	// connected" case without depending on the formatted values.
+	// message produced by ChatGitWatchAgentStateMessage.
 	ChatGitWatchAgentStatePrefix = "Agent state is "
 )
 
@@ -1645,22 +2180,6 @@ const (
 // chat workspace's agent is not in the connected state.
 func ChatGitWatchAgentStateMessage(actual WorkspaceAgentStatus) string {
 	return fmt.Sprintf("%s%q, it must be in the %q state.", ChatGitWatchAgentStatePrefix, actual, WorkspaceAgentConnected)
-}
-
-// IsChatGitWatchFallbackMessage reports whether msg matches one of
-// the 400-response messages /api/v2/chats/{id}/stream/git
-// emits when the chat cannot be observed through a workspace agent.
-// Clients should treat these cases as "no diff available" and fall
-// back to the empty remote diff instead of surfacing a hard error.
-func IsChatGitWatchFallbackMessage(msg string) bool {
-	trimmed := strings.TrimSpace(msg)
-	switch trimmed {
-	case ChatGitWatchNoWorkspaceMessage,
-		ChatGitWatchWorkspaceNotFoundMessage,
-		ChatGitWatchNoEligibleAgentMessage:
-		return true
-	}
-	return strings.HasPrefix(trimmed, ChatGitWatchAgentStatePrefix)
 }
 
 // ChatStreamEventType represents the kind of chat stream update.
@@ -1684,7 +2203,34 @@ type ChatQueuedMessage struct {
 	ChatID        uuid.UUID         `json:"chat_id" format:"uuid"`
 	ModelConfigID *uuid.UUID        `json:"model_config_id,omitempty" format:"uuid"`
 	Content       []ChatMessagePart `json:"content"`
-	CreatedAt     time.Time         `json:"created_at" format:"date-time"`
+	// BusyBehavior is the lane of the message. Steer messages go in
+	// before the next model call, and queue messages go in after the
+	// turn ends.
+	BusyBehavior    ChatBusyBehavior `json:"busy_behavior" enums:"steer,queue"`
+	CreatedAt       time.Time        `json:"created_at" format:"date-time"`
+	ReasoningEffort *string          `json:"reasoning_effort,omitempty"`
+	// EditingSince is set while the owner edits the message. A message
+	// under edit and every message behind it wait until the edit ends. A
+	// steer message under edit also holds the steer messages ahead of
+	// it. A turn that ends at a message under edit pauses the chat.
+	EditingSince *time.Time `json:"editing_since,omitempty" format:"date-time"`
+}
+
+// EditChatQueuedMessageRequest edits a queued message. Omitted fields
+// are left unchanged; a request with no fields is rejected.
+type EditChatQueuedMessageRequest struct {
+	// Content replaces the queued content. An empty array is rejected.
+	Content []ChatInputPart `json:"content,omitempty"`
+	// ModelConfigID and ReasoningEffort require Content; sending either
+	// without it returns 400. Omitted values keep the stored ones.
+	ModelConfigID   *uuid.UUID `json:"model_config_id,omitempty" format:"uuid"`
+	ReasoningEffort *string    `json:"reasoning_effort,omitempty"`
+	// Editing begins (true) or ends (false) an edit of the message. A
+	// chat has at most one message under edit; beginning another ends the
+	// first. While the chat is paused, beginning an edit on another
+	// message returns 409. Ending the edit of a paused chat's head sends
+	// it.
+	Editing *bool `json:"editing,omitempty"`
 }
 
 // ChatStreamMessagePart is a streamed message part update.
@@ -1741,37 +2287,37 @@ var AllChatErrorKinds = []ChatErrorKind{
 // ChatError represents a terminal chat error in persisted chat state or the
 // live stream.
 type ChatError struct {
-	// Message is the normalized, user-facing error message.
+	// The normalized, user-facing error message.
 	Message string `json:"message"`
-	// Detail is optional provider-specific context shown alongside the
-	// normalized error message when available.
+	// Optional provider-specific context shown alongside the normalized error
+	// message when available.
 	Detail string `json:"detail,omitempty"`
-	// Kind classifies the error for consistent client rendering.
+	// Classifies the error for consistent client rendering.
 	Kind ChatErrorKind `json:"kind,omitempty"`
-	// Provider identifies the upstream model provider when known.
+	// Identifies the upstream model provider when known.
 	Provider string `json:"provider,omitempty"`
-	// Retryable reports whether the underlying error is transient.
+	// Whether the underlying error is transient.
 	Retryable bool `json:"retryable"`
-	// StatusCode is the best-effort upstream HTTP status code.
+	// The best-effort upstream HTTP status code.
 	StatusCode int `json:"status_code,omitempty"`
 }
 
 // ChatStreamRetry represents an auto-retry status event in the stream.
 // Published when the server automatically retries a failed LLM call.
 type ChatStreamRetry struct {
-	// Attempt is the 1-indexed retry attempt number.
+	// The 1-indexed retry attempt number.
 	Attempt int `json:"attempt"`
-	// DelayMs is the backoff delay in milliseconds before the retry.
+	// The backoff delay in milliseconds before the retry.
 	DelayMs int64 `json:"delay_ms"`
-	// Error is the normalized error message from the failed attempt.
+	// The normalized error message from the failed attempt.
 	Error string `json:"error"`
-	// Kind classifies the retry reason for consistent client rendering.
+	// Classifies the retry reason for consistent client rendering.
 	Kind ChatErrorKind `json:"kind,omitempty"`
-	// Provider identifies the upstream model provider when known.
+	// Identifies the upstream model provider when known.
 	Provider string `json:"provider,omitempty"`
-	// StatusCode is the best-effort upstream HTTP status code.
+	// The best-effort upstream HTTP status code.
 	StatusCode int `json:"status_code,omitempty"`
-	// RetryingAt is the timestamp when the retry will be attempted.
+	// The timestamp when the retry will be attempted.
 	RetryingAt time.Time `json:"retrying_at" format:"date-time"`
 }
 
@@ -1812,13 +2358,12 @@ type DynamicToolResponse struct {
 type DynamicTool struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	// InputSchema's JSON key "input_schema" uses snake_case for
-	// SDK consistency, deviating from the camelCase "inputSchema"
-	// convention used by MCP.
+	// The JSON key "input_schema" uses snake_case for SDK consistency, deviating
+	// from the camelCase "inputSchema" convention used by MCP.
 	InputSchema json.RawMessage `json:"input_schema"`
 
-	// Handler executes the tool when the LLM invokes it.
-	// Not serialized; this only exists on the client side.
+	// Executes the tool when the LLM invokes it. It is not serialized and only
+	// exists on the client side.
 	Handler func(ctx context.Context, call DynamicToolCall) (DynamicToolResponse, error) `json:"-"`
 }
 
@@ -1868,11 +2413,14 @@ const (
 	// summary. It is distinct from SummaryChange (bound to last_turn_summary) so
 	// the frontend updates one field without disturbing the other.
 	ChatWatchEventKindChatSummaryChange ChatWatchEventKind = "chat_summary_change"
-	ChatWatchEventKindTitleChange       ChatWatchEventKind = "title_change"
-	ChatWatchEventKindCreated           ChatWatchEventKind = "created"
-	ChatWatchEventKindDeleted           ChatWatchEventKind = "deleted"
-	ChatWatchEventKindDiffStatusChange  ChatWatchEventKind = "diff_status_change"
-	ChatWatchEventKindActionRequired    ChatWatchEventKind = "action_required"
+	// ChatWatchEventKindTitleChange is published after each title write.
+	// Take only the title fields from it, ordered by title_updated_at,
+	// because a title write does not change updated_at.
+	ChatWatchEventKindTitleChange      ChatWatchEventKind = "title_change"
+	ChatWatchEventKindCreated          ChatWatchEventKind = "created"
+	ChatWatchEventKindDeleted          ChatWatchEventKind = "deleted"
+	ChatWatchEventKindDiffStatusChange ChatWatchEventKind = "diff_status_change"
+	ChatWatchEventKindActionRequired   ChatWatchEventKind = "action_required"
 	// ChatWatchEventKindContextDirty signals that the chat's pinned
 	// workspace context changed: it drifted from the agent's latest
 	// pushed snapshot, or hydration first populated it (a first-turn
@@ -1880,6 +2428,10 @@ const (
 	// stays usable; a refresh re-pins a drifted chat to the latest
 	// snapshot.
 	ChatWatchEventKindContextDirty ChatWatchEventKind = "context_dirty"
+	// ChatWatchEventKindProjectChange is published for each chat of a
+	// family after its root chat moves into, between or out of projects.
+	// Take project_id only from this kind.
+	ChatWatchEventKindProjectChange ChatWatchEventKind = "project_change"
 )
 
 // ChatWatchEvent represents an event from the global chat watch stream.
@@ -1891,19 +2443,42 @@ type ChatWatchEvent struct {
 	Kind      ChatWatchEventKind   `json:"kind"`
 	Chat      Chat                 `json:"chat"`
 	ToolCalls []ChatStreamToolCall `json:"tool_calls,omitempty"`
+	// Set when `kind` is ChatWatchEventKindDiffStatusChange. It identifies the ref
+	// that changed.
+	ChangedDiffStatus *ChangedDiffStatus `json:"changed_diff_status,omitempty"`
 }
 
 // ChatStreamEvent represents a real-time update for chat streaming.
 type ChatStreamEvent struct {
-	Type           ChatStreamEventType       `json:"type"`
-	ChatID         uuid.UUID                 `json:"chat_id" format:"uuid"`
-	Message        *ChatMessage              `json:"message,omitempty"`
-	MessagePart    *ChatStreamMessagePart    `json:"message_part,omitempty"`
-	Status         *ChatStreamStatus         `json:"status,omitempty"`
-	Error          *ChatError                `json:"error,omitempty"`
-	Retry          *ChatStreamRetry          `json:"retry,omitempty"`
+	Type        ChatStreamEventType    `json:"type"`
+	ChatID      uuid.UUID              `json:"chat_id" format:"uuid"`
+	Message     *ChatMessage           `json:"message,omitempty"`
+	MessagePart *ChatStreamMessagePart `json:"message_part,omitempty"`
+	Status      *ChatStreamStatus      `json:"status,omitempty"`
+	Error       *ChatError             `json:"error,omitempty"`
+	Retry       *ChatStreamRetry       `json:"retry,omitempty"`
+	// QueuedMessages lists the queued messages in delivery order: steer
+	// messages first, then queue messages.
 	QueuedMessages []ChatQueuedMessage       `json:"queued_messages,omitempty"`
 	ActionRequired *ChatStreamActionRequired `json:"action_required,omitempty"`
+	// HistoryReset is set on history_reset events of streams opened with a
+	// snapshot_version.
+	HistoryReset *ChatStreamHistoryReset `json:"history_reset,omitempty"`
+	// SnapshotVersion is set on the message, queue_update and history_reset
+	// events of streams opened with a snapshot_version. It is the chat's
+	// snapshot version when the change that the event reports was made. To
+	// reconnect, open the stream with the highest one received from the
+	// messages page or from events.
+	SnapshotVersion int64 `json:"snapshot_version,omitempty"`
+}
+
+// ChatStreamHistoryReset identifies the messages that an edit deleted.
+type ChatStreamHistoryReset struct {
+	// FromMessageID is the ID of a message that was edited. The edit deleted
+	// that message and every message after it. When managing history state,
+	// delete every message with this ID or higher. The messages that follow
+	// were written by the edit or after it and should be kept.
+	FromMessageID int64 `json:"from_message_id"`
 }
 
 // ChatCost is the AI Gateway cost for the requested chat's whole tree.
@@ -1978,9 +2553,43 @@ type ListChatsOptions struct {
 	// Source must be empty.
 	Query string
 	// Source adds a source: term to Query.
-	Source ChatListSource
-	Labels map[string]string
+	Source    ChatListSource
+	Labels    map[string]string
+	ProjectID *uuid.UUID
+	// ExcludeOwnProjectChats leaves out the caller's own unpinned chats in
+	// projects the caller can use. List those with ProjectID. Chats shared
+	// with the caller and chats in projects the caller can no longer use are
+	// still included.
+	ExcludeOwnProjectChats bool
 	Pagination
+}
+
+func requestJSON[T any](ctx context.Context, c *Client, method, path string, wantStatus int, body any, opts ...RequestOption) (T, error) {
+	var out T
+	res, err := c.Request(ctx, method, path, body, opts...)
+	if err != nil {
+		return out, err
+	}
+	if res.StatusCode != wantStatus {
+		// ReadBodyAsError closes the body.
+		return out, ReadBodyAsError(res)
+	}
+	defer res.Body.Close()
+	err = ReadBodyAsJSON(res, &out)
+	return out, err
+}
+
+func requestNoContent(ctx context.Context, c *Client, method, path string, body any, opts ...RequestOption) error {
+	res, err := c.Request(ctx, method, path, body, opts...)
+	if err != nil {
+		return err
+	}
+	if res.StatusCode != http.StatusNoContent {
+		// ReadBodyAsError closes the body.
+		return ReadBodyAsError(res)
+	}
+	defer res.Body.Close()
+	return nil
 }
 
 // ListChats returns all chats for the authenticated user.
@@ -2002,6 +2611,20 @@ func (c *Client) ListChats(ctx context.Context, opts *ListChatsOptions) ([]Chat,
 				r.URL.RawQuery = q.Encode()
 			})
 		}
+		if opts.ProjectID != nil {
+			reqOpts = append(reqOpts, func(r *http.Request) {
+				q := r.URL.Query()
+				q.Set("project_id", opts.ProjectID.String())
+				r.URL.RawQuery = q.Encode()
+			})
+		}
+		if opts.ExcludeOwnProjectChats {
+			reqOpts = append(reqOpts, func(r *http.Request) {
+				q := r.URL.Query()
+				q.Set("exclude_own_project_chats", "true")
+				r.URL.RawQuery = q.Encode()
+			})
+		}
 		if len(opts.Labels) > 0 {
 			reqOpts = append(reqOpts, func(r *http.Request) {
 				q := r.URL.Query()
@@ -2012,7 +2635,21 @@ func (c *Client) ListChats(ctx context.Context, opts *ListChatsOptions) ([]Chat,
 			})
 		}
 	}
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats", nil, reqOpts...)
+	return requestJSON[[]Chat](ctx, c, http.MethodGet, "/api/v2/chats", http.StatusOK, nil, reqOpts...)
+}
+
+func chatProjectsPath(organizationID uuid.UUID) string {
+	return fmt.Sprintf("/api/experimental/organizations/%s/chats/projects", organizationID)
+}
+
+func chatProjectPath(organizationID, projectID uuid.UUID) string {
+	return fmt.Sprintf("%s/%s", chatProjectsPath(organizationID), projectID)
+}
+
+// ListChatProjects lists projects the user owns or that are shared with them,
+// across all organizations.
+func (c *ExperimentalClient) ListChatProjects(ctx context.Context) ([]ChatProject, error) {
+	res, err := c.Request(ctx, http.MethodGet, "/api/experimental/chats/projects", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2020,58 +2657,49 @@ func (c *Client) ListChats(ctx context.Context, opts *ListChatsOptions) ([]Chat,
 	if res.StatusCode != http.StatusOK {
 		return nil, ReadBodyAsError(res)
 	}
-	var chats []Chat
-	return chats, ReadBodyAsJSON(res, &chats)
+	var projects []ChatProject
+	return projects, ReadBodyAsJSON(res, &projects)
 }
 
-// ListChatProviders returns admin-managed chat provider configs.
-func (c *ExperimentalClient) ListChatProviders(ctx context.Context) ([]ChatProviderConfig, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/experimental/chats/providers", nil)
+// CreateChatProject creates a chat project in an organization.
+func (c *ExperimentalClient) CreateChatProject(ctx context.Context, organizationID uuid.UUID, req CreateChatProjectRequest) (ChatProject, error) {
+	return requestJSON[ChatProject](ctx, c.Client, http.MethodPost, chatProjectsPath(organizationID), http.StatusCreated, req)
+}
+
+// GetChatProject gets a chat project.
+func (c *ExperimentalClient) GetChatProject(ctx context.Context, organizationID, projectID uuid.UUID) (ChatProject, error) {
+	return requestJSON[ChatProject](ctx, c.Client, http.MethodGet, chatProjectPath(organizationID, projectID), http.StatusOK, nil)
+}
+
+// UpdateChatProject updates a chat project.
+func (c *ExperimentalClient) UpdateChatProject(ctx context.Context, organizationID, projectID uuid.UUID, req UpdateChatProjectRequest) (ChatProject, error) {
+	res, err := c.Request(ctx, http.MethodPatch, chatProjectPath(organizationID, projectID), req)
 	if err != nil {
-		return nil, err
+		return ChatProject{}, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, ReadBodyAsError(res)
+		return ChatProject{}, ReadBodyAsError(res)
 	}
-
-	var providers []ChatProviderConfig
-	return providers, ReadBodyAsJSON(res, &providers)
+	var project ChatProject
+	return project, ReadBodyAsJSON(res, &project)
 }
 
-// CreateChatProvider creates an admin-managed chat provider config.
-func (c *ExperimentalClient) CreateChatProvider(ctx context.Context, req CreateChatProviderConfigRequest) (ChatProviderConfig, error) {
-	res, err := c.Request(ctx, http.MethodPost, "/api/experimental/chats/providers", req)
-	if err != nil {
-		return ChatProviderConfig{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusCreated {
-		return ChatProviderConfig{}, ReadBodyAsError(res)
-	}
-
-	var provider ChatProviderConfig
-	return provider, ReadBodyAsJSON(res, &provider)
+// AttachChatProjectTemplate attaches a template to a chat project. It
+// succeeds when the template is already attached, unless the template has
+// since been deprecated or closed to agents.
+func (c *ExperimentalClient) AttachChatProjectTemplate(ctx context.Context, organizationID, projectID, templateID uuid.UUID) error {
+	return c.chatProjectTemplateRequest(ctx, http.MethodPut, organizationID, projectID, templateID)
 }
 
-// UpdateChatProvider updates an admin-managed chat provider config.
-func (c *ExperimentalClient) UpdateChatProvider(ctx context.Context, providerID uuid.UUID, req UpdateChatProviderConfigRequest) (ChatProviderConfig, error) {
-	res, err := c.Request(ctx, http.MethodPatch, fmt.Sprintf("/api/experimental/chats/providers/%s", providerID), req)
-	if err != nil {
-		return ChatProviderConfig{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatProviderConfig{}, ReadBodyAsError(res)
-	}
-
-	var provider ChatProviderConfig
-	return provider, ReadBodyAsJSON(res, &provider)
+// DetachChatProjectTemplate detaches a template from a chat project. A
+// template the caller cannot access is reported as not found.
+func (c *ExperimentalClient) DetachChatProjectTemplate(ctx context.Context, organizationID, projectID, templateID uuid.UUID) error {
+	return c.chatProjectTemplateRequest(ctx, http.MethodDelete, organizationID, projectID, templateID)
 }
 
-// DeleteChatProvider deletes an admin-managed chat provider config.
-func (c *ExperimentalClient) DeleteChatProvider(ctx context.Context, providerID uuid.UUID) error {
-	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/experimental/chats/providers/%s", providerID), nil)
+func (c *ExperimentalClient) chatProjectTemplateRequest(ctx context.Context, method string, organizationID, projectID, templateID uuid.UUID) error {
+	res, err := c.Request(ctx, method, fmt.Sprintf("%s/templates/%s", chatProjectPath(organizationID, projectID), templateID), nil)
 	if err != nil {
 		return err
 	}
@@ -2080,6 +2708,114 @@ func (c *ExperimentalClient) DeleteChatProvider(ctx context.Context, providerID 
 		return ReadBodyAsError(res)
 	}
 	return nil
+}
+
+// DeleteChatProject deletes a chat project and detaches its chats.
+func (c *ExperimentalClient) DeleteChatProject(ctx context.Context, organizationID, projectID uuid.UUID) error {
+	res, err := c.Request(ctx, http.MethodDelete, chatProjectPath(organizationID, projectID), nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return ReadBodyAsError(res)
+	}
+	return nil
+}
+
+// ListChatProjectSummaries lists the caller's pin and chat aggregates for
+// each project from ListChatProjects.
+func (c *ExperimentalClient) ListChatProjectSummaries(ctx context.Context) ([]ChatProjectSummary, error) {
+	return requestJSON[[]ChatProjectSummary](ctx, c.Client, http.MethodGet, "/api/experimental/chats/projects/summaries", http.StatusOK, nil)
+}
+
+// PinChatProject pins a chat project at the end of the caller's pins. A
+// project that is already pinned keeps its place.
+func (c *ExperimentalClient) PinChatProject(ctx context.Context, organizationID, projectID uuid.UUID) error {
+	return requestNoContent(ctx, c.Client, http.MethodPut, chatProjectPath(organizationID, projectID)+"/pin", nil)
+}
+
+// ReorderChatProjectPins sets the order of the caller's pinned chat projects.
+func (c *ExperimentalClient) ReorderChatProjectPins(ctx context.Context, req ReorderChatProjectPinsRequest) error {
+	return requestNoContent(ctx, c.Client, http.MethodPut, "/api/experimental/chats/projects/pins/order", req)
+}
+
+// UnpinChatProject unpins a chat project for the caller.
+func (c *ExperimentalClient) UnpinChatProject(ctx context.Context, organizationID, projectID uuid.UUID) error {
+	return requestNoContent(ctx, c.Client, http.MethodDelete, chatProjectPath(organizationID, projectID)+"/pin", nil)
+}
+
+// ChatProjectACL returns who a chat project is shared with.
+func (c *ExperimentalClient) ChatProjectACL(ctx context.Context, organizationID, projectID uuid.UUID) (ChatProjectACL, error) {
+	res, err := c.Request(ctx, http.MethodGet, chatProjectPath(organizationID, projectID)+"/acl", nil)
+	if err != nil {
+		return ChatProjectACL{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ChatProjectACL{}, ReadBodyAsError(res)
+	}
+	var acl ChatProjectACL
+	return acl, ReadBodyAsJSON(res, &acl)
+}
+
+// UpdateChatProjectACL changes who a chat project is shared with.
+func (c *ExperimentalClient) UpdateChatProjectACL(ctx context.Context, organizationID, projectID uuid.UUID, req UpdateChatProjectACL) error {
+	res, err := c.Request(ctx, http.MethodPatch, chatProjectPath(organizationID, projectID)+"/acl", req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return ReadBodyAsError(res)
+	}
+	return nil
+}
+
+// ChatProjectInstructions gets a chat project's instructions.
+func (c *ExperimentalClient) ChatProjectInstructions(ctx context.Context, organizationID, projectID uuid.UUID) (ChatProjectInstructions, error) {
+	res, err := c.Request(ctx, http.MethodGet, chatProjectPath(organizationID, projectID)+"/instructions", nil)
+	if err != nil {
+		return ChatProjectInstructions{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ChatProjectInstructions{}, ReadBodyAsError(res)
+	}
+	var instructions ChatProjectInstructions
+	return instructions, ReadBodyAsJSON(res, &instructions)
+}
+
+// UpdateChatProjectInstructions creates or replaces a chat project's
+// instructions.
+func (c *ExperimentalClient) UpdateChatProjectInstructions(ctx context.Context, organizationID, projectID uuid.UUID, req UpdateChatProjectInstructionsRequest) (ChatProjectInstructions, error) {
+	return requestJSON[ChatProjectInstructions](ctx, c.Client, http.MethodPut, chatProjectPath(organizationID, projectID)+"/instructions", http.StatusOK, req)
+}
+
+// DeleteChatProjectInstructions clears a chat project's instructions. It
+// succeeds when the project has no instructions.
+func (c *ExperimentalClient) DeleteChatProjectInstructions(ctx context.Context, organizationID, projectID uuid.UUID) error {
+	return requestNoContent(ctx, c.Client, http.MethodDelete, chatProjectPath(organizationID, projectID)+"/instructions", nil)
+}
+
+// ListChatProjectMemories lists memories for a chat project.
+func (c *ExperimentalClient) ListChatProjectMemories(ctx context.Context, organizationID, projectID uuid.UUID) ([]ChatProjectMemory, error) {
+	return requestJSON[[]ChatProjectMemory](ctx, c.Client, http.MethodGet, chatProjectPath(organizationID, projectID)+"/memories", http.StatusOK, nil)
+}
+
+// CreateChatProjectMemory creates a project memory.
+func (c *ExperimentalClient) CreateChatProjectMemory(ctx context.Context, organizationID, projectID uuid.UUID, req CreateChatProjectMemoryRequest) (ChatProjectMemory, error) {
+	return requestJSON[ChatProjectMemory](ctx, c.Client, http.MethodPost, chatProjectPath(organizationID, projectID)+"/memories", http.StatusCreated, req)
+}
+
+// GetChatProjectMemory gets a project memory.
+func (c *ExperimentalClient) GetChatProjectMemory(ctx context.Context, organizationID, projectID, memoryID uuid.UUID) (ChatProjectMemory, error) {
+	return requestJSON[ChatProjectMemory](ctx, c.Client, http.MethodGet, fmt.Sprintf("%s/memories/%s", chatProjectPath(organizationID, projectID), memoryID), http.StatusOK, nil)
+}
+
+// DeleteChatProjectMemory deletes a project memory.
+func (c *ExperimentalClient) DeleteChatProjectMemory(ctx context.Context, organizationID, projectID, memoryID uuid.UUID) error {
+	return requestNoContent(ctx, c.Client, http.MethodDelete, fmt.Sprintf("%s/memories/%s", chatProjectPath(organizationID, projectID), memoryID), nil)
 }
 
 // ListUserAIProviderKeyConfigs returns user-scoped AI provider key configs.
@@ -2127,123 +2863,32 @@ func userAIProviderKeysPath(user string) string {
 	return fmt.Sprintf("/api/v2/users/%s/ai-provider-keys", url.PathEscape(user))
 }
 
-// ListUserChatProviderConfigs returns user-scoped chat provider configs.
-func (c *ExperimentalClient) ListUserChatProviderConfigs(ctx context.Context) ([]UserChatProviderConfig, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/experimental/chats/user-provider-configs", nil)
-	if err != nil {
-		return nil, xerrors.Errorf("list user chat provider configs: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, ReadBodyAsError(res)
-	}
-	var configs []UserChatProviderConfig
-	return configs, ReadBodyAsJSON(res, &configs)
-}
-
-// UpsertUserChatProviderKey creates or replaces a user API key for a provider.
-func (c *ExperimentalClient) UpsertUserChatProviderKey(ctx context.Context, providerID uuid.UUID, req CreateUserChatProviderKeyRequest) (UserChatProviderConfig, error) {
-	res, err := c.Request(ctx, http.MethodPut, fmt.Sprintf("/api/experimental/chats/user-provider-configs/%s", providerID), req)
-	if err != nil {
-		return UserChatProviderConfig{}, xerrors.Errorf("upsert user chat provider key: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return UserChatProviderConfig{}, ReadBodyAsError(res)
-	}
-	var config UserChatProviderConfig
-	return config, ReadBodyAsJSON(res, &config)
-}
-
-// DeleteUserChatProviderKey deletes a user API key for a provider.
-func (c *ExperimentalClient) DeleteUserChatProviderKey(ctx context.Context, providerID uuid.UUID) error {
-	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/experimental/chats/user-provider-configs/%s", providerID), nil)
-	if err != nil {
-		return xerrors.Errorf("delete user chat provider key: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
-}
-
 // ChatModels returns the chat model configs the caller can read in one
 // organization, plus the redacted provider descriptors the authoring page
 // needs, for org-scoped management and picker surfaces.
 func (c *Client) ChatModels(ctx context.Context, organizationID uuid.UUID) (OrganizationChatModelsResponse, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/organizations/%s/chats/models", organizationID), nil)
-	if err != nil {
-		return OrganizationChatModelsResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return OrganizationChatModelsResponse{}, ReadBodyAsError(res)
-	}
-
-	var resp OrganizationChatModelsResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[OrganizationChatModelsResponse](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/organizations/%s/chats/models", organizationID), http.StatusOK, nil)
 }
 
 // ChatModel fetches one chat model config by ID in an organization.
 func (c *Client) ChatModel(ctx context.Context, organizationID, modelConfigID uuid.UUID) (ChatModel, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s", organizationID, modelConfigID), nil)
-	if err != nil {
-		return ChatModel{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatModel{}, ReadBodyAsError(res)
-	}
-
-	var config ChatModel
-	return config, ReadBodyAsJSON(res, &config)
+	return requestJSON[ChatModel](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s", organizationID, modelConfigID), http.StatusOK, nil)
 }
 
 // CreateChatModel creates a chat model config in the given organization.
 func (c *Client) CreateChatModel(ctx context.Context, organizationID uuid.UUID, req CreateChatModelRequest) (ChatModel, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/chats/models", organizationID), req)
-	if err != nil {
-		return ChatModel{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusCreated {
-		return ChatModel{}, ReadBodyAsError(res)
-	}
-
-	var model ChatModel
-	return model, ReadBodyAsJSON(res, &model)
+	return requestJSON[ChatModel](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/chats/models", organizationID), http.StatusCreated, req)
 }
 
 // UpdateChatModel updates a ChatModel in an organization.
 func (c *Client) UpdateChatModel(ctx context.Context, organizationID, modelID uuid.UUID, req UpdateChatModelRequest) (ChatModel, error) {
-	res, err := c.Request(ctx, http.MethodPatch, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s", organizationID, modelID), req)
-	if err != nil {
-		return ChatModel{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatModel{}, ReadBodyAsError(res)
-	}
-
-	var model ChatModel
-	return model, ReadBodyAsJSON(res, &model)
+	return requestJSON[ChatModel](ctx, c, http.MethodPatch, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s", organizationID, modelID), http.StatusOK, req)
 }
 
 // ChatModelACL returns the access control list for a chat model in an
 // organization.
 func (c *Client) ChatModelACL(ctx context.Context, organizationID, modelID uuid.UUID) (ChatModelACL, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s/acl", organizationID, modelID), nil)
-	if err != nil {
-		return ChatModelACL{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatModelACL{}, ReadBodyAsError(res)
-	}
-
-	var modelACL ChatModelACL
-	return modelACL, ReadBodyAsJSON(res, &modelACL)
+	return requestJSON[ChatModelACL](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s/acl", organizationID, modelID), http.StatusOK, nil)
 }
 
 // ChatModelACLAvailable returns available users and groups that can be assigned
@@ -2251,51 +2896,27 @@ func (c *Client) ChatModelACL(ctx context.Context, organizationID, modelID uuid.
 // to users. Groups reuse the user search query and q/limit semantics. Pass
 // codersdk.UsersRequest{} when no filtering is desired.
 func (c *Client) ChatModelACLAvailable(ctx context.Context, organizationID, modelID uuid.UUID, req UsersRequest) (ACLAvailable, error) {
-	res, err := c.Request(
+	return requestJSON[ACLAvailable](
 		ctx,
+		c,
 		http.MethodGet,
 		fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s/acl/available", organizationID, modelID),
+		http.StatusOK,
 		nil,
 		req.Pagination.asRequestOption(),
 		req.asRequestOption(),
 	)
-	if err != nil {
-		return ACLAvailable{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ACLAvailable{}, ReadBodyAsError(res)
-	}
-
-	var acl ACLAvailable
-	return acl, ReadBodyAsJSON(res, &acl)
 }
 
 // UpdateChatModelACL applies a sparse access control list update to a chat
 // model in an organization.
 func (c *Client) UpdateChatModelACL(ctx context.Context, organizationID, modelID uuid.UUID, req UpdateChatModelACLRequest) error {
-	res, err := c.Request(ctx, http.MethodPatch, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s/acl", organizationID, modelID), req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPatch, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s/acl", organizationID, modelID), req)
 }
 
 // DeleteChatModel deletes a ChatModel in an organization.
 func (c *Client) DeleteChatModel(ctx context.Context, organizationID, modelID uuid.UUID) error {
-	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s", organizationID, modelID), nil)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodDelete, fmt.Sprintf("/api/v2/organizations/%s/chats/models/%s", organizationID, modelID), nil)
 }
 
 // ChatModelProviderDescriptor is the redacted view of an AI provider carried
@@ -2329,85 +2950,33 @@ type OrganizationChatModelsResponse struct {
 // GetChatCost returns the AI Gateway cost for the whole chat tree that
 // contains chatID.
 func (c *Client) GetChatCost(ctx context.Context, chatID uuid.UUID) (ChatCost, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/cost", chatID), nil)
-	if err != nil {
-		return ChatCost{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatCost{}, ReadBodyAsError(res)
-	}
-	var cost ChatCost
-	return cost, ReadBodyAsJSON(res, &cost)
+	return requestJSON[ChatCost](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/cost", chatID), http.StatusOK, nil)
 }
 
 // GetChatSystemPrompt returns the deployment-wide chat system prompt.
 func (c *Client) GetChatSystemPrompt(ctx context.Context) (ChatSystemPromptResponse, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/system-prompt", nil)
-	if err != nil {
-		return ChatSystemPromptResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatSystemPromptResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatSystemPromptResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatSystemPromptResponse](ctx, c, http.MethodGet, "/api/v2/chats/config/system-prompt", http.StatusOK, nil)
 }
 
 // UpdateChatSystemPrompt updates the deployment-wide chat system prompt.
 func (c *Client) UpdateChatSystemPrompt(ctx context.Context, req UpdateChatSystemPromptRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/system-prompt", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/system-prompt", req)
 }
 
 // GetChatPlanModeInstructions returns the deployment-wide plan mode instructions.
 func (c *Client) GetChatPlanModeInstructions(ctx context.Context) (ChatPlanModeInstructionsResponse, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/plan-mode-instructions", nil)
-	if err != nil {
-		return ChatPlanModeInstructionsResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatPlanModeInstructionsResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatPlanModeInstructionsResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatPlanModeInstructionsResponse](ctx, c, http.MethodGet, "/api/v2/chats/config/plan-mode-instructions", http.StatusOK, nil)
 }
 
 // UpdateChatPlanModeInstructions updates the deployment-wide plan mode instructions.
 func (c *Client) UpdateChatPlanModeInstructions(ctx context.Context, req UpdateChatPlanModeInstructionsRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/plan-mode-instructions", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/plan-mode-instructions", req)
 }
 
 // OrganizationChatModelOverrides returns the configured chat model overrides for an organization.
 func (c *Client) OrganizationChatModelOverrides(ctx context.Context, organizationID uuid.UUID) (ChatModelOverridesResponse, error) {
 	path := fmt.Sprintf("/api/v2/organizations/%s/chats/model-overrides", organizationID)
-	res, err := c.Request(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return ChatModelOverridesResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatModelOverridesResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatModelOverridesResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatModelOverridesResponse](ctx, c, http.MethodGet, path, http.StatusOK, nil)
 }
 
 // UpdateOrganizationChatModelOverride updates or clears a chat model override for an organization.
@@ -2417,45 +2986,34 @@ func (c *Client) UpdateOrganizationChatModelOverride(ctx context.Context, organi
 		organizationID,
 		url.PathEscape(string(override)),
 	)
-	res, err := c.Request(ctx, http.MethodPut, path, req)
-	if err != nil {
-		return ChatModelOverrideResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatModelOverrideResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatModelOverrideResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatModelOverrideResponse](ctx, c, http.MethodPut, path, http.StatusOK, req)
+}
+
+// OrganizationChatSystemPrompt returns the organization's chat system
+// prompt. New chats in the organization receive it after the deployment
+// system prompt.
+func (c *Client) OrganizationChatSystemPrompt(ctx context.Context, organizationID uuid.UUID) (OrganizationChatSystemPromptResponse, error) {
+	path := fmt.Sprintf("/api/v2/organizations/%s/chats/config/system-prompt", organizationID)
+	return requestJSON[OrganizationChatSystemPromptResponse](ctx, c, http.MethodGet, path, http.StatusOK, nil)
+}
+
+// UpdateOrganizationChatSystemPrompt replaces the organization's chat system
+// prompt. An empty prompt clears it.
+func (c *Client) UpdateOrganizationChatSystemPrompt(ctx context.Context, organizationID uuid.UUID, req UpdateOrganizationChatSystemPromptRequest) error {
+	path := fmt.Sprintf("/api/v2/organizations/%s/chats/config/system-prompt", organizationID)
+	return requestNoContent(ctx, c, http.MethodPut, path, req)
 }
 
 // GetChatPersonalModelOverridesAdminSettings returns the deployment-wide
 // personal model override admin settings.
 func (c *Client) GetChatPersonalModelOverridesAdminSettings(ctx context.Context) (ChatPersonalModelOverridesAdminSettings, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/personal-model-overrides", nil)
-	if err != nil {
-		return ChatPersonalModelOverridesAdminSettings{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatPersonalModelOverridesAdminSettings{}, ReadBodyAsError(res)
-	}
-	var resp ChatPersonalModelOverridesAdminSettings
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatPersonalModelOverridesAdminSettings](ctx, c, http.MethodGet, "/api/v2/chats/config/personal-model-overrides", http.StatusOK, nil)
 }
 
 // UpdateChatPersonalModelOverridesAdminSettings updates the deployment-wide
 // personal model override admin settings.
 func (c *Client) UpdateChatPersonalModelOverridesAdminSettings(ctx context.Context, req UpdateChatPersonalModelOverridesAdminSettingsRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/personal-model-overrides", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/personal-model-overrides", req)
 }
 
 // UserChatPersonalModelOverrides returns a user's personal model overrides in an organization.
@@ -2465,16 +3023,7 @@ func (c *Client) UserChatPersonalModelOverrides(ctx context.Context, organizatio
 		organizationID,
 		url.PathEscape(user),
 	)
-	res, err := c.Request(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return UserChatPersonalModelOverridesResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return UserChatPersonalModelOverridesResponse{}, ReadBodyAsError(res)
-	}
-	var resp UserChatPersonalModelOverridesResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[UserChatPersonalModelOverridesResponse](ctx, c, http.MethodGet, path, http.StatusOK, nil)
 }
 
 // UpdateUserChatPersonalModelOverride updates a user's personal model override in an organization.
@@ -2485,274 +3034,109 @@ func (c *Client) UpdateUserChatPersonalModelOverride(ctx context.Context, organi
 		url.PathEscape(user),
 		url.PathEscape(string(override)),
 	)
-	res, err := c.Request(ctx, http.MethodPut, path, req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, path, req)
 }
 
 // GetUserChatCustomPrompt fetches the user's custom chat prompt.
 func (c *Client) GetUserChatCustomPrompt(ctx context.Context) (UserChatCustomPrompt, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/user-prompt", nil)
-	if err != nil {
-		return UserChatCustomPrompt{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return UserChatCustomPrompt{}, ReadBodyAsError(res)
-	}
-	var resp UserChatCustomPrompt
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[UserChatCustomPrompt](ctx, c, http.MethodGet, "/api/v2/chats/config/user-prompt", http.StatusOK, nil)
 }
 
 // GetChatAdvisorConfig returns the deployment-wide advisor configuration.
-func (c *ExperimentalClient) GetChatAdvisorConfig(ctx context.Context) (AdvisorConfig, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/experimental/chats/config/advisor", nil)
-	if err != nil {
-		return AdvisorConfig{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return AdvisorConfig{}, ReadBodyAsError(res)
-	}
-	var resp AdvisorConfig
-	return resp, ReadBodyAsJSON(res, &resp)
+func (c *Client) GetChatAdvisorConfig(ctx context.Context) (AdvisorConfig, error) {
+	return requestJSON[AdvisorConfig](ctx, c, http.MethodGet, "/api/v2/chats/config/advisor", http.StatusOK, nil)
 }
 
 // UpdateChatAdvisorConfig updates the deployment-wide advisor configuration.
-func (c *ExperimentalClient) UpdateChatAdvisorConfig(ctx context.Context, req UpdateAdvisorConfigRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/experimental/chats/config/advisor", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
-}
-
-// GetChatComputerUseProvider returns the deployment-wide computer use provider.
-func (c *ExperimentalClient) GetChatComputerUseProvider(ctx context.Context) (ChatComputerUseProviderResponse, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/experimental/chats/config/computer-use-provider", nil)
-	if err != nil {
-		return ChatComputerUseProviderResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatComputerUseProviderResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatComputerUseProviderResponse
-	return resp, ReadBodyAsJSON(res, &resp)
-}
-
-// UpdateChatComputerUseProvider updates the deployment-wide computer use
-// provider.
-func (c *ExperimentalClient) UpdateChatComputerUseProvider(ctx context.Context, req UpdateChatComputerUseProviderRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/experimental/chats/config/computer-use-provider", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+func (c *Client) UpdateChatAdvisorConfig(ctx context.Context, req UpdateAdvisorConfigRequest) error {
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/advisor", req)
 }
 
 // GetChatWorkspaceTTL returns the configured chat workspace TTL.
 func (c *Client) GetChatWorkspaceTTL(ctx context.Context) (ChatWorkspaceTTLResponse, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/workspace-ttl", nil)
-	if err != nil {
-		return ChatWorkspaceTTLResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatWorkspaceTTLResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatWorkspaceTTLResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatWorkspaceTTLResponse](ctx, c, http.MethodGet, "/api/v2/chats/config/workspace-ttl", http.StatusOK, nil)
 }
 
 // UpdateChatWorkspaceTTL updates the chat workspace TTL setting.
 func (c *Client) UpdateChatWorkspaceTTL(ctx context.Context, req UpdateChatWorkspaceTTLRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/workspace-ttl", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/workspace-ttl", req)
 }
 
 // GetChatRetentionDays returns the configured chat retention period.
 func (c *Client) GetChatRetentionDays(ctx context.Context) (ChatRetentionDaysResponse, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/retention-days", nil)
-	if err != nil {
-		return ChatRetentionDaysResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatRetentionDaysResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatRetentionDaysResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatRetentionDaysResponse](ctx, c, http.MethodGet, "/api/v2/chats/config/retention-days", http.StatusOK, nil)
 }
 
 // UpdateChatRetentionDays updates the chat retention period.
 func (c *Client) UpdateChatRetentionDays(ctx context.Context, req UpdateChatRetentionDaysRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/retention-days", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/retention-days", req)
 }
 
 // GetChatDebugRetentionDays returns the configured chat debug run
 // retention period.
 func (c *Client) GetChatDebugRetentionDays(ctx context.Context) (ChatDebugRetentionDaysResponse, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/debug-retention-days", nil)
-	if err != nil {
-		return ChatDebugRetentionDaysResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatDebugRetentionDaysResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatDebugRetentionDaysResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatDebugRetentionDaysResponse](ctx, c, http.MethodGet, "/api/v2/chats/config/debug-retention-days", http.StatusOK, nil)
 }
 
 // UpdateChatDebugRetentionDays updates the chat debug run retention period.
 func (c *Client) UpdateChatDebugRetentionDays(ctx context.Context, req UpdateChatDebugRetentionDaysRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/debug-retention-days", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/debug-retention-days", req)
 }
 
 // GetChatAutoArchiveDays returns the configured chat auto-archive period.
 func (c *Client) GetChatAutoArchiveDays(ctx context.Context) (ChatAutoArchiveDaysResponse, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/auto-archive-days", nil)
-	if err != nil {
-		return ChatAutoArchiveDaysResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatAutoArchiveDaysResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatAutoArchiveDaysResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatAutoArchiveDaysResponse](ctx, c, http.MethodGet, "/api/v2/chats/config/auto-archive-days", http.StatusOK, nil)
 }
 
 // UpdateChatAutoArchiveDays updates the chat auto-archive period.
 func (c *Client) UpdateChatAutoArchiveDays(ctx context.Context, req UpdateChatAutoArchiveDaysRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/auto-archive-days", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/auto-archive-days", req)
 }
 
 // UpdateUserChatCustomPrompt updates the user's custom chat prompt.
 func (c *Client) UpdateUserChatCustomPrompt(ctx context.Context, req UserChatCustomPrompt) (UserChatCustomPrompt, error) {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/user-prompt", req)
-	if err != nil {
-		return UserChatCustomPrompt{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return UserChatCustomPrompt{}, ReadBodyAsError(res)
-	}
-	var resp UserChatCustomPrompt
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[UserChatCustomPrompt](ctx, c, http.MethodPut, "/api/v2/chats/config/user-prompt", http.StatusOK, req)
 }
 
 // GetUserChatCompactionThresholds fetches the user's per-model chat
 // compaction thresholds.
 func (c *Client) GetUserChatCompactionThresholds(ctx context.Context) (UserChatCompactionThresholds, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/user-compaction-thresholds", nil)
-	if err != nil {
-		return UserChatCompactionThresholds{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return UserChatCompactionThresholds{}, ReadBodyAsError(res)
-	}
-	var thresholds UserChatCompactionThresholds
-	return thresholds, ReadBodyAsJSON(res, &thresholds)
+	return requestJSON[UserChatCompactionThresholds](ctx, c, http.MethodGet, "/api/v2/chats/config/user-compaction-thresholds", http.StatusOK, nil)
 }
 
 // UpdateUserChatCompactionThreshold updates the user's per-model chat
 // compaction threshold.
 func (c *Client) UpdateUserChatCompactionThreshold(ctx context.Context, modelID uuid.UUID, req UpdateUserChatCompactionThresholdRequest) (UserChatCompactionThreshold, error) {
-	res, err := c.Request(ctx, http.MethodPut, fmt.Sprintf("/api/v2/chats/config/user-compaction-thresholds/%s", modelID), req)
-	if err != nil {
-		return UserChatCompactionThreshold{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return UserChatCompactionThreshold{}, ReadBodyAsError(res)
-	}
-	var threshold UserChatCompactionThreshold
-	return threshold, ReadBodyAsJSON(res, &threshold)
+	return requestJSON[UserChatCompactionThreshold](ctx, c, http.MethodPut, fmt.Sprintf("/api/v2/chats/config/user-compaction-thresholds/%s", modelID), http.StatusOK, req)
 }
 
 // DeleteUserChatCompactionThreshold deletes the user's per-model chat
 // compaction threshold override.
 func (c *Client) DeleteUserChatCompactionThreshold(ctx context.Context, modelID uuid.UUID) error {
-	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/chats/config/user-compaction-thresholds/%s", modelID), nil)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodDelete, fmt.Sprintf("/api/v2/chats/config/user-compaction-thresholds/%s", modelID), nil)
 }
 
 // CreateChat creates a new chat.
 func (c *Client) CreateChat(ctx context.Context, req CreateChatRequest) (Chat, error) {
-	res, err := c.Request(ctx, http.MethodPost, "/api/v2/chats", req)
-	if err != nil {
-		return Chat{}, err
-	}
-	if res.StatusCode != http.StatusCreated {
-		return Chat{}, ReadBodyAsError(res)
-	}
-	defer res.Body.Close()
-	var chat Chat
-	return chat, ReadBodyAsJSON(res, &chat)
+	return requestJSON[Chat](ctx, c, http.MethodPost, "/api/v2/chats", http.StatusCreated, req)
 }
 
 // StreamChatOptions are optional parameters for StreamChat.
 type StreamChatOptions struct {
-	// AfterID limits the initial snapshot to messages created
-	// after the given ID. This is useful for relay connections
-	// that only need live message_part events and can skip the
-	// full message history.
+	// AfterID is a message ID that selects the messages the stream sends
+	// when it opens. The server uses it only when SnapshotVersion is unset.
+	// When AfterID is the ID of a non-deleted message in the chat, the
+	// stream sends only the non-deleted messages with a higher ID. When it
+	// is unset or the ID of a deleted message in the chat, the stream sends
+	// every non-deleted message, after a history_reset event if the chat
+	// has a deleted message.
 	AfterID *int64
+	// SnapshotVersion is a snapshot version of the chat. When it is set,
+	// the stream sends what changed at that version or later: each
+	// non-deleted message written, a history_reset event for each edit,
+	// and the queue if it changed. Set it to the highest one received in a
+	// ChatMessagesResponse or a ChatStreamEvent.
+	SnapshotVersion int64
 }
 
 // StreamChat streams chat updates in real time.
@@ -2762,8 +3146,17 @@ type StreamChatOptions struct {
 // websocket connection when done.
 func (c *Client) StreamChat(ctx context.Context, chatID uuid.UUID, opts *StreamChatOptions) (<-chan ChatStreamEvent, io.Closer, error) {
 	path := fmt.Sprintf("/api/v2/chats/%s/stream", chatID)
-	if opts != nil && opts.AfterID != nil {
-		path += fmt.Sprintf("?after_id=%d", *opts.AfterID)
+	if opts != nil {
+		query := url.Values{}
+		if opts.AfterID != nil {
+			query.Set("after_id", strconv.FormatInt(*opts.AfterID, 10))
+		}
+		if opts.SnapshotVersion > 0 {
+			query.Set("snapshot_version", strconv.FormatInt(opts.SnapshotVersion, 10))
+		}
+		if len(query) > 0 {
+			path += "?" + query.Encode()
+		}
 	}
 
 	conn, err := c.Dial(
@@ -2888,142 +3281,55 @@ func (c *Client) WatchChats(ctx context.Context) (<-chan ChatWatchEvent, io.Clos
 // GetChatDebugLogging returns the runtime admin setting that allows
 // users to opt into chat debug logging.
 func (c *Client) GetChatDebugLogging(ctx context.Context) (ChatDebugLoggingAdminSettings, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/debug-logging", nil)
-	if err != nil {
-		return ChatDebugLoggingAdminSettings{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatDebugLoggingAdminSettings{}, ReadBodyAsError(res)
-	}
-	var resp ChatDebugLoggingAdminSettings
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatDebugLoggingAdminSettings](ctx, c, http.MethodGet, "/api/v2/chats/config/debug-logging", http.StatusOK, nil)
 }
 
 // UpdateChatDebugLogging updates the runtime admin setting that allows
 // users to opt into chat debug logging.
 func (c *Client) UpdateChatDebugLogging(ctx context.Context, req UpdateChatDebugLoggingAllowUsersRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/debug-logging", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/debug-logging", req)
 }
 
 // GetUserChatDebugLogging returns whether chat debug logging is active
 // for the current user and whether the user may change it.
 func (c *Client) GetUserChatDebugLogging(ctx context.Context) (UserChatDebugLoggingSettings, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/chats/config/user-debug-logging", nil)
-	if err != nil {
-		return UserChatDebugLoggingSettings{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return UserChatDebugLoggingSettings{}, ReadBodyAsError(res)
-	}
-	var resp UserChatDebugLoggingSettings
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[UserChatDebugLoggingSettings](ctx, c, http.MethodGet, "/api/v2/chats/config/user-debug-logging", http.StatusOK, nil)
 }
 
 // UpdateUserChatDebugLogging updates the current user's chat debug
 // logging preference.
 func (c *Client) UpdateUserChatDebugLogging(ctx context.Context, req UpdateUserChatDebugLoggingRequest) error {
-	res, err := c.Request(ctx, http.MethodPut, "/api/v2/chats/config/user-debug-logging", req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/user-debug-logging", req)
 }
 
 // GetChatDebugRuns returns the debug runs for a chat.
 func (c *ExperimentalClient) GetChatDebugRuns(ctx context.Context, chatID uuid.UUID) ([]ChatDebugRunSummary, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/experimental/chats/%s/debug/runs", chatID), nil)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, ReadBodyAsError(res)
-	}
-	var resp []ChatDebugRunSummary
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[[]ChatDebugRunSummary](ctx, c.Client, http.MethodGet, fmt.Sprintf("/api/experimental/chats/%s/debug/runs", chatID), http.StatusOK, nil)
 }
 
 // GetChatDebugRun returns a single debug run along with its full step
 // history. Use GetChatDebugRuns when only the run summary list is needed.
 func (c *ExperimentalClient) GetChatDebugRun(ctx context.Context, chatID uuid.UUID, runID uuid.UUID) (ChatDebugRun, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/experimental/chats/%s/debug/runs/%s", chatID, runID), nil)
-	if err != nil {
-		return ChatDebugRun{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatDebugRun{}, ReadBodyAsError(res)
-	}
-	var resp ChatDebugRun
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatDebugRun](ctx, c.Client, http.MethodGet, fmt.Sprintf("/api/experimental/chats/%s/debug/runs/%s", chatID, runID), http.StatusOK, nil)
 }
 
 // GetChat returns a chat by ID.
 func (c *Client) GetChat(ctx context.Context, chatID uuid.UUID) (Chat, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s", chatID), nil)
-	if err != nil {
-		return Chat{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return Chat{}, ReadBodyAsError(res)
-	}
-	var chat Chat
-	return chat, ReadBodyAsJSON(res, &chat)
+	return requestJSON[Chat](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s", chatID), http.StatusOK, nil)
 }
 
 // RefreshChatContext re-pins the chat to its agent's latest context snapshot
 // and clears the dirty marker. The request takes no body.
 func (c *Client) RefreshChatContext(ctx context.Context, chatID uuid.UUID) (Chat, error) {
-	res, err := c.Request(ctx, http.MethodPut, fmt.Sprintf("/api/v2/chats/%s/context", chatID), nil)
-	if err != nil {
-		return Chat{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return Chat{}, ReadBodyAsError(res)
-	}
-	var chat Chat
-	return chat, ReadBodyAsJSON(res, &chat)
+	return requestJSON[Chat](ctx, c, http.MethodPut, fmt.Sprintf("/api/v2/chats/%s/context", chatID), http.StatusOK, nil)
 }
 
 func (c *Client) GetChatACL(ctx context.Context, chatID uuid.UUID) (ChatACL, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/acl", chatID), nil)
-	if err != nil {
-		return ChatACL{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatACL{}, ReadBodyAsError(res)
-	}
-	var acl ChatACL
-	return acl, ReadBodyAsJSON(res, &acl)
+	return requestJSON[ChatACL](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/acl", chatID), http.StatusOK, nil)
 }
 
 func (c *Client) UpdateChatACL(ctx context.Context, chatID uuid.UUID, req UpdateChatACL) error {
-	res, err := c.Request(ctx, http.MethodPatch, fmt.Sprintf("/api/v2/chats/%s/acl", chatID), req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPatch, fmt.Sprintf("/api/v2/chats/%s/acl", chatID), req)
 }
 
 // GetChatMessages returns the messages and queued messages for a chat.
@@ -3059,16 +3365,7 @@ func (c *Client) GetChatMessages(ctx context.Context, chatID uuid.UUID, opts *Ch
 			r.URL.RawQuery = q.Encode()
 		})
 	}
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/messages", chatID), nil, reqOpts...)
-	if err != nil {
-		return ChatMessagesResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatMessagesResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatMessagesResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatMessagesResponse](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/messages", chatID), http.StatusOK, nil, reqOpts...)
 }
 
 // ChatPromptsOptions are optional query parameters for GetChatPrompts.
@@ -3094,43 +3391,49 @@ func (c *Client) GetChatPrompts(ctx context.Context, chatID uuid.UUID, opts *Cha
 			r.URL.RawQuery = q.Encode()
 		})
 	}
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/prompts", chatID), nil, reqOpts...)
+	return requestJSON[ChatPromptsResponse](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/prompts", chatID), http.StatusOK, nil, reqOpts...)
+}
+
+// ChatAttachmentsOptions are optional query parameters for
+// GetChatAttachments.
+// @typescript-ignore ChatAttachmentsOptions
+type ChatAttachmentsOptions struct {
+	// BeforeID, when > 0, restricts results to messages with id strictly
+	// less than BeforeID. 0 returns every attachment in the chat.
+	BeforeID int64
+}
+
+// GetChatAttachments returns the file parts of a chat's user-visible user
+// and assistant messages, newest first.
+func (c *Client) GetChatAttachments(ctx context.Context, chatID uuid.UUID, opts *ChatAttachmentsOptions) (ChatAttachmentsResponse, error) {
+	reqOpts := []RequestOption{}
+	if opts != nil && opts.BeforeID > 0 {
+		reqOpts = append(reqOpts, func(r *http.Request) {
+			q := r.URL.Query()
+			q.Set("before_id", strconv.FormatInt(opts.BeforeID, 10))
+			r.URL.RawQuery = q.Encode()
+		})
+	}
+	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/attachments", chatID), nil, reqOpts...)
 	if err != nil {
-		return ChatPromptsResponse{}, err
+		return ChatAttachmentsResponse{}, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return ChatPromptsResponse{}, ReadBodyAsError(res)
+		return ChatAttachmentsResponse{}, ReadBodyAsError(res)
 	}
-	var resp ChatPromptsResponse
+	var resp ChatAttachmentsResponse
 	return resp, ReadBodyAsJSON(res, &resp)
 }
 
 // UpdateChat patches a chat resource.
 func (c *Client) UpdateChat(ctx context.Context, chatID uuid.UUID, req UpdateChatRequest) error {
-	res, err := c.Request(ctx, http.MethodPatch, fmt.Sprintf("/api/v2/chats/%s", chatID), req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPatch, fmt.Sprintf("/api/v2/chats/%s", chatID), req)
 }
 
 // CreateChatMessage adds a message to a chat.
 func (c *Client) CreateChatMessage(ctx context.Context, chatID uuid.UUID, req CreateChatMessageRequest) (CreateChatMessageResponse, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/messages", chatID), req)
-	if err != nil {
-		return CreateChatMessageResponse{}, err
-	}
-	if res.StatusCode != http.StatusOK {
-		return CreateChatMessageResponse{}, ReadBodyAsError(res)
-	}
-	defer res.Body.Close()
-	var resp CreateChatMessageResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[CreateChatMessageResponse](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/messages", chatID), http.StatusOK, req)
 }
 
 // EditChatMessage edits an existing user message in a chat and re-runs from there.
@@ -3157,6 +3460,29 @@ func (c *Client) EditChatMessage(
 	return resp, ReadBodyAsJSON(res, &resp)
 }
 
+// EditChatQueuedMessage edits a queued message's content or edit marker.
+func (c *Client) EditChatQueuedMessage(
+	ctx context.Context,
+	chatID uuid.UUID,
+	queuedMessageID int64,
+	req EditChatQueuedMessageRequest,
+) error {
+	res, err := c.Request(
+		ctx,
+		http.MethodPatch,
+		fmt.Sprintf("/api/v2/chats/%s/queue/%d", chatID, queuedMessageID),
+		req,
+	)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return ReadBodyAsError(res)
+	}
+	return nil
+}
+
 // InterruptChat cancels an in-flight chat run and leaves it waiting.
 func (c *Client) InterruptChat(ctx context.Context, chatID uuid.UUID) (Chat, error) {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/interrupt", chatID), nil)
@@ -3176,16 +3502,7 @@ func (c *Client) InterruptChat(ctx context.Context, chatID uuid.UUID) (Chat, err
 // asynchronously through the chat worker and bypasses the automatic
 // usage threshold.
 func (c *Client) CompactChat(ctx context.Context, chatID uuid.UUID) (Chat, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/compact", chatID), nil)
-	if err != nil {
-		return Chat{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return Chat{}, ReadBodyAsError(res)
-	}
-	var chat Chat
-	return chat, ReadBodyAsJSON(res, &chat)
+	return requestJSON[Chat](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/compact", chatID), http.StatusOK, nil)
 }
 
 // ClearChat resets the model context of an idle or errored chat,
@@ -3193,32 +3510,14 @@ func (c *Client) CompactChat(ctx context.Context, chatID uuid.UUID) (Chat, error
 // model call: the transcript is preserved and the next prompt starts
 // from a fresh context.
 func (c *Client) ClearChat(ctx context.Context, chatID uuid.UUID) (Chat, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/clear", chatID), nil)
-	if err != nil {
-		return Chat{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return Chat{}, ReadBodyAsError(res)
-	}
-	var chat Chat
-	return chat, ReadBodyAsJSON(res, &chat)
+	return requestJSON[Chat](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/clear", chatID), http.StatusOK, nil)
 }
 
 // ReconcileInvalidChatState recovers a chat stuck in an invalid
 // execution state, moving it into an error state from which the caller
 // can send a new message or edit history to continue.
 func (c *Client) ReconcileInvalidChatState(ctx context.Context, chatID uuid.UUID) (Chat, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/reconcile-invalid", chatID), nil)
-	if err != nil {
-		return Chat{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return Chat{}, ReadBodyAsError(res)
-	}
-	var chat Chat
-	return chat, ReadBodyAsJSON(res, &chat)
+	return requestJSON[Chat](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/reconcile-invalid", chatID), http.StatusOK, nil)
 }
 
 // ProposeChatTitleResponse is returned by the propose-title endpoint.
@@ -3228,63 +3527,61 @@ type ProposeChatTitleResponse struct {
 
 // ProposeChatTitle requests the server to generate a suggested chat title without persisting it.
 func (c *Client) ProposeChatTitle(ctx context.Context, chatID uuid.UUID) (ProposeChatTitleResponse, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/title/propose", chatID), nil)
-	if err != nil {
-		return ProposeChatTitleResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ProposeChatTitleResponse{}, ReadBodyAsError(res)
-	}
-	var resp ProposeChatTitleResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ProposeChatTitleResponse](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/title/propose", chatID), http.StatusOK, nil)
 }
 
 // GetChatDiffContents returns resolved diff contents for a chat.
-func (c *Client) GetChatDiffContents(ctx context.Context, chatID uuid.UUID) (ChatDiffContents, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), nil)
-	if err != nil {
-		return ChatDiffContents{}, err
+// Without options, it returns the primary ref's diff. Pass
+// WithChatDiffStatusRef to select another ref the chat tracks.
+func (c *Client) GetChatDiffContents(
+	ctx context.Context,
+	chatID uuid.UUID,
+	opts ...RequestOption,
+) (ChatDiffContents, error) {
+	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
+}
+
+// WithChatDiffStatusRef selects the ref for GetChatDiffContents.
+// The ref must match a ref that the chat tracks.
+func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
+	return func(r *http.Request) {
+		WithQueryParam("origin", ref.RemoteOrigin)(r)
+		WithQueryParam("branch", ref.GitBranch)(r)
 	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatDiffContents{}, ReadBodyAsError(res)
-	}
-	var diff ChatDiffContents
-	return diff, ReadBodyAsJSON(res, &diff)
 }
 
 // UploadChatFile uploads a file for use in chat messages.
 func (c *Client) UploadChatFile(ctx context.Context, organizationID uuid.UUID, contentType string, filename string, rd io.Reader) (UploadChatFileResponse, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/files?organization=%s", organizationID), rd, func(r *http.Request) {
+	return requestJSON[UploadChatFileResponse](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/files?organization=%s", organizationID), http.StatusCreated, rd, func(r *http.Request) {
 		r.Header.Set("Content-Type", contentType)
 		if filename != "" {
 			r.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 		}
 	})
-	if err != nil {
-		return UploadChatFileResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusCreated {
-		return UploadChatFileResponse{}, ReadBodyAsError(res)
-	}
-	var resp UploadChatFileResponse
-	return resp, ReadBodyAsJSON(res, &resp)
 }
 
 // ChatFileDownloadURL creates a short-lived download URL for a chat file.
 func (c *Client) ChatFileDownloadURL(ctx context.Context, fileID uuid.UUID) (ChatFileDownloadURLResponse, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/files/%s/download-url", fileID), nil)
-	if err != nil {
-		return ChatFileDownloadURLResponse{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatFileDownloadURLResponse{}, ReadBodyAsError(res)
-	}
-	var resp ChatFileDownloadURLResponse
-	return resp, ReadBodyAsJSON(res, &resp)
+	return requestJSON[ChatFileDownloadURLResponse](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/files/%s/download-url", fileID), http.StatusOK, nil)
+}
+
+// UploadChatWorkspaceFile streams a file to the chat's workspace
+// filesystem via the workspace agent. There is no server-imposed size
+// cap; canceling ctx aborts the stream and no partial target file is
+// left behind (the agent removes the target when the write fails).
+func (c *Client) UploadChatWorkspaceFile(ctx context.Context, chatID uuid.UUID, contentType, filename string, rd io.Reader) (UploadChatWorkspaceFileResponse, error) {
+	return requestJSON[UploadChatWorkspaceFileResponse](ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/workspace-files", chatID), http.StatusCreated, rd, func(r *http.Request) {
+		if contentType != "" {
+			r.Header.Set("Content-Type", contentType)
+		} else {
+			// Drop the SDK's default application/json so the server
+			// can sniff-default an undeclared type.
+			r.Header.Del("Content-Type")
+		}
+		if filename != "" {
+			r.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+		}
+	})
 }
 
 // GetChatFile retrieves a previously uploaded chat file by ID.
@@ -3307,15 +3604,7 @@ func (c *Client) GetChatFile(ctx context.Context, fileID uuid.UUID) ([]byte, str
 // SubmitToolResults submits the results of dynamic tool calls for a chat
 // that is in requires_action status.
 func (c *Client) SubmitToolResults(ctx context.Context, chatID uuid.UUID, req SubmitToolResultsRequest) error {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/tool-results", chatID), req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return ReadBodyAsError(res)
-	}
-	return nil
+	return requestNoContent(ctx, c, http.MethodPost, fmt.Sprintf("/api/v2/chats/%s/tool-results", chatID), req)
 }
 
 // GetChatsByWorkspace returns a mapping of workspace ID to the latest
@@ -3326,14 +3615,5 @@ func (c *Client) GetChatsByWorkspace(ctx context.Context, workspaceIDs []uuid.UU
 	for _, id := range workspaceIDs {
 		ids = append(ids, id.String())
 	}
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/by-workspace?workspace_ids=%s", strings.Join(ids, ",")), nil)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, ReadBodyAsError(res)
-	}
-	var result map[uuid.UUID]uuid.UUID
-	return result, ReadBodyAsJSON(res, &result)
+	return requestJSON[map[uuid.UUID]uuid.UUID](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/by-workspace?workspace_ids=%s", strings.Join(ids, ",")), http.StatusOK, nil)
 }

@@ -1,17 +1,11 @@
 import { cn } from "cn";
 import {
+	BlocksIcon,
 	CircleCheckIcon,
 	CircleXIcon,
 	SquareArrowOutUpRightIcon,
 } from "lucide-react";
-import {
-	type FC,
-	Fragment,
-	type HTMLAttributes,
-	type PropsWithChildren,
-	type ReactNode,
-	useId,
-} from "react";
+import { Fragment, useId } from "react";
 import { useQuery } from "react-query";
 import { type SetURLSearchParams, useSearchParams } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
@@ -35,19 +29,15 @@ import {
 	type DateRangeValue,
 } from "#/components/DateRangePicker/DateRangePicker";
 import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
-import {
-	HelpPopover,
-	HelpPopoverContent,
-	HelpPopoverIconTrigger,
-	HelpPopoverText,
-	HelpPopoverTitle,
-} from "#/components/HelpPopover/HelpPopover";
+import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
 import { Link } from "#/components/Link/Link";
 import { Loader } from "#/components/Loader/Loader";
 import {
 	Tooltip,
 	TooltipArrow,
 	TooltipContent,
+	TooltipMessage,
+	TooltipTitle,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { RequirePermission } from "#/modules/permissions/RequirePermission";
@@ -63,7 +53,13 @@ import {
 import { getTemplatePageTitle } from "../utils";
 import { ActiveUserChart } from "./ActiveUserChart";
 import { type InsightsInterval, IntervalMenu } from "./IntervalMenu";
-import { lastWeeks } from "./utils";
+import {
+	accountingRowDescription,
+	activeTimePercentage,
+	appUsageKey,
+	lastWeeks,
+	upperBoundLabel,
+} from "./utils";
 import { numberOfWeeksOptions, WeekPicker } from "./WeekPicker";
 
 const DEFAULT_NUMBER_OF_WEEKS = numberOfWeeksOptions[0];
@@ -132,16 +128,18 @@ export default function TemplateInsightsPage() {
 	);
 }
 
-interface TemplateInsightsControlsProps {
+type TemplateInsightsControlsProps = {
 	interval: "day" | "week";
 	dateRange: DateRangeValue;
 	setDateRange: (value: DateRangeValue) => void;
 	searchParams: URLSearchParams;
 	setSearchParams: SetURLSearchParams;
 	now?: Date;
-}
+};
 
-export const TemplateInsightsControls: FC<TemplateInsightsControlsProps> = ({
+export const TemplateInsightsControls: React.FC<
+	TemplateInsightsControlsProps
+> = ({
 	interval,
 	dateRange,
 	setDateRange,
@@ -212,7 +210,7 @@ const getDateRange = (
 	return lastWeeks(DEFAULT_NUMBER_OF_WEEKS);
 };
 
-interface TemplateInsightsPageViewProps {
+type TemplateInsightsPageViewProps = {
 	templateInsights: {
 		data: TemplateInsightsResponse | undefined;
 		error: unknown;
@@ -225,17 +223,13 @@ interface TemplateInsightsPageViewProps {
 		data: UserActivityInsightsResponse | undefined;
 		error: unknown;
 	};
-	controls: ReactNode;
+	controls: React.ReactNode;
 	interval: InsightsInterval;
-}
+};
 
-export const TemplateInsightsPageView: FC<TemplateInsightsPageViewProps> = ({
-	templateInsights,
-	userLatency,
-	userActivity,
-	controls,
-	interval,
-}) => {
+export const TemplateInsightsPageView: React.FC<
+	TemplateInsightsPageViewProps
+> = ({ templateInsights, userLatency, userActivity, controls, interval }) => {
 	return (
 		<>
 			<div className="flex items-center gap-2 mb-8">{controls}</div>
@@ -250,6 +244,7 @@ export const TemplateInsightsPageView: FC<TemplateInsightsPageViewProps> = ({
 				<TemplateUsagePanel
 					className="col-span-2"
 					data={templateInsights.data?.report?.apps_usage}
+					activeSeconds={templateInsights.data?.report?.usage_total_seconds}
 					error={templateInsights.error}
 				/>
 				<UsersActivityPanel
@@ -266,13 +261,13 @@ export const TemplateInsightsPageView: FC<TemplateInsightsPageViewProps> = ({
 	);
 };
 
-interface ActiveUsersPanelProps extends PanelProps {
+type ActiveUsersPanelProps = {
 	data: TemplateInsightsResponse["interval_reports"] | undefined;
 	error: unknown;
 	interval: InsightsInterval;
-}
+} & PanelProps;
 
-const ActiveUsersPanel: FC<ActiveUsersPanelProps> = ({
+const ActiveUsersPanel: React.FC<ActiveUsersPanelProps> = ({
 	data,
 	error,
 	interval,
@@ -282,21 +277,16 @@ const ActiveUsersPanel: FC<ActiveUsersPanelProps> = ({
 		<Panel {...panelProps}>
 			<PanelHeader>
 				<PanelTitle className="flex items-center gap-2">
-					{interval === "day" ? "Daily" : "Weekly"} Active Users
-					<HelpPopover>
-						<HelpPopoverIconTrigger size="small" />
-						<HelpPopoverContent>
-							<HelpPopoverTitle>
-								How do we calculate active users?
-							</HelpPopoverTitle>
-							<HelpPopoverText>
-								When a connection is initiated to a user&apos;s workspace they
-								are considered an active user. e.g. apps, web terminal, SSH.
-								This is for measuring user activity and has no connection to
-								license consumption.
-							</HelpPopoverText>
-						</HelpPopoverContent>
-					</HelpPopover>
+					{interval === "day" ? "Daily" : "Weekly"} active users
+					<InfoTooltip size="small">
+						<TooltipTitle>How do we calculate active users?</TooltipTitle>
+						<TooltipMessage>
+							When a connection is initiated to a user's workspace they are
+							considered an active user. e.g. apps, web terminal, SSH. This is
+							for measuring user activity and has no connection to license
+							consumption.
+						</TooltipMessage>
+					</InfoTooltip>
 				</PanelTitle>
 			</PanelHeader>
 			<PanelContent error={error} data={data}>
@@ -311,12 +301,12 @@ const ActiveUsersPanel: FC<ActiveUsersPanelProps> = ({
 	);
 };
 
-interface UsersLatencyPanelProps extends PanelProps {
+type UsersLatencyPanelProps = {
 	data: UserLatencyInsightsResponse | undefined;
 	error: unknown;
-}
+} & PanelProps;
 
-const UsersLatencyPanel: FC<UsersLatencyPanelProps> = ({
+const UsersLatencyPanel: React.FC<UsersLatencyPanelProps> = ({
 	data,
 	error,
 	className,
@@ -327,15 +317,12 @@ const UsersLatencyPanel: FC<UsersLatencyPanelProps> = ({
 			<PanelHeader>
 				<PanelTitle className="flex items-center gap-2">
 					Latency by user
-					<HelpPopover>
-						<HelpPopoverIconTrigger size="small" />
-						<HelpPopoverContent>
-							<HelpPopoverTitle>How is latency calculated?</HelpPopoverTitle>
-							<HelpPopoverText>
-								The median round trip time of user connections to workspaces.
-							</HelpPopoverText>
-						</HelpPopoverContent>
-					</HelpPopover>
+					<InfoTooltip size="small">
+						<TooltipTitle>How is latency calculated?</TooltipTitle>
+						<TooltipMessage>
+							The median round trip time of user connections to workspaces.
+						</TooltipMessage>
+					</InfoTooltip>
 				</PanelTitle>
 			</PanelHeader>
 			<PanelContent error={error} data={data?.report.users}>
@@ -366,12 +353,12 @@ const UsersLatencyPanel: FC<UsersLatencyPanelProps> = ({
 	);
 };
 
-interface UsersActivityPanelProps extends PanelProps {
+type UsersActivityPanelProps = {
 	data: UserActivityInsightsResponse | undefined;
 	error: unknown;
-}
+} & PanelProps;
 
-const UsersActivityPanel: FC<UsersActivityPanelProps> = ({
+const UsersActivityPanel: React.FC<UsersActivityPanelProps> = ({
 	data,
 	error,
 	className,
@@ -382,16 +369,13 @@ const UsersActivityPanel: FC<UsersActivityPanelProps> = ({
 			<PanelHeader>
 				<PanelTitle className="flex items-center gap-2">
 					Activity by user
-					<HelpPopover>
-						<HelpPopoverIconTrigger size="small" />
-						<HelpPopoverContent>
-							<HelpPopoverTitle>How is activity calculated?</HelpPopoverTitle>
-							<HelpPopoverText>
-								When a connection is initiated to a user&apos;s workspace they
-								are considered an active user. e.g. apps, web terminal, SSH
-							</HelpPopoverText>
-						</HelpPopoverContent>
-					</HelpPopover>
+					<InfoTooltip size="small">
+						<TooltipTitle>How is activity calculated?</TooltipTitle>
+						<TooltipMessage>
+							When a connection is initiated to a user's workspace they are
+							considered an active user. e.g. apps, web terminal, SSH
+						</TooltipMessage>
+					</InfoTooltip>
 				</PanelTitle>
 			</PanelHeader>
 			<PanelContent error={error} data={data?.report.users}>
@@ -417,48 +401,76 @@ const UsersActivityPanel: FC<UsersActivityPanelProps> = ({
 	);
 };
 
-interface TemplateUsagePanelProps extends PanelProps {
+type TemplateUsagePanelProps = {
 	data: readonly TemplateAppUsage[] | undefined;
+	activeSeconds: number | undefined;
 	error: unknown;
-}
+} & PanelProps;
 
-const TemplateUsagePanel: FC<TemplateUsagePanelProps> = ({
+const TemplateUsagePanel: React.FC<TemplateUsagePanelProps> = ({
 	data,
+	activeSeconds = 0,
 	error,
 	className,
 	...panelProps
 }) => {
-	// The API returns a row for each app, even if the user didn't use it.
 	const validUsage = data
 		?.filter((u) => u.seconds > 0)
 		.sort((a, b) => b.seconds - a.seconds);
-	const totalInSeconds =
-		validUsage?.reduce((total, usage) => total + usage.seconds, 0) ?? 1;
 	const usageCount = validUsage?.length ?? 0;
 
 	return (
 		<Panel {...panelProps} className={cn("overflow-y-auto", className)}>
 			<PanelHeader>
-				<PanelTitle>App & IDE Usage</PanelTitle>
+				<PanelTitle className="flex items-center gap-2">
+					App & IDE usage
+					<InfoTooltip size="small">
+						<TooltipTitle>How is app usage calculated?</TooltipTitle>
+						<TooltipMessage>
+							Each bar is the app's share of the time users were active in
+							workspaces. Apps used at the same time each count, so the shares
+							can add up to more than 100%.
+						</TooltipMessage>
+					</InfoTooltip>
+				</PanelTitle>
 			</PanelHeader>
 			<PanelContent error={error} data={validUsage}>
 				<div className="flex flex-col gap-6">
 					{(validUsage || []).map((usage, i) => {
-						const percentage = (usage.seconds / totalInSeconds) * 100;
+						const percentage = activeTimePercentage(
+							usage.seconds,
+							activeSeconds,
+						);
+						const percentageLabel = upperBoundLabel(
+							usage,
+							`${Math.floor(percentage)}%`,
+						);
+						const timeLabel = upperBoundLabel(usage, formatTime(usage.seconds));
+						const accountingDescription = accountingRowDescription(usage);
 						const colorStop =
 							usageCount <= 1 ? 0 : (i / (usageCount - 1)) * 100;
 						return (
-							<div key={usage.slug} className="flex items-center gap-6">
+							<div key={appUsageKey(usage)} className="flex items-center gap-6">
 								<div className="flex items-center gap-2">
 									<div className="flex justify-center items-center size-5">
-										<ExternalImage
-											src={usage.icon}
-											alt=""
-											className="h-full w-full object-contain"
-										/>
+										{usage.icon ? (
+											<ExternalImage
+												src={usage.icon}
+												alt=""
+												className="size-full object-contain"
+											/>
+										) : (
+											<BlocksIcon className="size-icon-sm text-content-secondary" />
+										)}
 									</div>
-									<div className="text-sm font-medium w-[200px]">
+									<div className="flex items-center gap-2 text-sm w-50">
 										{usage.display_name}
+										{accountingDescription && (
+											<InfoTooltip size="small">
+												<TooltipTitle>Usage accounting</TooltipTitle>
+												<TooltipMessage>{accountingDescription}</TooltipMessage>
+											</InfoTooltip>
+										)}
 									</div>
 								</div>
 								<Tooltip>
@@ -473,16 +485,17 @@ const TemplateUsagePanel: FC<TemplateUsagePanelProps> = ({
 											/>
 										</div>
 									</TooltipTrigger>
-									<TooltipContent>
-										{Math.floor(percentage)}%
+									{/* A scroll container would clip the arrow and flash a scrollbar while it animates. */}
+									<TooltipContent className="overflow-visible">
+										{percentageLabel} of active time
 										<TooltipArrow className="fill-border" />
 									</TooltipContent>
 								</Tooltip>
-								<div className="flex flex-col text-sm font-normal shrink-0 leading-normal text-content-secondary w-[120px]">
-									{formatTime(usage.seconds)}
+								<div className="flex flex-col text-sm font-normal shrink-0 leading-normal text-content-secondary w-30">
+									{timeLabel}
 									{usage.times_used > 0 && (
 										<span className="text-[12px] text-content-disabled">
-											Opened {usage.times_used.toLocaleString()}{" "}
+											Opened {usage.times_used.toLocaleString("en-US")}{" "}
 											{usage.times_used === 1 ? "time" : "times"}
 										</span>
 									)}
@@ -496,16 +509,14 @@ const TemplateUsagePanel: FC<TemplateUsagePanelProps> = ({
 	);
 };
 
-interface TemplateParametersUsagePanelProps extends PanelProps {
+type TemplateParametersUsagePanelProps = {
 	data: readonly TemplateParameterUsage[] | undefined;
 	error: unknown;
-}
+} & PanelProps;
 
-const TemplateParametersUsagePanel: FC<TemplateParametersUsagePanelProps> = ({
-	data,
-	error,
-	...panelProps
-}) => {
+const TemplateParametersUsagePanel: React.FC<
+	TemplateParametersUsagePanelProps
+> = ({ data, error, ...panelProps }) => {
 	return (
 		<Panel {...panelProps}>
 			<PanelHeader>
@@ -520,21 +531,19 @@ const TemplateParametersUsagePanel: FC<TemplateParametersUsagePanelProps> = ({
 					return (
 						<div
 							key={parameter.name}
-							className="flex items-start gap-6 border-0 border-t border-solid border-surface-quaternary p-6 -mx-6 first:border-t-0"
+							className="flex items-start gap-6 border-t border-surface-quaternary p-6 -mx-6 first:border-t-0"
 						>
 							<div className="flex-1">
 								<div className="font-medium">{label}</div>
-								<p className="text-sm m-0 text-content-secondary max-w-[400px]">
+								<p className="text-sm m-0 text-content-secondary max-w-100">
 									{parameter.description}
 								</p>
 							</div>
 							<div className="flex-1 text-sm grid grid-cols-[1fr_auto] gap-x-4 items-baseline">
-								<div className="font-medium text-sm text-content-secondary py-1">
-									Value
-								</div>
+								<div className="text-sm text-content-secondary py-1">Value</div>
 								<Tooltip>
 									<TooltipTrigger asChild>
-										<div className="font-medium text-sm text-content-secondary text-right py-1 cursor-default">
+										<div className="text-sm text-content-secondary text-right py-1 cursor-default">
 											Count
 										</div>
 									</TooltipTrigger>
@@ -577,12 +586,12 @@ const filterOrphanValues = (
 	return true;
 };
 
-interface ParameterUsageLabelProps {
+type ParameterUsageLabelProps = {
 	usage: TemplateParameterValue;
 	parameter: TemplateParameterUsage;
-}
+};
 
-const ParameterUsageLabel: FC<ParameterUsageLabelProps> = ({
+const ParameterUsageLabel: React.FC<ParameterUsageLabelProps> = ({
 	usage,
 	parameter,
 }) => {
@@ -600,7 +609,7 @@ const ParameterUsageLabel: FC<ParameterUsageLabelProps> = ({
 						<ExternalImage
 							alt=""
 							src={icon}
-							className="w-full h-full object-contain"
+							className="size-full object-contain"
 							aria-labelledby={ariaId}
 						/>
 					</div>
@@ -669,14 +678,14 @@ const ParameterUsageLabel: FC<ParameterUsageLabelProps> = ({
 	return <TextValue>{usage.value}</TextValue>;
 };
 
-type PanelProps = HTMLAttributes<HTMLDivElement>;
+type PanelProps = React.ComponentProps<"div">;
 
-const Panel: FC<PanelProps> = ({ children, className, ...attrs }) => {
+const Panel: React.FC<PanelProps> = ({ children, className, ...attrs }) => {
 	return (
 		<div
 			{...attrs}
 			className={cn(
-				"flex flex-col rounded-lg bg-surface-secondary border border-solid border-surface-quaternary",
+				"flex flex-col rounded-lg bg-surface-secondary border border-surface-quaternary",
 				className,
 			)}
 		>
@@ -685,7 +694,7 @@ const Panel: FC<PanelProps> = ({ children, className, ...attrs }) => {
 	);
 };
 
-const PanelHeader: FC<HTMLAttributes<HTMLDivElement>> = ({
+const PanelHeader: React.FC<React.ComponentProps<"div">> = ({
 	children,
 	className,
 	...attrs
@@ -697,7 +706,7 @@ const PanelHeader: FC<HTMLAttributes<HTMLDivElement>> = ({
 	);
 };
 
-const PanelTitle: FC<HTMLAttributes<HTMLDivElement>> = ({
+const PanelTitle: React.FC<React.ComponentProps<"div">> = ({
 	children,
 	className,
 	...attrs
@@ -709,16 +718,20 @@ const PanelTitle: FC<HTMLAttributes<HTMLDivElement>> = ({
 	);
 };
 
-interface PanelContentProps extends HTMLAttributes<HTMLDivElement> {
+type PanelContentProps = React.ComponentProps<"div"> & {
 	error: unknown | undefined;
 	data: readonly unknown[] | undefined;
-}
+};
 
-const PanelContent: FC<PanelContentProps> = ({ error, data, children }) => {
+const PanelContent: React.FC<PanelContentProps> = ({
+	error,
+	data,
+	children,
+}) => {
 	return (
 		<div className="flex-1 px-6 pb-6">
 			{!error && !data ? (
-				<Loader className="h-full min-h-[200px]" />
+				<Loader className="h-full min-h-50" />
 			) : error || !data || data.length === 0 ? (
 				<NoDataAvailable error={error} />
 			) : (
@@ -728,15 +741,18 @@ const PanelContent: FC<PanelContentProps> = ({ error, data, children }) => {
 	);
 };
 
-interface NoDataAvailableProps extends HTMLAttributes<HTMLDivElement> {
+type NoDataAvailableProps = React.ComponentProps<"div"> & {
 	error: unknown;
-}
+};
 
-const NoDataAvailable: FC<NoDataAvailableProps> = ({ error, ...props }) => {
+const NoDataAvailable: React.FC<NoDataAvailableProps> = ({
+	error,
+	...props
+}) => {
 	return (
 		<div
 			{...props}
-			className="flex justify-center items-center text-sm font-normal py-2 text-content-secondary text-center h-full min-h-[200px]"
+			className="flex justify-center items-center text-sm font-normal py-2 text-content-secondary text-center h-full min-h-50"
 		>
 			{error
 				? getErrorDetail(error) ||
@@ -746,7 +762,7 @@ const NoDataAvailable: FC<NoDataAvailableProps> = ({ error, ...props }) => {
 	);
 };
 
-const TextValue: FC<PropsWithChildren> = ({ children }) => {
+const TextValue: React.FC<React.PropsWithChildren> = ({ children }) => {
 	return (
 		<span className="break-all">
 			<span className="mr-0.5 text-content-secondary">&quot;</span>

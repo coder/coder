@@ -1,32 +1,36 @@
 import { RefreshCwIcon } from "lucide-react";
-import type { FC } from "react";
 import { useMutation } from "react-query";
-import { toast } from "sonner";
 import { API } from "#/api/api";
 import type { InvalidatePresetsResponse } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
+import { toast } from "#/components/Toaster/toast";
+import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
+import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { useTemplateLayoutContext } from "#/pages/TemplatePage/TemplateLayout";
 import { pageTitle } from "#/utils/page";
 
-const TemplatePrebuildsPage: FC = () => {
-	const { template } = useTemplateLayoutContext();
+const TemplatePrebuildsPage: React.FC = () => {
+	const { template, permissions } = useTemplateLayoutContext();
+	const { workspace_prebuilds: prebuildsEnabled } = useFeatureVisibility();
 
 	return (
-		<>
+		<RequirePermission
+			isFeatureVisible={permissions.canUpdateTemplate && prebuildsEnabled}
+		>
 			<title>{pageTitle(`${template.name} - Prebuilds`)}</title>
 			<TemplatePrebuildsPageView templateId={template.id} />
-		</>
+		</RequirePermission>
 	);
 };
 
-interface TemplatePrebuildsPageViewProps {
+type TemplatePrebuildsPageViewProps = {
 	templateId: string;
-}
+};
 
-export const TemplatePrebuildsPageView: FC<TemplatePrebuildsPageViewProps> = ({
-	templateId,
-}) => {
+export const TemplatePrebuildsPageView: React.FC<
+	TemplatePrebuildsPageViewProps
+> = ({ templateId }) => {
 	const invalidateMutation = useMutation({
 		mutationFn: () => API.invalidateTemplatePresets(templateId),
 		onSuccess: (data: InvalidatePresetsResponse) => {

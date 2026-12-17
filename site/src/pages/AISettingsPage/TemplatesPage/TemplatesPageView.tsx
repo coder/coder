@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import {
 	DetailedError,
 	getErrorDetail,
@@ -10,9 +9,11 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Button } from "#/components/Button/Button";
+import type { UseFilterResult } from "#/components/Filter/Filter";
 import {
 	SettingsHeader,
 	SettingsHeaderDescription,
+	SettingsHeaderDocsLink,
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
 import { Switch } from "#/components/Switch/Switch";
@@ -26,15 +27,13 @@ import {
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
-import {
-	type TemplateFilterState,
-	TemplatesFilter,
-} from "#/pages/TemplatesPage/TemplatesFilter";
+import { TemplatesFilter } from "#/pages/TemplatesPage/TemplatesFilter";
 import { createDayString } from "#/utils/createDayString";
+import { docs } from "#/utils/docs";
 import { formatTemplateActiveDevelopersLabel } from "#/utils/templates";
 
-interface TemplatesPageViewProps {
-	filterState: TemplateFilterState;
+type TemplatesPageViewProps = {
+	filter: UseFilterResult;
 	templates: TypesGen.Template[] | undefined;
 	isLoading: boolean;
 	error: unknown;
@@ -44,18 +43,18 @@ interface TemplatesPageViewProps {
 		agentsAllowed: boolean,
 	) => void;
 	pendingTemplateIDs: ReadonlySet<string>;
-}
+};
 
-interface TemplateRowProps {
+type TemplateRowProps = {
 	template: TypesGen.Template;
 	isPending: boolean;
 	onToggleAgentsAllowed: (
 		template: TypesGen.Template,
 		agentsAllowed: boolean,
 	) => void;
-}
+};
 
-const TemplateRow: FC<TemplateRowProps> = ({
+const TemplateRow: React.FC<TemplateRowProps> = ({
 	template,
 	isPending,
 	onToggleAgentsAllowed,
@@ -104,8 +103,8 @@ const TemplateRow: FC<TemplateRowProps> = ({
 	);
 };
 
-export const TemplatesPageView: FC<TemplatesPageViewProps> = ({
-	filterState,
+export const TemplatesPageView: React.FC<TemplatesPageViewProps> = ({
+	filter,
 	templates,
 	isLoading,
 	error,
@@ -121,15 +120,16 @@ export const TemplatesPageView: FC<TemplatesPageViewProps> = ({
 			<SettingsHeader>
 				<SettingsHeaderTitle>Templates</SettingsHeaderTitle>
 				<SettingsHeaderDescription>
-					Choose which templates Coder Agents can use to create workspaces.
+					Choose which templates Coder Agents can use to create workspaces.{" "}
+					<SettingsHeaderDocsLink
+						href={docs(
+							"/coder-agents/platform-controls/template-optimization#restrict-available-templates",
+						)}
+					/>
 				</SettingsHeaderDescription>
 			</SettingsHeader>
 
-			<TemplatesFilter
-				filter={filterState.filter}
-				error={error}
-				userMenu={filterState.menus.user}
-			/>
+			<TemplatesFilter filter={filter} error={error} />
 			{hasLoadError && (
 				<div className="mb-4 flex flex-col gap-4">
 					<ErrorAlert
@@ -155,9 +155,7 @@ export const TemplatesPageView: FC<TemplatesPageViewProps> = ({
 							<TableHead className="w-1/2">Template</TableHead>
 							<TableHead className="w-44">Last updated</TableHead>
 							<TableHead className="w-44">Used by</TableHead>
-							<TableHead className="w-36 text-right">
-								<span className="sr-only">Coder Agents workspace creation</span>
-							</TableHead>
+							<TableHead className="w-36 text-right">Agent access</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody size="lg">
@@ -166,12 +164,12 @@ export const TemplatesPageView: FC<TemplatesPageViewProps> = ({
 						) : templates.length === 0 ? (
 							<TableEmpty
 								message={
-									filterState.filter.used
+									filter.used
 										? "No results matched your search."
 										: "No templates found."
 								}
 								description={
-									filterState.filter.used
+									filter.used
 										? undefined
 										: "Create a template before configuring whether Coder Agents can create workspaces."
 								}

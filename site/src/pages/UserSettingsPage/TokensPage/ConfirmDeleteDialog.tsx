@@ -1,17 +1,16 @@
-import type { FC } from "react";
-import { toast } from "sonner";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import type { APIKeyWithOwner } from "#/api/typesGenerated";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
+import { toast } from "#/components/Toaster/toast";
 import { useDeleteToken } from "./hooks";
 
-interface ConfirmDeleteDialogProps {
+type ConfirmDeleteDialogProps = {
 	queryKey: (string | boolean)[];
 	token: APIKeyWithOwner | undefined;
 	setToken: (arg: APIKeyWithOwner | undefined) => void;
-}
+};
 
-export const ConfirmDeleteDialog: FC<ConfirmDeleteDialogProps> = ({
+export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
 	queryKey,
 	token,
 	setToken,
@@ -37,7 +36,7 @@ export const ConfirmDeleteDialog: FC<ConfirmDeleteDialogProps> = ({
 	return (
 		<ConfirmDialog
 			type="delete"
-			title="Delete Token"
+			title="Delete token"
 			description={
 				<>
 					Are you sure you want to permanently delete token{" "}

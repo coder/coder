@@ -1,26 +1,26 @@
 import { cn } from "cn";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
-	type KeyboardEvent as ReactKeyboardEvent,
-	type ReactNode,
-	type PointerEvent as ReactPointerEvent,
-	useEffect,
-	useEffectEvent,
-	useRef,
-	useState,
-} from "react";
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuTrigger,
+} from "#/components/ContextMenu/ContextMenu";
 import {
 	clampLeftSidebarWidth,
 	getLeftSidebarMaxWidth,
+	LEFT_SIDEBAR_DEFAULT_WIDTH,
 	LEFT_SIDEBAR_KEYBOARD_RESIZE_STEP,
+	LEFT_SIDEBAR_MENU_RESIZE_STEP,
 	LEFT_SIDEBAR_MIN_WIDTH,
 	loadPersistedLeftSidebarWidth,
 	persistLeftSidebarWidth,
 } from "./sidebarWidth";
 
-interface ResizableChatsSidebarFrameProps {
-	children: ReactNode;
+type ResizableChatsSidebarFrameProps = {
+	children: React.ReactNode;
 	className?: string;
-}
+};
 
 export const ResizableChatsSidebarFrame = ({
 	children,
@@ -54,13 +54,17 @@ export const ResizableChatsSidebarFrame = ({
 		return () => globalThis.removeEventListener("resize", handleResize);
 	}, []);
 
-	const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+	const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
 		// Only a primary left-button pointer starts a drag; a second pointer
 		// cannot take over one that is already in progress.
 		if (isDragging.current || e.button !== 0 || !e.isPrimary) {
 			return;
 		}
-		e.preventDefault();
+		// Touch and pen need no preventDefault (the handle is touch-none), and
+		// it would cancel the long-press that opens the width menu.
+		if (e.pointerType === "mouse") {
+			e.preventDefault();
+		}
 		isDragging.current = true;
 		activePointerId.current = e.pointerId;
 		startX.current = e.clientX;
@@ -68,7 +72,7 @@ export const ResizableChatsSidebarFrame = ({
 		e.currentTarget.setPointerCapture?.(e.pointerId);
 	};
 
-	const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+	const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
 		if (!isDragging.current || e.pointerId !== activePointerId.current) {
 			return;
 		}
@@ -81,7 +85,7 @@ export const ResizableChatsSidebarFrame = ({
 	// last two fire without pointerup when the browser claims the gesture or
 	// capture is lost (window deactivation, context menu), so all three must
 	// reset the drag state.
-	const handlePointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+	const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
 		if (!isDragging.current || e.pointerId !== activePointerId.current) {
 			return;
 		}
@@ -93,7 +97,7 @@ export const ResizableChatsSidebarFrame = ({
 		}
 	};
 
-	const handleKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+	const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
 		switch (e.key) {
 			case "ArrowLeft":
 				e.preventDefault();
@@ -128,23 +132,55 @@ export const ResizableChatsSidebarFrame = ({
 			)}
 		>
 			{children}
-			<div
-				role="separator"
-				aria-orientation="vertical"
-				aria-label="Resize agents sidebar"
-				aria-valuemin={LEFT_SIDEBAR_MIN_WIDTH}
-				aria-valuemax={maxWidth}
-				aria-valuenow={width}
-				tabIndex={0}
-				data-testid="agents-sidebar-resize-handle"
-				onPointerDown={handlePointerDown}
-				onPointerMove={handlePointerMove}
-				onPointerUp={handlePointerEnd}
-				onPointerCancel={handlePointerEnd}
-				onLostPointerCapture={handlePointerEnd}
-				onKeyDown={handleKeyDown}
-				className="absolute top-0 right-0 z-20 hidden h-full w-1 touch-none cursor-col-resize select-none transition-colors hover:bg-content-link focus-visible:bg-content-link focus-visible:outline-hidden sm:block"
-			/>
+			{/* The menu is the single-pointer alternative to dragging (WCAG 2.5.7). */}
+			<ContextMenu
+				onOpenChange={(open) => {
+					// A held touch opens the menu mid-drag; stop resizing under it.
+					if (open) {
+						isDragging.current = false;
+						activePointerId.current = null;
+					}
+				}}
+			>
+				<ContextMenuTrigger asChild>
+					<div
+						role="separator"
+						aria-orientation="vertical"
+						aria-label="Resize agents sidebar"
+						aria-valuemin={LEFT_SIDEBAR_MIN_WIDTH}
+						aria-valuemax={maxWidth}
+						aria-valuenow={width}
+						tabIndex={0}
+						data-testid="agents-sidebar-resize-handle"
+						onPointerDown={handlePointerDown}
+						onPointerMove={handlePointerMove}
+						onPointerUp={handlePointerEnd}
+						onPointerCancel={handlePointerEnd}
+						onLostPointerCapture={handlePointerEnd}
+						onKeyDown={handleKeyDown}
+						className="absolute top-0 right-0 z-20 hidden h-full w-1 touch-none cursor-col-resize select-none transition-colors hover:bg-content-link focus-visible:bg-content-link focus-visible:outline-hidden sm:block"
+					/>
+				</ContextMenuTrigger>
+				<ContextMenuContent aria-label="Sidebar width">
+					<ContextMenuItem
+						disabled={width <= LEFT_SIDEBAR_MIN_WIDTH}
+						onSelect={() => setUserWidth(width - LEFT_SIDEBAR_MENU_RESIZE_STEP)}
+					>
+						Decrease width
+					</ContextMenuItem>
+					<ContextMenuItem
+						disabled={width >= maxWidth}
+						onSelect={() => setUserWidth(width + LEFT_SIDEBAR_MENU_RESIZE_STEP)}
+					>
+						Increase width
+					</ContextMenuItem>
+					<ContextMenuItem
+						onSelect={() => setUserWidth(LEFT_SIDEBAR_DEFAULT_WIDTH)}
+					>
+						Reset width
+					</ContextMenuItem>
+				</ContextMenuContent>
+			</ContextMenu>
 		</div>
 	);
 };

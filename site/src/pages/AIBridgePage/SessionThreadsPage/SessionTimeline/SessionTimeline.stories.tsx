@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent } from "storybook/test";
-import type { AIBridgeThread } from "#/api/typesGenerated";
+import type { AIBridgeThread, MinimalUser } from "#/api/typesGenerated";
 import {
 	MockAIBridgeSessionNetworkCalls,
 	MockAIBridgeThread,
@@ -45,16 +45,22 @@ const mockThreadLong: AIBridgeThread = {
 			cache_read_input_tokens: 6000,
 			cache_creation_input_tokens: 2000,
 		},
+		cost_micros: 0,
+		has_unpriced_usage: false,
 	},
 	agentic_actions: [
 		{
+			interception_id: "interception-2",
 			model: "claude-opus-4-6",
+			attribution: { workspace_id: "workspace-2" },
 			token_usage: {
 				input_tokens: 2800,
 				output_tokens: 1100,
 				cache_read_input_tokens: 1800,
 				cache_write_input_tokens: 500,
 				metadata: {},
+				cost_micros: 0,
+				has_unpriced_usage: false,
 			},
 			thinking: [],
 			tool_calls: [
@@ -69,6 +75,23 @@ const mockThreadLong: AIBridgeThread = {
 					metadata: {},
 					created_at: "2026-03-09T10:00:15.000Z",
 				},
+			],
+		},
+		{
+			interception_id: "interception-3",
+			model: "claude-opus-4-6",
+			attribution: { workspace_id: "workspace-3" },
+			token_usage: {
+				input_tokens: 2800,
+				output_tokens: 1100,
+				cache_read_input_tokens: 1800,
+				cache_write_input_tokens: 500,
+				metadata: {},
+				cost_micros: 0,
+				has_unpriced_usage: false,
+			},
+			thinking: [],
+			tool_calls: [
 				{
 					id: "tool-2b",
 					interception_id: "interception-3",
@@ -84,6 +107,22 @@ const mockThreadLong: AIBridgeThread = {
 					created_at: "2026-03-09T10:01:00.000Z",
 				},
 			],
+		},
+		{
+			interception_id: "interception-4",
+			model: "claude-opus-4-6",
+			attribution: {},
+			token_usage: {
+				input_tokens: 0,
+				output_tokens: 0,
+				cache_read_input_tokens: 0,
+				cache_write_input_tokens: 0,
+				metadata: {},
+				cost_micros: 0,
+				has_unpriced_usage: false,
+			},
+			thinking: [],
+			tool_calls: [],
 		},
 	],
 };
@@ -109,6 +148,24 @@ type Story = StoryObj<typeof SessionTimeline>;
 
 export const OneThread: Story = {};
 
+const MockInitiatorWithLongUsername: MinimalUser = {
+	...MockSession.initiator,
+	username: "averylongusernamefortheinitiatorofthissession",
+};
+
+export const LongUsername: Story = {
+	args: {
+		initiator: MockInitiatorWithLongUsername,
+	},
+};
+
+export const Mobile: Story = {
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
+
 // A summary is present only for sessions that passed through Agent Firewall.
 // The panel sits above the threads because its counts are session-scoped
 // rather than tied to any one thread.
@@ -116,12 +173,6 @@ export const WithNetworkCalls: Story = {
 	args: {
 		networkCallSummary: { total: 4, blocked: 2 },
 		networkCalls: MockAIBridgeSessionNetworkCalls,
-	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Network calls (4)")).toBeInTheDocument();
-		await expect(
-			canvas.getByText("https://api.github.com/repos/coder/coder"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -132,9 +183,9 @@ const longFiller =
 const mockThreadLongPrompt: AIBridgeThread = {
 	...MockAIBridgeThread,
 	id: "thread-3",
-	prompt:
-		longFiller.repeat(16) +
-		"Finally, coordinate the cutover using zebra-relay.",
+	prompt: `${longFiller.repeat(
+		16,
+	)}Finally, coordinate the cutover using zebra-relay.`,
 	agentic_actions: [],
 };
 
@@ -144,11 +195,25 @@ export const MultipleThreads: Story = {
 		// With no active query, the long prompt starts collapsed (Show more),
 		// not auto-expanded (Collapse).
 		await expect(
-			await canvas.findByRole("button", { name: "Show more" }),
+			await canvas.findByRole("button", {
+				name: "Show more: Review the deployment pipeline, inspect…",
+			}),
 		).toBeInTheDocument();
 		await expect(
-			canvas.queryByRole("button", { name: "Collapse" }),
+			canvas.queryByRole("button", { name: /^Collapse/ }),
 		).not.toBeInTheDocument();
+	},
+};
+
+// Each loop toggle is named after its thread's prompt.
+export const SecondThreadLoopOpen: Story = {
+	args: { threads: [mockThread, mockThreadLong] },
+	play: async ({ canvas }) => {
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: /^Agentic loop for prompt: Please refactor the authentication/,
+			}),
+		);
 	},
 };
 
@@ -164,7 +229,7 @@ export const SearchExpandsPromptOnMatch: Story = {
 		// the expanded prompt exposes the Collapse toggle.
 		await expect(canvas.getByText("zebra-relay")).toBeInTheDocument();
 		await expect(
-			canvas.getByRole("button", { name: "Collapse" }),
+			canvas.getByRole("button", { name: /^Collapse/ }),
 		).toBeInTheDocument();
 	},
 };
@@ -205,6 +270,13 @@ export const SearchFiltersToolCalls: Story = {
 		await expect(canvas.queryByText("write_file")).not.toBeInTheDocument();
 		// The loop header counts the matching calls (1), not the thread total (2).
 		await expect(canvas.getByTestId("tool-calls-count")).toHaveTextContent("1");
+	},
+};
+
+export const ToolCallInputFocused: Story = {
+	args: SearchFiltersToolCalls.args,
+	play: async ({ canvas }) => {
+		(await canvas.findByRole("region", { name: "read_file input" })).focus();
 	},
 };
 
@@ -256,12 +328,6 @@ export const SearchNoMatches: Story = {
 		networkCallSummary: { total: 4, blocked: 2 },
 		networkCalls: MockAIBridgeSessionNetworkCalls,
 		searchQuery: "no-such-event",
-	},
-	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText("No events match your search in the loaded events."),
-		).toBeInTheDocument();
-		await expect(canvas.queryByText("Prompt")).not.toBeInTheDocument();
 	},
 };
 

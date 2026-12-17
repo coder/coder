@@ -15,6 +15,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/serpent"
@@ -36,12 +37,16 @@ func TestAIProvidersCRUD(t *testing.T) {
 	t.Run("EmptyList", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
+		firstUser := coderdtest.CreateFirstUser(t, client)
+		memberClient, _ := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
 		ctx := testutil.Context(t, testutil.WaitLong)
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		got, err := client.AIProviders(ctx)
+		//nolint:gocritic // Owners get the full view, which is built separately.
+		got, err := client.AIProviders(ctx, codersdk.AIProvidersFilter{})
 		require.NoError(t, err)
-		require.Empty(t, got)
+		require.Equal(t, []codersdk.AIProvider{}, got)
+		got, err = memberClient.AIProviders(ctx, codersdk.AIProvidersFilter{})
+		require.NoError(t, err)
+		require.Equal(t, []codersdk.AIProvider{}, got)
 	})
 
 	t.Run("CreatePreservesPresetProviderTypes", func(t *testing.T) {
@@ -82,12 +87,12 @@ func TestAIProvidersCRUD(t *testing.T) {
 	t.Run("CreateGetUpdateDelete", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
+		firstUser := coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		// Create.
 		req := codersdk.CreateAIProviderRequest{
-			Type:        codersdk.AIProviderTypeAnthropic,
+			Type:        codersdk.AIProviderTypeBedrock,
 			Name:        "primary-anthropic",
 			DisplayName: "Primary Anthropic",
 			Icon:        "https://example.com/anthropic.svg",
@@ -125,7 +130,7 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Equal(t, created.ID, gotByName.ID)
 
 		// List.
-		list, err := client.AIProviders(ctx)
+		list, err := client.AIProviders(ctx, codersdk.AIProvidersFilter{})
 		require.NoError(t, err)
 		require.Len(t, list, 1)
 		require.Equal(t, created.ID, list[0].ID)
@@ -157,6 +162,14 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Equal(t, "us-west-2", updated.Settings.Bedrock.Region)
 		require.Equal(t, "anthropic.claude-3-5-sonnet", updated.Settings.Bedrock.Model)
 
+		memberClient, _ := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		memberList, err := memberClient.AIProviders(ctx, codersdk.AIProvidersFilter{})
+		require.NoError(t, err)
+		withoutConfig := updated
+		withoutConfig.BaseURL = ""
+		withoutConfig.Settings = codersdk.AIProviderSettings{}
+		require.Equal(t, []codersdk.AIProvider{withoutConfig}, memberList)
+
 		// Delete.
 		err = client.DeleteAIProvider(ctx, created.ID.String())
 		require.NoError(t, err)
@@ -169,7 +182,7 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Contains(t, sdkErr.Message, "Resource not found")
 
 		// List excludes the deleted provider.
-		list, err = client.AIProviders(ctx)
+		list, err = client.AIProviders(ctx, codersdk.AIProvidersFilter{})
 		require.NoError(t, err)
 		require.Empty(t, list)
 
@@ -497,12 +510,49 @@ func TestAIProvidersCRUD(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		list, err := client.AIProviders(ctx)
+		list, err := client.AIProviders(ctx, codersdk.AIProvidersFilter{})
 		require.NoError(t, err)
 		require.Len(t, list, 1)
 		require.Equal(t, live.ID, list[0].ID)
 		require.Len(t, list[0].APIKeys, 1)
 		require.Equal(t, live.APIKeys[0].ID, list[0].APIKeys[0].ID)
+	})
+
+	t.Run("ListIncludeDeleted", func(t *testing.T) {
+		t.Parallel()
+		ownerClient := coderdtest.New(t, nil)
+		firstUser := coderdtest.CreateFirstUser(t, ownerClient)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		create := func(name string) codersdk.AIProvider {
+			//nolint:gocritic // Only owners can create providers.
+			provider, err := ownerClient.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+				Type:    codersdk.AIProviderTypeOpenAI,
+				Name:    name,
+				Enabled: true,
+				BaseURL: "https://api.openai.com/v1",
+			})
+			require.NoError(t, err)
+			return provider
+		}
+		gone := create("list-gone")
+		require.NoError(t, ownerClient.DeleteAIProvider(ctx, gone.ID.String()))
+		reusedBefore := create("list-reused")
+		require.NoError(t, ownerClient.DeleteAIProvider(ctx, reusedBefore.ID.String()))
+		reused := create("list-reused")
+
+		auditorClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID, rbac.RoleAuditor())
+		for _, client := range []*codersdk.Client{ownerClient, auditorClient} {
+			got, err := client.AIProviders(ctx, codersdk.AIProvidersFilter{IncludeDeleted: true})
+			require.NoError(t, err)
+
+			require.Len(t, got, 2)
+			require.Equal(t, gone.ID, got[0].ID)
+			require.True(t, got[0].Deleted)
+			require.Empty(t, got[0].BaseURL)
+			require.Equal(t, reused.ID, got[1].ID)
+			require.False(t, got[1].Deleted)
+		}
 	})
 
 	t.Run("LookupInvalidName", func(t *testing.T) {
@@ -535,7 +585,7 @@ func TestAIProvidersCRUD(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		anon := codersdk.New(ownerClient.URL)
-		_, err := anon.AIProviders(ctx)
+		_, err := anon.AIProviders(ctx, codersdk.AIProvidersFilter{})
 		require.Error(t, err)
 		var sdkErr *codersdk.Error
 		require.ErrorAs(t, err, &sdkErr)
@@ -543,21 +593,49 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.NotEmpty(t, sdkErr.Message)
 	})
 
-	t.Run("BedrockSettingsRequireAnthropic", func(t *testing.T) {
+	t.Run("ListWithReadSecretScope", func(t *testing.T) {
+		t.Parallel()
+		ownerClient := coderdtest.New(t, nil)
+		_ = coderdtest.CreateFirstUser(t, ownerClient)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := ownerClient.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type:    codersdk.AIProviderTypeOpenAI,
+			Name:    "list-read-secret",
+			Enabled: true,
+			BaseURL: "https://api.openai.com/v1",
+		})
+		require.NoError(t, err)
+
+		token, err := ownerClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeAiProviderReadSecret},
+		})
+		require.NoError(t, err)
+		scoped := codersdk.New(ownerClient.URL)
+		scoped.SetSessionToken(token.Key)
+
+		list, err := scoped.AIProviders(ctx, codersdk.AIProvidersFilter{})
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		require.Equal(t, created.BaseURL, list[0].BaseURL)
+	})
+
+	t.Run("BedrockSettingsRequireBedrockType", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		// Create: OpenAI-typed provider with Bedrock settings is a type
+		// Create: Anthropic-typed provider with Bedrock settings is a type
 		// mismatch and must be rejected so the runtime never silently
 		// drops the operator's authentication intent.
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "bedrock-on-openai",
+			Type:    codersdk.AIProviderTypeAnthropic,
+			Name:    "bedrock-on-anthropic",
 			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
+			BaseURL: "https://api.anthropic.com/",
 			Settings: codersdk.AIProviderSettings{
 				Bedrock: &codersdk.AIProviderBedrockSettings{
 					Region:          "us-east-1",
@@ -575,15 +653,15 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Contains(t, sdkErr.Message, "Invalid AI provider request")
 		require.NotEmpty(t, sdkErr.Validations)
 		require.Equal(t, "settings", sdkErr.Validations[0].Field)
-		require.Contains(t, sdkErr.Validations[0].Detail, "bedrock settings are only valid for type=anthropic")
+		require.Contains(t, sdkErr.Validations[0].Detail, "bedrock settings are only valid for type=bedrock")
 
-		// Update: existing OpenAI provider patched with Bedrock settings
+		// Update: existing Anthropic provider patched with Bedrock settings
 		// must also be rejected.
 		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openai-then-bedrock",
+			Type:    codersdk.AIProviderTypeAnthropic,
+			Name:    "anthropic-then-bedrock",
 			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
+			BaseURL: "https://api.anthropic.com/",
 		})
 		require.NoError(t, err)
 		_, err = client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
@@ -598,7 +676,10 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorAs(t, err, &sdkErr)
 		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "Bedrock settings are only valid for type=anthropic")
+		require.Contains(t, sdkErr.Message, "Invalid AI provider request")
+		require.NotEmpty(t, sdkErr.Validations)
+		require.Equal(t, "settings", sdkErr.Validations[0].Field)
+		require.Contains(t, sdkErr.Validations[0].Detail, "bedrock settings are only valid for type=bedrock")
 	})
 
 	t.Run("BedrockRequiresModelsForInvokeModel", func(t *testing.T) {
@@ -673,6 +754,69 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Equal(t, "anthropic.claude-3-5-haiku", updated.Settings.Bedrock.SmallFastModel)
 	})
 
+	t.Run("CredentialsMustBePairedOnCreate", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+
+		tests := []struct {
+			name             string
+			provider         string
+			accessKey        *string
+			accessKeySecret  *string
+			missingField     string
+			detail           string
+			secretNotInError string
+		}{
+			{
+				name:             "MissingAccessKey",
+				provider:         "bedrock-create-missing-access-key",
+				accessKeySecret:  new("create-secret-only"),
+				missingField:     "settings.access_key",
+				detail:           "access_key_secret is set, but access_key is missing or empty",
+				secretNotInError: "create-secret-only",
+			},
+			{
+				name:             "MissingAccessKeySecret",
+				provider:         "bedrock-create-missing-access-key-secret",
+				accessKey:        new("AKIA-create-key-only"), //nolint:gosec // test fixture
+				missingField:     "settings.access_key_secret",
+				detail:           "access_key is set, but access_key_secret is missing or empty",
+				secretNotInError: "AKIA-create-key-only",
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+					Type:    codersdk.AIProviderTypeBedrock,
+					Name:    tt.provider,
+					Enabled: true,
+					BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
+					Settings: codersdk.AIProviderSettings{
+						Bedrock: &codersdk.AIProviderBedrockSettings{
+							Region:          "us-east-1",
+							Model:           "anthropic.claude-3-5-sonnet",
+							SmallFastModel:  "anthropic.claude-3-5-haiku",
+							AccessKey:       tt.accessKey,
+							AccessKeySecret: tt.accessKeySecret,
+						},
+					},
+				})
+				sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+				require.Equal(t, "Invalid AI provider request.", sdkErr.Message)
+				require.Contains(t, sdkErr.Validations, codersdk.ValidationError{
+					Field:  tt.missingField,
+					Detail: tt.detail,
+				})
+				body, marshalErr := json.Marshal(sdkErr)
+				require.NoError(t, marshalErr)
+				require.NotContains(t, string(body), tt.secretNotInError)
+			})
+		}
+	})
+
 	t.Run("BedrockSecretsHidden", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
@@ -684,7 +828,7 @@ func TestAIProvidersCRUD(t *testing.T) {
 		// back, so callers cannot recover them after creation.
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "bedrock-secret-leak",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -734,10 +878,15 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 			Name:    "keys-openai",
 			Enabled: true,
 			BaseURL: "https://api.openai.com/v1",
-			APIKeys: []string{primary, secondary},
+			APIKeys: []string{
+				primary, secondary,
+				"sk-openai-third-fixture-cccccc",  //nolint:gosec // test fixture
+				"sk-openai-fourth-fixture-dddddd", //nolint:gosec // test fixture
+				"sk-openai-fifth-fixture-eeeeee",  //nolint:gosec // test fixture
+			},
 		})
 		require.NoError(t, err)
-		require.Len(t, provider.APIKeys, 2)
+		require.Len(t, provider.APIKeys, 5)
 		// Masked form preserves prefix and suffix while hiding the
 		// middle, so it's enough for an operator to recognize the key
 		// without recovering the plaintext.
@@ -745,8 +894,9 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		require.True(t, strings.HasSuffix(provider.APIKeys[0].Masked, "aaaa"))
 		require.NotContains(t, provider.APIKeys[0].Masked, primary)
 		require.NotContains(t, provider.APIKeys[1].Masked, secondary)
-		require.NotEqual(t, uuid.Nil, provider.APIKeys[0].ID)
-		require.NotEqual(t, uuid.Nil, provider.APIKeys[1].ID)
+		for _, key := range provider.APIKeys {
+			require.NotEqual(t, uuid.Nil, key.ID)
+		}
 	})
 
 	t.Run("ResponseHidesPlaintext", func(t *testing.T) {
@@ -782,33 +932,52 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
-		ctx := testutil.Context(t, testutil.WaitLong)
 
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "keys-replace",
-			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
-			APIKeys: []string{"sk-openai-original-ddddddddddddddd"}, //nolint:gosec // test fixture, not a real credential
-		})
-		require.NoError(t, err)
-		require.Len(t, provider.APIKeys, 1)
-		originalID := provider.APIKeys[0].ID
+		const original = "sk-openai-original-ddddddddddddddd" //nolint:gosec // test fixture
+		for _, tt := range []struct {
+			name        string
+			replacement []codersdk.AIProviderKeyMutation
+		}{
+			{
+				name: "DifferentPlaintext",
+				replacement: []codersdk.AIProviderKeyMutation{
+					{APIKey: new("sk-openai-rotated-eeeeeeeeeeeeeeeeeee")},     //nolint:gosec // test fixture
+					{APIKey: new("sk-openai-rotated-second-ffffffffffffffff")}, //nolint:gosec // test fixture
+				},
+			},
+			{
+				name:        "SamePlaintext",
+				replacement: []codersdk.AIProviderKeyMutation{{APIKey: new(original)}},
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
 
-		// Omitting the original ID from the mutation list deletes it;
-		// the two APIKey-bearing entries add fresh rows.
-		replacement := []codersdk.AIProviderKeyMutation{
-			{APIKey: new("sk-openai-rotated-eeeeeeeeeeeeeeeeeee")},     //nolint:gosec // test fixture
-			{APIKey: new("sk-openai-rotated-second-ffffffffffffffff")}, //nolint:gosec // test fixture
-		}
-		updated, err := client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
-			APIKeys: &replacement,
-		})
-		require.NoError(t, err)
-		require.Len(t, updated.APIKeys, 2)
-		for _, k := range updated.APIKeys {
-			require.NotEqual(t, originalID, k.ID)
+				//nolint:gocritic // Owner role is the audience for this endpoint.
+				provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+					Type:    codersdk.AIProviderTypeOpenAI,
+					Name:    "keys-replace-" + strings.ToLower(tt.name),
+					Enabled: true,
+					BaseURL: "https://api.openai.com/v1",
+					APIKeys: []string{original},
+				})
+				require.NoError(t, err)
+				require.Len(t, provider.APIKeys, 1)
+				originalID := provider.APIKeys[0].ID
+
+				// Omitting the original ID deletes it; plaintext entries create
+				// fresh rows even when the secret is unchanged.
+				updated, err := client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
+					APIKeys: &tt.replacement,
+				})
+				require.NoError(t, err)
+				require.Len(t, updated.APIKeys, len(tt.replacement))
+				for _, k := range updated.APIKeys {
+					require.NotEqual(t, uuid.Nil, k.ID)
+					require.NotEqual(t, originalID, k.ID)
+				}
+			})
 		}
 	})
 
@@ -835,17 +1004,20 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		keepMasked := provider.APIKeys[0].Masked
 		evictID := provider.APIKeys[1].ID
 
-		// Reference only keepID and add one new plaintext: evictID is
-		// implicitly removed.
+		// Reference only keepID and add four new keys, reaching the five-key
+		// limit. evictID is implicitly removed.
 		patch := []codersdk.AIProviderKeyMutation{
 			{ID: &keepID},
 			{APIKey: new("sk-openai-added-cccccccccccccccccccccc")}, //nolint:gosec // test fixture
+			{APIKey: new("sk-openai-added-2-dddddddddddddddddddd")}, //nolint:gosec // test fixture
+			{APIKey: new("sk-openai-added-3-eeeeeeeeeeeeeeeeeeee")}, //nolint:gosec // test fixture
+			{APIKey: new("sk-openai-added-4-ffffffffffffffffffff")}, //nolint:gosec // test fixture
 		}
 		updated, err := client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
 			APIKeys: &patch,
 		})
 		require.NoError(t, err)
-		require.Len(t, updated.APIKeys, 2)
+		require.Len(t, updated.APIKeys, 5)
 		ids := keyIDs(updated.APIKeys)
 		require.Contains(t, ids, keepID)
 		require.NotContains(t, ids, evictID)
@@ -954,7 +1126,7 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		// unused.
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "keys-bedrock-create",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -973,7 +1145,9 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		var sdkErr *codersdk.Error
 		require.ErrorAs(t, err, &sdkErr)
 		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "Bedrock providers do not accept api_keys")
+		require.Len(t, sdkErr.Validations, 1)
+		require.Equal(t, "api_keys", sdkErr.Validations[0].Field)
+		require.Contains(t, sdkErr.Validations[0].Detail, "type=bedrock does not accept api_keys")
 	})
 
 	t.Run("BedrockRejectsUpdateWithKeys", func(t *testing.T) {
@@ -984,7 +1158,7 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "keys-bedrock-update",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -1082,68 +1256,77 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		require.Contains(t, sdkErr.Message, "Copilot providers do not accept api_keys")
 	})
 
-	t.Run("EmptyKeyRejected", func(t *testing.T) {
+	t.Run("CreateRejectsInvalidKeys", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
-		ctx := testutil.Context(t, testutil.WaitLong)
 
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "keys-empty-element",
-			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
-			APIKeys: []string{""},
-		})
-		require.Error(t, err)
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "Invalid AI provider request")
-		require.Len(t, sdkErr.Validations, 1)
-		require.Equal(t, "api_keys[0]", sdkErr.Validations[0].Field)
-		require.Contains(t, sdkErr.Validations[0].Detail, "must not be empty")
-	})
-
-	t.Run("WhitespaceKeyRejected", func(t *testing.T) {
-		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		// Surrounding whitespace would silently break upstream auth,
-		// since the server stores credentials verbatim. Reject up-front
-		// so the operator gets a clear signal instead of a 401 later.
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "keys-whitespace-create",
-			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
-			APIKeys: []string{" sk-openai-padded-nnnnnnnnnnnnnnnnnnnn "}, //nolint:gosec // test fixture
-		})
-		require.Error(t, err)
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-
-		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "keys-whitespace-update",
-			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
-			APIKeys: []string{"sk-openai-clean-oooooooooooooooooooo"}, //nolint:gosec // test fixture
-		})
-		require.NoError(t, err)
-		padded := " sk-openai-padded-pppppppppppppppppppp "
-		muts := []codersdk.AIProviderKeyMutation{{APIKey: &padded}}
-		_, err = client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
-			APIKeys: &muts,
-		})
-		require.Error(t, err)
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
+		const duplicateKey = "sk-openai-create-duplicate-vvvvvvvvvvvvvvvv" //nolint:gosec // test fixture
+		for _, tt := range []struct {
+			name       string
+			keys       []string
+			field      string
+			detail     string
+			notContain string
+		}{
+			{
+				name:   "Empty",
+				keys:   []string{""},
+				field:  "api_keys[0]",
+				detail: "must not be empty",
+			},
+			{
+				// Surrounding whitespace would silently break upstream auth,
+				// since credentials are stored verbatim.
+				name:   "Whitespace",
+				keys:   []string{" sk-openai-padded-nnnnnnnnnnnnnnnnnnnn "}, //nolint:gosec // test fixture
+				field:  "api_keys[0]",
+				detail: "must not contain leading or trailing whitespace",
+			},
+			{
+				name:       "Duplicate",
+				keys:       []string{duplicateKey, duplicateKey},
+				field:      "api_keys[1]",
+				detail:     "duplicate key already provided at api_keys[0]",
+				notContain: duplicateKey,
+			},
+			{
+				name: "TooMany",
+				keys: []string{
+					"sk-openai-create-max-1-vvvvvvvvvvvvvvvv", //nolint:gosec // test fixture
+					"sk-openai-create-max-2-vvvvvvvvvvvvvvvv", //nolint:gosec // test fixture
+					"sk-openai-create-max-3-vvvvvvvvvvvvvvvv", //nolint:gosec // test fixture
+					"sk-openai-create-max-4-vvvvvvvvvvvvvvvv", //nolint:gosec // test fixture
+					"sk-openai-create-max-5-vvvvvvvvvvvvvvvv", //nolint:gosec // test fixture
+					"sk-openai-create-max-6-vvvvvvvvvvvvvvvv", //nolint:gosec // test fixture
+				},
+				field:  "api_keys",
+				detail: "api_keys must contain at most 5 keys",
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				//nolint:gocritic // Owner role is the audience for this endpoint.
+				_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+					Type:    codersdk.AIProviderTypeOpenAI,
+					Name:    "keys-create-invalid-" + strings.ToLower(tt.name),
+					Enabled: true,
+					BaseURL: "https://api.openai.com/v1",
+					APIKeys: tt.keys,
+				})
+				sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+				require.Equal(t, "Invalid AI provider request.", sdkErr.Message)
+				require.Len(t, sdkErr.Validations, 1)
+				require.Equal(t, tt.field, sdkErr.Validations[0].Field)
+				require.Contains(t, sdkErr.Validations[0].Detail, tt.detail)
+				if tt.notContain != "" {
+					body, marshalErr := json.Marshal(sdkErr)
+					require.NoError(t, marshalErr)
+					require.NotContains(t, string(body), tt.notContain)
+				}
+			})
+		}
 	})
 
 	t.Run("NonOwnerForbidden", func(t *testing.T) {
@@ -1173,102 +1356,6 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		var sdkErr *codersdk.Error
 		require.ErrorAs(t, err, &sdkErr)
 		require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
-	})
-
-	t.Run("MutationBothFieldsRejected", func(t *testing.T) {
-		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "keys-mut-both",
-			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
-			APIKeys: []string{"sk-openai-existing-kkkkkkkkkkkkkkkk"}, //nolint:gosec // test fixture
-		})
-		require.NoError(t, err)
-		existingID := provider.APIKeys[0].ID
-
-		muts := []codersdk.AIProviderKeyMutation{
-			{ID: &existingID, APIKey: new("sk-conflict")}, //nolint:gosec // test fixture
-		}
-		_, err = client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
-			APIKeys: &muts,
-		})
-		require.Error(t, err)
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "Invalid AI provider request")
-		require.Len(t, sdkErr.Validations, 1)
-		require.Equal(t, "api_keys[0]", sdkErr.Validations[0].Field)
-		require.Contains(t, sdkErr.Validations[0].Detail, "exactly one of id or api_key must be set")
-	})
-
-	t.Run("MutationNeitherFieldRejected", func(t *testing.T) {
-		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "keys-mut-empty",
-			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
-		})
-		require.NoError(t, err)
-
-		muts := []codersdk.AIProviderKeyMutation{{}}
-		_, err = client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
-			APIKeys: &muts,
-		})
-		require.Error(t, err)
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "Invalid AI provider request")
-		require.Len(t, sdkErr.Validations, 1)
-		require.Equal(t, "api_keys[0]", sdkErr.Validations[0].Field)
-		require.Contains(t, sdkErr.Validations[0].Detail, "exactly one of id or api_key must be set")
-	})
-
-	t.Run("MutationDuplicateIDRejected", func(t *testing.T) {
-		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "keys-mut-dup",
-			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
-			APIKeys: []string{"sk-openai-dup-llllllllllllllllllll"}, //nolint:gosec // test fixture
-		})
-		require.NoError(t, err)
-		id := provider.APIKeys[0].ID
-
-		muts := []codersdk.AIProviderKeyMutation{
-			{ID: &id},
-			{ID: &id},
-		}
-		_, err = client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
-			APIKeys: &muts,
-		})
-		require.Error(t, err)
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "Invalid AI provider request")
-		require.Len(t, sdkErr.Validations, 1)
-		require.Equal(t, "api_keys[1].id", sdkErr.Validations[0].Field)
-		require.Contains(t, sdkErr.Validations[0].Detail, "already referenced")
 	})
 
 	t.Run("PATCHPropertiesAudited", func(t *testing.T) {
@@ -1403,38 +1490,161 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		require.True(t, sawDelete, "expected delete audit for removed key")
 	})
 
-	t.Run("MutationUnknownIDRejected", func(t *testing.T) {
+	t.Run("UpdateRejectsInvalidKeys", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
+		const (
+			retainedKey = "sk-openai-update-retained-xxxxxxxxxxxxxxxx" //nolint:gosec // test fixture
+			otherKey    = "sk-openai-update-other-yyyyyyyyyyyyyyyyyyy" //nolint:gosec // test fixture
+			duplicate   = "sk-openai-update-duplicate-zzzzzzzzzzzzzzz" //nolint:gosec // test fixture
+		)
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "keys-mut-unknown",
-			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
-			APIKeys: []string{"sk-openai-real-mmmmmmmmmmmmmmmmmmmm"}, //nolint:gosec // test fixture
+			Type:        codersdk.AIProviderTypeOpenAI,
+			Name:        "keys-update-validation",
+			DisplayName: "Original key provider",
+			Enabled:     true,
+			BaseURL:     "https://api.openai.com/v1",
+			APIKeys:     []string{retainedKey, otherKey},
 		})
 		require.NoError(t, err)
+		require.Len(t, provider.APIKeys, 2)
+		originalIDs := keyIDs(provider.APIKeys)
+		retainedID := provider.APIKeys[0].ID
 
-		bogus := uuid.New()
-		muts := []codersdk.AIProviderKeyMutation{{ID: &bogus}}
-		_, err = client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
-			APIKeys: &muts,
-		})
-		require.Error(t, err)
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "api_keys references an unknown id for this provider")
+		tests := []struct {
+			name       string
+			mutations  []codersdk.AIProviderKeyMutation
+			message    string
+			field      string
+			detail     string
+			notContain string
+		}{
+			{
+				name:      "BothFields",
+				mutations: []codersdk.AIProviderKeyMutation{{ID: &retainedID, APIKey: new(duplicate)}},
+				message:   "Invalid AI provider request.",
+				field:     "api_keys[0]",
+				detail:    "exactly one of id or api_key must be set",
+			},
+			{
+				name:      "NeitherField",
+				mutations: []codersdk.AIProviderKeyMutation{{}},
+				message:   "Invalid AI provider request.",
+				field:     "api_keys[0]",
+				detail:    "exactly one of id or api_key must be set",
+			},
+			{
+				name:      "DuplicateID",
+				mutations: []codersdk.AIProviderKeyMutation{{ID: &retainedID}, {ID: &retainedID}},
+				message:   "Invalid AI provider request.",
+				field:     "api_keys[1].id",
+				detail:    "already referenced",
+			},
+			{
+				name:      "Whitespace",
+				mutations: []codersdk.AIProviderKeyMutation{{APIKey: new(" sk-openai-padded-pppppppppppppppppppp ")}}, //nolint:gosec // test fixture
+				message:   "Invalid AI provider request.",
+				field:     "api_keys[0].api_key",
+				detail:    "must not contain leading or trailing whitespace",
+			},
+			{
+				name:      "UnknownID",
+				mutations: []codersdk.AIProviderKeyMutation{{ID: new(uuid.New())}},
+				message:   "api_keys references an unknown id for this provider",
+			},
+			{
+				name: "DuplicateKey",
+				mutations: []codersdk.AIProviderKeyMutation{
+					{APIKey: new(duplicate)},
+					{APIKey: new(duplicate)},
+				},
+				message:    "Invalid AI provider request.",
+				field:      "api_keys[1].api_key",
+				detail:     "duplicate key already provided at api_keys[0]",
+				notContain: duplicate,
+			},
+			{
+				name: "DuplicateKeyWithRetainedIDs",
+				mutations: []codersdk.AIProviderKeyMutation{
+					{ID: &retainedID},
+					{APIKey: new(duplicate)},
+					{ID: &provider.APIKeys[1].ID},
+					{APIKey: new(duplicate)},
+				},
+				message:    "Invalid AI provider request.",
+				field:      "api_keys[3].api_key",
+				detail:     "duplicate key already provided at api_keys[1]",
+				notContain: duplicate,
+			},
+			{
+				name: "RetainedThenDuplicatePlaintext",
+				mutations: []codersdk.AIProviderKeyMutation{
+					{ID: &retainedID},
+					{APIKey: new(retainedKey)},
+				},
+				message:    "Invalid AI provider request.",
+				field:      "api_keys",
+				detail:     "duplicate key already provided at api_keys[0]",
+				notContain: retainedKey,
+			},
+			{
+				name: "DuplicatePlaintextThenRetained",
+				mutations: []codersdk.AIProviderKeyMutation{
+					{APIKey: new(retainedKey)},
+					{ID: &retainedID},
+				},
+				message:    "Invalid AI provider request.",
+				field:      "api_keys",
+				detail:     "duplicate key already provided at api_keys[0]",
+				notContain: retainedKey,
+			},
+			{
+				name: "TooManyFinalKeys",
+				mutations: []codersdk.AIProviderKeyMutation{
+					{ID: &provider.APIKeys[0].ID},
+					{ID: &provider.APIKeys[1].ID},
+					{APIKey: new("sk-openai-update-max-3-aaaaaaaaaaaaaaaa")}, //nolint:gosec // test fixture
+					{APIKey: new("sk-openai-update-max-4-bbbbbbbbbbbbbbbb")}, //nolint:gosec // test fixture
+					{APIKey: new("sk-openai-update-max-5-cccccccccccccccc")}, //nolint:gosec // test fixture
+					{APIKey: new("sk-openai-update-max-6-dddddddddddddddd")}, //nolint:gosec // test fixture
+				},
+				message: "Invalid AI provider request.",
+				field:   "api_keys",
+				detail:  "api_keys must contain at most 5 keys",
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				changedDisplay := "Must not be persisted by " + tt.name
+				_, err := client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
+					DisplayName: &changedDisplay,
+					APIKeys:     &tt.mutations,
+				})
+				sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+				require.Equal(t, tt.message, sdkErr.Message)
+				if tt.field != "" {
+					require.Len(t, sdkErr.Validations, 1)
+					require.Equal(t, tt.field, sdkErr.Validations[0].Field)
+					require.Contains(t, sdkErr.Validations[0].Detail, tt.detail)
+				} else {
+					require.Empty(t, sdkErr.Validations)
+				}
+				if tt.notContain != "" {
+					body, marshalErr := json.Marshal(sdkErr)
+					require.NoError(t, marshalErr)
+					require.NotContains(t, string(body), tt.notContain)
+				}
 
-		// Provider's real key is left untouched.
-		reread, err := client.AIProvider(ctx, provider.Name)
-		require.NoError(t, err)
-		require.Len(t, reread.APIKeys, 1)
-		require.Equal(t, provider.APIKeys[0].ID, reread.APIKeys[0].ID)
+				reread, getErr := client.AIProvider(ctx, provider.Name)
+				require.NoError(t, getErr)
+				require.Equal(t, provider.DisplayName, reread.DisplayName)
+				require.ElementsMatch(t, originalIDs, keyIDs(reread.APIKeys))
+			})
+		}
 	})
 }
 
@@ -1445,6 +1655,87 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 // confirm what the merge actually persisted.
 func TestAIProviderSettingsMerge(t *testing.T) {
 	t.Parallel()
+
+	t.Run("RejectsUnpairedCredentialsWithoutStoredCredentials", func(t *testing.T) {
+		t.Parallel()
+		client, db := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+
+		for _, tt := range []struct {
+			name             string
+			accessKey        *string
+			accessKeySecret  *string
+			missingField     string
+			detail           string
+			secretNotInError string
+		}{
+			{
+				name:             "AccessKeyOnly",
+				accessKey:        new("AKIA-introduced"), //nolint:gosec // test fixture
+				missingField:     "settings.access_key_secret",
+				detail:           "access_key is set, but access_key_secret is missing or empty",
+				secretNotInError: "AKIA-introduced",
+			},
+			{
+				name:             "AccessKeySecretOnly",
+				accessKeySecret:  new("introduced-secret"),
+				missingField:     "settings.access_key",
+				detail:           "access_key_secret is set, but access_key is missing or empty",
+				secretNotInError: "introduced-secret",
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+					Type:        codersdk.AIProviderTypeBedrock,
+					Name:        "bedrock-introduce-" + strings.ToLower(tt.name),
+					DisplayName: "Original Bedrock provider",
+					Enabled:     true,
+					BaseURL:     "https://bedrock-runtime.us-east-1.amazonaws.com/",
+					Settings: codersdk.AIProviderSettings{
+						Bedrock: &codersdk.AIProviderBedrockSettings{
+							Region:         "us-east-1",
+							Model:          "anthropic.claude-3-5-sonnet",
+							SmallFastModel: "anthropic.claude-3-5-haiku",
+						},
+					},
+				})
+				require.NoError(t, err)
+				_, err = client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
+					DisplayName: new("Must not be persisted"),
+					Settings: &codersdk.AIProviderSettings{
+						Bedrock: &codersdk.AIProviderBedrockSettings{
+							Region:          "us-west-2",
+							Model:           "anthropic.claude-3-7-sonnet",
+							SmallFastModel:  "anthropic.claude-3-5-haiku",
+							AccessKey:       tt.accessKey,
+							AccessKeySecret: tt.accessKeySecret,
+						},
+					},
+				})
+				sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+				require.Equal(t, "Invalid AI provider request.", sdkErr.Message)
+				require.Contains(t, sdkErr.Validations, codersdk.ValidationError{
+					Field:  tt.missingField,
+					Detail: tt.detail,
+				})
+				body, err := json.Marshal(sdkErr)
+				require.NoError(t, err)
+				require.NotContains(t, string(body), tt.secretNotInError)
+
+				reread, err := client.AIProvider(ctx, provider.Name)
+				require.NoError(t, err)
+				require.Equal(t, provider, reread)
+				//nolint:gocritic // Test reads the row to verify write-only fields.
+				row, err := db.GetAIProviderByID(dbauthz.AsSystemRestricted(ctx), provider.ID)
+				require.NoError(t, err)
+				persisted, err := db2sdk.AIProviderSettings(row.Settings)
+				require.NoError(t, err)
+				require.Equal(t, provider.Settings, persisted)
+			})
+		}
+	})
 
 	t.Run("OmittedSecretsPreserveExisting", func(t *testing.T) {
 		t.Parallel()
@@ -1457,7 +1748,7 @@ func TestAIProviderSettingsMerge(t *testing.T) {
 
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "merge-omit",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -1498,107 +1789,178 @@ func TestAIProviderSettingsMerge(t *testing.T) {
 		require.Equal(t, "secret-old", *persisted.Bedrock.AccessKeySecret)
 	})
 
-	t.Run("ExplicitEmptyClearsSecrets", func(t *testing.T) {
+	t.Run("ClearSecrets", func(t *testing.T) {
 		t.Parallel()
-		// An admin migrating from static AWS credentials to IAM
-		// role-based auth needs to clear AccessKey and AccessKeySecret
-		// in a single PATCH. Sending the field with an empty string is
-		// the explicit clear signal; the *string field distinguishes
-		// "omitted" (nil) from "set to empty" (pointer to "").
+		// Empty strings explicitly clear credentials; omitted fields retain
+		// their stored values. Clearing just one half must be rejected.
 		client, db := coderdtest.NewWithDatabase(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
-		ctx := testutil.Context(t, testutil.WaitLong)
 
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
-			Name:    "merge-clear",
-			Enabled: true,
-			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
-			Settings: codersdk.AIProviderSettings{
-				Bedrock: &codersdk.AIProviderBedrockSettings{
-					Region:          "us-east-1",
-					Model:           "anthropic.claude-3-5-sonnet",
-					SmallFastModel:  "anthropic.claude-3-5-haiku",
-					AccessKey:       new("AKIA-old"), //nolint:gosec // test fixture, not a real credential
-					AccessKeySecret: new("secret-old"),
-				},
+		for _, tt := range []struct {
+			name            string
+			accessKey       *string
+			accessKeySecret *string
+			missingField    string
+			detail          string
+		}{
+			{
+				name:            "Both",
+				accessKey:       new(""),
+				accessKeySecret: new(""),
 			},
-		})
-		require.NoError(t, err)
-
-		_, err = client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{
-			Settings: &codersdk.AIProviderSettings{
-				Bedrock: &codersdk.AIProviderBedrockSettings{
-					Region:          "us-east-1",
-					Model:           "anthropic.claude-3-5-sonnet",
-					SmallFastModel:  "anthropic.claude-3-5-haiku",
-					AccessKey:       new(""),
-					AccessKeySecret: new(""),
-				},
+			{
+				name:         "AccessKeyOnly",
+				accessKey:    new(""),
+				missingField: "settings.access_key",
+				detail:       "access_key_secret is set, but access_key is missing or empty",
 			},
-		})
-		require.NoError(t, err)
+			{
+				name:            "AccessKeySecretOnly",
+				accessKeySecret: new(""),
+				missingField:    "settings.access_key_secret",
+				detail:          "access_key is set, but access_key_secret is missing or empty",
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				req := codersdk.CreateAIProviderRequest{
+					Type:        codersdk.AIProviderTypeBedrock,
+					Name:        "merge-clear-" + strings.ToLower(tt.name),
+					DisplayName: "Original Bedrock provider",
+					Enabled:     true,
+					BaseURL:     "https://bedrock-runtime.us-east-1.amazonaws.com/",
+					Settings: codersdk.AIProviderSettings{
+						Bedrock: &codersdk.AIProviderBedrockSettings{
+							Region:          "us-east-1",
+							Model:           "anthropic.claude-3-5-sonnet",
+							SmallFastModel:  "anthropic.claude-3-5-haiku",
+							AccessKey:       new("AKIA-old"), //nolint:gosec // test fixture
+							AccessKeySecret: new("secret-old"),
+						},
+					},
+				}
+				//nolint:gocritic // Owner role is the audience for this endpoint.
+				created, err := client.CreateAIProvider(ctx, req)
+				require.NoError(t, err)
 
-		//nolint:gocritic // Test reads the row to verify write-only fields.
-		row, err := db.GetAIProviderByID(dbauthz.AsSystemRestricted(ctx), created.ID)
-		require.NoError(t, err)
-		persisted, err := db2sdk.AIProviderSettings(row.Settings)
-		require.NoError(t, err)
-		require.NotNil(t, persisted.Bedrock)
-		require.NotNil(t, persisted.Bedrock.AccessKey)
-		require.Equal(t, "", *persisted.Bedrock.AccessKey)
-		require.NotNil(t, persisted.Bedrock.AccessKeySecret)
-		require.Equal(t, "", *persisted.Bedrock.AccessKeySecret)
+				patch := codersdk.UpdateAIProviderRequest{
+					DisplayName: new("Updated Bedrock provider"),
+					Settings: &codersdk.AIProviderSettings{
+						Bedrock: &codersdk.AIProviderBedrockSettings{
+							Region:          "us-west-2",
+							Model:           "anthropic.claude-3-7-sonnet",
+							SmallFastModel:  "anthropic.claude-3-5-haiku",
+							AccessKey:       tt.accessKey,
+							AccessKeySecret: tt.accessKeySecret,
+						},
+					},
+				}
+				_, err = client.UpdateAIProvider(ctx, created.Name, patch)
+				expected := req.Settings
+				if tt.missingField != "" {
+					sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+					require.Equal(t, "Invalid AI provider request.", sdkErr.Message)
+					require.Contains(t, sdkErr.Validations, codersdk.ValidationError{
+						Field:  tt.missingField,
+						Detail: tt.detail,
+					})
+					reread, err := client.AIProvider(ctx, created.Name)
+					require.NoError(t, err)
+					require.Equal(t, created, reread)
+				} else {
+					require.NoError(t, err)
+					expected = *patch.Settings
+				}
+
+				//nolint:gocritic // Test reads the row to verify write-only fields.
+				row, err := db.GetAIProviderByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+				require.NoError(t, err)
+				persisted, err := db2sdk.AIProviderSettings(row.Settings)
+				require.NoError(t, err)
+				require.Equal(t, expected, persisted)
+			})
+		}
 	})
 
 	t.Run("ExplicitRotatesSecrets", func(t *testing.T) {
 		t.Parallel()
 		client, db := coderdtest.NewWithDatabase(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
-		ctx := testutil.Context(t, testutil.WaitLong)
 
-		//nolint:gocritic // Owner role is the audience for this endpoint.
-		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
-			Name:    "merge-rotate",
-			Enabled: true,
-			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
-			Settings: codersdk.AIProviderSettings{
-				Bedrock: &codersdk.AIProviderBedrockSettings{
-					Region:          "us-east-1",
-					Model:           "anthropic.claude-3-5-sonnet",
-					SmallFastModel:  "anthropic.claude-3-5-haiku",
-					AccessKey:       new("AKIA-old"), //nolint:gosec // test fixture, not a real credential
-					AccessKeySecret: new("secret-old"),
-				},
+		for _, tt := range []struct {
+			name                    string
+			accessKey               *string
+			accessKeySecret         *string
+			expectedAccessKey       string
+			expectedAccessKeySecret string
+		}{
+			{
+				name:                    "Both",
+				accessKey:               new("AKIA-new"), //nolint:gosec // test fixture
+				accessKeySecret:         new("secret-new"),
+				expectedAccessKey:       "AKIA-new",
+				expectedAccessKeySecret: "secret-new",
 			},
-		})
-		require.NoError(t, err)
-
-		_, err = client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{
-			Settings: &codersdk.AIProviderSettings{
-				Bedrock: &codersdk.AIProviderBedrockSettings{
-					Region:          "us-east-1",
-					Model:           "anthropic.claude-3-5-sonnet",
-					SmallFastModel:  "anthropic.claude-3-5-haiku",
-					AccessKey:       new("AKIA-new"), //nolint:gosec // test fixture, not a real credential
-					AccessKeySecret: new("secret-new"),
-				},
+			{
+				name:                    "AccessKeyOnly",
+				accessKey:               new("AKIA-new"), //nolint:gosec // test fixture
+				expectedAccessKey:       "AKIA-new",
+				expectedAccessKeySecret: "secret-old",
 			},
-		})
-		require.NoError(t, err)
+			{
+				name:                    "AccessKeySecretOnly",
+				accessKeySecret:         new("secret-new"),
+				expectedAccessKey:       "AKIA-old",
+				expectedAccessKeySecret: "secret-new",
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				//nolint:gocritic // Owner role is the audience for this endpoint.
+				created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+					Type:    codersdk.AIProviderTypeBedrock,
+					Name:    "merge-rotate-" + strings.ToLower(tt.name),
+					Enabled: true,
+					BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
+					Settings: codersdk.AIProviderSettings{
+						Bedrock: &codersdk.AIProviderBedrockSettings{
+							Region:          "us-east-1",
+							Model:           "anthropic.claude-3-5-sonnet",
+							SmallFastModel:  "anthropic.claude-3-5-haiku",
+							AccessKey:       new("AKIA-old"), //nolint:gosec // test fixture, not a real credential
+							AccessKeySecret: new("secret-old"),
+						},
+					},
+				})
+				require.NoError(t, err)
 
-		//nolint:gocritic // Test reads the row to verify write-only fields.
-		row, err := db.GetAIProviderByID(dbauthz.AsSystemRestricted(ctx), created.ID)
-		require.NoError(t, err)
-		persisted, err := db2sdk.AIProviderSettings(row.Settings)
-		require.NoError(t, err)
-		require.NotNil(t, persisted.Bedrock)
-		require.NotNil(t, persisted.Bedrock.AccessKey)
-		require.Equal(t, "AKIA-new", *persisted.Bedrock.AccessKey)
-		require.NotNil(t, persisted.Bedrock.AccessKeySecret)
-		require.Equal(t, "secret-new", *persisted.Bedrock.AccessKeySecret)
+				_, err = client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{
+					Settings: &codersdk.AIProviderSettings{
+						Bedrock: &codersdk.AIProviderBedrockSettings{
+							Region:          "us-east-1",
+							Model:           "anthropic.claude-3-5-sonnet",
+							SmallFastModel:  "anthropic.claude-3-5-haiku",
+							AccessKey:       tt.accessKey,
+							AccessKeySecret: tt.accessKeySecret,
+						},
+					},
+				})
+				require.NoError(t, err)
+
+				//nolint:gocritic // Test reads the row to verify write-only fields.
+				row, err := db.GetAIProviderByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+				require.NoError(t, err)
+				persisted, err := db2sdk.AIProviderSettings(row.Settings)
+				require.NoError(t, err)
+				require.NotNil(t, persisted.Bedrock)
+				require.NotNil(t, persisted.Bedrock.AccessKey)
+				require.Equal(t, tt.expectedAccessKey, *persisted.Bedrock.AccessKey)
+				require.NotNil(t, persisted.Bedrock.AccessKeySecret)
+				require.Equal(t, tt.expectedAccessKeySecret, *persisted.Bedrock.AccessKeySecret)
+			})
+		}
 	})
 
 	t.Run("MigrateStaticToRole", func(t *testing.T) {
@@ -1611,7 +1973,7 @@ func TestAIProviderSettingsMerge(t *testing.T) {
 
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "merge-role",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -1667,7 +2029,7 @@ func TestAIProvidersBedrockExternalID(t *testing.T) {
 
 	const (
 		roleARN               = "arn:aws:iam::123456789012:role/BedrockRole"
-		externalIDReadOnlyMsg = "The Bedrock external ID is server-generated and cannot be changed."
+		externalIDReadOnlyMsg = "The STS external ID is server-generated and cannot be changed."
 	)
 
 	// withModels supplies the model identifiers the invoke-model protocol
@@ -1942,7 +2304,7 @@ func TestAIProviderHostnameCollisionWarnings(t *testing.T) {
 		require.Nil(t, winner.Status, "first provider in database order should not get a warning on get")
 
 		//nolint:gocritic // Owner role is the audience for this endpoint.
-		providers, err := client.AIProviders(ctx)
+		providers, err := client.AIProviders(ctx, codersdk.AIProvidersFilter{})
 		require.NoError(t, err)
 		require.Len(t, providers, 2)
 		var firstListed, secondListed codersdk.AIProvider
@@ -2058,7 +2420,7 @@ func TestAIProviderHostnameCollisionWarnings(t *testing.T) {
 		require.Nil(t, second.Status)
 
 		//nolint:gocritic // Owner role is the audience for this endpoint.
-		providers, err := client.AIProviders(ctx)
+		providers, err := client.AIProviders(ctx, codersdk.AIProvidersFilter{})
 		require.NoError(t, err)
 		for _, provider := range providers {
 			require.Nil(t, provider.Status)
@@ -2113,5 +2475,199 @@ func TestAIProviderHostnameCollisionWarnings(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Nil(t, updated.Status, "update-self should not trigger a warning")
+	})
+}
+
+// TestAIProvidersClaudePlatformAWS covers the Claude Platform for AWS variant
+// end to end through the API: it is an authentication method on
+// type=anthropic, and accepts provider keys independently of its settings.
+func TestAIProvidersClaudePlatformAWS(t *testing.T) {
+	t.Parallel()
+
+	claudePlatformSettings := func() codersdk.AIProviderSettings {
+		return codersdk.AIProviderSettings{
+			ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+				Region:      "us-east-1",
+				WorkspaceID: "wrkspc_123",
+			},
+		}
+	}
+
+	t.Run("CreateWithoutSettingsKeys", func(t *testing.T) {
+		t.Parallel()
+		client, db := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type:     codersdk.AIProviderTypeAnthropic,
+			Name:     "claude-platform-iam",
+			Enabled:  true,
+			BaseURL:  "https://aws-external-anthropic.us-east-1.api.aws/",
+			Settings: claudePlatformSettings(),
+		})
+		require.NoError(t, err)
+		require.Equal(t, codersdk.AIProviderTypeAnthropic, created.Type)
+		require.NotNil(t, created.Settings.ClaudePlatformAWS)
+		require.Empty(t, created.APIKeys)
+
+		summary, err := db.GetAIProviderSummaryByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+		require.NoError(t, err)
+		require.True(t, summary.KeylessAuth)
+	})
+
+	t.Run("CreateRejectsNonAnthropicType", func(t *testing.T) {
+		t.Parallel()
+		client, _ := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type:     codersdk.AIProviderTypeOpenAI,
+			Name:     "claude-platform-openai",
+			Enabled:  true,
+			BaseURL:  "https://aws-external-anthropic.us-east-1.api.aws/",
+			Settings: claudePlatformSettings(),
+		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+	})
+
+	t.Run("CreateWithKeys", func(t *testing.T) {
+		t.Parallel()
+		client, db := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type:    codersdk.AIProviderTypeAnthropic,
+			Name:    "claude-platform-api-key",
+			Enabled: true,
+			BaseURL: "https://aws-external-anthropic.us-east-1.api.aws/",
+			APIKeys: []string{"sk-workspace-key"},
+			Settings: codersdk.AIProviderSettings{
+				ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+					Region:      "us-east-1",
+					WorkspaceID: "wrkspc_123",
+				},
+			},
+		})
+		require.NoError(t, err)
+		require.Len(t, created.APIKeys, 1)
+		require.NotEmpty(t, created.APIKeys[0].Masked)
+
+		_, err = client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{
+			APIKeys: &[]codersdk.AIProviderKeyMutation{},
+		})
+		require.NoError(t, err)
+
+		persisted, err := client.AIProvider(ctx, created.Name)
+		require.NoError(t, err)
+		require.Empty(t, persisted.APIKeys)
+		require.Equal(t, created.Settings, persisted.Settings)
+		summary, err := db.GetAIProviderSummaryByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+		require.NoError(t, err)
+		require.True(t, summary.KeylessAuth)
+
+		updated, err := client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{
+			APIKeys: &[]codersdk.AIProviderKeyMutation{{APIKey: new("sk-replacement-key")}},
+		})
+		require.NoError(t, err)
+		require.Len(t, updated.APIKeys, 1)
+		require.Equal(t, created.Settings, updated.Settings)
+	})
+
+	t.Run("CreateWithoutKeys", func(t *testing.T) {
+		t.Parallel()
+		client, _ := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type:    codersdk.AIProviderTypeAnthropic,
+			Name:    "claude-platform-api-key-empty",
+			Enabled: true,
+			BaseURL: "https://aws-external-anthropic.us-east-1.api.aws/",
+			Settings: codersdk.AIProviderSettings{
+				ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+					Region:      "us-east-1",
+					WorkspaceID: "wrkspc_123",
+				},
+			},
+		})
+		require.NoError(t, err)
+		require.Empty(t, created.APIKeys)
+		require.NotNil(t, created.Settings.ClaudePlatformAWS)
+	})
+
+	t.Run("PatchAllowsStoredKeys", func(t *testing.T) {
+		t.Parallel()
+		client, _ := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type:    codersdk.AIProviderTypeAnthropic,
+			Name:    "claude-platform-switch",
+			Enabled: true,
+			BaseURL: "https://aws-external-anthropic.us-east-1.api.aws/",
+			APIKeys: []string{"sk-workspace-key"},
+			Settings: codersdk.AIProviderSettings{ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+				Region: "us-east-1", WorkspaceID: "wrkspc_123",
+			}},
+		})
+		require.NoError(t, err)
+		settings := claudePlatformSettings()
+		_, err = client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{Settings: &settings})
+		require.NoError(t, err)
+	})
+
+	t.Run("PatchSettingsOntoPlainProvider", func(t *testing.T) {
+		t.Parallel()
+		client, db := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type: codersdk.AIProviderTypeAnthropic, Name: "anthropic-to-claude-platform", Enabled: true,
+			BaseURL: "https://aws-external-anthropic.us-east-1.api.aws/",
+		})
+		require.NoError(t, err)
+		summary, err := db.GetAIProviderSummaryByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+		require.NoError(t, err)
+		require.False(t, summary.KeylessAuth)
+
+		settings := claudePlatformSettings()
+		_, err = client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{Settings: &settings})
+		require.NoError(t, err)
+		summary, err = db.GetAIProviderSummaryByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+		require.NoError(t, err)
+		require.True(t, summary.KeylessAuth)
+	})
+
+	t.Run("PatchAllowsNoKeys", func(t *testing.T) {
+		t.Parallel()
+		client, _ := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type: codersdk.AIProviderTypeAnthropic, Name: "claude-platform-to-api-key", Enabled: true,
+			BaseURL: "https://aws-external-anthropic.us-east-1.api.aws/", Settings: claudePlatformSettings(),
+		})
+		require.NoError(t, err)
+		_, err = client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{Settings: &codersdk.AIProviderSettings{
+			ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+				Region: "us-east-1", WorkspaceID: "wrkspc_123",
+			},
+		}})
+		require.NoError(t, err)
 	})
 }

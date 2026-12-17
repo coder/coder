@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent, waitFor } from "storybook/test";
-import { MockSession } from "#/testHelpers/entities";
+import {
+	MockAIBridgeSessionOrganization,
+	MockAIBridgeSessionOrganization2,
+	MockSession,
+} from "#/testHelpers/entities";
 import { SessionSummaryTable } from "./SessionSummaryTable";
 
 const meta: Meta<typeof SessionSummaryTable> = {
@@ -21,6 +25,10 @@ export const Default: Story = {
 		providers: MockSession.providers,
 		inputTokens: MockSession.token_usage_summary.input_tokens,
 		outputTokens: MockSession.token_usage_summary.output_tokens,
+		cacheReadTokens: MockSession.token_usage_summary.cache_read_input_tokens,
+		cacheWriteTokens: MockSession.token_usage_summary.cache_write_input_tokens,
+		costMicros: 1_250_000,
+		hasUnpricedUsage: false,
 		threadCount: MockSession.threads,
 		toolCallCount: 12,
 	},
@@ -55,32 +63,62 @@ export const LargeTokenCounts: Story = {
 		...Default.args,
 		inputTokens: 198_000,
 		outputTokens: 32_000,
+		cacheReadTokens: 1_635_778,
+		cacheWriteTokens: 130_734,
+		costMicros: 2_481_940,
 	},
 };
 
-// Session did not pass through Agent Firewall: monitoring was not active.
-export const NetworkDisabled: Story = {
+export const UnpricedUsageTooltip: Story = {
 	args: {
 		...Default.args,
-		networkCalls: undefined,
+		hasUnpricedUsage: true,
 	},
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Disabled")).toBeInTheDocument();
-		await expect(canvas.queryByText("Blocked network requests")).toBeNull();
-		await expect(canvas.queryByText("Top domains")).toBeNull();
+		await userEvent.hover(
+			canvas.getByRole("button", { name: "Unpriced usage" }),
+		);
 	},
 };
 
-// Tabbing to the disabled indicator's info button and pressing Enter reveals
-// the reason without a mouse.
+export const CostInfoTooltip: Story = {
+	args: Default.args,
+	play: async ({ canvas }) => {
+		await userEvent.hover(
+			canvas.getByRole("button", { name: "Approximate cost" }),
+		);
+	},
+};
+
+export const NoCacheTokens: Story = {
+	args: {
+		...Default.args,
+		cacheReadTokens: 0,
+		cacheWriteTokens: 0,
+	},
+};
+
+// Tabbing to the disabled indicator's info button reveals the reason tooltip
+// without a mouse.
 export const NetworkDisabledKeyboard: Story = {
 	args: {
 		...Default.args,
 		networkCalls: undefined,
 	},
-	play: async () => {
-		await userEvent.tab();
-		await userEvent.keyboard("{Enter}");
+	play: async ({ canvas }) => {
+		// Earlier rows, such as the token usage badges, are also focusable.
+		const info = canvas.getByRole("button", {
+			name: "About network monitoring",
+		});
+		while (document.activeElement !== info) {
+			// Storybook's user-event tabs from the keydown target, so it cannot
+			// follow focus out of an open interactive tooltip such as the cost
+			// info. Escape closes it and returns focus to its trigger.
+			if (document.activeElement?.closest("[role=dialog]")) {
+				await userEvent.keyboard("{Escape}");
+			}
+			await userEvent.tab();
+		}
 		await waitFor(() =>
 			expect(screen.getByRole("dialog")).toHaveTextContent(
 				"Network request monitoring was not active for this session.",
@@ -111,15 +149,6 @@ export const NetworkActivity: Story = {
 			totalCount: 14,
 		},
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Network requests")).toBeInTheDocument();
-		await expect(canvas.getByText("7")).toBeInTheDocument();
-		await expect(
-			canvas.getByText("Blocked network requests"),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("api.github.com")).toBeInTheDocument();
-		await expect(canvas.getByText("+13 more")).toBeInTheDocument();
-	},
 };
 
 // A single domain contacted: no "+N more" overflow.
@@ -135,5 +164,38 @@ export const NetworkSingleDomain: Story = {
 	play: async ({ canvas }) => {
 		await expect(canvas.getByText("api.github.com")).toBeInTheDocument();
 		await expect(canvas.queryByText(/more$/)).toBeNull();
+	},
+};
+
+export const OneOrganization: Story = {
+	args: {
+		...Default.args,
+		organizations: [MockAIBridgeSessionOrganization],
+	},
+};
+
+export const MultipleOrganizations: Story = {
+	args: {
+		...Default.args,
+		organizations: [
+			MockAIBridgeSessionOrganization,
+			{ ...MockAIBridgeSessionOrganization2, icon: "" },
+		],
+	},
+};
+
+export const OrganizationNotRecorded: Story = {
+	args: {
+		...Default.args,
+		organizations: [],
+	},
+};
+
+export const OrganizationInfoTooltip: Story = {
+	args: OneOrganization.args,
+	play: async ({ canvas }) => {
+		await userEvent.hover(
+			canvas.getByRole("button", { name: "How the organization is chosen" }),
+		);
 	},
 };

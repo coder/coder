@@ -15,11 +15,11 @@ import {
 	getAgentScriptIssues,
 } from "./health";
 
-interface AgentOverrides {
+type AgentOverrides = {
 	status?: WorkspaceAgentStatus;
 	lifecycle_state?: WorkspaceAgentLifecycle;
 	parent_id?: string | null;
-}
+};
 
 function buildAgent(overrides: AgentOverrides): WorkspaceAgent {
 	return {
@@ -129,6 +129,18 @@ describe("getAgentScriptIssues", () => {
 				severity: "warning",
 				prominent: false,
 			}),
+		);
+	});
+
+	it("does not return issues for skipped or canceled scripts", () => {
+		const issues = getAgentScriptIssues(
+			buildAgent(MockWorkspaceAgentStartError),
+		);
+		expect(issues).not.toContainEqual(
+			expect.objectContaining({ title: expect.stringContaining("skipped") }),
+		);
+		expect(issues).not.toContainEqual(
+			expect.objectContaining({ title: expect.stringContaining("canceled") }),
 		);
 	});
 

@@ -7,10 +7,8 @@ import {
 	SettingsIcon,
 	TrashIcon,
 } from "lucide-react";
-import type { FC } from "react";
 import { useQuery } from "react-query";
 import { Link as RouterLink, useNavigate } from "react-router";
-import { toast } from "sonner";
 import { API } from "#/api/api";
 import { getErrorDetail } from "#/api/errors";
 import { workspaces } from "#/api/queries/workspaces";
@@ -38,6 +36,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/components/PageHeader/PageHeader";
+import { toast } from "#/components/Toaster/toast";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import type { WorkspacePermissions } from "#/modules/permissions/workspaces";
 import { TemplateStats } from "./TemplateStats";
@@ -50,15 +49,21 @@ type TemplateMenuProps = {
 	templateId: string;
 	fileId: string;
 	onDelete: () => void;
+	canUpdateTemplate: boolean;
+	canDeleteTemplate: boolean;
+	canCreateTemplates: boolean;
 };
 
-const TemplateMenu: FC<TemplateMenuProps> = ({
+const TemplateMenu: React.FC<TemplateMenuProps> = ({
 	organizationName,
 	templateName,
 	templateVersion,
 	templateId,
 	fileId,
 	onDelete,
+	canUpdateTemplate,
+	canDeleteTemplate,
+	canCreateTemplates,
 }) => {
 	const dialogState = useDeletionDialogState(
 		templateId,
@@ -70,6 +75,7 @@ const TemplateMenu: FC<TemplateMenuProps> = ({
 	const queryText = `organization:${organizationName} template:${templateName}`;
 	const workspaceCountQuery = useQuery({
 		...workspaces({ q: queryText }),
+		enabled: canDeleteTemplate,
 		select: (res) => res.count,
 	});
 	const safeToDeleteTemplate = workspaceCountQuery.data === 0;
@@ -106,98 +112,112 @@ const TemplateMenu: FC<TemplateMenuProps> = ({
 					</ShadcnButton>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
-					<DropdownMenuItem asChild>
-						<RouterLink to={`${templateLink}/settings`}>
-							<SettingsIcon className="size-icon-sm" />
-							Settings
-						</RouterLink>
-					</DropdownMenuItem>
+					{canUpdateTemplate && (
+						<>
+							<DropdownMenuItem asChild>
+								<RouterLink to={`${templateLink}/settings`}>
+									<SettingsIcon className="size-icon-sm" />
+									Settings
+								</RouterLink>
+							</DropdownMenuItem>
 
-					<DropdownMenuItem asChild>
-						<RouterLink to={`${templateLink}/versions/${templateVersion}/edit`}>
-							<EditIcon />
-							Edit files
-						</RouterLink>
-					</DropdownMenuItem>
+							<DropdownMenuItem asChild>
+								<RouterLink
+									to={`${templateLink}/versions/${templateVersion}/edit`}
+								>
+									<EditIcon />
+									Edit files
+								</RouterLink>
+							</DropdownMenuItem>
 
-					<DropdownMenuItem asChild>
-						<RouterLink to={`/templates/new?fromTemplate=${templateId}`}>
-							<CopyIcon className="size-icon-sm" />
-							Duplicate&hellip;
-						</RouterLink>
-					</DropdownMenuItem>
+							{canCreateTemplates && (
+								<DropdownMenuItem asChild>
+									<RouterLink to={`/templates/new?fromTemplate=${templateId}`}>
+										<CopyIcon className="size-icon-sm" />
+										Duplicate&hellip;
+									</RouterLink>
+								</DropdownMenuItem>
+							)}
 
-					<DropdownMenuItem onClick={() => handleExport()}>
-						<DownloadIcon className="size-icon-sm" />
-						Export as TAR
-					</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => handleExport()}>
+								<DownloadIcon className="size-icon-sm" />
+								Export as TAR
+							</DropdownMenuItem>
 
-					<DropdownMenuItem onClick={() => handleExport("zip")}>
-						<DownloadIcon className="size-icon-sm" />
-						Export as ZIP
-					</DropdownMenuItem>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem
-						className="text-content-destructive focus:text-content-destructive"
-						onClick={dialogState.openDeleteConfirmation}
-					>
-						<TrashIcon />
-						Delete&hellip;
-					</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => handleExport("zip")}>
+								<DownloadIcon className="size-icon-sm" />
+								Export as ZIP
+							</DropdownMenuItem>
+						</>
+					)}
+					{canDeleteTemplate && (
+						<>
+							{canUpdateTemplate && <DropdownMenuSeparator />}
+							<DropdownMenuItem
+								className="text-content-destructive focus:text-content-destructive"
+								onClick={dialogState.openDeleteConfirmation}
+							>
+								<TrashIcon />
+								Delete&hellip;
+							</DropdownMenuItem>
+						</>
+					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
 
-			{safeToDeleteTemplate ? (
-				<DeleteDialog
-					isOpen={dialogState.isDeleteDialogOpen}
-					onConfirm={dialogState.confirmDelete}
-					onCancel={dialogState.cancelDeleteConfirmation}
-					entity="template"
-					name={templateName}
-				/>
-			) : (
-				<ConfirmDialog
-					type="info"
-					title="Unable to delete"
-					hideCancel={false}
-					open={dialogState.isDeleteDialogOpen}
-					onClose={dialogState.cancelDeleteConfirmation}
-					confirmText="See workspaces"
-					confirmLoading={workspaceCountQuery.status !== "success"}
-					onConfirm={() => {
-						navigate({
-							pathname: "/workspaces",
-							search: new URLSearchParams({ filter: queryText }).toString(),
-						});
-					}}
-					description={
-						<>
-							{workspaceCountQuery.isSuccess && (
-								<>
-									This template is used by{" "}
-									<strong>
-										{workspaceCountQuery.data} workspace
-										{workspaceCountQuery.data === 1 ? "" : "s"}
-									</strong>
-									. Please delete all related workspaces before deleting this
-									template.
-								</>
-							)}
+			{canDeleteTemplate &&
+				(safeToDeleteTemplate ? (
+					<DeleteDialog
+						isOpen={dialogState.isDeleteDialogOpen}
+						onConfirm={dialogState.confirmDelete}
+						onCancel={dialogState.cancelDeleteConfirmation}
+						entity="template"
+						name={templateName}
+					/>
+				) : (
+					<ConfirmDialog
+						type="info"
+						title="Unable to delete"
+						hideCancel={false}
+						open={dialogState.isDeleteDialogOpen}
+						onClose={dialogState.cancelDeleteConfirmation}
+						confirmText="See workspaces"
+						confirmLoading={workspaceCountQuery.status !== "success"}
+						onConfirm={() => {
+							navigate({
+								pathname: "/workspaces",
+								search: new URLSearchParams({ filter: queryText }).toString(),
+							});
+						}}
+						description={
+							<>
+								{workspaceCountQuery.isSuccess && (
+									<>
+										This template is used by{" "}
+										<strong>
+											{workspaceCountQuery.data} workspace
+											{workspaceCountQuery.data === 1 ? "" : "s"}
+										</strong>
+										. Please delete all related workspaces before deleting this
+										template.
+									</>
+								)}
 
-							{workspaceCountQuery.isLoading &&
-								"Loading information about workspaces used by this template."}
+								{workspaceCountQuery.isLoading &&
+									"Loading information about workspaces used by this template."}
 
-							{workspaceCountQuery.isError &&
-								"Unable to determine workspaces used by this template."}
-						</>
-					}
-				/>
-			)}
+								{workspaceCountQuery.isError &&
+									"Unable to determine workspaces used by this template."}
+							</>
+						}
+					/>
+				))}
 		</>
 	);
 };
 
 type TemplatePageHeaderProps = {
+	canCreateTemplates: boolean;
 	template: Template;
 	activeVersion: TemplateVersion;
 	permissions: AuthorizationResponse;
@@ -205,7 +225,8 @@ type TemplatePageHeaderProps = {
 	onDeleteTemplate: () => void;
 };
 
-export const TemplatePageHeader: FC<TemplatePageHeaderProps> = ({
+export const TemplatePageHeader: React.FC<TemplatePageHeaderProps> = ({
+	canCreateTemplates,
 	template,
 	activeVersion,
 	permissions,
@@ -227,13 +248,17 @@ export const TemplatePageHeader: FC<TemplatePageHeaderProps> = ({
 								<Button asChild>
 									<RouterLink to={`${templateLink}/workspace`}>
 										<PlusIcon />
-										Create Workspace
+										Create workspace
 									</RouterLink>
 								</Button>
 							)}
 
-						{permissions.canUpdateTemplate && (
+						{(permissions.canUpdateTemplate ||
+							permissions.canDeleteTemplate) && (
 							<TemplateMenu
+								canUpdateTemplate={permissions.canUpdateTemplate}
+								canDeleteTemplate={permissions.canDeleteTemplate}
+								canCreateTemplates={canCreateTemplates}
 								organizationName={template.organization_name}
 								templateId={template.id}
 								templateName={template.name}
@@ -245,7 +270,7 @@ export const TemplatePageHeader: FC<TemplatePageHeaderProps> = ({
 					</>
 				}
 			>
-				<div className="flex flex-row gap-4">
+				<div className="flex gap-4">
 					<Avatar
 						size="lg"
 						variant="icon"
@@ -253,7 +278,7 @@ export const TemplatePageHeader: FC<TemplatePageHeaderProps> = ({
 						fallback={template.name}
 					/>
 					<div>
-						<div className="flex flex-row items-center gap-2">
+						<div className="flex items-center gap-2">
 							<PageHeaderTitle>
 								{template.display_name.length > 0
 									? template.display_name

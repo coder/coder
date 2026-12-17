@@ -15,6 +15,8 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -104,14 +106,39 @@ func ConnectionLogs(ctx context.Context, db database.Store, query string, apiKey
 		OrganizationID:      parseOrganization(ctx, db, parser, values, "organization"),
 		WorkspaceOwner:      parser.String(values, "", "workspace_owner"),
 		WorkspaceOwnerEmail: parser.String(values, "", "workspace_owner_email"),
-		Type:                string(httpapi.ParseCustom(parser, values, "", "type", httpapi.ParseEnum[database.ConnectionType])),
 		Username:            parser.String(values, "", "username"),
 		UserEmail:           parser.String(values, "", "user_email"),
 		ConnectedAfter:      parser.Time3339Nano(values, time.Time{}, "connected_after"),
 		ConnectedBefore:     parser.Time3339Nano(values, time.Time{}, "connected_before"),
 		WorkspaceID:         parser.UUID(values, uuid.Nil, "workspace_id"),
 		ConnectionID:        parser.UUID(values, uuid.Nil, "connection_id"),
+		ClientSessionID:     parser.String(values, "", "client_session_id"),
 		Status:              string(httpapi.ParseCustom(parser, values, "", "status", httpapi.ParseEnum[codersdk.ConnectionLogStatus])),
+		ConnectionMethod:    string(httpapi.ParseCustom(parser, values, "", "method", httpapi.ParseEnum[codersdk.ConnectionLogMethod])),
+	}
+	if values.Has("client_session_id") && !tracing.ValidSessionID(filter.ClientSessionID) {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{
+			Field:  "client_session_id",
+			Detail: "client_session_id must be 32 hexadecimal characters",
+		})
+	}
+	apps := parser.Strings(values, nil, "app")
+	typ := httpapi.ParseCustom(parser, values, "", "type", httpapi.ParseEnum[codersdk.ConnectionType])
+	switch {
+	case typ != "" && (filter.ConnectionMethod != "" || len(apps) > 0):
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{
+			Field:  "type",
+			Detail: "type cannot be combined with method or app",
+		})
+	case typ != "":
+		applyConnectionTypeFilter(&filter, typ)
+	case len(apps) > 0:
+		// Repeated app terms match any of the apps.
+		for i, app := range apps {
+			apps[i] = codersdk.NormalizeAppName(app)
+		}
+		slices.Sort(apps)
+		filter.AppNames = slices.Compact(apps)
 	}
 
 	if filter.Username == "me" {
@@ -131,18 +158,50 @@ func ConnectionLogs(ctx context.Context, db database.Store, query string, apiKey
 		WorkspaceOwner:      filter.WorkspaceOwner,
 		WorkspaceOwnerID:    filter.WorkspaceOwnerID,
 		WorkspaceOwnerEmail: filter.WorkspaceOwnerEmail,
-		Type:                filter.Type,
-		UserID:              filter.UserID,
-		Username:            filter.Username,
-		UserEmail:           filter.UserEmail,
-		ConnectedAfter:      filter.ConnectedAfter,
-		ConnectedBefore:     filter.ConnectedBefore,
-		WorkspaceID:         filter.WorkspaceID,
-		ConnectionID:        filter.ConnectionID,
-		Status:              filter.Status,
+		ConnectionMethod:    filter.ConnectionMethod,
+		AppNames:            filter.AppNames,
+		ExcludedAppNames:    filter.ExcludedAppNames,
+
+		UserID:          filter.UserID,
+		Username:        filter.Username,
+		UserEmail:       filter.UserEmail,
+		ConnectedAfter:  filter.ConnectedAfter,
+		ConnectedBefore: filter.ConnectedBefore,
+		WorkspaceID:     filter.WorkspaceID,
+		ConnectionID:    filter.ConnectionID,
+		ClientSessionID: filter.ClientSessionID,
+		Status:          filter.Status,
 	}
 	parser.ErrorExcessParams(values)
 	return filter, countFilter, parser.Errors
+}
+
+// applyConnectionTypeFilter translates the legacy type filter. It mirrors
+// db2sdk.ConnectionLogType so a row matches the type it is returned with.
+// Remove it, ExcludedAppNames, and ConnectionLog.Type together.
+func applyConnectionTypeFilter(filter *database.GetConnectionLogsOffsetParams, typ codersdk.ConnectionType) {
+	switch typ {
+	case codersdk.ConnectionTypeVSCode, codersdk.ConnectionTypeJetBrains:
+		filter.ConnectionMethod = string(database.ConnectionLogMethodSSH)
+		filter.AppNames = appsInFamily(codersdk.AppFamilyName(typ))
+	case codersdk.ConnectionTypeSSH:
+		// Plain SSH also matches absent and unregistered apps.
+		filter.ConnectionMethod = string(database.ConnectionLogMethodSSH)
+		filter.ExcludedAppNames = slices.Concat(appsInFamily(codersdk.AppFamilyVSCode), appsInFamily(codersdk.AppFamilyJetBrains))
+	default:
+		filter.ConnectionMethod = string(typ)
+	}
+}
+
+func appsInFamily(family codersdk.AppFamilyName) []string {
+	var apps []string
+	for appName, appFamily := range codersdk.SessionCountAppFamilies() {
+		if appFamily == family {
+			apps = append(apps, appName)
+		}
+	}
+	slices.Sort(apps)
+	return apps
 }
 
 func Users(query string) (database.GetUsersParams, []codersdk.ValidationError) {
@@ -171,6 +230,7 @@ func Users(query string) (database.GetUsersParams, []codersdk.ValidationError) {
 		CreatedBefore:    parser.Time3339Nano(values, time.Time{}, "created_before"),
 		GithubComUserID:  parser.Int64(values, 0, "github_com_user_id"),
 		LoginType:        httpapi.ParseCustomList(parser, values, []database.LoginType{}, "login_type", httpapi.ParseEnum[database.LoginType]),
+		IncludeSystem:    parser.Boolean(values, false, "include_system"),
 	}
 	parser.ErrorExcessParams(values)
 	return filter, parser.Errors
@@ -280,10 +340,10 @@ func Workspaces(ctx context.Context, db database.Store, query string, page coder
 
 	parser := httpapi.NewQueryParamParser()
 	filter.WorkspaceIds = parser.UUIDs(values, []uuid.UUID{}, "id")
-	filter.OwnerUsername = parser.String(values, "", "owner")
-	filter.TemplateName = parser.String(values, "", "template")
+	filter.OwnerUsernames = parser.Strings(values, []string{}, "owner")
+	filter.TemplateNames = parser.Strings(values, []string{}, "template")
 	filter.Name = parser.String(values, "", "name")
-	filter.Status = string(httpapi.ParseCustom(parser, values, "", "status", httpapi.ParseEnum[database.WorkspaceStatus]))
+	filter.Statuses = slice.ToStrings(httpapi.ParseCustomList(parser, values, []database.WorkspaceStatus{}, "status", httpapi.ParseEnum[database.WorkspaceStatus]))
 	filter.HasAgentStatuses = parser.Strings(values, []string{}, "has-agent")
 	filter.Dormant = parser.Boolean(values, false, "dormant")
 	filter.LastUsedAfter = parser.Time3339Nano(values, time.Time{}, "last_used_after")
@@ -304,6 +364,7 @@ func Workspaces(ctx context.Context, db database.Store, query string, page coder
 	filter.Shared = parser.NullableBoolean(values, sql.NullBool{}, "shared")
 	filter.SharedWithUserID = parseUser(ctx, db, parser, values, "shared_with_user", actorID)
 	filter.SharedWithGroupID = parseGroup(ctx, db, parser, values, "shared_with_group")
+	filter.UserID = parseUser(ctx, db, parser, values, "user", actorID)
 	// Translate healthy filter to has-agent statuses
 	// healthy:true = connected, healthy:false = disconnected or timeout
 	if healthy := parser.NullableBoolean(values, sql.NullBool{}, "healthy"); healthy.Valid {
@@ -366,18 +427,19 @@ func Templates(ctx context.Context, db database.Store, actorID uuid.UUID, query 
 
 	parser := httpapi.NewQueryParamParser()
 	filter := database.GetTemplatesWithFilterParams{
-		Deleted:          parser.Boolean(values, false, "deleted"),
-		OrganizationID:   parseOrganization(ctx, db, parser, values, "organization"),
-		ExactName:        parser.String(values, "", "exact_name"),
-		ExactDisplayName: parser.String(values, "", "exact_display_name"),
-		FuzzyName:        parser.String(values, "", "name"),
-		FuzzyDisplayName: parser.String(values, "", "display_name"),
-		IDs:              parser.UUIDs(values, []uuid.UUID{}, "ids"),
-		Deprecated:       parser.NullableBoolean(values, sql.NullBool{}, "deprecated"),
-		AgentsAllowed:    parser.NullableBoolean(values, sql.NullBool{}, "agents-allowed"),
-		AuthorID:         parser.UUID(values, uuid.Nil, "author_id"),
-		AuthorUsername:   parser.String(values, "", "author"),
-		HasExternalAgent: parser.NullableBoolean(values, sql.NullBool{}, "has_external_agent"),
+		Deleted:                 parser.Boolean(values, false, "deleted"),
+		OrganizationID:          parseOrganization(ctx, db, parser, values, "organization"),
+		ExactName:               parser.String(values, "", "exact_name"),
+		ExactDisplayName:        parser.String(values, "", "exact_display_name"),
+		FuzzyName:               parser.String(values, "", "name"),
+		FuzzyDisplayName:        parser.String(values, "", "display_name"),
+		IDs:                     parser.UUIDs(values, []uuid.UUID{}, "ids"),
+		Deprecated:              parser.NullableBoolean(values, sql.NullBool{}, "deprecated"),
+		UseClassicParameterFlow: parser.NullableBoolean(values, sql.NullBool{}, "compatibility_mode"),
+		AgentsAllowed:           parser.NullableBoolean(values, sql.NullBool{}, "agents-allowed"),
+		AuthorID:                parser.UUID(values, uuid.Nil, "author_id"),
+		AuthorUsername:          parser.String(values, "", "author"),
+		HasExternalAgent:        parser.NullableBoolean(values, sql.NullBool{}, "has_external_agent"),
 	}
 
 	if filter.AuthorUsername == codersdk.Me {
@@ -414,10 +476,13 @@ func AIBridgeSessions(ctx context.Context, db database.Store, query string, page
 	parser := httpapi.NewQueryParamParser()
 	filter.InitiatorID = parseUser(ctx, db, parser, values, "initiator", actorID)
 	filter.Provider = parser.String(values, "", "provider")
-	filter.ProviderName = parseAIProviderName(ctx, db, parser, values)
+	// Match interceptions by name. Do not look up ai_providers: that requires
+	// AIProvider read, which session viewers do not have.
+	filter.ProviderName = parser.String(values, "", "provider_name")
 	filter.Model = parser.String(values, "", "model")
 	filter.Client = parser.String(values, "", "client")
 	filter.SessionID = parser.String(values, "", "session_id")
+	filter.OrganizationID = parseOrganization(ctx, db, parser, values, "organization")
 
 	// Time must be between started_after and started_before.
 	filter.StartedAfter = parser.Time3339Nano(values, time.Time{}, "started_after")
@@ -498,8 +563,10 @@ func AIBridgeClients(query string, page codersdk.Pagination) (database.ListAIBri
 //   - archived: boolean (default: false, excludes archived chats unless
 //     explicitly set)
 //   - has_unread: nullable boolean (filter by unread message status)
+//   - status: repeated or comma-separated chat_status enum value:
+//     waiting, running, error, requires_action, interrupting, or paused
 //   - pr_status: repeated or comma-separated list of draft, open,
-//     merged, closed
+//     merged, closed, or none (no pull request)
 //   - diff_url: string (matches chats whose linked diff URL equals the
 //     given value, case-insensitively; URLs typically contain ':' so
 //     they must be quoted, e.g. q=diff_url:"https://github.com/o/r/pull/1")
@@ -537,10 +604,17 @@ func Chats(query string) (database.GetChatsParams, []codersdk.ValidationError) {
 	parser := httpapi.NewQueryParamParser()
 	filter.Archived = parser.NullableBoolean(values, filter.Archived, "archived")
 	filter.HasUnread = parser.NullableBoolean(values, filter.HasUnread, "has_unread")
+	filter.ChatStatuses = httpapi.ParseCustomList(parser, values, nil, "status", func(v string) (string, error) {
+		status := database.ChatStatus(strings.ToLower(strings.TrimSpace(v)))
+		if !status.Valid() {
+			return "", xerrors.Errorf("%q is not a valid value", v)
+		}
+		return string(status), nil
+	})
 	filter.PullRequestStatuses = httpapi.ParseCustomList(parser, values, nil, "pr_status", func(v string) (string, error) {
 		normalizedPRStatus := strings.ToLower(strings.TrimSpace(v))
 		switch normalizedPRStatus {
-		case "draft", "open", "merged", "closed":
+		case "draft", "open", "merged", "closed", "none":
 			return normalizedPRStatus, nil
 		default:
 			return "", xerrors.Errorf("%q is not a valid value", v)
@@ -703,24 +777,6 @@ func parseOrganization(ctx context.Context, db database.Store, parser *httpapi.Q
 		}
 		return organization.ID, nil
 	})
-}
-
-// parseAIProviderName resolves a "provider_name" filter param against
-// ai_providers.name. Unknown names produce a validation error so typos
-// surface immediately rather than returning a silently-empty result set.
-func parseAIProviderName(ctx context.Context, db database.Store, parser *httpapi.QueryParamParser, vals url.Values) string {
-	name := parser.String(vals, "", "provider_name")
-	if name == "" {
-		return ""
-	}
-	if _, err := db.GetAIProviderByName(ctx, name); err != nil {
-		parser.Errors = append(parser.Errors, codersdk.ValidationError{
-			Field:  "provider_name",
-			Detail: `Query param "provider_name" has invalid value: provider not found or unauthorized`,
-		})
-		return ""
-	}
-	return name
 }
 
 func parseUser(ctx context.Context, db database.Store, parser *httpapi.QueryParamParser, vals url.Values, queryParam string, actorID uuid.UUID) uuid.UUID {

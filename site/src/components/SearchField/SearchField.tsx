@@ -1,5 +1,5 @@
 import { SearchIcon, XIcon } from "lucide-react";
-import { type Ref, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -20,9 +20,11 @@ export type SearchFieldProps = {
 	className?: string;
 	autoFocus?: boolean;
 	onBlur?: () => void;
-	ref?: Ref<HTMLInputElement>;
+	ref?: React.Ref<HTMLInputElement>;
+	id?: string;
 	"aria-label"?: string;
 	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
 };
 
 export const SearchField: React.FC<SearchFieldProps> = ({
@@ -34,7 +36,7 @@ export const SearchField: React.FC<SearchFieldProps> = ({
 	autoFocus = false,
 	onBlur,
 	ref,
-	...ariaProps
+	...inputProps
 }) => {
 	const internalRef = useRef<HTMLInputElement | null>(null);
 	const focusOnMount = useEffectEvent((): void => {
@@ -75,7 +77,7 @@ export const SearchField: React.FC<SearchFieldProps> = ({
 				onChange={(e) => onChange(e.target.value)}
 				onBlur={onBlur}
 				placeholder={placeholder}
-				{...ariaProps}
+				{...inputProps}
 			/>
 			{value !== "" && (
 				<InputGroupAddon align="inline-end">

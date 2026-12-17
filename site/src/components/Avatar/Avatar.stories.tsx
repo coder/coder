@@ -23,6 +23,10 @@ export const ImageSmSize: Story = {
 	args: { size: "sm" },
 };
 
+export const ImageXsSize: Story = {
+	args: { size: "xs" },
+};
+
 export const IconLgSize: Story = {
 	args: {
 		size: "lg",
@@ -46,10 +50,45 @@ export const IconSmSize: Story = {
 	},
 };
 
+export const IconXsSize: Story = {
+	args: {
+		variant: "icon",
+		size: "xs",
+		src: "https://em-content.zobj.net/source/apple/391/billed-cap_1f9e2.png",
+	},
+};
+
 export const NonSquaredIcon: Story = {
 	args: {
 		variant: "icon",
 		src: "/icon/docker.png",
+	},
+};
+
+export const BuiltInEmojiLgSize: Story = {
+	args: {
+		size: "lg",
+		src: "/emojis/1f64c.png",
+	},
+};
+
+export const BuiltInEmojiMdSize: Story = {
+	args: {
+		src: "/emojis/1f64c.png",
+	},
+};
+
+export const BuiltInEmojiSmSize: Story = {
+	args: {
+		size: "sm",
+		src: "/emojis/1f64c.png",
+	},
+};
+
+export const BuiltInEmojiXsSize: Story = {
+	args: {
+		size: "xs",
+		src: "/emojis/1f64c.png",
 	},
 };
 
@@ -74,6 +113,31 @@ export const FallbackSmSize: Story = {
 		size: "sm",
 		fallback: "Adriana Rodrigues",
 	},
+};
+
+export const FallbackXsSize: Story = {
+	args: {
+		src: "",
+		size: "xs",
+		fallback: "Adriana Rodrigues",
+	},
+};
+
+export const UnicodeFallbacks: Story = {
+	render: () => (
+		<div className="flex flex-wrap gap-4">
+			{[
+				"A🚀 Research",
+				"👩🏽‍💻 Developers",
+				"E\u0301lodie",
+				"東京",
+				"Jo",
+				"J",
+			].map((fallback) => (
+				<Avatar key={fallback} size="lg" fallback={fallback} />
+			))}
+		</div>
+	),
 };
 
 export const WithAlt: Story = {

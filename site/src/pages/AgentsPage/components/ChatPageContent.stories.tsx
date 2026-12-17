@@ -1,9 +1,11 @@
-import { MessageScroller } from "@shadcn/react/message-scroller";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { FC } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { type QueryClient, useQueryClient } from "react-query";
+import { expect, fn, spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
+import { authorizationKey, getAuthorizationKey } from "#/api/queries/authCheck";
 import {
 	chatPromptsKey,
+	organizationChatModelOverridesKey,
 	userCompactionThresholdsKey,
 } from "#/api/queries/chats";
 import { preferenceSettingsKey } from "#/api/queries/users";
@@ -15,7 +17,10 @@ import {
 	MockChatMessage,
 	MockChatQueuedMessage,
 } from "#/testHelpers/chatEntities";
-import { MockChatModel } from "#/testHelpers/chatModels";
+import {
+	MockChatModel,
+	MockChatModelProviderDescriptor,
+} from "#/testHelpers/chatModels";
 import {
 	MockUserChatCompactionThresholds,
 	MockUserOwner,
@@ -25,13 +30,14 @@ import {
 	withAuthProvider,
 	withDashboardProvider,
 } from "#/testHelpers/storybook";
+import { MessageScroller } from "#/vendor/message-scroller";
 import { ChatWorkspaceContext } from "../context/ChatWorkspaceContext";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { FIXTURE_NOW } from "./ChatConversation/storyFixtures";
 import { ChatPageInput, ChatPageTimeline } from "./ChatPageContent";
 
 // These stories cover transcript rendering, so history paging stays idle.
-const StoryChatPageTimeline: FC<{
+const StoryChatPageTimeline: React.FC<{
 	store: ReturnType<typeof createChatStore>;
 }> = ({ store }) => (
 	<MessageScroller.Provider autoScroll defaultScrollPosition="end">
@@ -41,9 +47,10 @@ const StoryChatPageTimeline: FC<{
 			persistedError={undefined}
 			hasMoreMessages={false}
 			isFetchingMoreMessages={false}
-			isHydratingMessages={false}
 			hasFetchMoreError={false}
 			onFetchMoreMessages={async () => {}}
+			urlTransform={(url) => url}
+			mcpServers={[]}
 		/>
 	</MessageScroller.Provider>
 );
@@ -89,16 +96,15 @@ const mockUserChatCompactionThresholdsWithOverride: TypesGen.UserChatCompactionT
 		],
 	};
 
-const mockCompactionModels: readonly TypesGen.ChatModel[] = [
-	{
-		...MockChatModel,
-		id: MockChat.last_model_config_id,
-	},
-];
+const mockCompactionModelCatalog: TypesGen.OrganizationChatModelsResponse = {
+	models: [{ ...MockChatModel, id: MockChat.last_model_config_id }],
+	providers: [MockChatModelProviderDescriptor],
+	unsupported_providers: [],
+};
 
 // Renders only the composer half of the chat page. Empty chat id and
 // organization keep the prompt-history and draft attachment queries disabled.
-const StoryChatPageInput: FC<{
+const StoryChatPageInput: React.FC<{
 	store: ReturnType<typeof createChatStore>;
 	onInterrupt?: () => void;
 	contextLimit?: number;
@@ -107,13 +113,14 @@ const StoryChatPageInput: FC<{
 		<ChatPageInput
 			chat={{ ...MockChat, id: "", organization_id: "" }}
 			store={store}
-			models={[]}
+			modelCatalog={undefined}
 			onSend={fn()}
 			onDeleteQueuedMessage={fn()}
 			onPromoteQueuedMessage={fn()}
 			onInterrupt={onInterrupt ?? fn()}
+			compaction={{ onCompact: fn(), isButtonPending: false }}
 			isInputDisabled={false}
-			isSendPending={false}
+			isSubmissionPending={false}
 			isInterruptPending={false}
 			hasModelOptions
 			selectedModel="model-config-1"
@@ -129,8 +136,23 @@ const StoryChatPageInput: FC<{
 			]}
 			modelSelectorPlaceholder="Select model"
 			canConfigureAgentSetup={false}
-			isEditing={false}
-			onCancelHistoryEdit={fn()}
+			editingTarget={null}
+			onCancelEdit={fn()}
+			isReadOnly={false}
+			onReasoningEffortChange={fn()}
+			unsupportedProviderNames={[]}
+			onPlanModeToggle={fn()}
+			isModelCatalogLoading={false}
+			inputRef={{ current: null }}
+			initialValue=""
+			remountKey={0}
+			onContentChange={fn()}
+			editingFileBlocks={[]}
+			mcpServers={[]}
+			selectedMCPServerIds={[]}
+			onMCPSelectionChange={fn()}
+			isWorkspaceLoading={false}
+			queuedMessageUnderEditID={null}
 		/>
 	</div>
 );
@@ -138,12 +160,12 @@ const StoryChatPageInput: FC<{
 export const ContextUsageAfterCompaction: Story = {
 	render: () => {
 		const store = createChatStore();
-		store.replaceMessages([MockChatCompactionMessage]);
-		store.setChatStatus("waiting");
+		store.upsertDurableMessages([MockChatCompactionMessage]);
+		store.applyServerChatStatus("waiting");
 		return <StoryChatPageInput store={store} contextLimit={200000} />;
 	},
 	play: async ({ canvasElement }) => {
-		await userEvent.hover(
+		await userEvent.click(
 			within(canvasElement).getByRole("button", { name: /context usage/i }),
 		);
 	},
@@ -156,8 +178,8 @@ export const UncommittedCompactionKeepsContextUsage: Story = {
 			...MockChatMessage,
 			usage: { input_tokens: 90000, context_limit: 200000 },
 		};
-		store.replaceMessages([previousMessage]);
-		store.setChatStatus("waiting");
+		store.upsertDurableMessages([previousMessage]);
+		store.applyServerChatStatus("waiting");
 		return <StoryChatPageInput store={store} contextLimit={200000} />;
 	},
 	play: async ({ canvasElement }) => {
@@ -184,7 +206,7 @@ const buildMessage = (
 // stream state while the chat status is still "interrupting".
 const buildInterruptingStore = () => {
 	const store = createChatStore();
-	store.replaceMessages([
+	store.upsertDurableMessages([
 		buildMessage(1, "user", [{ type: "text", text: "Refactor the module" }]),
 	]);
 	store.setQueuedMessages([
@@ -196,14 +218,14 @@ const buildInterruptingStore = () => {
 			created_at: new Date(FIXTURE_NOW).toISOString(),
 		},
 	]);
-	store.setChatStatus("interrupting");
+	store.applyServerChatStatus("interrupting");
 	return store;
 };
 
 const buildThinkingSpacerStore = () => {
 	const store = createChatStore();
 
-	store.replaceMessages([
+	store.upsertDurableMessages([
 		buildMessage(1, "user", [{ type: "text", text: "Read the source files" }]),
 		buildMessage(2, "assistant", [
 			{
@@ -229,7 +251,7 @@ export const SpacerVisibleWhenNotStreaming: Story = {
 export const DurableUnresolvedWorkspaceToolRuns: Story = {
 	render: () => {
 		const store = createChatStore();
-		store.replaceMessages([
+		store.upsertDurableMessages([
 			buildMessage(1, "user", [{ type: "text", text: "Create a workspace" }]),
 			buildMessage(2, "assistant", [
 				{
@@ -240,7 +262,7 @@ export const DurableUnresolvedWorkspaceToolRuns: Story = {
 				},
 			]),
 		]);
-		store.setChatStatus("running");
+		store.applyServerChatStatus("running");
 
 		return (
 			<ChatWorkspaceContext value={{ workspaceId: "workspace-1" }}>
@@ -250,15 +272,57 @@ export const DurableUnresolvedWorkspaceToolRuns: Story = {
 	},
 };
 
+// The advisor streams its reasoning and advice after its assistant message
+// is already durable. Both must land on that message's card, with no second
+// live card for the same call.
+export const StreamedAdvisorResultOverlaysDurableCall: Story = {
+	render: () => {
+		const store = createChatStore();
+		store.upsertDurableMessages([
+			buildMessage(1, "user", [
+				{ type: "text", text: "Should the advisor be on by default?" },
+			]),
+			buildMessage(2, "assistant", [
+				{
+					type: "tool-call",
+					tool_call_id: "advisor-call",
+					tool_name: "advisor",
+					args: {
+						question: "on or off by default?",
+						model_intent: "Checking the default",
+					},
+				},
+			]),
+		]);
+		store.applyServerChatStatus("running");
+		store.applyMessageParts([
+			{
+				type: "tool-result",
+				tool_call_id: "advisor-call",
+				tool_name: "advisor",
+				reasoning_delta: "Weighing the default against the rollout risk.",
+			},
+			{
+				type: "tool-result",
+				tool_call_id: "advisor-call",
+				tool_name: "advisor",
+				result_delta: "Keep it off by default and let teams opt in.",
+			},
+		]);
+
+		return <StoryChatPageTimeline store={store} />;
+	},
+};
+
 // Matches the fixed terminal error path.
 const errorClearsStreamStore = createChatStore();
 export const ErrorClearsStreamingTool: Story = {
 	render: () => {
 		errorClearsStreamStore.resetTransientState();
-		errorClearsStreamStore.replaceMessages([
+		errorClearsStreamStore.upsertDurableMessages([
 			buildMessage(1, "user", [{ type: "text", text: "Create a workspace" }]),
 		]);
-		errorClearsStreamStore.setChatStatus("running");
+		errorClearsStreamStore.applyServerChatStatus("running");
 		errorClearsStreamStore.applyMessagePart({
 			type: "tool-call",
 			tool_call_id: "create-workspace-call",
@@ -275,7 +339,7 @@ export const ErrorClearsStreamingTool: Story = {
 	play: async () => {
 		errorClearsStreamStore.batch(() => {
 			errorClearsStreamStore.applyServerChatStatus("error");
-			errorClearsStreamStore.setStreamError({
+			errorClearsStreamStore.setClientError({
 				kind: "generic",
 				message: "The chat session ended unexpectedly.",
 			});
@@ -288,7 +352,7 @@ export const HiddenAssistantPlaceholderDoesNotRender: Story = {
 	render: () => {
 		const store = createChatStore();
 
-		store.replaceMessages([
+		store.upsertDurableMessages([
 			buildMessage(1, "user", [{ type: "text", text: "Run the command" }]),
 			buildMessage(2, "assistant", [{ type: "text", text: "Done." }]),
 			buildMessage(3, "assistant", []),
@@ -313,7 +377,7 @@ export const MergedMessagesRenderInIDOrder: Story = {
 			created_at: batchCreatedAt,
 		});
 
-		store.replaceMessages([
+		store.upsertDurableMessages([
 			batched(3, "user", "charlie"),
 			batched(4, "assistant", "delta"),
 		]);
@@ -330,6 +394,40 @@ export const MergedMessagesRenderInIDOrder: Story = {
 // rejected by the backend, so Stop stays present but disabled.
 const interruptingOnInterrupt = fn();
 export const InterruptingShowsBusyComposer: Story = {
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: MockUserPreferenceSettings,
+			},
+			{
+				key: userCompactionThresholdsKey,
+				data: MockUserChatCompactionThresholds,
+			},
+			{
+				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				data: {
+					workspaces: [],
+					count: 0,
+				} satisfies TypesGen.WorkspacesResponse,
+			},
+			{
+				key: getAuthorizationKey({
+					checks: {
+						canUpdateChat: {
+							object: {
+								resource_type: "chat",
+								owner_id: MockChat.owner_id,
+								organization_id: "",
+							},
+							action: "update",
+						},
+					},
+				}),
+				data: { canUpdateChat: true },
+			},
+		],
+	},
 	render: () => {
 		const store = buildInterruptingStore();
 		return (
@@ -341,9 +439,10 @@ export const InterruptingShowsBusyComposer: Story = {
 						persistedError={undefined}
 						hasMoreMessages={false}
 						isFetchingMoreMessages={false}
-						isHydratingMessages={false}
 						hasFetchMoreError={false}
 						onFetchMoreMessages={async () => {}}
+						urlTransform={(url) => url}
+						mcpServers={[]}
 					/>
 					<StoryChatPageInput
 						store={store}
@@ -357,10 +456,18 @@ export const InterruptingShowsBusyComposer: Story = {
 		const canvas = within(canvasElement);
 		expect(canvas.getByText("Also rename the helpers")).toBeInTheDocument();
 		expect(canvas.getByRole("button", { name: "Stop" })).toBeDisabled();
-		expect(canvas.getByRole("status")).toHaveTextContent(
-			"Interrupting. Waiting for the agent to stop.",
-		);
-		expect(canvas.queryByRole("button", { name: "Send" })).toBeNull();
+		expect(
+			canvas
+				.getAllByRole("status")
+				.some((status) =>
+					status.textContent?.includes(
+						"Interrupting. Waiting for the agent to stop.",
+					),
+				),
+		).toBe(true);
+		expect(
+			canvas.queryByRole("button", { name: "Send during turn" }),
+		).toBeNull();
 		expect(canvas.getByText("Interrupting")).toBeInTheDocument();
 		expect(canvas.queryByText("Thinking")).toBeNull();
 
@@ -373,16 +480,102 @@ export const InterruptingShowsBusyComposer: Story = {
 };
 
 export const RunningShowsBusyComposer: Story = {
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: MockUserPreferenceSettings,
+			},
+			{
+				key: userCompactionThresholdsKey,
+				data: MockUserChatCompactionThresholds,
+			},
+			{
+				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				data: {
+					workspaces: [],
+					count: 0,
+				} satisfies TypesGen.WorkspacesResponse,
+			},
+			{
+				key: getAuthorizationKey({
+					checks: {
+						canUpdateChat: {
+							object: {
+								resource_type: "chat",
+								owner_id: MockChat.owner_id,
+								organization_id: "",
+							},
+							action: "update",
+						},
+					},
+				}),
+				data: { canUpdateChat: true },
+			},
+		],
+	},
 	render: () => {
 		const store = buildInterruptingStore();
-		store.setChatStatus("running");
+		store.applyServerChatStatus("running");
 		return <StoryChatPageInput store={store} />;
 	},
 };
 
-const CompactionChatPageInput: FC = () => {
+export const QueuePermissionError: Story = {
+	beforeEach: () => {
+		spyOn(API, "checkAuthorization").mockRejectedValue(
+			new Error("Unable to check queue permissions."),
+		);
+	},
+	render: () => {
+		const store = createChatStore();
+		store.setQueuedMessages([MockChatQueuedMessage]);
+		return <StoryChatPageInput store={store} />;
+	},
+	play: async ({ canvasElement }) => {
+		await within(canvasElement).findByRole("button", {
+			name: "Retry queue permissions",
+		});
+	},
+};
+
+let queuePermissionQueryClient: QueryClient | undefined;
+
+export const QueuePermissionRefetchError: Story = {
+	decorators: [
+		(Story) => {
+			queuePermissionQueryClient = useQueryClient();
+			return <Story />;
+		},
+	],
+	beforeEach: () => {
+		const checkQueuePermissions = fn()
+			.mockResolvedValueOnce({ canUpdateChat: true })
+			.mockRejectedValue(new Error("Unable to check queue permissions."));
+		spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
+			"canUpdateChat" in checks
+				? checkQueuePermissions()
+				: Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+		);
+	},
+	render: () => {
+		const store = createChatStore();
+		store.setQueuedMessages([MockChatQueuedMessage]);
+		return <StoryChatPageInput store={store} />;
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByRole("button", { name: "Remove from queue" });
+		await queuePermissionQueryClient?.refetchQueries({
+			queryKey: authorizationKey,
+		});
+		await canvas.findByRole("button", { name: "Retry queue permissions" });
+	},
+};
+
+const CompactionChatPageInput: React.FC = () => {
 	const store = createChatStore();
-	store.replaceMessages([
+	store.upsertDurableMessages([
 		buildMessage(1, "user", [{ type: "text", text: "Summarize the diff" }]),
 		{
 			...buildMessage(2, "assistant", [
@@ -401,13 +594,14 @@ const CompactionChatPageInput: FC = () => {
 			<ChatPageInput
 				chat={MockChat}
 				store={store}
-				models={mockCompactionModels}
+				modelCatalog={mockCompactionModelCatalog}
 				onSend={fn()}
 				onDeleteQueuedMessage={fn()}
 				onPromoteQueuedMessage={fn()}
 				onInterrupt={fn()}
+				compaction={{ onCompact: fn(), isButtonPending: false }}
 				isInputDisabled={false}
-				isSendPending={false}
+				isSubmissionPending={false}
 				isInterruptPending={false}
 				hasModelOptions={false}
 				selectedModel={MockChat.last_model_config_id}
@@ -415,8 +609,23 @@ const CompactionChatPageInput: FC = () => {
 				modelOptions={[]}
 				modelSelectorPlaceholder="Select model"
 				canConfigureAgentSetup={false}
-				isEditing={false}
-				onCancelHistoryEdit={fn()}
+				editingTarget={null}
+				onCancelEdit={fn()}
+				isReadOnly={false}
+				onReasoningEffortChange={fn()}
+				unsupportedProviderNames={[]}
+				onPlanModeToggle={fn()}
+				isModelCatalogLoading={false}
+				inputRef={{ current: null }}
+				initialValue=""
+				remountKey={0}
+				onContentChange={fn()}
+				editingFileBlocks={[]}
+				mcpServers={[]}
+				selectedMCPServerIds={[]}
+				onMCPSelectionChange={fn()}
+				isWorkspaceLoading={false}
+				queuedMessageUnderEditID={null}
 			/>
 		</div>
 	);
@@ -433,6 +642,10 @@ export const CompactsAtUserOverride: Story = {
 			{
 				key: userCompactionThresholdsKey,
 				data: mockUserChatCompactionThresholdsWithOverride,
+			},
+			{
+				key: organizationChatModelOverridesKey(MockChat.organization_id),
+				data: { overrides: [] },
 			},
 			{
 				key: chatPromptsKey(MockChat.id),
@@ -461,6 +674,10 @@ export const CompactsAtHistoricalModelDefault: Story = {
 			{
 				key: userCompactionThresholdsKey,
 				data: MockUserChatCompactionThresholds,
+			},
+			{
+				key: organizationChatModelOverridesKey(MockChat.organization_id),
+				data: { overrides: [] },
 			},
 			{
 				key: chatPromptsKey(MockChat.id),

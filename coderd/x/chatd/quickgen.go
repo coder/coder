@@ -2,12 +2,14 @@ package chatd
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -25,16 +27,18 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatretry"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/quartz"
 )
 
 const titleGenerationPrompt = "Write a short title for the user's message. " +
 	"Populate the title field with the result. " +
-	"Return only the title text in 2-8 words. " +
+	"Keep the title to 2-8 words. " +
 	"Do not answer the user or describe the title-writing task. " +
 	"Preserve specific identifiers such as PR numbers, repo names, file paths, function names, and error messages. " +
 	"If the message is short or vague, stay close to the user's wording instead of inventing context. " +
@@ -56,35 +60,129 @@ const titleGenerationPrompt = "Write a short title for the user's message. " +
 // across repeated runs over the same input. Fantasy providers drop
 // this with a call warning for models that reject it (OpenAI
 // reasoning models, Anthropic thinking models), but only for model
-// names they recognize. generateQuickgenObject handles models that
-// reject the parameter at the API instead.
+// names they recognize. quickgenParamModel handles models that reject
+// the parameter at the API instead.
 const quickgenTemperature = 0.0
 
 // generateQuickgenObject generates a structured object with provider
-// retries and the pinned quickgen temperature. Model aliases served
-// through gateways such as AI Bridge are not recognized by fantasy's
-// per-model parameter stripping and can reject temperature with a
-// bad-request error, so the call is retried without temperature when
-// the model rejects it.
+// retries and the pinned quickgen temperature. Callers pass a model
+// from resolveModelCall, whose quickgenParamModel drops parameters the
+// model rejects.
 func generateQuickgenObject[T any](
 	ctx context.Context,
 	model fantasy.LanguageModel,
 	call fantasy.ObjectCall,
+	maxRetries int,
 ) (*fantasy.ObjectResult[T], error) {
 	call.Temperature = new(quickgenTemperature)
 	var result *fantasy.ObjectResult[T]
-	err := chatretry.Retry(ctx, func(retryCtx context.Context) error {
+	err := chatretry.Retry(ctx, maxRetries, func(retryCtx context.Context) error {
 		var genErr error
 		result, genErr = object.Generate[T](retryCtx, model, call)
-		if call.Temperature != nil && isTemperatureRejectedError(genErr) {
-			// The model rejects the temperature parameter. Drop it
-			// for this and any later retry attempts.
-			call.Temperature = nil
-			result, genErr = object.Generate[T](retryCtx, model, call)
-		}
 		return genErr
 	}, nil)
 	return result, err
+}
+
+// quickgenParamRejectionTTL bounds how long a replica remembers that a
+// model rejected a quickgen parameter, so a provider that starts
+// accepting it again, or a model name pointed at a different backend,
+// is picked up without a restart.
+const quickgenParamRejectionTTL = 6 * time.Hour
+
+// quickgenParam is an object-generation request parameter that some
+// models reject with a bad request.
+type quickgenParam int
+
+const (
+	// quickgenParamToolChoice is the forced tool_choice that tool-mode
+	// object generation sends.
+	quickgenParamToolChoice quickgenParam = iota
+	quickgenParamTemperature
+)
+
+type quickgenParamKey struct {
+	providerID uuid.UUID
+	model      string
+	param      quickgenParam
+}
+
+// withQuickgenParamFallback wraps model in a quickgenParamModel that
+// shares rejections with every other model resolved by this replica.
+func (p *Server) withQuickgenParamFallback(model chatprovider.Model, providerID uuid.UUID) chatprovider.Model {
+	return model.WithLanguageModel(&quickgenParamModel{
+		LanguageModel: model.LanguageModel(),
+		rejections:    &p.quickgenParamRejections,
+		clock:         p.clock,
+		providerID:    providerID,
+		model:         model.ModelID(),
+	})
+}
+
+// quickgenParamModel drops object-generation parameters the model
+// rejects and remembers each rejection, so later calls for the same
+// provider and model skip it. Some models, such as Claude Opus 5.5,
+// reject both the forced tool_choice of tool-mode generation and the
+// temperature parameter. Gateway model aliases cannot be matched by
+// name, so rejections are learned from bad-request errors.
+type quickgenParamModel struct {
+	fantasy.LanguageModel
+	// rejections maps a quickgenParamKey to the time.Time of the latest
+	// rejection.
+	rejections *sync.Map
+	clock      quartz.Clock
+	providerID uuid.UUID
+	model      string
+}
+
+// GenerateObject falls back to parsing a JSON text response when the
+// model rejects the forced tool_choice, and drops temperature when the
+// model rejects it. Providers report one rejected parameter per
+// response, so each attempt learns at most one.
+func (m *quickgenParamModel) GenerateObject(ctx context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
+	const maxAttempts = 3
+	var (
+		resp *fantasy.ObjectResponse
+		err  error
+	)
+	for range maxAttempts {
+		textMode := m.rejected(quickgenParamToolChoice)
+		attempt := call
+		if m.rejected(quickgenParamTemperature) {
+			attempt.Temperature = nil
+		}
+		if textMode {
+			resp, err = object.GenerateWithText(ctx, m.LanguageModel, attempt)
+		} else {
+			resp, err = m.LanguageModel.GenerateObject(ctx, attempt)
+		}
+		switch {
+		case !textMode && isToolChoiceRejectedError(err):
+			m.reject(quickgenParamToolChoice)
+		case attempt.Temperature != nil && isTemperatureRejectedError(err):
+			m.reject(quickgenParamTemperature)
+		default:
+			return resp, err
+		}
+	}
+	return resp, err
+}
+
+func (m *quickgenParamModel) key(param quickgenParam) quickgenParamKey {
+	return quickgenParamKey{providerID: m.providerID, model: m.model, param: param}
+}
+
+func (m *quickgenParamModel) rejected(param quickgenParam) bool {
+	v, ok := m.rejections.Load(m.key(param))
+	if !ok {
+		return false
+	}
+	at, ok := v.(time.Time)
+	return ok && m.clock.Since(at) < quickgenParamRejectionTTL
+}
+
+func (m *quickgenParamModel) reject(param quickgenParam) {
+	m.rejections.Store(m.key(param), m.clock.Now())
 }
 
 // isTemperatureRejectedError reports whether a provider rejected the
@@ -104,6 +202,22 @@ func isTemperatureRejectedError(err error) bool {
 	}
 	text := strings.ToLower(providerErr.Error() + " " + string(providerErr.ResponseBody))
 	return strings.Contains(text, "temperature")
+}
+
+// isToolChoiceRejectedError reports whether a provider rejected the
+// request because the model does not accept a forced tool_choice, for
+// example Anthropic's "tool_choice: type \"tool\" and \"any\" are not
+// supported for this model.".
+func isToolChoiceRejectedError(err error) bool {
+	var providerErr *fantasy.ProviderError
+	if !errors.As(err, &providerErr) {
+		return false
+	}
+	if providerErr.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	text := strings.ToLower(providerErr.Error() + " " + string(providerErr.ResponseBody))
+	return strings.Contains(text, "tool_choice")
 }
 
 const (
@@ -135,13 +249,10 @@ var preferredTitleModels = []struct {
 	{fantasyvercel.Name, "anthropic/claude-haiku-4.5"},
 }
 
-// Debug attribution uses configured identities for title calls and the
-// resolved identity for status-label calls.
-type shortTextCandidate struct {
-	provider string
-	model    string
-	resolved resolvedModelCall
-}
+// modelSnapshotSuffix matches a dated snapshot suffix on a model ID, such as
+// claude-haiku-4-5-20251001 or gpt-4o-mini-2024-07-18, which admins commonly
+// configure in place of the alias.
+var modelSnapshotSuffix = regexp.MustCompile(`-(\d{8}|\d{4}-\d{2}-\d{2})$`)
 
 func selectPreferredConfiguredShortTextModelConfig(
 	configs []database.GetEnabledChatModelConfigsByOrganizationRow,
@@ -151,13 +262,126 @@ func selectPreferredConfiguredShortTextModelConfig(
 			if chatprovider.NormalizeProvider(config.Provider) != preferred.provider {
 				continue
 			}
-			if !strings.EqualFold(strings.TrimSpace(config.ChatModelConfig.Model), preferred.model) {
+			model := strings.TrimSpace(config.ChatModelConfig.Model)
+			if !strings.EqualFold(model, preferred.model) &&
+				!strings.EqualFold(modelSnapshotSuffix.ReplaceAllString(model, ""), preferred.model) {
 				continue
 			}
 			return config.ChatModelConfig, true
 		}
 	}
 	return database.ChatModelConfig{}, false
+}
+
+// resolveQuickgenModel resolves the model for a quickgen side call (title,
+// turn status label, chat summary). It prefers the organization's title
+// generation model override, then an enabled preferred small model, and uses
+// the chat's own model only as a last resort, so side calls avoid chat models
+// that cannot serve structured generations. A configured but unusable
+// override is a hard error. purpose labels resolver logs only.
+func (p *Server) resolveQuickgenModel(
+	ctx context.Context,
+	purpose string,
+	chat database.Chat,
+	modelOpts modelBuildOptions,
+) (resolvedModelCall, error) {
+	override, overrideErr := p.resolveModelOverride(ctx, modelOverrideSpec{
+		context:             titleGenerationOverrideContext,
+		ownerID:             chat.OwnerID,
+		organizationID:      chat.OrganizationID,
+		failIfUnavailable:   true,
+		failIfNoProviderKey: true,
+	})
+	if overrideErr != nil {
+		if override.Set {
+			return resolvedModelCall{}, xerrors.Errorf(
+				"resolve title generation model override for %s: %w",
+				purpose,
+				overrideErr,
+			)
+		}
+		p.logger.Debug(ctx, "failed to resolve title generation model override",
+			slog.F("purpose", purpose),
+			slog.F("chat_id", chat.ID),
+			slog.Error(overrideErr),
+		)
+	} else if override.Set {
+		resolved, err := p.resolveModelCall(ctx, modelCallSpec{
+			purpose:          purpose,
+			chat:             chat,
+			explicitConfig:   &override.Config,
+			requestedEffort:  override.ReasoningEffort,
+			chatdScopedRoute: true,
+			buildOptions:     modelOpts,
+		})
+		if err != nil {
+			return resolvedModelCall{}, xerrors.Errorf(
+				"resolve title generation model override for %s: %w",
+				purpose,
+				err,
+			)
+		}
+		return resolved, nil
+	}
+
+	modelCtx, err := p.callerModelConfigContext(ctx, chat.OwnerID)
+	if err != nil {
+		return resolvedModelCall{}, err
+	}
+	configs, err := enabledChatModelConfigsForOrganization(modelCtx, p.db, chat.OrganizationID)
+	if err != nil {
+		p.logger.Debug(ctx, "failed to list quickgen model configs",
+			slog.F("purpose", purpose),
+			slog.F("chat_id", chat.ID),
+			slog.Error(err),
+		)
+		return p.resolveQuickgenChatModelFallback(ctx, purpose, chat, modelOpts)
+	}
+
+	config, ok := selectPreferredConfiguredShortTextModelConfig(configs)
+	if !ok {
+		return p.resolveQuickgenChatModelFallback(ctx, purpose, chat, modelOpts)
+	}
+
+	resolved, err := p.resolveModelCall(ctx, modelCallSpec{
+		purpose:        purpose,
+		chat:           chat,
+		explicitConfig: &config,
+		buildOptions:   modelOpts,
+	})
+	if err != nil {
+		p.logger.Debug(ctx, "preferred quickgen model unavailable",
+			slog.F("purpose", purpose),
+			slog.F("chat_id", chat.ID),
+			slog.F("model", config.Model),
+			slog.Error(err),
+		)
+		return p.resolveQuickgenChatModelFallback(ctx, purpose, chat, modelOpts)
+	}
+	return resolved, nil
+}
+
+// resolveQuickgenChatModelFallback resolves the chat's own model as the last
+// resort for a quickgen side call.
+func (p *Server) resolveQuickgenChatModelFallback(
+	ctx context.Context,
+	purpose string,
+	chat database.Chat,
+	modelOpts modelBuildOptions,
+) (resolvedModelCall, error) {
+	resolved, err := p.resolveModelCall(ctx, modelCallSpec{
+		purpose:      purpose,
+		chat:         chat,
+		buildOptions: modelOpts,
+	})
+	if err != nil {
+		return resolvedModelCall{}, xerrors.Errorf(
+			"resolve fallback chat model for %s: %w",
+			purpose,
+			err,
+		)
+	}
+	return resolved, nil
 }
 
 func normalizeShortTextOutput(text string) string {
@@ -187,10 +411,10 @@ type generatedTurnStatusLabel struct {
 // request but bound to the server: it neither blocks the HTTP response
 // nor is canceled when the request completes, and Close cancels it
 // instead of blocking on the title timeout while a provider is
-// unreachable. It resolves the chat's model and provider keys, then
-// delegates to maybeGenerateChatTitle, which only acts on the first user
-// turn (see titleInput) and is otherwise a no-op. Errors are logged and
-// swallowed.
+// unreachable. It resolves the title generation model (see
+// resolveQuickgenModel), then delegates to maybeGenerateChatTitle, which
+// only acts on the first user turn (see titleInput) and is otherwise a
+// no-op. Errors are logged and swallowed.
 func (p *Server) GenerateChatTitleAsync(ctx context.Context, chat database.Chat) {
 	logger := p.logger.With(
 		slog.F("chat_id", chat.ID),
@@ -207,6 +431,20 @@ func (p *Server) GenerateChatTitleAsync(ctx context.Context, chat database.Chat)
 		)
 		return
 	}
+	p.GenerateChatTitleForMessagesAsync(ctx, chat, messages)
+}
+
+// GenerateChatTitleForMessagesAsync is GenerateChatTitleAsync for
+// callers that already hold a message snapshot taken before any worker
+// could reply. The first-message endpoint publishes the ownership hint
+// during the send, before it can schedule title generation, so a fresh
+// history read there may already contain the assistant reply and would
+// wrongly disqualify the first-user-turn eligibility check.
+func (p *Server) GenerateChatTitleForMessagesAsync(ctx context.Context, chat database.Chat, messages []database.ChatMessage) {
+	logger := p.logger.With(
+		slog.F("chat_id", chat.ID),
+		slog.F("owner_id", chat.OwnerID),
+	)
 	pasteText, err := titlePasteText(ctx, p.db, messages)
 	if err != nil {
 		logger.Debug(ctx, "failed to load pasted-text attachments for automatic title generation",
@@ -218,7 +456,8 @@ func (p *Server) GenerateChatTitleAsync(ctx context.Context, chat database.Chat)
 		return
 	}
 	// Detach from request; bind to server so Close cancels it.
-	titleCtx, stopTitleCtx := p.inflightContext(ctx)
+	//nolint:gocritic // Chat owners cannot read AI providers; model config reads still use the owner's ACL.
+	titleCtx, stopTitleCtx := p.inflightChatContext(dbauthz.AsChatd(ctx), chat)
 	if err := p.goInflight(func() {
 		defer stopTitleCtx()
 		apiKeyID, err := p.ensureSyntheticAPIKeyID(titleCtx, chat.OwnerID)
@@ -227,26 +466,19 @@ func (p *Server) GenerateChatTitleAsync(ctx context.Context, chat database.Chat)
 			return
 		}
 		modelOpts := modelBuildOptions{ActiveAPIKeyID: apiKeyID}
-		turnCtx := titleCtx
-		fallback, err := p.resolveModelCall(turnCtx, modelCallSpec{
-			purpose:      "title",
-			chat:         chat,
-			buildOptions: modelOpts,
-		})
+		resolved, err := p.resolveQuickgenModel(titleCtx, "title", chat, modelOpts)
 		if err != nil {
-			logger.Debug(titleCtx, "failed to resolve model for automatic title generation",
+			logger.Warn(titleCtx, "failed to resolve model for automatic title generation",
 				slog.Error(err),
 			)
 			return
 		}
 		p.maybeGenerateChatTitle(
-			turnCtx,
+			titleCtx,
 			chat,
 			messages,
 			pasteText,
-			fallback,
-			modelOpts,
-			&generatedChatTitle{},
+			resolved,
 			logger,
 			p.existingDebugService(),
 		)
@@ -262,19 +494,15 @@ func (p *Server) GenerateChatTitleAsync(ctx context.Context, chat database.Chat)
 
 // maybeGenerateChatTitle generates an AI title for the chat when
 // appropriate (first user message, no assistant reply yet, and the
-// current title is either empty or still the fallback truncation).
-// It uses the configured title generation model override when set.
-// Otherwise, it tries cheap, fast models first and falls back to the
-// user's chat model. It is a best-effort operation that logs and
-// swallows errors.
+// current title source is fallback) using the resolved title generation
+// model (see resolveQuickgenModel). It is a best-effort operation that
+// logs and swallows errors.
 func (p *Server) maybeGenerateChatTitle(
 	ctx context.Context,
 	chat database.Chat,
 	messages []database.ChatMessage,
 	pasteText map[uuid.UUID]string,
-	fallback resolvedModelCall,
-	modelOpts modelBuildOptions,
-	generatedTitle *generatedChatTitle,
+	resolved resolvedModelCall,
 	logger slog.Logger,
 	debugSvc *chatdebug.Service,
 ) {
@@ -286,37 +514,6 @@ func (p *Server) maybeGenerateChatTitle(
 
 	titleCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-
-	overrideResolved, overrideSet, overrideErr := p.resolveTitleGenerationModelOverride(
-		titleCtx,
-		chat,
-		modelOpts,
-	)
-	if overrideErr != nil {
-		if overrideSet {
-			logger.Warn(ctx, "title generation model override unavailable, skipping title generation",
-				slog.F("chat_id", chat.ID),
-				slog.F("override_context", titleGenerationOverrideContext),
-				slog.Error(overrideErr),
-			)
-			return
-		}
-		logger.Debug(ctx, "failed to resolve title generation model override",
-			slog.F("chat_id", chat.ID),
-			slog.F("override_context", titleGenerationOverrideContext),
-			slog.Error(overrideErr),
-		)
-	}
-
-	selected := fallback
-	if overrideSet {
-		selected = overrideResolved
-	}
-	candidate := shortTextCandidate{
-		provider: string(selected.route.Provider.Type),
-		model:    selected.dbConfig.Model,
-		resolved: selected,
-	}
 
 	var historyTipMessageID int64
 	if len(messages) > 0 {
@@ -341,126 +538,56 @@ func (p *Server) maybeGenerateChatTitle(
 	candidateCtx := titleCtx
 	finishDebugRun := func(error) {}
 	if debugEnabled {
-		candidateCtx, finishDebugRun = prepareQuickgenDebugCandidate(
-			titleCtx,
-			chat,
-			debugSvc,
-			candidate,
-			chatdebug.KindTitleGeneration,
-			triggerMessageID,
-			historyTipMessageID,
-			seedSummary,
-			logger,
-		)
+		candidateCtx, finishDebugRun = debugSvc.StartRun(titleCtx, chatdebug.CreateRunParams{
+			ChatID:              chat.ID,
+			TriggerMessageID:    triggerMessageID,
+			HistoryTipMessageID: historyTipMessageID,
+			Kind:                chatdebug.KindTitleGeneration,
+			Status:              chatdebug.StatusInProgress,
+			Provider:            string(resolved.route.Provider.Type),
+			Model:               resolved.dbConfig.Model,
+		}, seedSummary, shortTextDebugFinalizeTimeout)
 	}
 
-	title, err := generateTitle(candidateCtx, candidate.resolved.model.LanguageModel(), titleObjectCall(candidate.resolved), input)
+	title, err := generateTitle(candidateCtx, resolved.model.LanguageModel(), titleObjectCall(resolved), p.chatLimits.MaxGenerationRetries, input)
 	finishDebugRun(err)
 	if err != nil {
-		if overrideSet {
-			logger.Warn(ctx, "title model candidate failed",
-				slog.F("chat_id", chat.ID),
-				slog.F("override_context", titleGenerationOverrideContext),
-				slog.F("provider", candidate.provider),
-				slog.F("model", candidate.model),
-				slog.Error(err),
-			)
-		} else {
-			logger.Debug(ctx, "title model candidate failed",
+		logger.Warn(ctx, "title model candidate failed",
+			slog.F("chat_id", chat.ID),
+			slog.F("provider", resolved.resolvedProvider),
+			slog.F("model", resolved.resolvedModel),
+			slog.Error(err),
+		)
+		return
+	}
+
+	updatedChat, err := p.db.UpdateChatTitleByID(ctx, database.UpdateChatTitleByIDParams{
+		ID:          chat.ID,
+		Title:       title,
+		TitleSource: database.ChatTitleSourceGenerated,
+	})
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			logger.Warn(ctx, "failed to update generated chat title",
 				slog.F("chat_id", chat.ID),
 				slog.Error(err),
 			)
 		}
 		return
 	}
-	if title == "" || title == chat.Title {
-		return
-	}
-
-	_, err = p.db.UpdateChatTitleByID(ctx, database.UpdateChatTitleByIDParams{
-		ID:    chat.ID,
-		Title: title,
-	})
-	if err != nil {
-		logger.Warn(ctx, "failed to update generated chat title",
-			slog.F("chat_id", chat.ID),
-			slog.Error(err),
-		)
-		return
-	}
-	chat.Title = title
-	generatedTitle.Store(title)
-	p.publishChatPubsubEvent(chat, codersdk.ChatWatchEventKindTitleChange, nil)
+	p.publishChatPubsubEvent(updatedChat, codersdk.ChatWatchEventKindTitleChange, nil)
 }
 
-const titleMaxOutputTokens = int64(256)
+// Quickgen caps leave room for adaptive thinking, which counts toward the cap
+// on models that think by default (Claude 5+). Keep them at or below 1024:
+// for older Claude models with a configured effort, fantasy derives a
+// budget_tokens thinking budget from the cap and enables thinking once it
+// reaches 1024, and Anthropic rejects thinking with tool-mode generation's
+// forced tool_choice.
+const titleMaxOutputTokens = int64(1024)
 
 func titleObjectCall(resolved resolvedModelCall) fantasy.ObjectCall {
 	return resolved.newObjectCall("propose_title", "Propose a short chat title.", titleMaxOutputTokens)
-}
-
-func prepareQuickgenDebugCandidate(
-	ctx context.Context,
-	chat database.Chat,
-	debugSvc *chatdebug.Service,
-	candidate shortTextCandidate,
-	kind chatdebug.RunKind,
-	triggerMessageID int64,
-	historyTipMessageID int64,
-	seedSummary map[string]any,
-	logger slog.Logger,
-) (context.Context, func(error)) {
-	finishDebugRun := func(error) {}
-
-	// Debug instrumentation must not eat into the quickgen budget
-	// (30s titleCtx / summaryCtx on the caller). Detach and bound
-	// the insert so a slow DB can't delay title generation or push
-	// summaries, matching prepareManualTitleDebugRun,
-	// prepareChatTurnDebugRun, and startCompactionDebugRun.
-	createRunCtx, createRunCancel := context.WithTimeout(
-		context.WithoutCancel(ctx), debugCreateRunTimeout,
-	)
-	run, err := debugSvc.CreateRun(createRunCtx, chatdebug.CreateRunParams{
-		ChatID:              chat.ID,
-		TriggerMessageID:    triggerMessageID,
-		HistoryTipMessageID: historyTipMessageID,
-		Kind:                kind,
-		Status:              chatdebug.StatusInProgress,
-		Provider:            candidate.provider,
-		Model:               candidate.model,
-		Summary:             seedSummary,
-	})
-	createRunCancel()
-	if err != nil {
-		logger.Warn(ctx, "failed to create short-text debug run",
-			slog.F("chat_id", chat.ID),
-			slog.F("run_kind", kind),
-			slog.F("provider", candidate.provider),
-			slog.F("model", candidate.model),
-			slog.Error(err),
-		)
-		return ctx, finishDebugRun
-	}
-
-	runContext := chatdebugRunContext(run)
-	runCtx := chatdebug.ContextWithRun(ctx, &runContext)
-	finishDebugRun = func(runErr error) {
-		if finalizeErr := debugSvc.FinalizeRun(ctx, chatdebug.FinalizeRunParams{
-			RunID:       run.ID,
-			ChatID:      chat.ID,
-			Status:      chatdebug.ClassifyError(runErr),
-			SeedSummary: seedSummary,
-			Timeout:     10 * time.Second,
-		}); finalizeErr != nil {
-			logger.Warn(ctx, "failed to finalize short-text debug run",
-				slog.F("chat_id", chat.ID),
-				slog.F("run_kind", kind),
-				slog.F("run_id", run.ID),
-				slog.Error(finalizeErr),
-			)
-		}
-	}
-	return runCtx, finishDebugRun
 }
 
 func quickgenPrompt(systemPrompt, userInput string) fantasy.Prompt {
@@ -487,9 +614,10 @@ func generateTitle(
 	ctx context.Context,
 	model fantasy.LanguageModel,
 	call fantasy.ObjectCall,
+	maxRetries int,
 	input string,
 ) (string, error) {
-	title, err := generateStructuredTitle(ctx, model, call, titleGenerationPrompt, input)
+	title, err := generateStructuredTitle(ctx, model, call, maxRetries, titleGenerationPrompt, input)
 	if err != nil {
 		return "", err
 	}
@@ -500,6 +628,7 @@ func generateStructuredTitle(
 	ctx context.Context,
 	model fantasy.LanguageModel,
 	call fantasy.ObjectCall,
+	maxRetries int,
 	systemPrompt string,
 	userInput string,
 ) (string, error) {
@@ -507,6 +636,7 @@ func generateStructuredTitle(
 		ctx,
 		model,
 		call,
+		maxRetries,
 		systemPrompt,
 		userInput,
 	)
@@ -520,6 +650,7 @@ func generateStructuredTitleWithUsage(
 	ctx context.Context,
 	model fantasy.LanguageModel,
 	call fantasy.ObjectCall,
+	maxRetries int,
 	systemPrompt string,
 	userInput string,
 ) (string, fantasy.Usage, error) {
@@ -529,7 +660,7 @@ func generateStructuredTitleWithUsage(
 	}
 
 	call.Prompt = quickgenPrompt(systemPrompt, userInput)
-	result, err := generateQuickgenObject[generatedTitle](ctx, model, call)
+	result, err := generateQuickgenObject[generatedTitle](ctx, model, call, maxRetries)
 	if err != nil {
 		var usage fantasy.Usage
 		var noObjErr *fantasy.NoObjectGeneratedError
@@ -556,9 +687,9 @@ func validateGeneratedTitle(title string) error {
 // titleInput returns the first user message title text and whether
 // title generation should proceed. It returns false when the chat
 // already has assistant/tool replies, has more than one visible user
-// message, or the current title doesn't look like a candidate for
-// replacement. pasteText carries resolved pasted-text attachment
-// content (see titlePasteText) so paste-only messages stay eligible.
+// message, or the current title source is not fallback. pasteText
+// carries resolved pasted-text attachment content (see titlePasteText)
+// so paste-only messages stay eligible.
 func titleInput(
 	chat database.Chat,
 	messages []database.ChatMessage,
@@ -591,12 +722,7 @@ func titleInput(
 		return "", false
 	}
 
-	currentTitle := strings.TrimSpace(chat.Title)
-	if currentTitle == "" {
-		return firstUserText, true
-	}
-
-	if currentTitle != chatprompt.FallbackTitle(firstUserText) {
+	if chat.TitleSource != database.ChatTitleSourceFallback {
 		return "", false
 	}
 
@@ -828,7 +954,7 @@ func renderManualTitlePrompt(
 	}
 
 	write("\n\nRequirements:\n")
-	write("- Return only the title text in 2-8 words.\n")
+	write("- Keep the title to 2-8 words.\n")
 	write("- Populate the title field only.\n")
 	write("- Do not answer the user or describe the title-writing task.\n")
 	write("- Preserve specific identifiers (PR numbers, repo names, file paths, function names, error messages).\n")
@@ -864,6 +990,7 @@ func generateManualTitle(
 	pasteText map[uuid.UUID]string,
 	fallbackModel fantasy.LanguageModel,
 	call fantasy.ObjectCall,
+	maxRetries int,
 ) (string, error) {
 	turns := extractManualTitleTurns(messages, pasteText)
 	selected := selectManualTitleTurnIndexes(turns)
@@ -895,6 +1022,7 @@ func generateManualTitle(
 		titleCtx,
 		fallbackModel,
 		call,
+		maxRetries,
 		systemPrompt,
 		userInput,
 	)
@@ -936,7 +1064,8 @@ const (
 	summaryTranscriptMaxRunes = 16000
 	// Cap a single turn so one long message cannot dominate the budget.
 	summaryTranscriptPerMessageMaxRunes = 4000
-	summaryMaxOutputTokens              = 512
+	// Includes thinking headroom; see titleMaxOutputTokens.
+	summaryMaxOutputTokens = 1024
 	// Reject pathologically long or verbose summaries.
 	summaryMaxRunes             = 750
 	summaryHeadlineMaxRunes     = 200
@@ -1066,6 +1195,7 @@ func generateChatSummary(
 	ctx context.Context,
 	model fantasy.LanguageModel,
 	call fantasy.ObjectCall,
+	maxRetries int,
 	transcript string,
 ) (string, fantasy.Usage, error) {
 	transcript = strings.TrimSpace(transcript)
@@ -1075,7 +1205,7 @@ func generateChatSummary(
 
 	call.Prompt = quickgenPrompt(chatSummaryGenerationPrompt, transcript)
 	var result *fantasy.ObjectResult[generatedChatSummary]
-	err := chatretry.Retry(ctx, func(retryCtx context.Context) error {
+	err := chatretry.Retry(ctx, maxRetries, func(retryCtx context.Context) error {
 		var genErr error
 		result, genErr = object.Generate[generatedChatSummary](retryCtx, model, call)
 		return genErr
@@ -1327,7 +1457,8 @@ const turnStatusLabelPrompt = "You write compact chat status labels for a sideba
 	"Prefer short action or state phrases such as Finished, Submitted, Fixed, Testing, Still working, or Waiting for. " +
 	"No quotes, emoji, markdown, or trailing punctuation."
 
-const turnStatusLabelMaxOutputTokens = int64(64)
+// Includes thinking headroom; see titleMaxOutputTokens.
+const turnStatusLabelMaxOutputTokens = int64(1024)
 
 func turnStatusLabelObjectCall(resolved resolvedModelCall) fantasy.ObjectCall {
 	return resolved.newObjectCall("propose_turn_status_label", "Propose a compact chat status label.", turnStatusLabelMaxOutputTokens)
@@ -1340,6 +1471,7 @@ func generateTurnStatusLabel(
 	status database.ChatStatus,
 	assistantText string,
 	resolved resolvedModelCall,
+	maxRetries int,
 	logger slog.Logger,
 	debugSvc *chatdebug.Service,
 	triggerMessageID int64,
@@ -1355,40 +1487,33 @@ func generateTurnStatusLabel(
 		"\nChat title: " + chat.Title +
 		"\n\nAgent's latest message:\n" + assistantText
 
-	candidate := shortTextCandidate{
-		provider: resolved.resolvedProvider,
-		model:    resolved.resolvedModel,
-		resolved: resolved,
-	}
-
-	statusSeedSummary := chatdebug.SeedSummary("Turn status label")
-
 	candidateCtx := labelCtx
 	finishDebugRun := func(error) {}
 	if debugEnabled {
-		candidateCtx, finishDebugRun = prepareQuickgenDebugCandidate(
-			labelCtx,
-			chat,
-			debugSvc,
-			candidate,
-			chatdebug.KindQuickgen,
-			triggerMessageID,
-			historyTipMessageID,
-			statusSeedSummary,
-			logger,
-		)
+		candidateCtx, finishDebugRun = debugSvc.StartRun(labelCtx, chatdebug.CreateRunParams{
+			ChatID:              chat.ID,
+			TriggerMessageID:    triggerMessageID,
+			HistoryTipMessageID: historyTipMessageID,
+			Kind:                chatdebug.KindQuickgen,
+			Status:              chatdebug.StatusInProgress,
+			Provider:            resolved.resolvedProvider,
+			Model:               resolved.resolvedModel,
+		}, chatdebug.SeedSummary("Turn status label"), shortTextDebugFinalizeTimeout)
 	}
 
 	generatedLabel, err := generateStructuredTurnStatusLabel(
 		candidateCtx,
-		candidate.resolved.model.LanguageModel(),
+		resolved.model.LanguageModel(),
 		turnStatusLabelObjectCall(resolved),
+		maxRetries,
 		turnStatusLabelPrompt,
 		input,
 	)
 	finishDebugRun(err)
 	if err != nil {
-		logger.Debug(ctx, "turn status label model candidate failed",
+		logger.Warn(ctx, "turn status label model candidate failed",
+			slog.F("provider", resolved.resolvedProvider),
+			slog.F("model", resolved.resolvedModel),
 			slog.Error(err),
 		)
 		return ""
@@ -1400,6 +1525,7 @@ func generateStructuredTurnStatusLabel(
 	ctx context.Context,
 	model fantasy.LanguageModel,
 	call fantasy.ObjectCall,
+	maxRetries int,
 	systemPrompt string,
 	userInput string,
 ) (string, error) {
@@ -1409,7 +1535,7 @@ func generateStructuredTurnStatusLabel(
 	}
 
 	call.Prompt = quickgenPrompt(systemPrompt, userInput)
-	result, err := generateQuickgenObject[generatedTurnStatusLabel](ctx, model, call)
+	result, err := generateQuickgenObject[generatedTurnStatusLabel](ctx, model, call, maxRetries)
 	if err != nil {
 		return "", xerrors.Errorf("generate structured turn status label: %w", err)
 	}
@@ -1421,6 +1547,11 @@ func generateStructuredTurnStatusLabel(
 	return label, nil
 }
 
+// turnFinished reports whether a turn ended normally: waiting or paused.
+func turnFinished(status database.ChatStatus) bool {
+	return status == database.ChatStatusWaiting || status == database.ChatStatusPaused
+}
+
 func turnStatusLabelStateContext(status database.ChatStatus) string {
 	switch status {
 	case database.ChatStatusWaiting:
@@ -1429,6 +1560,8 @@ func turnStatusLabelStateContext(status database.ChatStatus) string {
 		return "The chat is waiting for user input or action."
 	case database.ChatStatusError:
 		return "The chat ended with an error."
+	case database.ChatStatusPaused:
+		return "The turn finished; the user is editing their next queued message before it is sent."
 	default:
 		return "The chat state is unknown."
 	}
@@ -1436,7 +1569,7 @@ func turnStatusLabelStateContext(status database.ChatStatus) string {
 
 func fallbackTurnStatusLabel(status database.ChatStatus) string {
 	switch status {
-	case database.ChatStatusWaiting:
+	case database.ChatStatusWaiting, database.ChatStatusPaused:
 		return "Finished latest turn"
 	case database.ChatStatusRequiresAction:
 		return "Waiting for user input"

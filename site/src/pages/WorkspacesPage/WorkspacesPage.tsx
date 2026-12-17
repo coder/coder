@@ -1,20 +1,14 @@
-import {
-	type FC,
-	useCallback,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { useSearchParams } from "react-router";
-import { toast } from "sonner";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import { chatsByWorkspace } from "#/api/queries/chats";
 import { workspacePermissionsByOrganization } from "#/api/queries/organizations";
 import { templates, templateVersionRoot } from "#/api/queries/templates";
 import { workspaces } from "#/api/queries/workspaces";
+import type { Workspace } from "#/api/typesGenerated";
 import { useFilter } from "#/components/Filter/Filter";
+import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { usePagination } from "#/hooks/usePagination";
 import { ACTIVE_BUILD_STATUSES } from "#/modules/workspaces/status";
@@ -51,7 +45,13 @@ function useSafeSearchParams() {
 
 type BatchAction = "delete" | "stop" | "update";
 
-const WorkspacesPage: FC = () => {
+// Selected IDs persist across refetches, so a row stays selected even if a
+// refetch shows it lost template access. Batch actions would fail on it, so
+// leave it out.
+const isBatchTarget = (workspace: Workspace, checkedIds: ReadonlySet<string>) =>
+	checkedIds.has(workspace.id) && workspace.template_loaded;
+
+const WorkspacesPage: React.FC = () => {
 	const queryClient = useQueryClient();
 	// We have to be careful with how we use useSearchParams or any other
 	// derived hooks. The URL is global state, but each call to useSearchParams
@@ -101,7 +101,7 @@ const WorkspacesPage: FC = () => {
 	}, [templatesQuery.data, workspacePermissionsQuery.data]);
 
 	const filter = useFilter({
-		fallbackFilter: "owner:me",
+		fallbackFilter: "user:me",
 		searchParams,
 		onSearchParamsChange: setSearchParams,
 		onUpdate: () => {
@@ -159,7 +159,7 @@ const WorkspacesPage: FC = () => {
 	});
 
 	const checkedWorkspaces =
-		data?.workspaces.filter((w) => checkedWorkspaceIds.has(w.id)) ?? [];
+		data?.workspaces.filter((w) => isBatchTarget(w, checkedWorkspaceIds)) ?? [];
 
 	// Bulk stop only affects running workspaces, so the confirmation dialog and
 	// the mutation should both operate on that subset to avoid over-reporting

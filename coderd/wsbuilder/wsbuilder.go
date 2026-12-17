@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,6 +34,7 @@ import (
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/util/slice"
+	"github.com/coder/coder/v2/coderd/workspacesecrets"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisioner/terraform/tfparse"
 	"github.com/coder/coder/v2/provisionersdk"
@@ -61,6 +63,7 @@ type Builder struct {
 	usageChecker     UsageChecker
 
 	richParameterValues     []codersdk.WorkspaceBuildParameter
+	secrets                 []codersdk.WorkspaceSecretInput
 	initiator               uuid.UUID
 	reason                  database.BuildReason
 	templateVersionPresetID uuid.UUID
@@ -211,6 +214,15 @@ func (b Builder) RichParameterValues(p []codersdk.WorkspaceBuildParameter) Build
 	return b
 }
 
+// Secrets sets or removes workspace secrets in the same transaction as the
+// build. Secrets are never forwarded to the provisioner; the agent manifest
+// delivers them at runtime. Inputs must already be validated.
+func (b Builder) Secrets(s []codersdk.WorkspaceSecretInput) Builder {
+	//nolint:revive // Builder methods return a modified copy by value.
+	b.secrets = s
+	return b
+}
+
 // MarkPrebuild indicates that a prebuilt workspace is being built.
 func (b Builder) MarkPrebuild() Builder {
 	// nolint: revive
@@ -260,11 +272,6 @@ func (b Builder) BuildMetrics(m *Metrics) Builder {
 	b.buildMetrics = m
 	return b
 }
-
-// ErrParameterValidation is a sentinel indicating that a workspace
-// build failed because a template-version parameter could not be
-// validated (missing required value, immutable change, etc.).
-var ErrParameterValidation = xerrors.New("parameter validation failed")
 
 type BuildError struct {
 	// Status is a suitable HTTP status code
@@ -515,6 +522,7 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 			Reason:            b.reason,
 			Deadline:          time.Time{}, // set by provisioner upon completion
 			MaxDeadline:       time.Time{}, // set by provisioner upon completion
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			TemplateVersionPresetID: uuid.NullUUID{
 				UUID:  b.templateVersionPresetID,
 				Valid: b.templateVersionPresetID != uuid.Nil,
@@ -539,6 +547,10 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 		})
 		if err != nil {
 			return BuildError{http.StatusInternalServerError, "insert workspace build parameters: %w", err}
+		}
+
+		if err := b.persistSecrets(store, workspaceBuildID); err != nil {
+			return err
 		}
 
 		workspaceBuild, err = store.GetWorkspaceBuildByID(b.ctx, workspaceBuildID)
@@ -589,6 +601,11 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 				return BuildError{http.StatusInternalServerError, "mark workspace as deleted", err}
 			}
 
+			//nolint:gocritic // Clearing a deleted workspace's secrets is bookkeeping, not a user write.
+			if err := store.ClearWorkspaceSecretsByWorkspaceID(dbauthz.AsWorkspaceSecretManager(b.ctx), b.workspace.ID); err != nil {
+				return BuildError{http.StatusInternalServerError, "clear workspace secrets on orphan delete", err}
+			}
+
 			// Soft-delete any agents tied to this workspace so the
 			// aws-instance-identity handler doesn't keep seeing
 			// orphaned rows. Mirrors the path in
@@ -606,6 +623,128 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 	}
 
 	return &workspaceBuild, &provisionerJob, provisionerDaemons, nil
+}
+
+// persistSecrets links workspace secrets to the new build inside the build
+// transaction. Earlier builds' rows are not cleared here: the previous
+// build's agent may still be running until this build's job completes, so
+// provisionerdserver clears them on completion.
+//
+// The database indexes paths as entered. Aliases from earlier builds can
+// carry forward together until a new secret claims their comparison key.
+//
+// Copying forward is bookkeeping, not a user writing secrets,
+// so it runs as the workspace secret manager. This lets autostart, the build
+// orchestrator, and other non-user initiators rebuild workspaces that hold
+// secrets. Secrets in the request are authorized as the build's actor, and
+// removals are authorized in authorize.
+func (b *Builder) persistSecrets(store database.Store, workspaceBuildID uuid.UUID) error {
+	requestedNames := make(map[string]struct{}, len(b.secrets))
+	claimedEnvNames := make(map[string]struct{}, len(b.secrets))
+	claimedFilePaths := make(map[string]struct{}, len(b.secrets))
+	for _, secret := range b.secrets {
+		requestedNames[secret.Name] = struct{}{}
+		if secret.IsRemoval() {
+			continue
+		}
+		if secret.EnvName != "" {
+			claimedEnvNames[secret.EnvName] = struct{}{}
+		}
+		if key := workspacesecrets.FilePathKey(secret.FilePath); key != "" {
+			claimedFilePaths[key] = struct{}{}
+		}
+	}
+
+	//nolint:gocritic // See the function comment.
+	managerCtx := dbauthz.AsWorkspaceSecretManager(b.ctx)
+
+	var previous []database.WorkspaceSecret
+	lastBuild, err := b.getLastBuild()
+	switch {
+	case xerrors.Is(err, sql.ErrNoRows):
+		// First build; nothing to copy forward.
+	case err != nil:
+		return BuildError{http.StatusInternalServerError, "get last build", err}
+	case b.prebuiltWorkspaceBuildStage == sdkproto.PrebuiltWorkspaceBuildStage_CLAIM:
+		// The previous build belongs to the prebuild's system owner. Its
+		// secrets must not transfer to the claimant; only secrets the
+		// claimant sends apply. The prebuild's rows are cleared when this
+		// build completes.
+	default:
+		// getLastBuild was cached before the new build row was inserted, so
+		// it is the build being superseded.
+		previous, err = store.ListActiveWorkspaceSecrets(managerCtx, lastBuild.ID)
+		if err != nil {
+			return BuildError{http.StatusInternalServerError, "list workspace secrets", err}
+		}
+	}
+
+	for _, prev := range previous {
+		if prev.Ephemeral {
+			continue
+		}
+		if _, named := requestedNames[prev.Name]; named {
+			continue
+		}
+		// A secret applies as a whole: a requested secret that claims any of
+		// its targets supersedes it entirely.
+		if _, claimed := claimedEnvNames[prev.EnvName]; claimed && prev.EnvName != "" {
+			continue
+		}
+		if _, claimed := claimedFilePaths[workspacesecrets.FilePathKey(prev.FilePath)]; claimed {
+			continue
+		}
+		if err := b.insertSecret(managerCtx, store, workspaceBuildID, codersdk.WorkspaceSecretInput{
+			Name:     prev.Name,
+			EnvName:  prev.EnvName,
+			FilePath: prev.FilePath,
+		}, prev.Value.String, database.WorkspaceSecretSourceCarryForward); err != nil {
+			return err
+		}
+	}
+
+	for _, secret := range b.secrets {
+		if secret.IsRemoval() {
+			continue
+		}
+		if err := b.insertSecret(b.ctx, store, workspaceBuildID, secret, *secret.Value, database.WorkspaceSecretSourceRequest); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// insertSecret links a secret with the given value to the build. The input's
+// Value is ignored.
+func (b *Builder) insertSecret(ctx context.Context, store database.Store, workspaceBuildID uuid.UUID, secret codersdk.WorkspaceSecretInput, value string, source database.WorkspaceSecretSource) error {
+	_, err := store.InsertWorkspaceSecret(ctx, database.InsertWorkspaceSecretParams{
+		ID:               uuid.New(),
+		WorkspaceID:      b.workspace.ID,
+		WorkspaceBuildID: workspaceBuildID,
+		Name:             secret.Name,
+		Value:            sql.NullString{String: value, Valid: true},
+		ValueKeyID:       sql.NullString{}, // dbcrypt sets this when encryption is enabled.
+		EnvName:          secret.EnvName,
+		FilePath:         secret.FilePath,
+		Ephemeral:        secret.Ephemeral,
+		Source:           source,
+	})
+	if err == nil {
+		return nil
+	}
+	switch {
+	case database.IsUniqueViolation(err, database.UniqueWorkspaceSecretsBuildEnvNameIndex):
+		return BuildError{http.StatusBadRequest, fmt.Sprintf("workspace secret %q: env_name is already used by another workspace secret", secret.Name), err}
+	case database.IsUniqueViolation(err, database.UniqueWorkspaceSecretsBuildFilePathIndex):
+		return BuildError{http.StatusBadRequest, fmt.Sprintf("workspace secret %q: file_path is already used by another workspace secret", secret.Name), err}
+	case database.IsCheckViolation(err):
+		// The per-build limit triggers are the only check violations a
+		// validated request can reach.
+		return BuildError{http.StatusBadRequest, fmt.Sprintf("Workspace secret %q exceeds a per-build limit on the number of secrets, their total value bytes, or their env value bytes.", secret.Name), err}
+	case rbac.IsUnauthorizedError(err):
+		return BuildError{http.StatusForbidden, fmt.Sprintf("Not authorized to set workspace secret %q on this workspace.", secret.Name), err}
+	}
+	return BuildError{http.StatusInternalServerError, fmt.Sprintf("set workspace secret %q", secret.Name), err}
 }
 
 func (b *Builder) getTemplate() (*database.Template, error) {
@@ -728,6 +867,7 @@ func (b *Builder) getDynamicParameterRenderer() (dynamicparameters.Renderer, err
 		dynamicparameters.WithProvisionerJob(*job),
 		dynamicparameters.WithTerraformValues(*tfVals),
 		dynamicparameters.WithTemplateVariableValues(variableValues),
+		dynamicparameters.WithPreviewOptions(dynamicparameters.PreviewOptions(b.deploymentValues)...),
 	)
 	if err != nil {
 		return nil, xerrors.Errorf("get template version renderer: %w", err)
@@ -905,11 +1045,25 @@ func (b *Builder) getClassicParameters() (names, values []string, err error) {
 			// At this point, we've queried all the data we need from the database,
 			// so the only errors are problems with the request (missing data, failed
 			// validation, immutable parameters, etc.)
-			return nil, nil, BuildError{http.StatusBadRequest, fmt.Sprintf("Unable to validate parameter %q", templateVersionParameter.Name), errors.Join(ErrParameterValidation, err)}
+			return nil, nil, BuildError{http.StatusBadRequest, fmt.Sprintf("Unable to validate parameter %q", templateVersionParameter.Name), errors.Join(dynamicparameters.ErrParameterValidation, err)}
 		}
 
 		names = append(names, templateVersionParameter.Name)
 		values = append(values, value)
+	}
+
+	// An alternate stop version may omit parameters that the next start
+	// still needs. Only start builds should narrow the stored parameter set.
+	// Delete builds also keep them so a failed delete doesn't leave the
+	// workspace with a truncated set, matching the dynamic parameter path.
+	if b.trans != database.WorkspaceTransitionStart {
+		for _, parameter := range lastBuildParameters {
+			if slices.Contains(names, parameter.Name) {
+				continue
+			}
+			names = append(names, parameter.Name)
+			values = append(values, parameter.Value)
+		}
 	}
 
 	b.parameterNames = &names
@@ -1257,6 +1411,19 @@ func (b *Builder) authorize(authFunc func(action policy.Action, object rbac.Obje
 		return BuildError{http.StatusNotFound, httpapi.ResourceNotFoundResponse.Message, xerrors.New(httpapi.ResourceNotFoundResponse.Message)}
 	}
 
+	// Removals delete a stored secret without inserting a row, so dbauthz
+	// never sees them; authorize them here.
+	for _, secret := range b.secrets {
+		if !secret.IsRemoval() {
+			continue
+		}
+		if !authFunc(policy.ActionUpdate, b.workspace.WorkspaceSecretRBACObject()) {
+			msg := fmt.Sprintf("Not authorized to remove workspace secret %q on this workspace.", secret.Name)
+			return BuildError{http.StatusForbidden, msg, xerrors.New(msg)}
+		}
+		break
+	}
+
 	template, err := b.getTemplate()
 	if err != nil {
 		return BuildError{http.StatusInternalServerError, "failed to fetch template", err}
@@ -1394,9 +1561,5 @@ func (b *Builder) usingDynamicParameters() bool {
 	if err != nil {
 		return false // Let another part of the code get this error
 	}
-	if tpl.UseClassicParameterFlow {
-		return false
-	}
-
-	return true
+	return !tpl.UseClassicParameterFlow
 }

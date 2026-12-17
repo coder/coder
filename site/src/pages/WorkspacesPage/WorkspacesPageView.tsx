@@ -1,5 +1,4 @@
 import { PlayIcon, RotateCcwIcon, SquareIcon, TrashIcon } from "lucide-react";
-import type { FC } from "react";
 import type { UseQueryResult } from "react-query";
 import { hasError, isApiValidationError } from "#/api/errors";
 import type { Template, Workspace } from "#/api/typesGenerated";
@@ -31,7 +30,7 @@ import { WorkspaceHelpPopover } from "./WorkspaceHelpPopover";
 import { WorkspacesButton } from "./WorkspacesButton";
 
 type TemplateQuery = UseQueryResult<Template[]>;
-interface WorkspacesPageViewProps {
+type WorkspacesPageViewProps = {
 	error: unknown;
 	workspaces?: readonly Workspace[];
 	checkedWorkspaces: readonly Workspace[];
@@ -54,9 +53,9 @@ interface WorkspacesPageViewProps {
 	onActionSuccess: () => Promise<void>;
 	onActionError: (error: unknown) => void;
 	chatsByWorkspace?: Record<string, string>;
-}
+};
 
-export const WorkspacesPageView: FC<WorkspacesPageViewProps> = ({
+export const WorkspacesPageView: React.FC<WorkspacesPageViewProps> = ({
 	workspaces,
 	error,
 	limit,
@@ -99,15 +98,12 @@ export const WorkspacesPageView: FC<WorkspacesPageViewProps> = ({
 					)
 				}
 			>
-				<PageHeaderTitle>
-					<div className="flex flex-row gap-2 items-center">
-						<span>Workspaces</span>
-						<WorkspaceHelpPopover />
-					</div>
+				<PageHeaderTitle tooltip={<WorkspaceHelpPopover />}>
+					Workspaces
 				</PageHeaderTitle>
 			</PageHeader>
 
-			<div className="flex flex-col gap-4">
+			<div className="mb-4 flex flex-col gap-4">
 				{hasError(error) && !isApiValidationError(error) && (
 					<ErrorAlert error={error} />
 				)}
@@ -180,10 +176,14 @@ export const WorkspacesPageView: FC<WorkspacesPageViewProps> = ({
 				) : (
 					!pageNumberIsInvalid && (
 						<PaginationAmount
-							paginationUnitLabel="workspaces"
+							paginationUnitLabel={{
+								singular: "workspace",
+								plural: "workspaces",
+							}}
 							limit={limit}
 							totalRecords={count}
 							currentOffsetStart={(page - 1) * limit + 1}
+							isFiltered={filter.query.trim() !== ""}
 						/>
 					)
 				)}
@@ -191,7 +191,7 @@ export const WorkspacesPageView: FC<WorkspacesPageViewProps> = ({
 
 			{pageNumberIsInvalid ? (
 				<EmptyState
-					className="border border-solid border-border rounded-lg"
+					className="border rounded-lg"
 					message="Page not found"
 					description="The page you are trying to access does not exist."
 					cta={
@@ -210,6 +210,7 @@ export const WorkspacesPageView: FC<WorkspacesPageViewProps> = ({
 					canCreateWorkspace={canCreateWorkspace}
 					workspaces={workspaces}
 					isUsingFilter={filter.used}
+					onClearFilter={() => filter.update("")}
 					checkedWorkspaces={checkedWorkspaces}
 					onCheckChange={onCheckChange}
 					templates={templates}

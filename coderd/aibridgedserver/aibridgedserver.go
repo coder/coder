@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -15,8 +16,11 @@ import (
 	"golang.org/x/xerrors"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+	"storj.io/drpc/drpcerr"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/coderd/aibridge/budget"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
@@ -31,6 +35,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpmw"
 	codermcp "github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/notifications"
+	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
@@ -46,22 +51,31 @@ var (
 	// matching.
 	// TODO: return these errors to the client in a more structured/comparable
 	//       way.
-	ErrInvalidKey    = xerrors.New("invalid key")
-	ErrUnknownKey    = xerrors.New("unknown key")
-	ErrExpired       = xerrors.New("expired")
-	ErrUnknownUser   = xerrors.New("unknown user")
-	ErrDeletedUser   = xerrors.New("deleted user")
-	ErrInactiveUser  = xerrors.New("inactive user")
-	ErrSystemUser    = xerrors.New("system user")
-	ErrAmbiguousAuth = xerrors.New("both key and key_id set; exactly one required")
+	ErrInvalidKey                   = rejectionError("invalid key")
+	ErrUnknownKey                   = rejectionError("unknown key")
+	ErrExpired                      = rejectionError("expired")
+	ErrUnknownUser                  = rejectionError("unknown user")
+	ErrDeletedUser                  = rejectionError("deleted user")
+	ErrInactiveUser                 = rejectionError("inactive user")
+	ErrSystemUser                   = rejectionError("system user")
+	ErrAmbiguousAuth                = rejectionError("direct and delegated authentication are mutually exclusive")
+	ErrInvalidDelegatedOrganization = rejectionError("invalid delegated_organization_id")
+	ErrWorkspaceAttribution         = rejectionError("invalid workspace attribution")
+	ErrUnknownWorkspace             = rejectionError("unknown workspace")
+	ErrUnknownOrganizationMember    = rejectionError("user is not a member of the request organization")
+	ErrNoOrganization               = rejectionError("no organization could be resolved for the user")
+	ErrKeyScopeNotAllowed           = rejectionError("key scope not allowed")
+	ErrInvalidTokenAudience         = rejectionError("invalid token audience")
 
 	ErrNoExternalAuthLinkFound = xerrors.New("no external auth link found")
 )
 
-const (
-	InterceptionLogMarker = "interception log"
-	MetadataUserAgentKey  = "request_user_agent"
-)
+// rejectionError is an IsAuthorized error that refuses the request. The gateway
+// answers it with a 403. Every other IsAuthorized error is a failure of coderd
+// itself and carries [proto.ErrCodeInternal], so the gateway answers a 500.
+type rejectionError string
+
+func (r rejectionError) Error() string { return string(r) }
 
 var _ aibridged.DRPCServer = &Server{}
 
@@ -79,10 +93,10 @@ type store interface {
 	// each token usage record.
 	GetAIBridgeInterceptionByID(ctx context.Context, id uuid.UUID) (database.AIBridgeInterception, error)
 	GetAIProviderByName(ctx context.Context, name string) (database.AIProvider, error)
-	GetAIModelPriceByProviderModel(ctx context.Context, arg database.GetAIModelPriceByProviderModelParams) (database.AIModelPrice, error)
-	GetUserAIBudgetOverride(ctx context.Context, userID uuid.UUID) (database.UserAIBudgetOverride, error)
-	GetHighestGroupAIBudgetByUser(ctx context.Context, userID uuid.UUID) (database.GetHighestGroupAIBudgetByUserRow, error)
-	GetUserEveryoneFallbackGroup(ctx context.Context, userID uuid.UUID) (uuid.UUID, error)
+	GetAIModelPriceForProvider(ctx context.Context, arg database.GetAIModelPriceForProviderParams) (database.GetAIModelPriceForProviderRow, error)
+	GetUserAIBudgetOverrideWithOrganization(ctx context.Context, arg database.GetUserAIBudgetOverrideWithOrganizationParams) (database.GetUserAIBudgetOverrideWithOrganizationRow, error)
+	GetHighestGroupAIBudgetByUser(ctx context.Context, arg database.GetHighestGroupAIBudgetByUserParams) (database.GetHighestGroupAIBudgetByUserRow, error)
+	GetUserEveryoneFallbackGroup(ctx context.Context, arg database.GetUserEveryoneFallbackGroupParams) (uuid.UUID, error)
 	GetUserAISpendSince(ctx context.Context, arg database.GetUserAISpendSinceParams) (database.GetUserAISpendSinceRow, error)
 	GetGroupByID(ctx context.Context, id uuid.UUID) (database.Group, error)
 	GetOrganizationByID(ctx context.Context, id uuid.UUID) (database.Organization, error)
@@ -93,8 +107,10 @@ type store interface {
 
 	// Authorizer-related queries.
 	GetAPIKeyByID(ctx context.Context, id string) (database.APIKey, error)
+	GetOAuth2ProviderAppTokenByAPIKeyID(ctx context.Context, apiKeyID string) (database.OAuth2ProviderAppToken, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (database.User, error)
-
+	GetWorkspaceByID(ctx context.Context, id uuid.UUID) (database.Workspace, error)
+	GetOrganizationsByUserID(ctx context.Context, arg database.GetOrganizationsByUserIDParams) ([]database.Organization, error)
 	// ProviderConfigurator-related queries. InTx wraps the provider and key
 	// reads in a single read-only transaction.
 	GetAIProviders(ctx context.Context, arg database.GetAIProvidersParams) ([]database.AIProvider, error)
@@ -112,6 +128,8 @@ type Server struct {
 	pubsub              pubsub.Pubsub
 	logger              slog.Logger
 	externalAuthConfigs map[string]*externalauth.Config
+	// accessURL is the OAuth2 audience expected on provider app tokens.
+	accessURL string
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -173,7 +191,8 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 		pubsub:              opts.Pubsub,
 		logger:              opts.Logger,
 		externalAuthConfigs: eac,
-		structuredLogging:   opts.GatewayCfg.StructuredLogging.Value(),
+		accessURL:           opts.AccessURL,
+		structuredLogging:   opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
 		aiSeatTracker:       opts.AISeatTracker,
 		experiments:         opts.Experiments,
 		budgetPolicy:        codersdk.NewAIBudgetPolicyFromString(opts.GatewayCfg.BudgetPolicy),
@@ -195,6 +214,23 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 	return srv, nil
 }
 
+// recordTime resolves the time a gateway reported for a record. A gateway is a
+// separate process, possibly of a different version, so an unset time is
+// replaced with the server's own rather than persisted as the zero time, which
+// would place the record in year one and skew budget periods and retention.
+func (s *Server) recordTime(ctx context.Context, field string, reported *timestamppb.Timestamp, interceptionID string) time.Time {
+	if reported.IsValid() && !reported.AsTime().IsZero() {
+		return reported.AsTime()
+	}
+	now := dbtime.Now()
+	s.logger.Warn(ctx, "record reported no time, using server time",
+		slog.F("field", field),
+		slog.F("interception_id", interceptionID),
+		slog.F("server_time", now),
+	)
+	return now
+}
+
 func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterceptionRequest) (*proto.RecordInterceptionResponse, error) {
 	//nolint:gocritic // AIBridged has specific authz rules.
 	ctx = dbauthz.AsAIBridged(ctx)
@@ -214,36 +250,18 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 	metadata := metadataToMap(in.GetMetadata())
 
 	if in.UserAgent != "" {
-		if _, ok := metadata[MetadataUserAgentKey]; ok {
+		if _, ok := metadata[recorder.MetadataUserAgentKey]; ok {
 			s.logger.Warn(ctx, "interception metadata contains user agent key, will be overwritten")
 		}
-		metadata[MetadataUserAgentKey] = in.UserAgent
+		metadata[recorder.MetadataUserAgentKey] = in.UserAgent
 	}
 
 	// Look up the interception lineage using the correlating tool call ID.
 	parentID, rootID := s.findInterceptionLineage(ctx, in.GetCorrelatingToolCallId())
 
-	if s.structuredLogging {
-		s.logger.Info(ctx, InterceptionLogMarker,
-			slog.F("record_type", "interception_start"),
-			slog.F("interception_id", intcID.String()),
-			slog.F("initiator_id", initID.String()),
-			slog.F("api_key_id", in.ApiKeyId),
-			slog.F("provider", in.Provider),
-			slog.F("model", in.Model),
-			slog.F("client", in.Client),
-			slog.F("client_session_id", in.GetClientSessionId()),
-			slog.F("started_at", in.StartedAt.AsTime()),
-			slog.F("metadata", metadata),
-			slog.F("correlating_tool_call_id", in.GetCorrelatingToolCallId()),
-			slog.F("thread_parent_id", parentID),
-			slog.F("thread_root_id", rootID),
-		)
-	}
-
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal ai gateway metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
 	}
 
 	providerName := strings.TrimSpace(in.ProviderName)
@@ -257,6 +275,47 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 			slog.F("agent_firewall_session_id", in.GetAgentFirewallSessionId()), slog.Error(err))
 	}
 
+	workspaceID, err := interceptionAttribution(in)
+	if err != nil {
+		s.logger.Warn(ctx, "failed to parse interception attribution", slog.F("metadata", in), slog.Error(err))
+	}
+
+	organizationID, organizationSource, err := interceptionOrganization(in)
+	if err != nil {
+		s.logger.Warn(ctx, "invalid organization attribution in interception request, storing none",
+			slog.F("organization_id", in.GetOrganizationId()),
+			slog.F("organization_source", in.GetOrganizationSource()),
+			slog.Error(err))
+	}
+
+	if s.structuredLogging {
+		fields := []slog.Field{
+			slog.F("record_type", recorder.RecordTypeInterceptionStart),
+			slog.F("interception_id", intcID.String()),
+			slog.F("initiator_id", initID.String()),
+			slog.F("api_key_id", in.ApiKeyId),
+			slog.F("provider", in.Provider),
+			slog.F("model", in.Model),
+			slog.F("client", in.Client),
+			slog.F("client_session_id", in.GetClientSessionId()),
+			slog.F("started_at", in.StartedAt.AsTime()),
+			slog.F("metadata", metadata),
+			slog.F("correlating_tool_call_id", in.GetCorrelatingToolCallId()),
+			slog.F("thread_parent_id", parentID),
+			slog.F("thread_root_id", rootID),
+		}
+		if workspaceID.Valid {
+			fields = append(fields, slog.F("workspace_id", workspaceID.UUID))
+		}
+		if organizationID.Valid {
+			fields = append(fields,
+				slog.F("organization_id", organizationID.UUID),
+				slog.F("organization_source", organizationSource.AIBridgeInterceptionOrganizationSource),
+			)
+		}
+		s.logger.Info(ctx, recorder.InterceptionLogMarker, fields...)
+	}
+
 	_, err = s.store.InsertAIBridgeInterception(ctx, database.InsertAIBridgeInterceptionParams{
 		ID:                          intcID,
 		APIKeyID:                    sql.NullString{String: in.ApiKeyId, Valid: true},
@@ -267,13 +326,16 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 		ProviderName:                providerName,
 		Model:                       in.Model,
 		Metadata:                    out,
-		StartedAt:                   in.StartedAt.AsTime(),
+		StartedAt:                   s.recordTime(ctx, "started_at", in.GetStartedAt(), intcID.String()),
 		ThreadParentInterceptionID:  uuid.NullUUID{UUID: parentID, Valid: parentID != uuid.Nil},
 		ThreadRootInterceptionID:    uuid.NullUUID{UUID: rootID, Valid: rootID != uuid.Nil},
 		CredentialKind:              credentialKindOrDefault(in.CredentialKind),
 		CredentialHint:              in.CredentialHint,
 		AgentFirewallSessionID:      agentFirewallSessionID,
 		AgentFirewallSequenceNumber: parseOptionalInt32(in.AgentFirewallSequenceNumber),
+		WorkspaceID:                 workspaceID,
+		OrganizationID:              organizationID,
+		OrganizationSource:          organizationSource,
 	})
 	if err != nil {
 		return nil, xerrors.Errorf("start interception: %w", err)
@@ -296,8 +358,8 @@ func (s *Server) RecordInterceptionEnded(ctx context.Context, in *proto.RecordIn
 	}
 
 	if s.structuredLogging {
-		s.logger.Info(ctx, InterceptionLogMarker,
-			slog.F("record_type", "interception_end"),
+		s.logger.Info(ctx, recorder.InterceptionLogMarker,
+			slog.F("record_type", recorder.RecordTypeInterceptionEnd),
 			slog.F("interception_id", intcID.String()),
 			slog.F("ended_at", in.EndedAt.AsTime()),
 		)
@@ -313,7 +375,7 @@ func (s *Server) RecordInterceptionEnded(ctx context.Context, in *proto.RecordIn
 	}
 	_, err = s.store.UpdateAIBridgeInterceptionEnded(ctx, database.UpdateAIBridgeInterceptionEndedParams{
 		ID:             intcID,
-		EndedAt:        in.EndedAt.AsTime(),
+		EndedAt:        s.recordTime(ctx, "ended_at", in.GetEndedAt(), intcID.String()),
 		CredentialHint: in.CredentialHint,
 		ErrorType:      errType,
 		ErrorMessage:   errMsg,
@@ -337,10 +399,11 @@ func (s *Server) RecordTokenUsage(ctx context.Context, in *proto.RecordTokenUsag
 	metadata := metadataToMap(in.GetMetadata())
 
 	if s.structuredLogging {
-		s.logger.Info(ctx, InterceptionLogMarker,
-			slog.F("record_type", "token_usage"),
+		s.logger.Info(ctx, recorder.InterceptionLogMarker,
+			slog.F("record_type", recorder.RecordTypeTokenUsage),
 			slog.F("interception_id", intcID.String()),
 			slog.F("msg_id", in.GetMsgId()),
+			slog.F("provider_model", in.GetProviderModel()),
 			slog.F("input_tokens", in.GetInputTokens()),
 			slog.F("output_tokens", in.GetOutputTokens()),
 			slog.F("cache_read_input_tokens", in.GetCacheReadInputTokens()),
@@ -392,7 +455,7 @@ func (s *Server) RecordTokenUsage(ctx context.Context, in *proto.RecordTokenUsag
 // interception's cost) and, when the user is budgeted and the computed cost is
 // positive, accumulates that cost into the user's daily spend.
 func (s *Server) recordTokenUsageAndSpend(ctx context.Context, intc database.AIBridgeInterception, cost tokenUsageCost, in *proto.RecordTokenUsageRequest, metadataJSON []byte) error {
-	createdAt := in.GetCreatedAt().AsTime()
+	createdAt := s.recordTime(ctx, "created_at", in.GetCreatedAt(), intc.ID.String())
 
 	// Populated inside the transaction with any budget thresholds this
 	// interception crossed.
@@ -414,6 +477,8 @@ func (s *Server) recordTokenUsageAndSpend(ctx context.Context, intc database.AIB
 			CacheReadPriceMicros:  cost.cacheReadPriceMicros,
 			CacheWritePriceMicros: cost.cacheWritePriceMicros,
 			CostMicros:            cost.costMicros,
+			ProviderModel:         sql.NullString{String: in.GetProviderModel(), Valid: in.GetProviderModel() != ""},
+			PricedModel:           cost.pricedModel,
 		}); err != nil {
 			return xerrors.Errorf("insert token usage: %w", err)
 		}
@@ -477,8 +542,8 @@ func (s *Server) RecordPromptUsage(ctx context.Context, in *proto.RecordPromptUs
 	metadata := metadataToMap(in.GetMetadata())
 
 	if s.structuredLogging {
-		s.logger.Info(ctx, InterceptionLogMarker,
-			slog.F("record_type", "prompt_usage"),
+		s.logger.Info(ctx, recorder.InterceptionLogMarker,
+			slog.F("record_type", recorder.RecordTypePromptUsage),
 			slog.F("interception_id", intcID.String()),
 			slog.F("msg_id", in.GetMsgId()),
 			slog.F("prompt", in.GetPrompt()),
@@ -498,7 +563,7 @@ func (s *Server) RecordPromptUsage(ctx context.Context, in *proto.RecordPromptUs
 		ProviderResponseID: in.GetMsgId(),
 		Prompt:             in.GetPrompt(),
 		Metadata:           out,
-		CreatedAt:          in.GetCreatedAt().AsTime(),
+		CreatedAt:          s.recordTime(ctx, "created_at", in.GetCreatedAt(), intcID.String()),
 	})
 	if err != nil {
 		return nil, xerrors.Errorf("insert user prompt: %w", err)
@@ -519,8 +584,8 @@ func (s *Server) RecordToolUsage(ctx context.Context, in *proto.RecordToolUsageR
 	metadata := metadataToMap(in.GetMetadata())
 
 	if s.structuredLogging {
-		s.logger.Info(ctx, InterceptionLogMarker,
-			slog.F("record_type", "tool_usage"),
+		s.logger.Info(ctx, recorder.InterceptionLogMarker,
+			slog.F("record_type", recorder.RecordTypeToolUsage),
 			slog.F("interception_id", intcID.String()),
 			slog.F("msg_id", in.GetMsgId()),
 			slog.F("tool_call_id", in.GetToolCallId()),
@@ -552,7 +617,7 @@ func (s *Server) RecordToolUsage(ctx context.Context, in *proto.RecordToolUsageR
 		Injected:           in.GetInjected(),
 		InvocationError:    sql.NullString{String: in.GetInvocationError(), Valid: in.InvocationError != nil},
 		Metadata:           out,
-		CreatedAt:          in.GetCreatedAt().AsTime(),
+		CreatedAt:          s.recordTime(ctx, "created_at", in.GetCreatedAt(), intcID.String()),
 	})
 	if err != nil {
 		return nil, xerrors.Errorf("insert tool usage: %w", err)
@@ -573,8 +638,8 @@ func (s *Server) RecordModelThought(ctx context.Context, in *proto.RecordModelTh
 	metadata := metadataToMap(in.GetMetadata())
 
 	if s.structuredLogging {
-		s.logger.Info(ctx, InterceptionLogMarker,
-			slog.F("record_type", "model_thought"),
+		s.logger.Info(ctx, recorder.InterceptionLogMarker,
+			slog.F("record_type", recorder.RecordTypeModelThought),
 			slog.F("interception_id", intcID.String()),
 			slog.F("content", in.GetContent()),
 			slog.F("created_at", in.GetCreatedAt().AsTime()),
@@ -591,7 +656,7 @@ func (s *Server) RecordModelThought(ctx context.Context, in *proto.RecordModelTh
 		InterceptionID: intcID,
 		Content:        in.GetContent(),
 		Metadata:       out,
-		CreatedAt:      in.GetCreatedAt().AsTime(),
+		CreatedAt:      s.recordTime(ctx, "created_at", in.GetCreatedAt(), intcID.String()),
 	})
 	if err != nil {
 		return nil, xerrors.Errorf("insert model thought: %w", err)
@@ -737,6 +802,9 @@ externalAuthLoop:
 }
 
 // IsAuthorized validates a given Coder API key and returns the user ID to which it belongs (if valid).
+// It also returns the organization the request resolves to, as determined by [Server.resolveOrganization], and
+// rejects the request when that resolution fails. An error caused by coderd itself, such as a failed database
+// query, carries [proto.ErrCodeInternal] so the gateway can tell it from a rejected request.
 //
 // SECURITY: when in.KeyId is set (the "delegated" path), this method trusts the
 // caller's claim of identity and skips the key-secret check. This DRPCServer is
@@ -759,6 +827,15 @@ externalAuthLoop:
 //
 // TODO: replace with logic from [httpmw.ExtractAPIKey].
 func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest) (*proto.IsAuthorizedResponse, error) {
+	resp, err := s.authorize(ctx, in)
+	var r rejectionError
+	if err != nil && !errors.As(err, &r) {
+		return nil, drpcerr.WithCode(err, proto.ErrCodeInternal)
+	}
+	return resp, err
+}
+
+func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (*proto.IsAuthorizedResponse, error) {
 	//nolint:gocritic // AIBridged has specific authz rules.
 	ctx = dbauthz.AsAIBridged(ctx)
 
@@ -768,14 +845,24 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 		// delegated requests skip the secret check: the caller never
 		// has the secret. Trust is established at the in-process
 		// transport boundary, not in this RPC.
-		delegated bool
+		delegated      bool
+		delegatedOrgID uuid.NullUUID
 	)
 	switch {
 	case in.GetKey() != "" && in.GetKeyId() != "":
 		return nil, ErrAmbiguousAuth
+	case in.GetKey() != "" && in.GetDelegatedOrganizationId() != "":
+		return nil, ErrAmbiguousAuth
 	case in.GetKeyId() != "":
 		keyID = in.GetKeyId()
 		delegated = true
+		if raw := in.GetDelegatedOrganizationId(); raw != "" {
+			id, err := uuid.Parse(raw)
+			if err != nil || id == uuid.Nil {
+				return nil, ErrInvalidDelegatedOrganization
+			}
+			delegatedOrgID = uuid.NullUUID{UUID: id, Valid: true}
+		}
 	default:
 		var err error
 		keyID, keySecret, err = httpmw.SplitAPIToken(in.GetKey())
@@ -786,9 +873,12 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 
 	// Key exists.
 	key, err := s.store.GetAPIKeyByID(ctx, keyID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUnknownKey
+	}
 	if err != nil {
 		s.logger.Warn(ctx, "failed to retrieve API key by id", slog.F("key_id", keyID), slog.Error(err))
-		return nil, ErrUnknownKey
+		return nil, xerrors.Errorf("get API key %s: %w", keyID, err)
 	}
 
 	// Key has not expired.
@@ -802,11 +892,29 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 		return nil, ErrInvalidKey
 	}
 
+	// Key is allowed at AI Gateway. Run after the secret check.
+	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+		return nil, ErrKeyScopeNotAllowed
+	}
+	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
+		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
+		switch {
+		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch), errors.Is(err, sql.ErrNoRows):
+			return nil, ErrInvalidTokenAudience
+		case err != nil:
+			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
+			return nil, xerrors.Errorf("validate OAuth2 token audience for key %s: %w", keyID, err)
+		}
+	}
+
 	// User exists.
 	user, err := s.store.GetUserByID(ctx, key.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUnknownUser
+	}
 	if err != nil {
 		s.logger.Warn(ctx, "failed to retrieve API key user", slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(err))
-		return nil, ErrUnknownUser
+		return nil, xerrors.Errorf("get user %s: %w", key.UserID, err)
 	}
 
 	// User is active, not deleted, and not a system user.
@@ -820,11 +928,90 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 		return nil, ErrSystemUser
 	}
 
-	return &proto.IsAuthorizedResponse{
+	resp := &proto.IsAuthorizedResponse{
 		OwnerId:  key.UserID.String(),
 		ApiKeyId: key.ID,
 		Username: user.Username,
-	}, nil
+		Email:    user.Email,
+	}
+	var workspaceID uuid.NullUUID
+	if !delegated {
+		id, ok, err := workspaceAttribution(key)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			workspaceID = uuid.NullUUID{UUID: id, Valid: true}
+			resp.WorkspaceId = id.String()
+		}
+	}
+
+	org, err := s.resolveOrganization(ctx, user.ID, orgResolverInput{WorkspaceID: workspaceID, DelegatedOrganizationID: delegatedOrgID})
+	if err != nil {
+		s.logger.Warn(ctx, "failed to resolve request organization", slog.F("key_id", keyID), slog.F("user_id", user.ID), slog.Error(err))
+		return nil, err
+	}
+	resp.OrganizationId = org.ID.String()
+	resp.OrganizationSource = string(org.Source)
+	return resp, nil
+}
+
+// workspaceAttribution parses the workspace UUID from a strict server-minted
+// token name without performing any database lookup. It returns the workspace
+// UUID and true when the token name matches the expected pattern and the
+// embedded owner UUID equals key.UserID. It fails closed (ErrWorkspaceAttribution)
+// when the embedded owner does not match.
+func workspaceAttribution(key database.APIKey) (uuid.UUID, bool, error) {
+	if key.LoginType == database.LoginTypeToken {
+		return uuid.Nil, false, nil
+	}
+
+	ownerID, workspaceID, ok := provisionerdserver.ParseWorkspaceSessionTokenName(key.TokenName)
+	if !ok {
+		return uuid.Nil, false, nil
+	}
+	if ownerID != key.UserID {
+		return uuid.Nil, false, ErrWorkspaceAttribution
+	}
+	return workspaceID, true, nil
+}
+
+// interceptionAttribution parses the optional workspace_id from the
+// interception request. The returned NullUUID is valid only when a non-empty
+// workspace_id was provided.
+func interceptionAttribution(in *proto.RecordInterceptionRequest) (workspaceID uuid.NullUUID, err error) {
+	if in.GetWorkspaceId() == "" {
+		return uuid.NullUUID{}, nil
+	}
+	id, err := uuid.Parse(in.GetWorkspaceId())
+	if err != nil {
+		return uuid.NullUUID{}, xerrors.Errorf("invalid workspace ID: %w", err)
+	}
+	return uuid.NullUUID{UUID: id, Valid: true}, nil
+}
+
+// interceptionOrganization parses the optional organization attribution. It
+// returns both values valid or neither, so an invalid pair never fails the record.
+// It checks only the format. The caller must send an existing organization: a
+// well-formed ID for an unknown organization passes here and fails the foreign
+// key on insert.
+func interceptionOrganization(in *proto.RecordInterceptionRequest) (uuid.NullUUID, database.NullAIBridgeInterceptionOrganizationSource, error) {
+	rawID, rawSource := in.GetOrganizationId(), in.GetOrganizationSource()
+	if rawID == "" && rawSource == "" {
+		return uuid.NullUUID{}, database.NullAIBridgeInterceptionOrganizationSource{}, nil
+	}
+
+	id, err := uuid.Parse(rawID)
+	if err != nil {
+		return uuid.NullUUID{}, database.NullAIBridgeInterceptionOrganizationSource{}, xerrors.Errorf("invalid organization ID: %w", err)
+	}
+	source := database.AIBridgeInterceptionOrganizationSource(rawSource)
+	if !source.Valid() {
+		return uuid.NullUUID{}, database.NullAIBridgeInterceptionOrganizationSource{}, xerrors.Errorf("unknown organization source %q", rawSource)
+	}
+	return uuid.NullUUID{UUID: id, Valid: true},
+		database.NullAIBridgeInterceptionOrganizationSource{AIBridgeInterceptionOrganizationSource: source, Valid: true},
+		nil
 }
 
 // IsBudgetExceeded reports whether the user's AI spend has reached their
@@ -853,13 +1040,26 @@ func (s *Server) IsBudgetExceeded(ctx context.Context, in *proto.IsBudgetExceede
 	if err != nil {
 		return nil, xerrors.Errorf("invalid user_id %q: %w", in.GetUserId(), err)
 	}
+	// The organization is the one IsAuthorized resolved for this request, and
+	// the gateway sends it back unchanged. It is trusted to be valid and to
+	// contain the user, so it is not checked again here. From v1.6 a gateway
+	// always sends it. Only gateways older than v1.6 send it empty, which
+	// means site-wide resolution.
+	var organizationID uuid.NullUUID
+	if raw := in.GetOrganizationId(); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return nil, xerrors.Errorf("invalid organization_id %q: %w", raw, err)
+		}
+		organizationID = uuid.NullUUID{UUID: id, Valid: true}
+	}
 
 	periodWindow, err := budget.CurrentPeriod(s.clock.Now(), s.budgetPeriod)
 	if err != nil {
 		return nil, xerrors.Errorf("compute AI budget period: %w", err)
 	}
 
-	userBudget, err := s.checkUserAIBudget(ctx, userID, periodWindow.Start)
+	userBudget, err := s.checkUserAIBudget(ctx, userID, organizationID, periodWindow.Start)
 	if err != nil {
 		return nil, err
 	}
@@ -882,7 +1082,8 @@ type userAIBudget struct {
 }
 
 // checkUserAIBudget evaluates the user's AI budget status aggregated over
-// [periodStart, now].
+// [periodStart, now]. When organizationID is set, the budget is resolved
+// inside that organization; otherwise it is resolved site-wide.
 //
 // Note: there is a potential race condition where two concurrent requests
 // from the same user can both pass the check if processed in parallel,
@@ -893,8 +1094,8 @@ type userAIBudget struct {
 //   - Cost accounting is advisory, not strict. The goal is to prevent
 //     overages, not build an accounting system.
 //   - Fail-open is acceptable for this case.
-func (s *Server) checkUserAIBudget(ctx context.Context, userID uuid.UUID, periodStart time.Time) (userAIBudget, error) {
-	effectiveGroup, ok, err := budget.ResolveUserAIBudget(ctx, s.store, userID, s.budgetPolicy)
+func (s *Server) checkUserAIBudget(ctx context.Context, userID uuid.UUID, organizationID uuid.NullUUID, periodStart time.Time) (userAIBudget, error) {
+	effectiveGroup, ok, err := budget.ResolveUserAIBudget(ctx, s.store, userID, organizationID, s.budgetPolicy)
 	if err != nil {
 		return userAIBudget{}, xerrors.Errorf("resolve effective AI budget for user %q with budget policy %q: %w", userID, s.budgetPolicy, err)
 	}
@@ -919,6 +1120,7 @@ func (s *Server) checkUserAIBudget(ctx context.Context, userID uuid.UUID, period
 
 	logger := s.logger.With(
 		slog.F("user_id", userID),
+		slog.F("organization_id", organizationID),
 		slog.F("effective_group_id", effectiveGroup.GroupID),
 		slog.F("period_start", periodStart),
 		slog.F("current_spend_micros", spend.SpendMicros),
@@ -1205,6 +1407,12 @@ func aiProviderToProto(row database.AIProvider, keys []database.AIProviderKey) (
 			Protocol:               string(settings.Bedrock.Protocol),
 			ResolvedModel:          settings.Bedrock.ResolvedModel,
 			ResolvedSmallFastModel: settings.Bedrock.ResolvedSmallFastModel,
+		}
+	}
+	if settings.ClaudePlatformAWS != nil {
+		p.ClaudePlatformAws = &proto.AIProviderKindClaudePlatformAWS{
+			Region:      settings.ClaudePlatformAWS.Region,
+			WorkspaceId: settings.ClaudePlatformAWS.WorkspaceID,
 		}
 	}
 

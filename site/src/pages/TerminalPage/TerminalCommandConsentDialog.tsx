@@ -1,5 +1,4 @@
 import { TriangleAlertIcon } from "lucide-react";
-import type { FC } from "react";
 import { Button } from "#/components/Button/Button";
 import {
 	Dialog,
@@ -10,14 +9,14 @@ import {
 	DialogTitle,
 } from "#/components/Dialog/Dialog";
 
-interface TerminalCommandConsentDialogProps {
+type TerminalCommandConsentDialogProps = {
 	open: boolean;
 	command: string;
 	onConfirm: () => void;
 	onDeny: () => void;
-}
+};
 
-export const TerminalCommandConsentDialog: FC<
+export const TerminalCommandConsentDialog: React.FC<
 	TerminalCommandConsentDialogProps
 > = ({ open, command, onConfirm, onDeny }) => {
 	return (
@@ -29,8 +28,8 @@ export const TerminalCommandConsentDialog: FC<
 			>
 				<DialogHeader>
 					<DialogTitle>
-						<TriangleAlertIcon className="size-icon-lg text-content-warning inline-block align-text-bottom mr-2" />
-						Warning: Terminal Command Execution
+						<TriangleAlertIcon className="size-icon-lg text-border-warning inline-block align-text-bottom mr-2" />
+						Warning: Terminal command execution
 					</DialogTitle>
 					<DialogDescription>
 						A link is requesting to run a command in your terminal. Running

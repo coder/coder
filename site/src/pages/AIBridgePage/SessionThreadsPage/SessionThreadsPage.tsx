@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import { useInfiniteQuery } from "react-query";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { infiniteSessionThreads } from "#/api/queries/aiBridge";
@@ -9,9 +8,9 @@ import { pageTitle } from "#/utils/page";
 import { getAIBridgePermissions } from "../getAIBridgePermissions";
 import { SessionThreadsPageView } from "./SessionThreadsPageView";
 
-const SessionThreadsPage: FC = () => {
+const SessionThreadsPage: React.FC = () => {
 	const { permissions } = useAuthenticated();
-	const { entitlements } = useDashboard();
+	const { entitlements, showOrganizations } = useDashboard();
 	const navigate = useNavigate();
 	const location = useLocation();
 
@@ -20,7 +19,7 @@ const SessionThreadsPage: FC = () => {
 		permissions,
 	);
 
-	const canViewSessionThreads = isEntitled && hasPermission;
+	const canViewSessionThreads = isEntitled && isEnabled && hasPermission;
 
 	const { sessionId } = useParams() as { sessionId: string };
 
@@ -35,7 +34,7 @@ const SessionThreadsPage: FC = () => {
 
 	return (
 		<RequirePermission isFeatureVisible={hasPermission}>
-			<title>{pageTitle("Session Threads", "AI Gateway")}</title>
+			<title>{pageTitle("Session threads", "AI Gateway")}</title>
 
 			<SessionThreadsPageView
 				session={firstPage}
@@ -46,6 +45,7 @@ const SessionThreadsPage: FC = () => {
 				onFetchNextPage={sessionQuery.fetchNextPage}
 				isAISessionsEnabled={isEnabled}
 				isAISessionsEntitled={isEntitled}
+				showOrganizations={showOrganizations}
 				onBackClicked={() => {
 					// location.key is "default" when the user navigated directly to
 					// this page (e.g. by refreshing or opening in a new tab). if there

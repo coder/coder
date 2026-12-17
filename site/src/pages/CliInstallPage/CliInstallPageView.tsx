@@ -1,5 +1,4 @@
 import { cn } from "cn";
-import type { FC } from "react";
 import { Link as RouterLink } from "react-router";
 import { CodeExample } from "#/components/CodeExample/CodeExample";
 import { Welcome } from "#/components/Welcome/Welcome";
@@ -8,11 +7,13 @@ type CliInstallPageViewProps = {
 	origin: string;
 };
 
-export const CliInstallPageView: FC<CliInstallPageViewProps> = ({ origin }) => {
+export const CliInstallPageView: React.FC<CliInstallPageViewProps> = ({
+	origin,
+}) => {
 	return (
 		<div
 			className={cn(
-				"mx-auto h-screen w-[600px] max-w-full px-4",
+				"mx-auto h-screen w-150 max-w-full px-4",
 				"flex flex-1 flex-col items-center justify-center",
 			)}
 		>
@@ -32,7 +33,7 @@ export const CliInstallPageView: FC<CliInstallPageViewProps> = ({ origin }) => {
 			<div className="pt-4">
 				<RouterLink
 					to="/workspaces"
-					className="block py-4 text-center text-content-primary underline decoration-[hsla(0,0%,100%,0.7)] underline-offset-[3px] hover:no-underline"
+					className="block py-4 text-center text-content-primary underline underline-offset-3 hover:no-underline"
 				>
 					Go to workspaces
 				</RouterLink>

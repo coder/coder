@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import { ChevronDownIcon } from "lucide-react";
-import type { FC } from "react";
 import { Badge } from "#/components/Badge/Badge";
 import {
 	Collapsible,
@@ -20,18 +19,22 @@ import {
 	safeJsonStringify,
 } from "./debugPanelUtils";
 
-interface DebugAttemptAccordionProps {
+type DebugAttemptAccordionProps = {
 	attempts: NormalizedAttempt[];
 	rawFallback?: string;
-}
+};
 
-interface JsonBlockProps {
+type JsonBlockProps = {
 	value: unknown;
 	emptyMessage: string;
 	copyLabel: string;
-}
+};
 
-const JsonBlock: FC<JsonBlockProps> = ({ value, emptyMessage, copyLabel }) => {
+const JsonBlock: React.FC<JsonBlockProps> = ({
+	value,
+	emptyMessage,
+	copyLabel,
+}) => {
 	if (
 		value === null ||
 		value === undefined ||
@@ -65,7 +68,7 @@ const getAttemptTimingLabel = (attempt: NormalizedAttempt): string => {
 	return `${startedLabel} → ${finishedLabel} • ${durationLabel}`;
 };
 
-export const DebugAttemptAccordion: FC<DebugAttemptAccordionProps> = ({
+export const DebugAttemptAccordion: React.FC<DebugAttemptAccordionProps> = ({
 	attempts,
 	rawFallback,
 }) => {
@@ -96,11 +99,11 @@ export const DebugAttemptAccordion: FC<DebugAttemptAccordionProps> = ({
 					key={`${attempt.attempt_number}-${attempt.started_at ?? index}`}
 					defaultOpen={false}
 				>
-					<div className="border-l border-l-border-default/50">
+					<div className="border-l border-l-border/50">
 						<CollapsibleTrigger asChild>
 							<button
 								type="button"
-								className="group flex w-full items-start gap-3 border-0 bg-transparent px-4 py-3 text-left transition-colors hover:bg-surface-secondary/20"
+								className="group flex w-full items-start gap-3 bg-transparent px-4 py-3 text-left transition-colors hover:bg-surface-secondary/20"
 							>
 								<div className="min-w-0 flex-1 space-y-2">
 									<div className="flex flex-wrap items-center gap-2">
@@ -108,7 +111,7 @@ export const DebugAttemptAccordion: FC<DebugAttemptAccordionProps> = ({
 											Attempt {attempt.attempt_number}
 										</span>
 										{attempt.method || attempt.path ? (
-											<span className="truncate font-mono text-xs font-medium text-content-secondary">
+											<span className="truncate font-mono text-xs text-content-secondary">
 												{[attempt.method, attempt.path]
 													.filter(Boolean)
 													.join(" ")}
@@ -116,7 +119,7 @@ export const DebugAttemptAccordion: FC<DebugAttemptAccordionProps> = ({
 										) : null}
 										{attempt.response_status ? (
 											<Badge
-												size="xs"
+												size="sm"
 												variant={
 													attempt.response_status < 400
 														? "green"

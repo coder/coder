@@ -23,7 +23,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/files"
 	agplprebuilds "github.com/coder/coder/v2/coderd/prebuilds"
-	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
@@ -43,6 +42,15 @@ type storeSpy struct {
 	claimParams      *atomic.Pointer[database.ClaimPrebuiltWorkspaceParams]
 	claimedWorkspace *atomic.Pointer[database.ClaimPrebuiltWorkspaceRow]
 
+	// txs numbers transactions. tx is the number of the transaction the spy
+	// runs in, or 0 outside one. claimTx and claimBuildTx record the
+	// transactions of the claim and of the claimed workspace's first new
+	// build.
+	txs          *atomic.Int64
+	tx           int64
+	claimTx      *atomic.Int64
+	claimBuildTx *atomic.Int64
+
 	// if claimingErr is not nil - error will be returned when ClaimPrebuiltWorkspace is called
 	claimingErr error
 }
@@ -53,6 +61,9 @@ func newStoreSpy(db database.Store, claimingErr error) *storeSpy {
 		claims:           &atomic.Int32{},
 		claimParams:      &atomic.Pointer[database.ClaimPrebuiltWorkspaceParams]{},
 		claimedWorkspace: &atomic.Pointer[database.ClaimPrebuiltWorkspaceRow]{},
+		txs:              &atomic.Int64{},
+		claimTx:          &atomic.Int64{},
+		claimBuildTx:     &atomic.Int64{},
 		claimingErr:      claimingErr,
 	}
 }
@@ -64,6 +75,12 @@ func (m *storeSpy) InTx(fn func(store database.Store) error, opts *database.TxOp
 		spy.claims = m.claims
 		spy.claimParams = m.claimParams
 		spy.claimedWorkspace = m.claimedWorkspace
+		spy.txs, spy.claimTx, spy.claimBuildTx = m.txs, m.claimTx, m.claimBuildTx
+		// A nested InTx runs in its parent's transaction.
+		spy.tx = m.tx
+		if spy.tx == 0 {
+			spy.tx = m.txs.Add(1)
+		}
 
 		return fn(spy)
 	}, opts)
@@ -79,8 +96,17 @@ func (m *storeSpy) ClaimPrebuiltWorkspace(ctx context.Context, arg database.Clai
 	result, err := m.Store.ClaimPrebuiltWorkspace(ctx, arg)
 	if err == nil {
 		m.claimedWorkspace.Store(&result)
+		m.claimTx.Store(m.tx)
 	}
 	return result, err
+}
+
+func (m *storeSpy) InsertWorkspaceBuild(ctx context.Context, arg database.InsertWorkspaceBuildParams) error {
+	err := m.Store.InsertWorkspaceBuild(ctx, arg)
+	if claimed := m.claimedWorkspace.Load(); err == nil && claimed != nil && claimed.ID == arg.WorkspaceID {
+		m.claimBuildTx.CompareAndSwap(0, m.tx)
+	}
+	return err
 }
 
 func TestClaimPrebuild(t *testing.T) {
@@ -132,18 +158,10 @@ func TestClaimPrebuild(t *testing.T) {
 
 				// Setup
 				clock := quartz.NewMock(t)
-				acquirerClock := quartz.NewMock(t)
 				clock.Set(dbtime.Now())
 				ctx := testutil.Context(t, testutil.WaitSuperLong)
 				db, pubsub := dbtestutil.NewDB(t)
 				logger := testutil.Logger(t)
-				acquirer := provisionerdserver.NewAcquirer(
-					ctx,
-					logger.Named("acquirer"),
-					db,
-					pubsub,
-					provisionerdserver.WithClock(acquirerClock),
-				)
 
 				spy := newStoreSpy(db, tc.claimingErr)
 				expectedPrebuildsCount := desiredInstances * presetCount
@@ -153,7 +171,6 @@ func TestClaimPrebuild(t *testing.T) {
 						Database: spy,
 						Pubsub:   pubsub,
 						Clock:    clock,
-						Acquirer: acquirer,
 					},
 					LicenseOptions: &coderdenttest.LicenseOptions{
 						Features: license.Features{
@@ -170,18 +187,10 @@ func TestClaimPrebuild(t *testing.T) {
 					orgID = secondOrg.ID
 				}
 
-				acquirerTickerTrap := acquirerClock.Trap().NewTicker("acquirer", "backup_poll")
-				defer acquirerTickerTrap.Close()
 				provisionerCloser := coderdenttest.NewExternalProvisionerDaemon(t, client, orgID, map[string]string{
 					provisionersdk.TagScope: provisionersdk.ScopeOrganization,
 				})
 				defer provisionerCloser.Close()
-				acquirerTickerTrap.MustWait(ctx).MustRelease(ctx)
-				secondAcquirerTickerReady := make(chan struct{})
-				go func() {
-					acquirerTickerTrap.MustWait(ctx).MustRelease(ctx)
-					close(secondAcquirerTickerReady)
-				}()
 
 				cache := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
 				reconciler := prebuilds.NewStoreReconciler(
@@ -194,6 +203,10 @@ func TestClaimPrebuild(t *testing.T) {
 					10,
 					nil,
 				)
+				go reconciler.Run(ctx)
+				t.Cleanup(func() {
+					reconciler.Stop(testutil.Context(t, testutil.WaitShort), nil)
+				})
 				var claimer agplprebuilds.Claimer = prebuilds.NewEnterpriseClaimer()
 				api.AGPL.PrebuildsClaimer.Store(&claimer)
 
@@ -224,7 +237,6 @@ func TestClaimPrebuild(t *testing.T) {
 
 				// Given: a set of running, eligible prebuilds eventually starts up.
 				runningPrebuilds := make(map[uuid.UUID]database.GetRunningPrebuiltWorkspacesRow, desiredInstances*presetCount)
-				advancedAcquirerClock := false
 				require.Eventually(t, func() bool {
 					rows, err := spy.GetRunningPrebuiltWorkspaces(ctx)
 					if err != nil {
@@ -257,19 +269,10 @@ func TestClaimPrebuild(t *testing.T) {
 						}
 					}
 
-					if !advancedAcquirerClock {
-						select {
-						case <-secondAcquirerTickerReady:
-							acquirerClock.Advance(30 * time.Second).MustWait(ctx)
-							advancedAcquirerClock = true
-						default:
-						}
-					}
-
 					t.Logf("found %d running prebuilds so far, want %d", len(runningPrebuilds), expectedPrebuildsCount)
 
 					return len(runningPrebuilds) == expectedPrebuildsCount
-				}, testutil.WaitSuperLong, testutil.IntervalSlow)
+				}, testutil.WaitSuperLong, testutil.IntervalFast)
 
 				// When: a user creates a new workspace with a preset for which prebuilds are configured.
 				workspaceName := strings.ReplaceAll(testutil.GetRandomName(t), "_", "-")
@@ -345,6 +348,14 @@ func TestClaimPrebuild(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, user.ID, workspace.OwnerID)
 
+				// Then: the owner change and the claim's build were written in
+				// one transaction. Workspace quota relies on it: the claim moves
+				// the prebuild's cost to the requester, and the claim's build,
+				// which costs nothing until its quota commit, must replace that
+				// cost in the same commit.
+				require.NotZero(t, spy.claimTx.Load())
+				require.Equal(t, spy.claimTx.Load(), spy.claimBuildTx.Load())
+
 				// Then: the number of running prebuilds has changed since one was claimed.
 				currentPrebuilds, err := spy.GetRunningPrebuiltWorkspaces(ctx)
 				require.NoError(t, err)
@@ -380,8 +391,8 @@ func TestClaimPrebuild(t *testing.T) {
 
 					t.Logf("found %d running prebuilds so far, want %d", len(rows), expectedPrebuildsCount)
 
-					return len(runningPrebuilds) == expectedPrebuildsCount
-				}, testutil.WaitSuperLong, testutil.IntervalSlow)
+					return len(rows) == expectedPrebuildsCount
+				}, testutil.WaitSuperLong, testutil.IntervalFast)
 
 				// Then: when restarting the created workspace (which claimed a prebuild), it should not try and claim a new prebuild.
 				// Prebuilds should ONLY be used for net-new workspaces.

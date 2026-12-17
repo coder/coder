@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "react-query";
 import { watchWorkspace } from "#/api/api";
 import { invalidateChatEntity } from "#/api/queries/chats";
+import { workspaceBuildByIdKey } from "#/api/queries/workspaceBuilds";
 import { workspaceByIdKey } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
@@ -16,7 +17,7 @@ export function useWorkspaceWatch({
 	chatAgentId,
 }: {
 	workspaceId: string | undefined;
-	agentId: string | undefined;
+	agentId: string;
 	chatAgentId: string | undefined;
 }): void {
 	const queryClient = useQueryClient();
@@ -25,6 +26,16 @@ export function useWorkspaceWatch({
 	// (e.g. connected/disconnected) are reflected without a page refresh.
 	const applyWatchedWorkspaceUpdate = useEffectEvent(
 		(watchedWorkspaceId: string, next: TypesGen.Workspace) => {
+			const previousBuild = queryClient.getQueryData<TypesGen.Workspace>(
+				workspaceByIdKey(watchedWorkspaceId),
+			)?.latest_build;
+			if (previousBuild && previousBuild.id !== next.latest_build.id) {
+				// Open tool calls still need the previous build after the workspace advances.
+				queryClient.setQueryData(
+					workspaceBuildByIdKey(previousBuild.id),
+					previousBuild,
+				);
+			}
 			queryClient.setQueryData<TypesGen.Workspace | undefined>(
 				workspaceByIdKey(watchedWorkspaceId),
 				(prev) => {
@@ -44,7 +55,7 @@ export function useWorkspaceWatch({
 			// Refetch once per chat/build/binding key for immediate repair
 			// after a rebuild; the chat query's refetchInterval owns retries
 			// when repair fails, so the latch never blocks recovery.
-			if (!agentId || !isChatAgentBindingUnresolved(next, chatAgentId)) {
+			if (!isChatAgentBindingUnresolved(next, chatAgentId)) {
 				return;
 			}
 			const refetchKey = `${agentId}:${next.latest_build.id}:${chatAgentId ?? ""}`;

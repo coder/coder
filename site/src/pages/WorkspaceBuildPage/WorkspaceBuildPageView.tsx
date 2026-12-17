@@ -1,12 +1,6 @@
 import { cn } from "cn";
 import { ExternalLinkIcon } from "lucide-react";
-import {
-	type FC,
-	type HTMLProps,
-	type ReactNode,
-	useLayoutEffect,
-	useRef,
-} from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import type {
 	ProvisionerJobLog,
@@ -36,6 +30,7 @@ import { AgentLogs } from "#/modules/resources/AgentLogs/AgentLogs";
 import { useAgentLogs } from "#/modules/resources/useAgentLogs";
 import { BuildIcon } from "#/modules/workspaces/BuildIcon/BuildIcon";
 import {
+	getDisplayBuildReason,
 	WorkspaceBuildData,
 	WorkspaceBuildDataSkeleton,
 } from "#/modules/workspaces/WorkspaceBuildData/WorkspaceBuildData";
@@ -43,16 +38,21 @@ import { WorkspaceBuildLogs } from "#/modules/workspaces/WorkspaceBuildLogs/Work
 import { formatDate } from "#/utils/time";
 import { displayWorkspaceBuildDuration } from "#/utils/workspace";
 import { WorkspaceDeletedBanner } from "../WorkspacePage/WorkspaceDeletedBanner";
-import { Sidebar, SidebarCaption, SidebarItem } from "./Sidebar";
+import {
+	Sidebar,
+	SidebarCaption,
+	SidebarItem,
+	SidebarItemSkeleton,
+} from "./Sidebar";
 
 export const LOGS_TAB_KEY = "logs";
 
 type BuildStatsItemProps = Readonly<{
-	children?: ReactNode;
+	children?: React.ReactNode;
 	label: string;
 }>;
 
-const BuildStatsItem: FC<BuildStatsItemProps> = ({ children, label }) => {
+const BuildStatsItem: React.FC<BuildStatsItemProps> = ({ children, label }) => {
 	return (
 		<StatsItem
 			className="flex-col gap-0 p-0 [&>span:first-of-type]:text-xs [&>span:first-of-type]:font-medium md:p-0"
@@ -67,16 +67,16 @@ type DeletedWorkspaceBannerProps = Readonly<{
 	templateName: string;
 }>;
 
-interface WorkspaceBuildPageViewProps {
+type WorkspaceBuildPageViewProps = {
 	logs: ProvisionerJobLog[] | undefined;
 	build: WorkspaceBuild | undefined;
 	buildError?: unknown;
 	deletedWorkspaceBanner?: DeletedWorkspaceBannerProps;
 	builds: WorkspaceBuild[] | undefined;
 	activeBuildNumber: number;
-}
+};
 
-export const WorkspaceBuildPageView: FC<WorkspaceBuildPageViewProps> = ({
+export const WorkspaceBuildPageView: React.FC<WorkspaceBuildPageViewProps> = ({
 	logs,
 	build,
 	buildError,
@@ -114,7 +114,7 @@ export const WorkspaceBuildPageView: FC<WorkspaceBuildPageViewProps> = ({
 	return (
 		<DashboardFullPage>
 			<FullWidthPageHeader sticky={false}>
-				<div className="flex flex-row gap-4">
+				<div className="flex gap-4">
 					<BuildIcon
 						avatar
 						transition={build.transition}
@@ -156,25 +156,25 @@ export const WorkspaceBuildPageView: FC<WorkspaceBuildPageViewProps> = ({
 					<SidebarCaption>Builds</SidebarCaption>
 					{!builds &&
 						Array.from({ length: 15 }, (_, i) => (
-							<SidebarItem key={i}>
+							<SidebarItemSkeleton key={i}>
 								<WorkspaceBuildDataSkeleton />
-							</SidebarItem>
+							</SidebarItemSkeleton>
 						))}
 
 					{builds?.map((build) => (
-						<Link
+						<SidebarItem
 							key={build.id}
 							to={`/@${build.workspace_owner_name}/${build.workspace_name}/builds/${build.build_number}`}
+							active={build.build_number === activeBuildNumber}
+							tooltip={getDisplayBuildReason(build)}
 						>
-							<SidebarItem active={build.build_number === activeBuildNumber}>
-								<WorkspaceBuildData build={build} />
-							</SidebarItem>
-						</Link>
+							<WorkspaceBuildData build={build} />
+						</SidebarItem>
 					))}
 				</Sidebar>
 
 				<ScrollArea>
-					<div className="flex items-center justify-between border-0 border-b border-solid border-border relative">
+					<div className="flex items-center justify-between border-b relative">
 						<Tabs
 							value={selectedTab}
 							onValueChange={(value: string) => {
@@ -216,7 +216,7 @@ export const WorkspaceBuildPageView: FC<WorkspaceBuildPageViewProps> = ({
 										<Alert
 											severity="error"
 											prominent
-											className="rounded-none border-0 border-b border-solid border-border"
+											className="rounded-none border-0 border-b border-border"
 										>
 											<div>
 												The workspace may have failed to delete due to a
@@ -232,7 +232,7 @@ export const WorkspaceBuildPageView: FC<WorkspaceBuildPageViewProps> = ({
 									<Alert
 										severity="warning"
 										prominent
-										className="rounded-none border-0 border-b border-solid border-border"
+										className="rounded-none border-0 border-b border-border"
 									>
 										Provisioner logs exceeded the max size of 1MB. Will not
 										continue to write provisioner logs for workspace build.
@@ -265,7 +265,10 @@ export const WorkspaceBuildPageView: FC<WorkspaceBuildPageViewProps> = ({
 	);
 };
 
-const ScrollArea: FC<HTMLProps<HTMLDivElement>> = ({ className, ...props }) => {
+const ScrollArea: React.FC<React.HTMLProps<HTMLDivElement>> = ({
+	className,
+	...props
+}) => {
 	/**
 	 * @todo 2024-10-03 - Use only CSS to set the height of the content.
 	 *
@@ -322,7 +325,7 @@ function sortLogsByCreatedAt(
 	});
 }
 
-const BuildLogsContent: FC<{
+const BuildLogsContent: React.FC<{
 	logs?: ProvisionerJobLog[];
 	build?: WorkspaceBuild;
 }> = ({ logs = [], build }) => {
@@ -345,7 +348,7 @@ type AgentLogsContentProps = {
 	agent: WorkspaceAgent;
 };
 
-const AgentLogsContent: FC<AgentLogsContentProps> = ({ agent }) => {
+const AgentLogsContent: React.FC<AgentLogsContentProps> = ({ agent }) => {
 	const logs = useAgentLogs({ agentId: agent.id });
 	return (
 		<AgentLogs

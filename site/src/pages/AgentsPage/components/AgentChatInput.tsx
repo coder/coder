@@ -1,32 +1,22 @@
 import { cn } from "cn";
 import {
 	ArrowLeftIcon,
-	ArrowUpIcon,
 	CheckIcon,
 	ChevronRightIcon,
 	MicIcon,
 	MonitorIcon,
 	PaperclipIcon,
 	PencilIcon,
+	PlugIcon,
 	PlusIcon,
-	ServerIcon,
 	SquareIcon,
-	UnlinkIcon,
+	TriangleAlertIcon,
 	XIcon,
 } from "lucide-react";
 import type React from "react";
-import {
-	type FC,
-	useEffect,
-	useImperativeHandle,
-	useRef,
-	useState,
-} from "react";
-import { useMutation, useQuery, useQueryClient } from "react-query";
-import { Link } from "react-router";
-import { toast } from "sonner";
-import { getErrorMessage } from "#/api/errors";
-import { disconnectMCPServerOAuth2 } from "#/api/queries/chats";
+import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { useQuery } from "react-query";
+import { useLocation, useNavigate } from "react-router";
 import { preferenceSettings } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatQueuedMessage } from "#/api/typesGenerated";
@@ -40,8 +30,7 @@ import {
 	CommandItem,
 	CommandList,
 } from "#/components/Command/Command";
-import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
-import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
+import { Kbd, KbdGroup } from "#/components/Kbd/Kbd";
 import {
 	Popover,
 	PopoverContent,
@@ -49,50 +38,72 @@ import {
 } from "#/components/Popover/Popover";
 import { Separator } from "#/components/Separator/Separator";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
-import { Spinner } from "#/components/Spinner/Spinner";
-import { Switch } from "#/components/Switch/Switch";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import {
 	ModelSelector,
 	type ModelSelectorOption,
 } from "#/modules/aiModels/ModelSelector";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { countInvisibleCharacters } from "#/utils/invisibleUnicode";
-import { isBelowMdViewport, isMobileViewport } from "#/utils/mobile";
+import {
+	coarsePointerMediaQuery,
+	isBelowMdViewport,
+	isMobileViewport,
+} from "#/utils/mobile";
+import { getOSKey } from "#/utils/platform";
+import { useChatDropdownPosition } from "../hooks/useChatDropdownPosition";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
-import { useMCPOAuthFlow } from "../hooks/useMCPOAuthFlow";
-import { useOverflowCount } from "../hooks/useOverflowCount";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import {
+	isWorkspaceUploadInProgress,
+	type WorkspaceFileUpload,
+} from "../hooks/useWorkspaceFileUploads";
+import {
+	enterSendsAgentChatMessage,
 	getAgentChatSendShortcut,
-	MODIFIER_AGENT_CHAT_SEND_SHORTCUT,
 } from "../utils/agentChatSendShortcut";
 import {
 	chatAttachmentAcceptAttribute,
 	isChatAttachmentFile,
+	shouldRouteFileToWorkspace,
 } from "../utils/chatAttachments";
 import type { ChatSlashCommand } from "../utils/slashCommands";
-import { AgentSetupNotice } from "./AgentSetupNotice";
+import { AgentChatSendButton } from "./AgentChatSendButton";
+import {
+	AgentSetupNotice,
+	shouldShowAgentSetupNotice,
+} from "./AgentSetupNotice";
 import {
 	AttachmentPreview,
 	isUploadInProgress,
 	type UploadState,
 } from "./AttachmentPreview";
+import { isPendingRowID } from "./ChatConversation/chatStore";
+import type { EditingTarget } from "./ChatConversation/types";
 import {
 	ChatMessageInput,
 	type ChatMessageInputRef,
 } from "./ChatMessageInput/ChatMessageInput";
 import type { SkillMetadata } from "./ChatMessageInput/SkillsTriggerMenu";
+import { type AttachedWorkspaceInfo, ChatToolBadges } from "./ChatToolBadges";
 import type { AgentContextUsage } from "./ContextUsageIndicator";
 import { ContextUsageIndicator } from "./ContextUsageIndicator";
 import { ImageLightbox } from "./ImageLightbox";
-import { QueuedMessagesList } from "./QueuedMessagesList";
+import { MCPServersMenuContent } from "./MCPServersMenuContent";
+import { getActiveMCPServers } from "./mcpMenuServers";
+import { ProjectSkillActions } from "./ProjectSkillActions";
+import {
+	canSendQueuedMessageNow,
+	QueuedMessagesList,
+} from "./QueuedMessagesList";
 import { TextPreviewDialog } from "./TextPreviewDialog";
-import { WorkspacePill } from "./WorkspacePill";
+import { WorkspaceUploadPreview } from "./WorkspaceUploadPreview";
 
 export {
 	ImageThumbnail,
@@ -102,26 +113,52 @@ export {
 export type { ChatMessageInputRef } from "./ChatMessageInput/ChatMessageInput";
 export type { AgentContextUsage } from "./ContextUsageIndicator";
 
-interface AgentChatInputProps {
-	onSend: (message: string) => void;
+type WorkspaceUploadsProps = {
+	uploads: readonly WorkspaceFileUpload[];
+	// Present only when the chat has a bound workspace with a
+	// connected agent; its absence hides the whole affordance.
+	onAttach?: (files: File[]) => void;
+	onRemove: (id: string) => void;
+	// Toast shown when a workspace-routed file arrives while onAttach
+	// is unavailable. Overridden on the new-chat page, where the fix
+	// is selecting a workspace rather than attaching one to the chat.
+	unavailableMessage?: string;
+	// Deferred mode (new-chat page): entries upload during submit and
+	// every entry re-uploads on the next send after a failure, so
+	// error chips still count as sendable content.
+	deferred?: boolean;
+};
+
+const workspaceRequiredAttachmentMessage =
+	"This file type is uploaded into the chat's workspace. Attach a running workspace to the chat, then try again.";
+const workspaceUploadPendingSendMessage =
+	"Wait for the current message to finish sending, then add the file again.";
+
+type AgentChatInputProps = {
+	onSend: (message: string, busyBehavior?: TypesGen.ChatBusyBehavior) => void;
 	placeholder?: string;
 	isDisabled: boolean;
 	isReadOnly?: boolean;
 	isLoading: boolean;
+	showSendSpinner?: boolean;
+	// Locks the editor while isLoading. Set it when the caller does not
+	// clear the composer at submit, so text typed during the request would
+	// join the sent text.
+	lockWhileLoading?: boolean;
 	// Ref for the Lexical editor, exposed for imperative access.
 	inputRef?: React.Ref<ChatMessageInputRef>;
 	// Initial text to seed the editor on first mount only.
-	initialValue?: string;
+	initialValue: string;
 	// Serialized Lexical editor state for restoring drafts with
 	// file-reference chips. Takes precedence over initialValue.
 	initialEditorState?: string;
 	// Monotonic counter to force editor remount.
 	remountKey?: number;
 	// Called on every content change inside the editor.
-	onContentChange?: (
+	onContentChange: (
 		content: string,
 		serializedEditorState: string,
-		hasFileReferences: boolean,
+		hasChips: boolean,
 	) => void;
 	// Model selector.
 	selectedModel: string;
@@ -131,9 +168,9 @@ interface AgentChatInputProps {
 	hasModelOptions: boolean;
 	reasoningEffort?: string;
 	onReasoningEffortChange?: (value: string) => void;
-	planModeEnabled?: boolean;
-	onPlanModeToggle?: (enabled: boolean) => void;
-	isModelCatalogLoading?: boolean;
+	planModeEnabled: boolean;
+	onPlanModeToggle: (enabled: boolean) => void;
+	isModelCatalogLoading: boolean;
 	// Streaming controls (optional, for the detail page).
 	isStreaming?: boolean;
 	onInterrupt?: () => void;
@@ -150,47 +187,57 @@ interface AgentChatInputProps {
 	// Organization ID of the current chat. When set, workspaces from
 	// other organizations are shown as disabled in the picker.
 	chatOrganizationId?: string;
+	// Project of the chat, whose skills the "/" menu offers.
+	chatProjectId?: string;
 	isWorkspaceLoading?: boolean;
+	// Opts in to project action skills above the composer, which also need
+	// a composer the user can send from.
+	showProjectActions?: boolean;
 	// Queued user messages rendered above the textarea.
 	queuedMessages?: readonly ChatQueuedMessage[];
 	onDeleteQueuedMessage?: (id: number) => Promise<void> | void;
 	onPromoteQueuedMessage?: (id: number) => Promise<void> | void;
-	// History editing state, owned by the parent.
-	isEditingHistoryMessage?: boolean;
-	onCancelHistoryEdit?: () => void;
+	onEditQueuedMessage?: (id: number) => void;
+	onEndQueuedMessageEdit?: (id: number) => Promise<void> | void;
+	// Caution shown at the top of the composer, owned by the parent.
+	warning?: string;
+	isChatPaused?: boolean;
+	// Editing state, owned by the parent. The kind selects the banner text.
+	editingKind?: EditingTarget["kind"];
+	queuedMessageUnderEditID?: number | null;
+	composerQueuedMessageID?: number | null;
+	onCancelEdit?: () => void;
 	// Newest-first list of non-empty user prompts for local history cycling.
 	userPromptHistory?: readonly string[];
 
 	// Optional context-usage summary shown to the left of the send button.
-	// Pass `null` to render fallback values (e.g. when limit is unknown).
+	// Fields the provider has not reported render as fallback values.
 	// Omit entirely to hide the indicator.
-	contextUsage?: AgentContextUsage | null;
-	// Re-pins the chat to the workspace's latest context snapshot,
-	// surfaced by the context indicator when the pinned context has
-	// drifted.
-	onRefreshContext?: () => void;
-	isRefreshingContext?: boolean;
+	contextUsage?: AgentContextUsage;
+	contextActions?: Omit<
+		React.ComponentProps<typeof ContextUsageIndicator>,
+		"usage" | "onManageServers"
+	>;
 	attachments?: readonly File[];
 	onAttach?: (files: File[]) => void;
 	onRemoveAttachment?: (attachment: number | File) => void;
 	uploadStates?: Map<File, UploadState>;
 	previewUrls?: Map<File, string>;
 	textContents?: Map<File, string>;
+	workspaceUploads?: WorkspaceUploadsProps;
 	onTextPreview?: (
 		content: string,
 		fileName: string,
-		mediaType?: string,
+		mediaType: string,
 	) => void;
 	// MCP Server picker.
 	mcpServers?: readonly TypesGen.MCPServerConfig[];
 	selectedMCPServerIds?: readonly string[];
 	onMCPSelectionChange?: (ids: string[]) => void;
-	onMCPAuthComplete?: (serverId: string) => void;
 	workspaceSkills?: readonly SkillMetadata[];
 	workspace?: TypesGen.Workspace;
 	workspaceAgent?: TypesGen.WorkspaceAgent;
 	chatId?: string;
-	sshCommand?: string;
 	attachedWorkspace?: AttachedWorkspaceInfo;
 	folder?: string;
 	canConfigureAgentSetup: boolean;
@@ -203,169 +250,72 @@ interface AgentChatInputProps {
 	// Built-in commands offered by the "/" trigger menu ahead of
 	// personal skills.
 	slashCommands?: readonly ChatSlashCommand[];
-}
-
-export interface AttachedWorkspaceInfo {
-	id: string;
-	name: string;
-	route: string;
-	statusIcon: React.ReactNode;
-	statusLabel: string;
-}
-// Shared pill sizing: flex-basis sets a ~8ch floor (shrink-0 enforces
-// it), grow expands into free row space, and max-w-max caps at the
-// label's natural width. Below the floor the +N overflow takes over.
-const pillSizingClasses =
-	"grow shrink-0 basis-[calc(8ch_+_3.125rem)] max-w-max";
-
-type ToolBadgeData =
-	| { kind: "workspace"; name: string }
-	| ({ kind: "attached-workspace" } & AttachedWorkspaceInfo)
-	| { kind: "mcp"; server: TypesGen.MCPServerConfig }
-	| { kind: "planning" };
-
-// Small `X` button rendered inside pill-style badges (attached
-// workspace, MCP server, planning indicator) to dismiss or disable
-// the badge without opening the `+` menu. Callers pass the action
-// handler and a descriptive aria-label.
-const BadgeDismissButton: FC<{
-	onClick: () => void;
-	ariaLabel: string;
-	isDisabled?: boolean;
-}> = ({ onClick, ariaLabel, isDisabled = false }) => (
-	<button
-		type="button"
-		onClick={onClick}
-		disabled={isDisabled}
-		className="group -mx-1 -my-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-content-secondary disabled:cursor-not-allowed disabled:opacity-50"
-		aria-label={ariaLabel}
-	>
-		<span className="inline-flex size-3.5 items-center justify-center rounded-full transition-colors group-hover:bg-surface-tertiary group-hover:text-content-primary">
-			<XIcon className="size-2.5!" />
-		</span>
-	</button>
-);
-
-const ToolBadge: FC<{
-	badge: ToolBadgeData;
-	onRemoveWorkspace?: () => void;
-	onRemoveMcp?: (serverId: string) => void;
-	onRemovePlanning?: () => void;
-	isDisabled?: boolean;
-	className?: string;
-	// The overflow popover auto-focuses badges; suppress the tooltip there.
-	disableTooltip?: boolean;
-}> = ({
-	badge,
-	onRemoveWorkspace,
-	onRemoveMcp,
-	onRemovePlanning,
-	isDisabled,
-	className,
-	disableTooltip,
-}) => {
-	const badgeCls = cn(
-		"inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-secondary px-2 py-0.5 text-xs font-medium text-content-secondary",
-		className,
-	);
-
-	if (badge.kind === "planning") {
-		return (
-			<span data-testid="planning-badge" className={badgeCls}>
-				<PencilIcon className="size-3" />
-				Planning
-				{onRemovePlanning && (
-					<BadgeDismissButton
-						onClick={onRemovePlanning}
-						ariaLabel="Disable plan mode"
-						isDisabled={isDisabled}
-					/>
-				)}
-			</span>
-		);
-	}
-
-	if (badge.kind === "attached-workspace") {
-		return (
-			<Tooltip>
-				<TooltipTrigger asChild>
-					<span
-						className={cn(
-							badgeCls,
-							"transition-colors hover:bg-surface-tertiary hover:text-content-primary",
-						)}
-					>
-						<Link
-							to={badge.route}
-							target="_blank"
-							rel="noreferrer"
-							className="inline-flex min-w-0 items-center gap-1 text-inherit no-underline"
-						>
-							{badge.statusIcon}
-							<span className="truncate">{badge.name}</span>
-						</Link>
-						{onRemoveWorkspace && (
-							<BadgeDismissButton
-								onClick={onRemoveWorkspace}
-								ariaLabel={`Remove workspace ${badge.name}`}
-							/>
-						)}
-					</span>
-				</TooltipTrigger>
-				{/* Hidden below md: touch focus would stick the tooltip open. */}
-				{!disableTooltip && (
-					<TooltipContent className="hidden md:block">
-						{badge.statusLabel}
-					</TooltipContent>
-				)}
-			</Tooltip>
-		);
-	}
-
-	if (badge.kind === "workspace") {
-		return (
-			<span className={badgeCls}>
-				<MonitorIcon className="size-3" />
-				<span className="truncate">{badge.name}</span>
-				{onRemoveWorkspace && (
-					<BadgeDismissButton
-						onClick={onRemoveWorkspace}
-						ariaLabel={`Remove workspace ${badge.name}`}
-					/>
-				)}
-			</span>
-		);
-	}
-
-	const isForceOn = badge.server.availability === "force_on";
-	return (
-		<span className={badgeCls}>
-			{badge.server.icon_url ? (
-				<ExternalImage
-					src={badge.server.icon_url}
-					alt=""
-					className="size-3 rounded-sm"
-				/>
-			) : (
-				<ServerIcon className="size-3" />
-			)}
-			{badge.server.display_name}
-			{!isForceOn && onRemoveMcp && (
-				<BadgeDismissButton
-					onClick={() => onRemoveMcp(badge.server.id)}
-					ariaLabel={`Remove ${badge.server.display_name}`}
-				/>
-			)}
-		</span>
-	);
+	fillWidth?: boolean;
+	highlightKey?: string;
 };
 
-export const AgentChatInput: FC<AgentChatInputProps> = ({
+type MCPServersMenuRowContentProps = {
+	activeCount: number;
+	isOpen?: boolean;
+};
+
+const MCPServersMenuRowContent: React.FC<MCPServersMenuRowContentProps> = ({
+	activeCount,
+	isOpen,
+}) => (
+	<>
+		<PlugIcon className="size-3.5 shrink-0" />
+		<span>MCP servers</span>
+		<span className="ml-auto">{activeCount} on</span>
+		<ChevronRightIcon
+			className={cn(
+				"size-icon-sm transition-transform",
+				isOpen && "rotate-180",
+			)}
+		/>
+	</>
+);
+
+type PlusMenuSubmenu = "workspace" | "mcp";
+
+// Below md, swapping the plus menu's views unmounts the focused control.
+// Move focus to its replacement so keyboard navigation can continue.
+const focusOnMount = (element: HTMLElement | null) => {
+	element?.focus();
+};
+
+type PlusMenuSubmenuPanelProps = {
+	onBack: () => void;
+	children: React.ReactNode;
+};
+
+const PlusMenuSubmenuPanel: React.FC<PlusMenuSubmenuPanelProps> = ({
+	onBack,
+	children,
+}) => (
+	<div className="p-0">
+		<button
+			ref={focusOnMount}
+			type="button"
+			onClick={onBack}
+			className="flex h-8 w-full cursor-pointer items-center gap-1.5 border-none bg-transparent px-1 text-xs text-content-secondary shadow-none transition-colors hover:text-content-primary"
+		>
+			<ArrowLeftIcon className="size-3.5 shrink-0" />
+			<span>Back</span>
+		</button>
+		<Separator className="my-1" />
+		{children}
+	</div>
+);
+
+export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	onSend,
 	placeholder = "Type a message...",
 	isDisabled,
 	isReadOnly = false,
+	lockWhileLoading = false,
 	isLoading,
+	showSendSpinner = isLoading,
 	inputRef,
 	initialValue,
 	initialEditorState,
@@ -378,9 +328,9 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 	hasModelOptions,
 	reasoningEffort,
 	onReasoningEffortChange,
-	planModeEnabled = false,
+	planModeEnabled,
 	onPlanModeToggle,
-	isModelCatalogLoading = false,
+	isModelCatalogLoading,
 	isStreaming = false,
 	onInterrupt,
 	isInterruptPending = false,
@@ -388,32 +338,38 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 	selectedWorkspaceId,
 	onWorkspaceChange,
 	chatOrganizationId,
+	chatProjectId,
 	isWorkspaceLoading,
+	showProjectActions = false,
 	queuedMessages = [],
 	onDeleteQueuedMessage,
 	onPromoteQueuedMessage,
-	isEditingHistoryMessage = false,
-	onCancelHistoryEdit,
+	onEditQueuedMessage,
+	onEndQueuedMessageEdit,
+	warning,
+	isChatPaused = false,
+	editingKind,
+	queuedMessageUnderEditID = null,
+	composerQueuedMessageID = null,
+	onCancelEdit,
 	userPromptHistory = [],
 	contextUsage,
-	onRefreshContext,
-	isRefreshingContext,
+	contextActions,
 	attachments = [],
 	onAttach,
 	onRemoveAttachment,
 	uploadStates,
 	previewUrls,
 	textContents,
+	workspaceUploads,
 	onTextPreview,
 	mcpServers,
 	selectedMCPServerIds,
 	onMCPSelectionChange,
-	onMCPAuthComplete,
 	workspaceSkills,
 	workspace,
 	workspaceAgent,
 	chatId,
-	sshCommand,
 	attachedWorkspace,
 	folder,
 	canConfigureAgentSetup,
@@ -422,7 +378,17 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 	unsupportedProviderNames = [],
 	aiGatewayDisabled,
 	slashCommands,
+	fillWidth = false,
+	highlightKey,
 }) => {
+	const isEditingMessage = editingKind !== undefined;
+	const enterSendsHead =
+		!isEditingMessage &&
+		queuedMessages.length > 0 &&
+		queuedMessages[0].id !== queuedMessageUnderEditID &&
+		canSendQueuedMessageNow(queuedMessages[0].busy_behavior) &&
+		!isPendingRowID(queuedMessages[0].id);
+	const warningId = useId();
 	const preferencesQuery = useQuery(preferenceSettings());
 	const sendShortcut = getAgentChatSendShortcut(
 		preferencesQuery.data?.agent_chat_send_shortcut,
@@ -433,14 +399,36 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 	const chatOrganization = organizations.find(
 		(organization) => organization.id === chatOrganizationId,
 	);
-	const showAgentSetupNotice =
-		aiGatewayDisabled ||
-		(canConfigureAgentSetup
-			? providerCount !== undefined &&
-				modelCount !== undefined &&
-				(providerCount === 0 || modelCount === 0)
-			: modelCount !== undefined && modelCount === 0);
+	const showAgentSetupNotice = shouldShowAgentSetupNotice({
+		isAdmin: canConfigureAgentSetup,
+		providerCount,
+		modelCount,
+		aiGatewayDisabled,
+	});
 	const internalRef = useRef<ChatMessageInputRef>(null);
+	useEffect(() => {
+		if (highlightKey !== undefined) {
+			internalRef.current?.focus();
+		}
+	}, [highlightKey]);
+	// Browsers treat any contenteditable focus as focus-visible, including
+	// autofocus, so only ring focus that arrived via Tab.
+	const lastInputWasTabRef = useRef(false);
+	const [isEditorKeyboardFocused, setIsEditorKeyboardFocused] = useState(false);
+	useEffect(() => {
+		const handleKeyDown = (event: KeyboardEvent) => {
+			lastInputWasTabRef.current = event.key === "Tab";
+		};
+		const handlePointerDown = () => {
+			lastInputWasTabRef.current = false;
+		};
+		document.addEventListener("keydown", handleKeyDown, true);
+		document.addEventListener("pointerdown", handlePointerDown, true);
+		return () => {
+			document.removeEventListener("keydown", handleKeyDown, true);
+			document.removeEventListener("pointerdown", handlePointerDown, true);
+		};
+	}, []);
 	const [previewImage, setPreviewImage] = useState<string | null>(null);
 	const [previewText, setPreviewText] = useState<string | null>(null);
 	const [previewTextFileName, setPreviewTextFileName] = useState<string | null>(
@@ -450,35 +438,18 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 		string | null
 	>(null);
 	const [plusMenuOpen, setPlusMenuOpen] = useState(false);
-	const [plusMenuView, setPlusMenuView] = useState<"main" | "workspace">(
+	const [plusMenuView, setPlusMenuView] = useState<"main" | PlusMenuSubmenu>(
 		"main",
 	);
+	// The submenu that Back closed, so the main view focuses its row.
+	const [lastPlusMenuSubmenu, setLastPlusMenuSubmenu] =
+		useState<PlusMenuSubmenu | null>(null);
 	const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
-	const { connectingServerId: mcpConnectingId, connect: connectMCPServer } =
-		useMCPOAuthFlow({
-			organizationId: chatOrganizationId,
-			onAuthComplete: onMCPAuthComplete,
-			onFlowSuccess: (serverID) => {
-				if (
-					onMCPSelectionChange &&
-					selectedMCPServerIds &&
-					mcpServers?.some(
-						(server) => server.id === serverID && server.enabled,
-					) &&
-					!selectedMCPServerIds.includes(serverID)
-				) {
-					onMCPSelectionChange([...selectedMCPServerIds, serverID]);
-				}
-			},
-		});
-	const [mcpDisconnectTarget, setMcpDisconnectTarget] =
-		useState<TypesGen.MCPServerConfig | null>(null);
-	const queryClient = useQueryClient();
-	const mcpDisconnectMutation = useMutation(
-		disconnectMCPServerOAuth2(queryClient),
-	);
+	const [mcpMenuOpen, setMcpMenuOpen] = useState(false);
+	const navigate = useNavigate();
+	const location = useLocation();
 
-	const [hasFileReferences, setHasFileReferences] = useState(false);
+	const [hasChips, setHasChips] = useState(false);
 	const [cycleIndex, setCycleIndex] = useState<number | null>(null);
 	const [cycleSavedDraft, setCycleSavedDraft] = useState<string | null>(null);
 	const cycleHistorySnapshotRef = useRef<readonly string[] | null>(null);
@@ -505,7 +476,7 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 		previousRemountKeyRef.current = remountKey;
 		// Inlined resetPromptCycle body. Calling resetPromptCycle directly
 		// would force it into the dep array; the React Compiler stabilises
-		// callbacks but biome's react-hooks lint does not.
+		// callbacks but the exhaustive-deps lint does not.
 		setCycleIndex(null);
 		setCycleSavedDraft(null);
 		cycleHistorySnapshotRef.current = null;
@@ -514,20 +485,18 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 	}, [remountKey]);
 
 	const speech = useSpeechRecognition();
-	const [preRecordingValue, setPreRecordingValue] = useState<string>("");
+	// The draft, including skill chips, as it was when recording started.
+	const [preRecordingState, setPreRecordingState] = useState<string | null>(
+		null,
+	);
 
 	useEffect(() => {
-		if (!speech.isRecording) return;
-		const editor = internalRef.current;
-		if (!editor) return;
-		editor.clear();
-		const combined = preRecordingValue
-			? `${preRecordingValue} ${speech.transcript}`
-			: speech.transcript;
-		if (combined) {
-			editor.insertText(combined);
-		}
-	}, [speech.transcript, speech.isRecording, preRecordingValue]);
+		if (!speech.isRecording || preRecordingState === null) return;
+		internalRef.current?.restoreEditorState(
+			preRecordingState,
+			speech.transcript,
+		);
+	}, [speech.transcript, speech.isRecording, preRecordingState]);
 
 	// Forward a stable delegating handle to the parent-supplied inputRef.
 	// Delegates lazily to internalRef.current so methods see the current
@@ -542,6 +511,15 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 			focus: () => internalRef.current?.focus(),
 			getValue: () => internalRef.current?.getValue() ?? "",
 			addFileReference: (ref) => internalRef.current?.addFileReference(ref),
+			insertSkill: (source, name) =>
+				internalRef.current?.insertSkill(source, name),
+			removeSkills: (sources) => internalRef.current?.removeSkills(sources),
+			getEditorState: () => internalRef.current?.getEditorState() ?? "",
+			restoreEditorState: (serializedEditorState, appendText) =>
+				internalRef.current?.restoreEditorState(
+					serializedEditorState,
+					appendText,
+				),
 			getContentParts: () => internalRef.current?.getContentParts() ?? [],
 		}),
 		[],
@@ -558,28 +536,6 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 		}
 	};
 
-	const handleMcpDisconnectConfirm = () => {
-		if (!mcpDisconnectTarget) {
-			return;
-		}
-		const name = mcpDisconnectTarget.display_name;
-		mcpDisconnectMutation.mutate(mcpDisconnectTarget.id, {
-			onSuccess: (response) => {
-				setMcpDisconnectTarget(null);
-				if (response.token_revocation_error) {
-					toast.warning(`Disconnected ${name}.`, {
-						description: response.token_revocation_error,
-					});
-				} else {
-					toast.success(`Disconnected ${name}.`);
-				}
-			},
-			onError: (error) => {
-				toast.error(getErrorMessage(error, `Failed to disconnect ${name}.`));
-			},
-		});
-	};
-
 	// Only a chat-bound workspace counts: an unbound selection (new chat
 	// form, or a picked workspace before the first send) has no pinned
 	// context to resolve, so treating it as a workspace would leave the
@@ -591,222 +547,149 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 	);
 	const canUseWorkspacePicker =
 		Boolean(onWorkspaceChange) && !isWorkspaceLoading;
-	const linkedWorkspaceId = workspace?.id ?? attachedWorkspace?.id;
-
-	const shouldShowSelectedWorkspaceBadge = selectedWorkspace
-		? selectedWorkspace.id !== linkedWorkspaceId
-		: false;
-
 	const enabledMcpServers = mcpServers?.filter((s) => s.enabled) ?? [];
-	const activeMcpServers = enabledMcpServers.filter(
-		(s) =>
-			(s.availability === "force_on" || selectedMCPServerIds?.includes(s.id)) &&
-			!(s.auth_type === "oauth2" && !s.auth_connected),
+	const activeMcpServers = getActiveMCPServers(
+		enabledMcpServers,
+		selectedMCPServerIds,
 	);
 
-	const badgeContainerRef = useRef<HTMLDivElement>(null);
-
-	const [overflowPopoverOpen, setOverflowPopoverOpen] = useState(false);
-	const shouldOverflowPlanningBadge =
-		planModeEnabled && contextUsage !== undefined;
-
-	let workspacePillBadge: ToolBadgeData | undefined;
-	if (workspace && workspaceAgent && chatId) {
-		workspacePillBadge = attachedWorkspace
-			? { kind: "attached-workspace", ...attachedWorkspace }
-			: { kind: "workspace", name: workspace.name };
-	}
-
-	// Ordered list of active tool badge data so we can determine
-	// which ones ended up in the overflow popover.
-	const allBadges: ToolBadgeData[] = [];
-	if (shouldOverflowPlanningBadge) {
-		allBadges.push({ kind: "planning" });
-	}
-	if (workspacePillBadge) {
-		allBadges.push(workspacePillBadge);
-	} else if (attachedWorkspace) {
-		allBadges.push({ kind: "attached-workspace", ...attachedWorkspace });
-	}
-	if (shouldShowSelectedWorkspaceBadge && selectedWorkspace) {
-		allBadges.push({ kind: "workspace", name: selectedWorkspace.name });
-	}
-	for (const s of activeMcpServers) {
-		allBadges.push({ kind: "mcp", server: s });
-	}
-
-	const overflowCount = useOverflowCount(badgeContainerRef, allBadges.length);
-	const visibleCount = Math.max(0, allBadges.length - overflowCount);
-	const overflowBadges = allBadges.slice(visibleCount);
-
-	const handleRemoveWorkspace = () => onWorkspaceChange?.(null);
-	const removeWorkspaceHandler = onWorkspaceChange
-		? handleRemoveWorkspace
+	const handleRemoveWorkspace = onWorkspaceChange
+		? () => onWorkspaceChange(null)
 		: undefined;
-	const handleRemoveMcp = (serverId: string) =>
-		handleMcpToggle(serverId, false);
+
+	const closePlusMenuSubmenu = (submenu: PlusMenuSubmenu) => {
+		setLastPlusMenuSubmenu(submenu);
+		setPlusMenuView("main");
+	};
+	const plusMenuRowRef = (submenu: PlusMenuSubmenu) =>
+		lastPlusMenuSubmenu === submenu ? focusOnMount : undefined;
+
+	const handleManageConnections = () => {
+		setMcpMenuOpen(false);
+		setPlusMenuOpen(false);
+		setPlusMenuView("main");
+		navigate("/agents/settings/mcp-connections", {
+			state: {
+				from: location.pathname + location.search,
+				organizationId: chatOrganizationId,
+			},
+		});
+	};
+	const mcpMenuContent = (
+		<MCPServersMenuContent
+			servers={enabledMcpServers}
+			selectedServerIds={selectedMCPServerIds}
+			isDisabled={isDisabled}
+			onToggle={handleMcpToggle}
+			onManageConnections={handleManageConnections}
+		/>
+	);
+
+	let plusMenuSubmenuPanel: React.ReactNode = null;
+	if (plusMenuView === "mcp") {
+		plusMenuSubmenuPanel = (
+			<PlusMenuSubmenuPanel onBack={() => closePlusMenuSubmenu("mcp")}>
+				{mcpMenuContent}
+			</PlusMenuSubmenuPanel>
+		);
+	} else if (plusMenuView === "workspace") {
+		plusMenuSubmenuPanel = (
+			<PlusMenuSubmenuPanel onBack={() => closePlusMenuSubmenu("workspace")}>
+				<WorkspacePickerList
+					workspaceOptions={workspaceOptions}
+					selectedWorkspaceId={selectedWorkspaceId}
+					chatOrganizationId={chatOrganizationId}
+					onSelect={(id) => {
+						onWorkspaceChange?.(id);
+						setPlusMenuOpen(false);
+					}}
+				/>
+			</PlusMenuSubmenuPanel>
+		);
+	}
 
 	const handlePlanModeToggle = () => {
-		onPlanModeToggle?.(!planModeEnabled);
+		onPlanModeToggle(!planModeEnabled);
 		setPlusMenuOpen(false);
 	};
 
-	const handleDisablePlanMode = () => onPlanModeToggle?.(false);
+	const handleDisablePlanMode = () => onPlanModeToggle(false);
 
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [composerElement, setComposerElement] = useState<HTMLDivElement | null>(
 		null,
 	);
-	useEffect(() => {
-		if (!composerElement) return;
-		// Radix popover wrappers are fixed-positioned, so their
-		// inset values need to be in layout-viewport coordinates.
-		// The visual viewport can be offset inside the layout
-		// viewport when the mobile keyboard is open. Treat
-		// `visualViewport.offsetTop` as a clamp only when it yields
-		// a positive height, since mobile WebKit can report mixed
-		// coordinate systems while the keyboard is settling.
-		const viewport = globalThis.visualViewport;
-		const root = document.documentElement;
-		const fixedProbe = document.createElement("div");
-		Object.assign(fixedProbe.style, {
-			position: "fixed",
-			bottom: "0",
-			left: "0",
-			width: "0",
-			height: "0",
-			pointerEvents: "none",
-			visibility: "hidden",
-		});
-		document.body.appendChild(fixedProbe);
-		const composerGap = 8;
-		const viewportPadding = 16;
-		const minimumMenuHeight = 96;
-		const update = () => {
-			const rect = composerElement.getBoundingClientRect();
-			const fixedViewportBottom = fixedProbe.getBoundingClientRect().bottom;
-			const visibleViewportTop = viewport?.offsetTop ?? 0;
-			const bottom = Math.max(0, fixedViewportBottom - rect.bottom);
-			// Keep the dropdown's bottom edge above the software keyboard,
-			// which covers the bottom of the layout viewport without moving
-			// fixed-positioned elements.
-			const keyboardInset = viewport
-				? Math.max(
-						0,
-						fixedViewportBottom - (viewport.offsetTop + viewport.height),
-					)
-				: 0;
-			const aboveComposerBottom = Math.max(
-				0,
-				fixedViewportBottom - rect.top + composerGap,
-				keyboardInset + composerGap,
-			);
-			const dropdownBottomEdgeTop = fixedViewportBottom - aboveComposerBottom;
-			const maxHeightCandidates = [
-				dropdownBottomEdgeTop - visibleViewportTop - viewportPadding,
-				dropdownBottomEdgeTop - viewportPadding,
-			].filter((height) => height > 0);
-			const aboveComposerMaxHeight = Math.max(
-				minimumMenuHeight,
-				maxHeightCandidates.length > 0 ? Math.min(...maxHeightCandidates) : 0,
-			);
-			root.style.setProperty("--mobile-dropdown-bottom", `${bottom}px`);
-			root.style.setProperty("--mobile-dropdown-left", `${rect.left}px`);
-			root.style.setProperty("--mobile-dropdown-width", `${rect.width}px`);
-			root.style.setProperty(
-				"--mobile-dropdown-above-composer-bottom",
-				`${aboveComposerBottom}px`,
-			);
-			root.style.setProperty(
-				"--mobile-dropdown-above-composer-max-height",
-				`${aboveComposerMaxHeight}px`,
-			);
-		};
-		const animationFrameIDs = new Set<number>();
-		const timeoutIDs = new Set<ReturnType<typeof setTimeout>>();
-		const cancelScheduledUpdates = () => {
-			for (const id of animationFrameIDs) {
-				cancelAnimationFrame(id);
+	useChatDropdownPosition(composerElement);
+
+	// Workspace uploads eagerly write bytes into the workspace, so a
+	// disabled (read-only) composer must not route files to them. The
+	// same holds while a send is pending: the post-send reset would drop
+	// the chip after the bytes already landed in the workspace.
+	const workspaceAttachBlockedBySend =
+		isLoading && workspaceUploads?.onAttach !== undefined;
+	const onWorkspaceAttach =
+		isDisabled || isLoading ? undefined : workspaceUploads?.onAttach;
+
+	// Splits files between the attachment pipeline and the workspace
+	// upload path by declared MIME type. Unknown or octet-stream files
+	// stay on the attachment path where the server classifies bytes.
+	// Returns whether any file was routed.
+	const routeFiles = (files: File[]): boolean => {
+		const attachable: File[] = [];
+		const forWorkspace: File[] = [];
+		const rejected: File[] = [];
+		// Workspace-routable files that arrived while the workspace
+		// upload feature is wired but currently unavailable (no
+		// connected agent, read-only composer, pending send). They need
+		// a workspace, not a different file type, so they get their own
+		// toast.
+		const workspaceRequired: File[] = [];
+		for (const file of files) {
+			if (onWorkspaceAttach && shouldRouteFileToWorkspace(file)) {
+				forWorkspace.push(file);
+			} else if (isChatAttachmentFile(file)) {
+				attachable.push(file);
+			} else if (workspaceUploads && shouldRouteFileToWorkspace(file)) {
+				workspaceRequired.push(file);
+			} else {
+				rejected.push(file);
 			}
-			animationFrameIDs.clear();
-			for (const id of timeoutIDs) {
-				clearTimeout(id);
-			}
-			timeoutIDs.clear();
-		};
-		const queueAnimationFrame = (callback: () => void) => {
-			const id = requestAnimationFrame(() => {
-				animationFrameIDs.delete(id);
-				callback();
-			});
-			animationFrameIDs.add(id);
-		};
-		const scheduleUpdate = () => {
-			cancelScheduledUpdates();
-			update();
-			// Mobile WebKit can finish keyboard panning after focus and
-			// input events. Re-read geometry after the viewport settles so
-			// the first slash-menu render is not stuck under the composer.
-			queueAnimationFrame(() => {
-				update();
-				queueAnimationFrame(update);
-			});
-			for (const delay of [50, 150, 300]) {
-				const id = setTimeout(() => {
-					timeoutIDs.delete(id);
-					update();
-				}, delay);
-				timeoutIDs.add(id);
-			}
-		};
-		scheduleUpdate();
-		const ro = new ResizeObserver(scheduleUpdate);
-		ro.observe(composerElement);
-		addEventListener("resize", scheduleUpdate);
-		addEventListener("scroll", scheduleUpdate, { passive: true });
-		addEventListener("focusin", scheduleUpdate);
-		addEventListener("focusout", scheduleUpdate);
-		composerElement.addEventListener("input", scheduleUpdate);
-		composerElement.addEventListener("keyup", scheduleUpdate);
-		document.addEventListener("selectionchange", scheduleUpdate);
-		viewport?.addEventListener("resize", scheduleUpdate);
-		viewport?.addEventListener("scroll", scheduleUpdate);
-		viewport?.addEventListener("scrollend", scheduleUpdate);
-		return () => {
-			ro.disconnect();
-			cancelScheduledUpdates();
-			removeEventListener("resize", scheduleUpdate);
-			removeEventListener("scroll", scheduleUpdate);
-			removeEventListener("focusin", scheduleUpdate);
-			removeEventListener("focusout", scheduleUpdate);
-			composerElement.removeEventListener("input", scheduleUpdate);
-			composerElement.removeEventListener("keyup", scheduleUpdate);
-			document.removeEventListener("selectionchange", scheduleUpdate);
-			viewport?.removeEventListener("resize", scheduleUpdate);
-			viewport?.removeEventListener("scroll", scheduleUpdate);
-			viewport?.removeEventListener("scrollend", scheduleUpdate);
-			fixedProbe.remove();
-			root.style.removeProperty("--mobile-dropdown-bottom");
-			root.style.removeProperty("--mobile-dropdown-left");
-			root.style.removeProperty("--mobile-dropdown-width");
-			root.style.removeProperty("--mobile-dropdown-above-composer-bottom");
-			root.style.removeProperty("--mobile-dropdown-above-composer-max-height");
-		};
-	}, [composerElement]);
+		}
+		if (workspaceRequired.length > 0) {
+			toast.error(
+				workspaceAttachBlockedBySend
+					? workspaceUploadPendingSendMessage
+					: (workspaceUploads?.unavailableMessage ??
+							workspaceRequiredAttachmentMessage),
+			);
+		}
+		if (rejected.length > 0) {
+			toast.error(
+				`Unsupported file type: ${rejected.map((file) => file.name).join(", ")}`,
+			);
+		}
+		if (attachable.length === 0 && forWorkspace.length === 0) {
+			return false;
+		}
+		resetPromptCycle();
+		if (attachable.length > 0) {
+			onAttach?.(attachable);
+		}
+		if (forWorkspace.length > 0) {
+			onWorkspaceAttach?.(forWorkspace);
+		}
+		return true;
+	};
 
 	const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-		if (e.target.files && onAttach) {
-			resetPromptCycle();
-			onAttach(Array.from(e.target.files));
+		if (e.target.files?.length) {
+			routeFiles(Array.from(e.target.files));
 		}
 		// Reset so the same file can be selected again.
 		e.target.value = "";
 	};
 
-	const handleFilePaste = (file: File) => {
-		resetPromptCycle();
-		onAttach?.([file]);
-	};
+	const handleFilePaste = (file: File) => routeFiles([file]);
 
 	const handleInlineText = (file: File, nextContent?: string) => {
 		const content = nextContent ?? textContents?.get(file);
@@ -821,14 +704,14 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 	const handleTextPreview = (
 		content: string,
 		fileName: string,
-		mediaType?: string,
+		mediaType: string,
 	) => {
 		if (onTextPreview) {
 			onTextPreview(content, fileName, mediaType);
 		} else {
 			setPreviewText(content);
 			setPreviewTextFileName(fileName);
-			setPreviewTextMediaType(mediaType ?? null);
+			setPreviewTextMediaType(mediaType);
 		}
 	};
 
@@ -851,29 +734,24 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 	const handleDrop = (e: React.DragEvent) => {
 		e.preventDefault();
 		setIsDragging(false);
-		if (!onAttach || !e.dataTransfer.files.length) return;
-		const attachable = Array.from(e.dataTransfer.files).filter(
-			isChatAttachmentFile,
-		);
-		if (attachable.length === 0) return;
-		resetPromptCycle();
-		onAttach(attachable);
+		if (!e.dataTransfer.files.length) return;
+		routeFiles(Array.from(e.dataTransfer.files));
 	};
 
 	// Track whether the editor has content so we can gate the
 	// send button without a controlled value prop.
 	const [hasContent, setHasContent] = useState(() =>
-		Boolean(initialValue?.trim()),
+		Boolean(initialValue.trim()),
 	);
 
 	const [invisibleCharCount, setInvisibleCharCount] = useState(() =>
-		countInvisibleCharacters(initialValue ?? ""),
+		countInvisibleCharacters(initialValue),
 	);
 
 	const handleContentChange = (
 		content: string,
 		serializedEditorState: string,
-		hasRefs: boolean,
+		hasChipsInEditor: boolean,
 	) => {
 		// Lexical fires onChange synchronously from editor.setValue().
 		// While cycling, compare incoming content to currentCycleValueRef,
@@ -886,32 +764,44 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 			resetPromptCycle();
 		}
 		setHasContent(Boolean(content.trim()));
-		setHasFileReferences(hasRefs);
+		setHasChips(hasChipsInEditor);
 		setInvisibleCharCount(countInvisibleCharacters(content));
-		onContentChange?.(content, serializedEditorState, hasRefs);
+		onContentChange(content, serializedEditorState, hasChipsInEditor);
 	};
 
-	// Re-focus the editor after a send completes (isLoading goes
-	// from true → false) so the user can immediately type again.
+	// A locked editor loses focus during the request, so re-focus it after
+	// a send completes.
 	const prevIsLoadingRef = useRef(isLoading);
 	useEffect(() => {
 		const wasLoading = prevIsLoadingRef.current;
 		prevIsLoadingRef.current = isLoading;
-		if (wasLoading && !isLoading && !isMobileViewport()) {
+		if (lockWhileLoading && wasLoading && !isLoading && !isMobileViewport()) {
 			internalRef.current?.focus();
 		}
-	}, [isLoading]);
-	const hasActiveUploads = attachments.some((file) =>
-		isUploadInProgress(uploadStates?.get(file)),
-	);
-	const hasUploadedAttachments = attachments.some(
-		(f) => uploadStates?.get(f)?.status === "uploaded",
-	);
+	}, [isLoading, lockWhileLoading]);
+	const workspaceUploadEntries = workspaceUploads?.uploads ?? [];
+	const hasActiveUploads =
+		attachments.some((file) => isUploadInProgress(uploadStates?.get(file))) ||
+		workspaceUploadEntries.some(isWorkspaceUploadInProgress);
+	// Deferred workspace entries upload during submit, so they count as
+	// sendable content just like finished uploads. In deferred mode
+	// failed entries stay sendable too: the next send re-uploads them
+	// against the fresh chat.
+	const hasUploadedAttachments =
+		attachments.some((f) => uploadStates?.get(f)?.status === "uploaded") ||
+		workspaceUploadEntries.some(
+			(upload) =>
+				upload.status === "uploaded" ||
+				upload.status === "deferred" ||
+				(workspaceUploads?.deferred === true && upload.status === "error"),
+		);
 	const hasDraftContext =
-		hasContent || attachments.length > 0 || hasFileReferences;
+		hasContent ||
+		attachments.length > 0 ||
+		workspaceUploadEntries.length > 0 ||
+		hasChips;
 	const isComposerEffectivelyEmpty = !hasDraftContext;
-	const hasSendableContent =
-		hasContent || hasUploadedAttachments || hasFileReferences;
+	const hasSendableContent = hasContent || hasUploadedAttachments || hasChips;
 	const canSend =
 		!isDisabled &&
 		!isReadOnly &&
@@ -919,20 +809,19 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 		hasModelOptions &&
 		hasSendableContent &&
 		!hasActiveUploads;
-	const handleSubmit = () => {
+	const submit = (busyBehavior?: TypesGen.ChatBusyBehavior) => {
 		const text = internalRef.current?.getValue()?.trim() ?? "";
 
-		// If the input is empty and there are queued messages,
-		// promote the first one instead of submitting.
 		if (
+			!busyBehavior &&
 			!text &&
 			!hasUploadedAttachments &&
-			!hasFileReferences &&
+			!hasChips &&
 			!isDisabled &&
 			!isReadOnly &&
 			!isLoading &&
 			!hasActiveUploads &&
-			queuedMessages.length > 0 &&
+			enterSendsHead &&
 			onPromoteQueuedMessage
 		) {
 			void onPromoteQueuedMessage(queuedMessages[0].id);
@@ -940,7 +829,7 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 		}
 
 		if (
-			(!text && !hasUploadedAttachments && !hasFileReferences) ||
+			(!text && !hasUploadedAttachments && !hasChips) ||
 			isDisabled ||
 			isReadOnly ||
 			isLoading ||
@@ -950,40 +839,49 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 			return;
 		}
 
-		onSend(text);
+		onSend(text, busyBehavior);
 		resetPromptCycle();
 		if (!isMobileViewport()) {
 			internalRef.current?.focus();
 		}
 	};
+	const handleSubmit = () => submit();
+	const offersSendAfterTurn = isStreaming && !isEditingMessage;
+	const handleSubmitAfterTurn = () => submit("queue");
 	const handleStartRecording = () => {
 		resetPromptCycle();
-		setPreRecordingValue(internalRef.current?.getValue()?.trim() ?? "");
+		setPreRecordingState(internalRef.current?.getEditorState() ?? null);
 		speech.start();
 	};
 
 	const handleAcceptRecording = () => {
 		speech.stop();
+		if (!isMobileViewport()) {
+			internalRef.current?.focus();
+		}
 	};
 
 	const handleCancelRecording = () => {
-		const original = preRecordingValue;
 		speech.cancel();
 		const editor = internalRef.current;
 		if (editor) {
-			editor.clear();
-			if (original) {
-				editor.insertText(original);
+			if (preRecordingState !== null) {
+				editor.restoreEditorState(preRecordingState);
+			}
+			if (!isMobileViewport()) {
+				editor.focus();
 			}
 		}
-		setPreRecordingValue("");
+		setPreRecordingState(null);
 	};
 
 	const handleComposerKeyDown = (e: React.KeyboardEvent) => {
-		if (e.key === "Escape") {
-			if (isEditingHistoryMessage) {
+		// React bubbles keydown from portaled popovers (MCP servers, model
+		// selector) through the composer; Escape there only closes the popover.
+		if (e.key === "Escape" && e.currentTarget.contains(e.target as Node)) {
+			if (isEditingMessage) {
 				e.preventDefault();
-				onCancelHistoryEdit?.();
+				onCancelEdit?.();
 			} else if (isStreaming && onInterrupt && !isInterruptPending) {
 				e.preventDefault();
 				onInterrupt();
@@ -1010,7 +908,7 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 		// streaming so the user can prepare the next prompt. Escape is
 		// cycle-aware so it does not accidentally interrupt streaming.
 		const isPromptCyclingSuppressed =
-			isEditingHistoryMessage || isReadOnly || isLoading;
+			isEditingMessage || isReadOnly || isLoading;
 		if (isPromptCyclingSuppressed) {
 			return;
 		}
@@ -1073,37 +971,66 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 		applyCycleValue(nextPrompt);
 	};
 
-	const sendButtonLabel = isEditingHistoryMessage ? "Save Edit" : "Send";
-	const sendShortcutLabel =
-		sendShortcut === MODIFIER_AGENT_CHAT_SEND_SHORTCUT
-			? "Cmd/Ctrl+Enter"
-			: "Enter";
-	const sendButtonKeyShortcuts =
-		sendShortcut === MODIFIER_AGENT_CHAT_SEND_SHORTCUT
-			? "Control+Enter Meta+Enter"
-			: "Enter";
+	const sendButtonLabel = isEditingMessage ? "Save edit" : "Send";
+	// Stop and the send button are mutually exclusive while streaming; a
+	// non-empty draft or a live recording selects the send button. A live
+	// recording also takes precedence over history editing. A queued edit
+	// does not start a turn, so it takes the slot like a draft.
+	const draftOccupiesSlot =
+		hasSendableContent || hasActiveUploads || speech.isRecording;
+	const editingHoldsStop = editingKind === "history" && !speech.isRecording;
+	const canShowProjectActions =
+		showProjectActions &&
+		!isReadOnly &&
+		!isLoading &&
+		!isDisabled &&
+		hasModelOptions &&
+		!aiGatewayDisabled;
+	const showStopButton =
+		isStreaming &&
+		onInterrupt !== undefined &&
+		(!draftOccupiesSlot || editingHoldsStop);
+	const showSendButton =
+		!isStreaming || (draftOccupiesSlot && !editingHoldsStop);
 
 	const content = (
 		<div
 			className={cn(
-				"mx-auto w-full pb-0 sm:pb-4",
-				chatWidthClass(chatFullWidth),
-				isEditingHistoryMessage && "pt-1",
+				"mx-auto w-full",
+				fillWidth
+					? "max-w-full"
+					: [chatWidthClass(chatFullWidth), "pb-0 sm:pb-4"],
+				isEditingMessage && "pt-1",
 			)}
 		>
+			{canShowProjectActions && chatOrganizationId && chatProjectId && (
+				<ProjectSkillActions
+					organizationId={chatOrganizationId}
+					projectId={chatProjectId}
+					onInvoke={(name) => internalRef.current?.insertSkill("project", name)}
+				/>
+			)}
 			{queuedMessages.length > 0 && (
 				<QueuedMessagesList
 					messages={queuedMessages}
-					onDelete={(id) => onDeleteQueuedMessage?.(id)}
-					onPromote={(id) => onPromoteQueuedMessage?.(id)}
+					onDelete={onDeleteQueuedMessage}
+					onPromote={onPromoteQueuedMessage}
+					onEdit={onEditQueuedMessage}
+					onEndEdit={onEndQueuedMessageEdit}
+					isChatPaused={isChatPaused}
+					queuedMessageUnderEditID={queuedMessageUnderEditID}
+					composerQueuedMessageID={composerQueuedMessageID}
+					sendShortcutHint={
+						enterSendsHead ? (
+							<QueuedMessageSendShortcutHint sendShortcut={sendShortcut} />
+						) : undefined
+					}
 					className="mb-2"
 				/>
 			)}
 			{showAgentSetupNotice && (
 				<div className="relative z-0 -mb-10">
-					{(aiGatewayDisabled ||
-						(providerCount !== undefined && modelCount !== undefined)) &&
-					canConfigureAgentSetup ? (
+					{canConfigureAgentSetup ? (
 						<AgentSetupNotice
 							isAdmin
 							providerCount={providerCount ?? 0}
@@ -1128,32 +1055,69 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 				ref={setComposerElement}
 				data-testid="chat-composer"
 				className={cn(
-					"relative z-10 rounded-2xl bg-surface-secondary sm:bg-surface-secondary/45 p-1 shadow-xs has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-content-link/40",
+					"relative z-10 rounded-2xl bg-surface-secondary sm:bg-surface-secondary/45 p-1 shadow-xs",
+					isEditorKeyboardFocused && "ring-2 ring-content-link",
 					showAgentSetupNotice && "sm:bg-surface-secondary",
 					isDragging && "ring-2 ring-content-link/40",
-					isEditingHistoryMessage &&
-						"shadow-[0_0_0_2px_hsla(var(--border-warning),0.6)]",
+					(isEditingMessage || warning) && "shadow-(--shadow-border-warning)",
 				)}
 				onKeyDown={handleComposerKeyDown}
+				onFocus={(event) => {
+					if (
+						event.target instanceof HTMLElement &&
+						event.target.isContentEditable
+					) {
+						setIsEditorKeyboardFocused(lastInputWasTabRef.current);
+					}
+				}}
+				onBlur={(event) => {
+					if (
+						event.target instanceof HTMLElement &&
+						event.target.isContentEditable
+					) {
+						setIsEditorKeyboardFocused(false);
+					}
+				}}
 				onDragOver={onAttach ? handleDragOver : undefined}
 				onDragLeave={onAttach ? handleDragLeave : undefined}
 				onDrop={onAttach ? handleDrop : undefined}
 			>
-				{isEditingHistoryMessage && (
-					<div className="flex items-center justify-between border-b border-border-default/70 px-3 py-1.5">
-						<span className="flex items-center gap-1.5 text-xs font-medium text-content-warning">
+				{highlightKey !== undefined && (
+					<span
+						key={highlightKey}
+						aria-hidden="true"
+						className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 ring-2 ring-content-link animate-flash"
+					/>
+				)}
+				{warning && (
+					<div
+						id={warningId}
+						className="flex items-start gap-1.5 border-b border-border/70 px-3 py-1.5 text-xs text-content-warning"
+					>
+						<TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+						{warning}
+					</div>
+				)}
+				{isEditingMessage && (
+					<div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5">
+						<span className="flex items-center gap-1.5 text-xs text-content-warning">
 							<PencilIcon className="size-3.5" />
-							Editing will delete all subsequent messages and restart the
-							conversation here.
+							{editingKind === "queued"
+								? "Editing a queued message. It is not sent until you save or cancel."
+								: "Editing will delete all subsequent messages and restart the conversation here."}
 						</span>
 						<Button
 							type="button"
 							variant="subtle"
 							size="icon"
-							aria-label="Cancel editing"
-							onClick={onCancelHistoryEdit}
+							aria-label={
+								editingKind === "queued" && isChatPaused
+									? "Cancel edit and send unchanged"
+									: "Cancel editing"
+							}
+							onClick={onCancelEdit}
 							disabled={isLoading}
-							className="size-6 rounded text-content-warning hover:text-content-primary"
+							className="size-6 rounded text-border-warning hover:text-content-primary"
 						>
 							<XIcon className="size-3.5" />
 						</Button>
@@ -1171,12 +1135,22 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 						onInlineText={handleInlineText}
 					/>
 				)}
+				{workspaceUploads && (
+					<WorkspaceUploadPreview
+						uploads={workspaceUploads.uploads}
+						onRemove={workspaceUploads.onRemove}
+					/>
+				)}
 				<ChatMessageInput
 					ref={internalRef}
 					onFilePaste={onAttach ? handleFilePaste : undefined}
+					acceptFilePasteWhileDisabled={
+						lockWhileLoading && isLoading && !isReadOnly
+					}
 					onPaste={resetPromptCycle}
 					aria-label="Chat message"
-					className="min-h-[60px] sm:min-h-24 w-full resize-none bg-transparent px-3 py-2 font-sans text-[13px] leading-relaxed text-content-primary placeholder:text-content-secondary disabled:cursor-not-allowed disabled:opacity-70"
+					aria-describedby={warning ? warningId : undefined}
+					className="min-h-15 sm:min-h-24 w-full resize-none bg-transparent px-3 py-2 font-sans text-[13px] leading-relaxed text-content-primary placeholder:text-content-secondary disabled:cursor-not-allowed disabled:opacity-70"
 					placeholder={placeholder}
 					initialValue={initialValue}
 					initialEditorState={initialEditorState}
@@ -1184,11 +1158,17 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 					onChange={handleContentChange}
 					onKeyDown={handleEditorKeyDown}
 					onEnter={handleSubmit}
+					onSendAfterTurn={
+						offersSendAfterTurn ? handleSubmitAfterTurn : undefined
+					}
 					sendShortcut={sendShortcut}
-					disabled={isReadOnly || isLoading}
+					// An unlocked editor stays editable while isLoading, and
+					// submit sends nothing then.
+					disabled={isReadOnly || (lockWhileLoading && isLoading)}
 					hasWorkspace={hasSkillsWorkspace}
+					organizationId={chatOrganizationId}
+					projectId={chatProjectId}
 					workspaceSkills={workspaceSkills}
-					autoFocus
 					slashCommands={slashCommands}
 					skillsMenuAnchor={composerElement}
 				/>
@@ -1212,13 +1192,19 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 						</Alert>
 					</div>
 				)}
-				{/* Hidden file input for attaching any server-accepted file type. */}
+				{/* Hidden file input for attaching files. When workspace
+				uploads are wired, every file type stays selectable even
+				while no workspace is ready: iOS silently greys out
+				filtered types, so routeFiles explains the refusal. */}
 				{onAttach && (
 					<input
 						ref={fileInputRef}
 						type="file"
+						data-testid="chat-attachment-file-input"
 						multiple
-						accept={chatAttachmentAcceptAttribute}
+						accept={
+							workspaceUploads ? undefined : chatAttachmentAcceptAttribute
+						}
 						onChange={handleFileSelect}
 						className="hidden"
 					/>
@@ -1232,7 +1218,11 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 							open={plusMenuOpen}
 							onOpenChange={(open) => {
 								setPlusMenuOpen(open);
-								if (!open) setPlusMenuView("main");
+								setLastPlusMenuSubmenu(null);
+								if (!open) {
+									setPlusMenuView("main");
+									setMcpMenuOpen(false);
+								}
 							}}
 						>
 							{" "}
@@ -1255,29 +1245,10 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 							<PopoverContent
 								side="bottom"
 								align="start"
-								className="mobile-full-width-dropdown mobile-full-width-dropdown-bottom w-auto min-w-[200px] p-1"
+								className="mobile-full-width-dropdown mobile-full-width-dropdown-bottom w-auto min-w-50 p-1"
 							>
-								{plusMenuView === "workspace" ? (
-									<div className="p-0">
-										<button
-											type="button"
-											onClick={() => setPlusMenuView("main")}
-											className="flex h-8 w-full cursor-pointer items-center gap-1.5 border-none bg-transparent px-1 text-xs text-content-secondary shadow-none transition-colors hover:text-content-primary"
-										>
-											<ArrowLeftIcon className="size-3.5 shrink-0" />
-											<span>Back</span>
-										</button>
-										<Separator className="my-1" />
-										<WorkspacePickerList
-											workspaceOptions={workspaceOptions}
-											selectedWorkspaceId={selectedWorkspaceId}
-											chatOrganizationId={chatOrganizationId}
-											onSelect={(id) => {
-												onWorkspaceChange?.(id);
-												setPlusMenuOpen(false);
-											}}
-										/>
-									</div>
+								{plusMenuView !== "main" ? (
+									plusMenuSubmenuPanel
 								) : (
 									<>
 										{onAttach && (
@@ -1294,28 +1265,27 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 												Attach file
 											</button>
 										)}
-										{onPlanModeToggle && (
-											<button
-												type="button"
-												role="menuitemcheckbox"
-												aria-checked={planModeEnabled}
-												onClick={handlePlanModeToggle}
-												disabled={isDisabled}
-												className="group flex h-8 w-full cursor-pointer items-center gap-1.5 border-none bg-transparent px-1 text-xs text-content-secondary shadow-none transition-colors hover:text-content-primary disabled:cursor-not-allowed disabled:opacity-50"
-											>
-												<PencilIcon className="size-3.5 shrink-0" />
-												<span>Plan first</span>
-												{planModeEnabled && (
-													<CheckIcon className="ml-auto size-icon-sm shrink-0" />
-												)}
-											</button>
-										)}
+										<button
+											type="button"
+											role="menuitemcheckbox"
+											aria-checked={planModeEnabled}
+											onClick={handlePlanModeToggle}
+											disabled={isDisabled}
+											className="group flex h-8 w-full cursor-pointer items-center gap-1.5 border-none bg-transparent px-1 text-xs text-content-secondary shadow-none transition-colors hover:text-content-primary disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											<PencilIcon className="size-3.5 shrink-0" />
+											<span>Plan first</span>
+											{planModeEnabled && (
+												<CheckIcon className="ml-auto size-icon-sm shrink-0" />
+											)}
+										</button>
 										{workspaceOptions &&
 											onWorkspaceChange &&
 											(isBelowMdViewport() ? (
 												<button
 													type="button"
 													disabled={!canUseWorkspacePicker}
+													ref={plusMenuRowRef("workspace")}
 													onClick={() => setPlusMenuView("workspace")}
 													className="group flex h-8 w-full cursor-pointer items-center gap-1.5 border-none bg-transparent px-1 text-xs text-content-secondary shadow-none transition-colors hover:text-content-primary disabled:cursor-not-allowed disabled:opacity-50"
 												>
@@ -1366,79 +1336,43 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 										{enabledMcpServers.length > 0 && (
 											<>
 												<Separator className="my-1" />
-												{enabledMcpServers.map((server) => {
-													const isForceOn = server.availability === "force_on";
-													const isSelected =
-														isForceOn ||
-														(selectedMCPServerIds?.includes(server.id) ??
-															false);
-													const needsAuth =
-														server.auth_type === "oauth2" &&
-														!server.auth_connected;
-													const isConnecting = mcpConnectingId === server.id;
-													return (
-														<div
-															key={server.id}
-															className="flex items-center gap-1.5 px-1 py-1.5"
-														>
-															{server.icon_url ? (
-																<ExternalImage
-																	src={server.icon_url}
-																	alt=""
-																	className="size-3.5 shrink-0 rounded-sm"
+												{isBelowMdViewport() ? (
+													<button
+														type="button"
+														ref={plusMenuRowRef("mcp")}
+														onClick={() => setPlusMenuView("mcp")}
+														className="flex h-8 w-full cursor-pointer items-center gap-1.5 border-none bg-transparent px-1 text-xs text-content-secondary shadow-none transition-colors hover:text-content-primary"
+													>
+														<MCPServersMenuRowContent
+															activeCount={activeMcpServers.length}
+														/>
+													</button>
+												) : (
+													<Popover
+														open={mcpMenuOpen}
+														onOpenChange={setMcpMenuOpen}
+													>
+														<PopoverTrigger asChild>
+															<button
+																type="button"
+																className="flex h-8 w-full cursor-pointer items-center gap-1.5 border-none bg-transparent px-1 text-xs text-content-secondary shadow-none transition-colors hover:text-content-primary"
+															>
+																<MCPServersMenuRowContent
+																	activeCount={activeMcpServers.length}
+																	isOpen={mcpMenuOpen}
 																/>
-															) : (
-																<ServerIcon className="size-3.5 shrink-0 text-content-secondary" />
-															)}
-															<span className="min-w-0 flex-1 truncate text-xs text-content-secondary">
-																{server.display_name}
-															</span>
-															{needsAuth ? (
-																<Button
-																	variant="outline"
-																	size="sm"
-																	className="h-6 shrink-0 px-2 text-[10px] leading-none"
-																	onClick={() => connectMCPServer(server.id)}
-																	disabled={
-																		isDisabled || mcpConnectingId !== null
-																	}
-																>
-																	{isConnecting ? (
-																		<Spinner loading className="h-2.5 w-2.5" />
-																	) : null}
-																	Auth
-																</Button>
-															) : (
-																<>
-																	{server.auth_type === "oauth2" && (
-																		<Button
-																			variant="subtle"
-																			size="icon"
-																			className="size-6 shrink-0 text-content-secondary [&>svg]:size-3"
-																			onClick={() => {
-																				setPlusMenuOpen(false);
-																				setMcpDisconnectTarget(server);
-																			}}
-																			disabled={isDisabled}
-																			aria-label={`Disconnect ${server.display_name}`}
-																		>
-																			<UnlinkIcon />
-																		</Button>
-																	)}
-																	<Switch
-																		size="sm"
-																		checked={isSelected}
-																		onCheckedChange={(checked) =>
-																			handleMcpToggle(server.id, checked)
-																		}
-																		disabled={isDisabled || isForceOn}
-																		aria-label={`${isSelected ? "Disable" : "Enable"} ${server.display_name}`}
-																	/>
-																</>
-															)}
-														</div>
-													);
-												})}
+															</button>
+														</PopoverTrigger>
+														<PopoverContent
+															side="right"
+															align="end"
+															sideOffset={8}
+															className="w-72 p-1"
+														>
+															{mcpMenuContent}
+														</PopoverContent>
+													</Popover>
+												)}
 											</>
 										)}
 									</>
@@ -1454,7 +1388,7 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 								options={modelOptions}
 								disabled={isDisabled}
 								placeholder={modelSelectorPlaceholder}
-								className={cn(pillSizingClasses, "md:h-auto")}
+								className="grow shrink-0 basis-[calc(8ch_+_3.125rem)] max-w-max md:h-auto focus-visible:ring-inset"
 								dropdownSide="top"
 								dropdownAlign="start"
 								enableMobileFullWidthDropdown
@@ -1462,160 +1396,40 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 								onReasoningEffortChange={onReasoningEffortChange}
 							/>
 						)}
-						{planModeEnabled && !shouldOverflowPlanningBadge && (
-							<span
-								data-testid="planning-badge"
-								className="hidden shrink-0 items-center gap-1 rounded-full bg-surface-secondary px-2 py-0.5 text-xs font-medium text-content-secondary sm:inline-flex"
-							>
-								<PencilIcon className="size-3" />
-								Planning
-								{onPlanModeToggle && (
-									<BadgeDismissButton
-										onClick={handleDisablePlanMode}
-										ariaLabel="Disable plan mode"
-										isDisabled={isDisabled}
-									/>
-								)}
-							</span>
-						)}
-						{/* Badges and the +N pill stay mounted for measurement:
-						 * overflowed badges are display:none, the pill merely
-						 * invisible so its width stays readable. */}
-						<div
-							ref={badgeContainerRef}
-							className="flex min-w-0 items-center gap-1 overflow-hidden"
-						>
-							{allBadges.map((badge, i) => {
-								const isOverflow = overflowCount > 0 && i >= visibleCount;
-								if (
-									badge === workspacePillBadge &&
-									workspace &&
-									workspaceAgent &&
-									chatId
-								) {
-									return (
-										<span
-											key="workspace-pill"
-											className={cn(
-												"flex min-w-0 text-xs",
-												pillSizingClasses,
-												isOverflow && "hidden",
-											)}
-										>
-											<WorkspacePill
-												workspace={workspace}
-												agent={workspaceAgent}
-												chatId={chatId}
-												sshCommand={sshCommand}
-												folder={folder}
-												onRemoveWorkspace={removeWorkspaceHandler}
-											/>
-										</span>
-									);
-								}
-								return (
-									<ToolBadge
-										key={badge.kind === "mcp" ? badge.server.id : badge.kind}
-										badge={badge}
-										onRemoveWorkspace={removeWorkspaceHandler}
-										onRemoveMcp={handleRemoveMcp}
-										onRemovePlanning={
-											onPlanModeToggle ? handleDisablePlanMode : undefined
-										}
-										isDisabled={isDisabled}
-										className={isOverflow ? "hidden" : undefined}
-									/>
-								);
-							})}
-							<Popover
-								open={overflowPopoverOpen && overflowCount > 0}
-								onOpenChange={setOverflowPopoverOpen}
-							>
-								<PopoverTrigger asChild>
-									<button
-										type="button"
-										className={cn(
-											"inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 bg-surface-secondary px-2 py-0.5 text-xs font-medium text-content-secondary transition-colors hover:bg-surface-tertiary hover:text-content-primary",
-											overflowCount === 0 && "invisible",
-										)}
-										aria-label={`${overflowCount} more item${overflowCount !== 1 ? "s" : ""}`}
-										aria-hidden={overflowCount === 0}
-									>
-										+{overflowCount}
-									</button>
-								</PopoverTrigger>
-								{/* Anchored above the +N pill; hugs the toolbar row. */}
-								<PopoverContent
-									side="top"
-									align="start"
-									className="flex w-auto max-w-64 flex-wrap gap-1 p-2"
-									onInteractOutside={(event) => {
-										// The workspace pill portals its menu outside
-										// this popover; dismissing would unmount the
-										// open menu. Ignore focus shifts and pointer
-										// presses inside the menu.
-										if (event.detail.originalEvent.type !== "pointerdown") {
-											event.preventDefault();
-											return;
-										}
-										if (
-											event.target instanceof Element &&
-											event.target.closest('[role="menu"]')
-										) {
-											event.preventDefault();
-										}
-									}}
-								>
-									{overflowBadges.map((badge, i) => {
-										if (
-											badge === workspacePillBadge &&
-											workspace &&
-											workspaceAgent &&
-											chatId
-										) {
-											return (
-												<span
-													key="workspace-pill-overflow"
-													className="flex min-w-0 text-xs"
-												>
-													<WorkspacePill
-														workspace={workspace}
-														agent={workspaceAgent}
-														chatId={chatId}
-														sshCommand={sshCommand}
-														folder={folder}
-														onRemoveWorkspace={removeWorkspaceHandler}
-														inOverflowPopover
-													/>
-												</span>
-											);
-										}
-										return (
-											<ToolBadge
-												// Non-MCP badges can share a kind, so keys
-												// are position-qualified.
-												key={
-													badge.kind === "mcp"
-														? badge.server.id
-														: `${badge.kind}-overflow-${visibleCount + i}`
-												}
-												badge={badge}
-												onRemoveWorkspace={removeWorkspaceHandler}
-												onRemoveMcp={handleRemoveMcp}
-												onRemovePlanning={
-													onPlanModeToggle ? handleDisablePlanMode : undefined
-												}
-												isDisabled={isDisabled}
-												disableTooltip
-											/>
-										);
-									})}
-								</PopoverContent>
-							</Popover>
-						</div>
+						<ChatToolBadges
+							planModeEnabled={planModeEnabled}
+							collapsePlanningBadge={contextUsage !== undefined}
+							workspace={workspace}
+							workspaceAgent={workspaceAgent}
+							chatId={chatId}
+							folder={folder}
+							attachedWorkspace={attachedWorkspace}
+							selectedWorkspace={selectedWorkspace}
+							mcpServers={
+								enabledMcpServers.length > 0 ? activeMcpServers : undefined
+							}
+							mcpMenu={mcpMenuContent}
+							onRemoveWorkspace={handleRemoveWorkspace}
+							onRemovePlanning={handleDisablePlanMode}
+							isDisabled={isDisabled}
+						/>
 					</div>
 					<div className="flex shrink-0 items-center gap-2">
-						{speech.isSupported && !isStreaming && (
+						{contextUsage !== undefined && (
+							<div
+								className={cn(
+									"flex",
+									speech.isSupported && !speech.error && "-ml-2",
+								)}
+							>
+								<ContextUsageIndicator
+									usage={contextUsage}
+									{...contextActions}
+									onManageServers={handleManageConnections}
+								/>
+							</div>
+						)}
+						{speech.isSupported && (
 							<>
 								<Button
 									type="button"
@@ -1650,24 +1464,20 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 								)}
 							</>
 						)}
-						{contextUsage !== undefined && (
-							<div
-								className={cn(
-									"flex",
-									speech.isSupported &&
-										!isStreaming &&
-										!speech.error &&
-										"-ml-2",
-								)}
-							>
-								<ContextUsageIndicator
-									usage={contextUsage}
-									onRefreshContext={onRefreshContext}
-									isRefreshingContext={isRefreshingContext}
-								/>
-							</div>
+						{showSendButton && (
+							<AgentChatSendButton
+								label={sendButtonLabel}
+								sendShortcut={sendShortcut}
+								canSend={canSend}
+								offersSendAfterTurn={offersSendAfterTurn}
+								isRecording={speech.isRecording}
+								isSending={showSendSpinner && !isInterruptPending}
+								onSend={handleSubmit}
+								onSendAfterTurn={handleSubmitAfterTurn}
+								onAcceptRecording={handleAcceptRecording}
+							/>
 						)}
-						{isStreaming && onInterrupt && (
+						{showStopButton && (
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<Button
@@ -1687,46 +1497,10 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 							</Tooltip>
 						)}
 						{isInterruptPending && isStreaming && (
-							// The disabled Stop button is skipped by Tab order, so the
-							// pending interruption is also announced through a live
-							// region and a tooltip.
+							// Live region announcing the pending interruption.
 							<span role="status" className="sr-only">
 								Interrupting. Waiting for the agent to stop.
 							</span>
-						)}
-						{!isStreaming && (
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<Button
-										size="icon"
-										variant="default"
-										className="size-7 rounded-full transition-colors [&>svg]:size-5! [&>svg]:p-0"
-										onClick={
-											speech.isRecording ? handleAcceptRecording : handleSubmit
-										}
-										disabled={speech.isRecording ? false : !canSend}
-										aria-keyshortcuts={sendButtonKeyShortcuts}
-									>
-										{isLoading ? (
-											<Spinner size="sm" loading aria-hidden="true" />
-										) : speech.isRecording ? (
-											<CheckIcon />
-										) : (
-											<ArrowUpIcon />
-										)}
-										<span className="sr-only">
-											{speech.isRecording
-												? "Accept voice input"
-												: sendButtonLabel}
-										</span>
-									</Button>
-								</TooltipTrigger>
-								<TooltipContent side="top">
-									{speech.isRecording
-										? "Accept voice input"
-										: `${sendButtonLabel}: ${sendShortcutLabel}`}
-								</TooltipContent>
-							</Tooltip>
 						)}
 					</div>
 				</div>
@@ -1755,17 +1529,26 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
 					}}
 				/>
 			)}
-			<ConfirmDialog
-				open={mcpDisconnectTarget !== null}
-				title={`Disconnect ${mcpDisconnectTarget?.display_name ?? "MCP server"}?`}
-				description="This removes your credentials for this MCP server from Coder. You can authenticate again later."
-				type="delete"
-				confirmText="Disconnect"
-				confirmLoading={mcpDisconnectMutation.isPending}
-				onConfirm={handleMcpDisconnectConfirm}
-				onClose={() => setMcpDisconnectTarget(null)}
-			/>
 		</>
+	);
+};
+
+type QueuedMessageSendShortcutHintProps = {
+	sendShortcut: TypesGen.AgentChatSendShortcut;
+};
+
+const QueuedMessageSendShortcutHint: React.FC<
+	QueuedMessageSendShortcutHintProps
+> = ({ sendShortcut }) => {
+	const isCoarsePointer = useMediaQuery(coarsePointerMediaQuery);
+
+	return (
+		<KbdGroup>
+			{!enterSendsAgentChatMessage(sendShortcut, isCoarsePointer) && (
+				<Kbd>{getOSKey()}</Kbd>
+			)}
+			<Kbd>Enter</Kbd>
+		</KbdGroup>
 	);
 };
 
@@ -1775,7 +1558,7 @@ export const AgentChatInput: FC<AgentChatInputProps> = ({
  * than the chat are disabled unless already selected, so stale bindings
  * can still be cleared.
  */
-interface WorkspacePickerListProps {
+type WorkspacePickerListProps = {
 	workspaceOptions:
 		| ReadonlyArray<{
 				id: string;
@@ -1786,16 +1569,16 @@ interface WorkspacePickerListProps {
 	selectedWorkspaceId?: string | null;
 	chatOrganizationId?: string;
 	onSelect: (id: string | null) => void;
-}
+};
 
-const WorkspacePickerList: FC<WorkspacePickerListProps> = ({
+const WorkspacePickerList: React.FC<WorkspacePickerListProps> = ({
 	workspaceOptions,
 	selectedWorkspaceId,
 	chatOrganizationId,
 	onSelect,
 }) => {
 	return (
-		<Command loop>
+		<Command loop label="Search workspaces">
 			<CommandInput placeholder="Search workspaces..." className="text-xs" />
 			<CommandList>
 				<CommandEmpty className="text-xs">No workspaces found</CommandEmpty>
@@ -1816,6 +1599,8 @@ const WorkspacePickerList: FC<WorkspacePickerListProps> = ({
 								)}
 								key={workspace.id}
 								value={workspace.name}
+								aria-selected={isSelected}
+								aria-current={isSelected}
 								disabled={isUnavailable}
 								onSelect={() => {
 									if (!isUnavailable) {

@@ -1,12 +1,6 @@
 import { type FormikContextType, useFormik } from "formik";
 import { ArrowLeftIcon } from "lucide-react";
-import {
-	type Dispatch,
-	type FC,
-	type SetStateAction,
-	useId,
-	useState,
-} from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 import * as Yup from "yup";
 import { isApiValidationError } from "#/api/errors";
@@ -61,7 +55,7 @@ type CreateEditRolePageViewProps = {
 	allResources?: boolean;
 };
 
-export const CreateEditRolePageView: FC<CreateEditRolePageViewProps> = ({
+export const CreateEditRolePageView: React.FC<CreateEditRolePageViewProps> = ({
 	role,
 	onSubmit,
 	error,
@@ -99,14 +93,14 @@ export const CreateEditRolePageView: FC<CreateEditRolePageViewProps> = ({
 			<div className="pt-6">
 				<SettingsHeader>
 					<SettingsHeaderTitle>
-						{isEditing ? "Edit Custom Role" : "New Custom Role"}
+						{isEditing ? "Edit custom role" : "New custom role"}
 					</SettingsHeaderTitle>
 					<SettingsHeaderDescription>
 						Set a name and permissions for this role.
 					</SettingsHeaderDescription>
 				</SettingsHeader>
 
-				<div className="border border-solid p-6 rounded-lg">
+				<div className="border p-6 rounded-lg">
 					<form
 						onSubmit={form.handleSubmit}
 						noValidate
@@ -128,7 +122,6 @@ export const CreateEditRolePageView: FC<CreateEditRolePageViewProps> = ({
 								})}
 								label="Name"
 								required
-								autoFocus
 								disabled={isEditing}
 								onChange={onChangeTrimmed(form)}
 								className="w-full"
@@ -197,13 +190,13 @@ function isRBACAction(action: string): action is RBACAction {
 	return RBACActions.some((rbacAction) => rbacAction === action);
 }
 
-interface ActionCheckboxesProps {
+type ActionCheckboxesProps = {
 	permissions: readonly Permission[];
 	form: FormikContextType<CustomRoleRequest>;
 	allResources: boolean;
-}
+};
 
-const ActionCheckboxes: FC<ActionCheckboxesProps> = ({
+const ActionCheckboxes: React.FC<ActionCheckboxesProps> = ({
 	permissions,
 	form,
 	allResources,
@@ -306,7 +299,7 @@ const ActionCheckboxes: FC<ActionCheckboxesProps> = ({
 	);
 };
 
-interface PermissionCheckboxGroupProps {
+type PermissionCheckboxGroupProps = {
 	checkedActions: readonly Permission[];
 	resourceKey: RBACResource;
 	value: Partial<Record<RBACAction, string>>;
@@ -316,9 +309,9 @@ interface PermissionCheckboxGroupProps {
 		checked: boolean,
 		indeterminate: boolean,
 	) => Promise<void>;
-}
+};
 
-const PermissionCheckboxGroup: FC<PermissionCheckboxGroupProps> = ({
+const PermissionCheckboxGroup: React.FC<PermissionCheckboxGroupProps> = ({
 	checkedActions,
 	resourceKey,
 	value,
@@ -352,7 +345,7 @@ const PermissionCheckboxGroup: FC<PermissionCheckboxGroupProps> = ({
 						/>
 						<span>{resourceKey}</span>
 					</div>
-					<ul className="m-0 list-none py-2 flex flex-col gap-2 pl-8">
+					<ul className="py-2 flex flex-col gap-2 pl-8">
 						{Object.entries(value).map(([actionKey, description]) => {
 							const actionName = `${resourceKey}:${actionKey}`;
 							const isActionChecked = checkedActions.some((p) =>
@@ -385,12 +378,12 @@ const PermissionCheckboxGroup: FC<PermissionCheckboxGroupProps> = ({
 	);
 };
 
-interface ShowAllResourcesSwitchProps {
+type ShowAllResourcesSwitchProps = {
 	showAllResources: boolean;
-	setShowAllResources: Dispatch<SetStateAction<boolean>>;
-}
+	setShowAllResources: React.Dispatch<React.SetStateAction<boolean>>;
+};
 
-const ShowAllResourcesSwitch: FC<ShowAllResourcesSwitchProps> = ({
+const ShowAllResourcesSwitch: React.FC<ShowAllResourcesSwitchProps> = ({
 	showAllResources,
 	setShowAllResources,
 }) => {

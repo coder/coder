@@ -1,4 +1,4 @@
-import { createContext, type FC, Suspense, useContext } from "react";
+import { createContext, Suspense, useContext } from "react";
 import { useQuery } from "react-query";
 import { Outlet, useParams } from "react-router";
 import { checkAuthorization } from "#/api/queries/authCheck";
@@ -32,7 +32,7 @@ export function useTemplateSettings() {
 	return value;
 }
 
-export const TemplateSettingsLayout: FC = () => {
+export const TemplateSettingsLayout: React.FC = () => {
 	const { showOrganizations } = useDashboard();
 	const { organization: organizationName = "default", template: templateName } =
 		useParams() as { organization?: string; template: string };
@@ -55,11 +55,15 @@ export const TemplateSettingsLayout: FC = () => {
 		enabled: templateQuery.isSuccess,
 	});
 
+	const error = templateQuery.error ?? permissionsQuery.error;
+	if (error && (!templateQuery.data || !permissionsQuery.data)) {
+		return <ErrorAlert error={error} />;
+	}
+
 	if (!templateQuery.data || !permissionsQuery.data) {
 		return <Loader />;
 	}
 
-	const error = templateQuery.isError || permissionsQuery.isError;
 	// We override `organization_name` here because we may have fallen back to
 	// `"default"` while fetching if the deployment does not have the
 	// organizations feature enabled, and so we need to make sure consumers do the
@@ -72,14 +76,14 @@ export const TemplateSettingsLayout: FC = () => {
 	return (
 		<>
 			<title>
-				{pageTitle(template?.display_name ?? templateName, "Template Settings")}
+				{pageTitle(template?.display_name ?? templateName, "Template settings")}
 			</title>
 
 			<div>
 				<Breadcrumb>
 					<BreadcrumbList>
 						<BreadcrumbItem>
-							<BreadcrumbPage>Template Settings</BreadcrumbPage>
+							<BreadcrumbPage>Template settings</BreadcrumbPage>
 						</BreadcrumbItem>
 						{template && (
 							<>
@@ -103,16 +107,14 @@ export const TemplateSettingsLayout: FC = () => {
 								)}
 								<BreadcrumbSeparator />
 								<BreadcrumbItem>
-									<BreadcrumbLink to="..">
-										<BreadcrumbPage className="flex items-center gap-2">
-											<Avatar
-												variant="icon"
-												size="sm"
-												fallback={template.display_name || template.name}
-												src={template.icon}
-											/>
-											{template.display_name || template.name}
-										</BreadcrumbPage>
+									<BreadcrumbLink to=".." className="flex items-center gap-2">
+										<Avatar
+											variant="icon"
+											size="sm"
+											fallback={template.display_name || template.name}
+											src={template.icon}
+										/>
+										{template.display_name || template.name}
 									</BreadcrumbLink>
 								</BreadcrumbItem>
 							</>
@@ -123,23 +125,22 @@ export const TemplateSettingsLayout: FC = () => {
 
 				<section className="px-4 sm:px-6 lg:px-10 max-w-(--breakpoint-2xl) mx-auto">
 					<div className="flex flex-col gap-8 py-6 lg:flex-row lg:gap-28 lg:py-10">
-						{error ? (
-							<ErrorAlert error={error} />
-						) : (
-							<TemplateSettings.Provider
-								value={{
-									template: templateQuery.data,
-									permissions: permissionsQuery.data,
-								}}
-							>
-								<Sidebar />
-								<div className="grow min-w-0">
-									<Suspense fallback={<Loader />}>
-										<Outlet />
-									</Suspense>
-								</div>
-							</TemplateSettings.Provider>
-						)}
+						<TemplateSettings.Provider
+							value={{
+								template: templateQuery.data,
+								permissions: permissionsQuery.data,
+							}}
+						>
+							<Sidebar
+								canUpdateTemplate={permissionsQuery.data.canUpdateTemplate}
+							/>
+							<div className="grow min-w-0">
+								{Boolean(error) && <ErrorAlert error={error} />}
+								<Suspense fallback={<Loader />}>
+									<Outlet />
+								</Suspense>
+							</div>
+						</TemplateSettings.Provider>
 					</div>
 				</section>
 			</div>

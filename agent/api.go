@@ -15,7 +15,7 @@ import (
 	"github.com/coder/coder/v2/httpmw"
 )
 
-func (a *agent) apiHandler() http.Handler {
+func (a *agent) apiHandler(upgradeListener *httpUpgrader) http.Handler {
 	r := chi.NewRouter()
 	r.Use(
 		httpmw.Recover(a.logger),
@@ -27,6 +27,9 @@ func (a *agent) apiHandler() http.Handler {
 		tracing.Middleware(nil, []string{"/", "/api", "/api/**", "/debug/**"}, "agent"),
 		loggermw.Logger(a.logger, nil),
 		agentchat.Middleware,
+		// Install WriteDeadlineMiddleware before tool call deduplication so retries also get the deadline.
+		a.acpAPI.WriteDeadlineMiddleware,
+		a.toolCalls.Middleware,
 	)
 	r.Get("/", func(rw http.ResponseWriter, r *http.Request) {
 		httpapi.Write(r.Context(), rw, http.StatusOK, codersdk.Response{
@@ -37,8 +40,11 @@ func (a *agent) apiHandler() http.Handler {
 	r.Mount("/api/v0", a.filesAPI.Routes())
 	r.Mount("/api/v0/git", a.gitAPI.Routes())
 	r.Mount("/api/v0/processes", a.processAPI.Routes())
+	r.Mount("/api/v0/previews", a.previewAPI.Routes())
+	r.Mount("/api/v0/tool-calls", a.toolCalls.Routes())
 	r.Mount("/api/v0/desktop", a.desktopAPI.Routes())
 	r.Mount("/api/v0/mcp", a.mcpAPI.Routes())
+	r.Mount("/api/v0/acp", a.acpAPI.Routes())
 	r.Mount("/api/v0/context-config", a.contextConfigAPI.Routes())
 	if a.contextAPI != nil {
 		r.Mount("/api/v0/context", a.contextAPI.Routes())
@@ -66,6 +72,8 @@ func (a *agent) apiHandler() http.Handler {
 
 	r.Get("/api/v0/listening-ports", a.listeningPortsHandler.handler)
 	r.Get("/api/v0/netcheck", a.HandleNetcheck)
+	r.Get("/api/v0/reconnecting-pty/{id}", a.handleReconnectingPTYStatus)
+	r.Get("/api/v0/tcp/{port}", upgradeListener.handler)
 	r.Get("/debug/logs", a.HandleHTTPDebugLogs)
 	r.Get("/debug/magicsock", a.HandleHTTPDebugMagicsock)
 	r.Get("/debug/magicsock/debug-logging/{state}", a.HandleHTTPMagicsockDebugLoggingState)
@@ -114,4 +122,26 @@ func (lp *listeningPortsHandler) handler(rw http.ResponseWriter, r *http.Request
 	httpapi.Write(r.Context(), rw, http.StatusOK, codersdk.WorkspaceAgentListeningPortsResponse{
 		Ports: filteredPorts,
 	})
+}
+
+// handleReconnectingPTYStatus reports whether a reconnecting PTY session has
+// exited, so callers can tell a finished session from a dropped connection.
+func (a *agent) handleReconnectingPTYStatus(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Invalid reconnecting PTY ID.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	status, ok := a.reconnectingPTYServer.Status(id)
+	if !ok {
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+			Message: "Reconnecting PTY session not found.",
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, status)
 }

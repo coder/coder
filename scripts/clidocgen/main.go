@@ -1,23 +1,19 @@
 package main
 
 import (
-	"cmp"
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/coder/coder/v2/enterprise/cli"
-	"github.com/coder/coder/v2/scripts/atomicwrite"
 	"github.com/coder/coder/v2/scripts/docgenenv"
 	"github.com/coder/flog"
 	"github.com/coder/serpent"
 )
 
-// cliIndexRoute holds the "Command Line" manifest route's metadata so the
-// generated index page can mirror it through the shared docgenenv.FrontMatter
-// emitter (see the frontMatter template func in gen.go). main populates it
-// before genTree runs.
+// cliIndexRoute holds the "Command Line" index page's metadata, read from
+// scripts/clidocgen/overlays.yml, so the generated index page can emit it
+// through the shared docgenenv.FrontMatter emitter (see the frontMatter
+// template func in gen.go). main populates it before genTree runs.
 var cliIndexRoute docgenenv.Route
 
 func deleteEmptyDirs(dir string) error {
@@ -52,9 +48,6 @@ func main() {
 	}
 	root := (&cli.RootCmd{})
 
-	// wroteMap indexes file paths to commands.
-	wroteMap := make(map[string]*serpent.Command)
-
 	var (
 		docsDir        = filepath.Join(workdir, "docs")
 		cliMarkdownDir = filepath.Join(docsDir, "reference/cli")
@@ -65,28 +58,47 @@ func main() {
 		cliMarkdownDir = filepath.Join(docsDir, "reference/cli")
 	}
 
-	// Load the manifest up front so the generated index page can mirror the
-	// "Command Line" route's curated metadata (title/description/icon_path)
-	// instead of the root command name.
-	manifestPath := filepath.Join(docsDir, "manifest.json")
-	man, err := docgenenv.LoadManifest(manifestPath)
+	// Load the sidebar sources up front for the "Command Line" route's title
+	// and folder, and the overlay for the index page's metadata.
+	man, err := docgenenv.LoadManifestSources(docsDir)
 	if err != nil {
 		flog.Fatalf("%v", err)
 	}
 	cmdLine := man.FindRoute("Reference", "Command Line")
 	if cmdLine == nil {
-		flog.Fatalf("could not find Command Line route in manifest %q", manifestPath)
+		flog.Fatalf("could not find Command Line route in the sidebar sources under %q", docsDir)
 	}
-	// Mirror the whole "Command Line" route (minus its nav children) so the
-	// index page front matter carries every current and future per-page field
-	// automatically, the same way the API index mirrors its manifest route.
-	cliIndexRoute = cliIndexRouteFrom(*cmdLine)
+	if cmdLine.Folder == "" {
+		flog.Fatalf("Command Line route in the sidebar sources under %q must set folder", docsDir)
+	}
+	overlays, err := docgenenv.LoadOverlays(filepath.Join(workdir, "scripts", "clidocgen", "overlays.yml"))
+	if err != nil {
+		flog.Fatalf("%v", err)
+	}
+	cliIndexRoute = overlays.Index.Route(cmdLine.Title)
 
 	cmd, err := root.Command(root.EnterpriseSubcommands())
 	if err != nil {
 		flog.Fatalf("creating command: %v", err)
 	}
-	err = genTree(
+	writePages(cliMarkdownDir, cmd)
+
+	// Write the "Command Line" route's children, built from the command tree
+	// so the nav nests the same way the generated pages do, to the sidebar
+	// file in the generated folder.
+	fragment := filepath.Join(docsDir, filepath.FromSlash(cmdLine.Folder), docgenenv.SidebarFile)
+	if err := docgenenv.WriteRouteFragment(fragment, cliManifestChildren(cmd)); err != nil {
+		flog.Fatalf("%v", err)
+	}
+}
+
+// writePages generates a reference page for every visible command under
+// cliMarkdownDir, then deletes pages and directories left over from commands
+// that no longer exist.
+func writePages(cliMarkdownDir string, cmd *serpent.Command) {
+	// wroteMap indexes file paths to commands.
+	wroteMap := make(map[string]*serpent.Command)
+	err := genTree(
 		cliMarkdownDir,
 		cmd,
 		wroteMap,
@@ -119,33 +131,5 @@ func main() {
 	err = deleteEmptyDirs(cliMarkdownDir)
 	if err != nil {
 		flog.Fatalf("deleting empty dirs: %v", err)
-	}
-
-	// Rebuild the "Command Line" route's children from the generated pages.
-	// cmdLine aliases the manifest loaded above, so mutating it updates the
-	// manifest in place.
-	cmdLine.Children = nil
-	for path, cmd := range wroteMap {
-		relPath, err := filepath.Rel(docsDir, path)
-		if err != nil {
-			flog.Fatalf("getting relative path: %v", err)
-		}
-		child := cliCommandRoute(cmd)
-		child.Path = relPath
-		cmdLine.Children = append(cmdLine.Children, child)
-	}
-	// Sort children by title because wroteMap iteration is non-deterministic.
-	slices.SortFunc(cmdLine.Children, func(a, b docgenenv.Route) int {
-		return cmp.Compare(a.Title, b.Title)
-	})
-
-	manifestByt, err := json.MarshalIndent(man, "", "  ")
-	if err != nil {
-		flog.Fatalf("marshaling manifest: %v", err)
-	}
-
-	err = atomicwrite.File(manifestPath, manifestByt)
-	if err != nil {
-		flog.Fatalf("writing manifest: %v", err)
 	}
 }

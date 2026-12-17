@@ -1,5 +1,7 @@
-import { PackageIcon, SearchIcon } from "lucide-react";
-import { type FC, type PropsWithChildren, useMemo, useState } from "react";
+import { cn } from "cn";
+import { SearchIcon } from "lucide-react";
+import { RadioGroup } from "radix-ui";
+import { useId, useMemo, useState } from "react";
 import { useQuery } from "react-query";
 import { templateBuilderModules } from "#/api/queries/templateBuilder";
 import type {
@@ -10,8 +12,6 @@ import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { SearchField } from "#/components/SearchField/SearchField";
-import { Tabs, TabsList, TabsTrigger } from "#/components/Tabs/Tabs";
-import { useKebabMenu } from "#/components/Tabs/utils/useKebabMenu";
 import { useFuzzySearch } from "#/pages/TemplateBuilder/hooks/useFuzzySearch";
 import {
 	TemplateBuilderSubtitle,
@@ -24,14 +24,16 @@ import {
 	type SelectedModuleMeta,
 } from "./wizardState";
 
-interface ModuleSelectStepProps {
+type ModuleSelectStepProps = {
 	baseId: string;
 	selectedModuleIds: string[];
 	onChangeModules: (
 		modules: TemplateBuilderComposeModule[],
 		meta: SelectedModuleMeta[],
 	) => void;
-}
+};
+
+const emptyModules: readonly TemplateBuilderModule[] = [];
 
 function toMeta(m: TemplateBuilderModule): SelectedModuleMeta {
 	return {
@@ -47,12 +49,12 @@ function moduleDetailsUrl(moduleId: string): string {
 	return `https://registry.coder.com/modules/${moduleId}`;
 }
 
-interface ModuleConflict {
+type ModuleConflict = {
 	moduleA: TemplateBuilderModule;
 	moduleB: TemplateBuilderModule;
-}
+};
 
-const ModuleName: FC<PropsWithChildren> = ({ children }) => {
+const ModuleName: React.FC<React.PropsWithChildren> = ({ children }) => {
 	return (
 		<code className="text-content-secondary bg-surface-tertiary mx-1 first:ml-0 px-1.5 py-1 rounded-sm">
 			{children}
@@ -60,7 +62,7 @@ const ModuleName: FC<PropsWithChildren> = ({ children }) => {
 	);
 };
 
-const ConflictWarning: FC<ModuleConflict> = ({ moduleA, moduleB }) => {
+const ConflictWarning: React.FC<ModuleConflict> = ({ moduleA, moduleB }) => {
 	return (
 		<div>
 			<ModuleName>{moduleA.display_name}</ModuleName> and{" "}
@@ -92,21 +94,22 @@ const MODULE_PRIORITY: readonly string[] = [
 	"kasmvnc",
 ];
 
-export const ModuleSelectStep: FC<ModuleSelectStepProps> = ({
+export const ModuleSelectStep: React.FC<ModuleSelectStepProps> = ({
 	baseId,
 	selectedModuleIds,
 	onChangeModules,
 }) => {
 	const { data, error, isLoading } = useQuery(templateBuilderModules(baseId));
 	const [moduleSearchText, setModuleSearchText] = useState("");
-	const modules = data?.modules ?? [];
+	const titleId = useId();
+	const modules = data?.modules ?? emptyModules;
 	const doesBaseTemplateHaveModules = modules.length > 0;
 	const sortedModules = sortByPriority(modules, MODULE_PRIORITY);
 	const categories = [
 		...new Set(sortedModules.map((module) => module.category)),
 	].sort((a, b) => a.localeCompare(b));
 
-	const [selectedFilterTab, setSelectedFilterTab] = useState("All");
+	const [selectedCategory, setSelectedCategory] = useState("All");
 
 	const searchedModules = useFuzzySearch({
 		allItems: sortedModules,
@@ -121,24 +124,19 @@ export const ModuleSelectStep: FC<ModuleSelectStepProps> = ({
 			(searchedCategoryCounts.get(module.category) ?? 0) + 1,
 		);
 	}
-	const filterTabs = [
+	const categoryFilters = [
 		{ value: "All", count: searchedModules.length },
 		...categories.map((value) => ({
 			value,
 			count: searchedCategoryCounts.get(value) ?? 0,
 		})),
 	];
-	const { containerRef, visibleTabs: visibleFilterTabs } = useKebabMenu({
-		tabs: filterTabs,
-		enabled: true,
-		isActive: true,
-	});
 
 	const visibleModules =
-		selectedFilterTab === "All"
+		selectedCategory === "All"
 			? searchedModules
 			: searchedModules.filter(
-					(module) => module.category === selectedFilterTab,
+					(module) => module.category === selectedCategory,
 				);
 
 	const selectedSet = useMemo(
@@ -196,7 +194,7 @@ export const ModuleSelectStep: FC<ModuleSelectStepProps> = ({
 		}));
 		const nextMeta: SelectedModuleMeta[] = nextIds
 			.map((id) => modulesById.get(id))
-			.filter((m): m is TemplateBuilderModule => m != null)
+			.filter((m): m is TemplateBuilderModule => m !== undefined)
 			.map(toMeta);
 
 		onChangeModules(nextModules, nextMeta);
@@ -204,7 +202,7 @@ export const ModuleSelectStep: FC<ModuleSelectStepProps> = ({
 
 	return (
 		<div>
-			<TemplateBuilderTitle>Select modules</TemplateBuilderTitle>
+			<TemplateBuilderTitle id={titleId}>Select modules</TemplateBuilderTitle>
 			<TemplateBuilderSubtitle>
 				Add pre-built tools and integrations. Module versions are pinned at
 				selection.
@@ -214,29 +212,49 @@ export const ModuleSelectStep: FC<ModuleSelectStepProps> = ({
 				value={moduleSearchText}
 				onChange={setModuleSearchText}
 				placeholder="Search modules..."
+				aria-label="Search modules"
 				className="my-4"
 			/>
 
-			<Tabs
-				value={selectedFilterTab}
-				onValueChange={setSelectedFilterTab}
-				className="my-4"
+			<RadioGroup.Root
+				value={selectedCategory}
+				onValueChange={setSelectedCategory}
+				orientation="horizontal"
+				aria-label="Filter modules by category"
+				className="my-4 flex flex-wrap items-center gap-6 border-b"
 			>
-				<TabsList ref={containerRef}>
-					{visibleFilterTabs.map((tab) => (
-						<TabsTrigger key={tab.value} value={tab.value}>
-							<PackageIcon className="size-icon-sm" />
-							{tab.value} ({tab.count})
-						</TabsTrigger>
-					))}
-				</TabsList>
-			</Tabs>
+				{categoryFilters.map((filter) => (
+					<RadioGroup.Item
+						key={filter.value}
+						value={filter.value}
+						className={cn(
+							"-mb-px inline-flex items-center gap-2 px-1 py-2.5 bg-transparent",
+							"border-y border-transparent",
+							"text-sm font-normal text-content-secondary cursor-pointer",
+							"transition-colors duration-150 ease-linear hover:text-content-primary",
+							"data-[state=checked]:text-content-primary data-[state=checked]:border-b-content-primary",
+						)}
+					>
+						<span>
+							{filter.value} ({filter.count}
+							<span className="sr-only">
+								{filter.count === 1 ? " module" : " modules"}
+							</span>
+							)
+						</span>
+					</RadioGroup.Item>
+				))}
+			</RadioGroup.Root>
 
 			{/* Show three rows of cards (sized to the common 214px card height plus
 			    the row gaps) and let any extra rows scroll, so the Continue button
 			    stays high and is easy to discover. */}
-			<div className="max-h-[682px] overflow-y-auto p-1 -m-1">
-				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+			<div className="max-h-170.5 overflow-y-auto p-1 -m-1">
+				<div
+					role="group"
+					aria-labelledby={titleId}
+					className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"
+				>
 					{visibleModules.length ? (
 						visibleModules.map((m) => (
 							<ModuleCard

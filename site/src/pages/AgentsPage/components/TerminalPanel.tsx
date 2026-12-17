@@ -1,4 +1,4 @@
-import { type FC, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQuery } from "react-query";
 import { deploymentConfig } from "#/api/queries/deployment";
 import { appearanceSettings } from "#/api/queries/users";
@@ -15,6 +15,7 @@ import {
 import { WorkspaceTerminalAlerts } from "#/modules/terminal/WorkspaceTerminalAlerts";
 import { openMaybePortForwardedURL } from "#/utils/portForward";
 import { useTerminalClientSessionId } from "../context/TerminalClientSessionContext";
+import { useTabPanelState } from "./ChatsSidebar/tabs/SidebarTabView";
 
 /** Promote a freshly created terminal tab after this delay if no output has painted. */
 const READY_FALLBACK_MS = 100;
@@ -22,47 +23,60 @@ const READY_FALLBACK_MS = 100;
 /** Keeps a recently hidden terminal attached long enough for quick tab toggles. */
 const TERMINAL_IDLE_DETACH_MS = 30_000;
 
-interface TerminalPanelProps {
+type TerminalPanelProps = {
 	chatId: string;
 	reconnectionToken?: string;
 	/** Command run when the PTY session is first created, such as a command app. */
 	initialCommand?: string;
-	/** Whether this terminal should hold live xterm and WebSocket resources. */
-	isHot?: boolean;
 	/**
-	 * Gate on active-tab status, not just connect, so a tab connecting off screen
-	 * does not steal focus from the user.
+	 * Whether the tab is waiting for this terminal to be ready before it
+	 * switches to it. A pending terminal holds live resources while hidden.
 	 */
-	autoFocus?: boolean;
+	isPending: boolean;
+	canAutoFocus: boolean;
 	/**
 	 * Fires once the terminal is ready to be shown: the first output has
-	 * painted, the connection dropped, or a brief fallback timeout elapsed.
+	 * painted, the connection dropped, the command exited, or a brief fallback
+	 * timeout elapsed.
 	 */
-	onReady?: () => void;
-	workspace?: TypesGen.Workspace;
-	workspaceAgent?: TypesGen.WorkspaceAgent;
-}
+	onReady: () => void;
+	/**
+	 * A terminal with an `initialCommand` does not fire it and shows an exit
+	 * notice instead.
+	 */
+	onShellExit: (hadFocus: boolean) => void;
+	workspace: TypesGen.Workspace;
+	workspaceAgent: TypesGen.WorkspaceAgent;
+};
 
-export const TerminalPanel: FC<TerminalPanelProps> = ({
+export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	chatId,
 	reconnectionToken = chatId,
 	initialCommand,
-	isHot,
-	autoFocus = true,
+	isPending,
+	canAutoFocus,
 	onReady,
+	onShellExit,
 	workspace,
 	workspaceAgent,
 }) => {
+	const { isActive, isPanelOpen } = useTabPanelState();
+
+	// Whether this terminal should hold live xterm and WebSocket resources.
+	const isHot = isPanelOpen && (isActive || isPending);
+
 	const { proxy } = useProxy();
 	const { metadata } = useEmbeddedMetadata();
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
+	const panelRef = useRef<HTMLDivElement>(null);
 	// Shared by every terminal in this chat and stable across remounts, so
 	// reattaching to a live PTY keeps the same session ID while a reload or
 	// switching chats starts a new one.
 	const sessionId = useTerminalClientSessionId();
-	const [isWarm, setIsWarm] = useState(Boolean(isHot));
+	const [isWarm, setIsWarm] = useState(isHot);
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
+	const [exitCode, setExitCode] = useState<number>();
 	const detachTerminal = useEffectEvent(() => {
 		setIsWarm(false);
 		setConnectionStatus("initializing");
@@ -81,29 +95,35 @@ export const TerminalPanel: FC<TerminalPanelProps> = ({
 		return () => clearTimeout(timer);
 	}, [isHot, isWarm]);
 
-	const shouldMountTerminal = Boolean(isHot) || isWarm;
+	const shouldMountTerminal = isHot || isWarm;
 	const hasSignaledReadyRef = useRef(false);
 	const signalReady = () => {
 		if (hasSignaledReadyRef.current) {
 			return;
 		}
 		hasSignaledReadyRef.current = true;
-		onReady?.();
+		onReady();
 	};
 	const handleStatusChange = (status: ConnectionStatus) => {
+		if (status === "exited" && initialCommand === undefined) {
+			onShellExit(panelRef.current?.contains(document.activeElement) ?? false);
+			return;
+		}
 		setConnectionStatus(status);
-		// A dropped connection produces no output, so signal readiness to surface
-		// the terminal alerts instead of waiting on the fallback timer.
-		if (status === "disconnected") {
+		// A dropped connection or exited process may produce no output, so
+		// signal readiness to surface the terminal alerts instead of waiting on
+		// the fallback timer.
+		if (status === "disconnected" || status === "exited") {
 			signalReady();
 		}
 	};
+	const signalReadyFallback = useEffectEvent(signalReady);
 	useEffect(() => {
 		if (!shouldMountTerminal) {
 			return;
 		}
 
-		const timer = setTimeout(signalReady, READY_FALLBACK_MS);
+		const timer = setTimeout(signalReadyFallback, READY_FALLBACK_MS);
 		return () => clearTimeout(timer);
 	}, [shouldMountTerminal]);
 	const config = useQuery(deploymentConfig());
@@ -120,8 +140,8 @@ export const TerminalPanel: FC<TerminalPanelProps> = ({
 		workspaceUsage({
 			usageApp: "reconnecting-pty",
 			connectionStatus,
-			workspaceId: shouldMountTerminal ? workspace?.id : undefined,
-			agentId: shouldMountTerminal ? workspaceAgent?.id : undefined,
+			workspaceId: shouldMountTerminal ? workspace.id : undefined,
+			agentId: shouldMountTerminal ? workspaceAgent.id : undefined,
 		}),
 	);
 
@@ -129,9 +149,9 @@ export const TerminalPanel: FC<TerminalPanelProps> = ({
 		openMaybePortForwardedURL(
 			uri,
 			proxy.preferredWildcardHostname,
-			workspaceAgent?.name,
-			workspace?.name,
-			workspace?.owner_name,
+			workspaceAgent.name,
+			workspace.name,
+			workspace.owner_name,
 		);
 	};
 
@@ -143,23 +163,8 @@ export const TerminalPanel: FC<TerminalPanelProps> = ({
 		terminalRef.current?.refit();
 	};
 
-	if (!workspaceAgent) {
-		return (
-			<div className="flex h-full min-h-0 flex-col">
-				<div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs text-content-secondary">
-					Terminal will be available once the workspace agent is ready.
-				</div>
-			</div>
-		);
-	}
-
 	return (
-		<div className="flex h-full min-h-0 flex-col">
-			<WorkspaceTerminalAlerts
-				agent={workspaceAgent}
-				status={connectionStatus}
-				onAlertChange={handleAlertChange}
-			/>
+		<div ref={panelRef} className="flex h-full min-h-0 flex-col">
 			<div className="min-h-0 flex-1">
 				{shouldMountTerminal && (
 					<WorkspaceTerminal
@@ -167,8 +172,12 @@ export const TerminalPanel: FC<TerminalPanelProps> = ({
 						agentId={workspaceAgent.id}
 						operatingSystem={workspaceAgent.operating_system}
 						isVisible={shouldMountTerminal}
-						autoFocus={Boolean(isHot) && autoFocus}
+						// Gate on active-tab status, not just connect, so a tab
+						// connecting off screen does not steal focus from the user.
+						// oxlint-disable-next-line jsx-a11y/no-autofocus -- The visible terminal takes keyboard input when its tab becomes active.
+						autoFocus={isPanelOpen && isActive && canAutoFocus}
 						onStatusChange={handleStatusChange}
+						onExit={setExitCode}
 						onContentReady={signalReady}
 						onError={handleTerminalError}
 						reconnectionToken={reconnectionToken}
@@ -176,6 +185,7 @@ export const TerminalPanel: FC<TerminalPanelProps> = ({
 						initialCommand={initialCommand}
 						baseUrl={terminalConfig.baseUrl}
 						terminalFontFamily={terminalConfig.fontFamily}
+						terminalFontSize={terminalConfig.fontSize}
 						renderer={terminalConfig.renderer}
 						onOpenLink={handleOpenLink}
 						loading={config.isLoading || appearanceSettingsQuery.isLoading}
@@ -183,6 +193,12 @@ export const TerminalPanel: FC<TerminalPanelProps> = ({
 					/>
 				)}
 			</div>
+			<WorkspaceTerminalAlerts
+				agent={workspaceAgent}
+				status={connectionStatus}
+				exitCode={exitCode}
+				onAlertChange={handleAlertChange}
+			/>
 		</div>
 	);
 };

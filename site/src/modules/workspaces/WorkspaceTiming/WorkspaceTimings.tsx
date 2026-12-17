@@ -1,6 +1,6 @@
 import sortBy from "lodash/sortBy";
 import uniqBy from "lodash/uniqBy";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import type {
 	AgentConnectionTiming,
 	AgentScriptTiming,
@@ -48,7 +48,7 @@ type WorkspaceTimingsProps = {
 	agentConnectionTimings: readonly AgentConnectionTiming[] | undefined;
 };
 
-export const WorkspaceTimings: FC<WorkspaceTimingsProps> = ({
+export const WorkspaceTimings: React.FC<WorkspaceTimingsProps> = ({
 	provisionerTimings = [],
 	agentScriptTimings = [],
 	agentConnectionTimings = [],
@@ -67,12 +67,18 @@ export const WorkspaceTimings: FC<WorkspaceTimingsProps> = ({
 		// at least one entry.
 	].some((t) => t.length === 0);
 
+	// Scripts also run at stop and on a cron schedule, which can be hours after
+	// the build. Only the runs at start are part of the build.
+	const startScriptTimings = agentScriptTimings.filter(
+		(t) => t.stage === "start",
+	);
+
 	// This is a workaround to deal with the BE returning multiple timings for a
 	// single agent script when it should return only one. Reference:
 	// https://github.com/coder/coder/issues/15413#issuecomment-2493663571
 	const uniqScriptTimings = sortBy(
 		uniqBy(
-			sortBy(agentScriptTimings, (t) => t.started_at).reverse(),
+			sortBy(startScriptTimings, (t) => t.started_at).reverse(),
 			(t) => `${t.workspace_agent_id}:${t.display_name}`,
 		),
 		(t) => t.started_at,
@@ -106,7 +112,7 @@ export const WorkspaceTimings: FC<WorkspaceTimingsProps> = ({
 		<Collapsible
 			open={isOpen}
 			onOpenChange={setIsOpen}
-			className="rounded-lg border border-solid bg-surface-primary"
+			className="rounded-lg border bg-surface-primary"
 		>
 			<div className="flex items-center justify-between px-4 py-1.5 relative">
 				<CollapsibleTrigger asChild>
@@ -130,7 +136,7 @@ export const WorkspaceTimings: FC<WorkspaceTimingsProps> = ({
 			{!isLoading && (
 				<CollapsibleContent>
 					<div
-						className="border-solid border-0 border-t flex flex-col"
+						className="border-t flex flex-col"
 						style={{
 							height: "var(--collapse-body-height, 420px)",
 						}}
@@ -208,9 +214,7 @@ export const WorkspaceTimings: FC<WorkspaceTimingsProps> = ({
 									<ScriptsChart
 										timings={uniqScriptTimings
 											.filter(
-												(t) =>
-													t.stage === view.stage.name &&
-													t.workspace_agent_id === view.stage.agentId,
+												(t) => t.workspace_agent_id === view.stage.agentId,
 											)
 											.map((t) => {
 												return {

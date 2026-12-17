@@ -1,15 +1,14 @@
 import { cn } from "cn";
 import { AlertTriangleIcon, ClipboardPasteIcon, XIcon } from "lucide-react";
-import type { FC, ReactEventHandler } from "react";
-import { toast } from "sonner";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { useLatestAbortController } from "../hooks/useLatestAbortController";
-import { isAbortError } from "../utils/chatAttachments";
+import { isAbortError, isRasterImageMediaType } from "../utils/chatAttachments";
 import {
 	fetchTextAttachmentContent,
 	formatTextAttachmentPreview,
@@ -32,37 +31,32 @@ export const isUploadInProgress = (state: UploadState | undefined): boolean =>
 	state?.status === "uploading";
 
 /** Renders an image thumbnail from a pre-created preview URL. */
-export const ImageThumbnail: FC<{
+export const ImageThumbnail: React.FC<{
 	previewUrl: string;
-	name: string;
+	alt: string;
 	className?: string;
-	onError?: ReactEventHandler<HTMLImageElement>;
-}> = ({ previewUrl, name, className, onError }) => (
+	loading?: React.ComponentProps<"img">["loading"];
+	onError?: React.ReactEventHandler<HTMLImageElement>;
+}> = ({ previewUrl, alt, className, loading, onError }) => (
 	<img
 		src={previewUrl}
-		alt={name}
-		className={cn(
-			"size-16 rounded-md border border-border-default object-cover",
-			className,
-		)}
+		alt={alt}
+		loading={loading}
+		className={cn("size-16 rounded-md border object-cover", className)}
 		onError={onError}
 	/>
 );
 
 /** Renders a horizontal strip of attachment thumbnails above the input. */
-export const AttachmentPreview: FC<{
+export const AttachmentPreview: React.FC<{
 	attachments: readonly File[];
 	onRemove: (attachment: number | File) => void;
 	uploadStates?: Map<File, UploadState>;
 	previewUrls?: Map<File, string>;
-	onPreview?: (url: string) => void;
+	onPreview: (url: string) => void;
 	textContents?: Map<File, string>;
-	onTextPreview?: (
-		content: string,
-		fileName: string,
-		mediaType?: string,
-	) => void;
-	onInlineText?: (file: File, content?: string) => void;
+	onTextPreview: (content: string, fileName: string, mediaType: string) => void;
+	onInlineText: (file: File, content?: string) => void;
 }> = ({
 	attachments,
 	onRemove,
@@ -129,7 +123,7 @@ export const AttachmentPreview: FC<{
 	);
 
 	return (
-		<div className="border-b border-border-default/50">
+		<div className="border-b border-border/50">
 			<div className="flex gap-2 overflow-x-auto px-3 py-2">
 				{attachments.map((file, index) => {
 					const uploadState = uploadStates?.get(file);
@@ -145,28 +139,29 @@ export const AttachmentPreview: FC<{
 							// Key combines file metadata with index as a fallback for
 							// duplicate names. Acceptable for a small, append-only list.
 							key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
-							className="group relative"
+							// Not `group-focus-within`, which slows WebKit focus changes.
+							className="relative [--actions-opacity:0] [--actions-pointer-events:none] hover:[--actions-opacity:1] hover:[--actions-pointer-events:auto] focus-within:[--actions-opacity:1] focus-within:[--actions-pointer-events:auto] [@media(hover:none)]:[--actions-opacity:1] [@media(hover:none)]:[--actions-pointer-events:auto]"
 						>
-							{file.type.startsWith("image/") && previewUrl ? (
+							{isRasterImageMediaType(file.type) && previewUrl ? (
 								<button
 									type="button"
-									className="border-0 bg-transparent p-0 cursor-pointer transition-opacity hover:opacity-80"
-									onClick={() => onPreview?.(previewUrl)}
+									className="bg-transparent p-0 cursor-pointer transition-opacity hover:opacity-80"
+									onClick={() => onPreview(previewUrl)}
 								>
-									<ImageThumbnail previewUrl={previewUrl} name={file.name} />
+									<ImageThumbnail previewUrl={previewUrl} alt={file.name} />
 								</button>
 							) : hasTextAttachment ? (
 								<button
 									type="button"
 									aria-label={`View ${file.name}`}
-									className="flex h-16 w-28 flex-col items-start justify-start overflow-hidden rounded-md border-0 bg-surface-tertiary p-2 text-left transition-colors hover:bg-surface-quaternary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+									className="flex h-16 w-28 flex-col items-start justify-start overflow-hidden rounded-md bg-surface-tertiary p-2 text-left transition-colors hover:bg-surface-quaternary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
 									onClick={async () => {
 										const nextContent = await loadTextAttachmentContent(
 											textContent,
 											textFileId,
 										);
 										if (nextContent !== undefined) {
-											onTextPreview?.(nextContent, file.name, file.type);
+											onTextPreview(nextContent, file.name, file.type);
 										}
 									}}
 								>
@@ -175,7 +170,7 @@ export const AttachmentPreview: FC<{
 									</span>
 								</button>
 							) : (
-								<div className="flex size-16 items-center justify-center rounded-md border border-border-default bg-surface-secondary text-xs text-content-secondary">
+								<div className="flex size-16 items-center justify-center rounded-md border bg-surface-secondary text-xs text-content-secondary">
 									{file.name.split(".").pop()?.toUpperCase() || "FILE"}
 								</div>
 							)}
@@ -187,9 +182,9 @@ export const AttachmentPreview: FC<{
 											textContent,
 											textFileId,
 										);
-										onInlineText?.(file, nextContent);
+										onInlineText(file, nextContent);
 									}}
-									className="absolute -bottom-2 -right-2 flex size-6 cursor-pointer items-center justify-center rounded-full border-0 bg-surface-primary text-content-secondary shadow-xs opacity-0 transition-opacity hover:bg-surface-secondary hover:text-content-primary group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
+									className="absolute -bottom-2 -right-2 flex size-6 cursor-pointer items-center justify-center rounded-full bg-surface-primary text-content-secondary opacity-(--actions-opacity) shadow-xs transition-opacity [pointer-events:var(--actions-pointer-events)] hover:bg-surface-secondary hover:text-content-primary"
 									aria-label="Paste inline"
 								>
 									<ClipboardPasteIcon aria-hidden="true" className="size-3.5" />
@@ -223,7 +218,7 @@ export const AttachmentPreview: FC<{
 							<button
 								type="button"
 								onClick={() => onRemove(file)}
-								className="absolute -right-2 -top-2 flex size-6 cursor-pointer items-center justify-center rounded-full border-0 bg-surface-primary text-content-secondary shadow-xs opacity-0 transition-opacity hover:bg-surface-secondary hover:text-content-primary group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
+								className="absolute -right-2 -top-2 flex size-6 cursor-pointer items-center justify-center rounded-full bg-surface-primary text-content-secondary opacity-(--actions-opacity) shadow-xs transition-opacity [pointer-events:var(--actions-pointer-events)] hover:bg-surface-secondary hover:text-content-primary"
 								aria-label={`Remove ${file.name}`}
 							>
 								<XIcon aria-hidden="true" className="size-3.5" />

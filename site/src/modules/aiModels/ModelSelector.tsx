@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { CheckIcon, InfoIcon } from "lucide-react";
-import { type FC, useId, useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Button } from "#/components/Button/Button";
 import {
@@ -26,7 +26,7 @@ import { formatReasoningEffort } from "#/modules/aiModels/helpers";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import { formatProviderLabel as defaultFormatProviderLabel } from "#/utils/aiProviders";
 
-export interface ModelSelectorOption {
+export type ModelSelectorOption = {
 	id: string;
 	provider: string;
 	providerId?: string;
@@ -37,11 +37,11 @@ export interface ModelSelectorOption {
 	contextLimit?: number;
 	reasoningEffortDefault?: string;
 	reasoningEfforts?: readonly string[];
-}
+};
 
-interface ModelSelectorProps {
+type ModelSelectorProps = {
 	options: readonly ModelSelectorOption[];
-	value: string;
+	value: string | undefined;
 	onValueChange: (value: string) => void;
 	/**
 	 * When set, the trigger's accessible name is this contextual label followed
@@ -66,15 +66,19 @@ interface ModelSelectorProps {
 	enableMobileFullWidthDropdown?: boolean;
 	reasoningEffort?: string;
 	onReasoningEffortChange?: (value: string) => void;
-}
+};
 
 export const formatContextLimit = (tokens: number): string => {
-	if (tokens >= 1_000_000) {
-		const m = tokens / 1_000_000;
-		return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+	const roundedTokens = Math.round(tokens);
+	if (roundedTokens < 1_000) {
+		return `${roundedTokens}`;
 	}
 	const k = Math.round(tokens / 1_000);
-	return `${k}K`;
+	if (k < 1_000) {
+		return `${k}K`;
+	}
+	const m = tokens / 1_000_000;
+	return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
 };
 
 const getProviderLabel = (
@@ -93,7 +97,7 @@ const getSearchText = (option: ModelSelectorOption, providerLabel: string) =>
 		.join(" ")
 		.toLowerCase();
 
-export const ModelSelector: FC<ModelSelectorProps> = ({
+export const ModelSelector: React.FC<ModelSelectorProps> = ({
 	options,
 	value,
 	onValueChange,
@@ -125,7 +129,7 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 	// With an unset option the selector stays usable even when no model
 	// options exist, so a saved override can still be switched back.
 	const isDisabled = disabled || (options.length === 0 && !unsetLabel);
-	const listboxId = useId();
+	const contentId = useId();
 	const query = search.trim().toLowerCase();
 	const optionsByProvider = (() => {
 		const grouped = new Map<string, ModelSelectorOption[]>();
@@ -158,14 +162,13 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 							: triggerLabel
 					}
 					aria-expanded={open}
-					aria-haspopup="listbox"
-					aria-controls={open ? listboxId : undefined}
+					aria-controls={open ? contentId : undefined}
 					disabled={isDisabled}
 					role="combobox"
 					type="button"
 					variant="subtle"
 					className={cn(
-						"h-7 min-w-0 shrink justify-start gap-1 rounded-full border-0 bg-surface-secondary px-2 py-0.5 text-xs font-medium shadow-none transition-colors hover:bg-surface-tertiary hover:text-content-primary focus:ring-0 focus-visible:ring-2 focus-visible:ring-content-link [&>svg]:size-3.5! [&>svg]:p-0 [&>svg]:shrink-0 [&>svg]:transition hover:[&>svg]:text-content-primary [&>img]:size-3! [&>img]:p-0!",
+						"h-7 min-w-0 shrink justify-start gap-1 rounded-full bg-surface-secondary px-2 py-0.5 text-xs font-medium shadow-none transition-colors hover:bg-surface-tertiary hover:text-content-primary focus:ring-0 focus-visible:ring-2 focus-visible:ring-content-link [&>svg]:size-3.5! [&>svg]:p-0 [&>svg]:shrink-0 [&>svg]:transition hover:[&>svg]:text-content-primary [&>img]:size-3! [&>img]:p-0!",
 						className,
 					)}
 					onTouchStart={onTriggerTouchStart}
@@ -189,12 +192,13 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent
+				id={contentId}
 				side={dropdownSide}
 				align={dropdownAlign}
 				className={cn(
 					enableMobileFullWidthDropdown &&
 						"mobile-full-width-dropdown mobile-full-width-dropdown-above-composer",
-					"w-72 overflow-hidden border-border-default p-0",
+					"w-72 overflow-hidden p-0",
 					contentClassName,
 				)}
 				onOpenAutoFocus={(event) => {
@@ -210,17 +214,16 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 			>
 				<Command
 					shouldFilter={false}
-					className="[&_[cmdk-input-wrapper]]:border-0 [&_[cmdk-input-wrapper]]:border-border-default [&_[cmdk-input-wrapper]]:border-b [&_[cmdk-input-wrapper]]:border-solid [&_[cmdk-input-wrapper]]:px-3 [&_[cmdk-input-wrapper]]:py-2 [&_[cmdk-input-wrapper]>svg]:size-3.5"
+					label="Search models"
+					className="**:[[cmdk-input-wrapper]]:border-b **:[[cmdk-input-wrapper]]:px-3 **:[[cmdk-input-wrapper]]:py-2 [&_[cmdk-input-wrapper]>svg]:size-3.5"
 				>
 					<CommandInput
 						value={search}
 						onValueChange={setSearch}
 						placeholder="Search..."
-						aria-label="Search models"
-						className="h-auto py-0 text-xs font-normal leading-[18px] text-content-primary placeholder:text-content-disabled"
+						className="h-auto py-0 text-xs font-normal leading-4.5 text-content-primary placeholder:text-content-secondary"
 					/>
 					<CommandList
-						id={listboxId}
 						role="listbox"
 						className={cn(
 							"max-h-80 border-t-0",
@@ -228,7 +231,7 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 								"mobile-full-width-dropdown-scroll-area",
 						)}
 					>
-						<CommandEmpty className="py-3 text-xs font-normal leading-[18px] text-content-secondary">
+						<CommandEmpty className="py-3 text-xs font-normal leading-4.5 text-content-secondary">
 							{emptyMessage}
 						</CommandEmpty>
 						{unsetLabel &&
@@ -236,6 +239,8 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 								<CommandGroup className="p-1">
 									<CommandItem
 										value="__unset__"
+										aria-selected={!value}
+										aria-current={!value}
 										onSelect={() => {
 											onValueChange("");
 											handleOpenChange(false);
@@ -245,7 +250,7 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 											!value && "bg-surface-secondary",
 										)}
 									>
-										<span className="min-w-0 truncate text-left text-xs font-medium leading-[18px] text-content-secondary">
+										<span className="min-w-0 truncate text-left text-xs leading-4.5 text-content-secondary">
 											{unsetLabel}
 										</span>
 										<CheckIcon
@@ -277,9 +282,8 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 										</span>
 									}
 									className={cn(
-										"p-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:leading-[18px] [&_[cmdk-group-heading]]:text-content-secondary",
-										index > 0 &&
-											"border-0 border-t border-solid border-border-default",
+										"p-1 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-semibold **:[[cmdk-group-heading]]:leading-4.5 **:[[cmdk-group-heading]]:text-content-secondary",
+										index > 0 && "border-t",
 									)}
 								>
 									{providerOptions.map((option) => (
@@ -318,16 +322,16 @@ export const ModelSelector: FC<ModelSelectorProps> = ({
 	);
 };
 
-interface ReasoningEffortRowProps {
+type ReasoningEffortRowProps = {
 	option: ModelSelectorOption;
 	value: string;
 	onChange: (value: string) => void;
-}
+};
 
 // Effort row pinned below the model list. Lives outside the Command
 // so it stays visible while the list scrolls and cmdk's arrow-key
 // navigation does not capture the slider's keyboard interaction.
-const ReasoningEffortRow: FC<ReasoningEffortRowProps> = ({
+const ReasoningEffortRow: React.FC<ReasoningEffortRowProps> = ({
 	option,
 	value,
 	onChange,
@@ -340,9 +344,9 @@ const ReasoningEffortRow: FC<ReasoningEffortRowProps> = ({
 	const effortIndex = valueIndex >= 0 ? valueIndex : 0;
 
 	return (
-		<div className="flex items-center gap-3 border-0 border-t border-solid border-border-default px-3 py-2">
+		<div className="flex items-center gap-3 border-t px-3 py-2">
 			<div className="flex shrink-0 items-center gap-1">
-				<span className="text-xs font-medium leading-[18px] text-content-secondary">
+				<span className="text-xs leading-4.5 text-content-secondary">
 					Effort
 				</span>
 				<Tooltip>
@@ -355,7 +359,7 @@ const ReasoningEffortRow: FC<ReasoningEffortRowProps> = ({
 							<InfoIcon aria-hidden="true" className="size-3" />
 						</button>
 					</TooltipTrigger>
-					<TooltipContent side="top" className="max-w-[240px]">
+					<TooltipContent side="top" className="max-w-60">
 						Controls how much reasoning the model performs before responding.
 						Higher effort can improve quality but is slower and costs more.
 					</TooltipContent>
@@ -374,20 +378,33 @@ const ReasoningEffortRow: FC<ReasoningEffortRowProps> = ({
 				max={selectableEfforts.length - 1}
 				step={1}
 			/>
-			<span className="shrink-0 rounded bg-surface-secondary px-1.5 py-0.5 text-xs font-medium leading-[18px] text-content-secondary">
-				{formatReasoningEffort(value)}
+			{/* Rendering every label in one grid cell keeps this slot at the width
+			    of the longest label, so the slider does not resize while dragging.
+			    The badge itself hugs its text and sits at the right edge. */}
+			<span className="grid shrink-0 justify-items-end">
+				{selectableEfforts.map((effort, index) => (
+					<span
+						key={effort}
+						className={cn(
+							"[grid-area:1/1] rounded bg-surface-secondary px-1.5 py-0.5 text-xs font-medium leading-4.5 text-content-secondary",
+							index !== effortIndex && "invisible",
+						)}
+					>
+						{formatReasoningEffort(effort)}
+					</span>
+				))}
 			</span>
 		</div>
 	);
 };
 
-interface ModelOptionItemProps {
+type ModelOptionItemProps = {
 	option: ModelSelectorOption;
 	isSelected: boolean;
 	onSelect: () => void;
-}
+};
 
-const ModelOptionItem: FC<ModelOptionItemProps> = ({
+const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 	option,
 	isSelected,
 	onSelect,
@@ -395,17 +412,19 @@ const ModelOptionItem: FC<ModelOptionItemProps> = ({
 	return (
 		<CommandItem
 			value={option.id}
+			aria-selected={isSelected}
+			aria-current={isSelected}
 			onSelect={onSelect}
 			className={cn(
 				"gap-2 px-2 py-1 font-medium text-content-secondary data-[selected=true]:bg-surface-tertiary",
 				isSelected && "bg-surface-secondary",
 			)}
 		>
-			<span className="min-w-0 truncate text-left text-xs font-medium leading-[18px] text-content-secondary">
+			<span className="min-w-0 truncate text-left text-xs leading-4.5 text-content-secondary">
 				{option.displayName}
 			</span>
-			{option.contextLimit != null && option.contextLimit > 0 && (
-				<span className="shrink-0 truncate text-left text-xs font-medium leading-[18px] text-content-secondary">
+			{option.contextLimit !== undefined && option.contextLimit > 0 && (
+				<span className="shrink-0 truncate text-left text-xs leading-4.5 text-content-secondary">
 					({formatContextLimit(option.contextLimit)})
 				</span>
 			)}

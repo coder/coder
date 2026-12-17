@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import { ShieldIcon } from "lucide-react";
-import type { ComponentProps, FC, ReactNode } from "react";
 import { Link } from "react-router";
 import {
 	Tooltip,
@@ -9,18 +8,20 @@ import {
 } from "#/components/Tooltip/Tooltip";
 
 type SettingsNavItemProps = {
-	icon: FC<{ className?: string }>;
+	icon: React.FC<{ className?: string }>;
 	label: string;
 	active: boolean;
 	adminOnly?: boolean;
 	ariaLabel?: string;
+	ariaKeyShortcuts?: string;
 	className?: string;
 	disabled?: boolean;
-	trailing?: ReactNode;
-	trailingIcon?: FC<{ className?: string }>;
+	ref?: (element: HTMLElement | null) => void;
+	trailing?: React.ReactNode;
+	trailingIcon?: React.FC<{ className?: string }>;
 } & (
 	| {
-			to: ComponentProps<typeof Link>["to"];
+			to: React.ComponentProps<typeof Link>["to"];
 			replace?: boolean;
 			state?: unknown;
 			onClick?: () => void;
@@ -34,7 +35,7 @@ const navItemClassName = (
 	className: string | undefined,
 ) =>
 	cn(
-		"flex w-full items-center gap-2.5 rounded-md border-0 px-2.5 py-1.5 text-left text-sm cursor-pointer transition-colors no-underline",
+		"flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm cursor-pointer transition-colors no-underline",
 		active
 			? "bg-surface-quaternary/25 text-content-primary font-medium"
 			: "bg-transparent text-content-secondary hover:bg-surface-tertiary/50 hover:text-content-primary",
@@ -42,12 +43,12 @@ const navItemClassName = (
 		className,
 	);
 
-const NavItemContent: FC<{
-	icon: FC<{ className?: string }>;
+const NavItemContent: React.FC<{
+	icon: React.FC<{ className?: string }>;
 	label: string;
 	adminOnly?: boolean;
-	trailing?: ReactNode;
-	trailingIcon?: FC<{ className?: string }>;
+	trailing?: React.ReactNode;
+	trailingIcon?: React.FC<{ className?: string }>;
 }> = ({
 	icon: Icon,
 	label,
@@ -77,21 +78,24 @@ const NavItemContent: FC<{
 	</>
 );
 
-export const SettingsNavItem: FC<SettingsNavItemProps> = ({
+export const SettingsNavItem: React.FC<SettingsNavItemProps> = ({
 	icon,
 	label,
 	active,
 	adminOnly,
 	ariaLabel,
+	ariaKeyShortcuts,
 	className,
 	disabled,
 	trailing,
 	trailingIcon,
+	ref,
 	...rest
 }) => {
-	if (rest.to != null) {
+	if (rest.to !== undefined) {
 		return (
 			<Link
+				ref={ref}
 				to={rest.to}
 				replace={rest.replace}
 				state={rest.state}
@@ -99,6 +103,7 @@ export const SettingsNavItem: FC<SettingsNavItemProps> = ({
 				className={navItemClassName(active, disabled, className)}
 				aria-current={active ? "page" : undefined}
 				aria-label={ariaLabel}
+				aria-keyshortcuts={ariaKeyShortcuts}
 				tabIndex={disabled ? -1 : undefined}
 			>
 				<NavItemContent
@@ -114,12 +119,14 @@ export const SettingsNavItem: FC<SettingsNavItemProps> = ({
 
 	return (
 		<button
+			ref={ref}
 			type="button"
 			onClick={rest.onClick}
 			disabled={disabled}
 			className={navItemClassName(active, disabled, className)}
 			aria-current={active ? "page" : undefined}
 			aria-label={ariaLabel}
+			aria-keyshortcuts={ariaKeyShortcuts}
 		>
 			<NavItemContent
 				icon={icon}

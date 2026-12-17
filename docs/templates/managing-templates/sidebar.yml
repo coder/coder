@@ -1,0 +1,17 @@
+title: Work with templates
+path: ./index.md
+children:
+  - title: Image management
+    path: ./image-management.md
+  - title: Security updates
+    path: ./roll-out-security-updates.md
+  - title: Change management
+    path: ./change-management.md
+  - title: Envbuilder
+    path: ./envbuilder.md
+  - title: Template dependencies
+    path: ./dependencies.md
+  - title: Workspace scheduling
+    path: ./schedule.md
+  - title: External workspaces
+    path: ./external-workspaces.md

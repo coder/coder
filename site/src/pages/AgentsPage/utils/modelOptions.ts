@@ -122,11 +122,11 @@ export const isUnavailableHistoricalModelID = (
  * The function returns an empty string when the default is unavailable.
  */
 export const getUsableDefaultModelIDForOrganization = (
-	configs: readonly TypesGen.ChatModel[] | null | undefined,
+	configs: readonly TypesGen.ChatModel[],
 	modelOptions: readonly ModelSelectorOption[],
 	organizationID: string,
 ): string => {
-	if (!organizationID || !configs) {
+	if (!organizationID) {
 		return "";
 	}
 	const defaultConfig = configs.find(
@@ -161,6 +161,7 @@ export const providerInfoByIDFromDescriptors = (
 				displayName: providerDescriptor.display_name,
 				icon: providerDescriptor.icon,
 				enabled: providerDescriptor.enabled,
+				available: providerDescriptor.available,
 			},
 		]),
 	);
@@ -183,18 +184,8 @@ export const providerInfoByIDFromUserConfigs = (
 		]),
 	);
 
-export const providerTypeByIDFromUserConfigs = (
-	providerConfigs:
-		| readonly TypesGen.UserChatProviderConfig[]
-		| null
-		| undefined,
-): ReadonlyMap<string, string> =>
-	new Map(
-		Array.from(
-			providerInfoByIDFromUserConfigs(providerConfigs),
-			([id, info]) => [id, info.provider],
-		),
-	);
+export const getModelLabel = (model: TypesGen.ChatModel): string =>
+	model.display_name.trim() || model.model || model.id;
 
 /**
  * Drops models whose provider row is disabled or missing. Provider descriptors
@@ -208,6 +199,30 @@ export const filterModelsWithEnabledProvider = (
 	models.filter((model) => {
 		const info = providerInfoByID.get(model.ai_provider_id);
 		return info !== undefined && info.enabled !== false;
+	});
+
+/** Unlike getModelOptionsFromModels, neither filters nor sorts. */
+export const toEnabledModelSelectorOptions = (
+	enabledModels: readonly TypesGen.ChatModel[],
+	providerInfoByID: ReadonlyMap<string, ProviderInfo>,
+): readonly ModelSelectorOption[] =>
+	enabledModels.map((modelConfig) => {
+		const providerInfo = providerInfoByID.get(modelConfig.ai_provider_id);
+		const reasoningEfforts = modelConfig.reasoning_efforts ?? [];
+		return {
+			id: modelConfig.id,
+			provider: providerInfo?.provider ?? "",
+			providerId: modelConfig.ai_provider_id,
+			providerLabel: providerInfo?.displayName,
+			providerIcon: providerInfo?.icon,
+			model: modelConfig.model,
+			displayName: modelConfig.display_name.trim() || modelConfig.model,
+			contextLimit: modelConfig.context_limit,
+			...(modelConfig.default_reasoning_effort
+				? { reasoningEffortDefault: modelConfig.default_reasoning_effort }
+				: {}),
+			...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
+		};
 	});
 
 export const getModelOptionsFromModels = (
@@ -250,8 +265,7 @@ export const getModelOptionsFromModels = (
 
 		const displayName = model.display_name.trim() || modelName;
 		const contextLimit = asNumber(model.context_limit);
-		const reasoningEffort = model.model_config?.reasoning_effort;
-		const reasoningEffortDefault = asString(reasoningEffort?.default).trim();
+		const reasoningEffortDefault = model.default_reasoning_effort;
 		const reasoningEfforts = model.reasoning_efforts ?? [];
 		options.push({
 			id: modelID,
@@ -283,12 +297,12 @@ type SelectorQuery<T> = {
 	readonly isLoading: boolean;
 };
 
-interface ModelSelectorState {
+type ModelSelectorState = {
 	readonly options: readonly ModelSelectorOption[];
 	readonly isModelCatalogLoading: boolean;
 	readonly modelCatalog: TypesGen.OrganizationChatModelsResponse | undefined;
 	readonly hasConfiguredModels: boolean;
-}
+};
 
 // Provider identity comes from a separate query (userProviderModels).
 // Folding both loading states into one flag here spares every caller the
@@ -321,27 +335,6 @@ export const getProviderForModelOption = (
 
 export { formatProviderLabel } from "#/utils/aiProviders";
 
-export function resolveCompactionThreshold(
-	modelID: string | undefined,
-	userThresholds: readonly TypesGen.UserChatCompactionThreshold[] | undefined,
-	models: readonly TypesGen.ChatModel[] | null | undefined,
-): number | undefined {
-	if (!modelID || !Array.isArray(models)) {
-		return undefined;
-	}
-	const model = models.find((model) => model.id === modelID);
-	if (!model) {
-		return undefined;
-	}
-	const userOverride = userThresholds?.find(
-		(threshold) => threshold.model_config_id === modelID,
-	);
-	if (userOverride) {
-		return userOverride.threshold_percent;
-	}
-	return model.compression_threshold;
-}
-
 export const getModelSelectorPlaceholder = (
 	modelOptions: readonly ModelSelectorOption[],
 	isModelCatalogLoading: boolean,
@@ -356,8 +349,8 @@ export const getModelSelectorPlaceholder = (
 	}
 	if (hasConfiguredModels) {
 		return hasUserFixableProviders(catalog)
-			? "Configure API Keys"
-			: "No Models Available";
+			? "Configure API keys"
+			: "No models available";
 	}
-	return "No Models Configured";
+	return "No models configured";
 };

@@ -1,5 +1,4 @@
 import { type FormikContextType, type FormikTouched, useFormik } from "formik";
-import type { FC } from "react";
 import * as Yup from "yup";
 import type {
 	CreateTemplateVersionRequest,
@@ -21,7 +20,7 @@ import {
 	TemplateVariableField,
 } from "./TemplateVariableField";
 
-interface TemplateVariablesFormProps {
+type TemplateVariablesFormProps = {
 	templateVersion: TemplateVersion;
 	templateVariables: TemplateVersionVariable[];
 	onSubmit: (data: CreateTemplateVersionRequest) => void;
@@ -30,8 +29,8 @@ interface TemplateVariablesFormProps {
 	error?: unknown;
 	// Helpful to show field errors on Storybook
 	initialTouched?: FormikTouched<CreateTemplateVersionRequest>;
-}
-export const TemplateVariablesForm: FC<TemplateVariablesFormProps> = ({
+};
+export const TemplateVariablesForm: React.FC<TemplateVariablesFormProps> = ({
 	templateVersion,
 	templateVariables,
 	onSubmit,
@@ -171,27 +170,26 @@ const ValidationSchemaForTemplateVariables = (
 		.of(
 			Yup.object().shape({
 				name: Yup.string().required(),
-				value: Yup.string()
-					.test("verify with template", (val, ctx) => {
-						const name = ctx.parent.name;
-						const templateVariable = templateVariables.find(
-							(variable) => variable.name === name,
-						);
-						if (templateVariable?.sensitive) {
-							// It's possible that the secret is already stored in database,
-							// so we can't properly verify the "required" condition.
-							return true;
-						}
-						if (templateVariable?.required) {
-							if (!val || val.length === 0) {
-								return ctx.createError({
-									path: ctx.path,
-									message: "Variable is required.",
-								});
-							}
-						}
+				value: Yup.string().test("verify with template", (val, ctx) => {
+					const name = ctx.parent.name;
+					const templateVariable = templateVariables.find(
+						(variable) => variable.name === name,
+					);
+					if (templateVariable?.sensitive) {
+						// It's possible that the secret is already stored in database,
+						// so we can't properly verify the "required" condition.
 						return true;
-					}),
+					}
+					if (templateVariable?.required) {
+						if (!val || val.length === 0) {
+							return ctx.createError({
+								path: ctx.path,
+								message: "Variable is required.",
+							});
+						}
+					}
+					return true;
+				}),
 			}),
 		)
 		.required();

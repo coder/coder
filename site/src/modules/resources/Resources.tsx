@@ -1,4 +1,4 @@
-import { type FC, type JSX, useState } from "react";
+import { useState } from "react";
 import type { WorkspaceAgent, WorkspaceResource } from "#/api/typesGenerated";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Button } from "#/components/Button/Button";
@@ -8,12 +8,18 @@ const countAgents = (resource: WorkspaceResource) => {
 	return resource.agents ? resource.agents.length : 0;
 };
 
-interface ResourcesProps {
+type ResourcesProps = {
 	resources: WorkspaceResource[];
-	agentRow: (agent: WorkspaceAgent, numberOfAgents: number) => JSX.Element;
-}
+	agentRow: (
+		agent: WorkspaceAgent,
+		numberOfAgents: number,
+	) => React.JSX.Element;
+};
 
-export const Resources: FC<ResourcesProps> = ({ resources, agentRow }) => {
+export const Resources: React.FC<ResourcesProps> = ({
+	resources,
+	agentRow,
+}) => {
 	const [shouldDisplayHideResources, setShouldDisplayHideResources] =
 		useState(false);
 	const displayResources = shouldDisplayHideResources
@@ -37,7 +43,7 @@ export const Resources: FC<ResourcesProps> = ({ resources, agentRow }) => {
 				<div className="flex items-center justify-center mt-4">
 					<Button
 						variant="outline"
-						className="rounded-full w-full max-w-[260px]"
+						className="rounded-full w-full max-w-65"
 						size="sm"
 						onClick={() => setShouldDisplayHideResources((v) => !v)}
 					>

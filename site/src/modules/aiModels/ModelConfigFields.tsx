@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { type FormikContextType, getIn } from "formik";
 import { InfoIcon } from "lucide-react";
-import { type FC, Fragment, type ReactNode, useId } from "react";
+import { Fragment, useId } from "react";
 import { useQuery } from "react-query";
 import {
 	type FieldSchema,
@@ -19,6 +19,7 @@ import {
 	InputGroupInput,
 } from "#/components/InputGroup/InputGroup";
 import { Label } from "#/components/Label/Label";
+import { MultiSelectCombobox } from "#/components/MultiSelectCombobox/MultiSelectCombobox";
 import {
 	Select,
 	SelectContent,
@@ -47,16 +48,41 @@ import {
 	isVisibleWhenSatisfied,
 	type ModelConfigFormBuildResult,
 	type ModelFormValues,
+	parseMultiSelectFormValue,
+	toMultiSelectFormValue,
 } from "./modelConfigFormLogic";
 
-const booleanFieldOptions = [
+const booleanFieldOptions = (unsetLabel = "Default") => [
 	{ label: "Off", value: "false" },
 	{ label: "On", value: "true" },
-	{ label: "Default", value: "" },
-] as const;
+	{ label: unsetLabel, value: "" },
+];
 
 /** Sentinel value for Select components to represent "no selection". */
 const unsetSelectValue = "__unset__";
+
+/**
+ * Disabled controls in this form (read-only users, or while saving) render
+ * their text, placeholder, and icons in content-disabled at full opacity,
+ * instead of the primitives' mix of opacity-50 and content-secondary, so
+ * every disabled field looks the same.
+ */
+export const disabledControlClassName =
+	"disabled:opacity-100 disabled:text-content-disabled disabled:placeholder:text-content-disabled disabled:[&_svg]:text-content-disabled";
+
+/**
+ * Class names for an InputGroup with a unit suffix such as "tokens". By
+ * default a disabled InputGroup and its addon each apply opacity-50. These
+ * keep them opaque and color the suffix content-disabled. Pair with
+ * disabledControlClassName on the input.
+ */
+export const unitInputGroupClassName = "has-[input:disabled]:opacity-100";
+/** See unitInputGroupClassName. */
+export const unitInputAddonClassName =
+	"group-has-[input:disabled]/input-group:opacity-100";
+/** See unitInputGroupClassName. */
+export const unitSuffixClassName =
+	"text-xs text-content-secondary group-has-[input:disabled]/input-group:text-content-disabled";
 
 const isReasoningEffortField = (jsonName: string): boolean =>
 	jsonName === "reasoning_effort.default" ||
@@ -129,8 +155,8 @@ type FieldRenderContext = {
 };
 
 /** Label with an optional info tooltip for field descriptions. */
-const FieldLabel: FC<{
-	htmlFor: string;
+const FieldLabel: React.FC<{
+	htmlFor?: string;
 	label: string;
 	description?: string;
 }> = ({ htmlFor, label, description }) => (
@@ -144,7 +170,7 @@ const FieldLabel: FC<{
 				<TooltipTrigger asChild>
 					<InfoIcon className="size-3 text-content-secondary" />
 				</TooltipTrigger>
-				<TooltipContent side="top" className="max-w-[240px]">
+				<TooltipContent side="top" className="max-w-60">
 					{description}
 				</TooltipContent>
 			</Tooltip>
@@ -152,7 +178,7 @@ const FieldLabel: FC<{
 	</Label>
 );
 
-const InputField: FC<
+const InputField: React.FC<
 	FieldRenderContext & {
 		fieldKey: string;
 		errorKey?: string;
@@ -177,25 +203,31 @@ const InputField: FC<
 	const fieldProps = form.getFieldProps(fieldKey);
 
 	const inputEl = suffix ? (
-		<InputGroup className={cn(fieldError && "border-border-destructive")}>
+		<InputGroup
+			className={cn(
+				unitInputGroupClassName,
+				fieldError && "border-border-destructive",
+			)}
+		>
 			<InputGroupInput
 				id={fieldKey}
-				className="min-w-0 placeholder:text-content-disabled"
+				className={cn("min-w-0", disabledControlClassName)}
 				placeholder={placeholder}
 				{...fieldProps}
 				disabled={disabled}
 				aria-invalid={Boolean(fieldError)}
 				aria-describedby={fieldError ? errorId : undefined}
 			/>
-			<InputGroupAddon align="inline-end">
-				<span className="text-xs text-content-disabled">{suffix}</span>
+			<InputGroupAddon align="inline-end" className={unitInputAddonClassName}>
+				<span className={unitSuffixClassName}>{suffix}</span>
 			</InputGroupAddon>
 		</InputGroup>
 	) : (
 		<Input
 			id={fieldKey}
 			className={cn(
-				"min-w-0 placeholder:text-content-disabled",
+				"min-w-0",
+				disabledControlClassName,
 				fieldError && "border-content-destructive",
 			)}
 			placeholder={placeholder}
@@ -219,7 +251,7 @@ const InputField: FC<
 	);
 };
 
-const SelectField: FC<
+const SelectField: React.FC<
 	FieldRenderContext & {
 		fieldKey: string;
 		errorKey?: string;
@@ -259,6 +291,7 @@ const SelectField: FC<
 					id={fieldKey}
 					className={cn(
 						"min-w-0 shadow-none",
+						disabledControlClassName,
 						fieldError && "border-content-destructive",
 					)}
 					aria-invalid={Boolean(fieldError)}
@@ -284,7 +317,7 @@ const SelectField: FC<
 	);
 };
 
-const SegmentedField: FC<
+const SegmentedField: React.FC<
 	FieldRenderContext & {
 		fieldKey: string;
 		errorKey?: string;
@@ -315,7 +348,7 @@ const SegmentedField: FC<
 						<TooltipTrigger asChild>
 							<InfoIcon className="size-3 text-content-secondary" />
 						</TooltipTrigger>
-						<TooltipContent side="top" className="max-w-[240px]">
+						<TooltipContent side="top" className="max-w-60">
 							{description}
 						</TooltipContent>
 					</Tooltip>
@@ -325,7 +358,7 @@ const SegmentedField: FC<
 				role="radiogroup"
 				aria-label={label}
 				className={cn(
-					"flex w-full items-center rounded-lg border border-solid border-border p-2",
+					"flex w-full items-center rounded-lg border p-2",
 					fieldError && "border-content-destructive",
 				)}
 			>
@@ -339,11 +372,16 @@ const SegmentedField: FC<
 							aria-checked={isActive}
 							disabled={disabled}
 							className={cn(
-								"flex h-6 flex-1 cursor-pointer items-center justify-center gap-2.5 rounded-xl border-0 px-2 pb-px text-sm font-normal leading-6 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+								"flex h-6 flex-1 cursor-pointer items-center justify-center gap-2.5 rounded-xl px-2 pb-px text-sm font-normal leading-6 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 								isActive
 									? "rounded bg-surface-tertiary text-content-primary"
 									: "bg-transparent text-content-secondary hover:text-content-primary",
-								disabled && "pointer-events-none opacity-60",
+								disabled && "pointer-events-none text-content-disabled",
+								// content-disabled text is unreadable on the filled highlight,
+								// so a disabled selection is marked with an outline instead.
+								disabled &&
+									isActive &&
+									"bg-transparent inset-ring inset-ring-border",
 							)}
 							onClick={() => void form.setFieldValue(fieldKey, opt.value)}
 						>
@@ -361,7 +399,62 @@ const SegmentedField: FC<
 	);
 };
 
-const JSONField: FC<
+const toMultiSelectOption = (value: string) => ({
+	value,
+	label: capitalize(value),
+});
+
+const MultiSelectField: React.FC<
+	Pick<FieldRenderContext, "form" | "disabled"> & {
+		fieldKey: string;
+		label: string;
+		description?: string;
+		options: readonly string[];
+		placeholderLabel?: string;
+	}
+> = ({
+	form,
+	disabled,
+	fieldKey,
+	label,
+	description,
+	options,
+	placeholderLabel = "Default",
+}) => {
+	const selected = parseMultiSelectFormValue(
+		getIn(form.values, fieldKey) as string,
+	).map(toMultiSelectOption);
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			<FieldLabel label={label} description={description} />
+			<MultiSelectCombobox
+				commandProps={{ label }}
+				className="has-[input:disabled]:[&_svg]:text-content-disabled"
+				inputProps={{ className: disabledControlClassName }}
+				// The combobox reads `value` only when it changes, so the stored
+				// selection must also be its initial state.
+				defaultOptions={selected}
+				value={selected}
+				options={options.map(toMultiSelectOption)}
+				onChange={(picked) =>
+					void form.setFieldValue(
+						fieldKey,
+						toMultiSelectFormValue(
+							picked.map((option) => option.value),
+							options,
+						),
+					)
+				}
+				placeholder={placeholderLabel}
+				hidePlaceholderWhenSelected
+				emptyIndicator="No more options"
+				disabled={disabled}
+			/>
+		</div>
+	);
+};
+
+const JSONField: React.FC<
 	FieldRenderContext & {
 		fieldKey: string;
 		errorKey?: string;
@@ -393,7 +486,8 @@ const JSONField: FC<
 				id={fieldKey}
 				rows={1}
 				className={cn(
-					"min-h-0 resize-y font-mono text-xs leading-tight placeholder:text-content-disabled",
+					"min-h-0 resize-y font-mono text-xs leading-tight",
+					disabledControlClassName,
 					showError && "border-content-destructive",
 				)}
 				placeholder={placeholder}
@@ -413,17 +507,17 @@ const JSONField: FC<
 
 // ── Schema-driven field renderer ───────────────────────────────
 
-interface SchemaFieldProps extends FieldRenderContext {
+type SchemaFieldProps = FieldRenderContext & {
 	field: FieldSchema;
 	fieldKey: string;
 	errorKey: string;
-}
+};
 
 /**
  * Render a single field from the schema using the appropriate
  * generic renderer based on its `input_type`.
  */
-const SchemaField: FC<SchemaFieldProps> = ({
+const SchemaField: React.FC<SchemaFieldProps> = ({
 	field,
 	fieldKey,
 	errorKey,
@@ -460,7 +554,7 @@ const SchemaField: FC<SchemaFieldProps> = ({
 						errorKey={errorKey}
 						label={label}
 						description={field.description}
-						options={booleanFieldOptions}
+						options={booleanFieldOptions(field.unset_label)}
 					/>
 				);
 			}
@@ -473,9 +567,22 @@ const SchemaField: FC<SchemaFieldProps> = ({
 					label={label}
 					description={field.description}
 					options={options}
+					placeholderLabel={field.unset_label}
 				/>
 			);
 		}
+		case "multiselect":
+			return (
+				<MultiSelectField
+					form={form}
+					disabled={disabled}
+					fieldKey={fieldKey}
+					label={label}
+					description={field.description}
+					options={field.enum ?? []}
+					placeholderLabel={field.unset_label}
+				/>
+			);
 		case "json":
 			return (
 				<JSONField
@@ -511,13 +618,13 @@ const colSpanClass: Record<1 | 3, string | undefined> = {
 	3: "sm:col-span-full",
 };
 
-interface ModelConfigFieldsProps {
+type ModelConfigFieldsProps = {
 	provider: string;
 	form: FormikContextType<ModelFormValues>;
 	fieldErrors: ModelConfigFormBuildResult["fieldErrors"];
 	disabled: boolean;
-	children?: ReactNode;
-}
+	children?: React.ReactNode;
+};
 
 /**
  * Provider-specific fields (reasoning, tool calls, etc.) that
@@ -526,7 +633,7 @@ interface ModelConfigFieldsProps {
  * Fields and their input types are driven by the auto-generated
  * schema in `api/chatModelOptions`.
  */
-export const ModelConfigFields: FC<ModelConfigFieldsProps> = ({
+export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	provider,
 	form,
 	fieldErrors,
@@ -583,7 +690,7 @@ export const ModelConfigFields: FC<ModelConfigFieldsProps> = ({
 };
 
 /** Reasoning effort selects, outside Advanced. */
-export const ReasoningEffortConfigFields: FC<ModelConfigFieldsProps> = ({
+export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	provider,
 	form,
 	fieldErrors,
@@ -621,15 +728,19 @@ export const ReasoningEffortConfigFields: FC<ModelConfigFieldsProps> = ({
 };
 
 /** See ReasoningEffortConfigFields for reasoning effort fields. */
-export const GeneralModelConfigFields: FC<ModelConfigFieldsProps> = ({
+export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	provider,
 	form,
 	fieldErrors,
 	disabled,
 }) => {
 	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
+	const reasoningOff =
+		getIn(form.values, "config.capabilities.reasoning") === "false";
 	const fields = getVisibleGeneralFields(provider).filter(
-		({ json_name }) => !isReasoningEffortField(json_name),
+		({ json_name }) =>
+			!isReasoningEffortField(json_name) &&
+			!(reasoningOff && json_name === "capabilities.reasoning_efforts"),
 	);
 
 	return (
@@ -641,10 +752,22 @@ export const GeneralModelConfigFields: FC<ModelConfigFieldsProps> = ({
 					.join(".");
 				const fieldKey = `config.${camelName}`;
 
+				// The tri-state switch cannot shrink below its three labels, so in
+				// the two-column phone layout adjacent switches collide; give each
+				// one the full row there.
+				const isSegmented =
+					field.input_type === "select" && field.type === "boolean";
 				return (
 					<div
 						key={fieldKey}
-						className={cn("min-w-0", colSpanClass[colSpan(field)])}
+						className={cn(
+							"min-w-0",
+							colSpanClass[colSpan(field)],
+							isSegmented && "col-span-2 sm:col-span-1",
+							// Selected values render as a row of badges, which needs
+							// more than one column at every width.
+							field.input_type === "multiselect" && "col-span-2",
+						)}
 					>
 						<SchemaField
 							{...ctx}
@@ -676,7 +799,7 @@ const priceEstimateFields: ReadonlyArray<[string, keyof ModelCosts]> = [
 const priceOrUndefined = (micros: number | null): number | undefined =>
 	micros === null ? undefined : microsToDollars(micros);
 
-export const PricingEstimateFields: FC<{
+export const PricingEstimateFields: React.FC<{
 	provider: string;
 	model: string;
 }> = ({ provider, model }) => {
@@ -767,7 +890,9 @@ export const PricingEstimateFields: FC<{
 									className="min-w-0 cursor-not-allowed text-content-secondary"
 									value={price?.value ?? ""}
 									aria-describedby={
-										price?.belowThreshold ? `${fieldId}-threshold` : undefined
+										price?.belowThreshold
+											? `${fieldId}-threshold`
+											: `${fieldId}-unit`
 									}
 									readOnly
 								/>
@@ -777,12 +902,13 @@ export const PricingEstimateFields: FC<{
 									{`less than $${price.value} USD per million tokens`}
 								</span>
 							)}
-							<InputGroupAddon align="inline-end">
-								<span className="text-xs text-content-disabled">
-									USD/1M tokens
-								</span>
-							</InputGroupAddon>
 						</InputGroup>
+						<p
+							id={`${fieldId}-unit`}
+							className="m-0 text-xs text-content-secondary"
+						>
+							USD per 1M tokens
+						</p>
 					</div>
 				);
 			})}

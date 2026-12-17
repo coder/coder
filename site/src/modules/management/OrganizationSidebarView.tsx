@@ -1,5 +1,5 @@
 import { CheckIcon, PlusIcon } from "lucide-react";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { Organization } from "#/api/typesGenerated";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
@@ -23,7 +23,7 @@ import { SettingsSidebarNavItem } from "#/components/Sidebar/Sidebar";
 import type { Permissions } from "#/modules/permissions";
 import type { OrganizationPermissions } from "#/modules/permissions/organizations";
 
-interface OrganizationsSettingsNavigationProps {
+type OrganizationsSettingsNavigationProps = {
 	/** The organization selected from the dropdown */
 	activeOrganization: Organization | undefined;
 	/** Permissions for the active organization */
@@ -32,7 +32,7 @@ interface OrganizationsSettingsNavigationProps {
 	organizations: readonly Organization[];
 	/** Site-wide permissions. */
 	permissions: Permissions;
-}
+};
 
 /**
  * Displays navigation items for the active organization and a combobox to
@@ -40,7 +40,7 @@ interface OrganizationsSettingsNavigationProps {
  *
  * If organizations or their permissions are still loading, show a loader.
  */
-export const OrganizationSidebarView: FC<
+export const OrganizationSidebarView: React.FC<
 	OrganizationsSettingsNavigationProps
 > = ({ activeOrganization, orgPermissions, organizations, permissions }) => {
 	const sortedOrganizations = [...organizations].sort((a, b) => {
@@ -83,16 +83,19 @@ export const OrganizationSidebarView: FC<
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent align="start" className="w-60">
-					<Command loop>
+					<Command loop label="Find organization">
 						<CommandInput placeholder="Find organization" />
 						<CommandList>
 							<CommandEmpty>No organization found.</CommandEmpty>
 							<CommandGroup className="pb-2">
-								<div className="flex flex-col max-h-[260px] overflow-y-auto">
+								<div className="flex flex-col max-h-65 overflow-y-auto">
 									{sortedOrganizations.map((organization) => (
 										<CommandItem
 											key={organization.id}
 											value={`${organization.display_name} ${organization.name}`}
+											aria-selected={
+												activeOrganization?.name === organization.name
+											}
 											onSelect={() => {
 												setIsPopoverOpen(false);
 												navigate(urlForSubpage(organization.name));
@@ -122,6 +125,7 @@ export const OrganizationSidebarView: FC<
 									<CommandGroup>
 										<CommandItem
 											className="flex justify-center data-[selected=true]:bg-transparent"
+											aria-selected={false}
 											onSelect={() => {
 												setIsPopoverOpen(false);
 												setTimeout(() => {
@@ -129,7 +133,7 @@ export const OrganizationSidebarView: FC<
 												}, 200);
 											}}
 										>
-											<PlusIcon /> Create Organization
+											<PlusIcon /> Create organization
 										</CommandItem>
 									</CommandGroup>
 								</>
@@ -155,12 +159,12 @@ function urlForSubpage(organizationName: string, subpage = ""): string {
 		.join("/");
 }
 
-interface OrganizationSettingsNavigationProps {
+type OrganizationSettingsNavigationProps = {
 	organization: Organization;
 	orgPermissions: OrganizationPermissions;
-}
+};
 
-const OrganizationSettingsNavigation: FC<
+const OrganizationSettingsNavigation: React.FC<
 	OrganizationSettingsNavigationProps
 > = ({ organization, orgPermissions }) => {
 	return (
@@ -193,12 +197,12 @@ const OrganizationSettingsNavigation: FC<
 						<SettingsSidebarNavItem
 							href={urlForSubpage(organization.name, "provisioner-keys")}
 						>
-							Provisioner Keys
+							Provisioner keys
 						</SettingsSidebarNavItem>
 						<SettingsSidebarNavItem
 							href={urlForSubpage(organization.name, "provisioner-jobs")}
 						>
-							Provisioner Jobs
+							Provisioner jobs
 						</SettingsSidebarNavItem>
 					</>
 				)}
@@ -206,7 +210,7 @@ const OrganizationSettingsNavigation: FC<
 				<SettingsSidebarNavItem
 					href={urlForSubpage(organization.name, "idp-sync")}
 				>
-					IdP Sync
+					IdP sync
 				</SettingsSidebarNavItem>
 			)}
 			{orgPermissions.editSettings && (

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,6 +57,7 @@ import (
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/tailnet"
+	tailnetproto "github.com/coder/coder/v2/tailnet/proto"
 	"github.com/coder/coder/v2/tailnet/tailnettest"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/coder/v2/testutil/expecter"
@@ -68,6 +71,10 @@ func TestMain(m *testing.M) {
 		exit := runSubAgentMain()
 		os.Exit(exit)
 	}
+	// Report multi-second pauses of the whole process, see coder/internal#1365.
+	testutil.StartStallDetector(5 * time.Second)
+	// Fail with a heap profile before a runaway allocation pushes the runner into swap.
+	testutil.StartMemoryGuardFromEnv()
 	goleak.VerifyTestMain(m, testutil.GoleakOptions...)
 }
 
@@ -121,6 +128,85 @@ func TestAgent_ImmediateClose(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// eofClient forces the agent's RPC connection to fail with io.EOF so runLoop
+// takes the disconnect path.
+type eofClient struct {
+	*agenttest.Client
+}
+
+func (*eofClient) ConnectRPC217WithRole(context.Context, string) (
+	proto.DRPCAgentClient217, tailnetproto.DRPCTailnetClient28, error,
+) {
+	return nil, nil, io.EOF
+}
+
+// flushTestSink is a concurrency-safe slog.Sink that records entry messages.
+type flushTestSink struct {
+	mu       sync.Mutex
+	messages []string
+}
+
+func (s *flushTestSink) LogEntry(_ context.Context, e slog.SinkEntry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.messages = append(s.messages, e.Message)
+}
+
+func (*flushTestSink) Sync() {}
+
+func (s *flushTestSink) contains(msg string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.messages, msg)
+}
+
+// TestAgent_FlushFlightRecorderOnDisconnect verifies the agent emits its recorded
+// debug history when it loses the connection to coderd, so the detail leading
+// up to the disconnect is available even though the agent runs at Info.
+func TestAgent_FlushFlightRecorderOnDisconnect(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	sink := &flushTestSink{}
+	logger := slog.Make(sink).Leveled(slog.LevelInfo).FlightRecorder(1000)
+
+	// The debug entry is held by the flight recorder, not emitted, during normal
+	// operation at Info.
+	const sentinel = "recorded debug sentinel"
+	logger.Debug(ctx, sentinel)
+	require.False(t, sink.contains(sentinel), "debug entry should be recorded, not emitted")
+
+	manifest := agentsdk.Manifest{
+		AgentID:       uuid.New(),
+		AgentName:     "test-agent",
+		WorkspaceName: "test-workspace",
+		WorkspaceID:   uuid.New(),
+	}
+	coordinator := tailnet.NewCoordinator(logger)
+	t.Cleanup(func() {
+		_ = coordinator.Close()
+	})
+	statsCh := make(chan *proto.Stats, 50)
+	baseClient := agenttest.NewClient(t, logger.Named("agenttest"), manifest.AgentID, manifest, statsCh, coordinator)
+	t.Cleanup(baseClient.Close)
+
+	agentUnderTest := agent.New(agent.Options{
+		Client:     &eofClient{Client: baseClient},
+		Filesystem: afero.NewMemMapFs(),
+		Logger:     logger.Named("agent"),
+	})
+	t.Cleanup(func() {
+		_ = agentUnderTest.Close()
+	})
+
+	// Losing the connection to coderd flushes the recorded debug history to the
+	// sink.
+	require.Eventually(t, func() bool {
+		return sink.contains(sentinel)
+	}, testutil.WaitShort, testutil.IntervalFast)
+}
+
 // NOTE(Cian): I noticed that these tests would fail when my default shell was zsh.
 //             Writing "exit 0" to stdin before closing fixed the issue for me.
 
@@ -135,7 +221,7 @@ func TestAgent_Stats_SSH(t *testing.T) {
 			defer cancel()
 
 			//nolint:dogsled
-			conn, _, stats, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+			conn, agentClient, stats, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
 
 			sshClient, err := conn.SSHClientOnPort(ctx, port)
 			require.NoError(t, err)
@@ -158,6 +244,15 @@ func TestAgent_Stats_SSH(t *testing.T) {
 			_ = stdin.Close()
 			err = session.Wait()
 			require.NoError(t, err, "waiting for session to exit")
+
+			assertConnectionReport(t, agentClient,
+				proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
+				proto.DisconnectEvent{
+					Reason:  string(codersdk.DisconnectReasonGraceful),
+					RxBytes: 17,            // echo + exit
+					TxBytes: wantSomeBytes, // echo output + prompts
+				},
+			)
 		})
 	}
 
@@ -229,7 +324,7 @@ func assertSSHStats(t *testing.T, stats <-chan *proto.Stats) {
 			return false
 		}
 		t.Logf("got stats: ConnectionCount=%d, RxBytes=%d, TxBytes=%d, SessionCountSsh=%d",
-			s.ConnectionCount, s.RxBytes, s.TxBytes, s.SessionCountSsh)
+			s.ConnectionCount, s.RxBytes, s.TxBytes, s.SessionCounts["ssh"])
 		if s.ConnectionCount > 0 {
 			connectionCountSeen = true
 		}
@@ -239,7 +334,7 @@ func assertSSHStats(t *testing.T, stats <-chan *proto.Stats) {
 		if s.TxBytes > 0 {
 			txBytesSeen = true
 		}
-		if s.SessionCountSsh == 1 {
+		if s.SessionCounts["ssh"] == 1 {
 			sessionCountSSHSeen = true
 		}
 		return connectionCountSeen && rxBytesSeen && txBytesSeen && sessionCountSSHSeen
@@ -287,7 +382,7 @@ func TestAgent_Stats_ReconnectingPTY(t *testing.T) {
 		if s.TxBytes > 0 {
 			txBytesSeen = true
 		}
-		if s.SessionCountReconnectingPty == 1 {
+		if s.SessionCounts["reconnecting_pty"] == 1 {
 			sessionCountReconnectingPTYSeen = true
 		}
 		return connectionCountSeen && rxBytesSeen && txBytesSeen && sessionCountReconnectingPTYSeen
@@ -346,12 +441,12 @@ func TestAgent_Stats_Magic(t *testing.T) {
 		require.NoError(t, err)
 		require.Eventuallyf(t, func() bool {
 			s, ok := <-stats
-			t.Logf("got stats: ok=%t, ConnectionCount=%d, RxBytes=%d, TxBytes=%d, SessionCountVSCode=%d, ConnectionMedianLatencyMS=%f",
-				ok, s.ConnectionCount, s.RxBytes, s.TxBytes, s.SessionCountVscode, s.ConnectionMedianLatencyMs)
+			t.Logf("got stats: ok=%t, ConnectionCount=%d, RxBytes=%d, TxBytes=%d, SessionCounts[vscode]=%d, ConnectionMedianLatencyMS=%f",
+				ok, s.ConnectionCount, s.RxBytes, s.TxBytes, s.SessionCounts["vscode"], s.ConnectionMedianLatencyMs)
 			return ok &&
 				// Ensure that the connection didn't count as a "normal" SSH session.
 				// This was a special one, so it should be labeled specially in the stats!
-				s.SessionCountVscode == 1 &&
+				s.SessionCounts["vscode"] == 1 &&
 				// Ensure that connection latency is being counted!
 				// If it isn't, it's set to -1.
 				s.ConnectionMedianLatencyMs >= 0
@@ -365,81 +460,154 @@ func TestAgent_Stats_Magic(t *testing.T) {
 		err = session.Wait()
 		require.NoError(t, err)
 
-		assertConnectionReport(t, agentClient, proto.Connection_VSCODE, 0, "")
+		assertConnectionReport(t, agentClient,
+			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH, AppName: string(codersdk.AppFamilyVSCode)},
+			proto.DisconnectEvent{
+				Reason:  string(codersdk.DisconnectReasonGraceful),
+				RxBytes: 7,               // exit command
+				TxBytes: wantIgnoreBytes, // might get a prompt
+			},
+		)
 	})
 
-	t.Run("TracksJetBrains", func(t *testing.T) {
+	t.Run("TracksZed", func(t *testing.T) {
 		t.Parallel()
-		if runtime.GOOS != "linux" {
-			t.Skip("JetBrains tracking is only supported on Linux")
+		if runtime.GOOS == "windows" {
+			t.Skip("Uses a POSIX shell comment to mimic Zed's proxy command")
 		}
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		// JetBrains tracking works by looking at the process name listening on the
-		// forwarded port.  If the process's command line includes the magic string
-		// we are looking for, then we assume it is a JetBrains editor.  So when we
-		// connect to the port we must ensure the process includes that magic string
-		// to fool the agent into thinking this is JetBrains.  To do this we need to
-		// spawn an external process (in this case a simple echo server) so we can
-		// control the process name.  The -D here is just to mimic how Java options
-		// are set but is not necessary as the agent looks only for the magic
-		// string itself anywhere in the command.
-		_, b, _, ok := runtime.Caller(0)
-		require.True(t, ok)
-		dir := filepath.Join(filepath.Dir(b), "../scripts/echoserver/main.go")
-		echoServerCmd := exec.Command("go", "run", dir,
-			"-D", agentssh.MagicProcessCmdlineJetBrains)
-		stdout, err := echoServerCmd.StdoutPipe()
-		require.NoError(t, err)
-		err = echoServerCmd.Start()
-		require.NoError(t, err)
-		defer echoServerCmd.Process.Kill()
-
-		// The echo server prints its port as the first line.
-		sc := bufio.NewScanner(stdout)
-		sc.Scan()
-		remotePort := sc.Text()
-
-		//nolint:dogsled
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
+		defer cancel()
 		conn, agentClient, stats, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
 		sshClient, err := conn.SSHClient(ctx)
 		require.NoError(t, err)
-
-		tunneledConn, err := sshClient.Dial("tcp", fmt.Sprintf("127.0.0.1:%s", remotePort))
+		defer sshClient.Close()
+		session, err := sshClient.NewSession()
 		require.NoError(t, err)
-		t.Cleanup(func() {
-			// always close on failure of test
-			_ = conn.Close()
-			_ = tunneledConn.Close()
-		})
-
+		defer session.Close()
+		stdin, err := session.StdinPipe()
+		require.NoError(t, err)
+		// Zed sends no app name; the agent detects its proxy command line.
+		err = session.Start("cat # .zed_server/zed-remote-server-stable-1.0.0 proxy --identifier test")
+		require.NoError(t, err)
 		require.Eventuallyf(t, func() bool {
 			s, ok := <-stats
-			t.Logf("got stats with conn open: ok=%t, ConnectionCount=%d, SessionCountJetBrains=%d",
-				ok, s.ConnectionCount, s.SessionCountJetbrains)
-			return ok && s.SessionCountJetbrains == 1
-		}, testutil.WaitLong, testutil.IntervalFast,
-			"never saw stats with conn open",
+			return ok && s.SessionCounts["zed"] == 1 && s.SessionCounts["ssh"] == 0
+		}, testutil.WaitLong, testutil.IntervalFast, "never saw zed session")
+
+		_ = stdin.Close()
+		require.NoError(t, session.Wait())
+
+		assertConnectionReport(t, agentClient,
+			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH, AppName: "zed"},
+			proto.DisconnectEvent{Reason: string(codersdk.DisconnectReasonGraceful)},
 		)
-
-		// Kill the server and connection after checking for the echo.
-		requireEcho(t, tunneledConn)
-		_ = echoServerCmd.Process.Kill()
-		_ = tunneledConn.Close()
-
-		require.Eventuallyf(t, func() bool {
-			s, ok := <-stats
-			t.Logf("got stats after disconnect %t, %d",
-				ok, s.SessionCountJetbrains)
-			return ok &&
-				s.SessionCountJetbrains == 0
-		}, testutil.WaitLong, testutil.IntervalFast,
-			"never saw stats after conn closes",
-		)
-
-		assertConnectionReport(t, agentClient, proto.Connection_JETBRAINS, 0, "")
 	})
+
+	for _, shutdown := range []bool{false, true} {
+		name := "TracksJetBrains"
+		if shutdown {
+			name = "TracksJetBrainsAgentShutdown"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS != "linux" {
+				t.Skip("JetBrains tracking is only supported on Linux")
+			}
+
+			// JetBrains tracking works by looking at the process name listening on the
+			// forwarded port.  If the process's command line includes the magic string
+			// we are looking for, then we assume it is a JetBrains editor.  So when we
+			// connect to the port we must ensure the process includes that magic string
+			// to fool the agent into thinking this is JetBrains.  To do this we need to
+			// spawn an external process (in this case a simple echo server) so we can
+			// control the process name.  The -D here is just to mimic how Java options
+			// are set but is not necessary as the agent looks only for the magic
+			// string itself anywhere in the command.
+			_, b, _, ok := runtime.Caller(0)
+			require.True(t, ok)
+			dir := filepath.Join(filepath.Dir(b), "../scripts/echoserver/main.go")
+			echoServerCmd := exec.Command("go", "run", dir,
+				"-D", agentssh.MagicProcessCmdlineJetBrains)
+			stdout, err := echoServerCmd.StdoutPipe()
+			require.NoError(t, err)
+			err = echoServerCmd.Start()
+			require.NoError(t, err)
+			defer echoServerCmd.Process.Kill()
+
+			// The echo server prints its port as the first line.
+			sc := bufio.NewScanner(stdout)
+			require.True(t, sc.Scan(), "echo server did not print its port: %v", sc.Err())
+			remotePort := sc.Text()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			sink := testutil.NewFakeSink(t)
+			logger := slog.Make(sink).Leveled(slog.LevelInfo).FlightRecorder(1)
+			logger.Debug(ctx, "making sure there is at least one debug log")
+			conn, agentClient, stats, _, agnt := setupAgent(t, agentsdk.Manifest{}, 0, func(_ *agenttest.Client, o *agent.Options) {
+				o.Logger = logger
+			})
+			sshClient, err := conn.SSHClient(ctx)
+			require.NoError(t, err)
+
+			tunneledConn, err := sshClient.Dial("tcp", fmt.Sprintf("127.0.0.1:%s", remotePort))
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				// always close on failure of test
+				_ = conn.Close()
+				_ = tunneledConn.Close()
+			})
+
+			require.Eventuallyf(t, func() bool {
+				s, ok := <-stats
+				t.Logf("got stats with conn open: ok=%t, ConnectionCount=%d, SessionCountJetBrains=%d",
+					ok, s.ConnectionCount, s.SessionCounts["jetbrains"])
+				return ok && s.SessionCounts["jetbrains"] == 1
+			}, testutil.WaitLong, testutil.IntervalFast,
+				"never saw stats with conn open",
+			)
+
+			written := requireEcho(t, tunneledConn)
+			if shutdown {
+				require.NoError(t, agnt.Close())
+				assertConnectionReport(t, agentClient,
+					proto.ConnectEvent{Method: proto.Connection_METHOD_SSH, AppName: string(codersdk.AppFamilyJetBrains)},
+					proto.DisconnectEvent{
+						Reason:  string(codersdk.DisconnectReasonServerShutdown),
+						RxBytes: int64(written),
+						TxBytes: int64(written),
+					},
+				)
+				requireDisconnectLog(t, sink, "JetBrains channel closed", "", codersdk.DisconnectReasonServerShutdown)
+				requireDebugFlushed(t, sink, codersdk.DisconnectReasonServerShutdown)
+				return
+			}
+
+			// Kill the server and connection after checking for the echo.
+			_ = echoServerCmd.Process.Kill()
+			_ = tunneledConn.Close()
+
+			require.Eventuallyf(t, func() bool {
+				s, ok := <-stats
+				t.Logf("got stats after disconnect %t, %d",
+					ok, s.SessionCounts["jetbrains"])
+				return ok &&
+					s.SessionCounts["jetbrains"] == 0
+			}, testutil.WaitLong, testutil.IntervalFast,
+				"never saw stats after conn closes",
+			)
+
+			assertConnectionReport(t, agentClient,
+				proto.ConnectEvent{Method: proto.Connection_METHOD_SSH, AppName: string(codersdk.AppFamilyJetBrains)},
+				proto.DisconnectEvent{
+					Reason:  string(codersdk.DisconnectReasonGraceful),
+					RxBytes: int64(written),
+					TxBytes: int64(written),
+				},
+			)
+			requireDisconnectLog(t, sink, "JetBrains channel closed", "", codersdk.DisconnectReasonGraceful)
+			requireDebugFlushed(t, sink, codersdk.DisconnectReasonGraceful)
+		})
+	}
 }
 
 func TestAgent_SessionExec(t *testing.T) {
@@ -484,6 +652,7 @@ func TestAgent_Session_EnvironmentVariables(t *testing.T) {
 	conn, _, _, _, _ := setupAgent(t, manifest, 0, func(_ *agenttest.Client, opts *agent.Options) {
 		opts.ScriptDataDir = tmpdir
 		opts.EnvironmentVariables["MY_OVERRIDE"] = "true"
+		opts.EnvInfo = sessionEnvInfo{}
 	})
 	sshClient, err := conn.SSHClient(ctx)
 	require.NoError(t, err)
@@ -530,7 +699,9 @@ func TestAgent_Session_SecretInjection(t *testing.T) {
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	//nolint:dogsled
-	conn, _, _, fs, _ := setupAgentWithSecrets(t, manifest, secrets, 0)
+	conn, _, _, fs, _ := setupAgentWithSecrets(t, manifest, secrets, 0, func(_ *agenttest.Client, opts *agent.Options) {
+		opts.EnvInfo = sessionEnvInfo{}
+	})
 
 	// Verify file injection via the agent's filesystem.
 	content, err := afero.ReadFile(fs, "/tmp/secret-file")
@@ -557,6 +728,28 @@ func TestAgent_Session_SecretInjection(t *testing.T) {
 	}
 }
 
+// Environment assertions need a shell that does not run host startup files.
+// The default shell can run those files before it executes the SSH command,
+// even when that command invokes another shell.
+type sessionEnvInfo struct {
+	usershell.SystemEnvInfo
+}
+
+func (sessionEnvInfo) Shell(string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return exec.LookPath("cmd.exe")
+	}
+	return "/bin/sh", nil
+}
+
+func (sessionEnvInfo) ModifyCommand(name string, args ...string) (string, []string) {
+	if runtime.GOOS == "windows" {
+		// Disable cmd.exe AutoRun commands from the host registry.
+		args = append([]string{"/d"}, args...)
+	}
+	return name, args
+}
+
 func sessionEnvValue(t *testing.T, sshClient *ssh.Client, envName string, sessionEnv map[string]string) string {
 	t.Helper()
 
@@ -575,9 +768,9 @@ func sessionEnvValue(t *testing.T, sshClient *ssh.Client, envName string, sessio
 
 	stderr := &bytes.Buffer{}
 	session.Stderr = stderr
-	command := "sh -c 'echo $" + envName + "'"
+	command := "printf '%s\\n' \"$" + envName + "\""
 	if runtime.GOOS == "windows" {
-		command = `cmd.exe /c echo %` + envName + `%`
+		command = `echo %` + envName + `%`
 	}
 	out, err := session.Output(command)
 	if err != nil && ctx.Err() != nil {
@@ -961,9 +1154,20 @@ func TestAgent_Session_TTY_QuietLogin(t *testing.T) {
 
 	// Only the MOTD should be silenced when hushlogin is present.
 	t.Run("Hushlogin", func(t *testing.T) {
+		// The agent writes banners and the MOTD before starting the
+		// login shell. The working theory is that, under CI contention,
+		// the host login shell can stall during startup and fail to
+		// process the PTY exit command, leaving session.Wait blocked.
+		// Use a self-terminating test shell so unrelated host-shell
+		// behavior cannot block the quiet-login assertions.
+		shellPath := filepath.Join(t.TempDir(), "shell")
+		//nolint:gosec // Executable test shell with test-controlled content.
+		err := os.WriteFile(shellPath, []byte("#!/bin/sh\nexit 0\n"), 0o700)
+		require.NoError(t, err, "write test shell")
+
 		session := setupSSHSession(t, agentsdk.Manifest{
 			MOTDFile: motdPath,
-		}, codersdk.ServiceBannerConfig{
+		}, codersdk.BannerConfig{
 			Enabled: true,
 			Message: wantServiceBanner,
 		}, func(fs afero.Fs) {
@@ -974,6 +1178,8 @@ func TestAgent_Session_TTY_QuietLogin(t *testing.T) {
 			// isQuietLogin lookup succeeds and showMOTD is skipped.
 			err = afero.WriteFile(fs, hushloginPath, []byte{}, 0o600)
 			require.NoError(t, err, "write hushlogin file")
+		}, func(_ *agenttest.Client, opts *agent.Options) {
+			opts.EnvInfo = shellOverrideEnvInfo{shell: shellPath}
 		})
 		err = session.RequestPty("xterm", 128, 128, ssh.TerminalModes{})
 		require.NoError(t, err)
@@ -981,23 +1187,13 @@ func TestAgent_Session_TTY_QuietLogin(t *testing.T) {
 		stdout := testutil.NewWaitBuffer()
 
 		session.Stdout = stdout
-		stdin, err := session.StdinPipe()
-		require.NoError(t, err)
 		require.NoError(t, session.Shell())
 
 		ctx := testutil.Context(t, testutil.WaitShort)
-		context.AfterFunc(ctx, func() { _ = session.Close() })
-
-		testutil.Go(t, func() {
-			for {
-				if _, err := stdin.Write([]byte("exit 0\n")); err != nil {
-					return
-				}
-				time.Sleep(testutil.IntervalFast)
-			}
-		})
+		stopClose := context.AfterFunc(ctx, func() { _ = session.Close() })
 
 		err = session.Wait()
+		stopClose()
 		require.NoError(t, err)
 
 		require.Contains(t, stdout.String(), wantServiceBanner, "should show service banner")
@@ -1111,7 +1307,7 @@ func TestAgent_TCPLocalForwarding(t *testing.T) {
 	conn, err := sshClient.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", remotePort))
 	require.NoError(t, err)
 	defer conn.Close()
-	requireEcho(t, conn)
+	_ = requireEcho(t, conn)
 }
 
 func TestAgent_TCPRemoteForwarding(t *testing.T) {
@@ -1144,7 +1340,7 @@ func TestAgent_TCPRemoteForwarding(t *testing.T) {
 	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", randomPort))
 	require.NoError(t, err)
 	defer conn.Close()
-	requireEcho(t, conn)
+	_ = requireEcho(t, conn)
 }
 
 func TestAgent_TCPLocalForwardingBlocked(t *testing.T) {
@@ -1299,7 +1495,7 @@ func TestAgent_ReverseBlockedDoesNotAffectLocal(t *testing.T) {
 	conn, err := sshClient.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", remotePort))
 	require.NoError(t, err)
 	defer conn.Close()
-	requireEcho(t, conn)
+	_ = requireEcho(t, conn)
 }
 
 func TestAgent_UnixLocalForwarding(t *testing.T) {
@@ -1350,7 +1546,7 @@ func TestAgent_UnixRemoteForwarding(t *testing.T) {
 	conn, err := net.Dial("unix", remoteSocketPath)
 	require.NoError(t, err)
 	defer conn.Close()
-	requireEcho(t, conn)
+	_ = requireEcho(t, conn)
 }
 
 func TestAgent_SFTP(t *testing.T) {
@@ -1393,7 +1589,14 @@ func TestAgent_SFTP(t *testing.T) {
 
 		// Close the client to trigger disconnect event.
 		_ = client.Close()
-		assertConnectionReport(t, agentClient, proto.Connection_SSH, 0, "")
+		assertConnectionReport(t, agentClient,
+			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
+			proto.DisconnectEvent{
+				Reason:  string(codersdk.DisconnectReasonGraceful),
+				RxBytes: wantSomeBytes,
+				TxBytes: wantSomeBytes,
+			},
+		)
 	})
 
 	t.Run("CustomWorkingDirectory", func(t *testing.T) {
@@ -1426,7 +1629,14 @@ func TestAgent_SFTP(t *testing.T) {
 
 		// Close the client to trigger disconnect event.
 		_ = client.Close()
-		assertConnectionReport(t, agentClient, proto.Connection_SSH, 0, "")
+		assertConnectionReport(t, agentClient,
+			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
+			proto.DisconnectEvent{
+				Reason:  string(codersdk.DisconnectReasonGraceful),
+				RxBytes: wantSomeBytes,
+				TxBytes: wantSomeBytes,
+			},
+		)
 	})
 
 	t.Run("MissingWorkingDirectory", func(t *testing.T) {
@@ -1481,7 +1691,14 @@ func TestAgent_SCP(t *testing.T) {
 
 	// Close the client to trigger disconnect event.
 	scpClient.Close()
-	assertConnectionReport(t, agentClient, proto.Connection_SSH, 0, "")
+	assertConnectionReport(t, agentClient,
+		proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
+		proto.DisconnectEvent{
+			Reason:  string(codersdk.DisconnectReasonGraceful),
+			RxBytes: wantSomeBytes,
+			TxBytes: wantSomeBytes,
+		},
+	)
 }
 
 func TestAgent_FileTransferBlocked(t *testing.T) {
@@ -1516,7 +1733,13 @@ func TestAgent_FileTransferBlocked(t *testing.T) {
 		require.Error(t, err)
 		assertFileTransferBlocked(t, err.Error())
 
-		assertConnectionReport(t, agentClient, proto.Connection_SSH, agentssh.BlockedFileTransferErrorCode, "")
+		assertConnectionReport(t, agentClient,
+			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
+			proto.DisconnectEvent{
+				Code:   agentssh.BlockedFileTransferErrorCode,
+				Reason: "file transfer blocked",
+			},
+		)
 	})
 
 	t.Run("SCP with go-scp package", func(t *testing.T) {
@@ -1540,7 +1763,14 @@ func TestAgent_FileTransferBlocked(t *testing.T) {
 		require.Error(t, err)
 		assertFileTransferBlocked(t, err.Error())
 
-		assertConnectionReport(t, agentClient, proto.Connection_SSH, agentssh.BlockedFileTransferErrorCode, "")
+		assertConnectionReport(t, agentClient,
+			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
+			proto.DisconnectEvent{
+				Code:    agentssh.BlockedFileTransferErrorCode,
+				Reason:  "file transfer blocked",
+				TxBytes: wantSomeBytes,
+			},
+		)
 	})
 
 	t.Run("Forbidden commands", func(t *testing.T) {
@@ -1577,7 +1807,14 @@ func TestAgent_FileTransferBlocked(t *testing.T) {
 				require.NoError(t, err)
 				assertFileTransferBlocked(t, string(msg))
 
-				assertConnectionReport(t, agentClient, proto.Connection_SSH, agentssh.BlockedFileTransferErrorCode, "")
+				assertConnectionReport(t, agentClient,
+					proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
+					proto.DisconnectEvent{
+						Code:    agentssh.BlockedFileTransferErrorCode,
+						Reason:  "file transfer blocked",
+						TxBytes: wantSomeBytes,
+					},
+				)
 			})
 		}
 	})
@@ -1626,18 +1863,36 @@ func TestAgent_EnvironmentVariableExpansion(t *testing.T) {
 func TestAgent_CoderEnvVars(t *testing.T) {
 	t.Parallel()
 
-	for _, key := range []string{"CODER", "CODER_WORKSPACE_NAME", "CODER_WORKSPACE_OWNER_NAME", "CODER_WORKSPACE_AGENT_NAME"} {
+	manifest := agentsdk.Manifest{
+		AgentName:        "test-agent",
+		OwnerName:        "test-user",
+		WorkspaceName:    "test-workspace",
+		WorkspaceID:      uuid.New(),
+		WorkspaceBuildID: uuid.New(),
+		TemplateID:       uuid.New(),
+		TemplateName:     "test-template",
+	}
+	for key, want := range map[string]string{
+		"CODER":                         "true",
+		"CODER_WORKSPACE_NAME":          manifest.WorkspaceName,
+		"CODER_WORKSPACE_OWNER_NAME":    manifest.OwnerName,
+		"CODER_WORKSPACE_AGENT_NAME":    manifest.AgentName,
+		"CODER_WORKSPACE_ID":            manifest.WorkspaceID.String(),
+		"CODER_WORKSPACE_BUILD_ID":      manifest.WorkspaceBuildID.String(),
+		"CODER_WORKSPACE_TEMPLATE_ID":   manifest.TemplateID.String(),
+		"CODER_WORKSPACE_TEMPLATE_NAME": manifest.TemplateName,
+	} {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
 
-			session := setupSSHSession(t, agentsdk.Manifest{}, codersdk.ServiceBannerConfig{}, nil)
+			session := setupSSHSession(t, manifest, codersdk.ServiceBannerConfig{}, nil)
 			command := "sh -c 'echo $" + key + "'"
 			if runtime.GOOS == "windows" {
 				command = "cmd.exe /c echo %" + key + "%"
 			}
 			output, err := session.Output(command)
 			require.NoError(t, err)
-			require.NotEmpty(t, strings.TrimSpace(string(output)))
+			require.Equal(t, want, strings.TrimSpace(string(output)))
 		})
 	}
 }
@@ -1899,8 +2154,122 @@ func TestAgentMetadata_Timing(t *testing.T) {
 	}
 }
 
+func TestAgent_OrderedStartupScripts(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell scripts")
+	}
+
+	scripts := func(cloneScript, installScript string) (clone, install codersdk.WorkspaceAgentScript) {
+		clone = codersdk.WorkspaceAgentScript{
+			ID: uuid.New(), LogSourceID: uuid.New(), DisplayName: "Clone repo",
+			ResourceAddress: "coder_script.clone_repo", RunOnStart: true,
+			Script: cloneScript,
+		}
+		install = codersdk.WorkspaceAgentScript{
+			ID: uuid.New(), LogSourceID: uuid.New(), DisplayName: "Install tools",
+			ResourceAddress: "coder_script.install_tools", RunOnStart: true,
+			Script: installScript,
+			Dependencies: []codersdk.WorkspaceAgentScriptDependency{{
+				PrerequisiteResourceAddress: "coder_script.clone_repo",
+				Requirement:                 codersdk.WorkspaceAgentScriptDependencyRequirementSuccess,
+			}},
+		}
+		return clone, install
+	}
+	timingFor := func(client *agenttest.Client, id uuid.UUID) *proto.Timing {
+		for _, timing := range client.GetTimings() {
+			if bytes.Equal(timing.ScriptId, id[:]) {
+				return timing
+			}
+		}
+		return nil
+	}
+	// collectLines drains the batches delivered so far and keeps the lines
+	// written to one script's log.
+	collectLines := func(logsCh <-chan *proto.BatchCreateLogsRequest, logSourceID uuid.UUID, lines *[]string) {
+		for {
+			select {
+			case batch := <-logsCh:
+				if !bytes.Equal(batch.LogSourceId, logSourceID[:]) {
+					continue
+				}
+				for _, log := range batch.Logs {
+					*lines = append(*lines, log.Output)
+				}
+			default:
+				return
+			}
+		}
+	}
+	startAgent := func(t *testing.T, clone, install codersdk.WorkspaceAgentScript) (*agenttest.Client, <-chan *proto.BatchCreateLogsRequest) {
+		t.Helper()
+		logsCh := make(chan *proto.BatchCreateLogsRequest, 256)
+		//nolint:dogsled // only the client is needed
+		_, client, _, _, _ := setupAgent(t, agentsdk.Manifest{
+			Scripts: []codersdk.WorkspaceAgentScript{clone, install},
+		}, 0, func(cl *agenttest.Client, _ *agent.Options) {
+			cl.SetLogsChannel(logsCh)
+		})
+		return client, logsCh
+	}
+	waitForLifecycle := func(t *testing.T, client *agenttest.Client, want codersdk.WorkspaceAgentLifecycle) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			return slices.Contains(client.GetLifecycleStates(), want)
+		}, testutil.WaitLong, testutil.IntervalMedium)
+	}
+
+	t.Run("WaitsThenRuns", func(t *testing.T) {
+		t.Parallel()
+		marker := filepath.Join(t.TempDir(), "cloned")
+		// install_tools exits 1 if it runs before clone_repo has finished.
+		clone, install := scripts("sleep 0.5 && touch "+marker, "test -f "+marker)
+		client, logsCh := startAgent(t, clone, install)
+
+		waitForLifecycle(t, client, codersdk.WorkspaceAgentLifecycleReady)
+		require.FileExists(t, marker)
+		var installLines []string
+		collectLines(logsCh, install.LogSourceID, &installLines)
+		require.Empty(t, installLines)
+		require.Eventually(t, func() bool {
+			timing := timingFor(client, install.ID)
+			return timing != nil && timing.Status == proto.Timing_OK
+		}, testutil.WaitShort, testutil.IntervalFast)
+	})
+
+	t.Run("SkipsAfterFailure", func(t *testing.T) {
+		t.Parallel()
+		marker := filepath.Join(t.TempDir(), "cloned")
+		clone, install := scripts("exit 128", "touch "+marker)
+		client, logsCh := startAgent(t, clone, install)
+
+		waitForLifecycle(t, client, codersdk.WorkspaceAgentLifecycleStartError)
+		require.NoFileExists(t, marker)
+		var installLines []string
+		require.Eventually(t, func() bool {
+			collectLines(logsCh, install.LogSourceID, &installLines)
+			return len(installLines) > 0
+		}, testutil.WaitShort, testutil.IntervalFast)
+		require.Equal(t, []string{`Skipping script: dependency "Clone repo" failed.`}, installLines)
+		require.Eventually(t, func() bool {
+			timing := timingFor(client, install.ID)
+			return timing != nil &&
+				timing.Status == proto.Timing_SKIPPED &&
+				timing.Start.AsTime().Equal(timing.End.AsTime())
+		}, testutil.WaitShort, testutil.IntervalFast, "the skipped dependent reports one zero-duration timing")
+	})
+}
+
 func TestAgent_Lifecycle(t *testing.T) {
 	t.Parallel()
+
+	requireLifecyclePrefix := func(t *testing.T, client *agenttest.Client, want []codersdk.WorkspaceAgentLifecycle) {
+		t.Helper()
+		got := client.WaitForLifecycle(want[len(want)-1])
+		require.GreaterOrEqual(t, len(got), len(want))
+		require.Equal(t, want, got[:len(want)])
+	}
 
 	t.Run("StartTimeout", func(t *testing.T) {
 		t.Parallel()
@@ -1918,13 +2287,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleStartTimeout,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("StartError", func(t *testing.T) {
@@ -1943,13 +2306,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleStartError,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("Ready", func(t *testing.T) {
@@ -1968,12 +2325,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleReady,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return len(got) > 0 && got[len(got)-1] == want[len(want)-1]
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
+		got := client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 		require.Equal(t, want, got)
 	})
 
@@ -1982,40 +2334,34 @@ func TestAgent_Lifecycle(t *testing.T) {
 
 		_, client, _, _, closer := setupAgent(t, agentsdk.Manifest{
 			Scripts: []codersdk.WorkspaceAgentScript{{
-				Script:    "sleep 3",
+				Script:    "echo stopping",
 				Timeout:   30 * time.Second,
 				RunOnStop: true,
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
-		// Start close asynchronously so that we an inspect the state.
+		// The fake retains every report, so the script need not keep the
+		// agent in ShuttingDown while we wait for that transition.
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			err := closer.Close()
 			assert.NoError(t, err)
 		}()
-		t.Cleanup(func() {
-			<-done
-		})
 
 		want := []codersdk.WorkspaceAgentLifecycle{
 			codersdk.WorkspaceAgentLifecycleStarting,
 			codersdk.WorkspaceAgentLifecycleReady,
 			codersdk.WorkspaceAgentLifecycleShuttingDown,
 		}
+		t.Cleanup(func() {
+			<-done
+			assert.Equal(t, append(want, codersdk.WorkspaceAgentLifecycleOff), client.GetLifecycleStates())
+		})
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownTimeout", func(t *testing.T) {
@@ -2029,9 +2375,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2051,13 +2395,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShutdownTimeout,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownError", func(t *testing.T) {
@@ -2071,9 +2409,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2093,13 +2429,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShutdownError,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownScriptOnce", func(t *testing.T) {
@@ -2278,12 +2608,21 @@ func TestAgent_ReconnectingPTY(t *testing.T) {
 			idConnectionReport := uuid.New()
 			id := uuid.New()
 
-			// Test that the connection is reported. This must be tested in the
-			// first connection because we care about verifying all of these.
+			// Test that the connection is reported when closed. This must be tested
+			// in the first connection because we care about verifying all of these.
 			netConn0, err := conn.ReconnectingPTY(ctx, idConnectionReport, 80, 80, "bash --norc")
 			require.NoError(t, err)
 			_ = netConn0.Close()
-			assertConnectionReport(t, agentClient, proto.Connection_RECONNECTING_PTY, 0, "")
+			assertConnectionReport(t, agentClient,
+				proto.ConnectEvent{Method: proto.Connection_METHOD_RECONNECTING_PTY},
+				proto.DisconnectEvent{
+					Reason:  string(codersdk.DisconnectReasonGraceful),
+					RxBytes: wantSomeBytes, // should get bytes from the init message
+					// Depending on close timing, the prompt may not send in time, so skip
+					// checking the sent bytes.
+					TxBytes: wantIgnoreBytes,
+				},
+			)
 
 			// --norc disables executing .bashrc, which is often used to customize the bash prompt
 			netConn1, err := conn.ReconnectingPTY(ctx, id, 80, 80, "bash --norc")
@@ -2432,6 +2771,87 @@ func TestAgent_ReconnectingPTY(t *testing.T) {
 					require.NoError(t, err)
 				}
 			}
+		})
+	}
+}
+
+// TestAgent_ReconnectingPTYExited ensures that reconnecting to a session whose
+// process has exited does not run the command again, and that its status
+// reports the exit.
+func TestAgent_ReconnectingPTYExited(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("ConPTY appears to be inconsistent on Windows.")
+	}
+
+	_, err := exec.LookPath("screen")
+	hasScreen := err == nil
+
+	for _, backendType := range []string{"buffered", "screen"} {
+		t.Run(backendType, func(t *testing.T) {
+			t.Parallel()
+			if backendType == "screen" {
+				if runtime.GOOS != "linux" {
+					t.Skipf("`screen` is not supported on %s", runtime.GOOS)
+				} else if !hasScreen {
+					t.Skip("`screen` not found")
+				}
+			}
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			//nolint:dogsled // Only the agent connection is needed.
+			conn, _, _, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+
+			runsFile := filepath.Join(t.TempDir(), "runs")
+			command := fmt.Sprintf("echo ran >> %s; echo done; exit 3", runsFile)
+			id := uuid.New()
+
+			_, err := conn.ReconnectingPTYStatus(ctx, id)
+			require.Error(t, err, "unknown session")
+
+			for i := range 3 {
+				netConn, err := conn.ReconnectingPTY(ctx, id, 80, 80, command, func(arp *workspacesdk.AgentReconnectingPTYInit) {
+					arp.BackendType = backendType
+				})
+				require.NoError(t, err)
+				output, err := io.ReadAll(netConn)
+				_ = netConn.Close()
+				require.NoError(t, err)
+				if i == 0 || backendType == "buffered" {
+					// The buffered backend replays the finished session's output.
+					require.Contains(t, string(output), "done", "connection %d", i)
+				}
+
+				// The session is marked finished before the connection closes.
+				status, err := conn.ReconnectingPTYStatus(ctx, id)
+				require.NoError(t, err)
+				require.True(t, status.Exited, "connection %d", i)
+				if backendType == "buffered" {
+					require.NotNil(t, status.ExitCode)
+					require.Equal(t, 3, *status.ExitCode)
+				} else {
+					require.Nil(t, status.ExitCode)
+				}
+			}
+
+			runs, err := os.ReadFile(runsFile)
+			require.NoError(t, err)
+			require.Equal(t, "ran\n", string(runs))
+
+			// A running session is not exited.
+			runningID := uuid.New()
+			netConn, err := conn.ReconnectingPTY(ctx, runningID, 80, 80, "sleep 300", func(arp *workspacesdk.AgentReconnectingPTYInit) {
+				arp.BackendType = backendType
+			})
+			require.NoError(t, err)
+			defer netConn.Close()
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				status, err := conn.ReconnectingPTYStatus(ctx, runningID)
+				if !assert.NoError(c, err) {
+					return
+				}
+				assert.False(c, status.Exited)
+			}, testutil.WaitShort, testutil.IntervalFast)
 		})
 	}
 }
@@ -3496,6 +3916,194 @@ func TestAgent_Reconnect(t *testing.T) {
 	closer.Close()
 }
 
+// The reconnect tests restate the agent's backoff constants so that a change
+// to them has to be a deliberate change to the tests.
+const (
+	reconnectFloor  = 100 * time.Millisecond
+	reconnectCeil   = 10 * time.Second
+	reconnectJitter = time.Second
+	reconnectStable = 10 * time.Second
+)
+
+// growReconnectBackoff returns the backoff that follows d.
+func growReconnectBackoff(d time.Duration) time.Duration {
+	return min(max(time.Duration(float64(d)*math.Phi), reconnectFloor), reconnectCeil)
+}
+
+// startReconnectAgent runs an agent on a mock clock. The returned trap catches
+// the timer that the agent waits on before each redial.
+func startReconnectAgent(t *testing.T, client agent.Client) (*quartz.Mock, *quartz.Trap) {
+	t.Helper()
+	clock := quartz.NewMock(t)
+	trap := clock.Trap().NewTimer("agent", "reconnect")
+	closer := agent.New(agent.Options{
+		Client: client,
+		Logger: testutil.Logger(t).Named("agent"),
+		Clock:  clock,
+	})
+	t.Cleanup(func() { _ = closer.Close() })
+	// Registered last so it runs first, and does not block the agent from
+	// closing if a test fails while a timer is trapped.
+	t.Cleanup(trap.Close)
+	return clock, trap
+}
+
+func newReconnectTestClient(t *testing.T, fCoordinator tailnet.Coordinator) *agenttest.Client {
+	t.Helper()
+	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	client := agenttest.NewClient(t,
+		testutil.Logger(t),
+		uuid.New(),
+		agentsdk.Manifest{
+			DERPMap:   derpMap,
+			Directory: "/test/workspace",
+		},
+		make(chan *proto.Stats, 50),
+		fCoordinator,
+	)
+	t.Cleanup(client.Close)
+	return client
+}
+
+// advanceClock moves the mock clock forward by d. It stops at each timer and
+// ticker that the agent has scheduled on the way, because a mock clock cannot
+// advance past the next one.
+func advanceClock(ctx context.Context, t testing.TB, clock *quartz.Mock, d time.Duration) {
+	t.Helper()
+	for d > 0 {
+		step := d
+		if next, ok := clock.Peek(); ok && next < step {
+			step = next
+		}
+		require.NoError(t, clock.Advance(step).Wait(ctx))
+		d -= step
+	}
+}
+
+// requireReconnectWait receives the timer that the agent waits on before its
+// next redial. It checks that the agent has not redialed yet, and that the
+// wait is the backoff plus less than reconnectJitter. Then it lets the wait
+// run out. It returns the jitter.
+func requireReconnectWait(
+	ctx context.Context, t testing.TB, clock *quartz.Mock, trap *quartz.Trap,
+	client *agenttest.Client, dials int, backoff time.Duration,
+) time.Duration {
+	t.Helper()
+	call := trap.MustWait(ctx)
+	// Release the call before any assertion, so that a failure does not leave
+	// the agent blocked on the trap.
+	dialed := client.GetNumRefreshTokenCalls()
+	call.MustRelease(ctx)
+	require.Equal(t, dials, dialed, "agent redialed before it waited")
+	require.GreaterOrEqual(t, call.Duration, backoff)
+	require.Less(t, call.Duration, backoff+reconnectJitter)
+	advanceClock(ctx, t, clock, call.Duration)
+	return call.Duration - backoff
+}
+
+// A connection that fails after the manifest, here by ending coordination,
+// must not reset the backoff. The backoff grows to its ceiling and stays there.
+func TestAgent_ReconnectBackoffGrows(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	fCoordinator := tailnettest.NewFakeCoordinator()
+	client := newReconnectTestClient(t, fCoordinator)
+	clock, trap := startReconnectAgent(t, client)
+
+	var (
+		backoff time.Duration
+		jitters = make(map[time.Duration]struct{})
+	)
+	call := testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	for i := range 12 {
+		backoff = growReconnectBackoff(backoff)
+		close(call.Resps)
+		jitter := requireReconnectWait(ctx, t, clock, trap, client, i+1, backoff)
+		jitters[jitter] = struct{}{}
+		call = testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	}
+	require.Equal(t, reconnectCeil, backoff)
+	require.Greater(t, len(jitters), 1, "every redial waited the same jitter")
+}
+
+// A connection that lasted long enough starts a new backoff, and a connection
+// that was just short of that does not. The backoff is first grown above the
+// jitter, so that a reset cannot be mistaken for jitter on a growing backoff.
+func TestAgent_ReconnectBackoffResetsAfterStableConnection(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	fCoordinator := tailnettest.NewFakeCoordinator()
+	client := newReconnectTestClient(t, fCoordinator)
+	clock, trap := startReconnectAgent(t, client)
+
+	var (
+		backoff time.Duration
+		dials   int
+	)
+	call := testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	redial := func(lasted time.Duration, wantBackoff time.Duration) {
+		t.Helper()
+		dials++
+		advanceClock(ctx, t, clock, lasted)
+		close(call.Resps)
+		requireReconnectWait(ctx, t, clock, trap, client, dials, wantBackoff)
+		call = testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	}
+
+	for backoff <= reconnectJitter {
+		backoff = growReconnectBackoff(backoff)
+		redial(0, backoff)
+	}
+	backoff = growReconnectBackoff(backoff)
+	redial(reconnectStable-time.Millisecond, backoff)
+
+	// After a stable connection the redial is not delayed by a backoff, and
+	// the failure after that starts from the floor again.
+	redial(reconnectStable, 0)
+	redial(0, reconnectFloor)
+}
+
+// manifestFailingClient connects like the client it embeds, but the agent API
+// it returns fails GetManifest.
+type manifestFailingClient struct {
+	agent.Client
+}
+
+func (c manifestFailingClient) ConnectRPC217WithRole(ctx context.Context, role string) (
+	proto.DRPCAgentClient217, tailnetproto.DRPCTailnetClient28, error,
+) {
+	aAPI, tAPI, err := c.Client.ConnectRPC217WithRole(ctx, role)
+	if err != nil {
+		return nil, nil, err
+	}
+	return manifestFailingAgentAPI{aAPI}, tAPI, nil
+}
+
+type manifestFailingAgentAPI struct {
+	proto.DRPCAgentClient217
+}
+
+func (manifestFailingAgentAPI) GetManifest(context.Context, *proto.GetManifestRequest) (*proto.Manifest, error) {
+	return nil, xerrors.New("manifest unavailable")
+}
+
+// A connection that fails before the manifest must not reset the backoff.
+func TestAgent_ReconnectBackoffGrowsWhenManifestFails(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	client := newReconnectTestClient(t, tailnettest.NewFakeCoordinator())
+	clock, trap := startReconnectAgent(t, manifestFailingClient{Client: client})
+
+	var backoff time.Duration
+	for i := range 8 {
+		backoff = growReconnectBackoff(backoff)
+		requireReconnectWait(ctx, t, clock, trap, client, i+1, backoff)
+	}
+}
+
 func TestAgent_ReconnectNoLifecycleReemit(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
@@ -3511,11 +4119,6 @@ func TestAgent_ReconnectNoLifecycleReemit(t *testing.T) {
 		agentID,
 		agentsdk.Manifest{
 			DERPMap: derpMap,
-			Scripts: []codersdk.WorkspaceAgentScript{{
-				Script:     "echo hello",
-				Timeout:    30 * time.Second,
-				RunOnStart: true,
-			}},
 		},
 		statsCh,
 		fCoordinator,
@@ -4386,18 +4989,35 @@ func echoOnce(t *testing.T, ll net.Listener) {
 	}
 }
 
-// requireEcho sends 4 bytes and requires the read response to match what was sent.
-func requireEcho(t *testing.T, conn net.Conn) {
+// requireEcho sends 4 bytes and requires the read response to match what was
+// sent.  Returns the number of bytes written.
+func requireEcho(t *testing.T, conn net.Conn) int {
 	t.Helper()
-	_, err := conn.Write([]byte("test"))
+	written, err := conn.Write([]byte("test"))
 	require.NoError(t, err)
-	b := make([]byte, 4)
+	b := make([]byte, written)
 	_, err = conn.Read(b)
 	require.NoError(t, err)
 	require.Equal(t, "test", string(b))
+	return written
 }
 
-func assertConnectionReport(t testing.TB, agentClient *agenttest.Client, connectionType proto.Connection_Type, status int, reason string) {
+const (
+	wantSomeBytes   int64 = -1
+	wantIgnoreBytes int64 = -2
+	// wantIgnoreCode skips the disconnect status code check, for disconnects
+	// whose code depends on process timing.
+	wantIgnoreCode = -1
+)
+
+// assertConnectionReport expects the provided connect and disconnect events
+// have been reported.  If the disconnection bytes are wantSomeBytes, assert the
+// bytes are > 0, if wantIgnoreBytes do not check the bytes, otherwise assert
+// they match exactly. If the disconnect code is wantIgnoreCode, do not check
+// the status code, otherwise assert it matches exactly.
+func assertConnectionReport(t testing.TB, agentClient *agenttest.Client,
+	connect proto.ConnectEvent, disconnect proto.DisconnectEvent,
+) {
 	t.Helper()
 
 	var reports []*proto.ReportConnectionRequest
@@ -4412,19 +5032,247 @@ func assertConnectionReport(t testing.TB, agentClient *agenttest.Client, connect
 
 	assert.Equal(t, proto.Connection_CONNECT, reports[0].GetConnection().GetAction(), "first report should be connect")
 	assert.Equal(t, proto.Connection_DISCONNECT, reports[1].GetConnection().GetAction(), "second report should be disconnect")
-	assert.Equal(t, connectionType, reports[0].GetConnection().GetType(), "connect type should be %s", connectionType)
-	assert.Equal(t, connectionType, reports[1].GetConnection().GetType(), "disconnect type should be %s", connectionType)
+	assert.Equal(t, connect.Method, reports[0].GetConnection().GetConnectionMethod(), "connect method should be %s", connect.Method)
+	assert.Equal(t, connect.Method, reports[1].GetConnection().GetConnectionMethod(), "disconnect method should be %s", connect.Method)
+	assert.Equal(t, connect.AppName, reports[0].GetConnection().GetAppName(), "connect app name should be %s", connect.AppName)
+	assert.Equal(t, connect.AppName, reports[1].GetConnection().GetAppName(), "disconnect app name should be %s", connect.AppName)
+	assert.Equal(t, reports[0].GetConnection().GetId(), reports[1].GetConnection().GetId(), "disconnect id should match connect id")
 	t1 := reports[0].GetConnection().GetTimestamp().AsTime()
 	t2 := reports[1].GetConnection().GetTimestamp().AsTime()
 	assert.True(t, t1.Before(t2) || t1.Equal(t2), "connect timestamp should be before or equal to disconnect timestamp")
 	assert.NotEmpty(t, reports[0].GetConnection().GetIp(), "connect ip should not be empty")
 	assert.NotEmpty(t, reports[1].GetConnection().GetIp(), "disconnect ip should not be empty")
 	assert.Equal(t, 0, int(reports[0].GetConnection().GetStatusCode()), "connect status code should be 0")
-	assert.Equal(t, status, int(reports[1].GetConnection().GetStatusCode()), "disconnect status code should be %d", status)
+	if disconnect.Code != wantIgnoreCode {
+		assert.Equal(t, disconnect.Code, int(reports[1].GetConnection().GetStatusCode()), "disconnect status code should be %d", disconnect.Code)
+	}
 	assert.Equal(t, "", reports[0].GetConnection().GetReason(), "connect reason should be empty")
-	if reason != "" {
-		assert.Contains(t, reports[1].GetConnection().GetReason(), reason, "disconnect reason should contain %s", reason)
+	if disconnect.Reason != "" {
+		assert.Contains(t, reports[1].GetConnection().GetReason(), disconnect.Reason, "disconnect reason should contain %s", disconnect.Reason)
 	} else {
-		t.Logf("connection report disconnect reason: %s", reports[1].GetConnection().GetReason())
+		assert.Equal(t, "", reports[1].GetConnection().GetReason(), "disconnect reason should be empty")
+	}
+	assert.Equal(t, connect.ClientSessionID, reports[0].GetConnection().GetClientSessionId(), "connect client session id should be %s", connect.ClientSessionID)
+	assert.Equal(t, connect.ClientSessionID, reports[1].GetConnection().GetClientSessionId(), "disconnect client session id should be %s", connect.ClientSessionID)
+	assert.Equal(t, int64(0), reports[0].GetConnection().GetRxBytes(), "connect rxbytes should be 0")
+	assert.Equal(t, int64(0), reports[0].GetConnection().GetTxBytes(), "connect txbytes should be 0")
+	assertBytes(t, disconnect.RxBytes, reports[1].GetConnection().GetRxBytes(), "rx")
+	assertBytes(t, disconnect.TxBytes, reports[1].GetConnection().GetTxBytes(), "tx")
+}
+
+func assertBytes(t testing.TB, expectedBytes, gotBytes int64, label string) {
+	t.Helper()
+	if expectedBytes == wantSomeBytes {
+		assert.Greater(t, gotBytes, int64(0), "disconnect %s bytes should be greater than zero", label)
+	} else if expectedBytes != wantIgnoreBytes {
+		assert.Equal(t, expectedBytes, gotBytes, "disconnect %s bytes should be %d", label, expectedBytes)
+	}
+}
+
+func TestAgent_ToolCall(t *testing.T) {
+	t.Skip("flaky until PLAT-717: the agent netstack drops a SYN that reuses a source port it holds in TIME_WAIT")
+	t.Parallel()
+	//nolint:dogsled
+	conn, _, _, agentFS, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+	conn.SetExtraHeaders(http.Header{workspacesdk.CoderChatIDHeader: {uuid.NewString()}})
+
+	// Every call uses the tool call context, as chatd does, so a method
+	// that wrongly sent the tool call ID would get a saved response.
+	tests := []struct {
+		name  string
+		fs    afero.Fs
+		act   func(ctx context.Context, path string) (any, error)
+		saved func(workspacesdk.CancelToolCallResponse) (any, error)
+	}{
+		{
+			name: "StartProcess",
+			fs:   afero.NewOsFs(),
+			act: func(ctx context.Context, path string) (any, error) {
+				resp, err := conn.StartProcess(ctx, workspacesdk.StartProcessRequest{
+					Command: "printf run > " + filepath.Base(path),
+					WorkDir: filepath.Dir(path),
+				})
+				if err != nil {
+					return nil, err
+				}
+				out, err := conn.ProcessOutput(ctx, resp.ID, &workspacesdk.ProcessOutputOptions{Wait: true})
+				if err != nil {
+					return nil, err
+				}
+				if out.ExitCode == nil {
+					return nil, xerrors.Errorf("process output reports no exit: %+v", out)
+				}
+				return resp, nil
+			},
+			saved: func(r workspacesdk.CancelToolCallResponse) (any, error) { return r.StartProcessResult() },
+		},
+		{
+			name: "WriteFile",
+			fs:   agentFS,
+			act: func(ctx context.Context, path string) (any, error) {
+				return nil, conn.WriteFile(ctx, path, strings.NewReader("run"))
+			},
+			saved: func(r workspacesdk.CancelToolCallResponse) (any, error) { return nil, r.WriteFileResult() },
+		},
+		{
+			name: "EditFiles",
+			fs:   agentFS,
+			act: func(ctx context.Context, path string) (any, error) {
+				return conn.EditFiles(ctx, workspacesdk.FileEditRequest{
+					Files:       []workspacesdk.FileEdits{{Path: path, Edits: []workspacesdk.FileEdit{{OldText: "reset", NewText: "run"}}}},
+					IncludeDiff: true,
+				})
+			},
+			saved: func(r workspacesdk.CancelToolCallResponse) (any, error) { return r.EditFilesResult() },
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			path := filepath.Join(t.TempDir(), "tool-call.txt")
+			reset := func() { require.NoError(t, afero.WriteFile(tc.fs, path, []byte("reset"), 0o600)) }
+			requireContent := func(want string) {
+				t.Helper()
+				content, err := afero.ReadFile(tc.fs, path)
+				require.NoError(t, err)
+				require.Equal(t, want, string(content))
+			}
+			id := uuid.New()
+			toolCtx := workspacesdk.WithToolCallID(ctx, id)
+
+			reset()
+			first, err := tc.act(toolCtx, path)
+			require.NoError(t, err)
+			requireContent("run")
+			reset()
+			repeat, err := tc.act(toolCtx, path)
+			require.NoError(t, err)
+			require.Equal(t, first, repeat)
+			requireContent("reset")
+
+			canceled, err := conn.CancelToolCall(toolCtx, id)
+			require.NoError(t, err)
+			require.True(t, canceled.Received)
+			saved, err := tc.saved(canceled)
+			require.NoError(t, err)
+			require.Equal(t, first, saved)
+
+			_, err = tc.act(toolCtx, path)
+			var sdkErr *codersdk.Error
+			require.ErrorAs(t, err, &sdkErr)
+			require.Equal(t, http.StatusConflict, sdkErr.StatusCode())
+		})
+	}
+}
+
+// TestAgent_ToolCallOtherChat checks that two chats using the same tool
+// call ID get separate processes and cancels.
+func TestAgent_ToolCallOtherChat(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	agentID := uuid.New()
+	//nolint:dogsled
+	connA, _, _, _, _ := setupAgent(t, agentsdk.Manifest{AgentID: agentID}, 0)
+	connA.SetExtraHeaders(http.Header{workspacesdk.CoderChatIDHeader: {uuid.NewString()}})
+	// connB shares connA's tailnet connection, which setupAgent closes.
+	connB := workspacesdk.NewAgentConn(connA.TailnetConn(), workspacesdk.AgentConnOptions{AgentID: agentID})
+	connB.SetExtraHeaders(http.Header{workspacesdk.CoderChatIDHeader: {uuid.NewString()}})
+
+	id := uuid.New()
+	toolCtx := workspacesdk.WithToolCallID(ctx, id)
+	_, err := connA.StartProcess(toolCtx, workspacesdk.StartProcessRequest{Command: "sleep 300"})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := connA.CancelToolCall(workspacesdk.WithToolCallID(context.Background(), id), id)
+		assert.NoError(t, err)
+	})
+
+	_, err = connB.StartProcess(toolCtx, workspacesdk.StartProcessRequest{Command: "printf b"})
+	require.NoError(t, err)
+	outB, err := connB.ProcessOutput(toolCtx, id.String(), &workspacesdk.ProcessOutputOptions{Wait: true})
+	require.NoError(t, err)
+	require.Equal(t, "printf b", outB.Command)
+	require.Equal(t, "b", outB.Output)
+
+	_, err = connB.CancelToolCall(toolCtx, id)
+	require.NoError(t, err)
+	// CancelToolCall marks the process canceled before returning, so a
+	// wrong cancel shows here without waiting.
+	outA, err := connA.ProcessOutput(toolCtx, id.String(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "sleep 300", outA.Command)
+	require.False(t, outA.Canceled)
+}
+
+func TestAgent_ProcessOutputTimeoutFromStartProcess(t *testing.T) {
+	t.Parallel()
+	//nolint:dogsled
+	conn, _, _, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+	conn.SetExtraHeaders(http.Header{workspacesdk.CoderChatIDHeader: {uuid.NewString()}})
+
+	// A 1 ms timeout has passed before any wait uses it and one hour cannot
+	// pass during the test, so no case depends on timing.
+	tests := []struct {
+		name      string
+		timeoutMs int64
+		opts      workspacesdk.ProcessOutputOptions
+		cancel    bool
+		want      workspacesdk.ProcessOutputResponse
+	}{
+		{
+			name:      "TimeoutFromStartProcess",
+			timeoutMs: 1,
+			opts:      workspacesdk.ProcessOutputOptions{Wait: true, TimeoutFromStartProcess: true},
+			want:      workspacesdk.ProcessOutputResponse{Running: true, TimedOut: true},
+		},
+		{
+			name:      "PlainWait",
+			timeoutMs: 1,
+			opts:      workspacesdk.ProcessOutputOptions{Wait: true},
+			cancel:    true,
+			want:      workspacesdk.ProcessOutputResponse{Canceled: true},
+		},
+		{
+			name:      "BeforeTimeout",
+			timeoutMs: time.Hour.Milliseconds(),
+			want:      workspacesdk.ProcessOutputResponse{Running: true},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			id := uuid.New()
+			toolCtx := workspacesdk.WithToolCallID(ctx, id)
+			_, err := conn.StartProcess(toolCtx, workspacesdk.StartProcessRequest{Command: "sleep 300", TimeoutMs: tc.timeoutMs})
+			require.NoError(t, err)
+			// Cancel the tool call so the agent does not wait for its process
+			// on close.
+			t.Cleanup(func() {
+				_, err := conn.CancelToolCall(workspacesdk.WithToolCallID(context.Background(), id), id)
+				assert.NoError(t, err)
+			})
+
+			type result struct {
+				resp workspacesdk.ProcessOutputResponse
+				err  error
+			}
+			waited := make(chan result, 1)
+			go func() {
+				resp, err := conn.ProcessOutput(toolCtx, id.String(), &tc.opts)
+				waited <- result{resp, err}
+			}()
+			if tc.cancel {
+				_, err := conn.CancelToolCall(toolCtx, id)
+				require.NoError(t, err)
+			}
+
+			got := testutil.RequireReceive(ctx, t, waited)
+			require.NoError(t, got.err)
+			require.Equal(t, tc.want.Running, got.resp.Running)
+			require.Equal(t, tc.want.TimedOut, got.resp.TimedOut)
+			require.Equal(t, tc.want.Canceled, got.resp.Canceled)
+		})
 	}
 }

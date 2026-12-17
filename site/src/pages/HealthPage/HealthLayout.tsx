@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import kebabCase from "lodash/fp/kebabCase";
 import { BellOffIcon, RotateCcwIcon } from "lucide-react";
-import { type FC, Suspense } from "react";
+import { Suspense } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { NavLink, Outlet } from "react-router";
 import { health, refreshHealth } from "#/api/queries/debug";
@@ -21,15 +21,15 @@ import { pageTitle } from "#/utils/page";
 import { HealthIcon } from "./Content";
 
 const linkStyles = {
-	normal: `
-		text-content-secondary border-none text-sm w-full flex items-center gap-3
-		text-left h-9 px-6 cursor-pointer no-underline transition-colors
-		hover:bg-surface-secondary hover:text-content-primary
-	`,
+	normal: cn(
+		"text-content-secondary border-none text-sm w-full flex items-center gap-3",
+		"text-left h-9 px-6 cursor-pointer no-underline transition-colors",
+		"hover:bg-surface-secondary hover:text-content-primary",
+	),
 	active: "bg-surface-secondary text-content-primary",
 };
 
-export const HealthLayout: FC = () => {
+export const HealthLayout: React.FC = () => {
 	const queryClient = useQueryClient();
 	const {
 		data: healthStatus,
@@ -47,8 +47,9 @@ export const HealthLayout: FC = () => {
 		access_url: "Access URL",
 		websocket: "Websocket",
 		database: "Database",
+		pubsub: "Pubsub",
 		workspace_proxy: "Workspace Proxy",
-		provisioner_daemons: "Provisioner Daemons",
+		provisioner_daemons: "Provisioner daemons",
 	} as const;
 	const visibleSections = filterVisibleSections(sections);
 
@@ -74,7 +75,7 @@ export const HealthLayout: FC = () => {
 
 			<DashboardFullPage>
 				<div className="flex basis-0 flex-1 overflow-hidden">
-					<div className="w-64 shrink-0 text-sm border-0 border-solid border-r border-r-border">
+					<div className="w-64 shrink-0 text-sm border-r border-r-border">
 						<div className="flex flex-col gap-4 p-6">
 							<div>
 								<div className="flex items-center justify-between">
@@ -92,7 +93,11 @@ export const HealthLayout: FC = () => {
 												}}
 											>
 												{isRefreshing ? (
-													<Spinner size="sm" loading />
+													<Spinner
+														size="sm"
+														loading
+														className="text-content-secondary"
+													/>
 												) : (
 													<RotateCcwIcon className="size-5" />
 												)}

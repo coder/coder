@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import { useNavigate } from "react-router";
 import type { TemplateVersionParameter } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
@@ -11,7 +10,7 @@ import {
 	DialogTitle,
 } from "#/components/Dialog/Dialog";
 
-interface EphemeralParametersDialogProps {
+type EphemeralParametersDialogProps = {
 	open: boolean;
 	onClose: () => void;
 	onContinue: () => void;
@@ -19,9 +18,11 @@ interface EphemeralParametersDialogProps {
 	workspaceOwner: string;
 	workspaceName: string;
 	templateVersionId: string;
-}
+};
 
-export const EphemeralParametersDialog: FC<EphemeralParametersDialogProps> = ({
+export const EphemeralParametersDialog: React.FC<
+	EphemeralParametersDialogProps
+> = ({
 	open,
 	onClose,
 	onContinue,
@@ -43,7 +44,7 @@ export const EphemeralParametersDialog: FC<EphemeralParametersDialogProps> = ({
 		<Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Ephemeral Parameters Detected</DialogTitle>
+					<DialogTitle>Ephemeral parameters detected</DialogTitle>
 					<DialogDescription>
 						This workspace template has{" "}
 						<strong className="text-content-primary">
@@ -52,7 +53,7 @@ export const EphemeralParametersDialog: FC<EphemeralParametersDialogProps> = ({
 						ephemeral parameters that will be reset to their default values
 					</DialogDescription>
 					<DialogDescription>
-						<ul className="list-none pl-6 space-y-2">
+						<ul className="pl-6 space-y-2">
 							{ephemeralParameters.map((param) => (
 								<li key={param.name}>
 									<p className="text-content-primary m-0 font-bold">

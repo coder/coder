@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import { createContext, type FC, useContext } from "react";
+import { createContext, useContext } from "react";
 import {
 	Tooltip,
 	TooltipContent,
@@ -34,7 +34,7 @@ type StatusIndicatorContextValue = VariantProps<typeof statusIndicatorVariants>;
 
 const StatusIndicatorContext = createContext<StatusIndicatorContextValue>({});
 
-export type StatusIndicatorProps = React.ComponentPropsWithRef<"div"> &
+export type StatusIndicatorProps = React.ComponentProps<"div"> &
 	StatusIndicatorContextValue;
 
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
@@ -53,13 +53,13 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
 	);
 };
 
-const dotVariants = cva("rounded-full inline-block border-4 border-solid", {
+const dotVariants = cva("rounded-full inline-block border-4", {
 	variants: {
 		variant: {
 			success: "bg-content-success border-surface-green",
 			failed: "bg-content-destructive border-surface-destructive",
 			inactive: "bg-content-secondary border-surface-grey",
-			warning: "bg-content-warning border-surface-orange",
+			warning: "bg-border-warning border-surface-orange",
 			pending: "bg-highlight-sky border-surface-sky",
 		},
 		size: {
@@ -73,11 +73,10 @@ const dotVariants = cva("rounded-full inline-block border-4 border-solid", {
 	},
 });
 
-interface StatusIndicatorDotProps
-	extends React.HTMLAttributes<HTMLDivElement>,
-		VariantProps<typeof dotVariants> {}
+type StatusIndicatorDotProps = React.ComponentProps<"div"> &
+	VariantProps<typeof dotVariants>;
 
-export const StatusIndicatorDot: FC<StatusIndicatorDotProps> = ({
+export const StatusIndicatorDot: React.FC<StatusIndicatorDotProps> = ({
 	className,
 	// We allow the size and variant to be overridden directly by the component.
 	// This allows StatusIndicatorDot to be used alone.
@@ -100,11 +99,11 @@ export const StatusIndicatorDot: FC<StatusIndicatorDotProps> = ({
 	);
 };
 
-interface StatusHealthyIndicatorProps {
+type StatusHealthyIndicatorProps = {
 	derpOnly?: boolean;
-}
+};
 
-export const StatusHealthyIndicator: FC<StatusHealthyIndicatorProps> = ({
+export const StatusHealthyIndicator: React.FC<StatusHealthyIndicatorProps> = ({
 	derpOnly,
 }: StatusHealthyIndicatorProps) => {
 	return (
@@ -115,7 +114,7 @@ export const StatusHealthyIndicator: FC<StatusHealthyIndicatorProps> = ({
 	);
 };
 
-export const StatusNotHealthyIndicator: FC = () => {
+export const StatusNotHealthyIndicator: React.FC = () => {
 	return (
 		<StatusIndicator variant="failed">
 			<StatusIndicatorDot />
@@ -124,7 +123,7 @@ export const StatusNotHealthyIndicator: FC = () => {
 	);
 };
 
-export const StatusNotRegisteredIndicator: FC = () => {
+export const StatusNotRegisteredIndicator: React.FC = () => {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -134,13 +133,13 @@ export const StatusNotRegisteredIndicator: FC = () => {
 				</StatusIndicator>
 			</TooltipTrigger>
 			<TooltipContent>
-				Workspace Proxy has never come online and needs to be started.
+				Workspace proxy has never come online and needs to be started.
 			</TooltipContent>
 		</Tooltip>
 	);
 };
 
-export const StatusNotReachableIndicator: FC = () => {
+export const StatusNotReachableIndicator: React.FC = () => {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -150,7 +149,7 @@ export const StatusNotReachableIndicator: FC = () => {
 				</StatusIndicator>
 			</TooltipTrigger>
 			<TooltipContent>
-				Workspace Proxy not responding to http(s) requests.
+				Workspace proxy not responding to http(s) requests.
 			</TooltipContent>
 		</Tooltip>
 	);

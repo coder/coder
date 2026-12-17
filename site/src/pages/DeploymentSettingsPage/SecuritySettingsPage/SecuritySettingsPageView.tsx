@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import type { SerpentOption } from "#/api/typesGenerated";
 import { BadgeGroup } from "#/components/Badge/Badge";
 import { DisabledBadge, EnabledBadge } from "#/components/Badge/PresetBadges";
@@ -24,11 +23,9 @@ type SecuritySettingsPageViewProps = {
 	featureBrowserOnlyEnabled: boolean;
 };
 
-export const SecuritySettingsPageView: FC<SecuritySettingsPageViewProps> = ({
-	options,
-	isBrowserOnlyEntitled,
-	featureBrowserOnlyEnabled,
-}) => {
+export const SecuritySettingsPageView: React.FC<
+	SecuritySettingsPageViewProps
+> = ({ options, isBrowserOnlyEntitled, featureBrowserOnlyEnabled }) => {
 	const tlsOptions = options.filter((o) =>
 		deploymentGroupHasParent(o.group, "TLS"),
 	);
@@ -50,9 +47,9 @@ export const SecuritySettingsPageView: FC<SecuritySettingsPageViewProps> = ({
 				<OptionsTable
 					options={useDeploymentOptions(
 						options,
-						"SSH Keygen Algorithm",
-						"Secure Auth Cookie",
-						"Disable Owner Workspace Access",
+						"ssh-keygen-algorithm",
+						"secure-auth-cookie",
+						"disable-owner-workspace-access",
 					)}
 				/>
 			</div>
@@ -64,10 +61,16 @@ export const SecuritySettingsPageView: FC<SecuritySettingsPageViewProps> = ({
 						hierarchy="secondary"
 						className="items-center"
 					>
-						Browser-Only Connections{" "}
-						<BadgeGroup>
-							{featureBrowserOnlyEnabled ? <EnabledBadge /> : <DisabledBadge />}
-						</BadgeGroup>
+						Browser-only connections{" "}
+						{isBrowserOnlyEntitled && (
+							<BadgeGroup>
+								{featureBrowserOnlyEnabled ? (
+									<EnabledBadge />
+								) : (
+									<DisabledBadge />
+								)}
+							</BadgeGroup>
+						)}
 					</SettingsHeaderTitle>
 					<SettingsHeaderDescription>
 						Block all workspace access via SSH, port forward, and other
@@ -82,7 +85,7 @@ export const SecuritySettingsPageView: FC<SecuritySettingsPageViewProps> = ({
 				{!isBrowserOnlyEntitled ? (
 					<PremiumPaywallSmall
 						source="browser_only"
-						message="Browser-Only Connections"
+						message="Browser-only connections"
 						description="Block all workspace access via SSH, port forward, and other non-browser connections."
 						features={[
 							"Restrict access to web-based connections",

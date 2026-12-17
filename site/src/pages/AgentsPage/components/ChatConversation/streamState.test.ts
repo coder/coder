@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vitest";
+import type { ChatMessage, ChatMessagePart } from "#/api/typesGenerated";
+import {
+	MockACPTranscriptDeltas,
+	MockACPWaitingResult,
+	MockACPWaitResult,
+} from "#/testHelpers/acp";
+import { MockChatMessage } from "#/testHelpers/chatEntities";
+import { ACPToolNames } from "../ChatElements/tools/acpToolNames";
+import {
+	getPendingToolCallIDs,
+	parseMessagesWithMergedTools,
+} from "./messageParsing";
 import {
 	applyMessagePartToStreamState,
 	buildStreamTools,
 	createEmptyStreamState,
+	excludeDurableCallResults,
 } from "./streamState";
 import type { StreamState } from "./types";
 
@@ -88,6 +101,35 @@ describe("applyMessagePartToStreamState", () => {
 		expect(result).toBeNull();
 	});
 
+	it.each([
+		{ partType: "text", blockType: "response" },
+		{ partType: "reasoning", blockType: "thinking" },
+	] as const)(
+		"keeps whitespace-only $partType deltas between paragraphs",
+		({ partType, blockType }) => {
+			let state: StreamState | null = null;
+			for (const text of ["writing.", "\n\n", "Like this"]) {
+				state = applyMessagePartToStreamState(state, { type: partType, text });
+			}
+			expect(state?.blocks).toEqual([
+				{ type: blockType, text: "writing.\n\nLike this" },
+			]);
+		},
+	);
+
+	it("returns prev for workspace file reference parts", () => {
+		const prev = createEmptyStreamState();
+		const result = applyMessagePartToStreamState(prev, {
+			type: "workspace-file-reference",
+			workspace_file_path: "/home/coder/.coder/chats/chat-1/files/data.csv",
+			workspace_file_name: "data.csv",
+			workspace_file_size: 42,
+			workspace_file_workspace_id: "ws-1",
+		});
+
+		expect(result).toBe(prev);
+	});
+
 	it("creates tool call entry from tool-call part", () => {
 		const result = applyMessagePartToStreamState(null, {
 			type: "tool-call",
@@ -121,6 +163,24 @@ describe("applyMessagePartToStreamState", () => {
 			["cd", "/repo"],
 			["git", "pull"],
 		]);
+	});
+
+	it("keeps startedAt when a later delta omits created_at", () => {
+		const finalized = applyMessagePartToStreamState(null, {
+			type: "tool-call",
+			tool_name: "execute",
+			tool_call_id: "tc-1",
+			args: { command: "make build" },
+			created_at: "2025-01-01T00:00:00.000Z",
+		});
+		const afterDelta = applyMessagePartToStreamState(finalized, {
+			type: "tool-call",
+			tool_call_id: "tc-1",
+			args_delta: "",
+		});
+		expect(afterDelta!.toolCalls["tc-1"].startedAt).toBe(
+			"2025-01-01T00:00:00.000Z",
+		);
 	});
 
 	it("generates fallback tool call ID when missing", () => {
@@ -211,6 +271,18 @@ describe("applyMessagePartToStreamState", () => {
 			result: { output: "file.txt" },
 			isError: false,
 		});
+	});
+
+	it("keeps the media flag on a streamed tool result", () => {
+		const state = applyMessagePartToStreamState(null, {
+			type: "tool-result",
+			tool_name: "playwright__browser_take_screenshot",
+			tool_call_id: "tc-1",
+			result: { data: "AAAA", mime_type: "image/png", text: "done" },
+			is_media: true,
+		});
+		expect(state?.toolResults["tc-1"].isMedia).toBe(true);
+		expect(buildStreamTools({}, state?.toolResults)[0].isMedia).toBe(true);
 	});
 
 	it("accumulates tool result deltas until a final result arrives", () => {
@@ -340,6 +412,7 @@ describe("applyMessagePartToStreamState", () => {
 			tool_name: "advisor",
 			tool_call_id: "call-advisor-3",
 			result_delta: "partial advice",
+			reasoning_delta: "transient reasoning",
 		});
 
 		expect(state!.toolResults["call-advisor-3"]).toMatchObject({
@@ -361,6 +434,7 @@ describe("applyMessagePartToStreamState", () => {
 		expect(state!.toolResults["call-advisor-3"]).toMatchObject({
 			result: "partial advice",
 			isError: true,
+			reasoning: undefined,
 		});
 		expect(state!.toolResults["call-advisor-3"].isStreaming).toBeUndefined();
 		expect(
@@ -388,6 +462,119 @@ describe("applyMessagePartToStreamState", () => {
 		expect(
 			buildStreamTools(state!.toolCalls, state!.toolResults)[0].status,
 		).toBe("running");
+	});
+
+	it.each([
+		{ first: "checking ", second: "tradeoffs", expected: "checking tradeoffs" },
+		{
+			first: ' {"thinking":',
+			second: ' "keep whitespace"} ',
+			expected: ' {"thinking": "keep whitespace"} ',
+		},
+		{ first: " ", second: "\n", expected: " \n" },
+	])(
+		"accumulates advisor reasoning as plain text: $expected",
+		({ first, second, expected }) => {
+			let state: StreamState | null = null;
+			state = applyMessagePartToStreamState(state, {
+				type: "tool-call",
+				tool_name: "advisor",
+				tool_call_id: "call-advisor-1",
+				args: { question: "What is the safe path?" },
+			});
+			state = applyMessagePartToStreamState(state, {
+				type: "tool-result",
+				tool_name: "advisor",
+				tool_call_id: "call-advisor-1",
+				result_delta: "",
+				reasoning_delta: first,
+			});
+			state = applyMessagePartToStreamState(state, {
+				type: "tool-result",
+				tool_name: "advisor",
+				tool_call_id: "call-advisor-1",
+				reasoning_delta: second,
+				result_delta: "Use small steps.",
+			});
+
+			expect(state).not.toBeNull();
+			expect(state?.toolResults["call-advisor-1"]).toMatchObject({
+				id: "call-advisor-1",
+				name: "advisor",
+				reasoning: expected,
+				result: "Use small steps.",
+				resultRaw: "Use small steps.",
+				isStreaming: true,
+			});
+			expect(
+				buildStreamTools(state?.toolCalls, state?.toolResults)[0],
+			).toMatchObject({
+				status: "running",
+				reasoning: expected,
+				result: "Use small steps.",
+			});
+		},
+	);
+
+	it("clears streaming advisor reasoning on reset and final result", () => {
+		let state: StreamState | null = null;
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-call",
+			tool_name: "advisor",
+			tool_call_id: "call-advisor-1",
+			args: { question: "What is the safe path?" },
+		});
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-result",
+			tool_name: "advisor",
+			tool_call_id: "call-advisor-1",
+			reasoning_delta: "stale thinking",
+			result_delta: "stale advice",
+		});
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-result",
+			tool_name: "advisor",
+			tool_call_id: "call-advisor-1",
+			result_reset: true,
+		});
+
+		expect(state?.toolResults["call-advisor-1"]).toBeUndefined();
+
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-result",
+			tool_name: "advisor",
+			tool_call_id: "call-advisor-1",
+			reasoning_delta: "fresh thinking",
+		});
+		expect(state?.toolResults["call-advisor-1"].reasoning).toBe(
+			"fresh thinking",
+		);
+		expect(
+			buildStreamTools(state?.toolCalls, state?.toolResults)[0].status,
+		).toBe("running");
+
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-result",
+			tool_name: "advisor",
+			tool_call_id: "call-advisor-1",
+			result: {
+				type: "advice",
+				advice: "Use small steps.",
+				remaining_uses: "2",
+			},
+		});
+
+		expect(state?.toolResults["call-advisor-1"].reasoning).toBeUndefined();
+		expect(
+			buildStreamTools(state?.toolCalls, state?.toolResults)[0],
+		).toMatchObject({
+			status: "completed",
+			result: {
+				type: "advice",
+				advice: "Use small steps.",
+				remaining_uses: "2",
+			},
+		});
 	});
 
 	it("resets streaming tool result deltas", () => {
@@ -543,7 +730,7 @@ describe("applyMessagePartToStreamState", () => {
 		const prev = createEmptyStreamState();
 		const result = applyMessagePartToStreamState(prev, {
 			type: "tool-call",
-			tool_name: "web_search",
+			tool_name: "code_execution",
 			tool_call_id: "tc-1",
 			provider_executed: true,
 		});
@@ -551,17 +738,110 @@ describe("applyMessagePartToStreamState", () => {
 		expect(prev.toolCalls).toEqual({});
 	});
 
-	it("skips provider_executed tool-result parts", () => {
-		const prev = createEmptyStreamState();
-		const result = applyMessagePartToStreamState(prev, {
+	it("records a provider_executed tool-result part without a tool card", () => {
+		const part: ChatMessagePart = {
 			type: "tool-result",
-			tool_name: "web_search",
+			tool_name: "code_execution",
 			tool_call_id: "tc-1",
 			provider_executed: true,
 			result: { output: "search results" },
+		};
+		const state = applyMessagePartToStreamState(null, part);
+		expect(state).toEqual({
+			...createEmptyStreamState(),
+			providerToolRan: true,
 		});
-		expect(result).toBe(prev);
-		expect(prev.toolResults).toEqual({});
+		expect(applyMessagePartToStreamState(state, part)).toBe(state);
+	});
+
+	it("streams tagged sources under their web_search call, untagged ones in the source row", () => {
+		let state = applyMessagePartToStreamState(null, {
+			type: "tool-call",
+			tool_name: "web_search",
+			tool_call_id: "ws-1",
+			args: { type: "search", queries: JSON.stringify(["coder"]) },
+			provider_executed: true,
+		});
+		state = applyMessagePartToStreamState(state, {
+			type: "source",
+			tool_call_id: "ws-1",
+			url: "https://coder.com/changelog",
+		});
+		const afterFirstPage = state;
+		state = applyMessagePartToStreamState(state, {
+			type: "source",
+			tool_call_id: "ws-1",
+			url: "https://coder.com/changelog",
+		});
+		expect(state).toBe(afterFirstPage);
+
+		expect(buildStreamTools(state?.toolCalls, state?.toolResults)).toEqual([
+			expect.objectContaining({
+				id: "ws-1",
+				status: "running",
+				providerExecuted: true,
+				foundPages: [{ url: "https://coder.com/changelog", title: "" }],
+			}),
+		]);
+
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-result",
+			tool_name: "web_search",
+			tool_call_id: "ws-1",
+			provider_executed: true,
+			result: {},
+		});
+		state = applyMessagePartToStreamState(state, {
+			type: "source",
+			url: "https://coder.com/changelog",
+			title: "Coder changelog",
+		});
+		expect(buildStreamTools(state?.toolCalls, state?.toolResults)).toEqual([
+			expect.objectContaining({
+				id: "ws-1",
+				result: {},
+				status: "completed",
+				foundPages: [{ url: "https://coder.com/changelog", title: "" }],
+			}),
+		]);
+		expect(state?.blocks).toEqual([
+			{ type: "tool", id: "ws-1" },
+			{
+				type: "sources",
+				sources: [
+					{ url: "https://coder.com/changelog", title: "Coder changelog" },
+				],
+			},
+		]);
+		expect(state?.sources).toEqual([
+			{ url: "https://coder.com/changelog", title: "Coder changelog" },
+		]);
+	});
+
+	it("keeps found pages when later tool-call deltas arrive", () => {
+		let state = applyMessagePartToStreamState(null, {
+			type: "tool-call",
+			tool_name: "web_search",
+			tool_call_id: "ws-1",
+			provider_executed: true,
+		});
+		state = applyMessagePartToStreamState(state, {
+			type: "source",
+			tool_call_id: "ws-1",
+			url: "https://coder.com",
+			title: "Coder",
+		});
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-call",
+			tool_name: "web_search",
+			tool_call_id: "ws-1",
+			args: { query: "coder" },
+		});
+		expect(state?.toolCalls["ws-1"]).toMatchObject({
+			args: { query: "coder" },
+			providerExecuted: true,
+			foundPages: [{ url: "https://coder.com", title: "Coder" }],
+		});
 	});
 
 	it("adds a file block from a file part with data", () => {
@@ -649,6 +929,28 @@ describe("applyMessagePartToStreamState", () => {
 		});
 	});
 
+	it("keeps streamed text together and its citations after it", () => {
+		let state: StreamState | null = null;
+		const parts: ChatMessagePart[] = [
+			{ type: "text", text: "Go 1.27 " },
+			{ type: "source", url: "https://go.dev/doc/go1.27", title: "Go 1.27" },
+			{ type: "text", text: "is out." },
+			// A paragraph break streamed as its own delta stays in the text.
+			{ type: "text", text: "\n\n" },
+			{ type: "text", text: "Go 1.28 is next." },
+		];
+		for (const part of parts) {
+			state = applyMessagePartToStreamState(state, part);
+		}
+		expect(state!.blocks).toEqual([
+			{ type: "response", text: "Go 1.27 is out.\n\nGo 1.28 is next." },
+			{
+				type: "sources",
+				sources: [{ url: "https://go.dev/doc/go1.27", title: "Go 1.27" }],
+			},
+		]);
+	});
+
 	it("deduplicates sources with the same URL", () => {
 		let state: StreamState | null = null;
 		state = applyMessagePartToStreamState(state, {
@@ -699,6 +1001,41 @@ describe("applyMessagePartToStreamState", () => {
 			isError: true,
 			status: "error",
 		});
+	});
+});
+
+describe("startedAt", () => {
+	it("keeps the first reasoning or tool part timestamp", () => {
+		const thinking = applyMessagePartToStreamState(null, {
+			type: "reasoning",
+			text: "Plan",
+			created_at: "2026-03-10T00:00:02.000Z",
+		});
+		const delta = applyMessagePartToStreamState(thinking, {
+			type: "reasoning",
+			text: " more",
+			created_at: "2026-03-10T00:00:02.000Z",
+		});
+
+		expect(delta?.startedAt).toBe("2026-03-10T00:00:02.000Z");
+
+		const called = applyMessagePartToStreamState(delta, {
+			type: "tool-call",
+			tool_call_id: "x",
+			tool_name: "execute",
+			args: { command: "pwd" },
+			created_at: "2026-03-10T00:00:05.000Z",
+		});
+		expect(called?.startedAt).toBe("2026-03-10T00:00:02.000Z");
+	});
+
+	it("ignores text parts", () => {
+		const state = applyMessagePartToStreamState(null, {
+			type: "text",
+			text: "Hi",
+		});
+
+		expect(state?.startedAt).toBeUndefined();
 	});
 });
 
@@ -758,6 +1095,174 @@ describe("buildStreamTools", () => {
 		const tools = buildStreamTools(state.toolCalls, state.toolResults);
 		expect(tools).toHaveLength(1);
 		expect(tools[0].status).toBe("completed");
+	});
+
+	it("renders Coder MCP workspace tools as their built-in equivalents", () => {
+		const tools = buildStreamTools(
+			{
+				"tc-1": { id: "tc-1", name: "coder__coder_workspace_process_output" },
+			},
+			{
+				"tc-1": {
+					id: "tc-1",
+					name: "coder__coder_workspace_process_output",
+					isError: false,
+					mcpServerConfigId: "mcp-1",
+				},
+			},
+		);
+		expect(tools[0].name).toBe("process_output");
+	});
+});
+
+describe("excludeDurableCallResults", () => {
+	const applyParts = (parts: readonly ChatMessagePart[]): StreamState => {
+		const state = parts.reduce<StreamState | null>(
+			applyMessagePartToStreamState,
+			null,
+		);
+		if (!state) {
+			throw new Error("Test parts must produce stream state.");
+		}
+		return state;
+	};
+
+	const mockDurableAdvisorMessage: ChatMessage = {
+		...MockChatMessage,
+		id: 25,
+		role: "assistant",
+		content: [
+			{
+				type: "tool-call",
+				tool_call_id: "call-advisor",
+				tool_name: "advisor",
+				args: {
+					question: "on or off by default?",
+					model_intent: "Checking the default",
+				},
+			},
+		],
+	};
+	const mockMessagesByID = new Map([
+		[mockDurableAdvisorMessage.id, mockDurableAdvisorMessage],
+	]);
+
+	// The server persists the assistant message before the tool runs, so
+	// these parts arrive with no live tool-call for the same ID.
+	const mockAdvisorResultParts: ChatMessagePart[] = [
+		{
+			type: "tool-result",
+			tool_call_id: "call-advisor",
+			tool_name: "advisor",
+			reasoning_delta: "Weighing the default",
+		},
+		{
+			type: "tool-result",
+			tool_call_id: "call-advisor",
+			tool_name: "advisor",
+			result_delta: "Turn it on",
+		},
+	];
+
+	it("removes a streamed result whose call is durable and leaves no live output", () => {
+		const state = applyParts(mockAdvisorResultParts);
+
+		expect(excludeDurableCallResults(state, mockMessagesByID)).toBeNull();
+	});
+
+	it("keeps live tool calls, unrelated results, and text", () => {
+		const state = applyParts([
+			{
+				type: "tool-call",
+				tool_call_id: "call-live",
+				tool_name: "execute",
+				args: { command: "ls" },
+			},
+			...mockAdvisorResultParts,
+			{
+				type: "tool-result",
+				tool_call_id: "call-orphan",
+				tool_name: "execute",
+				result: "ok",
+			},
+			{ type: "text", text: "Done" },
+		]);
+
+		const live = excludeDurableCallResults(state, mockMessagesByID);
+
+		expect(live?.blocks).toEqual([
+			{ type: "tool", id: "call-live" },
+			{ type: "tool", id: "call-orphan" },
+			{ type: "response", text: "Done" },
+		]);
+		expect(Object.keys(live?.toolCalls ?? {})).toEqual(["call-live"]);
+		expect(Object.keys(live?.toolResults ?? {})).toEqual(["call-orphan"]);
+	});
+
+	it("drops a live call that shares a durable call's ID", () => {
+		const state = applyParts([
+			{
+				type: "tool-call",
+				tool_call_id: "call-advisor",
+				tool_name: "advisor",
+				args: { question: "on or off by default?" },
+			},
+			...mockAdvisorResultParts,
+		]);
+
+		expect(excludeDurableCallResults(state, mockMessagesByID)).toBeNull();
+	});
+
+	it("returns the same stream when nothing belongs to a durable call", () => {
+		const state = applyParts([{ type: "text", text: "Hello" }]);
+
+		expect(excludeDurableCallResults(state, mockMessagesByID)).toBe(state);
+	});
+
+	it("overlays streamed advisor output on the durable call and leaves no live tool", () => {
+		const messages: ChatMessage[] = [
+			{
+				...MockChatMessage,
+				id: 24,
+				role: "user",
+				content: [{ type: "text", text: "Should this be on by default?" }],
+			},
+			mockDurableAdvisorMessage,
+		];
+		const parseWith = (streamState: StreamState) =>
+			parseMessagesWithMergedTools(messages, {
+				pendingToolCallIDs: getPendingToolCallIDs(messages, "running"),
+				liveToolResults: streamState.toolResults,
+			});
+		const streamState = applyParts(mockAdvisorResultParts);
+
+		expect(parseWith(streamState)[1]?.parsed.tools).toEqual([
+			expect.objectContaining({
+				id: "call-advisor",
+				status: "running",
+				modelIntent: "Checking the default",
+				reasoning: "Weighing the default",
+				result: "Turn it on",
+			}),
+		]);
+		expect(excludeDurableCallResults(streamState, mockMessagesByID)).toBeNull();
+
+		// A retry resets the transient output but keeps the call running.
+		const resetState = applyParts([
+			...mockAdvisorResultParts,
+			{
+				type: "tool-result",
+				tool_call_id: "call-advisor",
+				tool_name: "advisor",
+				result_reset: true,
+			},
+		]);
+		expect(parseWith(resetState)[1]?.parsed.tools[0]).toMatchObject({
+			status: "running",
+			reasoning: undefined,
+			result: undefined,
+		});
+		expect(excludeDurableCallResults(resetState, mockMessagesByID)).toBeNull();
 	});
 });
 
@@ -928,4 +1433,80 @@ describe("compiler cache guard simulation", () => {
 		}
 		expect(subFieldMisses).toBe(1);
 	});
+});
+
+it("replaces an ACP wait's live preview with its user-visible transcript", () => {
+	let state = applyMessagePartToStreamState(null, {
+		type: "tool-call",
+		tool_call_id: "wait",
+		tool_name: ACPToolNames.WaitAgent,
+		args: { session_id: "session" },
+	});
+	for (const [delta, preview] of [
+		[MockACPTranscriptDeltas.slice(0, 3).join(""), MockACPWaitingResult],
+		[MockACPTranscriptDeltas.slice(3).join(""), MockACPWaitResult],
+	] as const) {
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-result",
+			tool_call_id: "wait",
+			tool_name: ACPToolNames.WaitAgent,
+			result_delta: delta,
+		});
+		expect(buildStreamTools(state?.toolCalls, state?.toolResults)).toEqual([
+			expect.objectContaining({
+				name: ACPToolNames.WaitAgent,
+				status: "running",
+				result: { messages: preview.messages },
+			}),
+		]);
+	}
+	expect(state?.toolResults.wait?.resultRaw).toBe("");
+	state = applyMessagePartToStreamState(state, {
+		type: "tool-result",
+		tool_call_id: "wait",
+		result_delta: '{"message_index":',
+	});
+	const result = MockACPWaitResult;
+	state = applyMessagePartToStreamState(state, {
+		type: "tool-result",
+		tool_call_id: "wait",
+		tool_name: ACPToolNames.WaitAgent,
+		result: JSON.stringify(result),
+	});
+	expect(buildStreamTools(state?.toolCalls, state?.toolResults)).toEqual([
+		expect.objectContaining({ status: "completed", result }),
+	]);
+	expect(state?.toolResults.wait?.resultRaw).toBe(JSON.stringify(result));
+});
+
+it("keeps interleaved ACP waits with matching inner tool IDs independent", () => {
+	let state: StreamState | null = null;
+	for (const id of ["wait-a", "wait-b"]) {
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-call",
+			tool_call_id: id,
+			tool_name: ACPToolNames.WaitAgent,
+		});
+		state = applyMessagePartToStreamState(state, {
+			type: "tool-result",
+			tool_call_id: id,
+			result_delta: MockACPTranscriptDeltas.slice(0, 3).join(""),
+		});
+	}
+	state = applyMessagePartToStreamState(state, {
+		type: "tool-result",
+		tool_call_id: "wait-a",
+		result_delta: MockACPTranscriptDeltas.slice(3).join(""),
+	});
+	expect(state?.toolResults["wait-a"].result).toEqual({
+		messages: MockACPWaitResult.messages,
+	});
+	expect(state?.toolResults["wait-b"].result).toEqual({
+		messages: MockACPWaitingResult.messages,
+	});
+	expect(
+		buildStreamTools(state?.toolCalls, state?.toolResults).map(
+			(tool) => tool.status,
+		),
+	).toEqual(["running", "running"]);
 });

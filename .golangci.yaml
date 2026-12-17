@@ -50,6 +50,16 @@ linters:
               desc:
                 aibridge code must not import coder packages outside aibridge;
                 buildinfo is the only exception
+        no_stdlib_slog:
+          list-mode: lax
+          deny:
+            - pkg: log/slog
+              desc: use cdr.dev/slog/v3 instead
+        single_jwt_library:
+          list-mode: lax
+          deny:
+            - pkg: github.com/golang-jwt/jwt
+              desc: use github.com/go-jose/go-jose/v4 so JWTs are handled by a single library
     dupl:
       threshold: 412
     exhaustruct:
@@ -67,6 +77,7 @@ linters:
         - badRegexp
         - boolExprSimplify
         - builtinShadowDecl
+        - commentedOutCode
         - commentedOutImport
         - deferUnlambda
         - dupImport
@@ -160,6 +171,8 @@ linters:
       checks:
         - all
         - -SA1019
+    testpackage:
+      skip-regexp: _internal_test\.go$
     usetesting:
       context-background: false
       context-todo: false
@@ -183,14 +196,14 @@ linters:
         path: _test\.go
       - linters:
           - exhaustruct
-        path: scripts/*
+        path: ^scripts/
       - linters:
           - ALL
         path: scripts/rules.go
     paths:
       - scripts/rules.go
       - node_modules
-      - .git
+      - '(^|/)\.git/'
       - third_party$
       - builtin$
       - examples$
@@ -214,7 +227,7 @@ formatters:
     paths:
       - scripts/rules.go
       - node_modules
-      - .git
+      - '(^|/)\.git/'
       - third_party$
       - builtin$
       - examples$

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"github.com/coder/coder/v2/coderd/httpmw/loggermw"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/pubsub"
+	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	markdown "github.com/coder/coder/v2/coderd/render"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/websocket"
@@ -108,14 +111,17 @@ func convertInboxNotificationResponse(ctx context.Context, logger slog.Logger, n
 // watchInboxNotifications watches for new inbox notifications and sends them to the client.
 // The client can specify a list of target IDs to filter the notifications.
 // @Summary Watch for new inbox notifications
+// @Description Streams your new inbox notifications over a WebSocket as they arrive.
+// @Description Each message is a JSON object with the `notification` and your current `unread_count`.
+// @Description Use the query parameters to filter which notifications you receive.
 // @ID watch-for-new-inbox-notifications
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Notifications
-// @Param targets query string false "Comma-separated list of target IDs to filter notifications"
-// @Param templates query string false "Comma-separated list of template IDs to filter notifications"
-// @Param read_status query string false "Filter notifications by read status. Possible values: read, unread, all"
-// @Param format query string false "Define the output format for notifications title and body." enums(plaintext,markdown)
+// @Param targets query string false "Comma-separated list of target IDs. Sends only notifications that have all of these targets."
+// @Param templates query string false "Comma-separated list of notification template IDs. Sends only notifications from these templates."
+// @Param read_status query string false "Filter by read status: `all`, `read`, or `unread`. The default is `all`."
+// @Param format query string false "Format of the notification `title` and `content`: `markdown` or `plaintext`. The default is `markdown`." enums(plaintext,markdown)
 // @Success 200 {object} codersdk.GetInboxNotificationResponse
 // @Router /api/v2/notifications/inbox/watch [get]
 func (api *API) watchInboxNotifications(rw http.ResponseWriter, r *http.Request) {
@@ -149,6 +155,12 @@ func (api *API) watchInboxNotifications(rw http.ResponseWriter, r *http.Request)
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "starting_before query parameter should be any of 'all', 'read', 'unread'.",
 		})
+		return
+	}
+
+	// Authorize before websocket.Accept: after the upgrade, a refusal can only
+	// be sent as a close frame, not a 403.
+	if !api.authorizeInbox(rw, r, apikey.UserID, policy.ActionRead) {
 		return
 	}
 
@@ -279,14 +291,16 @@ func (api *API) watchInboxNotifications(rw http.ResponseWriter, r *http.Request)
 
 // listInboxNotifications lists the notifications for the user.
 // @Summary List inbox notifications
+// @Description Returns up to 25 of your inbox notifications, newest first, with your `unread_count`.
+// @Description Use `starting_before` to page through older notifications.
 // @ID list-inbox-notifications
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Notifications
-// @Param targets query string false "Comma-separated list of target IDs to filter notifications"
-// @Param templates query string false "Comma-separated list of template IDs to filter notifications"
-// @Param read_status query string false "Filter notifications by read status. Possible values: read, unread, all"
-// @Param starting_before query string false "ID of the last notification from the current page. Notifications returned will be older than the associated one" format(uuid)
+// @Param targets query string false "Comma-separated list of target IDs. Returns only notifications that have all of these targets."
+// @Param templates query string false "Comma-separated list of notification template IDs. Returns only notifications from these templates."
+// @Param read_status query string false "Filter by read status: `all`, `read`, or `unread`. The default is `all`."
+// @Param starting_before query string false "ID of the last notification on the previous page. Returns the notifications created before it. If no notification has this ID, returns the first page." format(uuid)
 // @Success 200 {object} codersdk.ListInboxNotificationsResponse
 // @Router /api/v2/notifications/inbox [get]
 func (api *API) listInboxNotifications(rw http.ResponseWriter, r *http.Request) {
@@ -319,6 +333,10 @@ func (api *API) listInboxNotifications(rw http.ResponseWriter, r *http.Request) 
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "starting_before query parameter should be any of 'all', 'read', 'unread'.",
 		})
+		return
+	}
+
+	if !api.authorizeInbox(rw, r, apikey.UserID, policy.ActionRead) {
 		return
 	}
 
@@ -368,11 +386,13 @@ func (api *API) listInboxNotifications(rw http.ResponseWriter, r *http.Request) 
 
 // updateInboxNotificationReadStatus changes the read status of a notification.
 // @Summary Update read status of a notification
+// @Description Marks one of your inbox notifications as read or unread by setting `is_read` in the request body.
+// @Description Returns the updated notification and your `unread_count`.
 // @ID update-read-status-of-a-notification
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Notifications
-// @Param id path string true "id of the notification"
+// @Param id path string true "Notification ID."
 // @Success 200 {object} codersdk.Response
 // @Router /api/v2/notifications/inbox/{id}/read-status [put]
 func (api *API) updateInboxNotificationReadStatus(rw http.ResponseWriter, r *http.Request) {
@@ -391,18 +411,32 @@ func (api *API) updateInboxNotificationReadStatus(rw http.ResponseWriter, r *htt
 		return
 	}
 
-	err := api.Database.UpdateInboxNotificationReadStatus(ctx, database.UpdateInboxNotificationReadStatusParams{
-		ID: notificationID,
-		ReadAt: func() sql.NullTime {
-			if body.IsRead {
-				return sql.NullTime{
-					Time:  dbtime.Now(),
-					Valid: true,
-				}
-			}
+	// Check read too: the notification is read before it is updated.
+	if !api.authorizeInbox(rw, r, apikey.UserID, policy.ActionUpdate, policy.ActionRead) {
+		return
+	}
 
-			return sql.NullTime{}
-		}(),
+	// RBAC may grant access to other users' inboxes; only act on the caller's.
+	notification, err := api.Database.GetInboxNotificationByID(ctx, notificationID)
+	if httpapi.Is404Error(err) || (err == nil && notification.UserID != apikey.UserID) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+	if err != nil {
+		api.Logger.Error(ctx, "failed to get notification by id", slog.Error(err))
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Failed to get notification by id.",
+		})
+		return
+	}
+
+	readAt := sql.NullTime{}
+	if body.IsRead {
+		readAt = sql.NullTime{Time: dbtime.Now(), Valid: true}
+	}
+	err = api.Database.UpdateInboxNotificationReadStatus(ctx, database.UpdateInboxNotificationReadStatusParams{
+		ID:     notificationID,
+		ReadAt: readAt,
 	})
 	if err != nil {
 		api.Logger.Error(ctx, "failed to update inbox notification read status", slog.Error(err))
@@ -411,6 +445,7 @@ func (api *API) updateInboxNotificationReadStatus(rw http.ResponseWriter, r *htt
 		})
 		return
 	}
+	notification.ReadAt = readAt
 
 	unreadCount, err := api.Database.CountUnreadInboxNotificationsByUserID(ctx, apikey.UserID)
 	if err != nil {
@@ -421,23 +456,15 @@ func (api *API) updateInboxNotificationReadStatus(rw http.ResponseWriter, r *htt
 		return
 	}
 
-	updatedNotification, err := api.Database.GetInboxNotificationByID(ctx, notificationID)
-	if err != nil {
-		api.Logger.Error(ctx, "failed to get notification by id", slog.Error(err))
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Failed to get notification by id.",
-		})
-		return
-	}
-
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.UpdateInboxNotificationReadStatusResponse{
-		Notification: convertInboxNotificationResponse(ctx, api.Logger, updatedNotification),
+		Notification: convertInboxNotificationResponse(ctx, api.Logger, notification),
 		UnreadCount:  int(unreadCount),
 	})
 }
 
 // markAllInboxNotificationsAsRead marks as read all unread notifications for authenticated user.
 // @Summary Mark all unread notifications as read
+// @Description Marks all of your unread inbox notifications as read.
 // @ID mark-all-unread-notifications-as-read
 // @Security CoderSessionToken
 // @Tags Notifications
@@ -448,6 +475,10 @@ func (api *API) markAllInboxNotificationsAsRead(rw http.ResponseWriter, r *http.
 		ctx    = r.Context()
 		apikey = httpmw.APIKey(r)
 	)
+
+	if !api.authorizeInbox(rw, r, apikey.UserID, policy.ActionUpdate) {
+		return
+	}
 
 	err := api.Database.MarkAllInboxNotificationsAsRead(ctx, database.MarkAllInboxNotificationsAsReadParams{
 		UserID: apikey.UserID,
@@ -462,4 +493,20 @@ func (api *API) markAllInboxNotificationsAsRead(rw http.ResponseWriter, r *http.
 	}
 
 	rw.WriteHeader(http.StatusNoContent)
+}
+
+// authorizeInbox writes a 403 naming the first refused action's scope unless
+// the caller may perform every action on their own inbox.
+func (api *API) authorizeInbox(rw http.ResponseWriter, r *http.Request, userID uuid.UUID, actions ...policy.Action) bool {
+	inbox := rbac.ResourceInboxNotification.WithOwner(userID.String())
+	for _, action := range actions {
+		if !api.Authorize(r, action, inbox) {
+			httpapi.Write(r.Context(), rw, http.StatusForbidden, codersdk.Response{
+				Message: "Forbidden.",
+				Detail:  fmt.Sprintf("This request requires the %s:%s scope.", inbox.Type, action),
+			})
+			return false
+		}
+	}
+	return true
 }

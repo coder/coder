@@ -1,16 +1,18 @@
 package chatprompt
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"mime"
 	"regexp"
 	"strings"
 
 	"charm.land/fantasy"
+	fantasyopenai "charm.land/fantasy/providers/openai"
+	"github.com/dustin/go-humanize"
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
 	"golang.org/x/xerrors"
@@ -18,8 +20,10 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/util/shellparse"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatcontent"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatsanitize"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
+	"github.com/coder/coder/v2/coderd/x/chatfiles"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -72,28 +76,6 @@ type FileData struct {
 // FileResolver fetches file content by ID for LLM prompt building.
 type FileResolver func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]FileData, error)
 
-// ExtractFileID parses the file_id from a serialized file content
-// block envelope. Returns uuid.Nil and an error when the block is
-// not a file-type block or has no file_id.
-func ExtractFileID(raw json.RawMessage) (uuid.UUID, error) {
-	var envelope struct {
-		Type string `json:"type"`
-		Data struct {
-			FileID string `json:"file_id"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return uuid.Nil, xerrors.Errorf("unmarshal content block: %w", err)
-	}
-	if !strings.EqualFold(envelope.Type, string(fantasy.ContentTypeFile)) {
-		return uuid.Nil, xerrors.Errorf("not a file content block: %s", envelope.Type)
-	}
-	if envelope.Data.FileID == "" {
-		return uuid.Nil, xerrors.New("no file_id")
-	}
-	return uuid.Parse(envelope.Data.FileID)
-}
-
 // FileIDs returns the valid file IDs referenced by file parts.
 func FileIDs(parts []codersdk.ChatMessagePart) []uuid.UUID {
 	var ids []uuid.UUID
@@ -119,6 +101,7 @@ func ConvertMessagesWithFiles(
 	resolver FileResolver,
 	logger slog.Logger,
 	acceptsFilePart func(mediaType string) bool,
+	chatWorkspaceID uuid.NullUUID,
 ) ([]fantasy.Message, error) {
 	// Phase 1: Parse all messages via ParseContent (→ SDK parts)
 	// and collect file_id references from user messages for batch
@@ -201,6 +184,7 @@ func ConvertMessagesWithFiles(
 				resolved,
 				userMissingFilePolicy,
 				acceptsFilePart,
+				chatWorkspaceID,
 			)
 			if len(userParts) == 0 {
 				continue
@@ -211,7 +195,7 @@ func ConvertMessagesWithFiles(
 			})
 		case codersdk.ChatMessageRoleAssistant:
 			fantasyParts := normalizeAssistantToolCallInputs(
-				partsToMessageParts(ctx, logger, pm.parts, nil, dropMissingFiles, nil),
+				partsToMessageParts(ctx, logger, pm.parts, nil, dropMissingFiles, nil, chatWorkspaceID),
 			)
 			for _, toolCall := range ExtractToolCalls(fantasyParts) {
 				if toolCall.ToolCallID == "" || strings.TrimSpace(toolCall.ToolName) == "" {
@@ -235,7 +219,7 @@ func ConvertMessagesWithFiles(
 					}
 				}
 			}
-			toolParts := partsToMessageParts(ctx, logger, pm.parts, nil, dropMissingFiles, nil)
+			toolParts := partsToMessageParts(ctx, logger, pm.parts, nil, dropMissingFiles, nil, chatWorkspaceID)
 			if len(toolParts) == 0 {
 				continue
 			}
@@ -284,264 +268,13 @@ func InsertSystem(prompt []fantasy.Message, instruction string) []fantasy.Messag
 }
 
 const (
-	// ContentVersionV0 is the legacy content format. Parsing uses
-	// role-aware heuristics to distinguish fantasy envelope format
-	// from SDK parts.
-	ContentVersionV0 int16 = 0
-	// ContentVersionV1 stores content as []codersdk.ChatMessagePart
-	// JSON for all roles.
-	ContentVersionV1 int16 = 1
-
-	// CurrentContentVersion is the version used for new inserts.
-	CurrentContentVersion = ContentVersionV1
+	ContentVersionV1      = chatcontent.ContentVersionV1
+	CurrentContentVersion = chatcontent.CurrentContentVersion
 )
 
-// ParseContent decodes persisted chat message content blocks into
-// SDK parts. Dispatches on content version: version 0 (legacy) uses
-// a role-aware heuristic to distinguish fantasy envelope format
-// from SDK parts, version 1 (current) unmarshals SDK-format
-// []ChatMessagePart directly.
+// ParseContent decodes persisted chat message content blocks into SDK parts.
 func ParseContent(msg database.ChatMessage) ([]codersdk.ChatMessagePart, error) {
-	if !msg.Content.Valid || len(msg.Content.RawMessage) == 0 {
-		return nil, nil
-	}
-
-	role := codersdk.ChatMessageRole(msg.Role)
-
-	switch msg.ContentVersion {
-	case ContentVersionV0:
-		return parseLegacyContent(role, msg.Content)
-	case ContentVersionV1:
-		return parseContentV1(role, msg.Content)
-	default:
-		return nil, xerrors.Errorf("unsupported content version %d", msg.ContentVersion)
-	}
-}
-
-// parseLegacyContent handles content version 0, where the format
-// varies by role and era. Uses structural heuristics to distinguish
-// fantasy envelope format from SDK parts.
-func parseLegacyContent(role codersdk.ChatMessageRole, raw pqtype.NullRawMessage) ([]codersdk.ChatMessagePart, error) {
-	switch role {
-	case codersdk.ChatMessageRoleSystem:
-		return parseSystemRole(raw)
-	case codersdk.ChatMessageRoleAssistant:
-		return parseAssistantRole(raw)
-	case codersdk.ChatMessageRoleTool:
-		return parseToolRole(raw)
-	case codersdk.ChatMessageRoleUser:
-		return parseUserRole(raw)
-	default:
-		return nil, xerrors.Errorf("unsupported chat message role %q", role)
-	}
-}
-
-// parseContentV1 handles content version 1. Content is a JSON
-// array of ChatMessagePart structs.
-func parseContentV1(role codersdk.ChatMessageRole, raw pqtype.NullRawMessage) ([]codersdk.ChatMessagePart, error) {
-	var parts []codersdk.ChatMessagePart
-	if err := json.Unmarshal(raw.RawMessage, &parts); err != nil {
-		return nil, xerrors.Errorf("parse %s content: %w", role, err)
-	}
-	decodeNulInParts(parts)
-	return parts, nil
-}
-
-// parseSystemRole decodes a system message (JSON string) into a
-// single text part.
-func parseSystemRole(raw pqtype.NullRawMessage) ([]codersdk.ChatMessagePart, error) {
-	var text string
-	if err := json.Unmarshal(raw.RawMessage, &text); err != nil {
-		return nil, xerrors.Errorf("parse system content: %w", err)
-	}
-	if strings.TrimSpace(text) == "" {
-		return nil, nil
-	}
-	return []codersdk.ChatMessagePart{codersdk.ChatMessageText(text)}, nil
-}
-
-// parseAssistantRole uses the structural heuristic to distinguish
-// legacy fantasy envelope from new SDK parts. We don't use
-// try/fallback here because json.Unmarshal of a fantasy envelope
-// into []ChatMessagePart can partially succeed (Type gets set from
-// the envelope's "type" field) while silently losing content. The
-// only thing preventing that today is that Data ([]byte) rejects
-// the envelope's "data" JSON object, but that's a brittle
-// invariant tied to Go's json decoder behavior for []byte.
-func parseAssistantRole(raw pqtype.NullRawMessage) ([]codersdk.ChatMessagePart, error) {
-	if isFantasyEnvelopeFormat(raw.RawMessage) {
-		return parseLegacyFantasyBlocks(string(codersdk.ChatMessageRoleAssistant), raw)
-	}
-
-	// New SDK format.
-	var parts []codersdk.ChatMessagePart
-	if err := json.Unmarshal(raw.RawMessage, &parts); err != nil {
-		return nil, xerrors.Errorf("parse assistant content: %w", err)
-	}
-	if !hasNonEmptyType(parts) {
-		return nil, nil
-	}
-	return parts, nil
-}
-
-// parseToolRole tries SDK parts first, then falls back to legacy
-// tool result rows. Unlike assistant/user roles, tool messages
-// don't need the isFantasyEnvelopeFormat heuristic: legacy tool
-// result rows have no "type" field (just tool_call_id, tool_name,
-// result), so hasToolResultType reliably rejects them.
-func parseToolRole(raw pqtype.NullRawMessage) ([]codersdk.ChatMessagePart, error) {
-	// Try SDK parts.
-	var parts []codersdk.ChatMessagePart
-	if err := json.Unmarshal(raw.RawMessage, &parts); err == nil && hasToolResultType(parts) {
-		return parts, nil
-	}
-
-	// Fall back to legacy tool result rows.
-	rows, err := parseToolResultRows(raw)
-	if err != nil {
-		return nil, err
-	}
-	parts = make([]codersdk.ChatMessagePart, 0, len(rows))
-	for _, row := range rows {
-		part := codersdk.ChatMessageToolResult(row.ToolCallID, row.ToolName, row.Result, row.IsError, row.IsMedia)
-		part.ProviderExecuted = row.ProviderExecuted
-		part.ProviderMetadata = row.ProviderMetadata
-		parts = append(parts, part)
-	}
-	return parts, nil
-}
-
-// parseUserRole uses a structural heuristic to distinguish legacy
-// fantasy envelope from new SDK parts.
-func parseUserRole(raw pqtype.NullRawMessage) ([]codersdk.ChatMessagePart, error) {
-	// Legacy: plain JSON string (very old format).
-	var text string
-	if err := json.Unmarshal(raw.RawMessage, &text); err == nil {
-		if strings.TrimSpace(text) == "" {
-			return nil, nil
-		}
-		return []codersdk.ChatMessagePart{codersdk.ChatMessageText(text)}, nil
-	}
-
-	if isFantasyEnvelopeFormat(raw.RawMessage) {
-		return parseLegacyUserBlocks(raw)
-	}
-
-	// New SDK format.
-	var parts []codersdk.ChatMessagePart
-	if err := json.Unmarshal(raw.RawMessage, &parts); err != nil {
-		return nil, xerrors.Errorf("parse user content: %w", err)
-	}
-	if !hasNonEmptyType(parts) {
-		return nil, nil
-	}
-	return parts, nil
-}
-
-// parseLegacyUserBlocks decodes a user message stored in fantasy
-// envelope format, extracting file_id references from the raw
-// envelope for file-type blocks.
-func parseLegacyUserBlocks(raw pqtype.NullRawMessage) ([]codersdk.ChatMessagePart, error) {
-	var rawBlocks []json.RawMessage
-	if err := json.Unmarshal(raw.RawMessage, &rawBlocks); err != nil {
-		return nil, xerrors.Errorf("parse user content: %w", err)
-	}
-
-	parts := make([]codersdk.ChatMessagePart, 0, len(rawBlocks))
-	for i, rawBlock := range rawBlocks {
-		block, err := fantasy.UnmarshalContent(rawBlock)
-		if err != nil {
-			return nil, xerrors.Errorf("parse user content block %d: %w", i, err)
-		}
-		part := PartFromContent(block)
-		if part.Type == "" {
-			continue
-		}
-		// For file-type blocks, extract file_id from the raw
-		// envelope's data sub-object.
-		if part.Type == codersdk.ChatMessagePartTypeFile {
-			if fid, err := ExtractFileID(rawBlock); err == nil {
-				part.FileID = uuid.NullUUID{UUID: fid, Valid: true}
-				// Clear inline data when file_id is present;
-				// resolved at LLM dispatch time.
-				part.Data = nil
-			}
-		}
-		parts = append(parts, part)
-	}
-	return parts, nil
-}
-
-// parseLegacyFantasyBlocks decodes an assistant message stored in
-// fantasy envelope format, converting each block via PartFromContent
-// which preserves ProviderMetadata.
-func parseLegacyFantasyBlocks(role string, raw pqtype.NullRawMessage) ([]codersdk.ChatMessagePart, error) {
-	var rawBlocks []json.RawMessage
-	if err := json.Unmarshal(raw.RawMessage, &rawBlocks); err != nil {
-		return nil, xerrors.Errorf("parse %s content: %w", role, err)
-	}
-
-	parts := make([]codersdk.ChatMessagePart, 0, len(rawBlocks))
-	for i, rawBlock := range rawBlocks {
-		block, err := fantasy.UnmarshalContent(rawBlock)
-		if err != nil {
-			return nil, xerrors.Errorf("parse %s content block %d: %w", role, i, err)
-		}
-		part := PartFromContent(block)
-		if part.Type == "" {
-			continue
-		}
-		parts = append(parts, part)
-	}
-	return parts, nil
-}
-
-// hasNonEmptyType returns true if at least one part has a non-empty
-// Type field, indicating a valid SDK parts array.
-func hasNonEmptyType(parts []codersdk.ChatMessagePart) bool {
-	for _, p := range parts {
-		if p.Type != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// hasToolResultType returns true if at least one part has Type ==
-// ToolResult, indicating a valid SDK tool-result array.
-func hasToolResultType(parts []codersdk.ChatMessagePart) bool {
-	for _, p := range parts {
-		if p.Type == codersdk.ChatMessagePartTypeToolResult {
-			return true
-		}
-	}
-	return false
-}
-
-// toolResultRaw is an untyped representation of a persisted tool
-// result row. We intentionally avoid a strict Go struct so that
-// historical shapes are never rejected.
-type toolResultRaw struct {
-	ToolCallID       string          `json:"tool_call_id"`
-	ToolName         string          `json:"tool_name"`
-	Result           json.RawMessage `json:"result"`
-	IsError          bool            `json:"is_error,omitempty"`
-	IsMedia          bool            `json:"is_media,omitempty"`
-	ProviderExecuted bool            `json:"provider_executed,omitempty"`
-	ProviderMetadata json.RawMessage `json:"provider_metadata,omitempty"`
-}
-
-// parseToolResultRows decodes persisted tool result rows.
-func parseToolResultRows(raw pqtype.NullRawMessage) ([]toolResultRaw, error) {
-	if !raw.Valid || len(raw.RawMessage) == 0 {
-		return nil, nil
-	}
-
-	var rows []toolResultRaw
-	if err := json.Unmarshal(raw.RawMessage, &rows); err != nil {
-		return nil, xerrors.Errorf("parse tool content: %w", err)
-	}
-	return rows, nil
+	return chatcontent.ParseContent(msg)
 }
 
 // extractErrorString pulls the "error" field from a JSON object if
@@ -647,12 +380,14 @@ func sdkPartFromContent(
 		return codersdk.ChatMessagePart{
 			Type:             codersdk.ChatMessagePartTypeText,
 			Text:             value.Text,
+			Narration:        IsNarration(value.ProviderMetadata),
 			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
 		}
 	case *fantasy.TextContent:
 		return codersdk.ChatMessagePart{
 			Type:             codersdk.ChatMessagePartTypeText,
 			Text:             value.Text,
+			Narration:        IsNarration(value.ProviderMetadata),
 			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
 		}
 	case fantasy.ReasoningContent:
@@ -695,6 +430,7 @@ func sdkPartFromContent(
 			SourceID:         value.ID,
 			URL:              value.URL,
 			Title:            value.Title,
+			ToolCallID:       value.ToolCallID,
 			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
 		}
 	case *fantasy.SourceContent:
@@ -703,6 +439,7 @@ func sdkPartFromContent(
 			SourceID:         value.ID,
 			URL:              value.URL,
 			Title:            value.Title,
+			ToolCallID:       value.ToolCallID,
 			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
 		}
 	case fantasy.FileContent:
@@ -726,6 +463,17 @@ func sdkPartFromContent(
 	default:
 		return codersdk.ChatMessagePart{}
 	}
+}
+
+// IsNarration reports whether the provider labeled text as commentary on
+// the model's work rather than its answer.
+func IsNarration(metadata fantasy.ProviderMetadata) bool {
+	for _, data := range metadata {
+		if text, ok := data.(*fantasyopenai.ResponsesTextMetadata); ok && text != nil {
+			return text.Phase == "commentary"
+		}
+	}
+	return false
 }
 
 // toolResultContentToPart converts a fantasy ToolResultContent into a
@@ -783,6 +531,7 @@ func toolResultContentToPart(
 			Data:     output.Data,
 			MimeType: output.MediaType,
 			Text:     strings.ToValidUTF8(output.Text, "\uFFFD"),
+			Filename: output.Filename,
 		}
 		// Tool renderers only receive the persisted result JSON, while
 		// ClientMetadata is consumed later to append sibling file parts.
@@ -829,10 +578,9 @@ func matchingAttachmentForMedia(
 
 // isSubagentLifecycleToolName lists subagent tools whose error results
 // may carry structured JSON. Keep in sync with coderd/x/chatd/subagent.go.
-// See subagentToolNameAliases for the full alias map.
 func isSubagentLifecycleToolName(name string) bool {
 	switch name {
-	case "spawn_agent", "wait_agent", "message_agent", "interrupt_agent", "close_agent":
+	case "acp_spawn_agent", "acp_wait_agent", "acp_message_agent", "acp_interrupt_agent", "spawn_agent", "wait_agent", "message_agent", "interrupt_agent":
 		return true
 	default:
 		return false
@@ -1093,44 +841,7 @@ func sanitizeToolCallID(id string) string {
 // Structured fields such as identifiers, paths, and media types reject
 // NUL because their downstream representations cannot consume it.
 func MarshalParts(parts []codersdk.ChatMessagePart) (pqtype.NullRawMessage, error) {
-	if len(parts) == 0 {
-		return pqtype.NullRawMessage{}, nil
-	}
-	encoded, err := encodeNulInParts(parts)
-	if err != nil {
-		return pqtype.NullRawMessage{}, xerrors.Errorf("validate chat message parts: %w", err)
-	}
-	data, err := json.Marshal(encoded)
-	if err != nil {
-		return pqtype.NullRawMessage{}, xerrors.Errorf("marshal chat message parts: %w", err)
-	}
-	return pqtype.NullRawMessage{RawMessage: data, Valid: true}, nil
-}
-
-// isFantasyEnvelopeFormat checks whether raw message content uses
-// the fantasy envelope format (legacy) vs SDK parts (new). It
-// examines the first array element for a "data" field containing a
-// JSON object (starts with '{'). Fantasy always serializes Data
-// from json.Marshal(struct{...}), producing a JSON object.
-// ChatMessagePart.Data is []byte, which serializes to a base64
-// string or is omitted via omitempty. This structural invariant
-// means a "data" field starting with '{' can only come from
-// fantasy.
-func isFantasyEnvelopeFormat(raw json.RawMessage) bool {
-	var arr []json.RawMessage
-	if err := json.Unmarshal(raw, &arr); err != nil || len(arr) == 0 {
-		return false
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(arr[0], &fields); err != nil {
-		return false
-	}
-	data, ok := fields["data"]
-	if !ok {
-		return false
-	}
-	trimmed := bytes.TrimSpace(data)
-	return len(trimmed) > 0 && trimmed[0] == '{'
+	return chatcontent.MarshalParts(parts)
 }
 
 // marshalProviderMetadata converts fantasy provider metadata to raw
@@ -1210,11 +921,11 @@ func IsSyntheticPaste(name string, mediaType string) bool {
 	if err == nil {
 		mediaType = parsedMediaType
 	}
-	if strings.HasPrefix(mediaType, "text/") {
+	if strings.HasPrefix(mediaType, "text/") || chatfiles.IsTextAttachmentMediaType(mediaType) {
 		return true
 	}
 	switch mediaType {
-	case "application/json", "application/xml", "application/javascript", "application/x-yaml":
+	case "application/xml", "application/javascript", "application/x-yaml":
 		return true
 	default:
 		return false
@@ -1236,24 +947,6 @@ func formatSyntheticPasteText(name string, body []byte) string {
 		_, _ = sb.WriteString(syntheticPasteTruncationWarning)
 	}
 	return sb.String()
-}
-
-// isInlinableTextMediaType reports whether mediaType is a text-family
-// type whose bytes may be decoded and inlined as prompt text. The set
-// is deliberately narrow so binary or unknown content is never decoded.
-// Any new text type added to codersdk.AllChatAttachmentMediaTypes must
-// also be added here, or it will be silently dropped on providers that
-// reject it as a file part.
-func isInlinableTextMediaType(mediaType string) bool {
-	if parsed, _, err := mime.ParseMediaType(mediaType); err == nil {
-		mediaType = parsed
-	}
-	switch mediaType {
-	case "text/plain", "text/markdown", "text/csv", "application/json":
-		return true
-	default:
-		return false
-	}
 }
 
 // formatInlinedFileText renders a file's full content as prompt text
@@ -1309,6 +1002,67 @@ func fileReferencePartToText(part codersdk.ChatMessagePart) string {
 	return sb.String()
 }
 
+// workspaceFilePartToText formats a workspace-file-reference SDK
+// part as plain text for LLM consumption. The uploaded bytes stay on
+// the workspace filesystem; only the metadata reference reaches the
+// model, which can read the file with its workspace tools.
+//
+// References carry the workspace they were uploaded to. When the chat
+// has since been rebound (or unbound), the path no longer exists for
+// the current agent, so the reference renders as unavailable instead
+// of steering the model toward a dead path.
+func workspaceFilePartToText(part codersdk.ChatMessagePart, chatWorkspaceID uuid.NullUUID) string {
+	var sb strings.Builder
+	_, _ = sb.WriteString("[workspace file: ")
+	_, _ = sb.WriteString(part.WorkspaceFileName)
+	if part.WorkspaceFileSize > 0 {
+		_, _ = fmt.Fprintf(&sb, " (%s)", humanize.IBytes(uint64(part.WorkspaceFileSize)))
+	}
+	if !chatWorkspaceID.Valid || part.WorkspaceFileWorkspaceID != chatWorkspaceID.UUID {
+		_, _ = sb.WriteString(", uploaded to a previously attached workspace and no longer accessible]")
+		return sb.String()
+	}
+	_, _ = sb.WriteString(" at ")
+	_, _ = sb.WriteString(part.WorkspaceFilePath)
+	_, _ = sb.WriteString("]")
+	return sb.String()
+}
+
+// SkillInvocationAlias returns the source-qualified name of the skill a
+// skill-invocation part invokes, such as "project/triage".
+func SkillInvocationAlias(part codersdk.ChatMessagePart) string {
+	return string(part.SkillSource) + "/" + part.SkillName
+}
+
+// invokedSkillTagPattern matches opening and closing <invoked-skill> tags,
+// including case and spacing variants.
+var invokedSkillTagPattern = regexp.MustCompile(`(?i)<\s*/?\s*invoked-skill\b[^>]*>`)
+
+// skillInvocationPartToText tells the model which skill the user invoked
+// and includes the skill body loaded at send time, plus the directory of a
+// workspace skill so the model can run the scripts its body references.
+// Like a workspace file reference, the directory is shown only while the
+// chat stays bound to the workspace the skill was invoked in.
+// Wrapper tags inside the body are escaped so it cannot end the block
+// early, and the directory is escaped as an attribute value so it cannot
+// end the opening tag.
+func skillInvocationPartToText(part codersdk.ChatMessagePart, chatWorkspaceID uuid.NullUUID) string {
+	alias := SkillInvocationAlias(part)
+	text := fmt.Sprintf("The user invoked the %s skill for this message. Follow its instructions.", alias)
+	body := strings.TrimSpace(codersdk.SanitizePromptText(part.SkillBody))
+	if body == "" {
+		return text
+	}
+	body = invokedSkillTagPattern.ReplaceAllStringFunc(body, func(tag string) string {
+		return "&lt;" + tag[1:len(tag)-1] + "&gt;"
+	})
+	openTag := "<invoked-skill name=\"" + alias + "\""
+	if part.SkillDir != "" && chatWorkspaceID.Valid && part.SkillWorkspaceID == chatWorkspaceID.UUID {
+		openTag += " dir=\"" + html.EscapeString(part.SkillDir) + "\""
+	}
+	return text + "\n" + openTag + ">\n" + body + "\n</invoked-skill>"
+}
+
 // toolResultPartToMessagePart converts an SDK tool-result part
 // into a fantasy ToolResultPart for LLM dispatch.
 func toolResultPartToMessagePart(logger slog.Logger, part codersdk.ChatMessagePart) fantasy.ToolResultPart {
@@ -1360,6 +1114,7 @@ func toolResultPartToMessagePart(logger slog.Logger, part codersdk.ChatMessagePa
 						Data:      media.Data,
 						MediaType: media.MimeType,
 						Text:      strings.ToValidUTF8(media.Text, "\uFFFD"),
+						Filename:  media.Filename,
 					},
 					ProviderOptions: opts,
 				}
@@ -1416,7 +1171,8 @@ func toolResultPartToMessagePart(logger slog.Logger, part codersdk.ChatMessagePa
 // cannot drift.
 //
 // The "mime_type" key intentionally diverges from the fantasy
-// struct tag (json:"media_type"). Optional attachment identity
+// struct tag (json:"media_type"). Filename is the tool's name for the
+// media and reaches the model. Optional attachment identity
 // fields are UI hints only. They let the frontend recognize when the
 // same media was also promoted into a durable file part, but the prompt
 // reconstruction path must continue to ignore them. Keep additions
@@ -1425,6 +1181,7 @@ type persistedMediaResult struct {
 	Data             string `json:"data"`
 	MimeType         string `json:"mime_type"`
 	Text             string `json:"text"`
+	Filename         string `json:"filename,omitempty"`
 	AttachmentFileID string `json:"attachment_file_id,omitempty"`
 	AttachmentName   string `json:"attachment_name,omitempty"`
 }
@@ -1449,6 +1206,7 @@ func partsToMessageParts(
 	resolved map[uuid.UUID]FileData,
 	policy missingFilePolicy,
 	acceptsFilePart func(mediaType string) bool,
+	chatWorkspaceID uuid.NullUUID,
 ) []fantasy.MessagePart {
 	result := make([]fantasy.MessagePart, 0, len(parts))
 	for _, part := range parts {
@@ -1468,7 +1226,9 @@ func partsToMessageParts(
 			})
 		case codersdk.ChatMessagePartTypeReasoning:
 			opts := providerMetadataToOptions(logger, part.ProviderMetadata)
-			if strings.TrimSpace(part.Text) == "" && !chatsanitize.HasAnthropicSignedReasoningOptions(opts) {
+			if strings.TrimSpace(part.Text) == "" &&
+				!chatsanitize.HasAnthropicSignedReasoningOptions(opts) &&
+				!chatsanitize.HasOpenAIReasoningOptions(opts) {
 				continue
 			}
 			result = append(result, fantasy.ReasoningPart{
@@ -1541,7 +1301,7 @@ func partsToMessageParts(
 			// synthetic pastes use a truncating path and must not fall
 			// through to the non-truncating inline path.
 			if acceptsFilePart != nil &&
-				isInlinableTextMediaType(mediaType) &&
+				chatfiles.IsTextAttachmentMediaType(mediaType) &&
 				!acceptsFilePart(mediaType) {
 				logger.Info(ctx,
 					"inlining text-family file part as text for provider that would drop it",
@@ -1564,6 +1324,14 @@ func partsToMessageParts(
 			// LLMs don't understand file-reference natively.
 			result = append(result, fantasy.TextPart{
 				Text: fileReferencePartToText(part),
+			})
+		case codersdk.ChatMessagePartTypeWorkspaceFileReference:
+			result = append(result, fantasy.TextPart{
+				Text: workspaceFilePartToText(part, chatWorkspaceID),
+			})
+		case codersdk.ChatMessagePartTypeSkillInvocation:
+			result = append(result, fantasy.TextPart{
+				Text: skillInvocationPartToText(part, chatWorkspaceID),
 			})
 		case codersdk.ChatMessagePartTypeContextFile:
 			if part.ContextFileContent == "" {
@@ -1607,378 +1375,4 @@ func partsToMessageParts(
 		}
 	}
 	return result
-}
-
-// encodeNulInString replaces NUL (U+0000) characters in s with
-// the sentinel pair U+E000 U+E001, and doubles any pre-existing
-// U+E000 to U+E000 U+E000 so the encoding is reversible.
-// Operates on Unicode code points, not JSON escape sequences,
-// making it safe through jsonb round-trips (jsonb stores parsed
-// characters, not original escape text).
-func encodeNulInString(s string) string {
-	if !strings.ContainsRune(s, 0) && !strings.ContainsRune(s, '\uE000') {
-		return s
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		switch r {
-		case '\uE000':
-			_, _ = b.WriteRune('\uE000')
-			_, _ = b.WriteRune('\uE000')
-		case 0:
-			_, _ = b.WriteRune('\uE000')
-			_, _ = b.WriteRune('\uE001')
-		default:
-			_, _ = b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-// decodeNulInString reverses encodeNulInString: U+E000 U+E000
-// becomes U+E000, and U+E000 U+E001 becomes NUL.
-func decodeNulInString(s string) string {
-	if !strings.ContainsRune(s, '\uE000') {
-		return s
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	runes := []rune(s)
-	for i := 0; i < len(runes); i++ {
-		if runes[i] == '\uE000' && i+1 < len(runes) {
-			switch runes[i+1] {
-			case '\uE000':
-				_, _ = b.WriteRune('\uE000')
-				i++
-			case '\uE001':
-				_, _ = b.WriteRune(0)
-				i++
-			default:
-				// Unpaired sentinel, preserve as-is.
-				_, _ = b.WriteRune(runes[i])
-			}
-		} else {
-			_, _ = b.WriteRune(runes[i])
-		}
-	}
-	return b.String()
-}
-
-// encodeNulInValue recursively walks a JSON value (as produced
-// by json.Unmarshal with UseNumber) and applies
-// encodeNulInString to every string, including map keys.
-func encodeNulInValue(v any) any {
-	switch val := v.(type) {
-	case string:
-		return encodeNulInString(val)
-	case map[string]any:
-		out := make(map[string]any, len(val))
-		for k, elem := range val {
-			out[encodeNulInString(k)] = encodeNulInValue(elem)
-		}
-		return out
-	case []any:
-		out := make([]any, len(val))
-		for i, elem := range val {
-			out[i] = encodeNulInValue(elem)
-		}
-		return out
-	default:
-		return v // numbers, bools, nil
-	}
-}
-
-// decodeNulInValue recursively walks a JSON value and applies
-// decodeNulInString to every string, including map keys.
-func decodeNulInValue(v any) any {
-	switch val := v.(type) {
-	case string:
-		return decodeNulInString(val)
-	case map[string]any:
-		out := make(map[string]any, len(val))
-		for k, elem := range val {
-			out[decodeNulInString(k)] = decodeNulInValue(elem)
-		}
-		return out
-	case []any:
-		out := make([]any, len(val))
-		for i, elem := range val {
-			out[i] = decodeNulInValue(elem)
-		}
-		return out
-	default:
-		return v
-	}
-}
-
-// encodeNulInJSON walks all string values (and keys) inside a
-// json.RawMessage and applies encodeNulInString. It also normalizes
-// unpaired UTF-16 surrogate escapes, which PostgreSQL jsonb rejects.
-// Returns the original unchanged when no transformation is needed or
-// when parsing fails.
-func encodeNulInJSON(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 || !needsNulEncodingInJSON(raw) || !json.Valid(raw) {
-		return raw
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return raw
-	}
-	result, err := json.Marshal(encodeNulInValue(v))
-	if err != nil {
-		return raw
-	}
-	return result
-}
-
-// needsNulEncodingInJSON reports whether valid JSON contains a string
-// value or object key that encodeNulInJSON must transform. It only
-// detects candidates; encoding/json owns parsing and normalization.
-func needsNulEncodingInJSON(raw json.RawMessage) bool {
-	// encoding/json emits U+E000 literally, while json.RawMessage may
-	// contain either the literal UTF-8 bytes or a Unicode escape.
-	if bytes.Contains(raw, []byte{0xEE, 0x80, 0x80}) {
-		return true
-	}
-
-	inString := false
-	for i := 0; i < len(raw); {
-		switch raw[i] {
-		case '"':
-			inString = !inString
-			i++
-		case '\\':
-			if !inString || i+1 >= len(raw) {
-				i++
-				continue
-			}
-			if raw[i+1] != 'u' {
-				i += 2
-				continue
-			}
-			value, ok := parseJSONHexEscape(raw[i+2:])
-			if !ok {
-				return true
-			}
-			switch {
-			case value == 0 || value == 0xE000:
-				return true
-			case 0xD800 <= value && value <= 0xDBFF:
-				if i+12 <= len(raw) && raw[i+6] == '\\' && raw[i+7] == 'u' {
-					low, lowOK := parseJSONHexEscape(raw[i+8:])
-					if lowOK && 0xDC00 <= low && low <= 0xDFFF {
-						i += 12
-						continue
-					}
-				}
-				return true
-			case 0xDC00 <= value && value <= 0xDFFF:
-				return true
-			default:
-				i += 6
-			}
-		default:
-			i++
-		}
-	}
-	return false
-}
-
-func parseJSONHexEscape(raw []byte) (uint16, bool) {
-	if len(raw) < 4 {
-		return 0, false
-	}
-	var value uint16
-	for _, c := range raw[:4] {
-		value <<= 4
-		switch {
-		case '0' <= c && c <= '9':
-			value |= uint16(c - '0')
-		case 'a' <= c && c <= 'f':
-			value |= uint16(c-'a') + 10
-		case 'A' <= c && c <= 'F':
-			value |= uint16(c-'A') + 10
-		default:
-			return 0, false
-		}
-	}
-	return value, true
-}
-
-// decodeNulInJSON walks all string values (and keys) inside a
-// json.RawMessage and applies decodeNulInString.
-func decodeNulInJSON(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return raw
-	}
-	// U+E000 encoded as UTF-8 is 0xEE 0x80 0x80.
-	if !bytes.Contains(raw, []byte{0xEE, 0x80, 0x80}) {
-		return raw
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return raw
-	}
-	result, err := json.Marshal(decodeNulInValue(v))
-	if err != nil {
-		return raw
-	}
-	return result
-}
-
-// nulPolicy classifies how MarshalParts treats NUL in one persisted
-// ChatMessagePart field.
-type nulPolicy int
-
-const (
-	// nulEncode reversibly encodes NUL as PUA sentinel pairs. Used for
-	// free-form text and opaque provider data that must survive
-	// persistence byte-for-byte, e.g. Gemini binary thought signatures
-	// in ProviderMetadata.
-	nulEncode nulPolicy = iota
-	// nulReject fails MarshalParts with an actionable error. Used for
-	// structured values (enums, identifiers, paths, filenames, URLs,
-	// media types, OS labels, and parsed commands) whose downstream
-	// consumers cannot handle NUL, so persisting an encoded form would
-	// only hide invalid input.
-	nulReject
-)
-
-// partNulField binds one string-bearing ChatMessagePart field to its
-// NUL policy. Pointer accessors let encoding, decoding, and validation
-// share the table. Exactly one accessor is set per entry; grid is only
-// supported with nulReject and raw only with nulEncode. Unsupported
-// combinations and missing entries for new string-bearing fields are
-// caught by TestChatMessagePartNULCoverage.
-type partNulField struct {
-	name   string
-	policy nulPolicy
-	str    func(*codersdk.ChatMessagePart) *string
-	raw    func(*codersdk.ChatMessagePart) *json.RawMessage
-	grid   func(*codersdk.ChatMessagePart) [][]string
-}
-
-// partNulFields classifies every persisted string-bearing field of
-// codersdk.ChatMessagePart. Adding a string-bearing field to the struct
-// requires an entry here.
-var partNulFields = []partNulField{
-	{name: "Text", policy: nulEncode, str: func(p *codersdk.ChatMessagePart) *string { return &p.Text }},
-	{name: "Args", policy: nulEncode, raw: func(p *codersdk.ChatMessagePart) *json.RawMessage { return &p.Args }},
-	{name: "ArgsDelta", policy: nulEncode, str: func(p *codersdk.ChatMessagePart) *string { return &p.ArgsDelta }},
-	{name: "Result", policy: nulEncode, raw: func(p *codersdk.ChatMessagePart) *json.RawMessage { return &p.Result }},
-	{name: "ResultDelta", policy: nulEncode, str: func(p *codersdk.ChatMessagePart) *string { return &p.ResultDelta }},
-	{name: "Title", policy: nulEncode, str: func(p *codersdk.ChatMessagePart) *string { return &p.Title }},
-	{name: "Content", policy: nulEncode, str: func(p *codersdk.ChatMessagePart) *string { return &p.Content }},
-	{name: "ProviderMetadata", policy: nulEncode, raw: func(p *codersdk.ChatMessagePart) *json.RawMessage { return &p.ProviderMetadata }},
-	{name: "ContextFileContent", policy: nulEncode, str: func(p *codersdk.ChatMessagePart) *string { return &p.ContextFileContent }},
-	{name: "SkillDescription", policy: nulEncode, str: func(p *codersdk.ChatMessagePart) *string { return &p.SkillDescription }},
-	{name: "Type", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return (*string)(&p.Type) }},
-	{name: "ToolCallID", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.ToolCallID }},
-	{name: "ToolName", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.ToolName }},
-	{name: "ParsedCommands", policy: nulReject, grid: func(p *codersdk.ChatMessagePart) [][]string { return p.ParsedCommands }},
-	{name: "SourceID", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.SourceID }},
-	{name: "URL", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.URL }},
-	{name: "MediaType", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.MediaType }},
-	{name: "Name", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.Name }},
-	{name: "FileName", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.FileName }},
-	{name: "ContextFilePath", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.ContextFilePath }},
-	{name: "ContextFileOS", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.ContextFileOS }},
-	{name: "ContextFileDirectory", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.ContextFileDirectory }},
-	{name: "ContextFileSkillMetaFile", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.ContextFileSkillMetaFile }},
-	{name: "SkillName", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.SkillName }},
-	{name: "SkillDir", policy: nulReject, str: func(p *codersdk.ChatMessagePart) *string { return &p.SkillDir }},
-}
-
-// encode applies the reversible NUL encoding to a nulEncode field.
-func (f partNulField) encode(p *codersdk.ChatMessagePart) {
-	switch {
-	case f.str != nil:
-		*f.str(p) = encodeNulInString(*f.str(p))
-	case f.raw != nil:
-		*f.raw(p) = encodeNulInJSON(*f.raw(p))
-	}
-}
-
-// decode reverses encode.
-func (f partNulField) decode(p *codersdk.ChatMessagePart) {
-	switch {
-	case f.str != nil:
-		*f.str(p) = decodeNulInString(*f.str(p))
-	case f.raw != nil:
-		*f.raw(p) = decodeNulInJSON(*f.raw(p))
-	}
-}
-
-// validateNulFree returns an actionable error when a nulReject field
-// contains NUL.
-func (f partNulField) validateNulFree(partIndex int, p *codersdk.ChatMessagePart) error {
-	switch {
-	case f.str != nil:
-		if nul := strings.IndexByte(*f.str(p), 0); nul >= 0 {
-			return xerrors.Errorf(
-				"chat message part %d field %s contains NUL at byte %d",
-				partIndex,
-				f.name,
-				nul,
-			)
-		}
-	case f.grid != nil:
-		for i, values := range f.grid(p) {
-			for j, value := range values {
-				if nul := strings.IndexByte(value, 0); nul >= 0 {
-					return xerrors.Errorf(
-						"chat message part %d field %s[%d][%d] contains NUL at byte %d",
-						partIndex,
-						f.name,
-						i,
-						j,
-						nul,
-					)
-				}
-			}
-		}
-	}
-	return nil
-}
-
-// encodeNulInParts returns a copy of parts with every nulEncode field
-// encoded and every nulReject field validated per partNulFields. The
-// caller's values are not modified.
-//
-// Content version 1 cannot distinguish sentinel pairs written by this
-// codec from matching natural text stored before a field was covered, so
-// matching historical values in encoded fields decode as NUL.
-func encodeNulInParts(parts []codersdk.ChatMessagePart) ([]codersdk.ChatMessagePart, error) {
-	encoded := make([]codersdk.ChatMessagePart, len(parts))
-	copy(encoded, parts)
-	for i := range encoded {
-		p := &encoded[i]
-		for _, f := range partNulFields {
-			switch f.policy {
-			case nulEncode:
-				f.encode(p)
-			case nulReject:
-				if err := f.validateNulFree(i, p); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-	return encoded, nil
-}
-
-// decodeNulInParts reverses encodeNulInParts in place.
-func decodeNulInParts(parts []codersdk.ChatMessagePart) {
-	for i := range parts {
-		for _, f := range partNulFields {
-			if f.policy == nulEncode {
-				f.decode(&parts[i])
-			}
-		}
-	}
 }

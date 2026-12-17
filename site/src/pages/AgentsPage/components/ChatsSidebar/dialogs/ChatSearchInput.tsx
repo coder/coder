@@ -1,11 +1,5 @@
 import { cn } from "cn";
 import { ListFilterIcon, SearchIcon, XIcon } from "lucide-react";
-import type {
-	ChangeEventHandler,
-	FC,
-	KeyboardEventHandler,
-	RefObject,
-} from "react";
 
 export type SearchFilter = {
 	readonly key: string;
@@ -15,18 +9,18 @@ export type SearchFilter = {
 type ChatSearchInputProps = {
 	readonly activeResultId: string | undefined;
 	readonly hasResults: boolean;
-	readonly inputRef: RefObject<HTMLInputElement | null>;
+	readonly inputRef: React.RefObject<HTMLInputElement | null>;
 	readonly listboxId: string;
 	readonly filters: readonly SearchFilter[];
 	readonly value: string;
-	readonly onChange: ChangeEventHandler<HTMLInputElement>;
-	readonly onKeyDown: KeyboardEventHandler<HTMLInputElement>;
+	readonly onChange: React.ChangeEventHandler<HTMLInputElement>;
+	readonly onKeyDown: React.KeyboardEventHandler<HTMLInputElement>;
 	readonly onRemoveFilter: (key: string) => void;
 	readonly isDropdownOpen: boolean;
 	readonly onToggleDropdown: () => void;
 };
 
-export const ChatSearchInput: FC<ChatSearchInputProps> = ({
+export const ChatSearchInput: React.FC<ChatSearchInputProps> = ({
 	activeResultId,
 	hasResults,
 	inputRef,
@@ -45,7 +39,7 @@ export const ChatSearchInput: FC<ChatSearchInputProps> = ({
 	return (
 		<div
 			className={cn(
-				"flex min-h-10 w-full min-w-0 items-start gap-1.5 rounded-md border border-solid border-border-default bg-surface-primary px-3 py-2",
+				"flex min-h-10 w-full min-w-0 items-start gap-1.5 rounded-md border bg-surface-primary px-3 py-2",
 				"focus-within:ring-2 focus-within:ring-content-link",
 			)}
 		>
@@ -56,7 +50,7 @@ export const ChatSearchInput: FC<ChatSearchInputProps> = ({
 				{completedFilters.map((f) => (
 					<span
 						key={f.key}
-						className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-solid border-border bg-surface-secondary px-2 py-0.5 text-xs text-content-secondary"
+						className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-surface-secondary px-2 py-0.5 text-xs text-content-secondary"
 					>
 						<span
 							className="block min-w-0 truncate"
@@ -78,7 +72,7 @@ export const ChatSearchInput: FC<ChatSearchInputProps> = ({
 					</span>
 				))}
 				{incompleteFilter && (
-					<span className="inline-flex shrink-0 items-center rounded-md border border-dashed border-border bg-surface-secondary px-2 py-0.5 text-xs text-content-secondary">
+					<span className="inline-flex shrink-0 items-center rounded-md border border-dashed bg-surface-secondary px-2 py-0.5 text-xs text-content-secondary">
 						{incompleteFilter.key}:
 					</span>
 				)}
@@ -88,7 +82,7 @@ export const ChatSearchInput: FC<ChatSearchInputProps> = ({
 					onChange={onChange}
 					onKeyDown={onKeyDown}
 					placeholder={filters.length > 0 ? "" : "Search chats..."}
-					className="min-w-[60px] flex-1 basis-[60px] border-none bg-transparent py-0.5 text-sm text-content-primary outline-hidden placeholder:text-content-disabled"
+					className="min-w-15 flex-1 basis-15 border-none bg-transparent py-0.5 text-sm text-content-primary outline-hidden placeholder:text-content-secondary"
 					aria-label="Search chats"
 					role="combobox"
 					aria-controls={hasResults ? listboxId : undefined}

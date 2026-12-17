@@ -19,13 +19,13 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/audit"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/files"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/coderd/wsbuilder"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
@@ -101,7 +101,7 @@ func TestBuilder_NoOptions(t *testing.T) {
 			asrt.Empty(params.Value)
 		}),
 	)
-	fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 	ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 	uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{})
@@ -143,7 +143,7 @@ func TestBuilder_Initiator(t *testing.T) {
 		}),
 		withBuild,
 	)
-	fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 	ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 	uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -192,7 +192,7 @@ func TestBuilder_Baggage(t *testing.T) {
 		}),
 		withBuild,
 	)
-	fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 	ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 	uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -234,7 +234,7 @@ func TestBuilder_Reason(t *testing.T) {
 		}),
 		withBuild,
 	)
-	fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 	ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 	uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -280,7 +280,7 @@ func TestBuilder_ActiveVersion(t *testing.T) {
 		}),
 		withBuild,
 	)
-	fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 	ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 	uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -398,7 +398,7 @@ func TestWorkspaceBuildWithTags(t *testing.T) {
 		withBuild,
 		expectFindMatchingPresetID(uuid.Nil, sql.ErrNoRows),
 	)
-	fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 	ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 	uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -406,6 +406,62 @@ func TestWorkspaceBuildWithTags(t *testing.T) {
 	// nolint: dogsled
 	_, _, _, err := uut.Build(ctx, mDB, fc, nil, audit.WorkspaceBuildBaggage{})
 	req.NoError(err)
+}
+
+func TestWorkspaceBuildClassicParameterContinuity(t *testing.T) {
+	t.Parallel()
+	for _, transition := range []database.WorkspaceTransition{
+		database.WorkspaceTransitionStart, database.WorkspaceTransitionStop, database.WorkspaceTransitionDelete,
+	} {
+		t.Run(string(transition), func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			parameters := []database.TemplateVersionParameter{
+				{Name: "mutable", Mutable: true, Options: json.RawMessage("[]")},
+				{Name: "immutable", Options: json.RawMessage("[]")},
+			}
+			previous := []database.WorkspaceBuildParameter{
+				{Name: "mutable", Value: "old"},
+				{Name: "immutable", Value: "fixed"},
+				{Name: "absent", Value: "128"},
+			}
+			expected := map[string]string{"mutable": "updated", "immutable": "fixed"}
+			if transition != database.WorkspaceTransitionStart {
+				expected["absent"] = "128"
+			}
+			mDB := expectDB(t,
+				withTemplate, withInactiveVersion(parameters), withLastBuildFound,
+				withLastBuildState, withTemplateVersionVariables(inactiveVersionID, nil),
+				withRichParameters(previous),
+				func(store *dbmock.MockStore) {
+					if transition == database.WorkspaceTransitionStart {
+						withParameterSchemas(inactiveJobID, nil)(store)
+					}
+				},
+				withWorkspaceTags(inactiveVersionID, nil),
+				withProvisionerDaemons([]database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow{}),
+				expectProvisionerJob(func(database.InsertProvisionerJobParams) {}),
+				withInTx, expectBuild(func(database.InsertWorkspaceBuildParams) {}),
+				expectBuildParameters(func(params database.InsertWorkspaceBuildParametersParams) {
+					require.Len(t, params.Name, len(expected))
+					actual := make(map[string]string, len(params.Name))
+					for i, name := range params.Name {
+						actual[name] = params.Value[i]
+					}
+					require.Equal(t, expected, actual)
+				}),
+				withBuild, expectFindMatchingPresetID(uuid.Nil, sql.ErrNoRows),
+			)
+			fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
+			ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
+			builder := wsbuilder.New(ws, transition, wsbuilder.NoopUsageChecker{}).
+				RichParameterValues([]codersdk.WorkspaceBuildParameter{{Name: "mutable", Value: "updated"}})
+			// nolint: dogsled
+			_, _, _, err := builder.Build(ctx, mDB, fc, nil, audit.WorkspaceBuildBaggage{})
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestWorkspaceBuildWithRichParameters(t *testing.T) {
@@ -484,7 +540,7 @@ func TestWorkspaceBuildWithRichParameters(t *testing.T) {
 			withBuild,
 			expectFindMatchingPresetID(uuid.Nil, sql.ErrNoRows),
 		)
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -535,7 +591,7 @@ func TestWorkspaceBuildWithRichParameters(t *testing.T) {
 			withBuild,
 			expectFindMatchingPresetID(uuid.Nil, sql.ErrNoRows),
 		)
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -574,7 +630,7 @@ func TestWorkspaceBuildWithRichParameters(t *testing.T) {
 			withParameterSchemas(inactiveJobID, schemas),
 			withWorkspaceTags(inactiveVersionID, nil),
 		)
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{})
@@ -611,7 +667,7 @@ func TestWorkspaceBuildWithRichParameters(t *testing.T) {
 			// Outputs
 			// no transaction, since we failed fast while validation build parameters
 		)
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -679,7 +735,7 @@ func TestWorkspaceBuildWithRichParameters(t *testing.T) {
 			withBuild,
 			expectFindMatchingPresetID(uuid.Nil, sql.ErrNoRows),
 		)
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -745,7 +801,7 @@ func TestWorkspaceBuildWithRichParameters(t *testing.T) {
 			}),
 			withBuild,
 		)
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -809,7 +865,7 @@ func TestWorkspaceBuildWithRichParameters(t *testing.T) {
 			}),
 			withBuild,
 		)
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -876,7 +932,7 @@ func TestWorkspaceBuildWithPreset(t *testing.T) {
 			asrt.Empty(params.Value)
 		}),
 	)
-	fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 	ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 	uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
@@ -948,7 +1004,7 @@ func TestWorkspaceBuildDeleteOrphan(t *testing.T) {
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionDelete, wsbuilder.NoopUsageChecker{}).Orphan()
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		// nolint: dogsled
 		_, _, _, err := uut.Build(ctx, mDB, fc, nil, audit.WorkspaceBuildBaggage{})
@@ -1026,7 +1082,7 @@ func TestWorkspaceBuildDeleteOrphan(t *testing.T) {
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionDelete, wsbuilder.NoopUsageChecker{}).Orphan()
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 		// nolint: dogsled
 		_, _, _, err := uut.Build(ctx, mDB, fc, nil, audit.WorkspaceBuildBaggage{})
 		req.NoError(err)
@@ -1070,7 +1126,7 @@ func TestWorkspaceBuildUsageChecker(t *testing.T) {
 			withBuild,
 			expectBuildParameters(func(params database.InsertWorkspaceBuildParametersParams) {}),
 		)
-		fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+		fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 		ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 		uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, fakeUsageChecker)
@@ -1131,7 +1187,7 @@ func TestWorkspaceBuildUsageChecker(t *testing.T) {
 				withTemplate,
 				withInactiveVersionNoParams(),
 			)
-			fc := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+			fc := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 			ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 			uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, fakeUsageChecker).
@@ -1453,6 +1509,9 @@ func expectUpdateWorkspaceDeletedByID(assertions func(params database.UpdateWork
 					return nil
 				},
 			)
+		mTx.EXPECT().ClearWorkspaceSecretsByWorkspaceID(gomock.Any(), gomock.Any()).
+			Times(1).
+			Return(nil)
 		mTx.EXPECT().SoftDeleteWorkspaceAgentsByWorkspaceID(gomock.Any(), gomock.Any()).
 			Times(1).
 			Return(nil)
@@ -1480,6 +1539,10 @@ func withBuild(mTx *dbmock.MockStore) {
 		DoAndReturn(func(ctx context.Context, id uuid.UUID) (database.WorkspaceBuild, error) {
 			return database.WorkspaceBuild{ID: id}, nil
 		})
+	// Every build after the first copies forward the previous build's
+	// secrets; with none present there is nothing to insert. Older builds'
+	// rows are cleared when the job completes, not here.
+	mTx.EXPECT().ListActiveWorkspaceSecrets(gomock.Any(), gomock.Any()).MaxTimes(1).Return(nil, nil)
 }
 
 // expectBuild captures a call to InsertWorkspaceBuild and runs the provided assertions

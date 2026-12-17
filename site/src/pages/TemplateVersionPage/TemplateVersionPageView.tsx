@@ -1,5 +1,4 @@
 import { EditIcon, ExternalLinkIcon, PlusIcon } from "lucide-react";
-import type { FC } from "react";
 import { Link as RouterLink } from "react-router";
 import type { TemplateVersion } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -18,7 +17,8 @@ import { TemplateUpdateMessage } from "#/modules/templates/TemplateUpdateMessage
 import { createDayString } from "#/utils/createDayString";
 import type { TemplateVersionFiles } from "#/utils/templateVersion";
 
-export interface TemplateVersionPageViewProps {
+export type TemplateVersionPageViewProps = {
+	canUpdateTemplate: boolean;
 	organizationName: string;
 	templateName: string;
 	versionName: string;
@@ -27,9 +27,12 @@ export interface TemplateVersionPageViewProps {
 	currentVersion: TemplateVersion | undefined;
 	currentFiles: TemplateVersionFiles | undefined;
 	baseFiles: TemplateVersionFiles | undefined;
-}
+};
 
-export const TemplateVersionPageView: FC<TemplateVersionPageViewProps> = ({
+export const TemplateVersionPageView: React.FC<
+	TemplateVersionPageViewProps
+> = ({
+	canUpdateTemplate,
 	organizationName,
 	templateName,
 	versionName,
@@ -55,12 +58,14 @@ export const TemplateVersionPageView: FC<TemplateVersionPageViewProps> = ({
 								</RouterLink>
 							</Button>
 						)}
-						<Button variant="outline" asChild>
-							<RouterLink to={`${templateLink}/versions/${versionName}/edit`}>
-								<EditIcon className="size-icon-sm!" />
-								Edit
-							</RouterLink>
-						</Button>
+						{canUpdateTemplate && (
+							<Button variant="outline" asChild>
+								<RouterLink to={`${templateLink}/versions/${versionName}/edit`}>
+									<EditIcon className="size-icon-sm!" />
+									Edit
+								</RouterLink>
+							</Button>
+						)}
 					</>
 				}
 			>
@@ -68,7 +73,9 @@ export const TemplateVersionPageView: FC<TemplateVersionPageViewProps> = ({
 				<PageHeaderTitle>{versionName}</PageHeaderTitle>
 			</PageHeader>
 
-			{!currentFiles && !error && <Loader />}
+			{(!currentVersion || (canUpdateTemplate && !currentFiles)) && !error && (
+				<Loader />
+			)}
 
 			<div className="flex flex-col gap-8">
 				{Boolean(error) && <ErrorAlert error={error} />}
@@ -77,7 +84,7 @@ export const TemplateVersionPageView: FC<TemplateVersionPageViewProps> = ({
 						{currentVersion.message}
 					</TemplateUpdateMessage>
 				)}
-				{currentVersion && currentFiles && (
+				{currentVersion && (
 					<>
 						<Stats className="justify-between">
 							<div className="flex flex-wrap items-center">
@@ -107,13 +114,15 @@ export const TemplateVersionPageView: FC<TemplateVersionPageViewProps> = ({
 							</a>
 						</Stats>
 
-						<TemplateFiles
-							organizationName={organizationName}
-							templateName={templateName}
-							versionName={versionName}
-							currentFiles={currentFiles}
-							baseFiles={baseFiles}
-						/>
+						{canUpdateTemplate && currentFiles && (
+							<TemplateFiles
+								organizationName={organizationName}
+								templateName={templateName}
+								versionName={versionName}
+								currentFiles={currentFiles}
+								baseFiles={baseFiles}
+							/>
+						)}
 					</>
 				)}
 			</div>

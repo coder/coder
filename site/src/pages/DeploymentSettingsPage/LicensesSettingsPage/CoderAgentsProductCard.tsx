@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import { InfoIcon, TriangleAlertIcon } from "lucide-react";
-import type { FC, ReactNode } from "react";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { Link } from "#/components/Link/Link";
@@ -42,7 +41,7 @@ type CoderAgentsProductCardProps = {
 	isHardLimitExceeded: boolean;
 };
 
-const MetricLabel: FC<{ label: string; tooltip: string }> = ({
+const MetricLabel: React.FC<{ label: string; tooltip: string }> = ({
 	label,
 	tooltip,
 }) => (
@@ -53,7 +52,7 @@ const MetricLabel: FC<{ label: string; tooltip: string }> = ({
 				<button
 					type="button"
 					aria-label={`${label} information`}
-					className="m-0 inline-flex appearance-none border-0 bg-transparent p-0 text-content-secondary"
+					className="m-0 inline-flex appearance-none bg-transparent p-0 text-content-secondary"
 				>
 					<InfoIcon className="size-3" />
 				</button>
@@ -65,10 +64,10 @@ const MetricLabel: FC<{ label: string; tooltip: string }> = ({
 	</div>
 );
 
-const CardContainer: FC<{
+const CardContainer: React.FC<{
 	className?: string;
-	headerEnd?: ReactNode;
-	children: ReactNode;
+	headerEnd?: React.ReactNode;
+	children: React.ReactNode;
 }> = ({ className, headerEnd, children }) => (
 	<div
 		className={cn(
@@ -77,9 +76,7 @@ const CardContainer: FC<{
 		)}
 	>
 		<div className="flex items-center justify-between gap-3">
-			<div className="text-sm font-medium text-content-primary">
-				Coder Agents
-			</div>
+			<div className="text-sm text-content-primary">Coder Agents</div>
 			{headerEnd}
 		</div>
 		{children}
@@ -100,7 +97,7 @@ const formatHoursUsed = (hours: number) =>
 		maximumFractionDigits: 1,
 	});
 
-export const CoderAgentsProductCard: FC<CoderAgentsProductCardProps> = ({
+export const CoderAgentsProductCard: React.FC<CoderAgentsProductCardProps> = ({
 	allocation,
 	actual,
 	isSoftLimitReached,
@@ -120,16 +117,16 @@ export const CoderAgentsProductCard: FC<CoderAgentsProductCardProps> = ({
 							label="Max concurrent agents"
 							tooltip={concurrentChatsTooltip}
 						/>
-						<div className="mt-0.5 text-sm font-medium text-content-primary">
+						<div className="mt-0.5 text-sm text-content-primary">
 							{maxConcurrentChatsOverHardLimit}
 						</div>
 					</div>
 					{actual !== undefined && (
 						<div>
 							<div className="flex items-center gap-1 font-medium text-content-secondary">
-								<span>Agent hours used</span>
+								<span>Agent Hours used</span>
 							</div>
-							<div className="mt-0.5 text-sm font-medium text-content-primary">
+							<div className="mt-0.5 text-sm text-content-primary">
 								{formatHoursUsed(actual)}
 							</div>
 						</div>
@@ -154,14 +151,13 @@ export const CoderAgentsProductCard: FC<CoderAgentsProductCardProps> = ({
 
 	return (
 		<CardContainer
-			className={cn(
-				"border-solid",
+			className={
 				isOverage
 					? "border-border-destructive"
 					: isSoftLimitReached
 						? "border-border-warning"
-						: "border-border",
-			)}
+						: ""
+			}
 			headerEnd={
 				isHardLimitExceeded ? (
 					<Badge variant="destructive" size="sm" role="status">
@@ -180,10 +176,10 @@ export const CoderAgentsProductCard: FC<CoderAgentsProductCardProps> = ({
 			<div className="mt-3 flex flex-wrap gap-x-12 gap-y-3 text-xs">
 				<div>
 					<MetricLabel
-						label="Total Agent hours"
+						label="Total Agent Hours"
 						tooltip={totalAgentHoursTooltip}
 					/>
-					<div className="mt-0.5 text-sm font-medium text-content-primary">
+					<div className="mt-0.5 text-sm text-content-primary">
 						{isUnlimited ? (
 							"Unlimited"
 						) : (
@@ -218,7 +214,12 @@ export const CoderAgentsProductCard: FC<CoderAgentsProductCardProps> = ({
 				</div>
 			</div>
 			<div className="mt-4 text-sm">
-				<Link href={docs("/ai-coder/agents/licensing-usage")} size="lg">
+				<Link
+					href={docs("/coder-agents/licensing-usage")}
+					size="lg"
+					target="_blank"
+					rel="noreferrer"
+				>
 					View docs
 				</Link>
 			</div>

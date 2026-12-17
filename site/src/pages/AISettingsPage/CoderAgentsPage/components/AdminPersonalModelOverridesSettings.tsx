@@ -1,20 +1,19 @@
-import type { FC } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Switch } from "#/components/Switch/Switch";
 
-interface MutationCallbacks {
+type MutationCallbacks = {
 	onSuccess?: () => void;
 	onError?: () => void;
-}
+};
 
 export type SavePersonalModelOverridesAdminSetting = (
 	req: TypesGen.UpdateChatPersonalModelOverridesAdminSettingsRequest,
 	options?: MutationCallbacks,
 ) => void;
 
-interface AdminPersonalModelOverridesSettingsProps {
+type AdminPersonalModelOverridesSettingsProps = {
 	adminSettings: TypesGen.ChatPersonalModelOverridesAdminSettings | undefined;
 	adminSettingsError?: unknown;
 	onRetryAdminSettings?: () => void;
@@ -22,9 +21,9 @@ interface AdminPersonalModelOverridesSettingsProps {
 	onSaveAdminSetting: SavePersonalModelOverridesAdminSetting;
 	isSavingAdminSetting: boolean;
 	isSaveAdminSettingError: boolean;
-}
+};
 
-export const AdminPersonalModelOverridesSettings: FC<
+export const AdminPersonalModelOverridesSettings: React.FC<
 	AdminPersonalModelOverridesSettingsProps
 > = ({
 	adminSettings,
@@ -36,7 +35,7 @@ export const AdminPersonalModelOverridesSettings: FC<
 	isSaveAdminSettingError,
 }) => {
 	const hasLoadedAdminSettings = adminSettings !== undefined;
-	const hasAdminSettingsError = adminSettingsError != null;
+	const hasAdminSettingsError = Boolean(adminSettingsError);
 	const isDisabled = isSavingAdminSetting || !hasLoadedAdminSettings;
 	const allowsUsers = adminSettings?.allow_users ?? false;
 

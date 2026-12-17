@@ -62,10 +62,10 @@ func (t *signalPathTransport) RoundTrip(req *http.Request) (*http.Response, erro
 // TestTools. Subtests run sequentially and share the deployment.
 // nolint:tparallel,paralleltest
 func TestChatTools(t *testing.T) {
-	providerKeys := coderdtest.FakeOpenAICompatProviderAPIKeys(t)
+	t.Parallel()
+
 	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		DeploymentValues:      coderdtest.DeploymentValues(t),
-		ChatProviderAPIKeys:   &providerKeys,
 		ChatFileTokenKeyCache: jwtutils.StaticKey{ID: "1", Key: bytes.Repeat([]byte("k"), 64)},
 	})
 	firstUser := coderdtest.CreateFirstUser(t, client)
@@ -125,6 +125,7 @@ func TestChatTools(t *testing.T) {
 		created, err := testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{
 			Prompt:         "Say hello.",
 			OrganizationID: firstUser.OrganizationID.String(),
+			Title:          "Say hello.",
 			Labels:         map[string]string{"purpose": "toolsdk-test"},
 		})
 		require.NoError(t, err)
@@ -132,7 +133,10 @@ func TestChatTools(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, client.URL.String()+"/agents/"+created.ID, created.URL)
 
-		coderdtest.WaitForChatSettled(ctx, t, api, chatID)
+		settled := coderdtest.WaitForChatSettled(ctx, t, api, chatID)
+		// Same text as the fallback, so only the source distinguishes them.
+		require.Equal(t, "Say hello.", settled.Title)
+		require.Equal(t, database.ChatTitleSourceUser, settled.TitleSource)
 
 		got, err := testTool(t, toolsdk.GetChat, tb, toolsdk.GetChatArgs{ChatID: created.ID})
 		require.NoError(t, err)
@@ -729,8 +733,13 @@ func TestChatTools(t *testing.T) {
 
 		// Block the chat turn so the interrupt has a deterministic target.
 		release := make(chan struct{})
+		streamStarted := make(chan struct{}, 1)
 		blockingURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 			if req.Stream {
+				select {
+				case streamStarted <- struct{}{}:
+				default:
+				}
 				select {
 				case <-release:
 				case <-req.Context().Done():
@@ -748,10 +757,12 @@ func TestChatTools(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, codersdk.ChatStatusRunning, created.Status)
+		// Wait until the model call blocks so the steer message stays queued.
+		testutil.RequireReceive(ctx, t, streamStarted)
 
 		sent, err := testTool(t, toolsdk.SendChatMessage, tb, toolsdk.SendChatMessageArgs{
 			ChatID: created.ID,
-			Text:   "Queued while busy.",
+			Text:   "Steered while busy.",
 		})
 		require.NoError(t, err)
 		require.True(t, sent.Queued)
@@ -764,10 +775,29 @@ func TestChatTools(t *testing.T) {
 			BusyBehavior: codersdk.ChatBusyBehaviorQueue,
 		})
 		require.NoError(t, err)
+		queued, err := testTool(t, toolsdk.SendChatMessage, tb, toolsdk.SendChatMessageArgs{
+			ChatID:       created.ID,
+			Text:         "Queued by the tool.",
+			BusyBehavior: codersdk.ChatBusyBehaviorQueue,
+		})
+		require.NoError(t, err)
+		require.True(t, queued.Queued)
+		messages, err := expClient.GetChatMessages(ctx, uuid.MustParse(created.ID), nil)
+		require.NoError(t, err)
+		behaviors := make([]codersdk.ChatBusyBehavior, 0, len(messages.QueuedMessages))
+		for _, queuedMessage := range messages.QueuedMessages {
+			behaviors = append(behaviors, queuedMessage.BusyBehavior)
+		}
+		require.Equal(t, []codersdk.ChatBusyBehavior{
+			codersdk.ChatBusyBehaviorSteer,
+			codersdk.ChatBusyBehaviorQueue,
+			codersdk.ChatBusyBehaviorQueue,
+		}, behaviors)
 		transcript, err := testTool(t, toolsdk.GetChatMessages, tb, toolsdk.GetChatMessagesArgs{ChatID: created.ID})
 		require.NoError(t, err)
-		require.Contains(t, transcript.QueuedMessages, "Queued while busy.")
+		require.Contains(t, transcript.QueuedMessages, "Steered while busy.")
 		require.Contains(t, transcript.QueuedMessages, "(attached files: queued-only.txt)")
+		require.Contains(t, transcript.QueuedMessages, "Queued by the tool.")
 
 		interrupted, err := testTool(t, toolsdk.InterruptChat, tb, toolsdk.InterruptChatArgs{ChatID: created.ID})
 		require.NoError(t, err)
@@ -856,9 +886,42 @@ func TestChatTools(t *testing.T) {
 		require.ErrorContains(t, err, "no organizations")
 	})
 
+	t.Run("CreateChatForOwner", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+		memberClient, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+
+		created, err := testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{
+			Prompt:         "Say hello to the member.",
+			OrganizationID: firstUser.OrganizationID.String(),
+			OwnerID:        member.ID.String(),
+			ModelConfigID:  defaultModelConfig.ID.String(),
+		})
+		require.NoError(t, err)
+		chatID, err := uuid.Parse(created.ID)
+		require.NoError(t, err)
+
+		chat, err := codersdk.NewExperimentalClient(memberClient).GetChat(ctx, chatID)
+		require.NoError(t, err)
+		require.Equal(t, member.ID, chat.OwnerID)
+
+		coderdtest.WaitForChatSettled(ctx, t, api, chatID)
+	})
+
 	t.Run("Validation", func(t *testing.T) {
 		_, err := testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{})
 		require.ErrorContains(t, err, "prompt is required")
+
+		for ownerID, expected := range map[string]string{
+			"not-a-uuid":      "owner_id must be a valid UUID",
+			uuid.Nil.String(): "owner_id must be a valid nonzero UUID",
+		} {
+			_, err = testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{
+				Prompt:         "hi",
+				OrganizationID: firstUser.OrganizationID.String(),
+				OwnerID:        ownerID,
+			})
+			require.ErrorContains(t, err, expected)
+		}
 
 		_, err = testTool(t, toolsdk.ListChatModelConfigs, tb, toolsdk.ListChatModelConfigsArgs{OrganizationID: "not-a-uuid"})
 		require.ErrorContains(t, err, "organization_id must be a valid UUID")
@@ -866,12 +929,14 @@ func TestChatTools(t *testing.T) {
 		_, err = testTool(t, toolsdk.GetChat, tb, toolsdk.GetChatArgs{ChatID: "not-a-uuid"})
 		require.ErrorContains(t, err, "chat_id must be a valid UUID")
 
-		_, err = testTool(t, toolsdk.SendChatMessage, tb, toolsdk.SendChatMessageArgs{
-			ChatID:       uuid.NewString(),
-			Text:         "hi",
-			BusyBehavior: codersdk.ChatBusyBehavior("bogus"),
-		})
-		require.ErrorContains(t, err, "busy_behavior")
+		for _, busyBehavior := range []codersdk.ChatBusyBehavior{"bogus", "interrupt"} {
+			_, err = testTool(t, toolsdk.SendChatMessage, tb, toolsdk.SendChatMessageArgs{
+				ChatID:       uuid.NewString(),
+				Text:         "hi",
+				BusyBehavior: busyBehavior,
+			})
+			require.ErrorContains(t, err, "busy_behavior")
+		}
 
 		_, err = testTool(t, toolsdk.DownloadChatFile, tb, toolsdk.DownloadChatFileArgs{})
 		require.ErrorContains(t, err, "exactly one addressing mode")
@@ -902,8 +967,7 @@ func TestChatTools(t *testing.T) {
 
 func TestCreateChatOrganizationDefaultModel(t *testing.T) {
 	t.Parallel()
-	providerKeys := coderdtest.FakeOpenAICompatProviderAPIKeys(t)
-	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{ChatProviderAPIKeys: &providerKeys})
+	client, _, api := coderdtest.NewWithAPI(t, nil)
 	owner := coderdtest.CreateFirstUser(t, client)
 	expClient := codersdk.NewExperimentalClient(client)
 	firstModel := coderdtest.CreateOpenAICompatChatModel(t, expClient, "")

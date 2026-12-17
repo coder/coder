@@ -276,6 +276,31 @@ func TestParseSubdomainAppURL(t *testing.T) {
 				Username:      "user",
 			},
 		},
+		{
+			Name:      "Preview--Agent--Workspace--User",
+			Subdomain: "preview--0123abcd--agent--workspace--user",
+			Expected: appurl.ApplicationURL{
+				AppSlugOrPort: "preview--0123abcd",
+				AgentName:     "agent",
+				WorkspaceName: "workspace",
+				Username:      "user",
+			},
+		},
+		{
+			Name:          "Invalid_PreviewID",
+			Subdomain:     "preview--0123abc--agent--workspace--user",
+			ExpectedError: "invalid application url format",
+		},
+		{
+			Name:      "PreviewWithoutAgentIsAppSlug",
+			Subdomain: "preview--0123abcd--workspace--user",
+			Expected: appurl.ApplicationURL{
+				AppSlugOrPort: "preview",
+				AgentName:     "",
+				WorkspaceName: "workspace",
+				Username:      "user",
+			},
+		},
 	}
 
 	for _, c := range testCases {
@@ -573,6 +598,18 @@ func TestConvertAppURLForCSP(t *testing.T) {
 			host:     "example.com",
 			wildcard: "apps.*.com",
 			expected: "example.com",
+		},
+		{
+			name:     "AsteriskWithPort",
+			host:     "example.com:8443",
+			wildcard: "*.apps.example.com:8443",
+			expected: "*.apps.example.com:8443",
+		},
+		{
+			name:     "FirstPrefixWithPort",
+			host:     "example.com:8443",
+			wildcard: "*--apps.example.com:8443",
+			expected: "*.example.com:8443",
 		},
 	}
 

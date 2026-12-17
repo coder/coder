@@ -1,58 +1,120 @@
 import { cn } from "cn";
 import {
 	ArrowLeftIcon,
+	ChevronDownIcon,
 	ChevronRightIcon,
 	EllipsisVerticalIcon,
-	PanelLeftIcon,
-	PanelRightCloseIcon,
-	PanelRightOpenIcon,
+	GitPullRequestArrowIcon,
+	ListIcon,
 	Share2Icon,
 	UsersIcon,
 } from "lucide-react";
-import { type FC, useState } from "react";
-import { useQuery } from "react-query";
+import { useState } from "react";
+import {
+	useIsMutating,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
 import { Link, useLocation, useOutletContext } from "react-router";
+import { getErrorMessage } from "#/api/errors";
 import { checkAuthorization } from "#/api/queries/authCheck";
-import { chat as chatById } from "#/api/queries/chats";
+import {
+	archiveChat,
+	chatArchiveMutationKey,
+	chat as chatById,
+	pinChat,
+	unarchiveChat,
+	unpinChat,
+} from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { Popover, PopoverTrigger } from "#/components/Popover/Popover";
-import type { AgentsPageOutletContext } from "../AgentsPageLayout";
-import { parsePullRequestUrl } from "../utils/pullRequest";
+import { toast } from "#/components/Toaster/toast";
 import {
-	ChatActionsMenuItems,
-	chatFamilyAllowsArchive,
-	chatHasMenuActions,
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
+import type { AgentsPageOutletContext } from "../AgentsPageLayout";
+import { prNumber } from "../utils/pullRequest";
+import { clearPersistedRightPanelState } from "../utils/rightPanelTabStorage";
+import { clearPersistedSidebarTabId } from "../utils/sidebarTabStorage";
+import {
+	ChatActionsMenu,
+	canManageChat,
+	getArchiveBlockedReason,
 } from "./ChatActionsMenuItems";
 import { getParentChatID } from "./ChatConversation/chatHelpers";
 import { ChatSharingPopoverContent } from "./ChatSharingPopover";
+import { LeftSidebarToggle } from "./ChatsSidebar/LeftSidebarToggle";
 import { useEmbedContext } from "./EmbedContext";
 import { PrStateIcon } from "./GitPanel/GitPanel";
+import { PRMenuLinks, prMenuContentClassName } from "./PRMenuLinks";
+import { RightPanelToggle } from "./RightPanel/RightPanel";
+import { TopBarActionButton } from "./TopBarActionButton";
 
-interface SidebarPanelState {
+type SidebarPanelState = {
 	showSidebarPanel: boolean;
 	onToggleSidebar: () => void;
-}
+	/** Pass the ref the open panel's toggle shares. See `RightPanelToggle`. */
+	toggleFocusHandoffRef?: React.RefObject<HTMLButtonElement | null>;
+};
 
 type ChatSharingTopBarButtonProps = {
 	chatId: string;
 	organizationId: string;
 };
 
+/** State and wiring for the button that shows and hides the overview card. */
+export type ChatOverviewToggleProps = {
+	/** True while the card shows, beside the transcript or on top of it. */
+	isOpen: boolean;
+	/** The card's `id`, named in `aria-controls` while the card shows. */
+	cardId: string;
+	buttonRef: React.Ref<HTMLButtonElement>;
+	onToggle: () => void;
+};
+
 type ChatTopBarProps = {
 	chat?: TypesGen.Chat;
 	liveChatStatus?: TypesGen.ChatStatus | null;
 	panel: SidebarPanelState;
+	/** Leave it out to hide the overview toggle. */
+	overviewToggle?: ChatOverviewToggleProps;
 };
 
-const ChatSharingTopBarButton: FC<ChatSharingTopBarButtonProps> = ({
+const ChatOverviewToggle: React.FC<ChatOverviewToggleProps> = ({
+	isOpen,
+	cardId,
+	buttonRef,
+	onToggle,
+}) => (
+	<Tooltip>
+		<TooltipTrigger asChild>
+			<TopBarActionButton
+				ref={buttonRef}
+				onClick={onToggle}
+				aria-label="Toggle overview"
+				aria-expanded={isOpen}
+				aria-controls={isOpen ? cardId : undefined}
+				className={cn(isOpen && "bg-surface-secondary text-content-primary")}
+			>
+				<ListIcon />
+			</TopBarActionButton>
+		</TooltipTrigger>
+		<TooltipContent side="bottom">Toggle overview</TooltipContent>
+	</Tooltip>
+);
+
+const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
 	chatId,
 	organizationId,
 }) => {
@@ -70,14 +132,9 @@ const ChatSharingTopBarButton: FC<ChatSharingTopBarButtonProps> = ({
 	return (
 		<Popover open={isChatSharingOpen} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
-				<Button
-					variant="subtle"
-					size="icon"
-					className="size-7 text-content-secondary hover:text-content-primary"
-					aria-label="Share chat"
-				>
-					<Share2Icon className="size-4" />
-				</Button>
+				<TopBarActionButton aria-label="Share chat">
+					<Share2Icon />
+				</TopBarActionButton>
 			</PopoverTrigger>
 			<ChatSharingPopoverContent
 				key={contentGeneration}
@@ -89,12 +146,14 @@ const ChatSharingTopBarButton: FC<ChatSharingTopBarButtonProps> = ({
 	);
 };
 
-export const ChatTopBar: FC<ChatTopBarProps> = ({
+export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 	chat,
 	liveChatStatus,
 	panel,
+	overviewToggle,
 }) => {
 	const { isEmbedded } = useEmbedContext();
+	const { user: currentUser } = useAuthenticated();
 	const location = useLocation();
 	const parentChatID = getParentChatID(chat);
 	const parentChatQuery = useQuery({
@@ -123,46 +182,79 @@ export const ChatTopBar: FC<ChatTopBarProps> = ({
 	const {
 		isSidebarCollapsed,
 		onToggleSidebarCollapsed,
-		requestArchiveAgent,
-		requestUnarchiveAgent,
-		requestArchiveAndDeleteWorkspace,
-		requestPinAgent,
-		requestUnpinAgent,
+		clearChatErrorReason,
+		navigateAfterArchive,
 		onOpenRenameDialog,
-		isArchiving = false,
-		archivingChatId,
 		activeChatChildren,
 	} = useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
+
+	const queryClient = useQueryClient();
+	const mutationKey = chatArchiveMutationKey(chat?.id ?? "");
+	const pinOptions = pinChat(queryClient);
+	const pinMutation = useMutation({
+		...pinOptions,
+		onError: (error, chatId, context) => {
+			pinOptions.onError(error, chatId, context);
+			toast.error(getErrorMessage(error, "Failed to pin agent."));
+		},
+	});
+	const unpinOptions = unpinChat(queryClient);
+	const unpinMutation = useMutation({
+		...unpinOptions,
+		onError: (error, chatId, context) => {
+			unpinOptions.onError(error, chatId, context);
+			toast.error(getErrorMessage(error, "Failed to unpin agent."));
+		},
+	});
+
+	const archiveOptions = archiveChat(queryClient);
+	const archiveMutation = useMutation({
+		...archiveOptions,
+		mutationKey,
+		onSuccess: (data, chatId) => {
+			archiveOptions.onSuccess(data, chatId);
+			clearPersistedSidebarTabId(chatId);
+			clearPersistedRightPanelState(chatId);
+			clearChatErrorReason?.(chatId);
+		},
+		onError: (error, chatId, context) => {
+			archiveOptions.onError(error, chatId, context);
+			toast.error(getErrorMessage(error, "Failed to archive agent."));
+		},
+	});
+	const unarchiveOptions = unarchiveChat(queryClient);
+	const unarchiveMutation = useMutation({
+		...unarchiveOptions,
+		mutationKey,
+		onError: (error, chatId, context) => {
+			unarchiveOptions.onError(error, chatId, context);
+			toast.error(getErrorMessage(error, "Failed to unarchive agent."));
+		},
+	});
 
 	const chatTitle = chat?.title;
 	const isArchived = chat?.archived ?? false;
 	const isSharedChat = chat?.shared;
+	const canManage = chat !== undefined && canManageChat(chat, currentUser.id);
 	const hasWorkspace = Boolean(chat?.workspace_id);
-	const isArchivingThisChat = Boolean(
-		isArchiving &&
-			chat &&
-			(archivingChatId === undefined || archivingChatId === chat.id),
-	);
-	// The per-chat stream updates this before the global chat record catches up.
-	const isArchiveBlocked = chat
-		? !chatFamilyAllowsArchive(
-				liveChatStatus ?? chat.status,
-				activeChatChildren,
-			)
-		: false;
-	const showPinAction = Boolean(requestPinAgent && requestUnpinAgent);
-	const diffStatus = chat?.diff_status;
+	const isArchivingThisChat = useIsMutating({ mutationKey }) > 0;
+	// The per-chat stream reports status before the chat record query refetches.
+	const archiveBlockedReason = chat
+		? getArchiveBlockedReason(liveChatStatus ?? chat.status, activeChatChildren)
+		: undefined;
+	// Suppressed when there is no chat to act on (loading and not-found views).
+	const showActionsMenu =
+		!isEmbedded && chat !== undefined && Boolean(chatTitle);
 
-	const prUrl = diffStatus?.url;
-	const prState = diffStatus?.pull_request_state;
-	const prDraft = diffStatus?.pull_request_draft;
-	const prTitle = diffStatus?.pull_request_title;
-	const parsedPr = parsePullRequestUrl(prUrl);
-	const prNumberMatch = diffStatus?.pr_number?.toString() ?? parsedPr?.number;
-	const hasPR = Boolean(prState || prNumberMatch || parsedPr);
+	// Branch rows carry a /tree URL with no number, so they stay out
+	// of the PR chips.
+	const prStatuses = (chat?.diff_statuses ?? []).filter(
+		(status) => prNumber(status) !== undefined,
+	);
+	const hasMultiplePRs = prStatuses.length > 1;
 
 	return (
-		<div className="flex shrink-0 items-center gap-2 px-4 py-1.5">
+		<div className="flex shrink-0 items-center gap-2 px-4 py-1">
 			{/* Mobile back button */}
 			{!isEmbedded && (
 				<Button
@@ -180,16 +272,12 @@ export const ChatTopBar: FC<ChatTopBarProps> = ({
 				</Button>
 			)}
 			{/* Desktop expand button: visible when sidebar is manually collapsed. */}
-			{isSidebarCollapsed && (
-				<Button
-					variant="subtle"
-					size="icon"
-					onClick={onToggleSidebarCollapsed}
-					aria-label="Expand sidebar"
-					className="hidden size-7 min-w-0 shrink-0 sm:inline-flex"
-				>
-					<PanelLeftIcon />
-				</Button>
+			{isSidebarCollapsed && onToggleSidebarCollapsed && (
+				<LeftSidebarToggle
+					isOpen={false}
+					onToggle={onToggleSidebarCollapsed}
+					className="hidden sm:inline-flex"
+				/>
 			)}
 			{/* Title area */}
 			<div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -219,9 +307,9 @@ export const ChatTopBar: FC<ChatTopBarProps> = ({
 								<ChevronRightIcon className="size-3.5 shrink-0 text-content-secondary/70 -ml-0.5" />
 							</>
 						)}
-						<span className="truncate text-sm text-content-primary">
+						<h2 className="m-0 truncate text-sm text-content-primary">
 							{chatTitle}
-						</span>
+						</h2>
 						{isSharedChat && (
 							<UsersIcon
 								className="size-3.5 shrink-0 text-content-secondary"
@@ -230,125 +318,128 @@ export const ChatTopBar: FC<ChatTopBarProps> = ({
 						)}
 					</div>
 				)}
-				{/* Actions menu sits inline with the title so it tracks the title's right edge.
-				   Suppressed when there is no chat to act on (loading and not-found views)
-				   and when the chat has no menu actions (archived child chats). */}
-				{!isEmbedded && chat && chatTitle && chatHasMenuActions(chat) && (
-					<DropdownMenu>
-						<DropdownMenuTrigger asChild>
-							<Button
-								size="icon"
-								variant="subtle"
-								className="size-7 shrink-0 text-content-secondary hover:text-content-primary"
-								aria-label="Open agent actions"
-							>
-								<EllipsisVerticalIcon className="size-4" />
-							</Button>
-						</DropdownMenuTrigger>
-						<DropdownMenuContent
-							align="start"
-							className="mobile-full-width-dropdown mobile-full-width-dropdown-top [&_[role=menuitem]]:text-[13px]"
+				{/* Actions menu sits inline with the title so it tracks the title's right edge. */}
+				{chat && showActionsMenu && (
+					<ChatActionsMenu
+						key={chat.id}
+						align="start"
+						contentClassName="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-[13px]"
+						onArchived={navigateAfterArchive}
+						chat={chat}
+						canManage={canManage}
+						hasWorkspace={hasWorkspace}
+						isArchiving={isArchivingThisChat}
+						archiveBlockedReason={archiveBlockedReason}
+						onPinAgent={() => pinMutation.mutate(chat.id)}
+						onUnpinAgent={() => unpinMutation.mutate(chat.id)}
+						onArchiveAgent={() => {
+							if (isArchived) {
+								return;
+							}
+							archiveMutation.mutate(chat.id);
+						}}
+						onUnarchiveAgent={() => {
+							if (!isArchived) {
+								return;
+							}
+							unarchiveMutation.mutate(chat.id);
+						}}
+						onOpenRenameDialog={
+							!isArchived && onOpenRenameDialog
+								? () => onOpenRenameDialog(chat)
+								: undefined
+						}
+					>
+						<Button
+							size="icon"
+							variant="subtle"
+							className="size-7 shrink-0 text-content-secondary hover:text-content-primary"
+							aria-label="Open agent actions"
 						>
-							<ChatActionsMenuItems
-								chat={chat}
-								hasWorkspace={hasWorkspace}
-								isArchiving={isArchivingThisChat}
-								isArchiveBlocked={isArchiveBlocked}
-								onPinAgent={
-									showPinAction && !isArchived
-										? () => {
-												requestPinAgent?.(chat.id);
-											}
-										: undefined
-								}
-								onUnpinAgent={
-									showPinAction && !isArchived
-										? () => {
-												requestUnpinAgent?.(chat.id);
-											}
-										: undefined
-								}
-								onArchiveAgent={() => {
-									if (isArchived) {
-										return;
-									}
-									requestArchiveAgent?.(chat.id);
-								}}
-								onUnarchiveAgent={() => {
-									if (!isArchived) {
-										return;
-									}
-									requestUnarchiveAgent?.(chat.id);
-								}}
-								onArchiveAndDeleteWorkspace={() => {
-									const workspaceId = chat.workspace_id;
-									if (isArchived || !workspaceId) {
-										return;
-									}
-									requestArchiveAndDeleteWorkspace?.(chat.id, workspaceId);
-								}}
-								onOpenRenameDialog={
-									!isArchived && onOpenRenameDialog
-										? () => onOpenRenameDialog(chat)
-										: undefined
-								}
-								Item={DropdownMenuItem}
-								Separator={DropdownMenuSeparator}
-							/>
-						</DropdownMenuContent>
-					</DropdownMenu>
+							<EllipsisVerticalIcon className="size-4" />
+						</Button>
+					</ChatActionsMenu>
 				)}
 			</div>
-			{/* PR link. On mobile: icon + number; on desktop: icon + title.
-			   Hidden on desktop when the sidebar panel is open
-			   (which already shows PR info). */}
-			{prUrl && hasPR && (
-				<a
-					href={prUrl}
-					target="_blank"
-					rel="noreferrer"
-					className={cn(
-						"inline-flex shrink-0 items-center gap-1.5 rounded-md border border-solid border-border-default px-2 py-0.5 text-xs font-medium text-content-secondary no-underline transition-colors hover:bg-surface-secondary hover:text-content-primary",
-						panel.showSidebarPanel && "lg:hidden",
-					)}
-				>
-					<PrStateIcon
-						state={prState}
-						draft={prDraft}
-						className="size-3.5! shrink-0"
+			{/* Hidden on desktop when the sidebar panel is open,
+			   which already shows PR info. */}
+			{hasMultiplePRs ? (
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button
+							variant="outline"
+							size="xs"
+							className={cn(
+								"gap-1.5 py-0.5 text-xs text-content-secondary hover:text-content-primary [&>svg]:p-0",
+								panel.showSidebarPanel && "lg:hidden",
+							)}
+						>
+							<GitPullRequestArrowIcon className="size-3.5 shrink-0" />
+							<span className="tabular-nums">{prStatuses.length} PRs</span>
+							<ChevronDownIcon className="size-3 shrink-0 opacity-70" />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end" className={prMenuContentClassName}>
+						<PRMenuLinks prStatuses={prStatuses} Item={DropdownMenuItem} />
+					</DropdownMenuContent>
+				</DropdownMenu>
+			) : (
+				prStatuses.length === 1 && (
+					<PrLink
+						status={prStatuses[0]}
+						className={panel.showSidebarPanel ? "lg:hidden" : undefined}
 					/>
-					<span className="truncate max-w-[120px] hidden sm:inline">
-						{prTitle || (prNumberMatch ? `#${prNumberMatch}` : "PR")}
-					</span>
-					<span className="sm:hidden">
-						{prNumberMatch ? prNumberMatch : "PR"}
-					</span>
-				</a>
+				)
 			)}
 			{/* Actions area */}
 			<div className="flex items-center gap-2">
-				{!isEmbedded && canShareChat && chat && (
+				{!isEmbedded && canShareChat && canManage && chat && (
 					<ChatSharingTopBarButton
 						chatId={chat.id}
 						organizationId={chat.organization_id}
 					/>
 				)}
-				{!isEmbedded && (
-					<Button
-						variant="subtle"
-						size="icon"
-						onClick={panel.onToggleSidebar}
-						className="size-7 text-content-secondary hover:text-content-primary"
-						aria-label="Toggle panel"
-					>
-						{panel.showSidebarPanel ? (
-							<PanelRightCloseIcon className="size-4" />
-						) : (
-							<PanelRightOpenIcon className="size-4" />
-						)}
-					</Button>
+				{overviewToggle && <ChatOverviewToggle {...overviewToggle} />}
+				{/* The open panel shows the toggle in its own tab bar. */}
+				{!panel.showSidebarPanel && (
+					<RightPanelToggle
+						isOpen={false}
+						onToggle={panel.onToggleSidebar}
+						focusHandoffRef={panel.toggleFocusHandoffRef}
+					/>
 				)}
 			</div>
 		</div>
+	);
+};
+
+type PrLinkProps = {
+	status: TypesGen.ChatDiffStatus;
+	className?: string;
+};
+
+const PrLink: React.FC<PrLinkProps> = ({ status, className }) => {
+	const number = prNumber(status);
+
+	return (
+		<a
+			href={status.url}
+			target="_blank"
+			rel="noreferrer"
+			className={cn(
+				"inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium text-content-secondary no-underline transition-colors hover:bg-surface-secondary hover:text-content-primary",
+				className,
+			)}
+		>
+			<PrStateIcon
+				state={status.pull_request_state}
+				draft={status.pull_request_draft}
+				className="size-3.5! shrink-0"
+			/>
+			<span className="truncate max-w-30 hidden sm:inline">
+				{status.pull_request_title || (number ? `#${number}` : "PR")}
+			</span>
+			<span className="sm:hidden">{number ?? "PR"}</span>
+		</a>
 	);
 };

@@ -1,6 +1,4 @@
-import type { FC } from "react";
 import { useMutation, useQueryClient } from "react-query";
-import { toast } from "sonner";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import {
 	type selectTemplatesByGroup,
@@ -16,6 +14,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/components/Select/Select";
+import { toast } from "#/components/Toaster/toast";
 import {
 	castNotificationMethod,
 	methodIcons,
@@ -32,7 +31,7 @@ type NotificationEventsProps = {
 	canEdit?: boolean;
 };
 
-export const NotificationEvents: FC<NotificationEventsProps> = ({
+export const NotificationEvents: React.FC<NotificationEventsProps> = ({
 	defaultMethod,
 	availableMethods,
 	templatesByGroup,
@@ -72,7 +71,6 @@ export const NotificationEvents: FC<NotificationEventsProps> = ({
 							rel="noreferrer"
 						>
 							View docs
-							<span className="sr-only"> (opens in new tab)</span>
 						</Link>
 					}
 				>
@@ -91,7 +89,6 @@ export const NotificationEvents: FC<NotificationEventsProps> = ({
 							rel="noreferrer"
 						>
 							View docs
-							<span className="sr-only"> (opens in new tab)</span>
 						</Link>
 					}
 				>
@@ -102,10 +99,10 @@ export const NotificationEvents: FC<NotificationEventsProps> = ({
 			{Object.entries(templatesByGroup).map(([group, templates]) => (
 				<article
 					key={group}
-					className="border border-solid rounded-md overflow-hidden w-full"
+					className="border rounded-md overflow-hidden w-full"
 				>
-					<header className="bg-surface-secondary border-0 border-b border-solid px-4 py-3">
-						<span className="font-medium text-sm">{group}</span>
+					<header className="bg-surface-secondary border-b px-4 py-3">
+						<span className="text-sm">{group}</span>
 					</header>
 
 					{templates.map((tpl) => {
@@ -115,9 +112,9 @@ export const NotificationEvents: FC<NotificationEventsProps> = ({
 							<div
 								key={tpl.id}
 								data-testid="notification-template-row"
-								className="flex items-center justify-between gap-3 px-4 py-3 border-0 not-last:border-b border-solid"
+								className="flex items-center justify-between gap-3 px-4 py-3 not-last:border-b"
 							>
-								<span className="font-medium text-sm">{tpl.name}</span>
+								<span className="text-sm">{tpl.name}</span>
 								<MethodSelect
 									templateId={tpl.id}
 									templateName={tpl.name}
@@ -149,7 +146,7 @@ type MethodSelectProps = {
 	canEdit: boolean;
 };
 
-const MethodSelect: FC<MethodSelectProps> = ({
+const MethodSelect: React.FC<MethodSelectProps> = ({
 	value,
 	options,
 	templateId,

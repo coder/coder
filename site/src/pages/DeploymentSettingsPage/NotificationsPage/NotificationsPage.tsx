@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import { useQueries } from "react-query";
 import {
 	customNotificationTemplates,
@@ -38,7 +37,7 @@ function isNotificationTab(
 	return (NOTIFICATION_TABS as readonly string[]).includes(value);
 }
 
-const NotificationsPage: FC = () => {
+const NotificationsPage: React.FC = () => {
 	const { permissions } = useAuthenticated();
 	const { deploymentConfig } = useDeploymentConfig();
 	const canEditDeploymentConfig = permissions.editDeploymentConfig;
@@ -66,9 +65,9 @@ const NotificationsPage: FC = () => {
 		: NOTIFICATION_TABS[0];
 
 	const ready =
-		systemTemplatesByGroup.data != null &&
-		customTemplatesByGroup.data != null &&
-		dispatchMethods.data != null;
+		systemTemplatesByGroup.data !== undefined &&
+		customTemplatesByGroup.data !== undefined &&
+		dispatchMethods.data !== undefined;
 	// Combine system and custom notification templates
 	const allTemplatesByGroup = {
 		...systemTemplatesByGroup.data,
@@ -76,7 +75,7 @@ const NotificationsPage: FC = () => {
 	};
 	return (
 		<>
-			<title>{pageTitle("Notifications Settings")}</title>
+			<title>{pageTitle("Notifications settings")}</title>
 
 			<SettingsHeader>
 				<SettingsHeaderTitle>Notifications</SettingsHeaderTitle>

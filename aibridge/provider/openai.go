@@ -9,19 +9,22 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/openai/openai-go/v3"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/config"
+	"github.com/coder/coder/v2/aibridge/credential"
+	"github.com/coder/coder/v2/aibridge/extractors"
+	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/intercept/chatcompletions"
 	"github.com/coder/coder/v2/aibridge/intercept/responses"
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/tracing"
-	"github.com/coder/coder/v2/aibridge/utils"
 )
 
 const (
@@ -109,9 +112,9 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 		ProviderName:     p.Name(),
 		BaseURL:          p.cfg.BaseURL,
 		APIDumpDir:       p.cfg.APIDumpDir,
-		SendActorHeaders: p.cfg.SendActorHeaders,
+		ActorHeaderNames: p.cfg.ActorHeaderNames,
 	}
-	cred, err := p.resolveCredential(r)
+	cred, err := p.ResolveCredential(r)
 	if err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		return nil, xerrors.Errorf("resolve credential: %w", err)
@@ -154,19 +157,30 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	return interceptor, nil
 }
 
-// resolveCredential determines the upstream credential for a request. At this
-// point the request contains only LLM provider headers. Any Coder-specific
-// authentication has already been stripped. A BYOK token, if present, arrives
-// in the Authorization header. Otherwise the request uses the provider's
-// centralized key pool with failover, which must be configured.
-func (p *OpenAI) resolveCredential(r *http.Request) (intercept.Credential, error) {
-	if token := utils.ExtractBearerToken(r.Header.Get(intercept.AuthHeaderAuthorization)); token != "" {
-		return intercept.BYOK{Secret: token, Header: intercept.AuthHeaderAuthorization}, nil
+// CreateExtractor serves the chat completions and responses routes.
+func (p *OpenAI) CreateExtractor(path string, logger slog.Logger) extractors.Extractor {
+	switch path {
+	case p.RoutePrefix() + routeChatCompletions:
+		return extractors.NewChatCompletions()
+	case p.RoutePrefix() + routeResponses:
+		return extractors.NewResponses(logger)
+	}
+	return nil
+}
+
+// ResolveCredential determines the upstream credential for a request.
+// Coder authentication credentials must already have been removed from it.
+// A remaining Authorization header is interpreted as a BYOK token. Otherwise
+// the request uses the provider's centralized key pool with failover, which
+// must be configured.
+func (p *OpenAI) ResolveCredential(r *http.Request) (credential.Credential, error) {
+	if token := aibheaders.ExtractBearerToken(r.Header.Get(aibheaders.AuthHeaderAuthorization)); token != "" {
+		return credential.BYOK{Secret: token, Header: aibheaders.AuthHeaderAuthorization}, nil
 	}
 	if p.cfg.KeyPool == nil {
 		return nil, ErrNoCredential
 	}
-	return &intercept.CentralizedPool{Pool: p.cfg.KeyPool, Header: p.AuthHeader()}, nil
+	return &credential.CentralizedPool{Pool: p.cfg.KeyPool, Header: p.AuthHeader()}, nil
 }
 
 func (p *OpenAI) BaseURL() string {
@@ -209,21 +223,33 @@ func (*OpenAI) CategorizeError(err error) *recorder.ErrorType {
 	return categorizeOpenAIError(err)
 }
 
+// OpenAI stream errors report an error type rather than an HTTP status.
+var openAIStreamErrorCategories = map[string]recorder.ErrorType{
+	intercept.OpenAIErrTypeInvalidRequest: recorder.ErrorTypeBadRequest,
+	intercept.OpenAIErrTypeRateLimit:      recorder.ErrorTypeRateLimited,
+	intercept.OpenAIErrTypeAPI:            recorder.ErrorTypeServerError,
+	intercept.OpenAIErrTypeServer:         recorder.ErrorTypeServerError,
+}
+
 // categorizeOpenAIError categorizes a terminal error from an OpenAI-compatible
 // provider using the OpenAI response envelope and SDK error shapes. It returns
 // nil when err is not an OpenAI-shaped error.
 func categorizeOpenAIError(err error) *recorder.ErrorType {
 	var status int
 	var envErr *intercept.ResponseError
+	var sdkErr *openai.Error
 	switch {
 	case errors.As(err, &envErr):
 		status = envErr.StatusCode
-	default:
-		apiErr := intercept.ResponseErrorFromAPIError(err)
-		if apiErr == nil {
-			return nil
+		if status == 0 && envErr.ErrorObject != nil {
+			if category, ok := openAIStreamErrorCategories[envErr.ErrorObject.Type]; ok {
+				return &category
+			}
 		}
-		status = apiErr.StatusCode
+	case errors.As(err, &sdkErr):
+		status = sdkErr.StatusCode
+	default:
+		return nil
 	}
 	t := recorder.ErrorTypeFromStatus(status)
 	// OpenAI returns 503 when its engine is overloaded, which is a more

@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { useFormik } from "formik";
-import { type FC, useId } from "react";
+import { useId } from "react";
 import { getErrorMessage } from "#/api/errors";
 import type {
 	AdvisorConfig,
@@ -10,12 +10,12 @@ import { Button } from "#/components/Button/Button";
 import { useTemporarySavedState } from "#/components/TemporarySavedState/TemporarySavedState";
 import { AgentSettingLayout } from "#/pages/AISettingsPage/CoderAgentsPage/components/AgentSettingLayout";
 
-interface MutationCallbacks {
+type MutationCallbacks = {
 	onSuccess?: () => void;
 	onError?: () => void;
-}
+};
 
-interface AdvisorSettingsProps {
+type AdvisorSettingsProps = {
 	advisorConfigData: AdvisorConfig | undefined;
 	isAdvisorConfigLoading: boolean;
 	isAdvisorConfigFetching: boolean;
@@ -27,7 +27,7 @@ interface AdvisorSettingsProps {
 	isSavingAdvisorConfig: boolean;
 	isSaveAdvisorConfigError: boolean;
 	saveAdvisorConfigError: unknown;
-}
+};
 
 type AdvisorSettingsFormValues = {
 	max_uses_per_run: string;
@@ -73,7 +73,7 @@ const validateAdvisorConfig = (values: AdvisorSettingsFormValues) => {
 	return errors;
 };
 
-export const AdvisorSettings: FC<AdvisorSettingsProps> = ({
+export const AdvisorSettings: React.FC<AdvisorSettingsProps> = ({
 	advisorConfigData,
 	isAdvisorConfigLoading,
 	isAdvisorConfigFetching,
@@ -116,7 +116,7 @@ export const AdvisorSettings: FC<AdvisorSettingsProps> = ({
 	return (
 		<AgentSettingLayout
 			title="Advisor"
-			description="Cap advisor usage per turn. Configure its model in Organization settings above. Set limits to 0 for unlimited."
+			description="Cap advisor usage per turn. Configure its model in organization settings above. Set uses to 0 for unlimited and tokens to 0 for the server default."
 			showSave={canSave}
 			isSaving={isSavingAdvisorConfig}
 			isSavedVisible={isSavedVisible}
@@ -177,7 +177,7 @@ export const AdvisorSettings: FC<AdvisorSettingsProps> = ({
 	);
 };
 
-interface CompactIntegerFieldProps {
+type CompactIntegerFieldProps = {
 	id: string;
 	name: string;
 	label: string;
@@ -188,9 +188,9 @@ interface CompactIntegerFieldProps {
 	error?: boolean;
 	disabled?: boolean;
 	className?: string;
-}
+};
 
-const CompactIntegerField: FC<CompactIntegerFieldProps> = ({
+const CompactIntegerField: React.FC<CompactIntegerFieldProps> = ({
 	id,
 	name,
 	label,
@@ -205,7 +205,7 @@ const CompactIntegerField: FC<CompactIntegerFieldProps> = ({
 	return (
 		<label
 			className={cn(
-				"grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-border border-solid bg-transparent px-3 transition-colors",
+				"grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border bg-transparent px-3 transition-colors focus-within:ring-2 focus-within:ring-content-link",
 				error && "border-border-destructive",
 				disabled && "opacity-50",
 				className,
@@ -224,9 +224,9 @@ const CompactIntegerField: FC<CompactIntegerFieldProps> = ({
 				onBlur={onBlur}
 				aria-invalid={error}
 				disabled={disabled}
-				className="min-w-0 w-full border-none bg-transparent p-0 text-sm font-medium leading-6 text-content-placeholder outline-hidden disabled:cursor-not-allowed [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
+				className="min-w-0 w-full border-none bg-transparent p-0 text-sm leading-6 text-content-primary outline-hidden disabled:cursor-not-allowed [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
 			/>
-			<span className="shrink-0 text-xs font-normal leading-[18px] text-content-secondary">
+			<span className="shrink-0 text-xs font-normal leading-4.5 text-content-secondary">
 				{label}
 			</span>
 		</label>

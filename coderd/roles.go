@@ -17,6 +17,10 @@ import (
 // AssignableSiteRoles returns all site wide roles that can be assigned.
 //
 // @Summary Get site member roles
+// @Description Returns the site-wide roles, built-in and custom, with the permissions each one grants.
+// @Description The response leaves out the `member` role, which every user holds.
+// @Description Each role has an `assignable` field that tells you whether you can assign it.
+// @Description Requires permission to read role assignments, which every user has.
 // @ID get-site-member-roles
 // @Security CoderSessionToken
 // @Produce json
@@ -52,11 +56,15 @@ func (api *API) AssignableSiteRoles(rw http.ResponseWriter, r *http.Request) {
 // assignableOrgRoles returns all org wide roles that can be assigned.
 //
 // @Summary Get member roles by organization
+// @Description Returns the roles that apply in an organization, built-in and custom, with the permissions each one grants.
+// @Description The response leaves out the `organization-member` and `organization-service-account` system roles, which organization members and service accounts hold.
+// @Description Each role has an `assignable` field that tells you whether you can assign it.
+// @Description Requires permission to read the organization's assignable roles, which every organization member has.
 // @ID get-member-roles-by-organization
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Members
-// @Param organization path string true "Organization ID" format(uuid)
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
 // @Success 200 {array} codersdk.AssignableRoles
 // @Router /api/v2/organizations/{organization}/members/roles [get]
 func (api *API) assignableOrgRoles(rw http.ResponseWriter, r *http.Request) {
@@ -101,13 +109,6 @@ func assignableRoles(actorRoles rbac.ExpandableRoles, roles []rbac.Role, customR
 	}
 
 	for _, role := range customRoles {
-		// A custom role that predates the reservation of a retired
-		// built-in name can no longer be granted, so do not offer it.
-		// Custom-role management surfaces still list it so it can be
-		// deleted.
-		if rbac.IsRetiredRoleName(role.Name) {
-			continue
-		}
 		canAssign := rbac.CanAssignRole(actorRoles, rbac.CustomSiteRole())
 		if role.RoleIdentifier().IsOrgRole() {
 			canAssign = rbac.CanAssignRole(actorRoles, rbac.CustomOrganizationRole(role.OrganizationID.UUID))

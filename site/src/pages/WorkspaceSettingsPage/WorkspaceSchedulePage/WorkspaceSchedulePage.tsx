@@ -1,9 +1,8 @@
 import dayjs from "dayjs";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useParams } from "react-router";
-import { toast } from "sonner";
-import { API } from "#/api/api";
+import { API, encodePathSegment } from "#/api/api";
 import { getErrorDetail } from "#/api/errors";
 import { templateByName } from "#/api/queries/templates";
 import { workspaceByOwnerAndNameKey } from "#/api/queries/workspaces";
@@ -18,6 +17,7 @@ import {
 	SettingsHeaderDescription,
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
+import { toast } from "#/components/Toaster/toast";
 import {
 	scheduleChanged,
 	scheduleToAutostart,
@@ -32,11 +32,12 @@ import {
 } from "./formToRequest";
 import { WorkspaceScheduleForm } from "./WorkspaceScheduleForm";
 
-const WorkspaceSchedulePage: FC = () => {
+const WorkspaceSchedulePage: React.FC = () => {
 	const params = useParams() as { username: string; workspace: string };
 	const navigate = useNavigate();
 	const username = params.username.replace("@", "");
 	const workspaceName = params.workspace;
+	const workspacePath = `/@${encodePathSegment(username)}/${encodePathSegment(workspaceName)}`;
 	const queryClient = useQueryClient();
 	const { permissions, workspace } = useWorkspaceSettings();
 	const { data: template, error: getTemplateError } = useQuery(
@@ -99,14 +100,14 @@ const WorkspaceSchedulePage: FC = () => {
 						Prebuilt workspaces ignore workspace-level scheduling until they are
 						claimed. For prebuilt workspace specific scheduling refer to the{" "}
 						<Link
-							title="Prebuilt Workspaces Scheduling"
+							title="Prebuilt workspaces scheduling"
 							href={docs(
-								"/admin/templates/extending-templates/prebuilt-workspaces#scheduling",
+								"/templates/extending-templates/prebuilt-workspaces#scheduling",
 							)}
 							target="_blank"
 							rel="noreferrer"
 						>
-							Prebuilt Workspaces Scheduling
+							prebuilt workspaces scheduling
 						</Link>{" "}
 						documentation page.
 					</Alert>
@@ -121,7 +122,7 @@ const WorkspaceSchedulePage: FC = () => {
 						isLoading={submitScheduleMutation.isPending}
 						defaultTTL={dayjs.duration(template.default_ttl_ms, "ms").asHours()}
 						onCancel={() => {
-							navigate(`/@${username}/${workspaceName}`);
+							navigate(workspacePath);
 						}}
 						onSubmit={async (values) => {
 							const data = {
@@ -170,7 +171,7 @@ const WorkspaceSchedulePage: FC = () => {
 				hideCancel={false}
 				onConfirm={() => {
 					restartWorkspace();
-					navigate(`/@${username}/${workspaceName}`);
+					navigate(workspacePath);
 				}}
 				onClose={() => {
 					// Keep the user on the schedule page; the saved value still

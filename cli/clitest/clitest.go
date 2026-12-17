@@ -24,7 +24,6 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/testutil"
-	"github.com/coder/quartz"
 	"github.com/coder/serpent"
 )
 
@@ -34,18 +33,6 @@ import (
 // usage disabled.
 func New(t testing.TB, args ...string) (*serpent.Invocation, config.Root) {
 	var root cli.RootCmd
-
-	cmd, err := root.Command(root.AGPL())
-	require.NoError(t, err)
-
-	return NewWithCommand(t, cmd, args...)
-}
-
-// NewWithClock is like New, but injects the given clock for
-// tests that are time-dependent.
-func NewWithClock(t testing.TB, clk quartz.Clock, args ...string) (*serpent.Invocation, config.Root) {
-	var root cli.RootCmd
-	root.SetClock(clk)
 
 	cmd, err := root.Command(root.AGPL())
 	require.NoError(t, err)
@@ -74,9 +61,9 @@ func NewWithCommand(
 	t testing.TB, cmd *serpent.Command, args ...string,
 ) (*serpent.Invocation, config.Root) {
 	configDir := config.Root(t.TempDir())
-	// Keyring usage is disabled here when --global-config is set because many existing
-	// tests expect the session token to be stored on disk and is not properly instrumented
-	// for parallel testing against the actual operating system keyring.
+	// Setting --global-config without --use-keyring selects file storage, which many
+	// existing tests expect. They are not instrumented for parallel testing against
+	// the actual operating system keyring.
 	invArgs := append([]string{"--global-config", string(configDir)}, args...)
 	return setupInvocation(t, cmd, invArgs...), configDir
 }
@@ -98,13 +85,6 @@ func setupInvocation(t testing.TB, cmd *serpent.Command, args ...string,
 	}
 	t.Logf("invoking command: %s %s", cmd.Name(), strings.Join(i.Args, " "))
 	return i
-}
-
-func NewWithDefaultKeyringCommand(t testing.TB, cmd *serpent.Command, args ...string,
-) (*serpent.Invocation, config.Root) {
-	configDir := config.Root(t.TempDir())
-	invArgs := append([]string{"--global-config", string(configDir)}, args...)
-	return setupInvocation(t, cmd, invArgs...), configDir
 }
 
 // SetupConfig applies the URL and SessionToken of the client to the config.
@@ -183,7 +163,7 @@ func StartWithAssert(t *testing.T, inv *serpent.Invocation, assertCallback func(
 	// StartWithWaiter adds its own `t.Cleanup`, so we need to be sure it's added
 	// before ours.
 	waiter := StartWithWaiter(t, inv)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		waiter.Cancel()
 		<-closeCh
 	})
@@ -301,7 +281,7 @@ func StartWithWaiter(t *testing.T, inv *serpent.Invocation) *ErrorWaiter {
 	}()
 
 	// Don't exit test routine until server is done.
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		cancel()
 		cleaningUp.Store(true)
 		<-doneCh

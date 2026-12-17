@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import { useFormik } from "formik";
-import type { FC } from "react";
 import * as Yup from "yup";
 import { isApiValidationError } from "#/api/errors";
 import type {
@@ -45,7 +44,7 @@ type OrganizationInfoFormProps = {
 	onSubmit: (values: UpdateOrganizationRequest) => Promise<void>;
 };
 
-export const OrganizationInfoForm: FC<OrganizationInfoFormProps> = ({
+export const OrganizationInfoForm: React.FC<OrganizationInfoFormProps> = ({
 	organization,
 	error,
 	onSubmit,
@@ -84,16 +83,12 @@ export const OrganizationInfoForm: FC<OrganizationInfoFormProps> = ({
 					title="Info"
 					description="The name and description of the organization."
 				>
-					<fieldset
-						disabled={form.isSubmitting}
-						className="border-0 p-0 m-0 w-full"
-					>
+					<fieldset disabled={form.isSubmitting} className="w-full">
 						<FormFields>
 							<FormField
 								field={getFieldHelpers("name")}
 								label="Slug"
 								onChange={onChangeTrimmed(form)}
-								autoFocus
 							/>
 							<FormField
 								field={getFieldHelpers("display_name")}
@@ -141,7 +136,6 @@ export const OrganizationInfoForm: FC<OrganizationInfoFormProps> = ({
 							<IconField
 								{...getFieldHelpers("icon")}
 								onChange={onChangeTrimmed(form)}
-								fullWidth
 								onPickEmoji={(value) => form.setFieldValue("icon", value)}
 							/>
 						</FormFields>

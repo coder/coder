@@ -2,16 +2,24 @@ package httpmw_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
+	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -151,28 +159,280 @@ func TestOAuth2(t *testing.T) {
 		// testOAuth2Provider does this job for us.
 		require.NotEmpty(t, location)
 	})
-	t.Run("PresetConvertState", func(t *testing.T) {
+	t.Run("MergeStateRedirect", func(t *testing.T) {
 		t.Parallel()
-		customState := testutil.GetRandomName(t)
-		req := httptest.NewRequest("GET", "/?oidc_merge_state="+customState+"&redirect="+url.QueryEscape("/dashboard"), nil)
-		res := httptest.NewRecorder()
-		tp := newTestOAuth2Provider(t, oauth2.AccessTypeOffline)
-		httpmw.ExtractOAuth2(tp, nil, codersdk.HTTPCookieConfig{
-			Secure:   true,
-			SameSite: "none",
-		}, nil, nil, nil, "")(nil).ServeHTTP(res, req)
+		for _, tc := range []struct {
+			name       string
+			mergeState string
+			opts       []httpmw.ExtractOAuth2Option
+			wantState  bool
+		}{
+			{
+				name:       "Allowed",
+				mergeState: httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t),
+				opts:       []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
+				wantState:  true,
+			},
+			{
+				name:       "AllowedMissingPrefix",
+				mergeState: testutil.GetRandomName(t),
+				opts:       []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
+			},
+			{
+				name:       "NotAllowed",
+				mergeState: httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t),
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				req := httptest.NewRequest("GET", "/?oidc_merge_state="+url.QueryEscape(tc.mergeState)+"&redirect="+url.QueryEscape("/dashboard"), nil)
+				res := httptest.NewRecorder()
+				tp := newTestOAuth2Provider(t, oauth2.AccessTypeOffline)
+				httpmw.ExtractOAuth2(tp, nil, codersdk.HTTPCookieConfig{
+					Secure:   true,
+					SameSite: "none",
+				}, nil, nil, nil, "", tc.opts...)(nil).ServeHTTP(res, req)
+				require.Equal(t, http.StatusTemporaryRedirect, res.Result().StatusCode)
 
-		found := false
-		for _, cookie := range res.Result().Cookies() {
-			if cookie.Name == codersdk.OAuth2StateCookie {
-				require.Equal(t, cookie.Value, customState, "expected state")
-				require.Equal(t, true, cookie.Secure, "cookie set to secure")
-				require.Equal(t, http.SameSiteNoneMode, cookie.SameSite, "same-site = none")
-				found = true
-			}
+				var stateCookie *http.Cookie
+				for _, cookie := range res.Result().Cookies() {
+					if cookie.Name == codersdk.OAuth2StateCookie {
+						stateCookie = cookie
+					}
+				}
+				require.NotNil(t, stateCookie, "expected state cookie")
+				require.True(t, stateCookie.Secure, "cookie set to secure")
+				require.Equal(t, http.SameSiteNoneMode, stateCookie.SameSite, "same-site = none")
+				if tc.wantState {
+					require.Equal(t, tc.mergeState, stateCookie.Value)
+				} else {
+					require.NotEqual(t, tc.mergeState, stateCookie.Value)
+					require.NotEmpty(t, stateCookie.Value)
+				}
+			})
 		}
-		require.True(t, found, "expected state cookie")
 	})
+	// The state cookie is shared by every OAuth2 route, so a callback can
+	// receive a merge state with a matching cookie set by another route.
+	t.Run("MergeStateCallback", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name     string
+			opts     []httpmw.ExtractOAuth2Option
+			wantCode int
+		}{
+			{
+				name:     "Allowed",
+				opts:     []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
+				wantCode: http.StatusOK,
+			},
+			{
+				name:     "NotAllowed",
+				wantCode: http.StatusUnauthorized,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				state := httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t)
+				req := httptest.NewRequest("GET", "/?code=test&state="+url.QueryEscape(state), nil)
+				req.AddCookie(&http.Cookie{
+					Name:  codersdk.OAuth2StateCookie,
+					Value: state,
+				})
+				res := httptest.NewRecorder()
+				tp := newTestOAuth2Provider(t, oauth2.AccessTypeOffline)
+				httpmw.ExtractOAuth2(tp, nil, codersdk.HTTPCookieConfig{}, nil, nil, nil, "", tc.opts...)(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+					require.Equal(t, state, httpmw.OAuth2(r).StateString)
+					rw.WriteHeader(http.StatusOK)
+				})).ServeHTTP(res, req)
+				require.Equal(t, tc.wantCode, res.Result().StatusCode)
+			})
+		}
+	})
+}
+
+type callbackProvider struct {
+	err error
+}
+
+func (*callbackProvider) AuthCodeURL(string, ...oauth2.AuthCodeOption) string {
+	return ""
+}
+
+func (p *callbackProvider) Exchange(context.Context, string, ...oauth2.AuthCodeOption) (*oauth2.Token, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+	return &oauth2.Token{AccessToken: "hello"}, nil
+}
+
+func (*callbackProvider) TokenSource(context.Context, *oauth2.Token) oauth2.TokenSource {
+	return nil
+}
+
+// flowCookies are the cookies the redirect leg of ExtractOAuth2 sets for one
+// authorization flow.
+var flowCookies = []string{
+	codersdk.OAuth2StateCookie,
+	codersdk.OAuth2RedirectCookie,
+	codersdk.OAuth2PKCEVerifier,
+	codersdk.OAuth2RedirectURICookie,
+}
+
+//nolint:bodyclose // ResponseRecorder.Result bodies are in-memory and need no close.
+func TestOAuth2CallbackFlowCookies(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		query       string
+		exchangeErr error
+		deviceFlow  bool
+		wantStatus  int
+		wantCleared bool
+	}{
+		{
+			name:        "Success",
+			query:       "code=test&state=s",
+			wantStatus:  http.StatusOK,
+			wantCleared: true,
+		},
+		{
+			name:        "ProviderError",
+			query:       "error=access_denied&state=s",
+			wantStatus:  http.StatusBadRequest,
+			wantCleared: true,
+		},
+		{
+			name:        "ExchangeFails",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("invalid_grant"),
+			wantStatus:  http.StatusInternalServerError,
+			wantCleared: true,
+		},
+		{
+			name:        "DeviceFlowSuccess",
+			query:       "code=test&state=s",
+			deviceFlow:  true,
+			wantStatus:  http.StatusOK,
+			wantCleared: true,
+		},
+		{
+			name:        "DeviceFlowPending",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("authorization_pending"),
+			deviceFlow:  true,
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:        "DeviceFlowSlowDown",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("slow_down"),
+			deviceFlow:  true,
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:        "DeviceFlowExchangeFails",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("connection reset by peer"),
+			deviceFlow:  true,
+			wantStatus:  http.StatusInternalServerError,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest("GET", "/?"+tc.query, nil)
+			for _, name := range flowCookies {
+				req.AddCookie(&http.Cookie{Name: name, Value: "s"})
+			}
+			var opts []httpmw.ExtractOAuth2Option
+			if tc.deviceFlow {
+				opts = append(opts, httpmw.WithOAuth2DeviceFlow())
+			}
+			res := httptest.NewRecorder()
+			httpmw.ExtractOAuth2(&callbackProvider{err: tc.exchangeErr}, nil, codersdk.HTTPCookieConfig{}, nil, nil, nil, "", opts...)(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+			})).ServeHTTP(res, req)
+			require.Equal(t, tc.wantStatus, res.Result().StatusCode)
+
+			if !tc.wantCleared {
+				require.Empty(t, res.Result().Cookies())
+				return
+			}
+			expired := make(map[string]bool)
+			for _, cookie := range res.Result().Cookies() {
+				if cookie.MaxAge < 0 {
+					expired[cookie.Name] = true
+				}
+			}
+			for _, name := range flowCookies {
+				require.True(t, expired[name], "cookie %q must be expired", name)
+			}
+		})
+	}
+}
+
+// TestOAuth2HostPrefixFlowCookies runs the redirect and callback legs with
+// host prefix cookies enabled.
+//
+//nolint:bodyclose // ResponseRecorder.Result bodies are in-memory and need no close.
+func TestOAuth2HostPrefixFlowCookies(t *testing.T) {
+	t.Parallel()
+
+	const host = "coder.example.com"
+	const callbackPath = "/api/v2/users/oidc/callback"
+	const wantRedirectURI = "https://" + host + callbackPath
+	cfg := codersdk.HTTPCookieConfig{EnableHostPrefix: true, Secure: true}
+	var exchangeOpts []oauth2.AuthCodeOption
+	tp := &exchangeAssertingProvider{
+		t: t,
+		onExchange: func(opts []oauth2.AuthCodeOption) {
+			exchangeOpts = opts
+		},
+	}
+	var gotState httpmw.OAuth2State
+	handler := cfg.Middleware(httpmw.ExtractOAuth2(tp, nil, cfg, nil,
+		[]promoauth.Oauth2PKCEChallengeMethod{promoauth.PKCEChallengeMethodSha256},
+		[]string{host}, "https")(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		gotState = httpmw.OAuth2(r)
+		rw.WriteHeader(http.StatusOK)
+	})))
+
+	req := httptest.NewRequest("GET", callbackPath+"?redirect="+url.QueryEscape("/dashboard"), nil)
+	req.Host = host
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusTemporaryRedirect, res.Result().StatusCode)
+
+	set := make(map[string]*http.Cookie)
+	for _, c := range res.Result().Cookies() {
+		set[c.Name] = c
+	}
+	require.Len(t, set, len(flowCookies))
+	for _, name := range flowCookies {
+		c, ok := set["__Host-"+name]
+		require.True(t, ok, "cookie %q must be set with the __Host- prefix", name)
+		require.True(t, c.Secure, "cookie %q must be secure", name)
+	}
+	state := set["__Host-"+codersdk.OAuth2StateCookie].Value
+	verifier := set["__Host-"+codersdk.OAuth2PKCEVerifier].Value
+
+	// An unprefixed state cookie, as left from before the host prefix was
+	// enabled, must be ignored.
+	// It is sent first because r.Cookie returns the first match.
+	req = httptest.NewRequest("GET", callbackPath+"?code=test&state="+url.QueryEscape(state), nil)
+	req.Host = host
+	req.AddCookie(&http.Cookie{Name: codersdk.OAuth2StateCookie, Value: "other-state"})
+	for _, c := range res.Result().Cookies() {
+		req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+	}
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusOK, res.Result().StatusCode)
+	require.Equal(t, state, gotState.StateString)
+	require.Equal(t, "/dashboard", gotState.Redirect)
+	require.Contains(t, exchangeOpts, oauth2.VerifierOption(verifier))
+	require.Contains(t, exchangeOpts, oauth2.SetAuthURLParam("redirect_uri", wantRedirectURI))
 }
 
 // nolint:bodyclose
@@ -368,4 +628,47 @@ func (p *exchangeAssertingProvider) Exchange(_ context.Context, _ string, opts .
 
 func (*exchangeAssertingProvider) TokenSource(_ context.Context, _ *oauth2.Token) oauth2.TokenSource {
 	return nil
+}
+
+// TestExtractOAuth2ProviderAppBodyTooLarge covers the pre-authentication body
+// read on POST /oauth2/tokens and POST /oauth2/revoke. Those routes authenticate
+// the client from the request body, so they carry no API key middleware and the
+// form parse below runs before any authorization decision.
+//
+// net/http would otherwise cap the body at its own 10 MiB maxFormSize, which is
+// larger than the ceiling every other endpoint carries. The rejection is
+// asserted in the RFC 6749 error shape because a client that parses that shape
+// cannot read a codersdk.Response, so the status alone is not sufficient.
+func TestExtractOAuth2ProviderAppBodyTooLarge(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+
+	// Padding a valid form past the limit leaves size as the only reason to
+	// reject the request. client_id is present in the body, so a fallthrough to
+	// the missing-client_id path would be observable as a 400.
+	oversized := "client_id=" + uuid.NewString() + "&pad=" +
+		strings.Repeat("a", httpapi.DefaultMaxRequestBodyBytes)
+	require.Greater(t, len(oversized), httpapi.DefaultMaxRequestBodyBytes)
+
+	var nextCalled bool
+	handler := httpmw.ExtractOAuth2ProviderAppWithOAuth2Errors(db)(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			nextCalled = true
+		}),
+	)
+
+	r := httptest.NewRequest(http.MethodPost, "/oauth2/tokens", strings.NewReader(oversized))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rw := httptest.NewRecorder()
+
+	handler.ServeHTTP(rw, r)
+
+	require.Equal(t, http.StatusRequestEntityTooLarge, rw.Code)
+	require.False(t, nextCalled, "handler ran on an oversized body")
+
+	var errResp codersdk.OAuth2Error
+	require.NoError(t, json.Unmarshal(rw.Body.Bytes(), &errResp))
+	require.Equal(t, codersdk.OAuth2ErrorCodeInvalidRequest, errResp.Error)
+	require.Contains(t, errResp.ErrorDescription, strconv.Itoa(httpapi.DefaultMaxRequestBodyBytes))
 }

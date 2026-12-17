@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/google/uuid"
@@ -62,7 +61,7 @@ func TestCreateChatUserPromptSubmitHook(t *testing.T) {
 
 		opts := createHookOptions(t, db, user.ID, org.ID, model.ID, "secret")
 		opts.Title = chatprompt.FallbackTitle(chatprompt.TitleText(opts.InitialUserContent, nil))
-		opts.TitleDerivedFromContent = true
+		opts.TitleSource = database.ChatTitleSourceFallback
 		chat, err := server.CreateChat(ctx, opts)
 		require.NoError(t, err)
 		request := testutil.RequireReceive(ctx, t, requests)
@@ -71,6 +70,7 @@ func TestCreateChatUserPromptSubmitHook(t *testing.T) {
 		initialUser := messages[len(messages)-1]
 		require.Equal(t, "redacted", hookMessageText(t, initialUser))
 		require.Equal(t, "redacted", chat.Title, "prompt-derived title must be recomputed from the override")
+		require.Equal(t, database.ChatTitleSourceFallback, chat.TitleSource)
 	})
 
 	t.Run("override keeps explicit title", func(t *testing.T) {
@@ -83,6 +83,7 @@ func TestCreateChatUserPromptSubmitHook(t *testing.T) {
 		chat, err := server.CreateChat(ctx, createHookOptions(t, db, user.ID, org.ID, model.ID, "secret"))
 		require.NoError(t, err)
 		require.Equal(t, "create hook test", chat.Title)
+		require.Equal(t, database.ChatTitleSourceUser, chat.TitleSource)
 	})
 
 	t.Run("invalid model config rejected before dispatch", func(t *testing.T) {
@@ -112,7 +113,7 @@ func TestCreateChatUserPromptSubmitHook(t *testing.T) {
 
 		opts := createHookOptions(t, db, user.ID, org.ID, model.ID, "   ")
 		opts.Title = chatprompt.FallbackTitle("secret paste content")
-		opts.TitleDerivedFromContent = true
+		opts.TitleSource = database.ChatTitleSourceFallback
 		chat, err := server.CreateChat(ctx, opts)
 		require.NoError(t, err)
 		require.Equal(t, "redacted", chat.Title,
@@ -197,7 +198,7 @@ func newCreateHookTestServer(
 ) (*chatd.Server, <-chan agenthooks.Request) {
 	t.Helper()
 	requests := make(chan agenthooks.Request, 2)
-	consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 		var request agenthooks.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 		requests <- request
@@ -206,8 +207,7 @@ func newCreateHookTestServer(
 			_, err := w.Write([]byte(response))
 			require.NoError(t, err)
 		}
-	}))
-	t.Cleanup(consumer.Close)
+	})
 	return newHookTestServer(t, db, ps, consumer), requests
 }
 
@@ -224,6 +224,7 @@ func createHookOptions(
 		OrganizationID:     organizationID,
 		OwnerID:            userID,
 		Title:              "create hook test",
+		TitleSource:        database.ChatTitleSourceUser,
 		ModelConfigID:      modelConfigID,
 		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText(prompt)},
 	}

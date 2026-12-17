@@ -1,32 +1,34 @@
 import { useFormik } from "formik";
-import type { FC, ReactNode } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { useTemporarySavedState } from "#/components/TemporarySavedState/TemporarySavedState";
 import { ModelSelector } from "#/modules/aiModels/ModelSelector";
 import { ModelOverrideAlerts } from "#/pages/AgentsPage/components/ModelOverrideAlerts";
-import type { ProviderInfo } from "#/pages/AgentsPage/utils/modelOptions";
-import { pickReasoningEffort } from "#/pages/AgentsPage/utils/reasoningEffort";
+import {
+	type ProviderInfo,
+	toEnabledModelSelectorOptions,
+} from "#/pages/AgentsPage/utils/modelOptions";
+import { resolveReasoningEffort } from "#/pages/AgentsPage/utils/reasoningEffort";
 import { AgentSettingLayout } from "./AgentSettingLayout";
 
-export interface MutationCallbacks {
+export type MutationCallbacks = {
 	onSuccess?: () => void;
 	onError?: () => void;
-}
+};
 
-interface ModelOverrideData {
+type ModelOverrideData = {
 	readonly model_config_id: string;
 	readonly reasoning_effort?: string;
-}
+};
 
-interface UpdateModelOverrideRequest {
+type UpdateModelOverrideRequest = {
 	readonly model_config_id: string;
 	readonly reasoning_effort?: string;
-}
+};
 
-interface SubagentModelOverrideSettingsProps {
+type SubagentModelOverrideSettingsProps = {
 	title: string;
-	description?: ReactNode;
+	description?: React.ReactNode;
 	modelOverrideData: ModelOverrideData | undefined;
 	enabledModels: readonly TypesGen.ChatModel[];
 	providerInfoByID: ReadonlyMap<string, ProviderInfo>;
@@ -41,10 +43,12 @@ interface SubagentModelOverrideSettingsProps {
 	saveErrorMessage: string;
 	unsetPlaceholder?: string;
 	unavailableModelWarning?: string;
+	renderSelectedModelAlert?: (modelID: string) => React.ReactNode;
+	renderSelectorAdornment?: (modelID: string) => React.ReactNode;
 	disabled?: boolean;
-}
+};
 
-export const SubagentModelOverrideSettings: FC<
+export const SubagentModelOverrideSettings: React.FC<
 	SubagentModelOverrideSettingsProps
 > = ({
 	title,
@@ -60,29 +64,16 @@ export const SubagentModelOverrideSettings: FC<
 	saveErrorMessage,
 	unsetPlaceholder = "Use chat default",
 	unavailableModelWarning = "The saved model is no longer enabled and will be ignored until you choose a new override.",
+	renderSelectedModelAlert,
+	renderSelectorAdornment,
 	disabled = false,
 }) => {
 	const { isSavedVisible, showSavedState } = useTemporarySavedState();
 	const hasLoadedModelOverride = modelOverrideData !== undefined;
-	const enabledModelOptions = enabledModels.map((modelConfig) => {
-		const providerInfo = providerInfoByID.get(modelConfig.ai_provider_id);
-		const reasoningEffort = modelConfig.model_config?.reasoning_effort;
-		const reasoningEfforts = modelConfig.reasoning_efforts ?? [];
-		return {
-			id: modelConfig.id,
-			provider: providerInfo?.provider ?? "",
-			providerId: modelConfig.ai_provider_id,
-			providerLabel: providerInfo?.displayName,
-			providerIcon: providerInfo?.icon,
-			model: modelConfig.model,
-			displayName: modelConfig.display_name.trim() || modelConfig.model,
-			contextLimit: modelConfig.context_limit,
-			...(reasoningEffort?.default
-				? { reasoningEffortDefault: reasoningEffort.default }
-				: {}),
-			...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
-		};
-	});
+	const enabledModelOptions = toEnabledModelSelectorOptions(
+		enabledModels,
+		providerInfoByID,
+	);
 
 	const form = useFormik({
 		enableReinitialize: true,
@@ -115,14 +106,21 @@ export const SubagentModelOverrideSettings: FC<
 		(option) => option.id === form.values.model_config_id,
 	);
 	const selectedReasoningEffort = selectedModelOption
-		? pickReasoningEffort(
+		? resolveReasoningEffort(
 				form.values.reasoning_effort,
-				selectedModelOption.reasoningEfforts ?? [],
+				selectedModelOption.reasoningEfforts,
 				selectedModelOption.reasoningEffortDefault,
 			)
 		: undefined;
 	const isUnavailableSavedModel =
 		form.values.model_config_id !== "" && selectedModelOption === undefined;
+
+	let placeholder = unsetPlaceholder;
+	if (isLoading) {
+		placeholder = "Loading models...";
+	} else if (isUnavailableSavedModel) {
+		placeholder = "Unavailable model";
+	}
 
 	return (
 		<AgentSettingLayout
@@ -138,42 +136,49 @@ export const SubagentModelOverrideSettings: FC<
 			}
 		>
 			<div className="flex w-88 max-w-full flex-col gap-2">
-				<ModelSelector
-					options={enabledModelOptions}
-					value={form.values.model_config_id}
-					onValueChange={(value) => {
-						const option = enabledModelOptions.find(
-							(option) => option.id === value,
-						);
-						void form.setValues({
-							model_config_id: value,
-							reasoning_effort:
-								pickReasoningEffort(
-									"",
-									option?.reasoningEfforts ?? [],
-									option?.reasoningEffortDefault,
-								) ?? "",
-						});
-					}}
-					disabled={isFormDisabled}
-					placeholder={
-						isUnavailableSavedModel ? "Unavailable model" : unsetPlaceholder
-					}
-					emptyMessage={
-						isLoading ? "Loading models..." : "No enabled models found."
-					}
-					className="h-10 w-full justify-between rounded-md border border-border border-solid bg-transparent px-3 text-sm"
-					contentClassName="min-w-[18rem]"
-					reasoningEffort={selectedReasoningEffort}
-					onReasoningEffortChange={(value) =>
-						void form.setFieldValue("reasoning_effort", value)
-					}
-				/>
+				<div className="flex items-center gap-2">
+					<ModelSelector
+						options={enabledModelOptions}
+						value={form.values.model_config_id}
+						onValueChange={(value) => {
+							const option = enabledModelOptions.find(
+								(option) => option.id === value,
+							);
+							void form.setValues({
+								model_config_id: value,
+								reasoning_effort:
+									resolveReasoningEffort(
+										undefined,
+										option?.reasoningEfforts,
+										option?.reasoningEffortDefault,
+									) ?? "",
+							});
+						}}
+						triggerAriaLabel={title}
+						disabled={isFormDisabled}
+						placeholder={placeholder}
+						emptyMessage="No enabled models found."
+						className="h-10 w-full justify-between rounded-md border border-solid bg-transparent px-3 text-sm"
+						contentClassName="min-w-72"
+						reasoningEffort={selectedReasoningEffort}
+						onReasoningEffortChange={(value) =>
+							void form.setFieldValue("reasoning_effort", value)
+						}
+					/>
+					{renderSelectorAdornment && (
+						// Reserves the slot so the selector keeps its width as the adornment toggles.
+						<div className="flex w-4 shrink-0 items-center">
+							{renderSelectorAdornment(form.values.model_config_id)}
+						</div>
+					)}
+				</div>
 				<ModelOverrideAlerts
 					isUnavailableSavedModel={isUnavailableSavedModel}
 					unavailableMessage={unavailableModelWarning}
 					modelsError={modelsError}
-				/>
+				>
+					{renderSelectedModelAlert?.(form.values.model_config_id)}
+				</ModelOverrideAlerts>
 			</div>
 			<Button
 				size="lg"

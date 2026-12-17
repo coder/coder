@@ -50,10 +50,11 @@ func (f admissionFixture) occupy(t *testing.T, chatID uuid.UUID) {
 	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitShort)
 	machine := chatstate.NewChatMachine(f.db, f.ps, chatID)
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: uuid.New(), RunnerID: uuid.New()})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 }
 
 func (f admissionFixture) occupiedRoot(t *testing.T) database.Chat {
@@ -125,7 +126,7 @@ func TestAdmission_SubagentPoolCap(t *testing.T) {
 	require.True(t, admitted, "a full subagent pool must not refuse roots")
 }
 
-func TestAdmission_InterruptingBypassesCap(t *testing.T) {
+func TestAdmission_InterruptingRequiresCapacity(t *testing.T) {
 	t.Parallel()
 	f := newAdmissionFixture(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
@@ -137,10 +138,12 @@ func TestAdmission_InterruptingBypassesCap(t *testing.T) {
 	interrupting := f.chat(t, database.Chat{Status: database.ChatStatusInterrupting})
 	admitted, err := a.Admit(ctx, f.db, interrupting)
 	require.NoError(t, err)
-	require.True(t, admitted, "interrupting chats must always be acquirable")
+	// Finishing the interruption can promote a queued message into a
+	// running turn under the same ownership, so acquisition holds a slot.
+	require.False(t, admitted, "interrupting chats must be refused at capacity")
 }
 
-func TestAdmission_RequiresActionBypassesCap(t *testing.T) {
+func TestAdmission_RequiresActionRequiresCapacity(t *testing.T) {
 	t.Parallel()
 	f := newAdmissionFixture(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
@@ -152,7 +155,9 @@ func TestAdmission_RequiresActionBypassesCap(t *testing.T) {
 	requiresAction := f.chat(t, database.Chat{Status: database.ChatStatusRequiresAction})
 	admitted, err := a.Admit(ctx, f.db, requiresAction)
 	require.NoError(t, err)
-	require.True(t, admitted, "requires_action chats hold no slot and need their runner")
+	// Resolving the action returns the chat to running under the same
+	// ownership, so acquisition holds a slot.
+	require.False(t, admitted, "requires_action chats must be refused at capacity")
 }
 
 func TestAdmission_TakeoverOfCountedChatIsCapacityNeutral(t *testing.T) {
@@ -194,7 +199,7 @@ func TestAdmission_ConcurrentAdmitNeverOverAdmits(t *testing.T) {
 	for _, chat := range chats {
 		wg.Go(func() {
 			machine := chatstate.NewChatMachine(f.db, f.ps, chat.ID)
-			err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
+			_, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
 				ok, err := a.Admit(ctx, store, chat)
 				if err != nil {
 					return err

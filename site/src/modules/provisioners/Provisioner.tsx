@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import { Building2Icon, UserIcon } from "lucide-react";
-import type { FC } from "react";
 import type { HealthMessage, ProvisionerDaemon } from "#/api/typesGenerated";
 import { Badge } from "#/components/Badge/Badge";
 import {
@@ -11,12 +10,12 @@ import {
 import { createDayString } from "#/utils/createDayString";
 import { ProvisionerTag } from "./ProvisionerTag";
 
-interface ProvisionerProps {
+type ProvisionerProps = {
 	readonly provisioner: ProvisionerDaemon;
 	readonly warnings?: readonly HealthMessage[];
-}
+};
 
-export const Provisioner: FC<ProvisionerProps> = ({
+export const Provisioner: React.FC<ProvisionerProps> = ({
 	provisioner,
 	warnings,
 }) => {
@@ -36,7 +35,7 @@ export const Provisioner: FC<ProvisionerProps> = ({
 		<div
 			key={provisioner.name}
 			className={cn(
-				"rounded-lg border border-solid border-border text-sm",
+				"rounded-lg border text-sm",
 				isWarning && "border-border-warning",
 			)}
 		>
@@ -65,7 +64,7 @@ export const Provisioner: FC<ProvisionerProps> = ({
 				</div>
 			</header>
 
-			<div className="border-solid border-0 border-t border-border flex items-center justify-between py-3 px-6 text-xs text-content-secondary">
+			<div className="border-t flex items-center justify-between py-3 px-6 text-xs text-content-secondary">
 				{warnings && warnings.length > 0 ? (
 					<div className="flex flex-col">
 						{warnings.map((warning) => (

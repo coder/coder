@@ -21,6 +21,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/sloghuman"
+	"github.com/coder/serpent"
 )
 
 func TestLogWriter(t *testing.T) {
@@ -294,256 +295,227 @@ func TestDevConfigValidate(t *testing.T) {
 			webPort:          8080,
 			proxyPort:        3010,
 			coderMetricsPort: 2114,
-			password:         defaultPassword,
+			bindAddress:      defaultBindAddress,
 		}
 	}
 
-	t.Run("Valid", func(t *testing.T) {
-		t.Parallel()
-		assert.NoError(t, base().validate())
-	})
-
-	t.Run("AgplAndProxy", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.agpl = true
-		cfg.useProxy = true
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--agpl and --use-proxy")
-	})
-
-	t.Run("AgplAndMultiOrg", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.agpl = true
-		cfg.multiOrg = true
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--agpl and --multi-organization")
-	})
-
-	t.Run("PortTooLow", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.apiPort = 0
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--port must be between 1 and 65535")
-	})
-
-	t.Run("PortTooHigh", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.apiPort = 70000
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--port must be between 1 and 65535")
-	})
-
-	t.Run("PortConflictWithWeb", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.apiPort = 8080
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "conflicts with frontend dev server")
-	})
-
-	t.Run("PortConflictWithProxy", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.apiPort = 3010
-		cfg.useProxy = true
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "conflicts with workspace proxy")
-	})
-
-	t.Run("ProxyPortOKWithoutFlag", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.apiPort = 3010
-		assert.NoError(t, cfg.validate())
-	})
-
-	t.Run("WebPortTooLow", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.webPort = 0
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--web-port must be between 1 and 65535")
-	})
-
-	t.Run("ProxyPortTooHigh", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.proxyPort = 70000
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--proxy-port must be between 1 and 65535")
-	})
-
-	t.Run("WebProxyPortConflict", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.webPort = 9000
-		cfg.proxyPort = 9000
-		cfg.useProxy = true
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--web-port 9000 conflicts with --proxy-port")
-	})
-
-	t.Run("WebProxyPortConflictOKWithoutProxy", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.webPort = 9000
-		cfg.proxyPort = 9000
-		assert.NoError(t, cfg.validate())
-	})
-
-	t.Run("PrometheusPortConflictWithAPI", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.coderMetricsPort = 3000
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--prometheus-port 3000 conflicts with")
-	})
-
-	t.Run("PrometheusPortConflictWithWeb", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.coderMetricsPort = 8080
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--prometheus-port 8080 conflicts with")
-	})
-
-	t.Run("PrometheusPortConflictWithProxy", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.coderMetricsPort = 3010
-		cfg.useProxy = true
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--prometheus-port 3010 conflicts with")
-	})
-
-	t.Run("PrometheusPortZeroDisabled", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.coderMetricsPort = 0
-		assert.NoError(t, cfg.validate())
-	})
-
-	t.Run("PrometheusPortValid", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.coderMetricsPort = 9090
-		assert.NoError(t, cfg.validate())
-	})
-
-	t.Run("PrometheusPortTooHigh", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.coderMetricsPort = 70000
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--prometheus-port must be 0 (disabled) or between 1 and 65535")
-	})
-
-	t.Run("PrometheusPortNegative", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.coderMetricsPort = -1
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--prometheus-port must be 0 (disabled) or between 1 and 65535")
-	})
-
-	t.Run("PrometheusProxyProxyConflictIgnoredWithoutProxy", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.coderMetricsPort = 3010
-		assert.NoError(t, cfg.validate())
-	})
-
-	t.Run("PrometheusServerRequiresMetrics", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.prometheusServer = true
-		cfg.coderMetricsPort = 0
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--prometheus-server requires prometheus to be enabled")
-	})
-
-	t.Run("PrometheusServerValid", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.prometheusServer = true
-		cfg.coderMetricsPort = 2114
-		assert.NoError(t, cfg.validate())
-	})
-
-	t.Run("PrometheusServerPortConflictWithAPI", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.prometheusServer = true
-		cfg.apiPort = prometheusServerPort
-		cfg.coderMetricsPort = 2114
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--port")
-		assert.Contains(t, err.Error(), "conflicts with prometheus server")
-	})
-
-	t.Run("PrometheusServerPortConflictWithWeb", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.prometheusServer = true
-		cfg.webPort = prometheusServerPort
-		cfg.coderMetricsPort = 2114
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--web-port")
-		assert.Contains(t, err.Error(), "conflicts with prometheus server")
-	})
-
-	t.Run("PrometheusServerPortConflictWithProxy", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.prometheusServer = true
-		cfg.useProxy = true
-		cfg.proxyPort = prometheusServerPort
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--proxy-port")
-		assert.Contains(t, err.Error(), "conflicts with prometheus server")
-	})
-
-	t.Run("PrometheusServerPortNoProxyConflictWithoutFlag", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.prometheusServer = true
-		cfg.proxyPort = prometheusServerPort
-		// useProxy is false, so no conflict.
-		assert.NoError(t, cfg.validate())
-	})
-
-	t.Run("PrometheusServerPortConflictWithMetrics", func(t *testing.T) {
-		t.Parallel()
-		cfg := base()
-		cfg.prometheusServer = true
-		cfg.coderMetricsPort = prometheusServerPort
-		err := cfg.validate()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--prometheus-port")
-		assert.Contains(t, err.Error(), "conflicts with prometheus server")
-	})
+	cases := []struct {
+		name     string
+		mutate   func(cfg *devConfig)
+		wantErrs []string
+	}{
+		{
+			name: "Valid",
+		},
+		{
+			name:   "LoopbackBindAddress",
+			mutate: func(cfg *devConfig) { cfg.bindAddress = "127.0.0.1" },
+		},
+		{
+			name:     "BindAddressHostname",
+			mutate:   func(cfg *devConfig) { cfg.bindAddress = "localhost" },
+			wantErrs: []string{"--bind-address must be 0.0.0.0 or 127.0.0.1"},
+		},
+		{
+			name:     "BindAddressOtherIP",
+			mutate:   func(cfg *devConfig) { cfg.bindAddress = "::1" },
+			wantErrs: []string{"--bind-address must be 0.0.0.0 or 127.0.0.1"},
+		},
+		{
+			name: "AgplAndProxy",
+			mutate: func(cfg *devConfig) {
+				cfg.agpl = true
+				cfg.useProxy = true
+			},
+			wantErrs: []string{"--agpl and --use-proxy"},
+		},
+		{
+			name: "AgplAndMultiOrg",
+			mutate: func(cfg *devConfig) {
+				cfg.agpl = true
+				cfg.multiOrg = true
+			},
+			wantErrs: []string{"--agpl and --multi-organization"},
+		},
+		{
+			name:     "OldDefaultPassword",
+			mutate:   func(cfg *devConfig) { cfg.password = oldDefaultPassword },
+			wantErrs: []string{"--password must not be the old default password"},
+		},
+		{
+			name:   "PasswordContainingOldDefault",
+			mutate: func(cfg *devConfig) { cfg.password = oldDefaultPassword + "-and-more" },
+		},
+		{
+			name:     "PortTooLow",
+			mutate:   func(cfg *devConfig) { cfg.apiPort = 0 },
+			wantErrs: []string{"--port must be between 1 and 65535"},
+		},
+		{
+			name:     "PortTooHigh",
+			mutate:   func(cfg *devConfig) { cfg.apiPort = 70000 },
+			wantErrs: []string{"--port must be between 1 and 65535"},
+		},
+		{
+			name:     "PortConflictWithWeb",
+			mutate:   func(cfg *devConfig) { cfg.apiPort = 8080 },
+			wantErrs: []string{"conflicts with frontend dev server"},
+		},
+		{
+			name: "PortConflictWithProxy",
+			mutate: func(cfg *devConfig) {
+				cfg.apiPort = 3010
+				cfg.useProxy = true
+			},
+			wantErrs: []string{"conflicts with workspace proxy"},
+		},
+		{
+			name:   "ProxyPortOKWithoutFlag",
+			mutate: func(cfg *devConfig) { cfg.apiPort = 3010 },
+		},
+		{
+			name:     "WebPortTooLow",
+			mutate:   func(cfg *devConfig) { cfg.webPort = 0 },
+			wantErrs: []string{"--web-port must be between 1 and 65535"},
+		},
+		{
+			name:     "ProxyPortTooHigh",
+			mutate:   func(cfg *devConfig) { cfg.proxyPort = 70000 },
+			wantErrs: []string{"--proxy-port must be between 1 and 65535"},
+		},
+		{
+			name: "WebProxyPortConflict",
+			mutate: func(cfg *devConfig) {
+				cfg.webPort = 9000
+				cfg.proxyPort = 9000
+				cfg.useProxy = true
+			},
+			wantErrs: []string{"--web-port 9000 conflicts with --proxy-port"},
+		},
+		{
+			name: "WebProxyPortConflictOKWithoutProxy",
+			mutate: func(cfg *devConfig) {
+				cfg.webPort = 9000
+				cfg.proxyPort = 9000
+			},
+		},
+		{
+			name:     "PrometheusPortConflictWithAPI",
+			mutate:   func(cfg *devConfig) { cfg.coderMetricsPort = 3000 },
+			wantErrs: []string{"--prometheus-port 3000 conflicts with"},
+		},
+		{
+			name:     "PrometheusPortConflictWithWeb",
+			mutate:   func(cfg *devConfig) { cfg.coderMetricsPort = 8080 },
+			wantErrs: []string{"--prometheus-port 8080 conflicts with"},
+		},
+		{
+			name: "PrometheusPortConflictWithProxy",
+			mutate: func(cfg *devConfig) {
+				cfg.coderMetricsPort = 3010
+				cfg.useProxy = true
+			},
+			wantErrs: []string{"--prometheus-port 3010 conflicts with"},
+		},
+		{
+			name:   "PrometheusPortZeroDisabled",
+			mutate: func(cfg *devConfig) { cfg.coderMetricsPort = 0 },
+		},
+		{
+			name:   "PrometheusPortValid",
+			mutate: func(cfg *devConfig) { cfg.coderMetricsPort = 9090 },
+		},
+		{
+			name:     "PrometheusPortTooHigh",
+			mutate:   func(cfg *devConfig) { cfg.coderMetricsPort = 70000 },
+			wantErrs: []string{"--prometheus-port must be 0 (disabled) or between 1 and 65535"},
+		},
+		{
+			name:     "PrometheusPortNegative",
+			mutate:   func(cfg *devConfig) { cfg.coderMetricsPort = -1 },
+			wantErrs: []string{"--prometheus-port must be 0 (disabled) or between 1 and 65535"},
+		},
+		{
+			name:   "PrometheusProxyProxyConflictIgnoredWithoutProxy",
+			mutate: func(cfg *devConfig) { cfg.coderMetricsPort = 3010 },
+		},
+		{
+			name: "PrometheusServerRequiresMetrics",
+			mutate: func(cfg *devConfig) {
+				cfg.prometheusServer = true
+				cfg.coderMetricsPort = 0
+			},
+			wantErrs: []string{"--prometheus-server requires prometheus to be enabled"},
+		},
+		{
+			name: "PrometheusServerValid",
+			mutate: func(cfg *devConfig) {
+				cfg.prometheusServer = true
+				cfg.coderMetricsPort = 2114
+			},
+		},
+		{
+			name: "PrometheusServerPortConflictWithAPI",
+			mutate: func(cfg *devConfig) {
+				cfg.prometheusServer = true
+				cfg.apiPort = prometheusServerPort
+				cfg.coderMetricsPort = 2114
+			},
+			wantErrs: []string{"--port", "conflicts with prometheus server"},
+		},
+		{
+			name: "PrometheusServerPortConflictWithWeb",
+			mutate: func(cfg *devConfig) {
+				cfg.prometheusServer = true
+				cfg.webPort = prometheusServerPort
+				cfg.coderMetricsPort = 2114
+			},
+			wantErrs: []string{"--web-port", "conflicts with prometheus server"},
+		},
+		{
+			name: "PrometheusServerPortConflictWithProxy",
+			mutate: func(cfg *devConfig) {
+				cfg.prometheusServer = true
+				cfg.useProxy = true
+				cfg.proxyPort = prometheusServerPort
+			},
+			wantErrs: []string{"--proxy-port", "conflicts with prometheus server"},
+		},
+		{
+			// useProxy is false, so no conflict.
+			name: "PrometheusServerPortNoProxyConflictWithoutFlag",
+			mutate: func(cfg *devConfig) {
+				cfg.prometheusServer = true
+				cfg.proxyPort = prometheusServerPort
+			},
+		},
+		{
+			name: "PrometheusServerPortConflictWithMetrics",
+			mutate: func(cfg *devConfig) {
+				cfg.prometheusServer = true
+				cfg.coderMetricsPort = prometheusServerPort
+			},
+			wantErrs: []string{"--prometheus-port", "conflicts with prometheus server"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := base()
+			if tc.mutate != nil {
+				tc.mutate(cfg)
+			}
+			err := cfg.validate()
+			if len(tc.wantErrs) == 0 {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			for _, want := range tc.wantErrs {
+				assert.Contains(t, err.Error(), want)
+			}
+		})
+	}
 }
 
 func TestDevConfigResolveEnv(t *testing.T) {
@@ -665,6 +637,75 @@ func TestDevConfigResolveEnvExplicitAccessURL(t *testing.T) {
 	assert.Equal(t, "http://myhost:5000", cfg.accessURL)
 }
 
+func TestBindAddressOption(t *testing.T) {
+	t.Parallel()
+
+	parse := func(t *testing.T, env []string, args ...string) *devConfig {
+		t.Helper()
+		cfg := &devConfig{}
+		cmd := &serpent.Command{
+			Use:     "develop",
+			Options: cfg.options(),
+			Handler: func(*serpent.Invocation) error { return nil },
+		}
+		inv := cmd.Invoke(args...)
+		inv.Environ = serpent.ParseEnviron(env, "")
+		require.NoError(t, inv.Run())
+		return cfg
+	}
+
+	assert.Equal(t, defaultBindAddress, parse(t, nil).bindAddress)
+	assert.Equal(t, loopbackBindAddress, parse(t, nil, "--bind-address", "127.0.0.1").bindAddress)
+	assert.Equal(t, loopbackBindAddress, parse(t, []string{"CODER_DEV_BIND_ADDRESS=127.0.0.1"}).bindAddress)
+}
+
+func TestListenAddresses(t *testing.T) {
+	t.Parallel()
+
+	cfg := &devConfig{
+		bindAddress:      loopbackBindAddress,
+		apiPort:          3000,
+		coderMetricsPort: 2114,
+		configDir:        "/fake/.coderv2",
+	}
+	args := strings.Join(cfg.serverArgs(), " ")
+	assert.Contains(t, args, "--http-address 127.0.0.1:3000")
+	assert.Contains(t, args, "--prometheus-address 127.0.0.1:2114")
+	assert.Contains(t, cfg.prometheusRunArgs("/fake/prometheus.yml", "/fake/data"),
+		fmt.Sprintf("--web.listen-address=127.0.0.1:%d", prometheusServerPort))
+
+	cfg.bindAddress = defaultBindAddress
+	assert.Contains(t, strings.Join(cfg.serverArgs(), " "), "--http-address 0.0.0.0:3000")
+}
+
+func TestPrometheusReusable(t *testing.T) {
+	t.Parallel()
+
+	inspect := fmt.Sprintf(`true ["--config.file=/etc/prometheus/prometheus.yml","--web.listen-address=0.0.0.0:%d"]`, prometheusServerPort)
+	assert.True(t, (&devConfig{bindAddress: defaultBindAddress}).prometheusReusable(inspect))
+	assert.False(t, (&devConfig{bindAddress: loopbackBindAddress}).prometheusReusable(inspect))
+}
+
+func TestPnpmCmdHost(t *testing.T) {
+	t.Parallel()
+
+	// The default keeps a bare --host, which listens on IPv4 and IPv6.
+	cfg := &devConfig{bindAddress: defaultBindAddress, webPort: 8080, apiPort: 3000}
+	assert.Equal(t, []string{"pnpm", "--dir", "./site", "dev", "--host"}, pnpmCmd(context.Background(), cfg).Args)
+
+	cfg.bindAddress = loopbackBindAddress
+	assert.Equal(t, []string{"pnpm", "--dir", "./site", "dev", "--host", "127.0.0.1"}, pnpmCmd(context.Background(), cfg).Args)
+}
+
+func TestBannerHosts(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"localhost"}, bannerHosts(loopbackBindAddress))
+	all := bannerHosts(defaultBindAddress)
+	require.NotEmpty(t, all)
+	assert.Equal(t, "localhost", all[0])
+}
+
 func TestDevConfigCmd(t *testing.T) {
 	t.Parallel()
 
@@ -680,6 +721,19 @@ func TestDevConfigCmd(t *testing.T) {
 	// Verify childEnv is cloned, not shared.
 	cmd.Env = append(cmd.Env, "C=3")
 	assert.Len(t, cfg.childEnv, 2, "original childEnv must not be mutated")
+}
+
+func TestDevConfigServerCmdSetupToken(t *testing.T) {
+	t.Parallel()
+
+	cfg := &devConfig{childEnv: []string{"A=1"}}
+	cmd := cfg.serverCmd(context.Background(), "coder", "server")
+	assert.Equal(t, []string{"A=1"}, cmd.Env)
+
+	cfg.setupToken = "0123456789abcdefghijklmnopqrstuv"
+	cmd = cfg.serverCmd(context.Background(), "coder", "server")
+	assert.Equal(t, []string{"A=1", "CODER_SETUP_TOKEN=0123456789abcdefghijklmnopqrstuv"}, cmd.Env)
+	assert.NotContains(t, cmd.Args, cfg.setupToken)
 }
 
 func TestProcGroupProcessExit(t *testing.T) {

@@ -40,11 +40,11 @@ import (
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/entitlements"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	natspubsub "github.com/coder/coder/v2/coderd/nats"
 	agplprebuilds "github.com/coder/coder/v2/coderd/prebuilds"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/util/namesgenerator"
-	natspubsub "github.com/coder/coder/v2/coderd/x/nats"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/enterprise/audit"
@@ -647,7 +647,6 @@ func TestMultiReplica_NATSPubsubPeers(t *testing.T) {
 	t.Cleanup(func() { _ = natsA.Close() })
 
 	dv := coderdtest.DeploymentValues(t)
-	dv.Experiments = []string{string(codersdk.ExperimentNATSPubsub)}
 	_, _ = coderdenttest.New(t, &coderdenttest.Options{
 		EntitlementsUpdateInterval: 25 * time.Millisecond,
 		ReplicaSyncUpdateInterval:  25 * time.Millisecond,
@@ -688,7 +687,10 @@ func TestMultiReplica_NATSPubsubPeers(t *testing.T) {
 	subject := "nats.replica"
 	messages := make(chan []byte, 1)
 	cancel, err := natsB.Subscribe(subject, func(_ context.Context, msg []byte) {
-		messages <- msg
+		select {
+		case messages <- msg:
+		default:
+		}
 	})
 	require.NoError(t, err)
 	defer cancel()
@@ -697,6 +699,7 @@ func TestMultiReplica_NATSPubsubPeers(t *testing.T) {
 	var publishErr error
 	var flushErr error
 	var updateErr error
+	var got []byte
 	require.Eventually(t, func() bool {
 		updateErr = mgr.PublishUpdate()
 		if updateErr != nil {
@@ -711,8 +714,8 @@ func TestMultiReplica_NATSPubsubPeers(t *testing.T) {
 			return false
 		}
 		select {
-		case got := <-messages:
-			return string(got) == string(payload)
+		case got = <-messages:
+			return true
 		default:
 			return false
 		}
@@ -720,6 +723,7 @@ func TestMultiReplica_NATSPubsubPeers(t *testing.T) {
 	require.NoError(t, updateErr)
 	require.NoError(t, publishErr)
 	require.NoError(t, flushErr)
+	require.Equal(t, payload, got)
 }
 
 func TestSCIMDisabled(t *testing.T) {

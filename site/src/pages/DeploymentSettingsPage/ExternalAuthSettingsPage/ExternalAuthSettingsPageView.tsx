@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import type {
 	DeploymentValues,
 	ExternalAuthConfig,
@@ -28,13 +27,13 @@ type ExternalAuthSettingsPageViewProps = {
 	canViewPremium: boolean;
 };
 
-export const ExternalAuthSettingsPageView: FC<
+export const ExternalAuthSettingsPageView: React.FC<
 	ExternalAuthSettingsPageViewProps
 > = ({ config, isEntitled, canViewPremium }) => {
 	return (
 		<>
 			<SettingsHeader>
-				<SettingsHeaderTitle>External Authentication</SettingsHeaderTitle>
+				<SettingsHeaderTitle>External authentication</SettingsHeaderTitle>
 				<SettingsHeaderDescription>
 					Coder integrates with GitHub, GitLab, BitBucket, Azure Repos, and
 					OpenID Connect to authenticate developers with external services.{" "}
@@ -58,7 +57,7 @@ export const ExternalAuthSettingsPageView: FC<
 				<div className="mt-6 mb-6">
 					<PremiumPaywallSmall
 						source="external_auth"
-						message="External Authentication"
+						message="External authentication"
 						description="Connect multiple Git and OAuth providers at once."
 						features={[
 							"Connect multiple Git providers at once",
@@ -89,7 +88,7 @@ export const ExternalAuthSettingsPageView: FC<
 								<TableRow key={name}>
 									<TableCell>{name}</TableCell>
 									<TableCell>{git.client_id}</TableCell>
-									<TableCell>{git.regex || "Not Set"}</TableCell>
+									<TableCell>{git.regex || "Not set"}</TableCell>
 								</TableRow>
 							);
 						})

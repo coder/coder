@@ -2,13 +2,16 @@ package coderd
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -338,4 +341,142 @@ func TestLastReportIntervalHasAtLeastSixDays(t *testing.T) {
 func stripTime(t time.Time) time.Time {
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+func TestConvertTemplateInsightsApps(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ListsEachApp", func(t *testing.T) {
+		t.Parallel()
+
+		sharedTemplateID, cursorTemplateID := uuid.New(), uuid.New()
+		apps, err := convertTemplateInsightsApps(database.GetTemplateInsightsRow{
+			SessionAppUsageSeconds: json.RawMessage(`{"vscode": 300, "cursor": 120, "some_new_ide": 60, "overflow": 120, "unknown": 60, "reconnecting_pty": 90, "port_forwarding": 30}`),
+			SessionAppTemplateIds: json.RawMessage(`{
+				"vscode": ["` + sharedTemplateID.String() + `"],
+				"cursor": ["` + sharedTemplateID.String() + `", "` + cursorTemplateID.String() + `"],
+				"some_new_ide": ["` + cursorTemplateID.String() + `"]
+			}`),
+		}, []database.GetTemplateAppInsightsRow{{
+			TemplateIDs:  []uuid.UUID{sharedTemplateID},
+			Slug:         "filebrowser",
+			DisplayName:  "File Browser",
+			UsageSeconds: 30,
+		}})
+		require.NoError(t, err)
+		require.Equal(t, []codersdk.TemplateAppUsage{
+			{
+				TemplateIDs: []uuid.UUID{sharedTemplateID, cursorTemplateID},
+				Method:      codersdk.ConnectionLogMethodSSH,
+				DisplayName: "Cursor",
+				Slug:        "cursor",
+				Icon:        "/icon/cursor.svg",
+				Seconds:     120,
+			},
+			{
+				TemplateIDs: []uuid.UUID{},
+				Method:      codersdk.ConnectionLogMethodSSH,
+				DisplayName: "Other apps",
+				Slug:        codersdk.AppNameOverflow,
+				Seconds:     120,
+			},
+			{
+				TemplateIDs: []uuid.UUID{},
+				Method:      codersdk.ConnectionLogMethodPortForwarding,
+				DisplayName: "Port Forwarding",
+				Slug:        "port_forwarding",
+				Seconds:     30,
+			},
+			{
+				TemplateIDs: []uuid.UUID{},
+				Method:      codersdk.ConnectionLogMethodReconnectingPTY,
+				DisplayName: "Web Terminal",
+				Slug:        "reconnecting_pty",
+				Icon:        "/icon/terminal.svg",
+				Seconds:     90,
+			},
+			{
+				TemplateIDs: []uuid.UUID{cursorTemplateID},
+				Method:      codersdk.ConnectionLogMethodSSH,
+				DisplayName: "some_new_ide",
+				Slug:        "some_new_ide",
+				Seconds:     60,
+			},
+			{
+				TemplateIDs: []uuid.UUID{},
+				Method:      codersdk.ConnectionLogMethodSSH,
+				DisplayName: "Unknown",
+				Slug:        "unknown",
+				Seconds:     60,
+			},
+			{
+				TemplateIDs: []uuid.UUID{sharedTemplateID},
+				Method:      codersdk.ConnectionLogMethodSSH,
+				DisplayName: "VS Code",
+				Slug:        "vscode",
+				Icon:        "/icon/code.svg",
+				Seconds:     300,
+			},
+			{
+				TemplateIDs: []uuid.UUID{sharedTemplateID},
+				Method:      codersdk.ConnectionLogMethodWorkspaceApp,
+				DisplayName: "File Browser",
+				Slug:        "filebrowser",
+				Seconds:     30,
+			},
+		}, apps)
+	})
+
+	t.Run("FoldedOverflowIsUpperBound", func(t *testing.T) {
+		t.Parallel()
+
+		// Only the session overflow row carries the folded apps, so only it
+		// is an upper bound. A template app may still use overflow as its
+		// slug, and it is not an accounting row.
+		templateID := uuid.New()
+		apps, err := convertTemplateInsightsApps(database.GetTemplateInsightsRow{
+			SessionAppUsageSeconds: json.RawMessage(`{"overflow": 120, "unknown": 60, "future_ide": 30}`),
+			SessionAppTemplateIds:  json.RawMessage(`{}`),
+			SessionFoldedAppCount:  2,
+		}, []database.GetTemplateAppInsightsRow{{
+			TemplateIDs:  []uuid.UUID{templateID},
+			Slug:         codersdk.AppNameOverflow,
+			DisplayName:  "Overflow",
+			UsageSeconds: 60,
+		}})
+		require.NoError(t, err)
+		upperBound := map[string]bool{}
+		for _, app := range apps {
+			upperBound[string(app.Method)+"/"+app.Slug] = app.SecondsIsUpperBound
+		}
+		require.Equal(t, map[string]bool{
+			"ssh/future_ide":         false,
+			"ssh/overflow":           true,
+			"ssh/unknown":            false,
+			"workspace_app/overflow": false,
+		}, upperBound)
+	})
+
+	t.Run("Malformed", func(t *testing.T) {
+		t.Parallel()
+
+		for name, usage := range map[string]database.GetTemplateInsightsRow{
+			"UsageSeconds": {
+				SessionAppUsageSeconds: json.RawMessage(`{"vscode": {}}`),
+				SessionAppTemplateIds:  json.RawMessage(`{}`),
+			},
+			"TemplateIDs": {
+				SessionAppUsageSeconds: json.RawMessage(`{}`),
+				SessionAppTemplateIds:  json.RawMessage(`{"vscode": "not-a-uuid"}`),
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				apps, err := convertTemplateInsightsApps(usage, nil)
+				require.ErrorContains(t, err, "decode session app")
+				require.Nil(t, apps)
+			})
+		}
+	})
 }

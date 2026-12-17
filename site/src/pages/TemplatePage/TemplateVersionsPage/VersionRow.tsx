@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import { useNavigate } from "react-router";
 import type { TemplateVersion } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
@@ -7,18 +6,19 @@ import { Button } from "#/components/Button/Button";
 import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
 import { TableCell } from "#/components/Table/Table";
 import { TimelineEntry } from "#/components/Timeline/TimelineEntry";
+import { TooltipMessage, TooltipTitle } from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
 
-interface VersionRowProps {
+type VersionRowProps = {
 	version: TemplateVersion;
 	isActive: boolean;
 	isLatest: boolean;
 	onPromoteClick?: (version: TemplateVersion) => void;
 	onArchiveClick?: (version: TemplateVersion) => void;
-}
+};
 
-export const VersionRow: FC<VersionRowProps> = ({
+export const VersionRow: React.FC<VersionRowProps> = ({
 	version,
 	isActive,
 	isLatest,
@@ -41,26 +41,29 @@ export const VersionRow: FC<VersionRowProps> = ({
 			{...(permissions.updateTemplates ? clickableProps : { clickable: false })}
 		>
 			<TableCell className="relative border-b-0 p-0!">
-				<div className="flex flex-row items-center justify-between gap-4 px-8 py-4">
-					<div className="flex flex-row items-center gap-4">
+				<div className="flex items-center justify-between gap-4 px-8 py-4">
+					<div className="flex items-center gap-4">
 						<Avatar
 							fallback={version.created_by.username}
 							src={version.created_by.avatar_url}
 						/>
-						<div className="flex flex-row items-center gap-2 font-inherit text-base font-normal leading-normal">
+						<div className="flex items-center gap-2 font-inherit text-base leading-normal">
 							<span>
 								<strong>{version.created_by.username}</strong> created the
 								version <strong>{version.name}</strong>
 							</span>
 							{version.message && (
-								<InfoTooltip title="Message" message={version.message} />
+								<InfoTooltip size="small">
+									<TooltipTitle>Message</TooltipTitle>
+									<TooltipMessage>{version.message}</TooltipMessage>
+								</InfoTooltip>
 							)}
 							<span className="text-xs text-content-secondary">
 								{new Date(version.created_at).toLocaleTimeString()}
 							</span>
 						</div>
 					</div>
-					<div className="flex flex-row items-center gap-4">
+					<div className="flex items-center gap-4">
 						{isActive && (
 							<Badge role="status" variant="green">
 								Active

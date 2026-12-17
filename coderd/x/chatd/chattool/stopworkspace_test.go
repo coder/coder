@@ -11,13 +11,16 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -46,8 +49,8 @@ func TestStopWorkspace(t *testing.T) {
 		})
 
 		tool := chattool.StopWorkspace(db, chat.ID, chattool.StopWorkspaceOptions{
-			StopFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, _ codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
-				t.Fatal("StopFn should not be called")
+			BuildFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, _ codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
+				t.Fatal("BuildFn should not be called")
 				return codersdk.WorkspaceBuild{}, nil
 			},
 			WorkspaceMu: &sync.Mutex{},
@@ -88,8 +91,8 @@ func TestStopWorkspace(t *testing.T) {
 		})
 
 		tool := chattool.StopWorkspace(db, chat.ID, chattool.StopWorkspaceOptions{
-			StopFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, _ codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
-				t.Fatal("StopFn should not be called for deleted workspace")
+			BuildFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, _ codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
+				t.Fatal("BuildFn should not be called for deleted workspace")
 				return codersdk.WorkspaceBuild{}, nil
 			},
 			WorkspaceMu: &sync.Mutex{},
@@ -99,6 +102,64 @@ func TestStopWorkspace(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, resp.Content, "workspace was deleted")
 		require.Contains(t, resp.Content, "create_workspace")
+	})
+
+	// Dormancy auto-delete leaves dormant_at set, which switches the row's
+	// RBAC object to workspace_dormant. The chatd actor must still read it
+	// so the deleted-workspace guidance is reached instead of a permission
+	// failure.
+	t.Run("DormantDeletedWorkspace", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, _ := dbtestutil.NewDB(t)
+
+		user := dbgen.User(t, db, database.User{})
+		modelCfg := seedModelConfig(t, db)
+		org := dbgen.Organization(t, db, database.Organization{})
+		_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
+			UserID:         user.ID,
+			OrganizationID: org.ID,
+		})
+		wsResp := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OwnerID:        user.ID,
+			OrganizationID: org.ID,
+			Deleted:        true,
+			DormantAt:      sql.NullTime{Time: time.Now(), Valid: true},
+		}).Seed(database.WorkspaceBuild{
+			Transition: database.WorkspaceTransitionDelete,
+		}).Do()
+		ws := wsResp.Workspace
+
+		chat := dbgen.Chat(t, db, database.Chat{
+			OrganizationID:    org.ID,
+			OwnerID:           user.ID,
+			WorkspaceID:       uuid.NullUUID{UUID: ws.ID, Valid: true},
+			LastModelConfigID: modelCfg.ID,
+			Title:             "test-stop-dormant-deleted-workspace",
+		})
+
+		authzDB := dbauthz.New(
+			db,
+			rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()),
+			slogtest.Make(t, nil),
+			testAccessControlStorePointer(),
+		)
+		tool := chattool.StopWorkspace(authzDB, chat.ID, chattool.StopWorkspaceOptions{
+			BuildFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, _ codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
+				t.Fatal("BuildFn should not be called for deleted workspace")
+				return codersdk.WorkspaceBuild{}, nil
+			},
+			WorkspaceMu: &sync.Mutex{},
+		})
+
+		resp, err := tool.Run(
+			dbauthz.AsChatd(ctx),
+			fantasy.ToolCall{ID: "call-1", Name: "stop_workspace", Input: "{}"},
+		)
+		require.NoError(t, err)
+		require.Contains(t, resp.Content, "workspace was deleted")
+		require.Contains(t, resp.Content, "create_workspace")
+		require.NotContains(t, resp.Content, "forbidden")
 	})
 
 	t.Run("AlreadyStopped", func(t *testing.T) {
@@ -131,8 +192,8 @@ func TestStopWorkspace(t *testing.T) {
 
 		tool := chattool.StopWorkspace(db, chat.ID, chattool.StopWorkspaceOptions{
 			OwnerID: user.ID,
-			StopFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, _ codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
-				t.Fatal("StopFn should not be called for already-stopped workspace")
+			BuildFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, _ codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
+				t.Fatal("BuildFn should not be called for already-stopped workspace")
 				return codersdk.WorkspaceBuild{}, nil
 			},
 			WorkspaceMu: &sync.Mutex{},
@@ -147,6 +208,10 @@ func TestStopWorkspace(t *testing.T) {
 		require.Equal(t, ws.Name, result["workspace_name"])
 		require.Equal(t, true, result["no_build"])
 		require.Nil(t, result["build_id"])
+
+		bound, err := db.GetChatByID(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, uuid.NullUUID{UUID: wsResp.Build.ID, Valid: true}, bound.BuildID, "a stale binding must be repaired to the latest build")
 	})
 
 	t.Run("RunningWorkspaceStops", func(t *testing.T) {
@@ -183,7 +248,7 @@ func TestStopWorkspace(t *testing.T) {
 		var onChatUpdatedCalls atomic.Int32
 		tool := chattool.StopWorkspace(db, chat.ID, chattool.StopWorkspaceOptions{
 			OwnerID: user.ID,
-			StopFn: func(_ context.Context, _ uuid.UUID, wsID uuid.UUID, req codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
+			BuildFn: func(_ context.Context, _ uuid.UUID, wsID uuid.UUID, req codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
 				stopCalled.Store(true)
 				require.Equal(t, ws.ID, wsID)
 				require.Equal(t, codersdk.WorkspaceTransitionStop, req.Transition)
@@ -258,7 +323,7 @@ func TestStopWorkspace(t *testing.T) {
 		var onChatUpdatedCalled atomic.Bool
 		tool := chattool.StopWorkspace(wrappedDB, chat.ID, chattool.StopWorkspaceOptions{
 			OwnerID: user.ID,
-			StopFn: func(_ context.Context, _ uuid.UUID, wsID uuid.UUID, req codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
+			BuildFn: func(_ context.Context, _ uuid.UUID, wsID uuid.UUID, req codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
 				stopCalled.Store(true)
 				require.Equal(t, ws.ID, wsID)
 				require.Equal(t, codersdk.WorkspaceTransitionStop, req.Transition)
@@ -285,7 +350,7 @@ func TestStopWorkspace(t *testing.T) {
 		}()
 
 		testutil.TryReceive(ctx, t, jobRead)
-		require.False(t, stopCalled.Load(), "StopFn must wait for the in-progress build")
+		require.False(t, stopCalled.Load(), "BuildFn must wait for the in-progress build")
 
 		now := time.Now().UTC()
 		require.NoError(t, db.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
@@ -343,7 +408,7 @@ func TestStopWorkspace(t *testing.T) {
 		var stopCalled atomic.Bool
 		tool := chattool.StopWorkspace(db, chat.ID, chattool.StopWorkspaceOptions{
 			OwnerID: user.ID,
-			StopFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, req codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
+			BuildFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID, req codersdk.CreateWorkspaceBuildRequest) (codersdk.WorkspaceBuild, error) {
 				stopCalled.Store(true)
 				require.Equal(t, codersdk.WorkspaceTransitionStop, req.Transition)
 				buildResp := dbfake.WorkspaceBuild(t, db, ws).Seed(database.WorkspaceBuild{
@@ -410,7 +475,7 @@ func TestStopWorkspace(t *testing.T) {
 		wrappedDB := &jobInterceptStore{Store: db, jobRead: jobRead}
 		tool := chattool.StopWorkspace(wrappedDB, chat.ID, chattool.StopWorkspaceOptions{
 			OwnerID:     user.ID,
-			StopFn:      stopFn,
+			BuildFn:     stopFn,
 			WorkspaceMu: &sync.Mutex{},
 			Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		})

@@ -1,0 +1,5 @@
+saveExact: true
+engineStrict: true
+
+# docs-engine's own setting: resolve no version published in the last three days.
+minimumReleaseAge: 4320

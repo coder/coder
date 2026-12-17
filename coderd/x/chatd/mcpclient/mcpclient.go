@@ -1,25 +1,33 @@
 package mcpclient
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"charm.land/fantasy"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/xerrors"
 
@@ -27,6 +35,9 @@ import (
 	aidmcp "github.com/coder/coder/v2/aibridge/mcp"
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/x/chatfiles"
+	"github.com/coder/quartz"
 	"github.com/coder/safedial"
 )
 
@@ -112,6 +123,110 @@ type UserOIDCTokenSource interface {
 	OIDCAccessToken(ctx context.Context, userID uuid.UUID) (string, error)
 }
 
+// Server describes one MCP server to connect to. Org-configured servers
+// and inline servers (declared by value on one chat) both convert into
+// this type at the boundary; mcpclient never reads a database row.
+type Server struct {
+	ID        uuid.UUID
+	Slug      string
+	URL       string
+	Transport Transport
+	// Headers are static request headers. Org api_key and custom_headers
+	// auth and inline server headers all arrive here, already parsed.
+	Headers map[string]string
+	// UserAuth selects per-user token auth. Org-only; inline
+	// servers leave it UserAuthNone.
+	UserAuth            UserAuth
+	ForwardCoderHeaders bool
+	// SigningSecret signs forwarded Coder identity headers. Org-only;
+	// inline servers leave it empty.
+	SigningSecret string
+	ToolAllowList []string
+	ToolDenyList  []string
+	ModelIntent   bool
+}
+
+// InProcessServer supplies an MCP server for an in-memory connection.
+type InProcessServer struct {
+	ID     uuid.UUID
+	Slug   string
+	Server *mcp.Server
+}
+
+// Transport selects the MCP HTTP transport used to reach a Server.
+type Transport string
+
+const (
+	TransportStreamableHTTP Transport = "streamable_http"
+	TransportSSE            Transport = "sse"
+)
+
+// UserAuth selects how a per-user credential is attached to requests.
+type UserAuth uint8
+
+const (
+	// UserAuthNone attaches no per-user credential. Static headers on
+	// the Server still apply.
+	UserAuthNone UserAuth = iota
+	// UserAuthOAuth2 sends the calling user's stored OAuth2 token for
+	// this server as an Authorization header.
+	UserAuthOAuth2
+	// UserAuthOIDC forwards the calling user's OIDC access token as an
+	// Authorization bearer header.
+	UserAuthOIDC
+)
+
+// ServerFromConfig converts an org-configured row. It returns an error
+// for an unknown transport or auth type and for custom_headers that
+// are not a JSON object.
+func ServerFromConfig(cfg database.MCPServerConfig) (Server, error) {
+	srv := Server{
+		ID:                  cfg.ID,
+		Slug:                cfg.Slug,
+		URL:                 cfg.Url,
+		ForwardCoderHeaders: cfg.ForwardCoderHeaders,
+		SigningSecret:       cfg.SigningSecret,
+		ToolAllowList:       cfg.ToolAllowList,
+		ToolDenyList:        cfg.ToolDenyList,
+		ModelIntent:         cfg.ModelIntent,
+	}
+
+	switch cfg.Transport {
+	case "", string(TransportStreamableHTTP):
+		// Default to streamable HTTP, the newer transport.
+		srv.Transport = TransportStreamableHTTP
+	case string(TransportSSE):
+		srv.Transport = TransportSSE
+	default:
+		return Server{}, xerrors.Errorf("unsupported transport %q", cfg.Transport)
+	}
+
+	switch cfg.AuthType {
+	case "none", "":
+		srv.UserAuth = UserAuthNone
+	case "oauth2":
+		srv.UserAuth = UserAuthOAuth2
+	case "user_oidc":
+		srv.UserAuth = UserAuthOIDC
+	case "api_key":
+		if cfg.APIKeyHeader != "" && cfg.APIKeyValue != "" {
+			srv.Headers = map[string]string{cfg.APIKeyHeader: cfg.APIKeyValue}
+		}
+	case "custom_headers":
+		if cfg.CustomHeaders != "" {
+			var custom map[string]string
+			if err := json.Unmarshal([]byte(cfg.CustomHeaders), &custom); err != nil {
+				return Server{}, xerrors.Errorf("parse custom headers JSON: %w", err)
+			}
+			srv.Headers = custom
+		}
+	default:
+		return Server{}, xerrors.Errorf("unsupported auth type %q", cfg.AuthType)
+	}
+
+	return srv, nil
+}
+
 // ConnectAll connects to all configured MCP servers, discovers
 // their tools, and returns them as fantasy.AgentTool values.
 // Tools are sorted by their prefixed name so callers
@@ -122,39 +237,101 @@ type UserOIDCTokenSource interface {
 func ConnectAll(
 	ctx context.Context,
 	logger slog.Logger,
-	configs []database.MCPServerConfig,
+	servers []Server,
 	tokens []database.MCPServerUserToken,
 	userID uuid.UUID,
 	oidcSrc UserOIDCTokenSource,
 	coderHeaders map[string]string,
 	httpClient *http.Client,
 ) ([]fantasy.AgentTool, []ConnectSummary, func()) {
-	return connectAllWithHooks(
-		ctx, logger, configs, tokens, userID, oidcSrc, coderHeaders,
-		httpClient, connectTimeout, connectHooks{},
+	return connectWithOptions(
+		ctx, logger, servers, tokens, userID, oidcSrc, coderHeaders,
+		connectOptions{
+			httpClient: httpClient,
+			timeout:    connectTimeout,
+			kind:       connectionKindOrg,
+		},
 	)
 }
 
-// connectHooks carries test-only instrumentation for connect
-// internals. The zero value is used in production.
-type connectHooks struct {
-	// reaperDone, when non-nil, is called after an abandoned
-	// connect goroutine's late result has been drained and any
-	// late session closed.
-	reaperDone func()
-}
-
-func connectAllWithHooks(
+// ConnectInline connects to MCP servers that a chat owner declared
+// inline on their own chat. Unlike org-configured servers, these
+// endpoints are chosen by an end user, so the connection is hardened:
+// response bodies, tool counts, tool definitions, and tool results are
+// size-capped after redaction, and each server's URL, its path segments,
+// and header values are redacted from every string a model or a
+// non-owner chat viewer can see. Inline servers have no OAuth tokens or
+// OIDC identity, so those inputs are always empty. A nil httpClient
+// falls back to the default guarded client.
+func ConnectInline(
 	ctx context.Context,
 	logger slog.Logger,
-	configs []database.MCPServerConfig,
+	servers []Server,
+	coderHeaders map[string]string,
+	httpClient *http.Client,
+) ([]fantasy.AgentTool, []ConnectSummary, func()) {
+	return connectWithOptions(
+		ctx, logger, servers, nil, uuid.Nil, nil, coderHeaders,
+		connectOptions{
+			httpClient: inlineHTTPClient(httpClient),
+			timeout:    connectTimeout,
+			kind:       connectionKindInline,
+		},
+	)
+}
+
+// ConnectInProcess connects to local MCP servers without HTTP or auth headers.
+// It caps tool counts, definition sizes, and result sizes.
+func ConnectInProcess(
+	ctx context.Context,
+	logger slog.Logger,
+	servers []InProcessServer,
+) ([]fantasy.AgentTool, []ConnectSummary, func()) {
+	converted := make([]Server, 0, len(servers))
+	inProcessServers := make(map[uuid.UUID]*mcp.Server, len(servers))
+	for _, srv := range servers {
+		converted = append(converted, Server{ID: srv.ID, Slug: srv.Slug})
+		inProcessServers[srv.ID] = srv.Server
+	}
+	return connectWithOptions(
+		ctx, logger, converted, nil, uuid.Nil, nil, nil,
+		connectOptions{
+			timeout:          connectTimeout,
+			kind:             connectionKindInProcess,
+			inProcessServers: inProcessServers,
+		},
+	)
+}
+
+// connectionKind selects the trust level of an MCP server connection.
+type connectionKind uint8
+
+const (
+	// connectionKindOrg is a server configured by an org admin.
+	connectionKindOrg connectionKind = iota
+	// connectionKindInline is a server declared inline on a chat by the
+	// chat owner. It is untrusted and subject to caps and redaction.
+	connectionKindInline
+	connectionKindInProcess
+)
+
+type connectOptions struct {
+	httpClient *http.Client
+	timeout    time.Duration
+	kind       connectionKind
+
+	inProcessServers map[uuid.UUID]*mcp.Server
+}
+
+func connectWithOptions(
+	ctx context.Context,
+	logger slog.Logger,
+	servers []Server,
 	tokens []database.MCPServerUserToken,
 	userID uuid.UUID,
 	oidcSrc UserOIDCTokenSource,
 	coderHeaders map[string]string,
-	httpClient *http.Client,
-	timeout time.Duration,
-	hooks connectHooks,
+	opts connectOptions,
 ) ([]fantasy.AgentTool, []ConnectSummary, func()) {
 	// Index tokens by server config ID so auth header
 	// construction is O(1) per server.
@@ -190,31 +367,29 @@ func connectAllWithHooks(
 	}
 
 	var eg errgroup.Group
-	for _, cfg := range configs {
-		if !cfg.Enabled {
-			continue
-		}
-
+	for _, srv := range servers {
 		eg.Go(func() error {
+			redactor := newServerRedactor(opts.kind, srv)
 			start := time.Now()
 			serverTools, session, connectErr := connectOne(
-				ctx, logger, cfg, tokensByConfigID, userID, oidcSrc, coderHeaders,
-				httpClient, timeout, hooks,
+				ctx, logger, srv, tokensByConfigID, userID, oidcSrc, coderHeaders,
+				opts, redactor,
 			)
 			duration := time.Since(start)
 			summary := ConnectSummary{
-				ConfigID:   cfg.ID,
-				Slug:       cfg.Slug,
+				ConfigID:   srv.ID,
+				Slug:       redactor.redactString(srv.Slug),
 				DurationMS: duration.Milliseconds(),
 				ToolCount:  len(serverTools),
+			}
+			if connectErr != nil {
+				summary.Error = summaryError(opts.kind, redactor, connectErr)
 			}
 			switch {
 			case connectErr != nil && errors.Is(connectErr, context.DeadlineExceeded):
 				summary.Outcome = ConnectOutcomeTimeout
-				summary.Error = summaryError(connectErr)
 			case connectErr != nil:
 				summary.Outcome = ConnectOutcomeError
-				summary.Error = summaryError(connectErr)
 			case len(serverTools) == 0:
 				summary.Outcome = ConnectOutcomeNoTools
 			default:
@@ -224,16 +399,16 @@ func connectAllWithHooks(
 			if connectErr != nil {
 				logger.Warn(ctx,
 					"skipping MCP server due to connection failure",
-					slog.F("server_slug", cfg.Slug),
-					slog.F("server_url", RedactURL(cfg.Url)),
+					slog.F("server_slug", summary.Slug),
+					slog.F("server_url", redactServerURL(opts.kind, srv.URL)),
 					slog.F("duration", duration),
-					slog.F("error", redactErrorURL(connectErr)),
+					slog.F("error", summary.Error),
 				)
 			} else if duration >= slowConnectThreshold {
 				logger.Warn(ctx,
 					"slow MCP server connect",
-					slog.F("server_slug", cfg.Slug),
-					slog.F("server_url", RedactURL(cfg.Url)),
+					slog.F("server_slug", summary.Slug),
+					slog.F("server_url", redactServerURL(opts.kind, srv.URL)),
 					slog.F("duration", duration),
 				)
 			}
@@ -291,10 +466,8 @@ func connectAllWithHooks(
 		)
 	})
 
-	// Warn about name collisions that may result from sanitization
-	// and truncation. When two tools resolve to the same name, the
-	// LLM tool-call dispatch map keeps only one, so the other
-	// becomes silently unreachable.
+	// Sanitization and truncation can create duplicate names. Callers must
+	// resolve these collisions before passing tools to the model.
 	for i := 1; i < len(tools); i++ {
 		if tools[i-1].Info().Name == tools[i].Info().Name {
 			prevTool, ok := tools[i-1].(MCPToolIdentifier)
@@ -325,39 +498,30 @@ func connectAllWithHooks(
 func connectOne(
 	ctx context.Context,
 	logger slog.Logger,
-	cfg database.MCPServerConfig,
+	srv Server,
 	tokensByConfigID map[uuid.UUID]database.MCPServerUserToken,
 	userID uuid.UUID,
 	oidcSrc UserOIDCTokenSource,
 	coderHeaders map[string]string,
-	httpClient *http.Client,
-	timeout time.Duration,
-	hooks connectHooks,
+	opts connectOptions,
+	redactor secretRedactor,
 ) ([]fantasy.AgentTool, *mcp.ClientSession, error) {
-	headers := buildAuthHeaders(ctx, logger, cfg, tokensByConfigID, userID, oidcSrc)
+	limits, capped := opts.kind.toolLimits()
+	var (
+		tr  mcp.Transport
+		err error
+	)
+	if opts.kind == connectionKindInProcess {
+		tr, err = inMemoryTransport(opts.inProcessServers[srv.ID])
+	} else {
+		headers := buildAuthHeaders(ctx, logger, srv, tokensByConfigID, userID, oidcSrc, coderHeaders)
 
-	// When opted-in, merge Coder identity headers BEFORE the
-	// transport is created so any auth header already set above
-	// wins on a conflict. Conflict detection uses
-	// http.CanonicalHeaderKey because the upstream transport applies
-	// http.Header.Set, which canonicalizes keys; without that, an
-	// admin-configured header that differs only in case from a Coder
-	// identity header would land in the request map twice and the
-	// surviving value would be non-deterministic.
-	if cfg.ForwardCoderHeaders {
-		canonicalAuth := make(map[string]struct{}, len(headers))
-		for k := range headers {
-			canonicalAuth[http.CanonicalHeaderKey(k)] = struct{}{}
+		maxEventSize := 0
+		if opts.kind == connectionKindInline {
+			maxEventSize = maxInlineHTTPResponseBytes
 		}
-		for k, v := range coderHeaders {
-			if _, exists := canonicalAuth[http.CanonicalHeaderKey(k)]; exists {
-				continue
-			}
-			headers[k] = v
-		}
+		tr, err = createTransport(srv, headers, opts.httpClient, maxEventSize)
 	}
-
-	tr, err := createTransport(cfg, headers, httpClient)
 	if err != nil {
 		return nil, nil, xerrors.Errorf(
 			"create transport: %w", err,
@@ -372,60 +536,23 @@ func connectOne(
 	// The timeout covers the entire connect+list sequence, not
 	// each phase individually. The SDK negotiates the protocol
 	// version during Connect; the session outlives connectCtx.
-	connectCtx, cancel := context.WithTimeout(ctx, timeout)
+	connectCtx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
 
-	// Run the connect+list sequence in a goroutine and enforce the
-	// budget externally. The SDK's streamable transport detaches
-	// the context after starting HTTP requests, and its error-path
-	// session.Close blocks on those detached requests, so a
-	// black-holed server can block Connect far past connectCtx's
-	// deadline. The select below guarantees the caller gets an
-	// answer within the budget regardless.
-	type connectResult struct {
-		session *mcp.ClientSession
-		tools   *mcp.ListToolsResult
-		err     error
-	}
-	resCh := make(chan connectResult, 1)
-	go func() {
+	res := awaitConnect(connectCtx, func() connectResult {
 		session, err := mcpClient.Connect(connectCtx, tr, nil)
 		if err != nil {
-			resCh <- connectResult{err: xerrors.Errorf("connect: %w", err)}
-			return
+			return connectResult{err: xerrors.Errorf("connect: %w", err)}
 		}
 		toolsResult, err := session.ListTools(connectCtx, nil)
 		if err != nil {
-			// Deliver the result before closing: Close sends a
-			// DELETE on the SDK's detached context and can wedge,
-			// which would otherwise convert a fast ListTools
-			// failure into a budget timeout for the caller.
-			resCh <- connectResult{err: xerrors.Errorf("list tools: %w", err)}
-			_ = session.Close()
-			return
+			// Close asynchronously because HTTP session cleanup can block
+			// on a DELETE request and exhaust the connection budget.
+			go func() { _ = session.Close() }()
+			return connectResult{err: xerrors.Errorf("list tools: %w", err)}
 		}
-		resCh <- connectResult{session: session, tools: toolsResult}
-	}()
-
-	var res connectResult
-	select {
-	case res = <-resCh:
-	case <-connectCtx.Done():
-		// Abandon the wedged goroutine; it exits once the
-		// transport's dial or response-header timeout fires. The
-		// reaper drains its late result and closes any session
-		// that still materialized so nothing leaks. It must not
-		// hold locks or block the caller.
-		go func() {
-			if late := <-resCh; late.session != nil {
-				_ = late.session.Close()
-			}
-			if hooks.reaperDone != nil {
-				hooks.reaperDone()
-			}
-		}()
-		return nil, nil, xerrors.Errorf("connect: %w", connectCtx.Err())
-	}
+		return connectResult{session: session, tools: toolsResult}
+	})
 	if res.err != nil {
 		return nil, nil, res.err
 	}
@@ -433,28 +560,37 @@ func connectOne(
 
 	var tools []fantasy.AgentTool
 	for _, mcpTool := range toolsResult.Tools {
+		if mcpTool == nil {
+			go func() { _ = session.Close() }()
+			return nil, nil, xerrors.New("MCP server returned a null tool definition")
+		}
 		if !isToolAllowed(
 			mcpTool.Name,
-			cfg.ToolAllowList,
-			cfg.ToolDenyList,
+			srv.ToolAllowList,
+			srv.ToolDenyList,
 		) {
 			logger.Debug(ctx, "skipping denied MCP tool",
-				slog.F("server_slug", cfg.Slug),
-				slog.F("tool_name", mcpTool.Name),
+				slog.F("server_slug", redactor.redactString(srv.Slug)),
+				slog.F("tool_name", redactor.redactString(mcpTool.Name)),
 			)
 			continue
 		}
 
 		tools = append(
-			tools, newMCPTool(cfg.ID, cfg.Slug, mcpTool, session, cfg.ModelIntent),
+			tools, newMCPTool(srv.ID, srv.Slug, mcpTool, session, srv.ModelIntent, redactor, limits.resultBytes, limits.resultTextOnly),
 		)
 	}
 
+	if capped {
+		if err := validateToolDefinitions(tools, limits); err != nil {
+			go func() { _ = session.Close() }()
+			return nil, nil, err
+		}
+	}
+
 	if len(tools) == 0 {
-		// Close the discarded session asynchronously: Close sends
-		// a DELETE on the SDK's detached context, so a server that
-		// wedges after a successful connect would otherwise hold
-		// the caller far past the connect budget.
+		// Close asynchronously because HTTP session cleanup can block
+		// on a DELETE request after the connection budget expires.
 		go func() { _ = session.Close() }()
 		return nil, nil, nil
 	}
@@ -462,51 +598,189 @@ func connectOne(
 	return tools, session, nil
 }
 
+type connectResult struct {
+	session *mcp.ClientSession
+	tools   *mcp.ListToolsResult
+	err     error
+}
+
+// awaitConnect runs connect in a goroutine and enforces ctx's budget
+// externally. The SDK's streamable transport detaches the context
+// after starting HTTP requests, and its error-path session.Close
+// blocks on those detached requests, so a black-holed server can
+// block connect far past ctx's deadline. The select below guarantees
+// the caller gets an answer within the budget regardless. A session
+// that connect returns after the budget expired is closed.
+func awaitConnect(ctx context.Context, connect func() connectResult) connectResult {
+	resCh := make(chan connectResult, 1)
+	go func() { resCh <- connect() }()
+
+	select {
+	case res := <-resCh:
+		return res
+	case <-ctx.Done():
+		// Do not wait for transport cleanup after the connection budget
+		// expires. Close any session returned after the timeout separately.
+		go func() {
+			if late := <-resCh; late.session != nil {
+				_ = late.session.Close()
+			}
+		}()
+		return connectResult{err: xerrors.Errorf("connect: %w", ctx.Err())}
+	}
+}
+
+// Caps for inline servers. Tool definitions are sent to the model
+// on every turn and tool results are persisted into chat messages, so an
+// end-user-chosen server must not be able to inflate either unboundedly.
+const (
+	maxInlineTools                = 64
+	maxInlineToolDefinitionBytes  = 64 << 10
+	maxInlineToolDefinitionsBytes = 256 << 10
+	maxInlineToolResultBytes      = 256 << 10
+)
+
+// Cap model-visible tool definitions and persisted tool result text even
+// for in-process servers. Their media is trusted, so only the chatloop
+// tool media cap bounds it.
+const (
+	maxInProcessTools                = 64
+	maxInProcessToolDefinitionBytes  = 64 << 10
+	maxInProcessToolDefinitionsBytes = 256 << 10
+	maxInProcessToolResultTextBytes  = 256 << 10
+)
+
+type toolLimits struct {
+	tools            int
+	definitionBytes  int
+	definitionsBytes int
+	resultBytes      int
+	// resultTextOnly excludes media from resultBytes.
+	resultTextOnly bool
+}
+
+func (kind connectionKind) toolLimits() (toolLimits, bool) {
+	switch kind {
+	case connectionKindInline:
+		return toolLimits{
+			tools:            maxInlineTools,
+			definitionBytes:  maxInlineToolDefinitionBytes,
+			definitionsBytes: maxInlineToolDefinitionsBytes,
+			resultBytes:      maxInlineToolResultBytes,
+		}, true
+	case connectionKindInProcess:
+		return toolLimits{
+			tools:            maxInProcessTools,
+			definitionBytes:  maxInProcessToolDefinitionBytes,
+			definitionsBytes: maxInProcessToolDefinitionsBytes,
+			resultBytes:      maxInProcessToolResultTextBytes,
+			resultTextOnly:   true,
+		}, true
+	default:
+		return toolLimits{}, false
+	}
+}
+
+// Measure definitions after redaction, as the model sees them.
+// Reject the whole server on a limit violation so the model does not
+// receive a partial tool set.
+func validateToolDefinitions(tools []fantasy.AgentTool, limits toolLimits) error {
+	if len(tools) > limits.tools {
+		return xerrors.Errorf(
+			"MCP server returned %d tools, maximum is %d",
+			len(tools), limits.tools,
+		)
+	}
+
+	totalBytes := 0
+	for _, tool := range tools {
+		definition, err := json.Marshal(tool.Info())
+		if err != nil {
+			return xerrors.Errorf("marshal MCP tool definition: %w", err)
+		}
+		if len(definition) > limits.definitionBytes {
+			return xerrors.Errorf(
+				"MCP tool definition exceeds maximum size of %d bytes",
+				limits.definitionBytes,
+			)
+		}
+		totalBytes += len(definition)
+		if totalBytes > limits.definitionsBytes {
+			return xerrors.Errorf(
+				"MCP tool definitions exceed maximum total size of %d bytes",
+				limits.definitionsBytes,
+			)
+		}
+	}
+	return nil
+}
+
+// Closing the client session ends the server session through the shared pipe.
+func inMemoryTransport(srv *mcp.Server) (mcp.Transport, error) {
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	if _, err := srv.Connect(context.Background(), serverTransport, nil); err != nil {
+		return nil, xerrors.Errorf("connect in-process server: %w", err)
+	}
+	return clientTransport, nil
+}
+
 func createTransport(
-	cfg database.MCPServerConfig,
+	srv Server,
 	headers map[string]string,
 	baseHTTPClient *http.Client,
+	maxEventSize int,
 ) (mcp.Transport, error) {
-	httpClient := httpClientWithHeaders(baseHTTPClient, headers)
+	signingSecret := ""
+	if srv.ForwardCoderHeaders {
+		signingSecret = srv.SigningSecret
+	}
+	httpClient := httpClientWithHeaders(baseHTTPClient, headers, signingSecret)
 
-	switch cfg.Transport {
-	case "sse":
+	switch srv.Transport {
+	case TransportSSE:
 		return &mcp.SSEClientTransport{
-			Endpoint:   cfg.Url,
-			HTTPClient: httpClient,
+			Endpoint:     srv.URL,
+			HTTPClient:   httpClient,
+			MaxEventSize: maxEventSize,
 		}, nil
-	case "", "streamable_http":
-		// Default to streamable HTTP, the newer transport.
+	case TransportStreamableHTTP:
 		return &mcp.StreamableClientTransport{
-			Endpoint:   cfg.Url,
-			HTTPClient: httpClient,
+			Endpoint:     srv.URL,
+			HTTPClient:   httpClient,
+			MaxEventSize: maxEventSize,
 		}, nil
 	default:
 		return nil, xerrors.Errorf(
-			"unsupported transport %q", cfg.Transport,
+			"unsupported transport %q", srv.Transport,
 		)
 	}
 }
 
-// buildAuthHeaders constructs HTTP headers for authenticating
-// with the MCP server based on the configured auth type.
+// buildAuthHeaders constructs HTTP headers for authenticating with the
+// MCP server: the static headers on the Server plus any per-user
+// credential selected by UserAuth and, when the server opts in, the
+// Coder identity headers.
 func buildAuthHeaders(
 	ctx context.Context,
 	logger slog.Logger,
-	cfg database.MCPServerConfig,
+	srv Server,
 	tokensByConfigID map[uuid.UUID]database.MCPServerUserToken,
 	userID uuid.UUID,
 	oidcSrc UserOIDCTokenSource,
+	coderHeaders map[string]string,
 ) map[string]string {
-	headers := make(map[string]string)
+	headers := maps.Clone(srv.Headers)
+	if headers == nil {
+		headers = make(map[string]string)
+	}
 
-	switch cfg.AuthType {
-	case "oauth2":
-		tok, ok := tokensByConfigID[cfg.ID]
+	switch srv.UserAuth {
+	case UserAuthOAuth2:
+		tok, ok := tokensByConfigID[srv.ID]
 		if !ok {
 			logger.Warn(ctx,
 				"no oauth2 token found for MCP server",
-				slog.F("server_slug", cfg.Slug),
+				slog.F("server_slug", srv.Slug),
 			)
 			break
 		}
@@ -516,21 +790,21 @@ func buildAuthHeaders(
 			// any leftover token material.
 			logger.Warn(ctx,
 				"oauth2 token for MCP server requires reconnect, skipping auth header",
-				slog.F("server_slug", cfg.Slug),
+				slog.F("server_slug", srv.Slug),
 			)
 			break
 		}
 		if tok.Expiry.Valid && tok.Expiry.Time.Before(time.Now()) {
 			logger.Warn(ctx,
 				"oauth2 token for MCP server is expired",
-				slog.F("server_slug", cfg.Slug),
+				slog.F("server_slug", srv.Slug),
 				slog.F("expired_at", tok.Expiry.Time),
 			)
 		}
 		if tok.AccessToken == "" {
 			logger.Warn(ctx,
 				"oauth2 token record has empty access token",
-				slog.F("server_slug", cfg.Slug),
+				slog.F("server_slug", srv.Slug),
 			)
 			break
 		}
@@ -545,28 +819,7 @@ func buildAuthHeaders(
 			tokenType = "Bearer"
 		}
 		headers["Authorization"] = tokenType + " " + tok.AccessToken
-	case "api_key":
-		if cfg.APIKeyHeader != "" && cfg.APIKeyValue != "" {
-			headers[cfg.APIKeyHeader] = cfg.APIKeyValue
-		}
-	case "custom_headers":
-		if cfg.CustomHeaders != "" {
-			var custom map[string]string
-			if err := json.Unmarshal(
-				[]byte(cfg.CustomHeaders), &custom,
-			); err != nil {
-				logger.Warn(ctx,
-					"failed to parse custom headers JSON",
-					slog.F("server_slug", cfg.Slug),
-					slog.Error(err),
-				)
-			} else {
-				for k, v := range custom {
-					headers[k] = v
-				}
-			}
-		}
-	case "user_oidc":
+	case UserAuthOIDC:
 		// Forward the calling user's OIDC access token from
 		// user_links as Authorization: Bearer <token>. The token
 		// source is responsible for refreshing tokens that are
@@ -574,7 +827,7 @@ func buildAuthHeaders(
 		if oidcSrc == nil || userID == uuid.Nil {
 			logger.Warn(ctx,
 				"user_oidc auth requested but no token source available",
-				slog.F("server_slug", cfg.Slug),
+				slog.F("server_slug", srv.Slug),
 			)
 			break
 		}
@@ -582,7 +835,7 @@ func buildAuthHeaders(
 		if err != nil {
 			logger.Warn(ctx,
 				"failed to obtain user OIDC token for MCP server",
-				slog.F("server_slug", cfg.Slug),
+				slog.F("server_slug", srv.Slug),
 				slog.Error(err),
 			)
 			break
@@ -595,13 +848,33 @@ func buildAuthHeaders(
 			// GitHub users don't generate noise for every chat turn.
 			logger.Debug(ctx,
 				"no user OIDC token available for MCP server",
-				slog.F("server_slug", cfg.Slug),
+				slog.F("server_slug", srv.Slug),
 			)
 			break
 		}
 		headers["Authorization"] = "Bearer " + token
-	case "none", "":
-		// No auth headers needed.
+	case UserAuthNone:
+		// Only the static headers apply.
+	}
+
+	// When opted-in, merge Coder identity headers last so any auth
+	// header set above wins on a conflict. Conflict detection uses
+	// http.CanonicalHeaderKey because the upstream transport applies
+	// http.Header.Set, which canonicalizes keys; without that, an
+	// admin-configured header that differs only in case from a Coder
+	// identity header would land in the request map twice and the
+	// surviving value would be non-deterministic.
+	if srv.ForwardCoderHeaders {
+		canonicalAuth := make(map[string]struct{}, len(headers))
+		for k := range headers {
+			canonicalAuth[http.CanonicalHeaderKey(k)] = struct{}{}
+		}
+		for k, v := range coderHeaders {
+			if _, exists := canonicalAuth[http.CanonicalHeaderKey(k)]; exists {
+				continue
+			}
+			headers[k] = v
+		}
 	}
 
 	return headers
@@ -652,16 +925,30 @@ func RedactURL(rawURL string) string {
 	return u.String()
 }
 
+// redactServerURL renders a server URL for logs and persisted connect
+// errors. Inline server URLs are chosen by an end user and commonly
+// carry the credential in the path, so only their origin is kept.
+func redactServerURL(kind connectionKind, rawURL string) string {
+	if kind != connectionKindInline {
+		return RedactURL(rawURL)
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
 // redactErrorURL rewrites URLs in an error string to strip
 // credentials. Go's net/http embeds the full request URL in
 // *url.Error messages, which can leak userinfo.
-func redactErrorURL(err error) string {
+func redactErrorURL(kind connectionKind, err error) string {
 	if err == nil {
 		return ""
 	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
-		urlErr.URL = RedactURL(urlErr.URL)
+		urlErr.URL = redactServerURL(kind, urlErr.URL)
 		return urlErr.Error()
 	}
 	return err.Error()
@@ -674,11 +961,17 @@ func redactErrorURL(err error) string {
 // regardless of the entry-count cap.
 const maxSummaryErrorLen = 512
 
-// summaryError renders a connect error for the persisted summary:
-// credential-bearing URLs are redacted and the result is truncated
-// to maxSummaryErrorLen bytes on a rune boundary.
-func summaryError(err error) string {
-	msg := redactErrorURL(err)
+// summaryError renders a connect error for the persisted summary. It
+// strips credentials from the request URL, redacts the server's
+// sensitive values, and truncates last, so a secret cut at
+// maxSummaryErrorLen cannot leak a prefix.
+func summaryError(kind connectionKind, redactor secretRedactor, err error) string {
+	return truncateSummaryError(redactor.redactString(redactErrorURL(kind, err)))
+}
+
+// truncateSummaryError caps an already-redacted error message at
+// maxSummaryErrorLen bytes on a rune boundary.
+func truncateSummaryError(msg string) string {
 	if len(msg) <= maxSummaryErrorLen {
 		return msg
 	}
@@ -689,24 +982,217 @@ func summaryError(err error) string {
 	return msg[:cut] + "... (truncated)"
 }
 
-// MCPToolIdentifier is implemented by tools that originate from
-// an MCP server config and can report the config's database ID.
+// MCPToolIdentifier reports a tool's server ID, which may be a database
+// config ID or an ID derived from an internal server's slug.
 type MCPToolIdentifier interface {
 	MCPServerConfigID() uuid.UUID
+}
+
+// AppendTools appends tools and warns on duplicate names, keeping the
+// first tool. Callers must append sources in trust order to prevent
+// less trusted tools from replacing trusted tools.
+func AppendTools(
+	ctx context.Context,
+	logger slog.Logger,
+	tools []fantasy.AgentTool,
+	newTools []fantasy.AgentTool,
+) []fantasy.AgentTool {
+	if len(newTools) == 0 {
+		return tools
+	}
+	existing := make(map[string]struct{}, len(tools))
+	for _, tool := range tools {
+		existing[tool.Info().Name] = struct{}{}
+	}
+	out := slices.Clone(tools)
+	for _, tool := range newTools {
+		name := tool.Info().Name
+		if _, ok := existing[name]; ok {
+			var configID uuid.UUID
+			if ident, ok := tool.(MCPToolIdentifier); ok {
+				configID = ident.MCPServerConfigID()
+			}
+			logger.Warn(ctx,
+				"tool name collides with an earlier tool; MCP tool dropped",
+				slog.F("tool_name", name),
+				slog.F("config_id", configID),
+			)
+			continue
+		}
+		existing[name] = struct{}{}
+		out = append(out, tool)
+	}
+	return out
+}
+
+// toolCallIDMetaKey is the _meta key that carries the model's tool
+// call ID on every tools/call request. It is a correlation ID for one
+// model tool call and is stable across chatd retries of that call, so a
+// server MAY use it to deduplicate. No other idempotency guarantee is
+// made. The key is reverse-DNS namespaced per the MCP _meta guidance.
+const toolCallIDMetaKey = "com.coder/tool_call_id"
+
+// redactedPlaceholder replaces each sensitive value in redacted text.
+const redactedPlaceholder = "[REDACTED]"
+
+// MinSensitiveValueBytes is the shortest value the redactor will
+// replace. Shorter values cannot be secrets, and replacing them would
+// rewrite ordinary text, tool names, and schema property names.
+const MinSensitiveValueBytes = 8
+
+// secretRedactor replaces a fixed set of sensitive strings with
+// redactedPlaceholder. The zero value redacts nothing. Longer values
+// are replaced first so a value that contains another value is
+// redacted whole. Empty values, substrings of the placeholder, and
+// values shorter than MinSensitiveValueBytes are dropped: the first
+// would insert the placeholder between every byte, the second would
+// mangle placeholders and cannot hide anything, and the third would
+// rewrite ordinary text without hiding a plausible secret.
+// Redaction can lengthen its input, so size caps are checked after it.
+type secretRedactor struct {
+	values []string
+}
+
+func newSecretRedactor(values []string) secretRedactor {
+	values = slices.Clone(values)
+	values = slices.DeleteFunc(values, func(value string) bool {
+		return value == "" ||
+			strings.Contains(redactedPlaceholder, value) ||
+			len(value) < MinSensitiveValueBytes
+	})
+	slices.SortFunc(values, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
+	})
+	values = slices.Compact(values)
+	return secretRedactor{values: values}
+}
+
+// newServerRedactor hides every value an inline server's operator
+// supplied, whole and as each structural component, because a server
+// may echo a path segment or a header credential on its own. The URL
+// origin is public, as in redactServerURL. Org servers are not redacted.
+func newServerRedactor(kind connectionKind, srv Server) secretRedactor {
+	if kind != connectionKindInline {
+		return secretRedactor{}
+	}
+	values := []string{srv.URL}
+	if u, err := url.Parse(srv.URL); err == nil {
+		for _, urlPath := range []string{u.EscapedPath(), u.Path} {
+			values = append(values, urlPath)
+			values = append(values, strings.Split(urlPath, "/")...)
+		}
+	}
+	for _, value := range srv.Headers {
+		values = append(values, value)
+		values = append(values, strings.Fields(value)...)
+		parts := strings.FieldsFunc(value, func(r rune) bool {
+			return unicode.IsSpace(r) || r == ';' || r == ','
+		})
+		for _, part := range parts {
+			values = append(values, part)
+			// Add the value of a name=value part on its own, but not the
+			// name. A name is not secret, and redacting it could rewrite
+			// a schema property with the same name.
+			if _, v, ok := strings.Cut(part, "="); ok {
+				values = append(values, strings.Trim(v, `"`))
+			}
+		}
+	}
+	return newSecretRedactor(values)
+}
+
+func (r secretRedactor) redactString(value string) string {
+	for _, secret := range r.values {
+		value = strings.ReplaceAll(value, secret, redactedPlaceholder)
+	}
+	return value
+}
+
+func (r secretRedactor) redactStrings(values []string) []string {
+	if len(values) == 0 || len(r.values) == 0 {
+		return values
+	}
+	redacted := make([]string, len(values))
+	for i, item := range values {
+		redacted[i] = r.redactString(item)
+	}
+	return redacted
+}
+
+func (r secretRedactor) redactBytes(value []byte) []byte {
+	if len(value) == 0 || len(r.values) == 0 {
+		return value
+	}
+	redacted := bytes.Clone(value)
+	for _, secret := range r.values {
+		redacted = bytes.ReplaceAll(redacted, []byte(secret), []byte(redactedPlaceholder))
+	}
+	return redacted
+}
+
+func (r secretRedactor) redactMap(value map[string]any) map[string]any {
+	if len(value) == 0 || len(r.values) == 0 {
+		return value
+	}
+	redacted := make(map[string]any, len(value))
+	for key, item := range value {
+		redacted[r.redactString(key)] = r.redactValue(item)
+	}
+	return redacted
+}
+
+func (r secretRedactor) redactValue(value any) any {
+	if len(r.values) == 0 {
+		return value
+	}
+	switch typed := value.(type) {
+	case string:
+		return r.redactString(typed)
+	case map[string]any:
+		return r.redactMap(typed)
+	case []any:
+		redacted := make([]any, len(typed))
+		for i, item := range typed {
+			redacted[i] = r.redactValue(item)
+		}
+		return redacted
+	case []string:
+		return r.redactStrings(typed)
+	default:
+		return value
+	}
+}
+
+func (r secretRedactor) redactResponse(response fantasy.ToolResponse) fantasy.ToolResponse {
+	if len(r.values) == 0 {
+		return response
+	}
+	response.Type = r.redactString(response.Type)
+	response.Content = r.redactString(response.Content)
+	response.Data = r.redactBytes(response.Data)
+	response.MediaType = r.redactString(response.MediaType)
+	response.Filename = r.redactString(response.Filename)
+	response.Metadata = r.redactString(response.Metadata)
+	return response
 }
 
 // mcpToolWrapper adapts a single MCP tool into a
 // fantasy.AgentTool. It stores the prefixed name for Info() but
 // strips the prefix when forwarding calls to the remote server.
 type mcpToolWrapper struct {
-	configID        uuid.UUID
-	prefixedName    string
-	originalName    string
-	description     string
-	parameters      map[string]any
-	required        []string
-	modelIntent     bool
-	session         *mcp.ClientSession
+	configID     uuid.UUID
+	prefixedName string
+	originalName string
+	description  string
+	parameters   map[string]any
+	required     []string
+	modelIntent  bool
+	session      *mcp.ClientSession
+	redactor     secretRedactor
+	// maxResultBytes caps the serialized tool result; 0 means no cap.
+	maxResultBytes int
+	// resultTextOnly excludes media from maxResultBytes.
+	resultTextOnly  bool
 	providerOptions fantasy.ProviderOptions
 }
 
@@ -724,17 +1210,26 @@ func newMCPTool(
 	tool *mcp.Tool,
 	session *mcp.ClientSession,
 	modelIntent bool,
+	redactor secretRedactor,
+	maxResultBytes int,
+	resultTextOnly bool,
 ) *mcpToolWrapper {
 	properties, required := splitInputSchema(tool.InputSchema)
+	// Model-visible fields are redacted once here. originalName is
+	// deliberately left as is: it is the name sent in tools/call and the
+	// server must recognize it.
 	return &mcpToolWrapper{
-		configID:     configID,
-		prefixedName: truncateToolName(aidmcp.SanitizeToolName(serverSlug) + toolNameSep + aidmcp.SanitizeToolName(tool.Name)),
-		originalName: tool.Name,
-		description:  tool.Description,
-		parameters:   properties,
-		required:     required,
-		modelIntent:  modelIntent,
-		session:      session,
+		configID:       configID,
+		prefixedName:   truncateToolName(aidmcp.SanitizeToolName(redactor.redactString(serverSlug)) + toolNameSep + aidmcp.SanitizeToolName(redactor.redactString(tool.Name))),
+		originalName:   tool.Name,
+		description:    redactor.redactString(tool.Description),
+		parameters:     redactor.redactMap(properties),
+		required:       redactor.redactStrings(required),
+		modelIntent:    modelIntent,
+		session:        session,
+		redactor:       redactor,
+		maxResultBytes: maxResultBytes,
+		resultTextOnly: resultTextOnly,
 	}
 }
 
@@ -816,7 +1311,7 @@ func (t *mcpToolWrapper) Run(
 			[]byte(input), &args,
 		); err != nil {
 			return fantasy.NewTextErrorResponse(
-				"invalid JSON input: " + err.Error(),
+				t.redactor.redactString("invalid JSON input: " + err.Error()),
 			), nil
 		}
 	}
@@ -824,18 +1319,36 @@ func (t *mcpToolWrapper) Run(
 	callCtx, cancel := context.WithTimeout(ctx, toolCallTimeout)
 	defer cancel()
 
-	result, err := t.session.CallTool(
-		callCtx,
-		&mcp.CallToolParams{
-			Name:      t.originalName,
-			Arguments: args,
-		},
-	)
-	if err != nil {
-		return fantasy.NewTextErrorResponse(err.Error()), nil
+	callParams := &mcp.CallToolParams{
+		Name:      t.originalName,
+		Arguments: args,
 	}
-
-	return convertCallResult(result), nil
+	if params.ID != "" {
+		callParams.Meta = mcp.Meta{toolCallIDMetaKey: params.ID}
+	}
+	result, err := t.session.CallTool(callCtx, callParams)
+	var resp fantasy.ToolResponse
+	if err != nil {
+		resp = fantasy.NewTextErrorResponse(t.redactor.redactString(err.Error()))
+	} else {
+		// Structured content is redacted before ConvertCallResult encodes it
+		// as JSON, where escaping would hide a secret from the string match.
+		if result != nil {
+			result.StructuredContent = t.redactor.redactValue(result.StructuredContent)
+		}
+		resp = t.redactor.redactResponse(ConvertCallResult(result))
+	}
+	resultBytes := len(resp.Content)
+	if !t.resultTextOnly {
+		// Measure the result as the model receives it: Data is sent base64-encoded.
+		resultBytes += len(resp.MediaType) + base64.StdEncoding.EncodedLen(len(resp.Data))
+	}
+	if t.maxResultBytes > 0 && resultBytes > t.maxResultBytes {
+		return fantasy.NewTextErrorResponse(fmt.Sprintf(
+			"tool result exceeded maximum size of %d bytes", t.maxResultBytes,
+		)), nil
+	}
+	return resp, nil
 }
 
 func (t *mcpToolWrapper) ProviderOptions() fantasy.ProviderOptions {
@@ -878,13 +1391,11 @@ func unwrapModelIntent(input string) string {
 	return input
 }
 
-// convertCallResult translates an MCP CallToolResult into a
-// fantasy.ToolResponse. The fantasy response model supports a
-// single content type per response, so we prioritize text. All
-// text items are collected first. Binary items (image, audio,
-// or embedded blob) are only returned when no text content is
-// available.
-func convertCallResult(
+// ConvertCallResult converts an MCP tool result into a fantasy tool response.
+// fantasy permits one media payload per response, so only the first eligible
+// binary block is kept alongside the text. Callers apply redaction and size
+// limits.
+func ConvertCallResult(
 	result *mcp.CallToolResult,
 ) fantasy.ToolResponse {
 	if result == nil {
@@ -902,7 +1413,7 @@ func convertCallResult(
 		case *mcp.ImageContent:
 			// The SDK decodes base64 payloads during unmarshal, so
 			// Data is raw bytes.
-			if binaryResult == nil {
+			if binaryResult == nil && len(c.Data) > 0 && c.MIMEType != "" {
 				r := fantasy.ToolResponse{
 					Type:      "image",
 					Data:      c.Data,
@@ -912,7 +1423,7 @@ func convertCallResult(
 				binaryResult = &r
 			}
 		case *mcp.AudioContent:
-			if binaryResult == nil {
+			if binaryResult == nil && len(c.Data) > 0 && c.MIMEType != "" {
 				r := fantasy.ToolResponse{
 					Type:      "media",
 					Data:      c.Data,
@@ -931,7 +1442,7 @@ func convertCallResult(
 					"[embedded resource with no contents]",
 				)
 			case c.Resource.Blob != nil:
-				if binaryResult == nil {
+				if binaryResult == nil && len(c.Resource.Blob) > 0 && c.Resource.MIMEType != "" {
 					blobType := "media"
 					if strings.HasPrefix(c.Resource.MIMEType, "image/") {
 						blobType = "image"
@@ -940,6 +1451,7 @@ func convertCallResult(
 						Type:      blobType,
 						Data:      c.Resource.Blob,
 						MediaType: c.Resource.MIMEType,
+						Filename:  resourceFilename(c.Resource.URI, c.Resource.MIMEType),
 						IsError:   result.IsError,
 					}
 					binaryResult = &res
@@ -982,19 +1494,55 @@ func convertCallResult(
 		}
 	}
 
-	// Prefer text content. Only fall back to binary when no
-	// text was collected.
-	if len(textParts) > 0 {
-		resp := fantasy.NewTextResponse(
-			strings.Join(textParts, "\n"),
-		)
-		resp.IsError = result.IsError
-		return resp
-	}
 	if binaryResult != nil {
+		binaryResult.Content = strings.Join(textParts, "\n")
 		return *binaryResult
 	}
-	return fantasy.NewTextResponse("")
+	resp := fantasy.NewTextResponse(strings.Join(textParts, "\n"))
+	resp.IsError = result.IsError
+	return resp
+}
+
+// resourceFilename returns the last element of an MCP resource URI path,
+// with the canonical extension of mediaType appended when the name's own
+// extension does not map to mediaType, because providers such as OpenAI
+// detect the file type from the extension. The name follows the rule for
+// uploaded file names, chatfiles.NormalizeStoredFileName, but truncation
+// shortens only the stem so that the extension stays. It returns "" when
+// the URI does not name a file or mediaType has no known extension.
+func resourceFilename(uri, mediaType string) string {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return ""
+	}
+	name := path.Base(u.Path)
+	if name == "." || name == "/" {
+		return ""
+	}
+	baseType, _, err := mime.ParseMediaType(mediaType)
+	if err != nil {
+		return ""
+	}
+	ext := path.Ext(name)
+	// TypeByExtension adds a charset parameter to text types.
+	if extType, _, err := mime.ParseMediaType(mime.TypeByExtension(ext)); err == nil && extType == baseType {
+		name = strings.TrimSuffix(name, ext)
+	} else if baseType == "application/pdf" {
+		ext = ".pdf"
+	} else {
+		exts, err := mime.ExtensionsByType(baseType)
+		if err != nil || len(exts) == 0 {
+			return ""
+		}
+		ext = exts[0]
+	}
+	// NormalizeStoredFileName returns valid UTF-8, so ToValidUTF8 drops only
+	// a rune that the cut splits.
+	stem := chatfiles.NormalizeStoredFileName(name)
+	if limit := chatfiles.MaxStoredFileNameBytes - len(ext); len(stem) > limit {
+		stem = strings.ToValidUTF8(stem[:limit], "")
+	}
+	return stem + ext
 }
 
 // RefreshResult contains the outcome of an OAuth2 token refresh
@@ -1054,10 +1602,29 @@ func RefreshFailureReason(err error) string {
 	return reason
 }
 
+func oauth2Token(tok database.MCPServerUserToken) *oauth2.Token {
+	t := &oauth2.Token{
+		AccessToken:  tok.AccessToken,
+		RefreshToken: tok.RefreshToken,
+		TokenType:    tok.TokenType,
+	}
+	if tok.Expiry.Valid {
+		t.Expiry = tok.Expiry.Time
+	}
+	return t
+}
+
+// UserTokenExpired reports whether tok's expiry has passed or falls inside
+// oauth2's 10 s expiry delta, which is when RefreshUserToken refreshes it.
+func UserTokenExpired(tok database.MCPServerUserToken) bool {
+	return tok.Expiry.Valid && !oauth2Token(tok).Valid()
+}
+
 // RefreshOAuth2Token checks whether the given MCP user token is
 // expired (or within 10 seconds of expiry) and refreshes it using
-// the OAuth2 credentials from the server config. If the token is
-// still valid, no network call is made and Refreshed is false.
+// the OAuth2 credentials from the server config, sending the config's
+// RFC 8707 resource indicator when set. If the token is still valid,
+// no network call is made and Refreshed is false.
 //
 // The caller is responsible for persisting the result when
 // Refreshed is true.
@@ -1067,21 +1634,43 @@ func RefreshOAuth2Token(
 	cfg database.MCPServerConfig,
 	tok database.MCPServerUserToken,
 ) (RefreshResult, error) {
-	oauth2Cfg := &oauth2.Config{
-		ClientID:     cfg.OAuth2ClientID,
-		ClientSecret: cfg.OAuth2ClientSecret,
-		Endpoint: oauth2.Endpoint{
-			TokenURL: cfg.OAuth2TokenURL,
-		},
+	oldToken := oauth2Token(tok)
+	// Valid uses a 10-second expiry window, so tokens about to
+	// expire are also refreshed proactively.
+	if oldToken.Valid() {
+		return RefreshResult{
+			AccessToken:  tok.AccessToken,
+			RefreshToken: tok.RefreshToken,
+			TokenType:    tok.TokenType,
+			Expiry:       oldToken.Expiry,
+		}, nil
+	}
+	if tok.RefreshToken == "" {
+		return RefreshResult{}, xerrors.New("refresh oauth2 token: token expired and refresh token is not set")
 	}
 
-	oldToken := &oauth2.Token{
-		AccessToken:  tok.AccessToken,
-		RefreshToken: tok.RefreshToken,
-		TokenType:    tok.TokenType,
+	params := url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {tok.RefreshToken},
 	}
-	if tok.Expiry.Valid {
-		oldToken.Expiry = tok.Expiry.Time
+	if cfg.OAuth2Resource != "" {
+		params.Set("resource", cfg.OAuth2Resource)
+	}
+	// oauth2.Config cannot add parameters to refresh requests. The
+	// clientcredentials token source sends EndpointParams verbatim,
+	// allows overriding grant_type, and shares oauth2.Config's token
+	// request code: auth style detection, *oauth2.RetrieveError, and
+	// keeping the request's refresh_token when the response omits it.
+	refreshCfg := &clientcredentials.Config{
+		ClientID:       cfg.OAuth2ClientID,
+		ClientSecret:   cfg.OAuth2ClientSecret,
+		TokenURL:       cfg.OAuth2TokenURL,
+		EndpointParams: params,
+	}
+	// A public client authenticates with client_id alone (method "none"),
+	// so do not probe with an empty Basic password first.
+	if cfg.OAuth2ClientSecret == "" {
+		refreshCfg.AuthStyle = oauth2.AuthStyleInParams
 	}
 
 	// Cap the refresh HTTP call so a stalled token endpoint
@@ -1096,10 +1685,7 @@ func RefreshOAuth2Token(
 	refreshClient.CheckRedirect = safedial.CheckSameOriginRedirect
 	refreshCtx = context.WithValue(refreshCtx, oauth2.HTTPClient, &refreshClient)
 
-	// TokenSource automatically refreshes expired tokens. It
-	// uses a 10-second expiry window, so tokens about to expire
-	// are also refreshed proactively.
-	newToken, err := oauth2Cfg.TokenSource(refreshCtx, oldToken).Token()
+	newToken, err := refreshCfg.Token(refreshCtx)
 	if err != nil {
 		return RefreshResult{}, xerrors.Errorf("refresh oauth2 token: %w", err)
 	}
@@ -1117,6 +1703,178 @@ func RefreshOAuth2Token(
 		Expiry:       newToken.Expiry,
 		Refreshed:    refreshed,
 	}, nil
+}
+
+// refreshSaveTimeout bounds the claimant's save of the provider's
+// response.
+const refreshSaveTimeout = 5 * time.Second
+
+// refreshLease is when a refresh claim lapses if its claimant never ends
+// it, for example because it crashed. It covers the provider call that
+// RefreshOAuth2Token bounds with connectTimeout and the save that
+// refreshSaveTimeout bounds, with a margin for the round trips around
+// them, so a claim does not lapse before its result lands.
+const refreshLease = connectTimeout + refreshSaveTimeout + 5*time.Second
+
+// refreshPollInterval is how often a refresher that lost the claim
+// re-reads the token while it waits for the claimant.
+const refreshPollInterval = 250 * time.Millisecond
+
+// RefreshUserToken refreshes tok when it expires within 10 seconds and
+// returns the row the caller should use. Authorization servers rotate
+// refresh tokens and may revoke the whole grant when a spent one comes
+// back, so concurrent callers must spend each refresh token once. A
+// caller first claims the row (ClaimMCPServerUserTokenRefresh), calls the
+// provider with no transaction open, and persists against its claim.
+// A caller that loses the claim re-reads the row until the claim ends and
+// then uses the row as it is, so it makes or waits for at most one
+// provider call.
+//
+// ctx must allow reading the token; writes run as the token owner. A
+// transient provider failure is logged and returns the current row with
+// a nil error, so a returned error is a database error or ctx's. A
+// deleted row comes back as tok without credentials.
+func RefreshUserToken(
+	ctx context.Context,
+	logger slog.Logger,
+	clock quartz.Clock,
+	store database.Store,
+	httpClient *http.Client,
+	cfg database.MCPServerConfig,
+	tok database.MCPServerUserToken,
+) (database.MCPServerUserToken, error) {
+	if cfg.AuthType != "oauth2" {
+		return tok, nil
+	}
+	logger = logger.With(slog.F("server_slug", cfg.Slug), slog.F("user_id", tok.UserID))
+	ownerCtx := dbauthz.AsChatdTokenOwner(ctx, tok.UserID)
+	waited := false
+	for {
+		if tok.RefreshToken == "" || tok.OauthRefreshFailureReason != "" || oauth2Token(tok).Valid() {
+			return tok, nil
+		}
+		claimedAt, err := store.ClaimMCPServerUserTokenRefresh(ownerCtx, database.ClaimMCPServerUserTokenRefreshParams{
+			ID:           tok.ID,
+			UpdatedAt:    tok.UpdatedAt,
+			LeaseSeconds: refreshLease.Seconds(),
+		})
+		if err == nil {
+			tok.UpdatedAt = claimedAt
+			return refreshClaimedUserToken(ctx, ownerCtx, logger, store, httpClient, cfg, tok)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return tok, xerrors.Errorf("claim MCP oauth2 token refresh: %w", err)
+		}
+		cur, err := currentUserToken(ctx, store, tok)
+		if err != nil {
+			return cur, err
+		}
+		sameVersion := cur.UpdatedAt.Equal(tok.UpdatedAt)
+		if waited && !sameVersion {
+			// The claim this caller waited on ended. A claimant that got no
+			// token leaves the stored one, which this call uses rather than
+			// claiming again.
+			return cur, nil
+		}
+		// A deleted row also comes back with tok's version, but without
+		// credentials.
+		if sameVersion && cur.RefreshToken != "" {
+			// Another refresher holds a live claim on this version.
+			waited = true
+			timer := clock.NewTimer(refreshPollInterval, "RefreshUserToken", "poll")
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return cur, ctx.Err()
+			case <-timer.C:
+			}
+		}
+		tok = cur
+	}
+}
+
+func refreshClaimedUserToken(
+	ctx, ownerCtx context.Context,
+	logger slog.Logger,
+	store database.Store,
+	httpClient *http.Client,
+	cfg database.MCPServerConfig,
+	tok database.MCPServerUserToken,
+) (database.MCPServerUserToken, error) {
+	// The provider call and the save outlive a canceled caller: the
+	// provider may have spent the refresh token, and only the saved
+	// response keeps the grant. RefreshOAuth2Token bounds the call.
+	result, err := RefreshOAuth2Token(context.WithoutCancel(ctx), httpClient, cfg, tok)
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ownerCtx), refreshSaveTimeout)
+	defer cancel()
+	var out database.MCPServerUserToken
+	switch {
+	case err != nil && !IsPermanentRefreshError(err):
+		logger.Warn(ctx, "failed to refresh MCP oauth2 token", slog.Error(err))
+		// End the claim now: the next call may retry at once, and callers
+		// waiting on it go on with the stored token.
+		err = store.ReleaseMCPServerUserTokenRefresh(saveCtx, database.ReleaseMCPServerUserTokenRefreshParams{
+			ID:        tok.ID,
+			UpdatedAt: tok.UpdatedAt,
+		})
+		if err != nil {
+			logger.Warn(ctx, "failed to release MCP oauth2 token refresh claim", slog.Error(err))
+		}
+		return tok, nil
+	case err != nil:
+		logger.Warn(ctx, "mcp oauth2 grant permanently unusable, marking token for reconnect", slog.Error(err))
+		out, err = store.MarkMCPServerUserTokenRefreshFailure(saveCtx, database.MarkMCPServerUserTokenRefreshFailureParams{
+			ID:                        tok.ID,
+			UpdatedAt:                 tok.UpdatedAt,
+			OauthRefreshFailureReason: RefreshFailureReason(err),
+		})
+	default:
+		// Persist every successful response, even one that repeats the
+		// access token: the refresh token or expiry may have changed, and
+		// the write ends the claim.
+		logger.Info(ctx, "refreshed MCP oauth2 token")
+		var expiry sql.NullTime
+		if !result.Expiry.IsZero() {
+			expiry = sql.NullTime{Time: result.Expiry, Valid: true}
+		}
+		out, err = store.UpdateMCPServerUserTokenFromRefresh(saveCtx, database.UpdateMCPServerUserTokenFromRefreshParams{
+			ID:                tok.ID,
+			UpdatedAt:         tok.UpdatedAt,
+			AccessToken:       result.AccessToken,
+			AccessTokenKeyID:  sql.NullString{},
+			RefreshToken:      result.RefreshToken,
+			RefreshTokenKeyID: sql.NullString{},
+			TokenType:         result.TokenType,
+			Expiry:            expiry,
+		})
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		// A re-authentication or disconnect, which does not claim the row,
+		// replaced it during the provider call and wins.
+		return currentUserToken(ctx, store, tok)
+	}
+	if err != nil {
+		return tok, xerrors.Errorf("persist MCP oauth2 token refresh: %w", err)
+	}
+	return out, nil
+}
+
+// currentUserToken re-reads the owner's token for tok's server, which a
+// reconnect may have replaced with a new row, and returns tok without
+// credentials when there is none.
+func currentUserToken(ctx context.Context, store database.Store, tok database.MCPServerUserToken) (database.MCPServerUserToken, error) {
+	row, err := store.GetMCPServerUserToken(ctx, database.GetMCPServerUserTokenParams{
+		MCPServerConfigID: tok.MCPServerConfigID,
+		UserID:            tok.UserID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		tok.AccessToken, tok.RefreshToken, tok.Expiry = "", "", sql.NullTime{}
+		return tok, nil
+	}
+	if err != nil {
+		return tok, xerrors.Errorf("get MCP oauth2 token: %w", err)
+	}
+	return row, nil
 }
 
 // RevokeOAuth2Token revokes the user's token at the provider's RFC 7009

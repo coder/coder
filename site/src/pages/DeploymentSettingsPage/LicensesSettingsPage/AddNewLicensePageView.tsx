@@ -1,7 +1,5 @@
 import { ChevronLeftIcon } from "lucide-react";
-import type { FC } from "react";
 import { Link as RouterLink } from "react-router";
-import { toast } from "sonner";
 import { getErrorDetail } from "#/api/errors";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -12,6 +10,7 @@ import {
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
 import { Textarea } from "#/components/Textarea/Textarea";
+import { toast } from "#/components/Toaster/toast";
 import { Fieldset } from "../Fieldset";
 import { DividerWithText } from "./DividerWithText";
 
@@ -21,7 +20,7 @@ type AddNewLicenseProps = {
 	savingLicenseError?: unknown;
 };
 
-export const AddNewLicensePageView: FC<AddNewLicenseProps> = ({
+export const AddNewLicensePageView: React.FC<AddNewLicenseProps> = ({
 	onSaveLicenseKey,
 	isSavingLicense,
 	savingLicenseError,
@@ -51,7 +50,7 @@ export const AddNewLicensePageView: FC<AddNewLicenseProps> = ({
 
 	return (
 		<>
-			<div className="flex flex-row gap-4 items-baseline justify-between">
+			<div className="flex gap-4 items-baseline justify-between">
 				<SettingsHeader>
 					<SettingsHeaderTitle>Add a license</SettingsHeaderTitle>
 					<SettingsHeaderDescription>
@@ -62,7 +61,7 @@ export const AddNewLicensePageView: FC<AddNewLicenseProps> = ({
 				<Button asChild variant="outline">
 					<RouterLink to="/deployment/licenses">
 						<ChevronLeftIcon />
-						All Licenses
+						All licenses
 					</RouterLink>
 				</Button>
 			</div>
@@ -72,8 +71,8 @@ export const AddNewLicensePageView: FC<AddNewLicenseProps> = ({
 			<FileUpload
 				isUploading={isUploading}
 				onUpload={onUpload}
-				removeLabel="Remove File"
-				title="Upload Your License"
+				removeLabel="Remove file"
+				title="Upload your license"
 				description="Select a text file that contains your license key."
 			/>
 
@@ -81,7 +80,7 @@ export const AddNewLicensePageView: FC<AddNewLicenseProps> = ({
 				<DividerWithText>or</DividerWithText>
 
 				<Fieldset
-					title="Paste Your License"
+					title="Paste your license"
 					onSubmit={(e) => {
 						e.preventDefault();
 
@@ -94,7 +93,7 @@ export const AddNewLicensePageView: FC<AddNewLicenseProps> = ({
 					}}
 					button={
 						<Button type="submit" disabled={isSavingLicense}>
-							Upload License
+							Upload license
 						</Button>
 					}
 				>

@@ -17,14 +17,14 @@ const DialogPortal = DialogPrimitive.Portal;
 export const DialogClose = DialogPrimitive.Close;
 
 const DialogOverlay: React.FC<
-	React.ComponentPropsWithRef<typeof DialogPrimitive.Overlay>
+	React.ComponentProps<typeof DialogPrimitive.Overlay>
 > = ({ className, ...props }) => {
 	return (
 		<DialogPrimitive.Overlay
 			className={cn(
-				`fixed inset-0 z-50 bg-overlay
-			data-[state=open]:animate-in data-[state=closed]:animate-out
-			data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0`,
+				"fixed inset-0 z-50 bg-overlay ease-out-strong",
+				"data-[state=open]:animate-in data-[state=closed]:animate-out",
+				"data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
 				className,
 			)}
 			{...props}
@@ -33,28 +33,24 @@ const DialogOverlay: React.FC<
 };
 
 const dialogVariants = cva(
-	`fixed left-[50%] top-[50%] z-50 grid max-h-[90vh] w-full max-w-lg gap-6 overflow-y-auto
-	border border-solid bg-surface-primary p-8 shadow-lg duration-200 sm:rounded-lg
-	-translate-1/2 outline-hidden
-	data-[state=open]:animate-in data-[state=closed]:animate-out
-	data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0
-	data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95`,
+	cn(
+		"fixed left-[50%] top-[50%] z-50 grid max-h-[90vh] w-full max-w-lg gap-6 overflow-y-auto",
+		"border bg-surface-primary p-8 shadow-lg duration-200 ease-out-strong sm:rounded-lg",
+		"-translate-1/2 outline-hidden",
+		"data-[state=open]:animate-in data-[state=closed]:animate-out",
+		"data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+		"data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+	),
 	{
 		variants: {
 			variant: {
-				default: "border-border-primary",
 				destructive: "border-border-destructive",
 			},
-		},
-		defaultVariants: {
-			variant: "default",
 		},
 	},
 );
 
-type DialogContentProps = React.ComponentPropsWithRef<
-	typeof DialogPrimitive.Content
-> &
+type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
 	VariantProps<typeof dialogVariants>;
 
 export const DialogContent: React.FC<DialogContentProps> = ({
@@ -76,7 +72,7 @@ export const DialogContent: React.FC<DialogContentProps> = ({
 	);
 };
 
-export const DialogHeader: React.FC<React.ComponentPropsWithRef<"div">> = ({
+export const DialogHeader: React.FC<React.ComponentProps<"div">> = ({
 	className,
 	...props
 }) => {
@@ -91,7 +87,7 @@ export const DialogHeader: React.FC<React.ComponentPropsWithRef<"div">> = ({
 	);
 };
 
-export const DialogFooter: React.FC<React.ComponentPropsWithRef<"div">> = ({
+export const DialogFooter: React.FC<React.ComponentProps<"div">> = ({
 	className,
 	...props
 }) => {
@@ -169,7 +165,7 @@ export const DialogActions: React.FC<DialogActionsProps> = ({
 };
 
 export const DialogTitle: React.FC<
-	React.ComponentPropsWithRef<typeof DialogPrimitive.Title>
+	React.ComponentProps<typeof DialogPrimitive.Title>
 > = ({ className, ...props }) => {
 	return (
 		<DialogPrimitive.Title
@@ -183,7 +179,7 @@ export const DialogTitle: React.FC<
 };
 
 export const DialogDescription: React.FC<
-	React.ComponentPropsWithRef<typeof DialogPrimitive.Description>
+	React.ComponentProps<typeof DialogPrimitive.Description>
 > = ({ className, ...props }) => {
 	return (
 		<DialogPrimitive.Description

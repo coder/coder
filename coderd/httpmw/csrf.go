@@ -40,34 +40,36 @@ func CSRF(cookieCfg codersdk.HTTPCookieConfig) func(next http.Handler) http.Hand
 			http.Error(w, "Something is wrong with your CSRF token. Please refresh the page. If this error persists, try clearing your cookies.", http.StatusBadRequest)
 		}))
 
-		mw.ExemptRegexp(regexp.MustCompile("/api/v2/users/first"))
-
 		// Exempt all requests that do not require CSRF protection.
 		// All GET requests are exempt by default.
 		mw.ExemptPath("/api/v2/csp/reports")
 
-		// This should not be required?
-		mw.ExemptRegexp(regexp.MustCompile("/api/v2/users/first"))
-
+		// nosurf matches these as unanchored regular expressions, so each
+		// one must start with ^ and end with $ or (/|$). An unanchored
+		// pattern such as "derp/*" exempted every path containing "derp",
+		// including usernames, and an exempt request skips the origin
+		// check as well as the token check.
+		mw.ExemptRegexp(regexp.MustCompile(`^/api/v2/users/first$`))
 		// Agent authenticated routes
-		mw.ExemptRegexp(regexp.MustCompile("api/v2/workspaceagents/me/*"))
-		mw.ExemptRegexp(regexp.MustCompile("api/v2/workspaceagents/*"))
+		mw.ExemptRegexp(regexp.MustCompile(`^/api/v2/workspaceagents/me(/|$)`))
+		mw.ExemptRegexp(regexp.MustCompile(`^/api/v2/workspaceagents/(aws|azure|google)-instance-identity$`))
 		// Workspace Proxy routes
-		mw.ExemptRegexp(regexp.MustCompile("api/v2/workspaceproxies/me/*"))
+		mw.ExemptRegexp(regexp.MustCompile(`^/api/v2/workspaceproxies/me(/|$)`))
 		// Derp routes
-		mw.ExemptRegexp(regexp.MustCompile("derp/*"))
-		// Scim
-		mw.ExemptRegexp(regexp.MustCompile("api/v2/scim/*"))
-		// Provisioner daemon routes
-		mw.ExemptRegexp(regexp.MustCompile("/organizations/[^/]+/provisionerdaemons/*"))
+		mw.ExemptRegexp(regexp.MustCompile(`^/derp(/|$)`))
 
 		mw.ExemptFunc(func(r *http.Request) bool {
+			// The router collapses repeated slashes before matching, so
+			// "/oauth2//authorize" reaches the authorize handler. Check the
+			// same path so a stray slash cannot skip CSRF.
+			path := repeatedSlashesRe.ReplaceAllString(r.URL.Path, "/")
+
 			// Enforce CSRF on API routes and the OAuth2 authorize
 			// endpoint. The authorize endpoint serves a browser consent
 			// form whose POST must be CSRF-protected to prevent
 			// cross-site authorization code theft (coder/security#121).
-			if !strings.HasPrefix(r.URL.Path, "/api") &&
-				!strings.HasPrefix(r.URL.Path, "/oauth2/authorize") {
+			if !strings.HasPrefix(path, "/api") &&
+				!strings.HasPrefix(path, "/oauth2/authorize") {
 				return true
 			}
 

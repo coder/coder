@@ -1,4 +1,4 @@
-import { type FC, useId, useState } from "react";
+import { useId, useState } from "react";
 import {
 	type ShareableWorkspaceOwners,
 	ShareableWorkspaceOwnerses,
@@ -22,7 +22,9 @@ type WorkspaceSharingSectionProps = {
 	isTogglingWorkspaceSharing: boolean;
 };
 
-export const WorkspaceSharingSection: FC<WorkspaceSharingSectionProps> = ({
+export const WorkspaceSharingSection: React.FC<
+	WorkspaceSharingSectionProps
+> = ({
 	organizationId,
 	workspaceSharingGloballyDisabled,
 	shareableWorkspaceOwners,
@@ -41,7 +43,7 @@ export const WorkspaceSharingSection: FC<WorkspaceSharingSectionProps> = ({
 		<>
 			<HorizontalForm className="mt-12">
 				<FormSection
-					title="Workspace Sharing"
+					title="Workspace sharing"
 					description="Control whether workspace owners can share their workspaces."
 				>
 					<div className="flex flex-col gap-2">

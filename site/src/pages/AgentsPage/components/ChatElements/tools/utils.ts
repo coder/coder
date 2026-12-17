@@ -1,15 +1,38 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import * as Diff from "diff";
 import * as Yup from "yup";
+import {
+	DIFFS_GIT_COLOR_CSS,
+	DIFFS_GIT_COLOR_STYLE,
+} from "#/components/SyntaxHighlighter/diffsGitColors";
 import { parseDiffString, stampCacheKey } from "../../DiffViewer/parseDiff";
 import { asRecord, asString, isValid } from "../runtimeTypeUtils";
 
 export type ToolStatus = "completed" | "error" | "running";
 
-export interface EditFilesFileEntry {
+/**
+ * Scrolls a log viewport to its newest line if the reader was at the end
+ * before the new lines landed. Returns the scrollHeight for the next call.
+ * It sets scrollTop directly: scrollIntoView also scrolls the chat transcript.
+ */
+export const followLogEnd = (
+	viewport: Pick<Element, "scrollTop" | "clientHeight" | "scrollHeight"> | null,
+	previousScrollHeight: number,
+): number => {
+	if (!viewport) {
+		return 0;
+	}
+	// 8px matches the message scroller's end threshold.
+	if (viewport.scrollTop + viewport.clientHeight >= previousScrollHeight - 8) {
+		viewport.scrollTop = viewport.scrollHeight;
+	}
+	return viewport.scrollHeight;
+};
+
+export type EditFilesFileEntry = {
 	path: string;
 	edits: Array<{ search: string; replace: string }>;
-}
+};
 
 // Validates that the edit has at least the shape of an object with
 // string-typed text fields. Accepts both current field names
@@ -53,55 +76,6 @@ export const formatModelIntentLabel = (
 	}
 	return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 };
-
-const trailingDurationPattern =
-	/(^|\s+)for\s+\d+(?:\.\d+)?\s*(?:ms|s|m|h)\s*$/i;
-
-export const sanitizeExecuteModelIntent = (
-	modelIntent: string | undefined,
-	command: string,
-): string => {
-	const label = formatModelIntentLabel(modelIntent);
-	const withoutCommand = stripRedundantUsingSuffix(label, command);
-	return stripTrailingDuration(withoutCommand);
-};
-
-const stripRedundantUsingSuffix = (label: string, command: string): string => {
-	const usingMatches = Array.from(label.matchAll(/(^|\s+)using\s+/gi));
-	for (let i = usingMatches.length - 1; i >= 0; i--) {
-		const match = usingMatches[i];
-		if (match.index === undefined) {
-			continue;
-		}
-
-		const suffix = stripTrailingDuration(
-			label.slice(match.index + match[0].length),
-		);
-		if (isCommandReference(suffix, command)) {
-			return label.slice(0, match.index).trim();
-		}
-	}
-	return label;
-};
-
-const stripTrailingDuration = (label: string): string =>
-	label.replace(trailingDurationPattern, "").trim();
-
-const isCommandReference = (value: string, command: string): boolean => {
-	const normalizedValue = normalizeCommandReference(value);
-	const normalizedCommand = normalizeCommandReference(command);
-	if (!normalizedValue || !normalizedCommand) {
-		return false;
-	}
-	return (
-		normalizedValue === normalizedCommand ||
-		normalizedCommand.startsWith(`${normalizedValue} `) ||
-		normalizedValue.startsWith(`${normalizedCommand} `)
-	);
-};
-
-const normalizeCommandReference = (value: string): string =>
-	value.trim().toLowerCase().replace(/\s+/g, " ");
 
 const roundToTenths = (value: number): number => Number(value.toFixed(1));
 
@@ -158,6 +132,10 @@ export const mapSubagentStatusToToolStatus = (
 	subagentStatus: string,
 	fallback: ToolStatus,
 ): ToolStatus => {
+	// A failed call stays failed even if its child keeps running or later succeeds.
+	if (fallback === "error") {
+		return "error";
+	}
 	const normalized = normalizeStatus(subagentStatus);
 	if (!normalized) {
 		return fallback;
@@ -175,6 +153,7 @@ export const mapSubagentStatusToToolStatus = (
 	switch (normalized) {
 		case "waiting":
 		case "terminated":
+		case "paused":
 			return "completed";
 		case "error":
 			return "error";
@@ -183,20 +162,45 @@ export const mapSubagentStatusToToolStatus = (
 	}
 };
 
+/** JSON.parse that returns undefined for invalid JSON. */
+const parseJSON = (text: string): unknown => {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return undefined;
+	}
+};
+
 export const parseArgs = (args: unknown): Record<string, unknown> | null => {
 	if (!args) {
 		return null;
 	}
-	if (typeof args === "string") {
-		try {
-			const parsed = JSON.parse(args);
-			return asRecord(parsed);
-		} catch {
-			return null;
-		}
-	}
-	return asRecord(args);
+	return asRecord(typeof args === "string" ? parseJSON(args) : args);
 };
+
+/**
+ * Parses value, or its JSON encoding, as an array whose items all pass
+ * parseItem. Returns null otherwise. The JSON form exists because the
+ * generated tool-call args type is a string map, so typed fixtures
+ * encode arrays.
+ */
+export const parseArray = <T>(
+	value: unknown,
+	parseItem: (item: unknown) => T | null,
+): T[] | null => {
+	const array = typeof value === "string" ? parseJSON(value) : value;
+	if (!Array.isArray(array)) {
+		return null;
+	}
+	const items = array.map(parseItem);
+	return items.every((item): item is T => item !== null) ? items : null;
+};
+
+/** Trimmed, non-empty strings of a string array, or null for other values. */
+export const parseStringList = (value: unknown): string[] | null =>
+	parseArray(value, (item) =>
+		typeof item === "string" ? item.trim() : null,
+	)?.filter(Boolean) ?? null;
 
 const getToolInputPayload = (args: unknown): unknown => {
 	const rec = asRecord(args);
@@ -247,6 +251,28 @@ export const formatToolInput = (args: unknown): string | null => {
 		}
 	}
 	return isEmptyObjectOrArray(input) ? null : formatValue(input);
+};
+
+export type MediaToolResult = {
+	data: string;
+	mimeType: string;
+	text: string;
+};
+
+/** Parses a tool result the server flagged with is_media. */
+export const parseMediaToolResult = (
+	result: unknown,
+): MediaToolResult | null => {
+	const rec = asRecord(result);
+	if (
+		!rec ||
+		typeof rec.data !== "string" ||
+		typeof rec.mime_type !== "string"
+	) {
+		return null;
+	}
+	const mimeType = rec.mime_type.split(";")[0].trim().toLowerCase();
+	return { data: rec.data, mimeType, text: asString(rec.text) };
 };
 
 export const formatResultOutput = (result: unknown): string | null => {
@@ -325,6 +351,7 @@ export const SEPARATOR_CSS = [
 export const diffViewerCSS = [
 	"pre, [data-line]:not([data-line-type='change-addition']):not([data-line-type='change-deletion']) { background-color: transparent !important; }",
 	SEPARATOR_CSS,
+	DIFFS_GIT_COLOR_CSS,
 ].join(" ");
 
 // Theme-aware option factories shared across tool renderers.
@@ -400,66 +427,11 @@ export const DIFFS_FONT_STYLE = {
 	"--diffs-header-font-family": '"Geist Variable", system-ui, sans-serif',
 	"--diffs-font-size": "11px",
 	"--diffs-line-height": "1.5",
-	"--diffs-addition-color-override": "hsl(var(--git-added))",
-	"--diffs-deletion-color-override": "hsl(var(--git-deleted))",
-	"--diffs-bg-addition-override": "hsl(var(--surface-git-added))",
-	"--diffs-bg-deletion-override": "hsl(var(--surface-git-deleted))",
-	"--diffs-bg-addition-number-override": "hsl(var(--surface-git-added))",
-	"--diffs-bg-deletion-number-override": "hsl(var(--surface-git-deleted))",
+	...DIFFS_GIT_COLOR_STYLE,
 	"--diffs-bg-selection-override": "hsl(var(--content-link) / 0.08)",
 	"--diffs-bg-selection-number-override": "hsl(var(--content-link) / 0.13)",
 	"--diffs-selection-number-fg": "hsl(var(--content-link))",
 	"--diffs-gap-style": "1px solid hsl(var(--border-default))",
-};
-
-/**
- * Checks whether a tool result should be rendered as a syntax-highlighted
- * file viewer. Returns the file path, content, and whether the header
- * should be hidden.
- */
-export const getFileContentForViewer = (
-	toolName: string,
-	args: unknown,
-	result: unknown,
-): {
-	path: string;
-	content: string;
-	disableHeader?: boolean;
-	disableLineNumbers?: boolean;
-} | null => {
-	if (toolName === "execute") {
-		const rec = asRecord(result);
-		if (!rec) {
-			return null;
-		}
-		const output = asString(rec.output).trim();
-		if (!output) {
-			return null;
-		}
-		return {
-			path: "output.sh",
-			content: output,
-			disableHeader: true,
-			disableLineNumbers: true,
-		};
-	}
-	if (toolName !== "read_file") {
-		return null;
-	}
-	const parsed = parseArgs(args);
-	const path = parsed ? asString(parsed.path).trim() : "";
-	if (!path) {
-		return null;
-	}
-	const rec = asRecord(result);
-	if (!rec) {
-		return null;
-	}
-	const content = asString(rec.content).trim();
-	if (!content) {
-		return null;
-	}
-	return { path, content };
 };
 
 /**
@@ -509,9 +481,6 @@ export const getWriteFileDiff = (
 	}
 	return buildWriteFileDiff(path, content);
 };
-
-/** Height for the collapsed report preview (~3 lines of rendered markdown). */
-export const COLLAPSED_REPORT_HEIGHT = 72;
 
 /**
  * Parses the args of an edit_files tool call into a typed array
@@ -599,10 +568,10 @@ const snippetLineCount = (snippet: string): number =>
  * the caller-supplied path (pre-symlink resolution). `diff` is a
  * unified-diff string, possibly empty for no-op edits.
  */
-interface ServerEditResult {
+type ServerEditResult = {
 	path: string;
 	diff: string;
-}
+};
 
 /**
  * Parses the structured `files` array from an edit_files tool

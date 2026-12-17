@@ -1,60 +1,35 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import type { FC, PropsWithChildren } from "react";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	chatEntityKey,
-	chatMessagesKey,
 	chatPromptsKey,
 	chatsByWorkspace,
 } from "#/api/queries/chats";
 import { getWorkspaceQuotaQueryKey } from "#/api/queries/workspaceQuota";
 import { workspacesQueryKeyPrefix } from "#/api/queries/workspaces";
+import type * as TypesGen from "#/api/typesGenerated";
 import { createChatStore } from "./chatStore";
-import type { StreamState } from "./types";
 import { useChatToolInvalidations } from "./useChatToolInvalidations";
 
 const ORGANIZATION_NAME = "coder";
 const USERNAME = "alice";
 
-type ToolResultOverrides = Partial<StreamState["toolResults"][string]>;
-
-const createStreamState = (
+const toolResult = (
 	name: string,
-	id = "tool-1",
-	resultOverrides: ToolResultOverrides = {},
-): StreamState => ({
-	blocks: [],
-	toolCalls: {
-		[id]: {
-			id,
-			name,
-			args: {},
-		},
-	},
-	toolResults: {
-		[id]: {
-			id,
-			name,
-			isError: false,
-			...resultOverrides,
-		},
-	},
-	sources: [],
+	overrides: Partial<TypesGen.ChatToolResultPart> = {},
+): TypesGen.ChatToolResultPart => ({
+	type: "tool-result",
+	tool_call_id: "tool-1",
+	tool_name: name,
+	result: {},
+	...overrides,
 });
 
-const createTestStore = (initial: StreamState | null = null) => {
-	const store = createChatStore();
-	store.setStreamState(initial);
-
-	return {
-		store,
-		setStreamState: store.setStreamState,
-	};
-};
-
-const createWrapper = (queryClient: QueryClient): FC<PropsWithChildren> => {
+const createWrapper = (
+	queryClient: QueryClient,
+): React.FC<React.PropsWithChildren> => {
 	return ({ children }) => (
 		<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
 	);
@@ -82,7 +57,7 @@ describe("useChatToolInvalidations", () => {
 		organizationName?: string;
 		username?: string;
 	} = {}) => {
-		const { store, setStreamState } = createTestStore();
+		const store = createChatStore();
 		const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 		const result = renderHook(
 			(props: { chatID: string; organizationName: string; username: string }) =>
@@ -99,15 +74,15 @@ describe("useChatToolInvalidations", () => {
 		return {
 			...result,
 			invalidateSpy,
-			setStreamState,
+			applyMessagePart: store.applyMessagePart,
 		};
 	};
 
 	it("dispatches chat binding and workspace mutation invalidations on create_workspace completion", async () => {
-		const { invalidateSpy, setStreamState } = renderInvalidations();
+		const { invalidateSpy, applyMessagePart } = renderInvalidations();
 
 		await act(async () => {
-			setStreamState(createStreamState("create_workspace"));
+			applyMessagePart(toolResult("create_workspace"));
 		});
 
 		await waitFor(() => {
@@ -131,18 +106,14 @@ describe("useChatToolInvalidations", () => {
 
 	it("does not invalidate chat sub-resources on create_workspace completion", async () => {
 		queryClient.setQueryData(chatEntityKey("chat-1"), { id: "chat-1" });
-		queryClient.setQueryData(chatMessagesKey("chat-1"), {
-			pages: [],
-			pageParams: [],
-		});
 		queryClient.setQueryData(chatPromptsKey("chat-1"), { prompts: [] });
 		queryClient.setQueryData(chatsByWorkspace(["ws-1"]).queryKey, {
 			"ws-1": "chat-1",
 		});
-		const { setStreamState } = renderInvalidations();
+		const { applyMessagePart } = renderInvalidations();
 
 		await act(async () => {
-			setStreamState(createStreamState("create_workspace"));
+			applyMessagePart(toolResult("create_workspace"));
 		});
 
 		await waitFor(() => {
@@ -157,20 +128,16 @@ describe("useChatToolInvalidations", () => {
 			"by-workspace entry should be invalidated",
 		).toBe(true);
 		expect(
-			queryClient.getQueryState(chatMessagesKey("chat-1"))?.isInvalidated,
-			"messages entry should NOT be invalidated",
-		).not.toBe(true);
-		expect(
 			queryClient.getQueryState(chatPromptsKey("chat-1"))?.isInvalidated,
 			"prompts entry should NOT be invalidated",
 		).not.toBe(true);
 	});
 
 	it("dispatches workspace mutation invalidations on start_workspace completion", async () => {
-		const { invalidateSpy, setStreamState } = renderInvalidations();
+		const { invalidateSpy, applyMessagePart } = renderInvalidations();
 
 		await act(async () => {
-			setStreamState(createStreamState("start_workspace"));
+			applyMessagePart(toolResult("start_workspace"));
 		});
 
 		await waitFor(() => {
@@ -194,12 +161,10 @@ describe("useChatToolInvalidations", () => {
 	});
 
 	it("dispatches workspace mutation invalidations for errored workspace tools", async () => {
-		const { invalidateSpy, setStreamState } = renderInvalidations();
+		const { invalidateSpy, applyMessagePart } = renderInvalidations();
 
 		await act(async () => {
-			setStreamState(
-				createStreamState("stop_workspace", "tool-1", { isError: true }),
-			);
+			applyMessagePart(toolResult("stop_workspace", { is_error: true }));
 		});
 
 		await waitFor(() => {
@@ -218,12 +183,12 @@ describe("useChatToolInvalidations", () => {
 	});
 
 	it("invalidates workspace queries without quota when the quota key is incomplete", async () => {
-		const { invalidateSpy, setStreamState } = renderInvalidations({
+		const { invalidateSpy, applyMessagePart } = renderInvalidations({
 			organizationName: "",
 		});
 
 		await act(async () => {
-			setStreamState(createStreamState("create_workspace"));
+			applyMessagePart(toolResult("create_workspace"));
 		});
 
 		await waitFor(() => {
@@ -242,21 +207,20 @@ describe("useChatToolInvalidations", () => {
 	});
 
 	it("does not invalidate queries for tools without invalidation signals", async () => {
-		const { invalidateSpy, setStreamState } = renderInvalidations();
+		const { invalidateSpy, applyMessagePart } = renderInvalidations();
 
 		await act(async () => {
-			setStreamState(createStreamState("read_file"));
+			applyMessagePart(toolResult("read_file"));
 		});
 
 		expect(invalidateSpy).not.toHaveBeenCalled();
 	});
 
 	it("does not process the same tool call ID twice", async () => {
-		const { invalidateSpy, setStreamState } = renderInvalidations();
-		const streamState = createStreamState("create_workspace");
+		const { invalidateSpy, applyMessagePart } = renderInvalidations();
 
 		await act(async () => {
-			setStreamState(streamState);
+			applyMessagePart(toolResult("create_workspace"));
 		});
 
 		await waitFor(() => {
@@ -264,7 +228,7 @@ describe("useChatToolInvalidations", () => {
 		});
 
 		await act(async () => {
-			setStreamState(streamState);
+			applyMessagePart(toolResult("create_workspace"));
 		});
 
 		await waitFor(() => {
@@ -273,10 +237,10 @@ describe("useChatToolInvalidations", () => {
 	});
 
 	it("resets processed tool call IDs when chatID changes", async () => {
-		const { invalidateSpy, rerender, setStreamState } = renderInvalidations();
+		const { invalidateSpy, rerender, applyMessagePart } = renderInvalidations();
 
 		await act(async () => {
-			setStreamState(createStreamState("create_workspace"));
+			applyMessagePart(toolResult("create_workspace"));
 		});
 
 		await waitFor(() => {
@@ -290,7 +254,7 @@ describe("useChatToolInvalidations", () => {
 		});
 
 		await act(async () => {
-			setStreamState(createStreamState("create_workspace"));
+			applyMessagePart(toolResult("create_workspace"));
 		});
 
 		await waitFor(() => {
@@ -303,12 +267,13 @@ describe("useChatToolInvalidations", () => {
 	});
 
 	it("waits for completed tool results before invalidating", async () => {
-		const { invalidateSpy, setStreamState } = renderInvalidations();
+		const { invalidateSpy, applyMessagePart } = renderInvalidations();
 
 		await act(async () => {
-			setStreamState(
-				createStreamState("create_workspace", "tool-1", {
-					isStreaming: true,
+			applyMessagePart(
+				toolResult("create_workspace", {
+					result: undefined,
+					result_delta: "{",
 				}),
 			);
 		});
@@ -316,7 +281,7 @@ describe("useChatToolInvalidations", () => {
 		expect(invalidateSpy).not.toHaveBeenCalled();
 
 		await act(async () => {
-			setStreamState(createStreamState("create_workspace"));
+			applyMessagePart(toolResult("create_workspace"));
 		});
 
 		await waitFor(() => {
@@ -325,7 +290,7 @@ describe("useChatToolInvalidations", () => {
 	});
 
 	it("does nothing when streamState is null", () => {
-		const { store } = createTestStore(null);
+		const store = createChatStore();
 		const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
 		renderHook(

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -34,7 +35,8 @@ import (
 
 	"cloud.google.com/go/compute/metadata"
 	"github.com/go-chi/chi/v5"
-	"github.com/golang-jwt/jwt/v4"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/prometheus/client_golang/prometheus"
@@ -73,8 +75,10 @@ import (
 	"github.com/coder/coder/v2/coderd/files"
 	"github.com/coder/coder/v2/coderd/gitsshkey"
 	"github.com/coder/coder/v2/coderd/healthcheck"
+	"github.com/coder/coder/v2/coderd/healthcheck/health"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/jobreaper"
+	natspubsub "github.com/coder/coder/v2/coderd/nats"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
@@ -93,12 +97,11 @@ import (
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/workspacestats"
 	"github.com/coder/coder/v2/coderd/wsbuilder"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
-	natspubsub "github.com/coder/coder/v2/coderd/x/nats"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
+	"github.com/coder/coder/v2/codersdk/wsrelated"
 	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/provisionerd"
@@ -118,7 +121,10 @@ type Options struct {
 	// AccessURL denotes a custom access URL. By default we use the httptest
 	// server's URL. Setting this may result in unexpected behavior (especially
 	// with running agents).
-	AccessURL            *url.URL
+	AccessURL *url.URL
+	// SetupToken makes the server require this token to create the
+	// first user, as it does on a tunnel.
+	SetupToken           string
 	AppHostname          string
 	AWSCertificates      awsidentity.Certificates
 	Authorizer           rbac.Authorizer
@@ -156,14 +162,19 @@ type Options struct {
 	// OneTimePasscodeValidityPeriod specifies how long a one time passcode should be valid for.
 	OneTimePasscodeValidityPeriod time.Duration
 
+	// SeedAIModelPrices loads the embedded price book at startup, as in production.
+	// Most tests don't need to parse and upsert the entire book.
+	SeedAIModelPrices bool
 	// IncludeProvisionerDaemon when true means to start an in-memory provisionerD
 	IncludeProvisionerDaemon bool
-	ChatProviderAPIKeys      *chatprovider.ProviderAPIKeys
 	// ChatWorkerDisabled skips starting the chat daemon's background
 	// worker. Used in tests.
-	ChatWorkerDisabled          bool
-	ProvisionerDaemonVersion    string
-	ProvisionerDaemonTags       map[string]string
+	ChatWorkerDisabled       bool
+	ProvisionerDaemonVersion string
+	ProvisionerDaemonTags    map[string]string
+	// BackgroundStats starts the metrics cache and usage rolluper as in
+	// production. Setting either refresh interval also enables them.
+	BackgroundStats             bool
 	MetricsCacheRefreshInterval time.Duration
 	AgentStatsRefreshInterval   time.Duration
 	DeploymentValues            *codersdk.DeploymentValues
@@ -262,7 +273,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	}
 	if options.GoogleTokenValidator == nil {
 		ctx, cancelFunc := context.WithCancel(context.Background())
-		t.Cleanup(cancelFunc)
+		testutil.Cleanup(t, cancelFunc)
 		var err error
 		options.GoogleTokenValidator, err = idtoken.NewValidator(ctx, option.WithoutAuthentication())
 		require.NoError(t, err)
@@ -270,10 +281,10 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	if options.AutobuildTicker == nil {
 		ticker := make(chan time.Time)
 		options.AutobuildTicker = ticker
-		t.Cleanup(func() { close(ticker) })
+		testutil.Cleanup(t, func() { close(ticker) })
 	}
 	if options.AutobuildStats != nil {
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			close(options.AutobuildStats)
 		})
 	}
@@ -296,11 +307,9 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		usageInserter.Store(&options.UsageInserter)
 	}
 	if options.Database == nil {
-		var ps pubsub.Pubsub
-		options.Database, ps = dbtestutil.NewDB(t)
-		var ok bool
-		options.ReplicaSyncPubsub, ok = ps.(*pubsub.PGPubsub)
-		require.True(t, ok)
+		// Only enterprise coderd uses ReplicaSyncPubsub, so its PostgreSQL
+		// connection starts when something first subscribes or publishes.
+		options.Database, options.ReplicaSyncPubsub = dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
 	}
 	if options.ReplicaSyncPubsub == nil {
 		// To get here, the database must have been passed in, but not the ReplicSyncPubsub. We can't create a PGPubsub
@@ -311,10 +320,10 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	}
 	if options.Pubsub == nil {
 		natsCtx, natsCancel := context.WithCancel(context.Background())
-		t.Cleanup(natsCancel)
+		testutil.Cleanup(t, natsCancel)
 		natPS, err := natspubsub.New(natsCtx, *options.Logger, natspubsub.Options{ClusterPort: server.RANDOM_PORT})
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = natPS.Close() })
+		testutil.Cleanup(t, func() { _ = natPS.Close() })
 		options.Pubsub = natPS
 	}
 
@@ -390,7 +399,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	}
 	if options.StatsBatcher == nil {
 		ctx, cancel := context.WithCancel(context.Background())
-		t.Cleanup(cancel)
+		testutil.Cleanup(t, cancel)
 		batcher, closeBatcher, err := workspacestats.NewBatcher(ctx,
 			workspacestats.BatcherWithStore(options.Database),
 			// Avoid cluttering up test output.
@@ -398,7 +407,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		)
 		require.NoError(t, err, "create stats batcher")
 		options.StatsBatcher = batcher
-		t.Cleanup(closeBatcher)
+		testutil.Cleanup(t, closeBatcher)
 	}
 	if options.NotificationsEnqueuer == nil {
 		options.NotificationsEnqueuer = &notificationstest.FakeEnqueuer{}
@@ -455,7 +464,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	defer jobReaperTicker.Stop()
 	jobReaper := jobreaper.New(ctx, options.Database, options.Pubsub, options.Logger.Named("reaper.detector"), jobReaperTicker.C)
 	jobReaper.Start()
-	t.Cleanup(jobReaper.Close)
+	testutil.Cleanup(t, jobReaper.Close)
 
 	if options.TelemetryReporter == nil {
 		options.TelemetryReporter = telemetry.NewNoop()
@@ -521,7 +530,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		srv.Start()
 	}
 	t.Logf("coderdtest server started on %s", srv.URL)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		t.Logf("closing coderdtest server on %s", srv.Listener.Addr().String())
 		srv.Close()
 		t.Logf("closed coderdtest server on %s", srv.Listener.Addr().String())
@@ -551,7 +560,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	if len(dvStunAddresses) == 0 || dvStunAddresses[0] == "stun.l.google.com:19302" {
 		stunAddr, stunCleanup := stuntest.ServeWithPacketListener(t, nettype.Std{})
 		stunAddr.IP = net.ParseIP("127.0.0.1")
-		t.Cleanup(stunCleanup)
+		testutil.Cleanup(t, stunCleanup)
 		stunAddresses = []string{stunAddr.String()}
 		options.DeploymentValues.DERP.Server.STUNAddresses = stunAddresses
 	} else if dvStunAddresses[0] != tailnet.DisableSTUN {
@@ -592,6 +601,9 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			Name:     fmt.Sprintf("%db", options.DeploymentValues.DERP.Server.RegionID),
 			RegionID: int(options.DeploymentValues.DERP.Server.RegionID.Value()),
 			IPv4:     "127.0.0.1",
+			// Skip the IPv6 dial. The server only listens on IPv4, and the
+			// failed IPv6 dial can leave a goroutine behind that goleak reports.
+			IPv6:     "none",
 			DERPPort: derpPort,
 			// STUN port is added as a separate node by tailnet.NewDERPMap() if
 			// direct connections are enabled.
@@ -617,6 +629,14 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		require.NoError(t, err)
 	}
 
+	// shim in the health report for the pubsub, if our original pubsub doesn't support it.
+	// PGPubsub, NATS, and the inmemory pubsub all do, but if a specific test adds a mock, then maybe it won't.
+	var rps pubsub.ReportingPubsub
+	rps, ok = options.Pubsub.(pubsub.ReportingPubsub)
+	if !ok {
+		rps = testReportingPubsub{options.Pubsub}
+	}
+
 	return func(h http.Handler) {
 			mutex.Lock()
 			defer mutex.Unlock()
@@ -627,16 +647,17 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			// agents are not marked as disconnected during slow tests.
 			AgentInactiveDisconnectTimeout: testutil.WaitShort,
 			MCPAllowedPrivateCIDRs:         options.MCPAllowedPrivateCIDRs,
-			ChatProviderAPIKeys:            options.ChatProviderAPIKeys,
 			ChatWorkerDisabled:             options.ChatWorkerDisabled,
+			SkipAIModelPriceSeed:           !options.SeedAIModelPrices,
 			AccessURL:                      accessURL,
+			SetupToken:                     options.SetupToken,
 			AppHostname:                    options.AppHostname,
 			AppHostnameRegex:               appHostnameRegex,
 			Logger:                         *options.Logger,
 			CacheDir:                       cacheDir,
 			RuntimeConfig:                  runtimeManager,
 			Database:                       options.Database,
-			Pubsub:                         options.Pubsub,
+			Pubsub:                         rps,
 			ReplicaSyncPubsub:              options.ReplicaSyncPubsub,
 			ExternalAuthConfigs:            options.ExternalAuthConfigs,
 			UsageInserter:                  usageInserter,
@@ -666,6 +687,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			BaseDERPMap:                        derpMap,
 			DERPMapUpdateFrequency:             150 * time.Millisecond,
 			CoordinatorResumeTokenProvider:     options.CoordinatorResumeTokenProvider,
+			SkipBackgroundStats:                !options.BackgroundStats && options.MetricsCacheRefreshInterval == 0 && options.AgentStatsRefreshInterval == 0,
 			MetricsCacheRefreshInterval:        options.MetricsCacheRefreshInterval,
 			AgentStatsRefreshInterval:          options.AgentStatsRefreshInterval,
 			DeploymentValues:                   options.DeploymentValues,
@@ -718,7 +740,7 @@ func NewWithAPI(t testing.TB, options *Options) (*codersdk.Client, io.Closer, *c
 		provisionerCloser = NewTaggedProvisionerDaemon(t, coderAPI, defaultTestDaemonName, options.ProvisionerDaemonTags, coderd.MemoryProvisionerWithVersionOverride(options.ProvisionerDaemonVersion))
 	}
 	client := codersdk.New(serverURL, codersdk.WithHTTPClient(NewIsolatedHTTPClient(serverURL)))
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		cancelFunc()
 		_ = provisionerCloser.Close()
 		_ = coderAPI.Close()
@@ -813,7 +835,7 @@ func NewTaggedProvisionerDaemon(t testing.TB, coderAPI *coderd.API, name string,
 
 	echoClient, echoServer := drpcsdk.MemTransportPipe()
 	ctx, cancelFunc := context.WithCancel(context.Background())
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = echoClient.Close()
 		_ = echoServer.Close()
 		cancelFunc()
@@ -845,7 +867,7 @@ func NewTaggedProvisionerDaemon(t testing.TB, coderAPI *coderd.API, name string,
 	// and ready to use when that may not strictly be the case.
 	<-connectedCh
 	closer := NewProvisionerDaemonCloser(daemon)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = closer.Close()
 	})
 	return closer
@@ -1264,7 +1286,7 @@ func AwaitTemplateVersionJobCompleted(t testing.TB, client *codersdk.Client, ver
 }
 
 // AwaitTemplateVersionJobCompletedWithTimeout waits up to timeout for the template
-// version build job to complete, polling at testutil.IntervalFast. Transient API errors
+// version build job to complete. Transient API errors
 // are logged and retried. Fails the test if the job does not complete in time.
 func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.Client, version uuid.UUID, timeout time.Duration) codersdk.TemplateVersion {
 	t.Helper()
@@ -1273,7 +1295,7 @@ func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.
 
 	t.Logf("waiting for template version %s build job to complete", version)
 	var templateVersion codersdk.TemplateVersion
-	completed := testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+	awaitJobCompleted(ctx, t, version, client.TemplateVersionLogsAfter, func(ctx context.Context) bool {
 		var err error
 		templateVersion, err = client.TemplateVersion(ctx, version)
 		if err != nil {
@@ -1282,10 +1304,7 @@ func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.
 		}
 		t.Logf("template version job status: %s", templateVersion.Job.Status)
 		return templateVersion.Job.CompletedAt != nil
-	}, testutil.IntervalFast, "make sure you set `IncludeProvisionerDaemon`!")
-	if !completed {
-		t.FailNow()
-	}
+	}, "make sure you set `IncludeProvisionerDaemon`!")
 	t.Logf("template version %s job has completed", version)
 	return templateVersion
 }
@@ -1299,7 +1318,7 @@ func AwaitWorkspaceBuildJobCompleted(t testing.TB, client *codersdk.Client, buil
 }
 
 // AwaitWorkspaceBuildJobCompletedWithTimeout waits up to timeout for a workspace
-// provision job to reach completed status, polling at testutil.IntervalFast. Transient
+// provision job to reach completed status. Transient
 // API errors are logged and retried. Fails the test if the job does not complete in time.
 func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.Client, build uuid.UUID, timeout time.Duration) codersdk.WorkspaceBuild {
 	t.Helper()
@@ -1308,7 +1327,7 @@ func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.C
 
 	t.Logf("waiting for workspace build job %s", build)
 	var workspaceBuild codersdk.WorkspaceBuild
-	completed := testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+	awaitJobCompleted(ctx, t, build, client.WorkspaceBuildLogsAfter, func(ctx context.Context) bool {
 		var err error
 		workspaceBuild, err = client.WorkspaceBuild(ctx, build)
 		if err != nil {
@@ -1320,12 +1339,49 @@ func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.C
 			return false
 		}
 		return true
-	}, testutil.IntervalFast, "workspace build %s did not complete", build)
-	if !completed {
-		t.FailNow()
-	}
+	}, "workspace build %s did not complete", build)
 	t.Logf("got workspace build job %s (status: %s)", build, workspaceBuild.Job.Status)
 	return workspaceBuild
+}
+
+func awaitJobCompleted(ctx context.Context, t testing.TB, id uuid.UUID,
+	follow func(context.Context, uuid.UUID, int64) (<-chan codersdk.ProvisionerJobLog, io.Closer, error),
+	completed func(context.Context) bool, msgAndArgs ...any,
+) {
+	t.Helper()
+	require.NoError(t, ctx.Err(), msgAndArgs...)
+	if completed(ctx) {
+		return
+	}
+
+	// The log follower subscribes then rechecks completion, covering jobs
+	// that finished during setup. Skip log payloads: only EndOfLogs matters.
+	// Don't let a stalled handshake delay the next API check.
+	ticker := time.NewTicker(testutil.IntervalFast)
+	defer ticker.Stop()
+	dialCtx, cancel := context.WithTimeout(ctx, testutil.IntervalFast)
+	logs, closer, err := follow(dialCtx, id, math.MaxInt64)
+	cancel()
+	if err != nil {
+		t.Logf("cannot follow job logs for %s, polling instead: %v", id, err)
+	} else {
+		defer closer.Close()
+	}
+
+	// A stream can close early or miss completion (e.g. cancellation).
+	// Only the API can confirm completion and supply the final state.
+	for {
+		select {
+		case <-ctx.Done():
+		case <-logs:
+			logs = nil
+		case <-ticker.C:
+		}
+		require.NoError(t, ctx.Err(), msgAndArgs...)
+		if completed(ctx) {
+			return
+		}
+	}
 }
 
 // AwaitWorkspaceAgents waits for all resources with agents to be connected. If
@@ -1414,14 +1470,27 @@ func AgentsReady(agent codersdk.WorkspaceAgent) bool {
 	return agent.LifecycleState == codersdk.WorkspaceAgentLifecycleReady
 }
 
-// AgentsNotReady checks that the latest lifecycle state of an agent is anything except "Ready".
-func AgentsNotReady(agent codersdk.WorkspaceAgent) bool {
-	return !AgentsReady(agent)
-}
-
 // WaitFor waits for the given criteria and fails the test if they are not met before the
 // waiter's context is canceled.
 func (w WorkspaceAgentWaiter) WaitFor(criteria ...WaitForAgentFn) {
+	w.t.Helper()
+	w.waitForAgents(nil, criteria...)
+}
+
+// Wait waits for the agent(s) to connect and fails the test if they do not connect before the
+// waiter's context is canceled.
+func (w WorkspaceAgentWaiter) Wait() []codersdk.WorkspaceResource {
+	w.t.Helper()
+	return w.waitForAgents(w.resourcesMatcher, func(agent codersdk.WorkspaceAgent) bool {
+		if agent.Status != codersdk.WorkspaceAgentConnected {
+			w.t.Logf("agent %s not connected yet", agent.Name)
+			return false
+		}
+		return true
+	})
+}
+
+func (w WorkspaceAgentWaiter) waitForAgents(match func([]codersdk.WorkspaceResource) bool, criteria ...WaitForAgentFn) []codersdk.WorkspaceResource {
 	w.t.Helper()
 
 	agentNamesMap := make(map[string]struct{}, len(w.agentNames))
@@ -1434,17 +1503,9 @@ func (w WorkspaceAgentWaiter) WaitFor(criteria ...WaitForAgentFn) {
 		ctx = testutil.Context(w.t, testutil.WaitLong)
 	}
 
-	w.t.Logf("waiting for workspace agents (workspace %s)", w.workspaceID)
-	testutil.Eventually(ctx, w.t, func(ctx context.Context) bool {
-		var err error
-		workspace, err := w.client.Workspace(ctx, w.workspaceID)
-		if err != nil {
-			return false
-		}
-		if workspace.LatestBuild.Job.CompletedAt == nil {
-			return false
-		}
-		if workspace.LatestBuild.Job.CompletedAt.IsZero() {
+	var resources []codersdk.WorkspaceResource
+	matches := func(workspace codersdk.Workspace) bool {
+		if completed := workspace.LatestBuild.Job.CompletedAt; completed == nil || completed.IsZero() {
 			return false
 		}
 
@@ -1462,61 +1523,64 @@ func (w WorkspaceAgentWaiter) WaitFor(criteria ...WaitForAgentFn) {
 				}
 			}
 		}
-		return true
-	}, testutil.IntervalFast)
-}
-
-// Wait waits for the agent(s) to connect and fails the test if they do not connect before the
-// waiter's context is canceled.
-func (w WorkspaceAgentWaiter) Wait() []codersdk.WorkspaceResource {
-	w.t.Helper()
-
-	agentNamesMap := make(map[string]struct{}, len(w.agentNames))
-	for _, name := range w.agentNames {
-		agentNamesMap[name] = struct{}{}
-	}
-
-	ctx := w.ctx
-	if w.ctx == nil {
-		ctx = testutil.Context(w.t, testutil.WaitLong)
+		resources = workspace.LatestBuild.Resources
+		return match == nil || match(resources)
 	}
 
 	w.t.Logf("waiting for workspace agents (workspace %s)", w.workspaceID)
-	var resources []codersdk.WorkspaceResource
-	testutil.Eventually(ctx, w.t, func(ctx context.Context) bool {
-		var err error
-		workspace, err := w.client.Workspace(ctx, w.workspaceID)
-		if err != nil {
-			return false
-		}
-		if workspace.LatestBuild.Job.CompletedAt == nil {
-			return false
-		}
-		if workspace.LatestBuild.Job.CompletedAt.IsZero() {
-			return false
-		}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		panic("developer error: must set deadline or timeout on ctx")
+	}
 
-		for _, resource := range workspace.LatestBuild.Resources {
-			for _, agent := range resource.Agents {
-				if len(w.agentNames) > 0 {
-					if _, ok := agentNamesMap[agent.Name]; !ok {
-						continue
-					}
-				}
+	// Most agents are already connected. Skip template and queue lookups,
+	// but keep the complete resource tree for callers and custom matchers.
+	opts := codersdk.WorkspaceOptions{IncludeRelated: &wsrelated.Config{
+		LatestBuild: &wsrelated.LatestBuild{
+			Job:       &wsrelated.Job{},
+			Resources: wsrelated.AllLatestBuild().Resources,
+		},
+	}}
+	workspace, err := w.client.Workspace(ctx, w.workspaceID, opts)
+	if err == nil && ctx.Err() == nil && matches(workspace) {
+		w.t.Logf("got workspace agents (workspace %s)", w.workspaceID)
+		return resources
+	}
 
-				if agent.Status != codersdk.WorkspaceAgentConnected {
-					w.t.Logf("agent %s not connected yet", agent.Name)
-					return false
-				}
+	// The watch sends a fresh snapshot after subscribing, covering changes
+	// since the first read. Refresh independently for missed or silent updates.
+	updates, err := w.client.WatchWorkspace(ctx, w.workspaceID)
+	if err != nil {
+		w.t.Logf("watch workspace: %v", err)
+	}
+	interval := min(testutil.IntervalMedium, max(testutil.IntervalFast, time.Until(deadline)/2))
+	refresh := time.NewTicker(interval)
+	defer refresh.Stop()
+	for ctx.Err() == nil {
+		var open bool
+		select {
+		case <-ctx.Done():
+			continue
+		case workspace, open = <-updates:
+			if !open {
+				updates = nil
+			}
+		case <-refresh.C:
+		}
+		if !open {
+			workspace, err = w.client.Workspace(ctx, w.workspaceID, opts)
+			if err != nil {
+				continue
 			}
 		}
-		resources = workspace.LatestBuild.Resources
-		if w.resourcesMatcher == nil {
-			return true
+		if ctx.Err() == nil && matches(workspace) {
+			w.t.Logf("got workspace agents (workspace %s)", w.workspaceID)
+			return resources
 		}
-		return w.resourcesMatcher(resources)
-	}, testutil.IntervalFast)
-	w.t.Logf("got workspace agents (workspace %s)", w.workspaceID)
+	}
+	assert.NoError(w.t, ctx.Err(), "waiting for workspace agents in %s", w.workspaceID)
 	return resources
 }
 
@@ -1603,7 +1667,7 @@ func RequestExternalAuthCallback(t testing.TB, providerID string, client *coders
 	}
 	res, err := client.HTTPClient.Do(req)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = res.Body.Close()
 	})
 	return res
@@ -1612,10 +1676,11 @@ func RequestExternalAuthCallback(t testing.TB, providerID string, client *coders
 // NewGoogleInstanceIdentity returns a metadata client and ID token validator for faking
 // instance authentication for Google Cloud.
 // nolint:revive
-func NewGoogleInstanceIdentity(t testing.TB, instanceID string, expired bool) (*idtoken.Validator, *metadata.Client) {
+func NewGoogleInstanceIdentity(t testing.TB, instanceID string, expired bool, audience string) (*idtoken.Validator, *metadata.Client) {
 	keyID, err := cryptorand.String(12)
 	require.NoError(t, err)
-	claims := jwt.MapClaims{
+	claims := map[string]any{
+		"aud": audience,
 		"google": map[string]interface{}{
 			"compute_engine": map[string]string{
 				"instance_id": instanceID,
@@ -1625,11 +1690,14 @@ func NewGoogleInstanceIdentity(t testing.TB, instanceID string, expired bool) (*
 	if !expired {
 		claims["exp"] = time.Now().AddDate(1, 0, 0).Unix()
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	token.Header["kid"] = keyID
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	signedKey, err := token.SignedString(privateKey)
+	signer, err := jose.NewSigner(jose.SigningKey{
+		Algorithm: jose.RS256,
+		Key:       privateKey,
+	}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", keyID))
+	require.NoError(t, err)
+	signedKey, err := jwt.Signed(signer).Claims(claims).Serialize()
 	require.NoError(t, err)
 
 	// Taken from: https://github.com/googleapis/google-api-go-client/blob/4bb729045d611fa77bdbeb971f6a1204ba23161d/idtoken/validate.go#L57-L75
@@ -2017,4 +2085,15 @@ func MustWaitForProvisionersAvailable(t *testing.T, db database.Store, workspace
 	}, testutil.IntervalFast, "no active provisioners available for workspace, expected at least one (non-stale)")
 
 	return id
+}
+
+type testReportingPubsub struct {
+	pubsub.Pubsub
+}
+
+func (testReportingPubsub) HealthReport(context.Context) healthsdk.PubsubReport {
+	return healthsdk.PubsubReport{
+		Backend:    "coderd-shim",
+		BaseReport: healthsdk.BaseReport{Severity: health.SeverityOK},
+	}
 }

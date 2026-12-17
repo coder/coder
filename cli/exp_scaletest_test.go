@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
 	"path/filepath"
 	"testing"
@@ -117,6 +118,36 @@ func TestScaleTestCreateUsers(t *testing.T) {
 	require.Equal(t, 1, templateAdmins)
 }
 
+func TestScaleTestNotifications_TemplateDeletionCountValidation(t *testing.T) {
+	t.Parallel()
+
+	if testutil.RaceEnabled() {
+		t.Skip("Skipping due to race detector")
+	}
+
+	ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitLong)
+	defer cancelFunc()
+
+	log := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	client := coderdtest.New(t, &coderdtest.Options{
+		Logger: &log,
+	})
+	_ = coderdtest.CreateFirstUser(t, client)
+
+	inv, root := clitest.New(t, "exp", "scaletest", "notifications",
+		"--user-count", "1",
+		"--template-deletion-count", "0",
+		"--dial-timeout", "5s",
+		"--notification-timeout", "5s",
+		"--scaletest-prometheus-address", "127.0.0.1:0",
+		"--scaletest-prometheus-wait", "0s",
+		"--output", "text",
+	)
+	clitest.SetupConfig(t, client, root)
+	err := inv.WithContext(ctx).Run()
+	require.ErrorContains(t, err, "--template-deletion-count must be at least 1")
+}
+
 // TestScaleTestNotifications_ReuseUsersInsufficient verifies that the
 // notifications scaletest checks the user pool up front and exits with an
 // actionable error when not enough scaletest users (or template admins) exist,
@@ -149,6 +180,52 @@ func TestScaleTestNotifications_ReuseUsersInsufficient(t *testing.T) {
 	clitest.SetupConfig(t, client, root)
 	err := inv.WithContext(ctx).Run()
 	require.ErrorContains(t, err, "not enough scaletest users to reuse")
+}
+
+// TestScaleTestAIGateway_LegacyBridgeAliases verifies that the hidden legacy
+// "bridge" command and "--mode=bridge" value still resolve to AI Gateway mode.
+func TestScaleTestAIGateway_LegacyBridgeAliases(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitLong)
+	defer cancelFunc()
+
+	log := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	client := coderdtest.New(t, &coderdtest.Options{
+		Logger: &log,
+	})
+	first := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+
+	helpInv, _ := clitest.New(t, "exp", "scaletest", "--help")
+	helpOut := new(bytes.Buffer)
+	helpInv.Stdout = helpOut
+	require.NoError(t, helpInv.WithContext(ctx).Run())
+	require.Contains(t, helpOut.String(), "ai-gateway")
+	require.NotContains(t, helpOut.String(), "bridge")
+
+	cmdHelpInv, _ := clitest.New(t, "exp", "scaletest", "ai-gateway", "--help")
+	cmdHelpOut := new(bytes.Buffer)
+	cmdHelpInv.Stdout = cmdHelpOut
+	require.NoError(t, cmdHelpInv.WithContext(ctx).Run())
+	require.Contains(t, cmdHelpOut.String(), "ai-gateway|direct")
+	require.NotContains(t, cmdHelpOut.String(), "enum[")
+
+	inv, root := clitest.New(t, "exp", "scaletest", "bridge",
+		"--mode", "bridge",
+		"--provider", "completions",
+		"--concurrent-users", "1",
+		"--scaletest-prometheus-address", "127.0.0.1:0",
+		"--scaletest-prometheus-wait", "0s",
+	)
+	clitest.SetupConfig(t, member, root)
+	stderr := new(bytes.Buffer)
+	inv.Stderr = stderr
+	// Only AI Gateway mode requires a site owner, so this error shows that
+	// "--mode=bridge" resolved to AI Gateway mode.
+	err := inv.WithContext(ctx).Run()
+	require.ErrorContains(t, err, "Scale testing is only available to site owners")
+	require.Contains(t, stderr.String(), "use 'coder exp scaletest ai-gateway' instead")
 }
 
 // TestScaleTestAutostart_ReuseUsersInsufficient verifies that --reuse-users

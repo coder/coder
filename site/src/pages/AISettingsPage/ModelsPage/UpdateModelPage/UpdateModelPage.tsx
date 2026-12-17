@@ -1,9 +1,8 @@
 import { isAxiosError } from "axios";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { Navigate, useNavigate, useParams } from "react-router";
-import { toast } from "sonner";
-import { getErrorMessage } from "#/api/errors";
+import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import {
 	chatModel,
 	chatModels,
@@ -11,6 +10,7 @@ import {
 	updateChatModel,
 } from "#/api/queries/chats";
 import { Loader } from "#/components/Loader/Loader";
+import { toast } from "#/components/Toaster/toast";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { pageTitle } from "#/utils/page";
 import {
@@ -21,7 +21,7 @@ import {
 } from "../organizationModels";
 import UpdateModelPageView from "./UpdateModelPageView";
 
-const UpdateModelPage: FC = () => {
+const UpdateModelPage: React.FC = () => {
 	const { modelId } = useParams<{ modelId: string }>();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
@@ -61,7 +61,7 @@ const UpdateModelPage: FC = () => {
 	if (modelQuery.isLoading || organizationModelsQuery.isLoading) {
 		return (
 			<>
-				<title>{pageTitle("Loading...", "AI Settings")}</title>
+				<title>{pageTitle("Loading...", "AI settings")}</title>
 				<Loader fullscreen />
 			</>
 		);
@@ -111,7 +111,9 @@ const UpdateModelPage: FC = () => {
 					);
 					await navigate(modelsPath);
 				} catch (error) {
-					toast.error(getErrorMessage(error, "Failed to update model."));
+					toast.error(getErrorMessage(error, "Failed to update model."), {
+						description: getErrorDetail(error),
+					});
 				}
 			}}
 			onDeleteModel={async (id) => {

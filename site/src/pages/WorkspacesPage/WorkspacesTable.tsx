@@ -12,19 +12,15 @@ import {
 	StarIcon,
 } from "lucide-react";
 import type React from "react";
-import {
-	type FC,
-	type PropsWithChildren,
-	type ReactNode,
-	useState,
-} from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { Link, useNavigate } from "react-router";
+import { Link as RouterLink, useNavigate } from "react-router";
 import { API } from "#/api/api";
 import { templateVersion } from "#/api/queries/templates";
 import {
 	cancelBuild,
 	deleteWorkspace,
+	setOptimisticWorkspaceListBuildStatus,
 	startWorkspace,
 	stopWorkspace,
 } from "#/api/queries/workspaces";
@@ -42,10 +38,17 @@ import { Button } from "#/components/Button/Button";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
+import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
+import { Link } from "#/components/Link/Link";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
-	Table,
+	SelectableTable,
+	SelectableTableCheckbox,
+	SelectableTableRow,
+	SelectableTableSelectAll,
+} from "#/components/Table/SelectableTable";
+import {
 	TableBody,
 	TableCell,
 	TableHead,
@@ -59,7 +62,6 @@ import {
 import {
 	Tooltip,
 	TooltipContent,
-	TooltipProvider,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -86,11 +88,12 @@ import { getDisplayWorkspaceTemplateName } from "#/utils/workspace";
 import { WorkspaceSharingIndicator } from "./WorkspaceSharingIndicator";
 import { WorkspacesEmpty } from "./WorkspacesEmpty";
 
-interface WorkspacesTableProps {
+type WorkspacesTableProps = {
 	workspaces?: readonly Workspace[];
 	checkedWorkspaces: readonly Workspace[];
 	error?: unknown;
 	isUsingFilter: boolean;
+	onClearFilter: () => void;
 	onCheckChange: (checkedWorkspaces: readonly Workspace[]) => void;
 	templates?: Template[];
 	canCreateTemplate: boolean;
@@ -98,12 +101,13 @@ interface WorkspacesTableProps {
 	onActionSuccess: () => Promise<void>;
 	onActionError: (error: unknown) => void;
 	chatsByWorkspace?: Record<string, string>;
-}
+};
 
-export const WorkspacesTable: FC<WorkspacesTableProps> = ({
+export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 	workspaces,
 	checkedWorkspaces,
 	isUsingFilter,
+	onClearFilter,
 	onCheckChange,
 	templates,
 	canCreateTemplate,
@@ -116,39 +120,43 @@ export const WorkspacesTable: FC<WorkspacesTableProps> = ({
 	const isLoading = !workspaces;
 	const isEmpty = workspaces && workspaces.length === 0;
 	const hideHeaders = isLoading || isEmpty;
-
 	return (
-		<Table>
+		<SelectableTable
+			aria-label="Workspaces"
+			rows={(workspaces ?? []).map((workspace) => ({
+				id: workspace.id,
+				disabled: cantBeChecked(workspace),
+			}))}
+			selectedIds={new Set(checkedWorkspaces.map((workspace) => workspace.id))}
+			onSelectionChange={(ids) => {
+				onCheckChange(
+					(workspaces ?? []).filter((workspace) => ids.has(workspace.id)),
+				);
+			}}
+		>
 			<TableHeader>
 				<TableRow>
-					<TableHead className="w-1/3">
-						{isLoading ? (
-							<Skeleton className="h-4 w-40" />
-						) : (
-							<div
-								className={cn(
-									"flex items-center gap-5",
-									isEmpty && "invisible",
-								)}
-							>
-								<Checkbox
-									disabled={isEmpty}
-									checked={
-										!isEmpty && checkedWorkspaces.length === workspaces.length
-									}
-									onCheckedChange={(checked) => {
-										if (!checked) {
-											onCheckChange([]);
-										} else {
-											onCheckChange(workspaces);
-										}
-									}}
-									aria-label="Select all workspaces"
-									className="my-0"
-								/>
-								Name
-							</div>
+					{/* A td, not a th: the select-all control does not label the column. */}
+					<TableCell className={cn("w-0", hideHeaders && "invisible")}>
+						{!isLoading && (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<div className="flex">
+										<SelectableTableSelectAll
+											aria-label="Select all workspaces"
+											// The invisible ::after widens the hit area to 48px. It is
+											// 40px tall so it stays inside the shorter header row and
+											// does not overlap the first workspace row.
+											className="my-0 after:absolute after:-inset-x-4 after:-inset-y-3 after:content-['']"
+										/>
+									</div>
+								</TooltipTrigger>
+								<TooltipContent>Select all workspaces</TooltipContent>
+							</Tooltip>
 						)}
+					</TableCell>
+					<TableHead className={cn("w-1/3", isEmpty && "invisible")}>
+						{isLoading ? <Skeleton className="h-4 w-40" /> : "Name"}
 					</TableHead>
 					<TableHead className={cn("w-1/3", hideHeaders && "invisible")}>
 						Template
@@ -161,7 +169,7 @@ export const WorkspacesTable: FC<WorkspacesTableProps> = ({
 					</TableHead>
 				</TableRow>
 			</TableHeader>
-			<TableBody className="[&_td]:h-[72px]">
+			<TableBody className="[&_td]:h-18">
 				{isLoading && <TableLoader />}
 				{isEmpty && (
 					<TableRow>
@@ -169,6 +177,7 @@ export const WorkspacesTable: FC<WorkspacesTableProps> = ({
 							<WorkspacesEmpty
 								templates={templates}
 								isUsingFilter={isUsingFilter}
+								onClearFilter={onClearFilter}
 								canCreateTemplate={canCreateTemplate}
 								canCreateWorkspace={canCreateWorkspace}
 							/>
@@ -176,94 +185,70 @@ export const WorkspacesTable: FC<WorkspacesTableProps> = ({
 					</TableRow>
 				)}
 				{workspaces?.map((workspace) => {
-					const checked = checkedWorkspaces.some((w) => w.id === workspace.id);
 					const activeOrg = dashboard.organizations.find(
 						(o) => o.id === workspace.organization_id,
 					);
+					const workspacePageLink = `/@${workspace.owner_name}/${workspace.name}`;
 
 					return (
 						<WorkspacesRow
 							workspace={workspace}
+							workspacePageLink={workspacePageLink}
 							key={workspace.id}
-							checked={checked}
 						>
 							<TableCell>
-								<div className="flex items-center gap-5">
-									<Checkbox
+								<div className="flex">
+									<SelectableTableCheckbox
 										data-testid={`checkbox-${workspace.id}`}
-										disabled={cantBeChecked(workspace)}
-										checked={checked}
-										onClick={(e) => {
-											e.stopPropagation();
-										}}
-										onCheckedChange={(checked) => {
-											if (checked) {
-												onCheckChange([...checkedWorkspaces, workspace]);
-											} else {
-												onCheckChange(
-													checkedWorkspaces.filter(
-														(w) => w.id !== workspace.id,
-													),
-												);
-											}
-										}}
 										aria-label={`Select workspace ${workspace.name}`}
-									/>
-									<AvatarData
-										title={
-											<div className="flex items-center gap-1">
-												<span className="whitespace-nowrap">
-													{workspace.name}
-												</span>
-												{workspace.favorite && (
-													<StarIcon className="size-icon-xs" />
-												)}
-												{workspace.outdated && (
-													<WorkspaceOutdatedTooltip workspace={workspace} />
-												)}
-												{chatsByWorkspace?.[workspace.id] && (
-													<Badge size="xs" variant="info" hover asChild>
-														<Link
-															to={`/agents/${chatsByWorkspace[workspace.id]}`}
-															onClick={(e) => e.stopPropagation()}
-															aria-label={`View agent conversation for ${workspace.name}`}
-														>
-															Agent
-														</Link>
-													</Badge>
-												)}
-											</div>
-										}
-										subtitle={
-											<div className="flex items-center gap-1">
-												<span className="sr-only">Owner: </span>
-												<div className="flex gap-2">
-													{workspace.owner_name}
-													{workspace.shared_with &&
-														workspace.shared_with.length > 0 && (
-															<WorkspaceSharingIndicator
-																sharedWith={workspace.shared_with}
-																settingsPath={`/@${workspace.owner_name}/${workspace.name}/settings/sharing`}
-															/>
-														)}
-												</div>
-											</div>
-										}
-										avatar={
-											<Avatar
-												src={workspace.owner_avatar_url}
-												fallback={workspace.owner_name}
-												size="lg"
-											/>
-										}
+										// The invisible ::after makes a 48x48 hit area without
+										// changing the checkbox's size or the layout.
+										className="after:absolute after:-inset-4 after:content-['']"
 									/>
 								</div>
 							</TableCell>
+							<TableHead scope="row">
+								<AvatarData
+									title={
+										<div className="flex items-center gap-1">
+											<WorkspaceName
+												workspace={workspace}
+												workspacePageLink={workspacePageLink}
+											/>
+											{workspace.favorite && (
+												<StarIcon className="size-icon-xs" />
+											)}
+											{workspace.outdated && (
+												<WorkspaceOutdatedTooltip workspace={workspace} />
+											)}
+											{chatsByWorkspace?.[workspace.id] && (
+												<Badge size="sm" variant="info" hover asChild>
+													<RouterLink
+														to={`/agents/${chatsByWorkspace[workspace.id]}`}
+														onClick={(e) => e.stopPropagation()}
+														aria-label={`View agent conversation for ${workspace.name}`}
+													>
+														Agent
+													</RouterLink>
+												</Badge>
+											)}
+										</div>
+									}
+									subtitle={<WorkspaceOwnerSubtitle workspace={workspace} />}
+									avatar={
+										<Avatar
+											src={workspace.owner_avatar_url}
+											fallback={workspace.owner_name}
+											size="lg"
+										/>
+									}
+								/>
+							</TableHead>
 
 							<TableCell>
 								<AvatarData
 									title={
-										<span className="whitespace-nowrap block max-w-52 text-ellipsis overflow-hidden">
+										<span className="truncate block max-w-52">
 											{getDisplayWorkspaceTemplateName(workspace)}
 										</span>
 									}
@@ -290,7 +275,7 @@ export const WorkspacesTable: FC<WorkspacesTableProps> = ({
 								<WorkspaceStatus workspace={workspace} />
 							</TableCell>
 
-							<WorkspaceActionsCell
+							<WorkspaceRowActions
 								workspace={workspace}
 								onActionSuccess={onActionSuccess}
 								onActionError={onActionError}
@@ -299,26 +284,27 @@ export const WorkspacesTable: FC<WorkspacesTableProps> = ({
 					);
 				})}
 			</TableBody>
-		</Table>
+		</SelectableTable>
 	);
 };
 
-interface WorkspacesRowProps {
+type WorkspacesRowProps = {
 	workspace: Workspace;
-	children?: ReactNode;
-	checked: boolean;
-}
+	workspacePageLink: string;
+	children?: React.ReactNode;
+};
 
-const WorkspacesRow: FC<WorkspacesRowProps> = ({
+const WorkspacesRow: React.FC<WorkspacesRowProps> = ({
 	workspace,
+	workspacePageLink,
 	children,
-	checked,
 }) => {
 	const navigate = useNavigate();
 
-	const workspacePageLink = `/@${workspace.owner_name}/${workspace.name}`;
 	const openLinkInNewTab = () => window.open(workspacePageLink, "_blank");
-	const { role, hover, ...clickableProps } = useClickableTableRow({
+	// Mouse-only shortcut; keyboard and screen reader users open the workspace
+	// from the name link.
+	const { onClick, onAuxClick, className } = useClickableTableRow({
 		onMiddleClick: openLinkInNewTab,
 		onClick: (event) => {
 			// Order of booleans actually matters here for Windows-Mac compatibility;
@@ -335,29 +321,105 @@ const WorkspacesRow: FC<WorkspacesRowProps> = ({
 		},
 	});
 
+	// The workspace page requires read access to the template.
+	const clickable = workspace.template_loaded;
+
 	return (
-		<TableRow
-			{...clickableProps}
+		<SelectableTableRow
+			rowId={workspace.id}
+			onClick={clickable ? onClick : undefined}
+			onAuxClick={clickable ? onAuxClick : undefined}
 			data-testid={`workspace-${workspace.id}`}
-			className={cn([
-				checked ? "bg-surface-secondary hover:bg-surface-secondary" : undefined,
-				clickableProps.className,
-			])}
+			className={clickable ? className : undefined}
 		>
 			{children}
-		</TableRow>
+		</SelectableTableRow>
 	);
 };
 
-const TableLoader: FC = () => {
+type WorkspaceNameProps = {
+	workspace: Workspace;
+	workspacePageLink: string;
+};
+
+const WorkspaceName: React.FC<WorkspaceNameProps> = ({
+	workspace,
+	workspacePageLink,
+}) => {
+	if (!workspace.template_loaded) {
+		return (
+			<>
+				<span className="font-semibold whitespace-nowrap">
+					{workspace.name}
+				</span>
+				<InfoTooltip
+					type="warning"
+					size="small"
+					ariaLabel="Template unavailable"
+				>
+					This workspace's template was deleted or you don't have permission to
+					view it, so you can't open or manage it.
+				</InfoTooltip>
+			</>
+		);
+	}
+
+	return (
+		<Link
+			asChild
+			showExternalIcon={false}
+			className="my-0 py-0 pl-0 font-semibold text-inherit visited:text-inherit whitespace-nowrap select-none"
+		>
+			<RouterLink
+				to={workspacePageLink}
+				onClick={(e) => e.stopPropagation()}
+				onAuxClick={(e) => e.stopPropagation()}
+			>
+				{workspace.name}
+			</RouterLink>
+		</Link>
+	);
+};
+
+type WorkspaceOwnerSubtitleProps = {
+	workspace: Workspace;
+};
+
+const WorkspaceOwnerSubtitle: React.FC<WorkspaceOwnerSubtitleProps> = ({
+	workspace,
+}) => {
+	return (
+		<div className="flex items-center gap-1">
+			<span className="sr-only">Owner: </span>
+			<div className="flex gap-2">
+				{workspace.owner_name}
+				{workspace.shared_with && workspace.shared_with.length > 0 && (
+					<WorkspaceSharingIndicator
+						sharedWith={workspace.shared_with}
+						// The sharing settings page requires read access to the template.
+						settingsPath={
+							workspace.template_loaded
+								? `/@${workspace.owner_name}/${workspace.name}/settings/sharing`
+								: undefined
+						}
+					/>
+				)}
+			</div>
+		</div>
+	);
+};
+
+const TableLoader: React.FC = () => {
 	return (
 		<TableLoaderSkeleton>
 			<TableRowSkeleton>
-				<TableCell className="w-2/6">
-					<div className="flex items-center gap-5">
+				<TableCell>
+					<div className="flex">
 						<Checkbox disabled />
-						<AvatarDataSkeleton />
 					</div>
+				</TableCell>
+				<TableCell className="w-2/6">
+					<AvatarDataSkeleton />
 				</TableCell>
 				<TableCell className="w-2/6">
 					<AvatarDataSkeleton />
@@ -379,7 +441,20 @@ const TableLoader: FC = () => {
 };
 
 const cantBeChecked = (workspace: Workspace) => {
-	return ["deleting", "pending"].includes(workspace.latest_build.status);
+	return (
+		!workspace.template_loaded ||
+		["deleting", "pending"].includes(workspace.latest_build.status)
+	);
+};
+
+// Without the template, no action or app link works: builds read the template
+// as the requester, the terminal and IDE links can't load the workspace, and
+// whether other apps open depends on each app.
+const WorkspaceRowActions: React.FC<WorkspaceActionsCellProps> = (props) => {
+	if (!props.workspace.template_loaded) {
+		return <TableCell />;
+	}
+	return <WorkspaceActionsCell {...props} />;
 };
 
 type WorkspaceActionsCellProps = {
@@ -388,7 +463,7 @@ type WorkspaceActionsCellProps = {
 	onActionError: (error: unknown) => void;
 };
 
-const WorkspaceActionsCell: FC<WorkspaceActionsCellProps> = ({
+const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 	workspace,
 	onActionSuccess,
 	onActionError,
@@ -419,6 +494,34 @@ const WorkspaceActionsCell: FC<WorkspaceActionsCellProps> = ({
 			await onActionSuccess();
 		},
 		onError: onActionError,
+	});
+
+	const restartWorkspaceMutation = useMutation({
+		mutationFn: API.restartWorkspace,
+		// restartWorkspace resolves only after the full stop/start sequence and
+		// the list has no live updates, so optimistically show the row as
+		// stopping. This reflects the restart immediately and flips the list to
+		// its fast poll interval, which then tracks the real build statuses.
+		onMutate: async () => {
+			await queryClient.cancelQueries({
+				queryKey: ["workspaces"],
+			});
+			return {
+				rollback: setOptimisticWorkspaceListBuildStatus(
+					queryClient,
+					workspace.id,
+					"stopping",
+					"stop",
+				),
+			};
+		},
+		onSuccess: async () => {
+			await onActionSuccess();
+		},
+		onError: (error, _variables, context) => {
+			context?.rollback?.();
+			onActionError(error);
+		},
 	});
 
 	const cancelJobOptions = cancelBuild(workspace, queryClient);
@@ -453,7 +556,14 @@ const WorkspaceActionsCell: FC<WorkspaceActionsCellProps> = ({
 	});
 
 	const [isStopConfirmOpen, setIsStopConfirmOpen] = useState(false);
+	const [isRestartConfirmOpen, setIsRestartConfirmOpen] = useState(false);
 	const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
+	const [confirmReturnFocusElement, setConfirmReturnFocusElement] =
+		useState<HTMLElement | null>(null);
+	const returnFocusFromConfirm = (event: Event) => {
+		event.preventDefault();
+		confirmReturnFocusElement?.focus();
+	};
 
 	const isRetrying =
 		startWorkspaceMutation.isPending ||
@@ -553,7 +663,10 @@ const WorkspaceActionsCell: FC<WorkspaceActionsCellProps> = ({
 
 				{abilities.canCancel && (
 					<PrimaryAction
-						onClick={() => setIsCancelConfirmOpen(true)}
+						onClick={(event) => {
+							setConfirmReturnFocusElement(event.currentTarget);
+							setIsCancelConfirmOpen(true);
+						}}
 						isLoading={cancelBuildMutation.isPending}
 						label="Cancel build"
 					>
@@ -576,10 +689,22 @@ const WorkspaceActionsCell: FC<WorkspaceActionsCellProps> = ({
 					disabled={!abilities.canAcceptJobs}
 					onStop={
 						abilities.actions.includes("stop")
-							? () => setIsStopConfirmOpen(true)
+							? (returnFocusElement) => {
+									setConfirmReturnFocusElement(returnFocusElement);
+									setIsStopConfirmOpen(true);
+								}
 							: undefined
 					}
 					isStopping={stopWorkspaceMutation.isPending}
+					onRestart={
+						abilities.actions.includes("restart")
+							? (returnFocusElement) => {
+									setConfirmReturnFocusElement(returnFocusElement);
+									setIsRestartConfirmOpen(true);
+								}
+							: undefined
+					}
+					isRestarting={restartWorkspaceMutation.isPending}
 					onActionSuccess={onActionSuccess}
 				/>
 			</div>
@@ -590,6 +715,7 @@ const WorkspaceActionsCell: FC<WorkspaceActionsCellProps> = ({
 				description={`Are you sure you want to stop the workspace "${workspace.name}"? This will terminate all running processes and disconnect any active sessions.`}
 				confirmText="Stop"
 				onClose={() => setIsStopConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					stopWorkspaceMutation.mutate({});
 					setIsStopConfirmOpen(false);
@@ -597,9 +723,25 @@ const WorkspaceActionsCell: FC<WorkspaceActionsCellProps> = ({
 				type="delete"
 			/>
 
+			{/* Restart workspace confirmation dialog */}
+			<ConfirmDialog
+				open={isRestartConfirmOpen}
+				title="Restart workspace"
+				description={`Are you sure you want to restart the workspace "${workspace.name}"? This will stop all running processes and delete non-persistent data.`}
+				confirmText="Restart"
+				onClose={() => setIsRestartConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
+				onConfirm={() => {
+					restartWorkspaceMutation.mutate({ workspace });
+					setIsRestartConfirmOpen(false);
+				}}
+				type="info"
+			/>
+
 			<WorkspaceBuildCancelDialog
 				open={isCancelConfirmOpen}
 				onClose={() => setIsCancelConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					cancelBuildMutation.mutate();
 					setIsCancelConfirmOpen(false);
@@ -610,35 +752,33 @@ const WorkspaceActionsCell: FC<WorkspaceActionsCellProps> = ({
 	);
 };
 
-type PrimaryActionProps = PropsWithChildren<{
+type PrimaryActionProps = React.PropsWithChildren<{
 	label: string;
 	isLoading?: boolean;
-	onClick: () => void;
+	onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }>;
 
-const PrimaryAction: FC<PrimaryActionProps> = ({
+const PrimaryAction: React.FC<PrimaryActionProps> = ({
 	onClick,
 	isLoading,
 	label,
 	children,
 }) => {
 	return (
-		<TooltipProvider>
-			<Tooltip>
-				<TooltipTrigger asChild>
-					<Button
-						variant="outline"
-						size="icon-lg"
-						onClick={onClick}
-						disabled={isLoading}
-					>
-						<Spinner loading={isLoading}>{children}</Spinner>
-						<span className="sr-only">{label}</span>
-					</Button>
-				</TooltipTrigger>
-				<TooltipContent>{label}</TooltipContent>
-			</Tooltip>
-		</TooltipProvider>
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<Button
+					variant="outline"
+					size="icon-lg"
+					onClick={onClick}
+					disabled={isLoading}
+				>
+					<Spinner loading={isLoading}>{children}</Spinner>
+					<span className="sr-only">{label}</span>
+				</Button>
+			</TooltipTrigger>
+			<TooltipContent>{label}</TooltipContent>
+		</Tooltip>
 	);
 };
 
@@ -649,7 +789,7 @@ type WorkspaceAppsProps = {
 	workspace: Workspace;
 };
 
-const WorkspaceApps: FC<WorkspaceAppsProps> = ({ workspace }) => {
+const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 	/**
 	 * Coder is pretty flexible and allows an enormous variety of use cases, such
 	 * as having multiple resources with many agents, but they are not common. The
@@ -685,7 +825,7 @@ const WorkspaceApps: FC<WorkspaceAppsProps> = ({ workspace }) => {
 		)
 		.slice(0, remainingSlots);
 
-	const buttons: ReactNode[] = [];
+	const buttons: React.ReactNode[] = [];
 
 	if (builtinApps.has("vscode")) {
 		buttons.push(
@@ -740,7 +880,7 @@ const WorkspaceApps: FC<WorkspaceAppsProps> = ({ workspace }) => {
 					e.preventDefault();
 					openAppInNewWindow(href);
 				}}
-				label="Open Terminal"
+				label="Open terminal"
 			>
 				<SquareTerminalIcon className="size-7!" />
 			</BaseIconLink>,
@@ -756,7 +896,7 @@ type WorkspaceAppStatusLinksProps = {
 	workspace: Workspace;
 };
 
-const WorkspaceAppStatusLinks: FC<WorkspaceAppStatusLinksProps> = ({
+const WorkspaceAppStatusLinks: React.FC<WorkspaceAppStatusLinksProps> = ({
 	workspace,
 }) => {
 	const status = workspace.latest_app_status;
@@ -793,19 +933,24 @@ type IconAppLinkProps = {
 	agent: WorkspaceAgent;
 };
 
-const IconAppLink: FC<IconAppLinkProps> = ({ app, workspace, agent }) => {
+const IconAppLink: React.FC<IconAppLinkProps> = ({ app, workspace, agent }) => {
 	const link = useAppLink(app, {
 		workspace,
 		agent,
 	});
 
-	// A malformed external app URL can't be opened. Render a non-navigating
-	// icon with an explanatory tooltip instead of a broken link.
-	if (!isAppUrlValid(app)) {
+	// Render a non-navigating icon with an explanatory tooltip instead of a
+	// broken link.
+	const hasInvalidUrl = !isAppUrlValid(app);
+	if (hasInvalidUrl || link.isBlocked) {
 		return (
 			<BaseIconLink
 				key={app.id}
-				label={`${link.label} has an invalid URL`}
+				label={
+					hasInvalidUrl
+						? `${link.label} has an invalid URL`
+						: `${link.label} has an untrusted URL`
+				}
 				onClick={() => {}}
 			>
 				{app.icon ? (
@@ -813,7 +958,7 @@ const IconAppLink: FC<IconAppLinkProps> = ({ app, workspace, agent }) => {
 				) : (
 					<CircleAlertIcon
 						aria-hidden="true"
-						className="size-icon-sm text-content-warning"
+						className="size-icon-sm text-border-warning"
 					/>
 				)}
 			</BaseIconLink>
@@ -844,7 +989,7 @@ type VSCodeIconLinkProps = {
 // Generates an API key on click instead of on page load, since
 // key generation is a POST request that should only fire when
 // the user actually wants to open VS Code.
-const VSCodeIconLink: FC<VSCodeIconLinkProps> = ({
+const VSCodeIconLink: React.FC<VSCodeIconLinkProps> = ({
 	variant,
 	label,
 	owner,
@@ -887,7 +1032,7 @@ const VSCodeIconLink: FC<VSCodeIconLinkProps> = ({
 	);
 };
 
-type BaseIconLinkCommonProps = PropsWithChildren<{
+type BaseIconLinkCommonProps = React.PropsWithChildren<{
 	label: string;
 	isLoading?: boolean;
 }>;
@@ -905,7 +1050,7 @@ type BaseIconLinkButtonProps = BaseIconLinkCommonProps & {
 
 type BaseIconLinkProps = BaseIconLinkAnchorProps | BaseIconLinkButtonProps;
 
-const BaseIconLink: FC<BaseIconLinkProps> = ({
+const BaseIconLink: React.FC<BaseIconLinkProps> = ({
 	isLoading,
 	label,
 	children,
@@ -914,47 +1059,40 @@ const BaseIconLink: FC<BaseIconLinkProps> = ({
 	const loadingClass = isLoading ? "animate-pulse" : "";
 
 	return (
-		<TooltipProvider>
-			<Tooltip>
-				<TooltipTrigger asChild>
-					{rest.href !== undefined ? (
-						<Button
-							variant="outline"
-							size="icon-lg"
-							asChild
-							disabled={isLoading}
-						>
-							<a
-								target={rest.target}
-								className={loadingClass}
-								href={rest.href}
-								onClick={(e) => {
-									e.stopPropagation();
-									rest.onClick?.(e);
-								}}
-							>
-								{children}
-								<span className="sr-only">{label}</span>
-							</a>
-						</Button>
-					) : (
-						<Button
-							variant="outline"
-							size="icon-lg"
+		<Tooltip>
+			<TooltipTrigger asChild>
+				{rest.href !== undefined ? (
+					<Button variant="outline" size="icon-lg" asChild disabled={isLoading}>
+						<a
+							target={rest.target}
 							className={loadingClass}
+							href={rest.href}
 							onClick={(e) => {
 								e.stopPropagation();
-								rest.onClick(e);
+								rest.onClick?.(e);
 							}}
-							disabled={isLoading}
 						>
 							{children}
 							<span className="sr-only">{label}</span>
-						</Button>
-					)}
-				</TooltipTrigger>
-				<TooltipContent>{label}</TooltipContent>
-			</Tooltip>
-		</TooltipProvider>
+						</a>
+					</Button>
+				) : (
+					<Button
+						variant="outline"
+						size="icon-lg"
+						className={loadingClass}
+						onClick={(e) => {
+							e.stopPropagation();
+							rest.onClick(e);
+						}}
+						disabled={isLoading}
+					>
+						{children}
+						<span className="sr-only">{label}</span>
+					</Button>
+				)}
+			</TooltipTrigger>
+			<TooltipContent>{label}</TooltipContent>
+		</Tooltip>
 	);
 };

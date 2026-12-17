@@ -41,11 +41,13 @@ import (
 	"tailscale.com/derp/derphttp"
 	"tailscale.com/types/key"
 
+	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/cli"
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/cli/config"
+	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -243,6 +245,9 @@ func TestServer(t *testing.T) {
 			rawURL, err := cfg.URL().Read()
 			return err == nil && rawURL != ""
 		}, superDuperLong, testutil.IntervalFast, "failed to get access URL")
+		version, err := os.ReadFile(filepath.Join(cfg.PostgresPath(), "data-v2", "PG_VERSION"))
+		require.NoError(t, err)
+		require.Equal(t, "18", strings.TrimSpace(string(version)))
 	})
 	t.Run("EphemeralDeployment", func(t *testing.T) {
 		t.Parallel()
@@ -333,6 +338,10 @@ func TestServer(t *testing.T) {
 			"--http-address", "127.0.0.1:0",
 			"--access-url", "http://localhost:3000/",
 			"--cache-dir", t.TempDir(),
+			// NATS pubsub is on by default and needs this replica's routable
+			// address; without it the server logs an error and falls back to
+			// PostgreSQL pubsub, which would count against the log budget.
+			"--cluster-host", "127.0.0.1",
 		)
 		pty := ptytest.New(t).Attach(inv)
 		require.NoError(t, pty.Resize(20, 80))
@@ -381,7 +390,9 @@ func TestServer(t *testing.T) {
 		out := pty.ReadAll()
 		numLines := countLines(string(out))
 		t.Logf("numLines: %d", numLines)
-		require.Less(t, numLines, 20, "expected less than 20 lines of output (terminal width 80), got %d", numLines)
+		// The OAuth2 provider state line is logged on every start and wraps
+		// to two rows at this width.
+		require.Less(t, numLines, 22, "expected less than 22 lines of output (terminal width 80), got %d", numLines)
 	})
 
 	t.Run("OAuth2GitHubDefaultProvider", func(t *testing.T) {
@@ -1227,6 +1238,22 @@ func TestServer(t *testing.T) {
 		cancel()
 		require.Error(t, goleak.Find())
 	})
+	t.Run("StartupErrorNoLeak", func(t *testing.T) {
+		t.Parallel()
+
+		inv, cfg := clitest.New(t,
+			"server",
+			dbArg(t),
+			"--http-address", "127.0.0.1:0",
+			"--access-url", "http://example.com",
+			"--cache-dir", t.TempDir(),
+		)
+		// A directory at the URL file path fails startup after coderd is
+		// created; the package goleak check catches a leaked API.
+		require.NoError(t, os.Mkdir(string(cfg.URL()), 0o700))
+		err := inv.WithContext(testutil.Context(t, testutil.WaitLong)).Run()
+		require.ErrorContains(t, err, "write config url")
+	})
 	t.Run("Telemetry", func(t *testing.T) {
 		t.Parallel()
 
@@ -1748,62 +1775,31 @@ func TestServer(t *testing.T) {
 	t.Run("Logging", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("CreatesFile", func(t *testing.T) {
-			t.Parallel()
-			fiName := testutil.TempFile(t, "", "coder-logging-test-*")
+		sinks := []struct {
+			flag string
+			file string
+		}{
+			{flag: "--log-human", file: testutil.TempFile(t, "", "coder-logging-test-*")},
+			{flag: "--log-json", file: testutil.TempFile(t, "", "coder-logging-test-*")},
+		}
+		args := []string{
+			"server",
+			"--log-filter=.*",
+			dbArg(t),
+			"--http-address", "127.0.0.1:0",
+			"--access-url", "http://example.com",
+			"--provisioner-daemons=3",
+			"--provisioner-types=echo",
+		}
+		for _, sink := range sinks {
+			args = append(args, sink.flag, sink.file)
+		}
+		root, _ := clitest.New(t, args...)
+		startIgnoringPostgresQueryCancel(t, root)
 
-			root, _ := clitest.New(t,
-				"server",
-				"--log-filter=.*",
-				dbArg(t),
-				"--http-address", "127.0.0.1:0",
-				"--access-url", "http://example.com",
-				"--provisioner-daemons=3",
-				"--provisioner-types=echo",
-				"--log-human", fiName,
-			)
-			startIgnoringPostgresQueryCancel(t, root)
-
-			loggingWaitFile(t, fiName, testutil.WaitLong)
-		})
-
-		t.Run("Human", func(t *testing.T) {
-			t.Parallel()
-			fi := testutil.TempFile(t, "", "coder-logging-test-*")
-
-			root, _ := clitest.New(t,
-				"server",
-				"--log-filter=.*",
-				dbArg(t),
-				"--http-address", "127.0.0.1:0",
-				"--access-url", "http://example.com",
-				"--provisioner-daemons=3",
-				"--provisioner-types=echo",
-				"--log-human", fi,
-			)
-			startIgnoringPostgresQueryCancel(t, root)
-
-			loggingWaitFile(t, fi, testutil.WaitShort)
-		})
-
-		t.Run("JSON", func(t *testing.T) {
-			t.Parallel()
-			fi := testutil.TempFile(t, "", "coder-logging-test-*")
-
-			root, _ := clitest.New(t,
-				"server",
-				"--log-filter=.*",
-				dbArg(t),
-				"--http-address", "127.0.0.1:0",
-				"--access-url", "http://example.com",
-				"--provisioner-daemons=3",
-				"--provisioner-types=echo",
-				"--log-json", fi,
-			)
-			startIgnoringPostgresQueryCancel(t, root)
-
-			loggingWaitFile(t, fi, testutil.WaitShort)
-		})
+		for _, sink := range sinks {
+			loggingWaitFile(t, sink.file, testutil.WaitLong)
+		}
 	})
 
 	t.Run("YAML", func(t *testing.T) {
@@ -1934,6 +1930,16 @@ func TestServer_InvalidSSHDeploymentConfig(t *testing.T) {
 			name:    "HostnamePrefixNewline",
 			flag:    "--ssh-hostname-prefix=coder.\nHost *",
 			wantErr: "workspace hostname prefix",
+		},
+		{
+			name:    "HostnamePrefixGlob",
+			flag:    "--ssh-hostname-prefix=*",
+			wantErr: `workspace hostname prefix "*" must not contain glob characters`,
+		},
+		{
+			name:    "HostnamePrefixQuestionMark",
+			flag:    "--ssh-hostname-prefix=coder?.",
+			wantErr: `workspace hostname prefix "coder?." must not contain glob characters`,
 		},
 		{
 			name:    "SSHOptionUnparseable",
@@ -2108,7 +2114,7 @@ func TestServer_ExternalAuthGitHubDefaultProvider(t *testing.T) {
 	}
 }
 
-//nolint:tparallel,paralleltest // This test sets environment variables.
+//nolint:paralleltest // This test sets environment variables.
 func TestServer_Logging_NoParallel(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -2132,73 +2138,48 @@ func TestServer_Logging_NoParallel(t *testing.T) {
 	// I know; it was made up for the Go package.
 	t.Setenv("GCE_METADATA_HOST", server.URL)
 
-	t.Run("Stackdriver", func(t *testing.T) {
-		ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitSuperLong)
-		defer cancelFunc()
+	ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitSuperLong)
+	defer cancelFunc()
 
-		fi := testutil.TempFile(t, "", "coder-logging-test-*")
+	sinks := []struct {
+		flag string
+		file string
+	}{
+		{flag: "--log-human", file: testutil.TempFile(t, "", "coder-logging-test-*")},
+		{flag: "--log-json", file: testutil.TempFile(t, "", "coder-logging-test-*")},
+		{flag: "--log-stackdriver", file: testutil.TempFile(t, "", "coder-logging-test-*")},
+	}
+	args := []string{
+		"server",
+		"--log-filter=.*",
+		dbArg(t),
+		"--http-address", "127.0.0.1:0",
+		"--access-url", "http://example.com",
+		"--provisioner-daemons=3",
+		"--provisioner-types=echo",
+	}
+	for _, sink := range sinks {
+		args = append(args, sink.flag, sink.file)
+	}
 
-		inv, _ := clitest.New(t,
-			"server",
-			"--log-filter=.*",
-			dbArg(t),
-			"--http-address", "127.0.0.1:0",
-			"--access-url", "http://example.com",
-			"--provisioner-daemons=3",
-			"--provisioner-types=echo",
-			"--log-stackdriver", fi,
-		)
-		// Attach expecter so we get debug output from the command if this test
-		// fails.
-		stdout := expecter.NewAttachedToInvocation(t, inv)
+	// NOTE(mafredri): This test might end up downloading Terraform
+	// which can take a long time and end up failing the test.
+	// This is why we wait extra long below for server to listen on
+	// HTTP.
+	inv, _ := clitest.New(t, args...)
+	// Attach expecter so we get debug output from the command if this test
+	// fails.
+	stdout := expecter.NewAttachedToInvocation(t, inv)
 
-		startIgnoringPostgresQueryCancel(t, inv.WithContext(ctx))
+	startIgnoringPostgresQueryCancel(t, inv.WithContext(ctx))
 
-		// Wait for server to listen on HTTP, this is a good
-		// starting point for expecting logs.
-		_ = stdout.ExpectMatch(ctx, "Started HTTP listener at")
+	// Wait for server to listen on HTTP, this is a good
+	// starting point for expecting logs.
+	_ = stdout.ExpectMatch(ctx, "Started HTTP listener at")
 
-		loggingWaitFile(t, fi, testutil.WaitSuperLong)
-	})
-
-	t.Run("Multiple", func(t *testing.T) {
-		ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitSuperLong)
-		defer cancelFunc()
-
-		fi1 := testutil.TempFile(t, "", "coder-logging-test-*")
-		fi2 := testutil.TempFile(t, "", "coder-logging-test-*")
-		fi3 := testutil.TempFile(t, "", "coder-logging-test-*")
-
-		// NOTE(mafredri): This test might end up downloading Terraform
-		// which can take a long time and end up failing the test.
-		// This is why we wait extra long below for server to listen on
-		// HTTP.
-		inv, _ := clitest.New(t,
-			"server",
-			"--log-filter=.*",
-			dbArg(t),
-			"--http-address", "127.0.0.1:0",
-			"--access-url", "http://example.com",
-			"--provisioner-daemons=3",
-			"--provisioner-types=echo",
-			"--log-human", fi1,
-			"--log-json", fi2,
-			"--log-stackdriver", fi3,
-		)
-		// Attach expecter so we get debug output from the command if this test
-		// fails.
-		stdout := expecter.NewAttachedToInvocation(t, inv)
-
-		startIgnoringPostgresQueryCancel(t, inv)
-
-		// Wait for server to listen on HTTP, this is a good
-		// starting point for expecting logs.
-		_ = stdout.ExpectMatch(ctx, "Started HTTP listener at")
-
-		loggingWaitFile(t, fi1, testutil.WaitSuperLong)
-		loggingWaitFile(t, fi2, testutil.WaitSuperLong)
-		loggingWaitFile(t, fi3, testutil.WaitSuperLong)
-	})
+	for _, sink := range sinks {
+		loggingWaitFile(t, sink.file, testutil.WaitSuperLong)
+	}
 }
 
 func loggingWaitFile(t *testing.T, fiName string, dur time.Duration) {
@@ -2360,6 +2341,55 @@ func TestServer_AIGatewayShutdownOrdering(t *testing.T) {
 			"likely not being closed before coderAPICloser.Close()")
 }
 
+// TestServer_AIGatewayEmbedded verifies that the in-memory AI Gateway starts
+// only when both --ai-gateway-enabled and --ai-gateway-embedded-enabled are
+// true.
+func TestServer_AIGatewayEmbedded(t *testing.T) {
+	t.Parallel()
+
+	const embeddedStartLog = "starting in-memory aibridge daemon"
+
+	for _, tc := range []struct {
+		name          string
+		enabled       string
+		embedded      string
+		expectStarted bool
+	}{
+		{name: "BothEnabled", enabled: "true", embedded: "true", expectStarted: true},
+		{name: "EmbeddedDisabled", enabled: "true", embedded: "false", expectStarted: false},
+		{name: "GatewayDisabled", enabled: "false", embedded: "true", expectStarted: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			inv, cfg := clitest.New(t,
+				"server",
+				dbArg(t),
+				"--http-address", "127.0.0.1:0",
+				"--access-url", "http://example.com",
+				"--cache-dir", t.TempDir(),
+				"--verbose",
+				"--ai-gateway-enabled="+tc.enabled,
+				"--ai-gateway-embedded-enabled="+tc.embedded,
+			)
+			out := testutil.NewWaitBuffer()
+			inv.Stdout = out
+			inv.Stderr = out
+			clitest.Start(t, inv)
+
+			// The embedded daemon is created synchronously before the access
+			// URL is written, so its startup log is present by then if it
+			// started at all.
+			_ = waitAccessURL(t, cfg)
+			if tc.expectStarted {
+				require.Contains(t, out.String(), embeddedStartLog)
+			} else {
+				require.NotContains(t, out.String(), embeddedStartLog)
+			}
+		})
+	}
+}
+
 func TestServer_GracefulShutdown(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -2395,9 +2425,122 @@ func TestServer_GracefulShutdown(t *testing.T) {
 	// It's fair to assume `stopFunc` isn't nil here, because the server
 	// has started and access URL is propagated.
 	stopFunc()
-	stdout.ExpectMatch(ctx, "waiting for provisioner jobs to complete")
+	stdout.ExpectMatch(ctx, "Stop caught")
 	err := <-serverErr
 	require.NoError(t, err)
+}
+
+func TestServer_AIGatewayRequestShutdown(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		// Windows has no stop signals.
+		t.SkipNow()
+	}
+
+	type inFlightRequest struct {
+		// finish lets the handler write the response body.
+		finish func()
+		// canceled is closed if the request context ends before finish.
+		canceled <-chan struct{}
+		body     io.Reader
+		stdout   *testutil.WaitBuffer
+		server   *clitest.ErrorWaiter
+	}
+	// signalWithRequestInFlight runs a server and delivers the signals to it
+	// while its AI Gateway handler holds a request whose response has started.
+	signalWithRequestInFlight := func(t *testing.T, signals []os.Signal) inFlightRequest {
+		ctx := testutil.Context(t, testutil.WaitSuperLong)
+		finish := make(chan struct{})
+		canceled := make(chan struct{})
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_ = http.NewResponseController(w).Flush()
+			select {
+			case <-finish:
+				_, _ = w.Write([]byte("done"))
+			case <-r.Context().Done():
+				close(canceled)
+			}
+		})
+
+		var root cli.RootCmd
+		cmd, err := root.Command([]*serpent.Command{root.Server(func(_ context.Context, o *coderd.Options) (*coderd.API, io.Closer, error) {
+			api := coderd.New(o)
+			api.RegisterInMemoryAIBridgedHTTPHandler(handler)
+			api.APIHandler.Handle("/ai-gateway/*", api.AIGatewayHandler())
+			return api, api, nil
+		})})
+		require.NoError(t, err)
+		inv, cfg := clitest.NewWithCommand(t, cmd,
+			// Print when the provisioner daemon has shut down.
+			"--verbose",
+			"server",
+			dbArg(t),
+			"--http-address", "127.0.0.1:0",
+			"--access-url", "http://example.com",
+			"--cache-dir", t.TempDir(),
+			"--provisioner-daemons", "1",
+			// Keep the server from replacing the handler with its own daemon.
+			"--ai-gateway-embedded-enabled=false",
+		)
+		sendSignal := make(chan context.CancelFunc, 1)
+		inv = inv.WithTestSignalNotifyContext(t, func(parent context.Context, got ...os.Signal) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(parent)
+			if reflect.DeepEqual(signals, got) {
+				sendSignal <- cancel
+			}
+			return ctx, cancel
+		})
+		stdout := testutil.NewWaitBuffer()
+		inv.Stdout = stdout
+		inv.Stderr = stdout
+		server := clitest.StartWithWaiter(t, inv.WithContext(ctx))
+
+		accessURL := waitAccessURL(t, cfg)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, accessURL.JoinPath("/api/v2/ai-gateway/").String(), nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = resp.Body.Close() })
+
+		testutil.TryReceive(ctx, t, sendSignal)()
+		return inFlightRequest{
+			finish:   func() { close(finish) },
+			canceled: canceled,
+			body:     resp.Body,
+			stdout:   stdout,
+			server:   server,
+		}
+	}
+
+	t.Run("StopWaits", func(t *testing.T) {
+		t.Parallel()
+
+		req := signalWithRequestInFlight(t, cli.StopSignalsNoInterrupt)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		req.stdout.RequireWaitFor(ctx, t, "Waiting for AI Gateway requests to complete")
+		// The wait starts after the server stops accepting connections.
+		require.Regexp(t, "(?s)Shutting down API server.*Waiting for AI Gateway requests to complete", req.stdout.String())
+		// A provisioner that shuts down after the wait can start a job
+		// during it, and the exit then cuts that job.
+		req.stdout.RequireWaitFor(ctx, t, "Gracefully shut down provisioner daemon 1")
+		req.finish()
+
+		body, err := io.ReadAll(req.body)
+		require.NoError(t, err)
+		require.Equal(t, "done", string(body))
+		req.server.RequireSuccess()
+	})
+
+	t.Run("InterruptCancels", func(t *testing.T) {
+		t.Parallel()
+
+		req := signalWithRequestInFlight(t, cli.InterruptSignals)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		testutil.TryReceive(ctx, t, req.canceled)
+		req.server.RequireSuccess()
+	})
 }
 
 func BenchmarkServerHelp(b *testing.B) {
@@ -2506,17 +2649,25 @@ func TestConnectToPostgres(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 		t.Cleanup(cancel)
 
-		log := testutil.Logger(t)
+		sink := testutil.NewFakeSink(t)
 
 		dbURL, err := dbtestutil.Open(t)
 		require.NoError(t, err)
 
-		sqlDB, err := cli.ConnectToPostgres(ctx, log, "postgres", dbURL, migrations.Up)
+		sqlDB, err := cli.ConnectToPostgres(ctx, sink.Logger(), "postgres", dbURL, migrations.Up)
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			_ = sqlDB.Close()
 		})
 		require.NoError(t, sqlDB.PingContext(ctx))
+
+		// The test database is already migrated, so the migrations report
+		// that, under the "migrations" logger name operators filter on.
+		upToDate := sink.Entries(func(e slog.SinkEntry) bool {
+			return e.Message == "database schema is up to date"
+		})
+		require.Len(t, upToDate, 1)
+		require.Equal(t, []string{"migrations"}, upToDate[0].LoggerNames)
 	})
 
 	t.Run("NoMigrate", func(t *testing.T) {
@@ -2617,7 +2768,8 @@ func TestServer_TelemetryDisabled_FinalReport(t *testing.T) {
 	cacheDir := t.TempDir()
 	runServer := func(t *testing.T, opts runServerOpts) (chan error, context.CancelFunc) {
 		ctx, cancelFunc := context.WithCancel(context.Background())
-		inv, _ := clitest.New(t,
+		t.Cleanup(cancelFunc)
+		inv, cfg := clitest.New(t,
 			"server",
 			"--postgres-url", dbConnURL,
 			"--http-address", "127.0.0.1:0",
@@ -2644,6 +2796,19 @@ func TestServer_TelemetryDisabled_FinalReport(t *testing.T) {
 		if opts.waitForTelemetryDisabledCheck {
 			stdout.ExpectMatch(testutil.Context(t, testutil.WaitLong), "finished telemetry status check")
 		}
+
+		// Telemetry can initialize before the server is healthy.
+		// Wait for HTTP serving so context cancellation does not interrupt startup.
+		client := codersdk.New(waitAccessURL(t, cfg))
+		healthCtx := testutil.Context(t, testutil.WaitLong)
+		testutil.Eventually(healthCtx, t, func(ctx context.Context) bool {
+			resp, err := client.Request(ctx, http.MethodGet, "/healthz", nil)
+			if err != nil {
+				return false
+			}
+			defer resp.Body.Close()
+			return resp.StatusCode == http.StatusOK
+		}, testutil.IntervalFast, "server did not become healthy")
 		return errChan, cancelFunc
 	}
 	waitForShutdown := func(t *testing.T, errChan chan error) error {

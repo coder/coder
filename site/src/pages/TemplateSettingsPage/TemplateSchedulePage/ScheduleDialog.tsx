@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
 import type { ConfirmDialogProps } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import {
@@ -10,18 +9,17 @@ import {
 	DialogTitle,
 } from "#/components/Dialog/Dialog";
 
-interface ScheduleDialogProps
-	extends Pick<
-		ConfirmDialogProps,
-		| "open"
-		| "onClose"
-		| "onConfirm"
-		| "title"
-		| "cancelText"
-		| "confirmLoading"
-		| "disabled"
-		| "hideCancel"
-	> {
+type ScheduleDialogProps = Pick<
+	ConfirmDialogProps,
+	| "open"
+	| "onClose"
+	| "onConfirm"
+	| "title"
+	| "cancelText"
+	| "confirmLoading"
+	| "disabled"
+	| "hideCancel"
+> & {
 	readonly inactiveWorkspacesToGoDormant: number;
 	readonly inactiveWorkspacesToGoDormantInWeek: number;
 	readonly dormantWorkspacesToBeDeleted: number;
@@ -32,9 +30,9 @@ interface ScheduleDialogProps
 	readonly inactiveWorkspacesChecked: boolean;
 	readonly dormantValueChanged: boolean;
 	readonly deletionValueChanged: boolean;
-}
+};
 
-export const ScheduleDialog: FC<ScheduleDialogProps> = ({
+export const ScheduleDialog: React.FC<ScheduleDialogProps> = ({
 	cancelText,
 	confirmLoading,
 	disabled = false,
@@ -85,7 +83,7 @@ export const ScheduleDialog: FC<ScheduleDialogProps> = ({
 					{showDormancyWarning && (
 						<div className="flex flex-col gap-3">
 							<h4 className="m-0 text-base font-semibold text-content-primary">
-								Dormancy Threshold
+								Dormancy threshold
 							</h4>
 							<p className="m-0 leading-relaxed">
 								This change will result in{" "}
@@ -113,7 +111,7 @@ export const ScheduleDialog: FC<ScheduleDialogProps> = ({
 									}}
 								/>
 								<span>
-									Prevent Dormancy - Reset all workspace inactivity periods
+									Prevent dormancy - Reset all workspace inactivity periods
 								</span>
 							</label>
 						</div>
@@ -122,7 +120,7 @@ export const ScheduleDialog: FC<ScheduleDialogProps> = ({
 					{showDeletionWarning && (
 						<div className="flex flex-col gap-3">
 							<h4 className="m-0 text-base font-semibold text-content-primary">
-								Dormancy Auto-Deletion
+								Dormancy auto-deletion
 							</h4>
 							<p className="m-0 leading-relaxed">
 								This change will result in{" "}
@@ -150,7 +148,7 @@ export const ScheduleDialog: FC<ScheduleDialogProps> = ({
 									}}
 								/>
 								<span>
-									Prevent Deletion - Reset all workspace dormancy periods
+									Prevent deletion - Reset all workspace dormancy periods
 								</span>
 							</label>
 						</div>
