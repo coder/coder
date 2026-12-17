@@ -36,13 +36,15 @@ describe("IdpSyncPageView", () => {
 		await user.click(dialog.getByRole("button", { name: "Delete" }));
 
 		await waitFor(() =>
-			expect(onSubmitGroupSyncSettings).toHaveBeenCalledTimes(1),
+			expect(onSubmitGroupSyncSettings).toHaveBeenCalledExactlyOnceWith(
+				{
+					...MockGroupSyncSettings,
+					mapping: {
+						"idp-group-2": MockGroupSyncSettings.mapping["idp-group-2"],
+					},
+				},
+				expect.anything(),
+			),
 		);
-		const { "idp-group-1": _, ...remainingMapping } =
-			MockGroupSyncSettings.mapping;
-		expect(onSubmitGroupSyncSettings.mock.calls[0][0]).toEqual({
-			...MockGroupSyncSettings,
-			mapping: remainingMapping,
-		});
 	});
 });

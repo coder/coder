@@ -3478,6 +3478,23 @@ export const MockGroup2: TypesGen.Group = {
 	total_member_count: 2,
 };
 
+/** An AI budget assigned to the Front-End group. */
+export const MockGroupAIBudget: TypesGen.GroupAIBudget = {
+	group_id: MockGroup.id,
+	spend_limit_micros: 5_000_000_000,
+	created_at: "2026-01-01T00:00:00Z",
+	updated_at: "2026-01-01T00:00:00Z",
+};
+
+/** A member's custom AI budget charged to the developer group. */
+export const MockUserAIBudgetOverride: TypesGen.UserAIBudgetOverride = {
+	user_id: MockUserMember.id,
+	group_id: MockGroup2.id,
+	spend_limit_micros: 12_000_000_000,
+	created_at: "2026-01-01T00:00:00Z",
+	updated_at: "2026-01-01T00:00:00Z",
+};
+
 export const MockGroup3: TypesGen.Group = {
 	id: "d3562dc1-c120-43a9-ba02-88e43bbca192",
 	name: "Back-End",
