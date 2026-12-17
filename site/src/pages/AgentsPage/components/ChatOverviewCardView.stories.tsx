@@ -83,6 +83,8 @@ const mockChatOverview: ChatOverview = {
 		{
 			...MockChatDiffStatus,
 			pull_request_title: "ci: queue only the jobs a change needs",
+			additions: 168,
+			deletions: 42,
 		},
 	],
 	subagents: [
@@ -172,6 +174,8 @@ const mockMultiRepoOverview: ChatOverview = {
 			url: "https://github.example.com/coder/coder/pull/121",
 			pull_request_title: "ci: cache Go modules",
 			pull_request_draft: true,
+			additions: 0,
+			deletions: 16,
 		},
 		{
 			...MockChatDiffStatus,
@@ -179,8 +183,10 @@ const mockMultiRepoOverview: ChatOverview = {
 			url: "https://github.example.com/coder/docs/pull/123",
 			pull_request_title: "docs: update migration guide",
 			changes_requested: true,
+			additions: 124,
+			deletions: 38,
 		},
-		{ ...MockChatDiffStatus, approved: true },
+		{ ...MockChatDiffStatus, approved: true, additions: 52, deletions: 7 },
 	],
 };
 

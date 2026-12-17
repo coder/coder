@@ -45,7 +45,6 @@ export type OverviewBranch = {
 	status: ChatDiffStatus;
 	id: string;
 	repo: OverviewBranchRepo | null;
-	prUrl: string | undefined;
 	label: string;
 	state: keyof typeof stateLabels;
 	subtitle: string;
@@ -105,8 +104,6 @@ export function getOverviewBranches(
 			status,
 			id: viewIdFor(status),
 			repo,
-			// The API can also return a branch tree URL when there is no PR.
-			prUrl: number ? status.url : undefined,
 			label: number
 				? `#${number} ${status.pull_request_title.trim() || "Pull request"}`
 				: status.git_branch || status.head_branch || "No branch",

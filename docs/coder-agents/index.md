@@ -198,13 +198,13 @@ The branch section starts collapsed and summarizes pull request status.
 The heading counts all tracked branches, including those without a pull request.
 If the branches span multiple repositories, the heading also counts the repositories, as in **5 branches in 2 repos**.
 Select the heading to show up to three branches.
-Pull request rows show review status instead of line counts.
+Each pull request row shows its review status and the number of lines the pull request adds or deletes.
 The card groups rows by repository only when more than one repository has a pull request.
 If two repositories have the same path on different Git hosts, their labels include the host names.
 To show the remaining branches, select the button that counts them, such as **Show 2 more**.
 
 Select a branch or pull request to open its diff in the **Git** tab in the right panel.
-If a pull request has a link, select the arrow to open the pull request in a new browser tab.
+If the pull request has a link, select **View PR** in the **Git** tab to open it in a new browser tab.
 Select a repository with uncommitted changes to open those changes in **Git**.
 Select a sub-agent to open its chat.
 What the card does when a row opens the right panel depends on where the card is:

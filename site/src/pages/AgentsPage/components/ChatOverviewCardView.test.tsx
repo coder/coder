@@ -334,7 +334,8 @@ describe("ChatOverviewCardView", () => {
 			view: { type: "remote", refId: viewIdFor(mockDocsPR) },
 		});
 		await user.tab();
-		expect(docs.getByRole("link", { name: /#123/ })).toHaveFocus();
+		const coder = within(section.getByRole("group", { name: "coder/coder" }));
+		expect(coder.getByRole("button", { name: /#123/ })).toHaveFocus();
 		await user.click(
 			section.getByRole("button", { name: "Show 1 more branch" }),
 		);

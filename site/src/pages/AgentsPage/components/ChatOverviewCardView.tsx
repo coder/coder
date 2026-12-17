@@ -3,17 +3,10 @@ import { Accessibility } from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
-import {
-	ArrowUpRightIcon,
-	FolderGit2Icon,
-	GitBranchIcon,
-	type LucideIcon,
-} from "lucide-react";
+import { FolderGit2Icon, GitBranchIcon, type LucideIcon } from "lucide-react";
 import { Fragment, useId, useRef } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
-import { Button } from "#/components/Button/Button";
-import { NewTabLabel } from "#/components/Link/Link";
 import {
 	Tooltip,
 	TooltipContent,
@@ -57,7 +50,7 @@ import {
 	getChatStatusDisplay,
 	getPRIconConfig,
 } from "./ChatsSidebar/tree/statusConfig";
-import { DiffStatBadge } from "./DiffViewer/DiffStats";
+import { DiffStatBadge, DiffStatsText } from "./DiffViewer/DiffStats";
 import type { DiffStats, GitView } from "./GitPanel/gitViews";
 
 /**
@@ -183,7 +176,11 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 						icon={FolderGit2Icon}
 						label={repo.name}
 						subtitle={repo.branch || "No branch"}
-						detail={<RepoDiffStat {...repo} />}
+						detail={
+							<span className="shrink-0 tabular-nums">
+								<RepoDiffStat {...repo} />
+							</span>
+						}
 						onClick={
 							hasChanges(repo)
 								? () =>
@@ -287,36 +284,37 @@ type BranchRowProps = {
 };
 
 const BranchRow: React.FC<BranchRowProps> = ({ row, onOpenTarget }) => {
-	const icon = getPRIconConfig(row.status);
-	const { prUrl } = row;
+	const { state, status } = row;
+	const icon = getPRIconConfig(status);
+	const showStats =
+		state !== "branch" && state !== "detached" && hasChanges(status);
 	return (
-		<div className="flex items-center">
-			<OverviewRow
-				icon={icon?.icon ?? GitBranchIcon}
-				iconClassName={icon?.className}
-				iconLabel={icon?.label}
-				label={row.label}
-				subtitle={row.subtitle}
-				onClick={
-					row.isSelectable
-						? () =>
-								onOpenTarget({
-									tabId: "git",
-									view: { type: "remote", refId: row.id },
-								})
-						: undefined
-				}
-			/>
-			{prUrl && /^https?:\/\//i.test(prUrl) && (
-				<Button asChild variant="subtle" size="icon" className="size-6">
-					<a href={prUrl} target="_blank" rel="noreferrer">
-						<ArrowUpRightIcon aria-hidden />
-						<span className="sr-only">Open {row.label}</span>
-						<NewTabLabel />
-					</a>
-				</Button>
-			)}
-		</div>
+		<OverviewRow
+			icon={icon?.icon ?? GitBranchIcon}
+			iconClassName={icon?.className}
+			iconLabel={icon?.label}
+			label={row.label}
+			subtitle={row.subtitle}
+			detail={
+				showStats && (
+					<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
+						<DiffStatsText
+							additions={status.additions}
+							deletions={status.deletions}
+						/>
+					</span>
+				)
+			}
+			onClick={
+				row.isSelectable
+					? () =>
+							onOpenTarget({
+								tabId: "git",
+								view: { type: "remote", refId: row.id },
+							})
+					: undefined
+			}
+		/>
 	);
 };
 
@@ -463,11 +461,11 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 					</span>
 				)}
 			</span>
-			{detail && <span className="shrink-0 tabular-nums">{detail}</span>}
+			{detail}
 		</>
 	);
 	const className =
-		"flex min-w-0 w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-content-primary";
+		"flex items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-content-primary";
 	if (!isInteractive) {
 		return <div className={className}>{content}</div>;
 	}
