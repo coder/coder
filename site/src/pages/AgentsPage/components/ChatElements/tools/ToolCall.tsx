@@ -71,30 +71,24 @@ const PolicyProvider: React.FC<{
 	</ToolPolicyContext.Provider>
 );
 
-// The attribution belongs to one row, so rows nested in its body, such as
-// an ACP agent's thinking, do not repeat it.
 const PolicyAttribution: React.FC<{
 	hookRewritten: boolean;
 	children: React.ReactNode;
 }> = ({ hookRewritten, children }) => {
 	const badgeId = useId();
-	return (
-		<ToolPolicyContext.Provider value={notRewritten}>
-			{hookRewritten ? (
-				<div role="group" aria-labelledby={badgeId}>
-					<span
-						id={badgeId}
-						className="mb-0.5 flex w-fit items-center gap-1 rounded border px-1 text-[11px] leading-4 text-content-secondary"
-					>
-						<ShieldIcon aria-hidden className="size-3 shrink-0" />
-						Modified by policy
-					</span>
-					{children}
-				</div>
-			) : (
-				children
-			)}
-		</ToolPolicyContext.Provider>
+	return hookRewritten ? (
+		<div role="group" aria-labelledby={badgeId}>
+			<span
+				id={badgeId}
+				className="mb-0.5 flex w-fit items-center gap-1 rounded border px-1 text-[11px] leading-4 text-content-secondary"
+			>
+				<ShieldIcon aria-hidden className="size-3 shrink-0" />
+				Modified by policy
+			</span>
+			{children}
+		</div>
+	) : (
+		children
 	);
 };
 
@@ -237,21 +231,19 @@ type ToolCallHeaderButtonProps = {
 	children: React.ReactNode;
 	className?: string;
 	alwaysButton?: boolean;
-	/** Appends the policy attribution to the button's accessible name. */
-	modifiedByPolicy?: boolean;
 };
 
 const HeaderButton: React.FC<ToolCallHeaderButtonProps> = ({
 	children,
 	className,
 	alwaysButton = false,
-	modifiedByPolicy = false,
 }) => {
 	const { ariaLabel, collapsible, expanded, onToggle } = useToolCallContext();
+	const { hookRewritten } = useContext(ToolPolicyContext);
 	const resolvedAriaLabel =
 		typeof ariaLabel === "function" ? ariaLabel(expanded) : ariaLabel;
 	const buttonAriaLabel =
-		resolvedAriaLabel && modifiedByPolicy
+		resolvedAriaLabel && hookRewritten
 			? `${resolvedAriaLabel}, modified by policy`
 			: resolvedAriaLabel;
 	if (!collapsible && !alwaysButton) {
@@ -531,10 +523,7 @@ const Row: React.FC<ToolCallRowProps> = ({
 		<PolicyAttribution hookRewritten={hookRewritten}>
 			<Root {...rootProps}>
 				<HeaderLayout>
-					<HeaderButton
-						alwaysButton={alwaysButton}
-						modifiedByPolicy={hookRewritten}
-					>
+					<HeaderButton alwaysButton={alwaysButton}>
 						<Line
 							iconName={iconName}
 							iconUrl={iconUrl}
@@ -552,8 +541,12 @@ const Row: React.FC<ToolCallRowProps> = ({
 						{actions}
 					</HeaderActions>
 				</HeaderLayout>
-				{detail}
-				<Content>{children}</Content>
+				{/* The attribution covers this call, not rows nested in it, such
+				    as an ACP agent's thinking. */}
+				<ToolPolicyContext.Provider value={notRewritten}>
+					{detail}
+					<Content>{children}</Content>
+				</ToolPolicyContext.Provider>
 			</Root>
 		</PolicyAttribution>
 	);
