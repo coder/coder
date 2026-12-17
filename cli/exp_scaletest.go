@@ -1495,6 +1495,7 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 		workspaceProxyURL   string
 		perWorkspaceMetrics bool
 		pprofPort           int64
+		rampUp              time.Duration
 
 		targetFlags     = &workspaceTargetFlags{}
 		tracingFlags    = &scaletestTracingFlags{}
@@ -1524,6 +1525,12 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 				return err
 			}
 
+			if rampUp > 0 && strategy.concurrency != 0 {
+				return xerrors.New("--ramp-up requires --concurrency=0")
+			}
+			if rampUp < 0 || rampUp >= strategy.timeout || (strategy.timeoutPerJob > 0 && rampUp >= strategy.timeoutPerJob) {
+				return xerrors.New("--ramp-up must be nonnegative and shorter than the test and job timeouts")
+			}
 			if pprofPort < 0 || pprofPort > 65535 {
 				return xerrors.New("--pprof-port must be between 0 and 65535")
 			}
@@ -1629,6 +1636,7 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 					BytesPerTick:      bytesPerTick,
 					Duration:          strategy.timeout,
 					TickInterval:      tickInterval,
+					StartDelay:        rampUp / time.Duration(len(workspaces)) * time.Duration(idx),
 					ReadMetrics:       metrics.ReadMetrics(values...),
 					WriteMetrics:      metrics.WriteMetrics(values...),
 					ConnectionMetrics: metrics,
@@ -1694,6 +1702,13 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 	}
 
 	cmd.Options = []serpent.Option{
+		{
+			Flag:        "ramp-up",
+			Env:         "CODER_SCALETEST_WORKSPACE_TRAFFIC_RAMP_UP",
+			Description: "Spread connection starts over this duration within the test window. Requires --concurrency=0. Zero starts all connections at once.",
+			Default:     "0s",
+			Value:       serpent.DurationOf(&rampUp),
+		},
 		{
 			Flag:        "per-workspace-metrics",
 			Env:         "CODER_SCALETEST_WORKSPACE_TRAFFIC_PER_WORKSPACE_METRICS",
