@@ -13,12 +13,9 @@ type CallRow =
 	| { type: "tool"; tool: MergedTool };
 
 /**
- * One rendered row of a message. A row with an identity in the data is keyed
- * by it: tool rows and the streaming placeholder by their call, read groups
- * by their first call, stored files by their file. Other rows are keyed by
- * their ordinal among rows of their kind since the last tool block before
- * them. Keys are unique among the rows prepared together, and a row keeps its
- * key as the message streams and its calls resolve.
+ * One rendered row of a message. Keys are unique among the rows prepared
+ * together, and a row keeps its key as the message streams and its calls
+ * resolve.
  */
 export type BlockRow = (ContentRow | CallRow) & { key: string };
 
@@ -30,11 +27,12 @@ export type BlockRowSource = {
 };
 
 /**
- * Keys rows. A call or file is its ID and how often that ID came before,
- * since providers may reuse a call ID in a later step. Other rows are their
- * kind and ordinal since the last tool block passed (a read group's last
- * member), or since the start. The text before a key's first colon names its
- * kind and occurrence and contains no ID, so no ID can make two keys equal.
+ * Keys rows. Tool rows, placeholders and read groups take their (first) call,
+ * and stored files their file: the ID and how often it came before, since
+ * providers may reuse a call ID in a later step. Other rows take their kind
+ * and ordinal since the last tool block passed (a read group's last member),
+ * or since the start. The text before a key's first colon names its kind and
+ * occurrence and contains no ID, so no ID can make two keys equal.
  */
 const createRowKeys = () => {
 	const occurrences = new Map<string, number>();
@@ -163,11 +161,11 @@ export const prepareBlockRows = (
 
 /**
  * Prepares consecutive sources, such as a working block's slices in order,
- * each as `prepareBlockRows` prepares it, in one walk whose keys continue
- * from each source into the next. Keys depend on the sequence of blocks, not
- * on where sources split, except inside a run of reads that would group. A
- * prepended source changes only the keys of rows before the first tool
- * block, and of calls and files whose IDs it reuses.
+ * each with its own streaming flag, in one walk. Keys depend on the sequence
+ * of blocks, not on where sources split, except inside a run of reads that
+ * would group. Prepending a source changes only the keys of rows before the
+ * first tool block, and of calls, files and rows after calls whose IDs it
+ * reuses.
  */
 export const prepareSliceRows = <Source extends BlockRowSource>(
 	sources: readonly Source[],
