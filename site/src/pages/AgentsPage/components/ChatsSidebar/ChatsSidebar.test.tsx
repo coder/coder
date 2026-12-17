@@ -24,7 +24,11 @@ import {
 	vi,
 } from "vitest";
 import { API } from "#/api/api";
-import { chatEntityKey, projectChatsKey } from "#/api/queries/chats";
+import {
+	chatEntityKey,
+	projectChatsKey,
+	updateInfiniteChatsCache,
+} from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -218,6 +222,72 @@ describe("ChatsSidebar projects", () => {
 		expect(requests[0].get("project_id")).toBe(MockChatProject.id);
 		expect(requests[0].get("q")).toBe("archived:false source:created_by_me");
 		expect(requests[0].has("exclude_own_project_chats")).toBe(false);
+	});
+
+	it("keeps an open folder's chats in order while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			project_id: MockChatProject.id,
+			updated_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({
+			id: "older-chat",
+			title: "Older chat",
+			project_id: MockChatProject.id,
+			updated_at: new Date(now - 2000).toISOString(),
+		});
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+			http.get("/api/v2/chats", () =>
+				HttpResponse.json([mockRecentChat, mockOlderChat]),
+			),
+		);
+		const queryClient = createTestQueryClient();
+		render(
+			<Wrapper
+				initialEntry={`/agents/projects/${MockChatProject.id}`}
+				queryClient={queryClient}
+			>
+				<ChatsSidebar {...defaultProps} chats={[]} />
+			</Wrapper>,
+		);
+		const recentNode = await screen.findByTestId(
+			"agents-tree-node-recent-chat",
+		);
+		const olderNode = screen.getByTestId("agents-tree-node-older-chat");
+		const isOlderChatFirst = () =>
+			Boolean(
+				olderNode.compareDocumentPosition(recentNode) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+
+		await user.hover(recentNode);
+		// A watch event writes newer activity into the folder's cached row.
+		act(() =>
+			updateInfiniteChatsCache(queryClient, (chats) =>
+				chats.map((chat) =>
+					chat.id === mockOlderChat.id
+						? {
+								...chat,
+								title: "Older chat with new activity",
+								updated_at: new Date(now).toISOString(),
+							}
+						: chat,
+				),
+			),
+		);
+		await screen.findByText("Older chat with new activity");
+
+		expect(isOlderChatFirst()).toBe(false);
+
+		await user.unhover(recentNode);
+
+		expect(isOlderChatFirst()).toBe(true);
 	});
 
 	it("opens the folder of an active chat that the sidebar's list leaves out", async () => {
@@ -1200,6 +1270,243 @@ describe("ChatsSidebar sections", () => {
 		expect(
 			todaySection.compareDocumentPosition(ownedNode) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it("keeps rows in their section and order while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			updated_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
+		const renderChats = (chats: readonly Chat[]) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar {...defaultProps} chats={chats} />
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockRecentChat, mockOlderChat]));
+		const recentNode = screen.getByTestId("agents-tree-node-recent-chat");
+
+		await user.hover(recentNode);
+		// A watch event or refetch moves the older chat to the top of Today.
+		const mockUpdatedOlderChat = {
+			...mockOlderChat,
+			updated_at: new Date(now).toISOString(),
+		};
+		rerender(renderChats([mockUpdatedOlderChat, mockRecentChat]));
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (1)",
+		);
+		expect(
+			screen.getByTestId("agents-section-toggle-Past-7-days"),
+		).toHaveTextContent("Past 7 days (1)");
+
+		await user.unhover(recentNode);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+		expect(
+			screen
+				.getByTestId("agents-tree-node-older-chat")
+				.compareDocumentPosition(recentNode) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+
+		// A chat that appears above the hovered row waits for the pointer to
+		// leave, so the row under the pointer stays where it is.
+		await user.hover(recentNode);
+		const mockNewChat = buildChat({
+			id: "new-chat",
+			title: "New chat",
+			updated_at: new Date(now + 1000).toISOString(),
+		});
+		rerender(renderChats([mockNewChat, mockUpdatedOlderChat, mockRecentChat]));
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+
+		await user.unhover(recentNode);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (3)",
+		);
+		expect(
+			screen
+				.getByTestId("agents-tree-node-new-chat")
+				.compareDocumentPosition(
+					screen.getByTestId("agents-tree-node-older-chat"),
+				) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it("lets the list take its new order once the pointer rests", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		const queryClient = createTestQueryClient();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			updated_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
+		const renderChats = (chats: readonly Chat[]) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar {...defaultProps} chats={chats} />
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockRecentChat, mockOlderChat]));
+
+		await user.hover(screen.getByTestId("agents-tree-node-recent-chat"));
+		// Fake timers hold back the render that the hover scheduled.
+		await act(async () => {});
+		rerender(
+			renderChats([
+				{ ...mockOlderChat, updated_at: new Date(now).toISOString() },
+				mockRecentChat,
+			]),
+		);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (1)",
+		);
+
+		await act(() => vi.advanceTimersByTimeAsync(5000));
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+	});
+
+	it("shows a next page's rows in their status section while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const mockIdleChat = buildChat({
+			id: "idle-chat",
+			title: "Idle chat",
+			status: "waiting",
+			updated_at: new Date(Date.now() - 1000).toISOString(),
+		});
+		const mockPausedChat = buildChat({
+			id: "paused-chat",
+			title: "Paused chat",
+			status: "paused",
+		});
+		const renderChats = (chats: readonly Chat[]) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={chats}
+					sidebarFilters={{ ...defaultSidebarFilters, groupBy: "chat_status" }}
+				/>
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockIdleChat, mockPausedChat]));
+
+		await user.hover(screen.getByTestId("agents-tree-node-idle-chat"));
+		// The next page lists an older idle chat, which ends the Idle section
+		// above the paused chat.
+		const mockOlderIdleChat = buildChat({
+			id: "older-idle-chat",
+			title: "Older idle chat",
+			status: "waiting",
+		});
+		rerender(renderChats([mockIdleChat, mockPausedChat, mockOlderIdleChat]));
+
+		expect(screen.getByTestId("agents-section-toggle-Idle")).toHaveTextContent(
+			"Idle (2)",
+		);
+	});
+
+	it("shows the active chat while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const mockListedChat = buildChat({ id: "listed-chat", title: "Listed" });
+		const mockCreatedChat = buildChat({
+			id: "created-chat",
+			title: "Created",
+			updated_at: new Date(Date.now() + 1000).toISOString(),
+		});
+		const renderChats = (chats: readonly Chat[]) => (
+			// The user just created the chat, so the route already names it.
+			<Wrapper queryClient={queryClient} initialEntry="/agents/created-chat">
+				<Routes>
+					<Route
+						path="/agents/:agentId"
+						element={<ChatsSidebar {...defaultProps} chats={chats} />}
+					/>
+				</Routes>
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockListedChat]));
+
+		await user.hover(screen.getByTestId("agents-tree-node-listed-chat"));
+		rerender(renderChats([mockCreatedChat, mockListedChat]));
+
+		expect(
+			screen
+				.getByTestId("agents-tree-node-created-chat")
+				.compareDocumentPosition(
+					screen.getByTestId("agents-tree-node-listed-chat"),
+				) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it("shows a new filter's list in its own order while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			updated_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
+		const renderChats = (
+			chats: readonly Chat[],
+			sidebarFilters: AgentSidebarFilters,
+		) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={chats}
+					sidebarFilters={sidebarFilters}
+				/>
+			</Wrapper>
+		);
+		const { rerender } = render(
+			renderChats([mockRecentChat, mockOlderChat], defaultSidebarFilters),
+		);
+		const recentNode = screen.getByTestId("agents-tree-node-recent-chat");
+
+		await user.hover(recentNode);
+		// New filters fetch a new list, here with the older chat updated.
+		rerender(
+			renderChats(
+				[
+					{ ...mockOlderChat, updated_at: new Date(now).toISOString() },
+					mockRecentChat,
+				],
+				{ ...defaultSidebarFilters, prStatuses: ["open"] },
+			),
+		);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+		expect(
+			screen
+				.getByTestId("agents-tree-node-older-chat")
+				.compareDocumentPosition(recentNode) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 	});
 });
