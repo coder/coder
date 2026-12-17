@@ -1,0 +1,246 @@
+import { getAuthorizationKey } from "#/api/queries/authCheck";
+import type * as TypesGen from "#/api/typesGenerated";
+import {
+	type FoundationPermissions,
+	foundationPermissionChecks,
+} from "#/modules/permissions/foundations";
+import {
+	MockOrganization,
+	MockProvisionerJob,
+	MockUserOwner,
+} from "./entities";
+
+const foundationId = "test-foundation";
+
+/** The API route of one foundation, as an MSW path. */
+export const foundationRoutePath =
+	"/api/experimental/organizations/:organization/foundations/:foundation";
+
+const mockFoundationJob: TypesGen.ProvisionerJob = {
+	...MockProvisionerJob,
+	type: "foundation_build",
+	worker_id: "test-provisioner",
+	worker_name: "test-provisioner",
+	tags: { pool: "infra" },
+	metadata: {
+		template_version_name: "",
+		template_id: "",
+		template_name: "",
+		template_display_name: "",
+		template_icon: "",
+		foundation_id: foundationId,
+		foundation_name: "shared-services",
+	},
+};
+
+const mockFirstVersion: TypesGen.FoundationVersion = {
+	id: "test-foundation-version-1",
+	foundation_id: foundationId,
+	version_number: 1,
+	name: "brave-turing",
+	message: "Add the workspace namespace",
+	file_id: "test-foundation-file-1",
+	created_by_id: MockUserOwner.id,
+	created_at: "2026-12-12T12:00:00Z",
+};
+
+/** Version 2 of `MockFoundation`, its latest version. */
+export const MockFoundationVersion: TypesGen.FoundationVersion = {
+	id: "test-foundation-version-2",
+	foundation_id: foundationId,
+	version_number: 2,
+	name: "quiet-lovelace",
+	message: "Allow egress to the package mirror",
+	file_id: "test-foundation-file-2",
+	created_by_id: MockUserOwner.id,
+	created_at: "2026-12-16T11:54:00Z",
+};
+
+/** Apply #12 of version 1, the applied build of `MockFoundation`. */
+export const MockFoundationApplyBuild: TypesGen.FoundationBuild = {
+	id: "test-foundation-build-12",
+	foundation_id: foundationId,
+	foundation_version_id: mockFirstVersion.id,
+	foundation_version_name: mockFirstVersion.name,
+	build_number: 12,
+	action: "apply",
+	initiator_id: MockUserOwner.id,
+	initiator_name: MockUserOwner.username,
+	job: {
+		...mockFoundationJob,
+		id: "test-foundation-job-12",
+		input: { foundation_build_id: "test-foundation-build-12" },
+		status: "succeeded",
+		created_at: "2026-12-13T12:00:00Z",
+		started_at: "2026-12-13T12:00:02Z",
+		completed_at: "2026-12-13T12:00:21Z",
+	},
+	plan_build_id: "test-foundation-build-11",
+	input_state_build_id: "test-foundation-build-10",
+	has_state: true,
+	created_at: "2026-12-13T12:00:00Z",
+	updated_at: "2026-12-13T12:00:21Z",
+	last_heartbeat_at: "2026-12-13T12:00:21Z",
+};
+
+/** Plan #14 of the latest version, which can be applied. */
+export const MockFoundationPlanBuild: TypesGen.FoundationBuild = {
+	id: "test-foundation-build-14",
+	foundation_id: foundationId,
+	foundation_version_id: MockFoundationVersion.id,
+	foundation_version_name: MockFoundationVersion.name,
+	build_number: 14,
+	action: "plan",
+	plan_mode: "normal",
+	initiator_id: MockUserOwner.id,
+	initiator_name: MockUserOwner.username,
+	job: {
+		...mockFoundationJob,
+		id: "test-foundation-job-14",
+		input: { foundation_build_id: "test-foundation-build-14" },
+		status: "succeeded",
+		created_at: "2026-12-16T11:58:00Z",
+		started_at: "2026-12-16T11:58:00Z",
+		completed_at: "2026-12-16T11:58:09Z",
+	},
+	input_state_build_id: MockFoundationApplyBuild.id,
+	has_state: false,
+	created_at: "2026-12-16T11:58:00Z",
+	updated_at: "2026-12-16T11:58:09Z",
+	last_heartbeat_at: "2026-12-16T11:58:09Z",
+	plan_summary: {
+		resource_changes: [
+			{
+				address: "kubernetes_network_policy.egress",
+				actions: ["update"],
+			},
+		],
+		output_changes: [],
+	},
+	plan_review: {
+		can_apply: true,
+		templates: [],
+	},
+};
+
+/** An applied foundation whose latest version is not the applied one. */
+export const MockFoundation: TypesGen.Foundation = {
+	id: foundationId,
+	organization_id: MockOrganization.id,
+	name: "shared-services",
+	display_name: "Shared Services",
+	description: "Namespace and egress policy for Kubernetes workspaces",
+	icon: "",
+	provisioner: "terraform",
+	provisioner_tags: { pool: "infra" },
+	prevent_destroy_with_workspaces: true,
+	created_by_id: MockUserOwner.id,
+	created_at: "2026-12-01T12:00:00Z",
+	updated_at: "2026-12-13T12:00:21Z",
+	status: "applied",
+	state_may_be_incomplete: false,
+	latest_version_id: MockFoundationVersion.id,
+	applied_build_id: MockFoundationApplyBuild.id,
+	state_build_id: MockFoundationApplyBuild.id,
+	outputs: [
+		{
+			name: "namespace",
+			type: "string",
+			sensitive: false,
+			value: "coder-workspaces",
+		},
+		{
+			name: "cluster_endpoint",
+			type: "string",
+			sensitive: false,
+			value: "https://cluster.example.com:6443",
+		},
+		{ name: "registry_token", type: "string", sensitive: true },
+	],
+	templates: [
+		{
+			id: "test-template-kubernetes-dev",
+			name: "kubernetes-dev",
+			attached: true,
+			dependent_workspaces: 53,
+			running_workspaces: 41,
+			stopped_workspaces: 12,
+			active_builds: 0,
+		},
+		{
+			id: "test-template-python-agents",
+			name: "python-agents",
+			attached: true,
+			dependent_workspaces: 21,
+			running_workspaces: 18,
+			stopped_workspaces: 3,
+			active_builds: 0,
+		},
+	],
+};
+
+/** Apply #12 when it applied the latest version. */
+export const MockFoundationApplyBuildOfLatestVersion: TypesGen.FoundationBuild =
+	{
+		...MockFoundationApplyBuild,
+		foundation_version_id: MockFoundationVersion.id,
+		foundation_version_name: MockFoundationVersion.name,
+	};
+
+/** Apply #15 of Plan #14, running on a provisioner. */
+export const MockFoundationRunningApplyBuild: TypesGen.FoundationBuild = {
+	...MockFoundationApplyBuild,
+	id: "test-foundation-build-15",
+	build_number: 15,
+	foundation_version_id: MockFoundationVersion.id,
+	foundation_version_name: MockFoundationVersion.name,
+	plan_build_id: MockFoundationPlanBuild.id,
+	input_state_build_id: MockFoundationApplyBuild.id,
+	has_state: false,
+	created_at: "2026-12-16T11:59:00Z",
+	updated_at: "2026-12-16T11:59:55Z",
+	last_heartbeat_at: "2026-12-16T11:59:55Z",
+	job: {
+		...mockFoundationJob,
+		id: "test-foundation-job-15",
+		input: { foundation_build_id: "test-foundation-build-15" },
+		status: "running",
+		created_at: "2026-12-16T11:59:00Z",
+		started_at: "2026-12-16T11:59:02Z",
+		completed_at: undefined,
+	},
+};
+
+/** A foundation with a version and no apply. */
+export const MockNeverAppliedFoundation: TypesGen.Foundation = {
+	...MockFoundation,
+	status: "never_applied",
+	applied_build_id: undefined,
+	state_build_id: undefined,
+	outputs: undefined,
+};
+
+/** Every check on the foundations of the organization allowed. */
+export const MockFoundationPermissions: FoundationPermissions = {
+	canUpdateFoundation: true,
+	canApplyFoundation: true,
+	canDeleteFoundation: true,
+	canAttachFoundation: true,
+};
+
+/** The query key of the checks on the foundations of `MockOrganization`. */
+export const foundationPermissionsKey = getAuthorizationKey({
+	checks: foundationPermissionChecks(MockOrganization.id),
+});
+
+/** A foundation with destroy protection off. */
+export const MockUnprotectedFoundation: TypesGen.Foundation = {
+	...MockFoundation,
+	prevent_destroy_with_workspaces: false,
+};
+
+/** A foundation that has no version yet. */
+export const MockFoundationWithoutVersion: TypesGen.Foundation = {
+	...MockNeverAppliedFoundation,
+	latest_version_id: undefined,
+};
