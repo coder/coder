@@ -4636,9 +4636,9 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 		// Storybook and unit tests run without a coderd-rendered document.
 		if (
 			typeof document !== "undefined" &&
+			process.env.STORYBOOK !== "true" &&
 			!process.env.JEST_WORKER_ID &&
-			!process.env.VITEST &&
-			process.env.STORYBOOK !== "true"
+			!process.env.VITEST
 		) {
 			console.error("CSRF token not found");
 		}
