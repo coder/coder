@@ -549,7 +549,7 @@ export const InstallCoderDesktopMacOS: Story = {
 					menu.getByRole("menuitem", { name: "Install Coder Desktop" }),
 				).toHaveAttribute(
 					"href",
-					"https://coder.com/docs/workspaces/workspace-access/desktop",
+					"https://coder.com/docs/workspaces/access/desktop",
 				);
 				expect(
 					menu.getByRole("menuitem", { name: "Install CLI" }),

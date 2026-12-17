@@ -22,7 +22,7 @@ You can authenticate in one of two ways:
 - Claude Code installed in your workspace.
   Your template can install it with the [Claude Code module](https://registry.coder.com/modules/coder/claude-code), or you can [install it yourself](https://code.claude.com/docs/en/setup).
   To keep a tool you install yourself after a restart, refer to [Find out which directories survive a restart](./index.md#find-out-which-directories-survive-a-restart).
-- A terminal in your workspace, such as [`coder ssh`](../workspace-access/ssh.md), the [web terminal](../workspace-access/web-terminal.md), or your IDE's terminal.
+- A terminal in your workspace, such as [`coder ssh`](../access/ssh.md), the [web terminal](../access/web-terminal.md), or your IDE's terminal.
 
 ## Use a long-lived token
 
@@ -69,6 +69,29 @@ Store the token as a user secret that sets `CLAUDE_CODE_OAUTH_TOKEN`:
    ```sh
    printf '%s' "$CLAUDE_TOKEN" | coder secret create claude-code-oauth-token --env CLAUDE_CODE_OAUTH_TOKEN
    ```
+
+### REST API
+
+1. Set `CODER_URL` to your deployment URL and `CODER_SESSION_TOKEN` to an [API token](../../admin/users/sessions-tokens.md#generate-a-long-lived-api-token-on-behalf-of-yourself).
+1. Read the Claude Code token into a shell variable without echoing it:
+
+   ```sh
+   read -rs CLAUDE_TOKEN
+   ```
+
+1. Paste the token and press <kbd>Enter</kbd>.
+1. Create the secret:
+
+   ```sh
+   jq -n --arg value "$CLAUDE_TOKEN" \
+     '{name: "claude-code-oauth-token", env_name: "CLAUDE_CODE_OAUTH_TOKEN", value: $value}' |
+     curl -fsS -X POST "$CODER_URL/api/v2/users/me/secrets" \
+       -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+       -H "Content-Type: application/json" \
+       --data-binary @-
+   ```
+
+   Refer to [Create a new user secret](../../reference/api/secrets.md#create-a-new-user-secret) for the full request schema.
 
 </div>
 
@@ -198,7 +221,7 @@ If the key belongs to a disabled or expired organization, requests fail with aut
 1. Start Claude Code and type `/status` to confirm that it uses your subscription.
 
 `unset` affects only the current shell.
-If `ANTHROPIC_API_KEY` returns in new shells, remove it where it's set, such as a [user secret](../personalize/user-secrets.md), your [dotfiles](../personalize/workspace-dotfiles.md), or the template.
+If `ANTHROPIC_API_KEY` returns in new shells, remove it where it's set, such as a [user secret](../personalize/user-secrets.md), your [dotfiles](../personalize/dotfiles.md), or the template.
 If your template sets it, ask your template administrator to remove the `anthropic_api_key` input from the Claude Code module.
 
 `ANTHROPIC_AUTH_TOKEN` also overrides your subscription.
@@ -209,5 +232,5 @@ When a template enables [AI Gateway](../../ai-governance/connect/clients/claude-
 - [Authentication](https://code.claude.com/docs/en/authentication) in the Claude Code documentation
 - [Agent Relay for Claude Code](../../agent-relay/claude-code.md): run Claude Code's cloud sessions in Coder workspaces
 - [Claude Code with AI Gateway](../../ai-governance/connect/clients/claude-code.md)
-- [Claude Desktop](../workspace-access/agent-apps/claude-desktop.md): connect to your workspaces from the Claude Desktop app
+- [Claude Desktop](../access/agent-apps/claude-desktop.md): connect to your workspaces from the Claude Desktop app
 - [User secrets](../personalize/user-secrets.md)

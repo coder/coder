@@ -32,7 +32,7 @@ The pages in this section cover each task in the life of a workspace, from the d
 - [Start, stop, and restart](./start-stop-restart.md): Start, stop, and restart a workspace from the dashboard, the CLI, or the API.
 - [Update a workspace](./update.md): Move a workspace to the template's active version, turn on automatic updates, and change or repair its parameters.
 - [Rename or delete a workspace](./rename-or-delete.md): Rename a workspace when its template allows it, delete a workspace you no longer need, and orphan the resources of a broken workspace.
-- [Workspace schedules](./workspace-scheduling.md): Control cloud costs by scheduling when your Coder workspaces automatically start and stop.
+- [Workspace schedules](./schedule.md): Control cloud costs by scheduling when your Coder workspaces automatically start and stop.
 - [Workspace page tour](./page-tour.md): Reference for the controls, banners, settings, and panels on a workspace page in the Coder dashboard.
 
 </div>

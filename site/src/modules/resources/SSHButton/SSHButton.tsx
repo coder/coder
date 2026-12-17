@@ -100,19 +100,17 @@ export const AgentSSHButton: React.FC<AgentSSHButtonProps> = ({
 				<HelpPopoverLinksGroup>
 					<HelpPopoverLink href="/install">Install Coder CLI</HelpPopoverLink>
 					<HelpPopoverLink
-						href={docs("/workspaces/workspace-access/ides/vscode-based/vscode")}
+						href={docs("/workspaces/access/ides/vscode-based/vscode")}
 					>
 						Connect via VS Code Remote SSH
 					</HelpPopoverLink>
-					<HelpPopoverLink
-						href={docs("/workspaces/workspace-access/ides/jetbrains")}
-					>
+					<HelpPopoverLink href={docs("/workspaces/access/ides/jetbrains")}>
 						Connect via JetBrains IDEs
 					</HelpPopoverLink>
-					<HelpPopoverLink href={docs("/workspaces/workspace-access/desktop")}>
+					<HelpPopoverLink href={docs("/workspaces/access/desktop")}>
 						Connect via Coder Desktop
 					</HelpPopoverLink>
-					<HelpPopoverLink href={docs("/workspaces/workspace-access/ssh")}>
+					<HelpPopoverLink href={docs("/workspaces/access/ssh")}>
 						SSH configuration
 					</HelpPopoverLink>
 				</HelpPopoverLinksGroup>

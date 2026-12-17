@@ -29,7 +29,7 @@
   },
   {
     "source": "workspaces/personalization",
-    "destination": "workspaces/personalize/workspace-dotfiles"
+    "destination": "workspaces/personalize/dotfiles"
   },
   {
     "source": "contributing",
@@ -265,31 +265,31 @@
   },
   {
     "source": "ides",
-    "destination": "workspaces/workspace-access"
+    "destination": "workspaces/access"
   },
   {
     "source": "ides/web-ides",
-    "destination": "workspaces/workspace-access/ides/web"
+    "destination": "workspaces/access/ides/web"
   },
   {
     "source": "ides/fleet",
-    "destination": "workspaces/workspace-access/ides/jetbrains"
+    "destination": "workspaces/access/ides/jetbrains"
   },
   {
     "source": "ides/gateway",
-    "destination": "workspaces/workspace-access/ides/jetbrains/gateway"
+    "destination": "workspaces/access/ides/jetbrains/gateway"
   },
   {
     "source": "ides/emacs-tramp",
-    "destination": "workspaces/workspace-access/ides/emacs-tramp"
+    "destination": "workspaces/access/ides/emacs-tramp"
   },
   {
     "source": "ides/remote-desktops",
-    "destination": "workspaces/workspace-access/remote-desktops"
+    "destination": "workspaces/access/remote-desktops"
   },
   {
     "source": "ides/vscode-extensions",
-    "destination": "workspaces/workspace-access/ides/vscode-based/vscode#vs-code-extensions"
+    "destination": "workspaces/access/ides/vscode-based/vscode#vs-code-extensions"
   },
   {
     "source": "networking/*",
@@ -297,7 +297,7 @@
   },
   {
     "source": "dotfiles",
-    "destination": "workspaces/personalize/workspace-dotfiles"
+    "destination": "workspaces/personalize/dotfiles"
   },
   {
     "source": "secrets",
@@ -537,11 +537,11 @@
   },
   {
     "source": "user-guides/workspace-access/windsurf",
-    "destination": "workspaces/workspace-access/ides/vscode-based/devin-desktop"
+    "destination": "workspaces/access/ides/vscode-based/devin-desktop"
   },
   {
     "source": "user-guides/workspace-access/jetbrains/fleet",
-    "destination": "workspaces/workspace-access/ides/jetbrains"
+    "destination": "workspaces/access/ides/jetbrains"
   },
   {
     "source": "ai-coder/ai-gateway/clients/mux",
@@ -1463,7 +1463,7 @@
   },
   {
     "source": "ai-coder/ide-agents",
-    "destination": "workspaces/workspace-access"
+    "destination": "workspaces/access"
   },
   {
     "source": "ai-coder/ai-governance",
@@ -1630,100 +1630,140 @@
     "destination": "/"
   },
   {
+    "source": "workspaces/workspace-access",
+    "destination": "workspaces/access"
+  },
+  {
+    "source": "user-guides/workspace-access",
+    "destination": "workspaces/access"
+  },
+  {
+    "source": "workspaces/workspace-access/port-forwarding",
+    "destination": "workspaces/access/port-forwarding"
+  },
+  {
+    "source": "user-guides/workspace-access/port-forwarding",
+    "destination": "workspaces/access/port-forwarding"
+  },
+  {
+    "source": "workspaces/workspace-access/remote-desktops",
+    "destination": "workspaces/access/remote-desktops"
+  },
+  {
+    "source": "user-guides/workspace-access/remote-desktops",
+    "destination": "workspaces/access/remote-desktops"
+  },
+  {
+    "source": "workspaces/workspace-access/web-terminal",
+    "destination": "workspaces/access/web-terminal"
+  },
+  {
+    "source": "user-guides/workspace-access/web-terminal",
+    "destination": "workspaces/access/web-terminal"
+  },
+  {
+    "source": "workspaces/desktop/desktop-connect-sync",
+    "destination": "workspaces/access/desktop/connect-sync"
+  },
+  {
+    "source": "user-guides/desktop/desktop-connect-sync",
+    "destination": "workspaces/access/desktop/connect-sync"
+  },
+  {
     "source": "workspaces/workspace-scheduling",
-    "destination": "workspaces/manage/workspace-scheduling"
+    "destination": "workspaces/manage/schedule"
   },
   {
     "source": "user-guides/workspace-scheduling",
-    "destination": "workspaces/manage/workspace-scheduling"
+    "destination": "workspaces/manage/schedule"
   },
   {
     "source": "workspaces/workspace-access/vscode",
-    "destination": "workspaces/workspace-access/ides/vscode-based/vscode"
+    "destination": "workspaces/access/ides/vscode-based/vscode"
   },
   {
     "source": "user-guides/workspace-access/vscode",
-    "destination": "workspaces/workspace-access/ides/vscode-based/vscode"
+    "destination": "workspaces/access/ides/vscode-based/vscode"
   },
   {
     "source": "workspaces/workspace-access/cursor",
-    "destination": "workspaces/workspace-access/ides/vscode-based/grok-build"
+    "destination": "workspaces/access/ides/vscode-based/grok-build"
   },
   {
     "source": "user-guides/workspace-access/cursor",
-    "destination": "workspaces/workspace-access/ides/vscode-based/grok-build"
+    "destination": "workspaces/access/ides/vscode-based/grok-build"
   },
   {
     "source": "workspaces/workspace-access/devin-desktop",
-    "destination": "workspaces/workspace-access/ides/vscode-based/devin-desktop"
+    "destination": "workspaces/access/ides/vscode-based/devin-desktop"
   },
   {
     "source": "user-guides/workspace-access/devin-desktop",
-    "destination": "workspaces/workspace-access/ides/vscode-based/devin-desktop"
+    "destination": "workspaces/access/ides/vscode-based/devin-desktop"
   },
   {
     "source": "workspaces/workspace-access/antigravity",
-    "destination": "workspaces/workspace-access/ides/vscode-based/antigravity"
+    "destination": "workspaces/access/ides/vscode-based/antigravity"
   },
   {
     "source": "user-guides/workspace-access/antigravity",
-    "destination": "workspaces/workspace-access/ides/vscode-based/antigravity"
+    "destination": "workspaces/access/ides/vscode-based/antigravity"
   },
   {
     "source": "workspaces/workspace-access/web-ides",
-    "destination": "workspaces/workspace-access/ides/web"
+    "destination": "workspaces/access/ides/web"
   },
   {
     "source": "user-guides/workspace-access/web-ides",
-    "destination": "workspaces/workspace-access/ides/web"
+    "destination": "workspaces/access/ides/web"
   },
   {
     "source": "workspaces/workspace-access/code-server",
-    "destination": "workspaces/workspace-access/ides/web/code-server"
+    "destination": "workspaces/access/ides/web/code-server"
   },
   {
     "source": "user-guides/workspace-access/code-server",
-    "destination": "workspaces/workspace-access/ides/web/code-server"
+    "destination": "workspaces/access/ides/web/code-server"
   },
   {
     "source": "workspaces/workspace-access/jetbrains/toolbox",
-    "destination": "workspaces/workspace-access/ides/jetbrains"
+    "destination": "workspaces/access/ides/jetbrains"
   },
   {
     "source": "workspaces/workspace-access/jetbrains/*",
-    "destination": "workspaces/workspace-access/ides/jetbrains/*"
+    "destination": "workspaces/access/ides/jetbrains/*"
   },
   {
     "source": "user-guides/workspace-access/jetbrains/toolbox",
-    "destination": "workspaces/workspace-access/ides/jetbrains"
+    "destination": "workspaces/access/ides/jetbrains"
   },
   {
     "source": "user-guides/workspace-access/jetbrains/*",
-    "destination": "workspaces/workspace-access/ides/jetbrains/*"
+    "destination": "workspaces/access/ides/jetbrains/*"
   },
   {
     "source": "workspaces/workspace-access/zed",
-    "destination": "workspaces/workspace-access/ides/zed"
+    "destination": "workspaces/access/ides/zed"
   },
   {
     "source": "user-guides/workspace-access/zed",
-    "destination": "workspaces/workspace-access/ides/zed"
+    "destination": "workspaces/access/ides/zed"
   },
   {
     "source": "workspaces/workspace-access/emacs-tramp",
-    "destination": "workspaces/workspace-access/ides/emacs-tramp"
+    "destination": "workspaces/access/ides/emacs-tramp"
   },
   {
     "source": "user-guides/workspace-access/emacs-tramp",
-    "destination": "workspaces/workspace-access/ides/emacs-tramp"
+    "destination": "workspaces/access/ides/emacs-tramp"
   },
   {
     "source": "workspaces/workspace-dotfiles",
-    "destination": "workspaces/personalize/workspace-dotfiles"
+    "destination": "workspaces/personalize/dotfiles"
   },
   {
     "source": "user-guides/workspace-dotfiles",
-    "destination": "workspaces/personalize/workspace-dotfiles"
+    "destination": "workspaces/personalize/dotfiles"
   },
   {
     "source": "workspaces/user-secrets",
@@ -1743,11 +1783,11 @@
   },
   {
     "source": "workspaces/workspace-access/filebrowser",
-    "destination": "workspaces/workspace-access/ides/web#file-browser"
+    "destination": "workspaces/access/ides/web#file-browser"
   },
   {
     "source": "user-guides/workspace-access/filebrowser",
-    "destination": "workspaces/workspace-access/ides/web#file-browser"
+    "destination": "workspaces/access/ides/web#file-browser"
   },
   {
     "source": "workspaces/cloning-git-repositories",
@@ -1767,23 +1807,23 @@
   },
   {
     "source": "workspaces/workspace-access/claude-desktop",
-    "destination": "workspaces/workspace-access/agent-apps/claude-desktop"
+    "destination": "workspaces/access/agent-apps/claude-desktop"
   },
   {
     "source": "workspaces/desktop",
-    "destination": "workspaces/workspace-access/desktop"
+    "destination": "workspaces/access/desktop"
   },
   {
     "source": "workspaces/desktop/*",
-    "destination": "workspaces/workspace-access/desktop/*"
+    "destination": "workspaces/access/desktop/*"
   },
   {
     "source": "user-guides/desktop",
-    "destination": "workspaces/workspace-access/desktop"
+    "destination": "workspaces/access/desktop"
   },
   {
     "source": "user-guides/desktop/*",
-    "destination": "workspaces/workspace-access/desktop/*"
+    "destination": "workspaces/access/desktop/*"
   },
   {
     "source": "workspaces/workspace-management",

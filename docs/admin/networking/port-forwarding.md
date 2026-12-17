@@ -5,7 +5,7 @@ description: Learn how port forwarding works in Coder and how to expose workspac
 
 Port forwarding lets developers securely access processes on their Coder workspace from a local machine.
 A common use case is testing web applications in a browser.
-For the developer steps, refer to [Ports and port forwarding](../../workspaces/workspace-access/port-forwarding.md).
+For the developer steps, refer to [Ports and port forwarding](../../workspaces/access/port-forwarding.md).
 
 There are four ways to forward ports in Coder:
 
@@ -23,11 +23,11 @@ Coder Desktop and `coder port-forward` are generally more performant than:
 
 ## Coder Desktop
 
-[Coder Desktop](../../workspaces/workspace-access/desktop/index.md) provides automatic port forwarding to every service running in your workspace.
+[Coder Desktop](../../workspaces/access/desktop/index.md) provides automatic port forwarding to every service running in your workspace.
 Once Coder Connect is enabled, any port your application listens on is instantly accessible at `<workspace-name>.coder:PORT` from your local machine, with no additional commands or configuration.
 
 This is the simplest option for most users.
-See the [Coder Desktop documentation](../../workspaces/workspace-access/desktop/index.md) for installation and setup.
+See the [Coder Desktop documentation](../../workspaces/access/desktop/index.md) for installation and setup.
 
 ## The `coder port-forward` command
 
@@ -281,7 +281,7 @@ Rows are the destination: the user, workspace, and app that receives it.
 
 ## SSH
 
-First, [configure SSH](../../workspaces/workspace-access/ssh.md#configure-ssh) on your local machine.
+First, [configure SSH](../../workspaces/access/ssh.md#configure-ssh) on your local machine.
 Then, use `ssh` to forward like so:
 
 ```console

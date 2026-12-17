@@ -24,7 +24,7 @@ import { supportsCoderDesktop } from "#/utils/platform";
 import { SupportIcon } from "../SupportIcon";
 
 const CODER_DESKTOP_DOCS_URL =
-	"https://coder.com/docs/workspaces/workspace-access/desktop";
+	"https://coder.com/docs/workspaces/access/desktop";
 
 const CodernautsSVG = () => (
 	<svg

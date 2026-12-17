@@ -4,7 +4,7 @@ children:
   - title: How workspaces work
     path: ./how-workspaces-work.md
   - folder: manage
-  - folder: workspace-access
+  - folder: access
   - folder: personalize
   - folder: cli-tools
   - title: Shared workspaces

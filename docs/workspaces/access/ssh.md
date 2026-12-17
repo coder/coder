@@ -258,7 +258,7 @@ While the session is open, Coder extends your workspace's stop time, even if the
 Close SSH sessions when you finish, so that the workspace can stop on schedule.
 
 A process that you leave running after you disconnect, for example in a detached `tmux` session, doesn't count as activity.
-For details, refer to [Activity detection](../manage/workspace-scheduling.md#activity-detection).
+For details, refer to [Activity detection](../manage/schedule.md#activity-detection).
 
 ## Troubleshooting
 

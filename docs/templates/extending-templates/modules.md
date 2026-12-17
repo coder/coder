@@ -94,7 +94,7 @@ Two modules let developers personalize the workspaces your template creates:
 - The [dotfiles module](https://registry.coder.com/modules/coder/dotfiles) prompts for a dotfiles repository URL when a developer creates a workspace, and applies it with `coder dotfiles`.
 - The [personalize module](https://registry.coder.com/modules/coder/personalize) runs the developer's `~/personalize` script when the workspace starts.
 
-For what developers do with these modules, refer to [Dotfiles](../../workspaces/personalize/workspace-dotfiles.md).
+For what developers do with these modules, refer to [Dotfiles](../../workspaces/personalize/dotfiles.md).
 
 ## AI agent modules
 

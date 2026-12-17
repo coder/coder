@@ -3,12 +3,12 @@ title: Web terminal
 description: Choose the renderer that the web terminal uses for every user in your deployment.
 ---
 
-The [web terminal](../../workspaces/workspace-access/web-terminal.md) uses [xterm.js](https://xtermjs.org/) to draw the terminal in the browser.
+The [web terminal](../../workspaces/access/web-terminal.md) uses [xterm.js](https://xtermjs.org/) to draw the terminal in the browser.
 You can choose which xterm.js renderer it uses for every user in the deployment.
 
 ## Set the renderer
 
-Set `--web-terminal-renderer`, or its environment variable or YAML key:
+Set the renderer with an environment variable, a CLI flag, or the YAML configuration file:
 
 <div class="tabs">
 
@@ -16,6 +16,12 @@ Set `--web-terminal-renderer`, or its environment variable or YAML key:
 
 ```sh
 CODER_WEB_TERMINAL_RENDERER=canvas
+```
+
+### CLI flag
+
+```sh
+coder server --web-terminal-renderer=canvas
 ```
 
 ### YAML

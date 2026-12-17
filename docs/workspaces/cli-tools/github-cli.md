@@ -43,7 +43,7 @@ To find the ID, use one of these methods:
    ```
 
 `GH_TOKEN` lasts for the current shell only.
-To set it in every new shell, add these lines to your shell startup file, such as `~/.bashrc`, from your [dotfiles](../personalize/workspace-dotfiles.md):
+To set it in every new shell, add these lines to your shell startup file, such as `~/.bashrc`, from your [dotfiles](../personalize/dotfiles.md):
 
 ```sh
 if token="$(coder external-auth access-token <provider-id> 2>/dev/null)"; then

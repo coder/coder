@@ -88,7 +88,7 @@ To learn how administrators set this policy, refer to [Template update policies]
 
 ## Turn on automatic updates
 
-With automatic updates, the workspace updates to the active template version every time it starts, including when it [autostarts](./workspace-scheduling.md#autostart).
+With automatic updates, the workspace updates to the active template version every time it starts, including when it [autostarts](./schedule.md#autostart).
 
 <div class="tabs">
 

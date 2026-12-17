@@ -27,7 +27,7 @@ To keep a tool after a restart, install it in one of these places:
 
 - Under your home directory, for example in `~/.local/bin`.
 - From your dotfiles install script, or from the `~/personalize` script if your template runs it, so it reinstalls on every start.
-  Refer to [Dotfiles](../personalize/workspace-dotfiles.md).
+  Refer to [Dotfiles](../personalize/dotfiles.md).
 - In the workspace image.
   Ask your template administrator to add it, as described in [Resource persistence](../../templates/extending-templates/resource-persistence.md).
 
@@ -55,7 +55,7 @@ To complete a browser callback sign-in:
 1. Reload the `localhost` page in your browser.
 
 Some IDEs forward the port for you.
-For other ways to forward a port, refer to [Ports and port forwarding](../workspace-access/port-forwarding.md#forward-a-sign-in-callback-port).
+For other ways to forward a port, refer to [Ports and port forwarding](../access/port-forwarding.md#forward-a-sign-in-callback-port).
 
 ## Store tokens as user secrets
 

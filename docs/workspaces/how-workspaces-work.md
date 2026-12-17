@@ -9,7 +9,7 @@ Coder creates them with Terraform, manages them through the Coder control plane,
 When you stop or delete a workspace, Terraform stops or deletes its resources again.
 
 This page explains how workspaces move through this lifecycle.
-To automate when workspaces start and stop, refer to [Workspace schedules](./manage/workspace-scheduling.md).
+To automate when workspaces start and stop, refer to [Workspace schedules](./manage/schedule.md).
 
 ## Workspace ephemerality
 
@@ -64,14 +64,14 @@ Generally, templates define the resources and environment of a workspace.
 The resources that run the agent are described as _computational resources_, while those that don't are called _peripheral resources_.
 A workspace must contain some computational resource to run the Coder agent process.
 
-The workspace's computational resources start the agent process, which opens connections to your workspace through SSH, the terminal, and IDEs such as [JetBrains](./workspace-access/ides/jetbrains/index.md) or [VS Code](./workspace-access/ides/vscode-based/vscode.md).
+The workspace's computational resources start the agent process, which opens connections to your workspace through SSH, the terminal, and IDEs such as [JetBrains](./access/ides/jetbrains/index.md) or [VS Code](./access/ides/vscode-based/vscode.md).
 
 Once started, the Coder agent runs your workspace startup scripts.
-These can configure tools, service connections, or personalization with [dotfiles](./personalize/workspace-dotfiles.md).
+These can configure tools, service connections, or personalization with [dotfiles](./personalize/dotfiles.md).
 For complex initialization with multiple dependent scripts, refer to [Workspace startup coordination](../templates/startup-coordination/index.md).
 
 Once these steps complete, your workspace is in the `running` status.
-You can [connect to it](./workspace-access/index.md), [stop it](./manage/start-stop-restart.md) when you're away, or [delete it](./manage/rename-or-delete.md) once it's no longer in use.
+You can [connect to it](./access/index.md), [stop it](./manage/start-stop-restart.md) when you're away, or [delete it](./manage/rename-or-delete.md) once it's no longer in use.
 
 <a id="stopping-workspaces"></a>
 
@@ -97,7 +97,7 @@ To fix a workspace whose build failed or whose agent is unhealthy, refer to [Tro
 
 After a successful build, the workspace page shows a **Build timeline**, a timing breakdown of the workspace startup process.
 The breakdown covers the time taken to provision the workspace's compute and the agent startup steps.
-These include any [`coder_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/script)s, such as [dotfiles](./personalize/workspace-dotfiles.md), and [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) startups.
+These include any [`coder_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/script)s, such as [dotfiles](./personalize/dotfiles.md), and [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) startups.
 
 ![Workspace build timings UI](../images/admin/templates/troubleshooting/workspace-build-timings-ui.png)
 
@@ -107,5 +107,5 @@ To learn how administrators shorten build times, refer to [Speed up your workspa
 ## Learn more
 
 - [Create a workspace](./manage/create.md)
-- [Connect to a workspace](./workspace-access/index.md)
-- [Workspace schedules](./manage/workspace-scheduling.md)
+- [Connect to a workspace](./access/index.md)
+- [Workspace schedules](./manage/schedule.md)

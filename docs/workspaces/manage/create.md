@@ -198,11 +198,11 @@ coder create my-workspace \
   --yes
 ```
 
-If you set `--start-at` or `--stop-after`, the workspace doesn't use your [default workspace schedule](./workspace-scheduling.md#default-workspace-schedule).
+If you set `--start-at` or `--stop-after`, the workspace doesn't use your [default workspace schedule](./schedule.md#default-workspace-schedule).
 For every flag, refer to the [`coder create` reference](../../reference/cli/create.md).
 
 ## Learn more
 
-- [Connect to a workspace](../workspace-access/index.md)
-- [Workspace schedules](./workspace-scheduling.md)
+- [Connect to a workspace](../access/index.md)
+- [Workspace schedules](./schedule.md)
 - [How workspaces work](../how-workspaces-work.md)

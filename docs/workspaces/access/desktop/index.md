@@ -364,5 +364,5 @@ If you encounter issues not covered here:
 
 ## Next steps
 
-- [Coder Connect and file sync](./desktop-connect-sync.md)
+- [Coder Connect and file sync](./connect-sync.md)
 - [Compare port forwarding methods](../port-forwarding.md)

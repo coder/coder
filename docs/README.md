@@ -23,7 +23,7 @@ Start with one of the following pages, or browse every section from the navigati
 
 <div class="cards">
 
-- [Connect to a workspace](./workspaces/workspace-access/index.md): Connect over SSH, from VS Code or a JetBrains IDE, in code-server or a web terminal, or through forwarded ports.
+- [Connect to a workspace](./workspaces/access/index.md): Connect over SSH, from VS Code or a JetBrains IDE, in code-server or a web terminal, or through forwarded ports.
 - [Docker in workspaces](./templates/extending-templates/docker-in-workspaces.md): Run Docker or Podman inside container-based workspaces with Sysbox, Envbox, rootless Podman, or a privileged sidecar.
 - [Manage users and sign-in](./admin/users/index.md): Set up single sign-on, reset passwords, and organize users into groups and roles.
 - [Configure the control plane](./admin/setup/index.md): Set the access URL, the wildcard domain for workspace apps, TLS certificates, and a reverse proxy.
@@ -88,7 +88,7 @@ You can use:
 
   - [JetBrains Gateway](https://www.jetbrains.com/remote-development/gateway/)
   - [VS Code Remote](https://code.visualstudio.com/docs/remote/ssh-tutorial)
-  - [Emacs](./workspaces/workspace-access/ides/emacs-tramp.md)
+  - [Emacs](./workspaces/access/ides/emacs-tramp.md)
 
 - A file sync such as [Mutagen](https://mutagen.io/)
 

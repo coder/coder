@@ -111,7 +111,7 @@ Many templates set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, 
    ```
 
 Environment variables that the template sets take precedence over `git config`.
-To keep your Git configuration across rebuilds, store it in your [dotfiles](./workspace-dotfiles.md).
+To keep your Git configuration across rebuilds, store it in your [dotfiles](./dotfiles.md).
 
 In a shared workspace, Git uses the owner's identity and credentials.
 Refer to [Shared workspaces](../share.md#git-identity-and-credentials).

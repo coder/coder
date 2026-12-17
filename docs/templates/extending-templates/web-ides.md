@@ -366,7 +366,7 @@ module "antigravity" {
 }
 ```
 
-For how users connect with these editors, refer to [VS Code-based editors](../../workspaces/workspace-access/ides/vscode-based/index.md).
+For how users connect with these editors, refer to [VS Code-based editors](../../workspaces/access/ides/vscode-based/index.md).
 
 <a id="adding-extensions-to-custom-images"></a>
 
@@ -435,9 +435,9 @@ You can add VS Code extensions to a custom image and install them when the works
 1. Create a workspace from the template.
 
 The extension is available in code-server in the new workspace.
-Users can also install extensions themselves, as described in [VS Code extensions](../../workspaces/workspace-access/ides/vscode-based/vscode.md#vs-code-extensions).
+Users can also install extensions themselves, as described in [VS Code extensions](../../workspaces/access/ides/vscode-based/vscode.md#vs-code-extensions).
 
 ## SSH Fallback
 
-If you prefer to run web IDEs in localhost, you can port forward using [SSH](../../workspaces/workspace-access/ssh.md) or the Coder CLI `port-forward` sub-command.
+If you prefer to run web IDEs in localhost, you can port forward using [SSH](../../workspaces/access/ssh.md) or the Coder CLI `port-forward` sub-command.
 Some web IDEs might not support URL base path adjustment so port forwarding is the only approach.

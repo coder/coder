@@ -9,7 +9,7 @@ The pages in this section add what's yours, and they apply to every workspace yo
 
 <div class="cards">
 
-- [Dotfiles](./workspace-dotfiles.md): Apply your dotfiles repository and run your own setup script when a workspace starts.
+- [Dotfiles](./dotfiles.md): Apply your dotfiles repository and run your own setup script when a workspace starts.
 - [User secrets](./user-secrets.md): Store tokens and keys in Coder, and inject them into your workspaces as environment variables or files.
 - [Git authentication and repositories](./git.md): Link your Git account, authenticate Git over HTTPS or SSH, set your commit identity, and clone repositories.
 

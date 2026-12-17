@@ -103,7 +103,7 @@ Refer to [Change management](../templates/managing-templates/change-management.m
 ### code-server
 
 The Coder-maintained build of VS Code that runs in the browser.
-Refer to [code-server](../workspaces/workspace-access/ides/web/code-server.md).
+Refer to [code-server](../workspaces/access/ides/web/code-server.md).
 
 ### Coder
 
@@ -126,17 +126,17 @@ Refer to the [CLI reference](./cli/index.md).
 ### Coder Connect
 
 The Coder Desktop feature that runs a local tunnel so workspaces are reachable at `workspace-name.coder` hostnames.
-Refer to [Coder Desktop](../workspaces/workspace-access/desktop/index.md).
+Refer to [Coder Desktop](../workspaces/access/desktop/index.md).
 
 ### Coder Desktop
 
 A native desktop application that connects your machine to your workspaces so you can reach them by hostname and launch apps without configuring the CLI.
-Refer to [Coder Desktop](../workspaces/workspace-access/desktop/index.md).
+Refer to [Coder Desktop](../workspaces/access/desktop/index.md).
 
 ### Coder extension for VS Code
 
 The editor extension that connects VS Code, and forks such as Grok Build (formerly Cursor) and Devin Desktop (formerly Windsurf), to workspaces.
-Refer to [VS Code](../workspaces/workspace-access/ides/vscode-based/vscode.md).
+Refer to [VS Code](../workspaces/access/ides/vscode-based/vscode.md).
 
 ### Coder Validated Architecture
 
@@ -273,7 +273,7 @@ Refer to [Workspace scheduling](../templates/managing-templates/schedule.md).
 ### Dotfiles
 
 Personal shell and editor configuration loaded into a workspace with `coder dotfiles`.
-Refer to [Dotfiles](../workspaces/personalize/workspace-dotfiles.md).
+Refer to [Dotfiles](../workspaces/personalize/dotfiles.md).
 
 ### Dynamic parameters
 
@@ -345,7 +345,7 @@ Refer to [High availability](../admin/networking/high-availability.md).
 ### IDE agent
 
 A coding agent embedded in an editor or IDE, such as Grok Build, connected to a Coder workspace.
-Refer to [Access your workspace](../workspaces/workspace-access/index.md).
+Refer to [Access your workspace](../workspaces/access/index.md).
 
 ### IdP sync
 
@@ -435,7 +435,7 @@ Refer to [Sessions and tokens](../admin/users/sessions-tokens.md).
 ### Port forwarding
 
 Access to arbitrary workspace ports through the CLI, SSH, or subdomain apps.
-Refer to [Port forwarding](../workspaces/workspace-access/port-forwarding.md).
+Refer to [Port forwarding](../workspaces/access/port-forwarding.md).
 
 ### Prebuilt workspaces
 
@@ -475,7 +475,7 @@ Refer to [External provisioners](../install/operate/provisioners/index.md).
 
 A daily time, from the user's own schedule or the deployment default, when Coder runs the forced stops that a template's autostop requirement calls for.
 Forced stops run at the start of the user's quiet hours, so that they do not interrupt a developer who is working.
-Refer to [Workspace scheduling](../workspaces/manage/workspace-scheduling.md).
+Refer to [Workspace scheduling](../workspaces/manage/schedule.md).
 
 ## R
 
@@ -531,7 +531,7 @@ Refer to [Sessions and tokens](../admin/users/sessions-tokens.md).
 ### SSH
 
 Optimized SSH access to a workspace over Coder's Tailnet routing, available through `coder ssh`.
-Refer to [Workspace access](../workspaces/workspace-access/index.md).
+Refer to [Workspace access](../workspaces/access/index.md).
 
 ### SSO
 
@@ -565,7 +565,7 @@ Refer to [Dev containers](../admin/integrations/devcontainers/integration.md).
 ### Subdomain apps
 
 Wildcard-hosted URLs that expose a workspace's HTTP services on their own subdomain.
-Refer to [Port forwarding](../workspaces/workspace-access/port-forwarding.md).
+Refer to [Port forwarding](../workspaces/access/port-forwarding.md).
 
 ### Support bundle
 
@@ -574,7 +574,7 @@ Refer to [Support bundle](../support/support-bundle.md).
 
 ### Supported editors and IDEs
 
-The editors and IDEs that connect to Coder workspaces, including [VS Code](../workspaces/workspace-access/ides/vscode-based/vscode.md), [code-server](../workspaces/workspace-access/ides/web/code-server.md), [Grok Build](../workspaces/workspace-access/ides/vscode-based/grok-build.md) (formerly Cursor), [Devin Desktop](../workspaces/workspace-access/ides/vscode-based/devin-desktop.md), [Antigravity](../workspaces/workspace-access/ides/vscode-based/antigravity.md), [Claude Desktop](../workspaces/workspace-access/agent-apps/claude-desktop.md), [Zed](../workspaces/workspace-access/ides/zed.md), and JetBrains IDEs through [Gateway](../workspaces/workspace-access/ides/jetbrains/gateway.md) and [Toolbox](../workspaces/workspace-access/ides/jetbrains/index.md).
+The editors and IDEs that connect to Coder workspaces, including [VS Code](../workspaces/access/ides/vscode-based/vscode.md), [code-server](../workspaces/access/ides/web/code-server.md), [Grok Build](../workspaces/access/ides/vscode-based/grok-build.md) (formerly Cursor), [Devin Desktop](../workspaces/access/ides/vscode-based/devin-desktop.md), [Antigravity](../workspaces/access/ides/vscode-based/antigravity.md), [Claude Desktop](../workspaces/access/agent-apps/claude-desktop.md), [Zed](../workspaces/access/ides/zed.md), and JetBrains IDEs through [Gateway](../workspaces/access/ides/jetbrains/gateway.md) and [Toolbox](../workspaces/access/ides/jetbrains/index.md).
 
 ### Swagger
 
@@ -619,7 +619,7 @@ Visit the [Terraform documentation](https://developer.hashicorp.com/terraform).
 ### Web terminal
 
 A browser terminal served by the workspace agent.
-Refer to [Web terminal](../workspaces/workspace-access/web-terminal.md).
+Refer to [Web terminal](../workspaces/access/web-terminal.md).
 
 ### Workspace
 
@@ -636,12 +636,12 @@ Not to be confused with [Coder Agents](#coder-agents), the AI product.
 ### Workspace app
 
 An application, IDE, or URL surfaced on the workspace page, declared with the [`coder_app`](#coder_app) resource or enabled through [`display_apps`](#display_apps).
-Refer to [Web IDEs](../workspaces/workspace-access/ides/web/index.md).
+Refer to [Web IDEs](../workspaces/access/ides/web/index.md).
 
 ### Workspace autostart and autostop
 
 Scheduled policies that start a workspace on a set schedule and stop it after a period of inactivity.
-Refer to [Workspace scheduling](../workspaces/manage/workspace-scheduling.md).
+Refer to [Workspace scheduling](../workspaces/manage/schedule.md).
 
 ### Workspace process logging
 

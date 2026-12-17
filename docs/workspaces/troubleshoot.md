@@ -30,7 +30,7 @@ Other common causes:
   Stop or delete another workspace, or ask your administrator about your quota.
 - **The workspace is dormant.**
   Select **Activate** on the workspace page before you start it.
-  Refer to [Workspace schedules](./manage/workspace-scheduling.md).
+  Refer to [Workspace schedules](./manage/schedule.md).
 
 ## The workspace is running, but the agent isn't connected
 
@@ -43,7 +43,7 @@ The workspace page shows the agent's state in the **Resources** panel, with a wa
    The agent's startup logs stream on the workspace page while the scripts run.
 1. If a startup script failed, read its log on the workspace page or in the [log files](#find-the-workspace-logs).
 
-   A failed script usually means the template or your [dotfiles](./personalize/workspace-dotfiles.md) ran a command that failed.
+   A failed script usually means the template or your [dotfiles](./personalize/dotfiles.md) ran a command that failed.
 1. If the agent never connects, restart the workspace.
 
    Refer to [Start, stop, and restart](./manage/start-stop-restart.md).
@@ -66,10 +66,10 @@ For how connections work, refer to [Networking](../admin/networking/index.md).
 
 Editor-specific fixes live on each editor's page:
 
-- [VS Code connection timeouts and reconnects](./workspace-access/ides/vscode-based/vscode.md)
-- [JetBrains IDEs](./workspace-access/ides/jetbrains/index.md)
-- [Coder Desktop](./workspace-access/desktop/index.md)
-- [Web terminal](./workspace-access/web-terminal.md)
+- [VS Code connection timeouts and reconnects](./access/ides/vscode-based/vscode.md)
+- [JetBrains IDEs](./access/ides/jetbrains/index.md)
+- [Coder Desktop](./access/desktop/index.md)
+- [Web terminal](./access/web-terminal.md)
 - [Dev containers](./devcontainers/troubleshooting-dev-containers.md)
 
 ## The workspace stopped when you didn't expect it to
@@ -80,7 +80,7 @@ Coder stops a workspace automatically for these reasons:
 - The template's autostop requirement stopped it during your quiet hours.
 - The workspace became dormant after a long time without use.
 
-To see which settings apply and what counts as activity, refer to [Workspace schedules](./manage/workspace-scheduling.md).
+To see which settings apply and what counts as activity, refer to [Workspace schedules](./manage/schedule.md).
 
 Files outside the persistent parts of the workspace don't survive a stop.
 To check which directories persist, refer to [Use CLI tools in your workspace](./cli-tools/index.md).

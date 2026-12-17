@@ -12,6 +12,6 @@ children:
   - title: Rename or delete a workspace
     path: ./rename-or-delete.md
   - title: Workspace schedules
-    path: ./workspace-scheduling.md
+    path: ./schedule.md
   - title: Workspace page tour
     path: ./page-tour.md

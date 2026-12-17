@@ -11,7 +11,7 @@ Alternatively, you can view our [example templates](../../../examples/templates)
 ## Workspace agents
 
 For users to connect to a workspace, the template must include a [`coder_agent`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent).
-The associated agent will facilitate [workspace connections](../../workspaces/workspace-access/index.md) via SSH, port forwarding, and IDEs.
+The associated agent will facilitate [workspace connections](../../workspaces/access/index.md) via SSH, port forwarding, and IDEs.
 The agent can also display real-time [workspace metadata](./agent-metadata.md) like resource usage.
 
 ```tf

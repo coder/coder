@@ -22,7 +22,7 @@ export const WorkspaceHelpPopover: React.FC = () => {
 				<br />
 				<Link
 					size="sm"
-					href={docs("/workspaces/workspace-access")}
+					href={docs("/workspaces/access")}
 					target="_blank"
 					rel="noreferrer"
 				>

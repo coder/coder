@@ -12,12 +12,12 @@ You can also manage the lifecycle of failed or inactive workspaces.
 
 Template [admins](../../admin/users/index.md) can define these default values:
 
-- [**Default autostop**](../../workspaces/manage/workspace-scheduling.md#autostop): How long a workspace runs without user activity before Coder automatically stops it.
+- [**Default autostop**](../../workspaces/manage/schedule.md#autostop): How long a workspace runs without user activity before Coder automatically stops it.
 - [**Autostop requirement**](#autostop-requirement): Enforce mandatory workspace restarts to apply template updates regardless of user activity.
 - **Activity bump**:
   The duration by which to extend a workspace's deadline when activity is detected (default: 1&nbsp;hour).
   The workspace will be considered inactive when no sessions are detected (VSCode, JetBrains, Terminal, or SSH).
-  For details on what counts as activity, refer to [Activity detection](../../workspaces/manage/workspace-scheduling.md#activity-detection).
+  For details on what counts as activity, refer to [Activity detection](../../workspaces/manage/schedule.md#activity-detection).
 - **Dormancy**:
   This allows automatic deletion of unused workspaces to reduce spend on idle resources.
 
@@ -92,7 +92,7 @@ That start can fall on a weekday or in a week outside the template's schedule.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
 Users set their own quiet hours in **Account** > **Quiet hours**.
-Refer to [User quiet hours](../../workspaces/manage/workspace-scheduling.md#user-quiet-hours).
+Refer to [User quiet hours](../../workspaces/manage/schedule.md#user-quiet-hours).
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the start of the user's quiet hours.
 
 Admins can define the default quiet hours for all users with the [CODER_QUIET_HOURS_DEFAULT_SCHEDULE](../../reference/cli/server/index.md#--default-quiet-hours-schedule) environment variable.

@@ -129,7 +129,7 @@ chmod 600 "$WORKDIR/.mcp.json"
 
 Run the script from one of these places:
 
-- **Dotfiles**: save it as `install.sh` in your [dotfiles repository](../workspaces/personalize/workspace-dotfiles.md), or call it from your existing install script.
+- **Dotfiles**: save it as `install.sh` in your [dotfiles repository](../workspaces/personalize/dotfiles.md), or call it from your existing install script.
   Run `chmod +x install.sh` before you commit it, because `coder dotfiles` runs only an executable script.
   The template must run `coder dotfiles`, usually through the [dotfiles module](https://registry.coder.com/modules/dotfiles).
 - **Personalize script**: save it as `~/personalize`, then run `chmod +x ~/personalize`.
@@ -213,4 +213,4 @@ An MCP-only change doesn't mark a chat out of date, so you don't need to refresh
 - [Workspace MCP tools](./extending-agents.md#workspace-mcp-tools)
 - [MCP servers](./platform-controls/mcp-servers.md) for administrators
 - [User secrets](../workspaces/personalize/user-secrets.md)
-- [Dotfiles](../workspaces/personalize/workspace-dotfiles.md)
+- [Dotfiles](../workspaces/personalize/dotfiles.md)

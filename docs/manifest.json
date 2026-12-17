@@ -634,7 +634,7 @@
 						{
 							"title": "Workspace schedules",
 							"description": "Control cloud costs by scheduling when your Coder workspaces automatically start and stop.",
-							"path": "./workspaces/manage/workspace-scheduling.md",
+							"path": "./workspaces/manage/schedule.md",
 							"icon_path": "./images/icons/stopwatch.svg"
 						},
 						{
@@ -647,90 +647,90 @@
 				{
 					"title": "Connect to a workspace",
 					"description": "Choose how to connect to your Coder workspace, from SSH and your IDE to a web terminal, remote desktop, and forwarded ports.",
-					"path": "./workspaces/workspace-access/index.md",
+					"path": "./workspaces/access/index.md",
 					"icon_path": "./images/icons/access.svg",
 					"children": [
 						{
 							"title": "Coder Desktop",
 							"description": "Transform remote workspaces into seamless local development environments with no port forwarding required.",
-							"path": "./workspaces/workspace-access/desktop/index.md",
+							"path": "./workspaces/access/desktop/index.md",
 							"icon_path": "./images/icons/computer-code.svg",
 							"children": [
 								{
 									"title": "Coder Desktop Connect and sync",
 									"description": "Use Coder Desktop to connect to workspaces and sync their code and files to your local machine.",
-									"path": "./workspaces/workspace-access/desktop/desktop-connect-sync.md"
+									"path": "./workspaces/access/desktop/connect-sync.md"
 								}
 							]
 						},
 						{
 							"title": "SSH",
 							"description": "Connect to your workspace over SSH with the Coder CLI or any SSH client.",
-							"path": "./workspaces/workspace-access/ssh.md"
+							"path": "./workspaces/access/ssh.md"
 						},
 						{
 							"title": "Web terminal",
 							"description": "Use the browser-based web terminal to run commands in your workspace without any local setup.",
-							"path": "./workspaces/workspace-access/web-terminal.md"
+							"path": "./workspaces/access/web-terminal.md"
 						},
 						{
 							"title": "IDEs",
 							"description": "Pick a code editor to connect to your Coder workspace, from a desktop app on your computer or an editor in your browser.",
-							"path": "./workspaces/workspace-access/ides/index.md",
+							"path": "./workspaces/access/ides/index.md",
 							"children": [
 								{
 									"title": "VS Code-based editors",
 									"description": "Connect VS Code, Grok Build, Devin Desktop, or Antigravity to your Coder workspace with the Coder extension.",
-									"path": "./workspaces/workspace-access/ides/vscode-based/index.md",
+									"path": "./workspaces/access/ides/vscode-based/index.md",
 									"children": [
 										{
 											"title": "Visual Studio Code",
 											"description": "Develop in your Coder workspace remotely with VS Code, using the desktop app or the browser.",
-											"path": "./workspaces/workspace-access/ides/vscode-based/vscode.md"
+											"path": "./workspaces/access/ides/vscode-based/vscode.md"
 										},
 										{
 											"title": "Grok Build",
 											"description": "Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.",
-											"path": "./workspaces/workspace-access/ides/vscode-based/grok-build.md"
+											"path": "./workspaces/access/ides/vscode-based/grok-build.md"
 										},
 										{
 											"title": "Devin Desktop",
 											"description": "Access your Coder workspace with Devin Desktop (formerly Windsurf), the AI-powered code editor, over SSH.",
-											"path": "./workspaces/workspace-access/ides/vscode-based/devin-desktop.md"
+											"path": "./workspaces/access/ides/vscode-based/devin-desktop.md"
 										},
 										{
 											"title": "Antigravity",
 											"description": "Access your Coder workspace with the Antigravity agentic code editor over SSH.",
-											"path": "./workspaces/workspace-access/ides/vscode-based/antigravity.md"
+											"path": "./workspaces/access/ides/vscode-based/antigravity.md"
 										}
 									]
 								},
 								{
 									"title": "Web-based editors",
 									"description": "Open web-based editors such as code-server, Jupyter, and RStudio from your workspace in the browser, with no local install.",
-									"path": "./workspaces/workspace-access/ides/web/index.md",
+									"path": "./workspaces/access/ides/web/index.md",
 									"children": [
 										{
 											"title": "code-server",
 											"description": "Access your Coder workspace in the browser with code-server, the VS Code experience over the web.",
-											"path": "./workspaces/workspace-access/ides/web/code-server.md"
+											"path": "./workspaces/access/ides/web/code-server.md"
 										},
 										{
 											"title": "Jupyter",
 											"description": "Open Jupyter Notebook or JupyterLab from your Coder workspace in the browser.",
-											"path": "./workspaces/workspace-access/ides/web/jupyter.md"
+											"path": "./workspaces/access/ides/web/jupyter.md"
 										}
 									]
 								},
 								{
 									"title": "JetBrains IDEs",
 									"description": "Connect JetBrains IDEs to your Coder workspace with the Coder provider for JetBrains Toolbox.",
-									"path": "./workspaces/workspace-access/ides/jetbrains/index.md",
+									"path": "./workspaces/access/ides/jetbrains/index.md",
 									"children": [
 										{
 											"title": "JetBrains Gateway",
 											"description": "Use JetBrains Gateway to open and work in your Coder workspace from a full JetBrains IDE.",
-											"path": "./workspaces/workspace-access/ides/jetbrains/gateway.md",
+											"path": "./workspaces/access/ides/jetbrains/gateway.md",
 											"state": ["deprecated"]
 										}
 									]
@@ -738,36 +738,36 @@
 								{
 									"title": "Zed",
 									"description": "Access your Coder workspace with the Zed collaborative code editor over SSH.",
-									"path": "./workspaces/workspace-access/ides/zed.md"
+									"path": "./workspaces/access/ides/zed.md"
 								},
 								{
 									"title": "Emacs TRAMP",
 									"description": "Use Emacs TRAMP to edit files and run commands in your Coder workspace over SSH.",
-									"path": "./workspaces/workspace-access/ides/emacs-tramp.md"
+									"path": "./workspaces/access/ides/emacs-tramp.md"
 								}
 							]
 						},
 						{
 							"title": "Agent apps",
 							"description": "Use desktop AI agent apps with your Coder workspaces.",
-							"path": "./workspaces/workspace-access/agent-apps/index.md",
+							"path": "./workspaces/access/agent-apps/index.md",
 							"children": [
 								{
 									"title": "Claude Desktop",
 									"description": "Let Claude Desktop access your Coder workspaces.",
-									"path": "./workspaces/workspace-access/agent-apps/claude-desktop.md"
+									"path": "./workspaces/access/agent-apps/claude-desktop.md"
 								}
 							]
 						},
 						{
 							"title": "Remote desktop",
 							"description": "Connect to a graphical desktop in your Coder workspace with RDP, Amazon DCV, or VNC.",
-							"path": "./workspaces/workspace-access/remote-desktops.md"
+							"path": "./workspaces/access/remote-desktops.md"
 						},
 						{
 							"title": "Ports and port forwarding",
 							"description": "Reach web apps and other services that run in your workspace from your local machine or browser.",
-							"path": "./workspaces/workspace-access/port-forwarding.md"
+							"path": "./workspaces/access/port-forwarding.md"
 						}
 					]
 				},
@@ -780,7 +780,7 @@
 						{
 							"title": "Dotfiles",
 							"description": "Personalize your Coder workspaces by applying your dotfiles repository with the coder dotfiles command.",
-							"path": "./workspaces/personalize/workspace-dotfiles.md",
+							"path": "./workspaces/personalize/dotfiles.md",
 							"icon_path": "./images/icons/art-pad.svg"
 						},
 						{

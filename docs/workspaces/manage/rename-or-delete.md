@@ -82,7 +82,7 @@ Refer to [Create workspace build](../../reference/api/builds.md#create-workspace
 </div>
 
 On Premium deployments, Coder can also delete a workspace that stays dormant for too long.
-Refer to [Dormancy](./workspace-scheduling.md#dormancy).
+Refer to [Dormancy](./schedule.md#dormancy).
 
 <a id="orphan-resources"></a>
 

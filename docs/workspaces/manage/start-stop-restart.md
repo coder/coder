@@ -4,7 +4,7 @@ description: Start, stop, and restart a workspace from the dashboard, the CLI, o
 ---
 
 Stop a workspace when you aren't using it to save resources, start it when you need it again, and restart it to get a fresh environment.
-You can also have Coder do this for you on a schedule: refer to [Workspace schedules](./workspace-scheduling.md).
+You can also have Coder do this for you on a schedule: refer to [Workspace schedules](./schedule.md).
 
 ## What a restart does
 
@@ -64,7 +64,7 @@ Refer to [Create workspace build](../../reference/api/builds.md#create-workspace
 
 Starting a dormant workspace from the CLI also activates it.
 In the dashboard, select **Activate** first.
-Refer to [Dormancy](./workspace-scheduling.md#dormancy).
+Refer to [Dormancy](./schedule.md#dormancy).
 
 <a id="stopping-workspaces"></a>
 
@@ -98,7 +98,7 @@ Refer to [Create workspace build](../../reference/api/builds.md#create-workspace
 </div>
 
 Coder can also stop a workspace for you, after a period of inactivity or when the template requires a stop.
-Once stopped, the workspace stays stopped until you start it, or until its [autostart](./workspace-scheduling.md#autostart) time.
+Once stopped, the workspace stays stopped until you start it, or until its [autostart](./schedule.md#autostart) time.
 
 ## Restart a workspace
 
