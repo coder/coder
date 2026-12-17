@@ -26,9 +26,9 @@ func IsValidReasoningEffort(value string) bool {
 	return ok
 }
 
-// ReasoningEffortLessOrEqual reports whether a is lower than or equal
+// reasoningEffortLessOrEqual reports whether a is lower than or equal
 // to b on the global effort scale. Unknown values return false.
-func ReasoningEffortLessOrEqual(a, b string) bool {
+func reasoningEffortLessOrEqual(a, b string) bool {
 	aRank, aOK := reasoningEffortRank(a)
 	bRank, bOK := reasoningEffortRank(b)
 	return aOK && bOK && aRank <= bRank
@@ -38,7 +38,7 @@ func ReasoningEffortLessOrEqual(a, b string) bool {
 // use it.
 type ReasoningEfforts struct {
 	// Selectable lists the levels a user may select, lowest first: the
-	// levels the model accepts, through the configured maximum.
+	// levels the model accepts.
 	Selectable []string
 	// Default is the level a call sends when the user selects no level. It
 	// is one of Selectable.
@@ -47,9 +47,8 @@ type ReasoningEfforts struct {
 
 // ReasoningEffortsForModel returns the reasoning effort setting of a model on
 // an AI provider of the given type. The setting is empty, and calls send no
-// effort, when the config sets no default or no maximum, when it turns
-// reasoning off, and when the model capability data says the model does not
-// reason.
+// effort, when the config sets no default, when it turns reasoning off, and
+// when the model capability data says the model does not reason.
 func ReasoningEffortsForModel(
 	providerType database.AIProviderType,
 	model string,
@@ -59,27 +58,49 @@ func ReasoningEffortsForModel(
 }
 
 func reasoningEfforts(model modelReasoning, config codersdk.ChatModelCallConfig) ReasoningEfforts {
-	bounds := DropReasoningSettingsWhenOff(config).ReasoningEffort
-	if bounds == nil || bounds.Default == nil || bounds.Max == nil ||
-		!IsValidReasoningEffort(*bounds.Default) || !IsValidReasoningEffort(*bounds.Max) {
+	setting := DropReasoningSettingsWhenOff(config).ReasoningEffort
+	if setting == nil || setting.Default == nil || !IsValidReasoningEffort(*setting.Default) {
 		return ReasoningEfforts{}
 	}
-	accepted := acceptedReasoningEfforts(model, config.Capabilities)
-	if len(accepted) == 0 {
-		return ReasoningEfforts{}
-	}
-	selectable := slices.DeleteFunc(slices.Clone(accepted), func(effort string) bool {
-		return !ReasoningEffortLessOrEqual(effort, *bounds.Max)
-	})
+	selectable := acceptedReasoningEfforts(model, config.Capabilities)
 	if len(selectable) == 0 {
-		// A call must send a level the model accepts, so the lowest one
-		// passes a maximum that sits below all of them.
-		selectable = accepted[:1]
+		return ReasoningEfforts{}
 	}
 	return ReasoningEfforts{
 		Selectable: selectable,
-		Default:    nearestReasoningEffort(*bounds.Default, selectable),
+		Default:    nearestReasoningEffort(*setting.Default, selectable),
 	}
+}
+
+// moveReasoningEffortMax returns config with the deprecated
+// reasoning_effort.max moved to capabilities.reasoning_efforts: the levels the
+// model accepts at or below the maximum. A call must send a level the model
+// accepts, so the lowest one stays when all of them are above the maximum. The
+// list is left as it is when the maximum removes no level.
+func moveReasoningEffortMax(config codersdk.ChatModelCallConfig, model modelReasoning) codersdk.ChatModelCallConfig {
+	if config.ReasoningEffort == nil || config.ReasoningEffort.Max == nil {
+		return config
+	}
+	maxEffort := *config.ReasoningEffort.Max
+	config.ReasoningEffort = &codersdk.ChatModelReasoningEffortConfig{Default: config.ReasoningEffort.Default}
+	if config.ReasoningEffort.Default == nil {
+		config.ReasoningEffort = nil
+	}
+
+	accepted := acceptedReasoningEfforts(model, config.Capabilities)
+	if len(accepted) == 0 || !IsValidReasoningEffort(maxEffort) {
+		return config
+	}
+	within := slices.DeleteFunc(slices.Clone(accepted), func(effort string) bool {
+		return !reasoningEffortLessOrEqual(effort, maxEffort)
+	})
+	if len(within) == 0 {
+		within = accepted[:1]
+	}
+	if len(within) < len(accepted) {
+		config.Capabilities.ReasoningEfforts = within
+	}
+	return config
 }
 
 // Resolve returns the level a call sends: the requested level, else the
@@ -101,7 +122,7 @@ func (e ReasoningEfforts) Resolve(requested *string) *string {
 // for where it can. levels is ascending and not empty.
 func nearestReasoningEffort(effort string, levels []string) string {
 	for _, level := range levels {
-		if ReasoningEffortLessOrEqual(effort, level) {
+		if reasoningEffortLessOrEqual(effort, level) {
 			return level
 		}
 	}

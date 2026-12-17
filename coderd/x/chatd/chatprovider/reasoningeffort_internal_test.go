@@ -181,7 +181,7 @@ func TestReasoningEfforts_AcceptedLevels(t *testing.T) {
 			t.Parallel()
 
 			got := reasoningEfforts(tt.model, codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("none"), Max: new("max")},
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("none")},
 				Capabilities:    tt.capabilities,
 			})
 			require.Equal(t, tt.want, got.Selectable)

@@ -90,9 +90,7 @@ export const unitSuffixClassName =
 
 const acceptedEffortsField = "capabilities.reasoning_efforts";
 
-const isReasoningEffortField = (jsonName: string): boolean =>
-	jsonName === "reasoning_effort.default" ||
-	jsonName === "reasoning_effort.max";
+const defaultEffortField = "reasoning_effort.default";
 
 const selectableEffortsHelperText = (efforts: readonly string[]): string =>
 	efforts.length > 0
@@ -715,45 +713,36 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	);
 };
 
-/** Reasoning effort selects, outside Advanced. */
+/** Default reasoning effort select, outside Advanced. */
 export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	provider,
 	form,
 	fieldErrors,
 	disabled,
 }) => {
-	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
-	const fields = getVisibleGeneralFields(provider)
-		.filter(({ json_name }) => isReasoningEffortField(json_name))
-		.reverse();
+	const field = getVisibleGeneralFields(provider).find(
+		({ json_name }) => json_name === defaultEffortField,
+	);
+	if (!field) {
+		return null;
+	}
 
 	return (
-		<>
-			{fields.map((field) => {
-				const camelName = field.json_name
-					.split(".")
-					.map(snakeToCamel)
-					.join(".");
-				const fieldKey = `config.${camelName}`;
-
-				return (
-					<SelectField
-						key={fieldKey}
-						{...ctx}
-						fieldKey={fieldKey}
-						errorKey={camelName}
-						label={snakeToPrettyLabel(field)}
-						description={field.description}
-						options={field.enum ?? []}
-						placeholderLabel="Not set"
-					/>
-				);
-			})}
-		</>
+		<SelectField
+			form={form}
+			fieldErrors={fieldErrors}
+			disabled={disabled}
+			fieldKey="config.reasoningEffort.default"
+			errorKey="reasoningEffort.default"
+			label={snakeToPrettyLabel(field)}
+			description={field.description}
+			options={field.enum ?? []}
+			placeholderLabel="Not set"
+		/>
 	);
 };
 
-/** See ReasoningEffortConfigFields for reasoning effort fields. */
+/** See ReasoningEffortConfigFields for the default reasoning effort. */
 export const GeneralModelConfigFields: React.FC<
 	ModelConfigFieldsProps & { savedModel: TypesGen.ChatModel | undefined }
 > = ({ provider, form, fieldErrors, disabled, savedModel }) => {
@@ -762,7 +751,7 @@ export const GeneralModelConfigFields: React.FC<
 		getIn(form.values, "config.capabilities.reasoning") === "false";
 	const fields = getVisibleGeneralFields(provider).filter(
 		({ json_name }) =>
-			!isReasoningEffortField(json_name) &&
+			json_name !== defaultEffortField &&
 			!(reasoningOff && json_name === acceptedEffortsField),
 	);
 

@@ -659,7 +659,7 @@ const mockChatModel = {
 	model: "claude-sonnet-4-6",
 	display_name: "Claude Sonnet 4.6",
 	model_config: {
-		reasoning_effort: { default: "medium", max: "high" },
+		reasoning_effort: { default: "medium" },
 	},
 	reasoning_efforts: ["none", "minimal", "low", "medium", "high"],
 	default_reasoning_effort: "medium",

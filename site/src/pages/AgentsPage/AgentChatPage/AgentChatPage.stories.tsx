@@ -132,7 +132,7 @@ const mockModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 			display_name: "GPT-4o",
 			is_default: true,
 			model_config: {
-				reasoning_effort: { default: "medium", max: "high" },
+				reasoning_effort: { default: "medium" },
 			},
 			reasoning_efforts: ["low", "medium", "high"],
 			default_reasoning_effort: "medium",

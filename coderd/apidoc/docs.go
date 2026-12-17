@@ -24867,7 +24867,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "reasoning_efforts": {
-                    "description": "Lists the reasoning effort levels a user can select: the levels the model\naccepts, up to the model's configured maximum. When every accepted level is\nabove the maximum, it lists the lowest accepted level alone.",
+                    "description": "Lists the reasoning effort levels a user can select: the levels the model\naccepts. It is omitted when requests to the model send no reasoning\neffort.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -25348,6 +25348,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "max": {
+                    "description": "Deprecated: list the levels a user may select in\nChatModelCapabilities.ReasoningEfforts.",
                     "type": "string"
                 }
             }

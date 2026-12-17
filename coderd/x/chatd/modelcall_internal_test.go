@@ -108,7 +108,8 @@ func TestResolveModelCallStageModel(t *testing.T) {
 		wantEffort      string
 	}{
 		{
-			name:            "ClampedToMax",
+			// A stored config may still carry the deprecated maximum.
+			name:            "ClampedToDeprecatedMax",
 			providerType:    database.AIProviderTypeOpenai,
 			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("medium")},
 			requestedEffort: ptr.Ref("high"),
@@ -123,7 +124,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			name:            "EmptyWhenReasoningOff",
 			providerType:    database.AIProviderTypeOpenai,
 			reasoning:       ptr.Ref(false),
-			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("medium")},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
 			wantEffort:      "",
 		},
 		{
@@ -132,7 +133,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			name:            "MovesToAcceptedLevel",
 			providerType:    database.AIProviderTypeGoogle,
 			model:           "gemini-x",
-			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("max")},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
 			requestedEffort: ptr.Ref("minimal"),
 			wantEffort:      "low",
 		},
@@ -140,7 +141,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			name:            "MovesToListedLevel",
 			providerType:    database.AIProviderTypeOpenai,
 			accepted:        []string{"low", "high"},
-			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("max")},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
 			requestedEffort: ptr.Ref("medium"),
 			wantEffort:      "high",
 		},
@@ -149,7 +150,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			// configured provider.
 			name:            "CopilotProviderType",
 			providerType:    database.AIProviderTypeCopilot,
-			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("medium")},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
 			wantEffort:      "low",
 		},
 	}

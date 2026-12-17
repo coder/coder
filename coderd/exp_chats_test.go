@@ -4789,23 +4789,19 @@ func TestCreateChatModelConfig(t *testing.T) {
 			Model:        "effort-model",
 			ContextLimit: &contextLimit,
 			ModelConfig: &codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-					Default: ptr.Ref("medium"),
-					Max:     ptr.Ref("xhigh"),
-				},
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium")},
 			},
 		})
 		require.NoError(t, err)
 		require.NotNil(t, modelConfig.ModelConfig)
-		require.NotNil(t, modelConfig.ModelConfig.ReasoningEffort)
-		require.NotNil(t, modelConfig.ModelConfig.ReasoningEffort.Default)
-		require.Equal(t, "medium", *modelConfig.ModelConfig.ReasoningEffort.Default)
-		require.NotNil(t, modelConfig.ModelConfig.ReasoningEffort.Max)
-		require.Equal(t, "xhigh", *modelConfig.ModelConfig.ReasoningEffort.Max)
-		require.Equal(t, []string{"none", "minimal", "low", "medium", "high", "xhigh"}, modelConfig.ReasoningEfforts)
+		require.Equal(t, &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium")}, modelConfig.ModelConfig.ReasoningEffort)
+		require.Equal(t, codersdk.ChatModelReasoningEffortValues(), modelConfig.ReasoningEfforts)
+		require.Equal(t, "medium", modelConfig.DefaultReasoningEffort)
 	})
 
-	t.Run("ReasoningEffortRejectsSingleValue", func(t *testing.T) {
+	// A caller that still sends reasoning_effort.max reads it back as the
+	// list of levels at or below it.
+	t.Run("DeprecatedReasoningEffortMax", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -4815,19 +4811,26 @@ func TestCreateChatModelConfig(t *testing.T) {
 		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
 
 		contextLimit := int64(4096)
-		_, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+		created, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
 			AIProviderID: &aiProvider.ID,
-			Model:        "gpt-4o-mini",
+			Model:        "effort-model",
 			ContextLimit: &contextLimit,
 			ModelConfig: &codersdk.ChatModelCallConfig{
 				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-					Default: ptr.Ref("high"),
+					Default: ptr.Ref("medium"),
+					Max:     ptr.Ref("xhigh"),
 				},
 			},
 		})
-		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
-		require.Equal(t, "Invalid model config.", sdkErr.Message)
-		require.Equal(t, "reasoning_effort.default and reasoning_effort.max must both be set", sdkErr.Detail)
+		require.NoError(t, err)
+		modelConfig, err := client.ChatModel(ctx, firstUser.OrganizationID, created.ID)
+		require.NoError(t, err)
+
+		throughXHigh := []string{"none", "minimal", "low", "medium", "high", "xhigh"}
+		require.NotNil(t, modelConfig.ModelConfig)
+		require.Equal(t, &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium")}, modelConfig.ModelConfig.ReasoningEffort)
+		require.Equal(t, throughXHigh, modelConfig.ModelConfig.Capabilities.ReasoningEfforts)
+		require.Equal(t, throughXHigh, modelConfig.ReasoningEfforts)
 	})
 
 	t.Run("ReasoningEffortRejectsInvalidValue", func(t *testing.T) {
@@ -4847,7 +4850,6 @@ func TestCreateChatModelConfig(t *testing.T) {
 			ModelConfig: &codersdk.ChatModelCallConfig{
 				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
 					Default: ptr.Ref(" HIGH "),
-					Max:     ptr.Ref("high"),
 				},
 			},
 		})
@@ -4858,32 +4860,6 @@ func TestCreateChatModelConfig(t *testing.T) {
 			`reasoning_effort.default " HIGH " must be one of none, minimal, low, medium, high, xhigh, max`,
 			sdkErr.Detail,
 		)
-	})
-
-	t.Run("ReasoningEffortRejectsDefaultAboveMax", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-
-		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
-
-		contextLimit := int64(4096)
-		_, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &aiProvider.ID,
-			Model:        "gpt-4o-mini",
-			ContextLimit: &contextLimit,
-			ModelConfig: &codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-					Default: ptr.Ref("xhigh"),
-					Max:     ptr.Ref("low"),
-				},
-			},
-		})
-		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
-		require.Equal(t, "Invalid model config.", sdkErr.Message)
-		require.Contains(t, sdkErr.Detail, "must not exceed")
 	})
 
 	t.Run("ReasoningEfforts", func(t *testing.T) {
@@ -4907,7 +4883,7 @@ func TestCreateChatModelConfig(t *testing.T) {
 				},
 			})
 		}
-		bounds := &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")}
+		bounds := &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none")}
 
 		// A Gemini model that the capability data does not know accepts
 		// low, medium and high.
@@ -5629,10 +5605,7 @@ func TestUpdateChatModel(t *testing.T) {
 
 		updated, err := client.UpdateChatModel(ctx, modelConfig.OrganizationID, modelConfig.ID, codersdk.UpdateChatModelRequest{
 			ModelConfig: &codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-					Default: ptr.Ref("high"),
-					Max:     ptr.Ref("high"),
-				},
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("high")},
 			},
 		})
 		require.NoError(t, err)
@@ -15421,14 +15394,10 @@ func createAdditionalChatModelWithReasoningEffort(
 	provider string,
 	model string,
 	defaultEffort string,
-	maxEffort string,
 ) codersdk.ChatModel {
 	t.Helper()
 	return createAdditionalChatModelWithCallConfig(t, client, provider, model, &codersdk.ChatModelCallConfig{
-		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-			Default: ptr.Ref(defaultEffort),
-			Max:     ptr.Ref(maxEffort),
-		},
+		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref(defaultEffort)},
 	})
 }
 
@@ -16778,7 +16747,7 @@ func TestChatModelOverrides(t *testing.T) {
 			model := createAdditionalChatModel(t, adminClient, coderdtest.TestChatProviderOpenAICompat, "override-"+string(overrideContext))
 			reasoningModel := createAdditionalChatModelWithReasoningEffort(
 				t, adminClient, coderdtest.TestChatProviderOpenAICompat,
-				"reasoning-"+string(overrideContext), "medium", "high",
+				"reasoning-"+string(overrideContext), "medium",
 			)
 			disabledModel := createDisabledChatModel(t, adminClient, coderdtest.TestChatProviderOpenAICompat, "disabled-"+string(overrideContext))
 			otherOrg := dbgen.Organization(t, db, database.Organization{IsDefault: false})
@@ -16832,7 +16801,6 @@ func TestChatModelOverrides(t *testing.T) {
 				{name: "OtherOrganization", req: codersdk.UpdateChatModelOverrideRequest{ModelConfigID: otherOrgModel.ID.String()}},
 				{name: "EffortWithoutModel", req: codersdk.UpdateChatModelOverrideRequest{ReasoningEffort: ptr.Ref("high")}},
 				{name: "UnsupportedEffort", req: codersdk.UpdateChatModelOverrideRequest{ModelConfigID: model.ID.String(), ReasoningEffort: ptr.Ref("high")}},
-				{name: "UnselectableEffort", req: codersdk.UpdateChatModelOverrideRequest{ModelConfigID: reasoningModel.ID.String(), ReasoningEffort: ptr.Ref("xhigh")}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					_, err := adminClient.UpdateOrganizationChatModelOverride(ctx, firstUser.OrganizationID, overrideContext, tc.req)
@@ -16841,9 +16809,8 @@ func TestChatModelOverrides(t *testing.T) {
 			}
 
 			// A Gemini model that the capability data does not know accepts
-			// low, medium and high. It refuses minimal, although the level
-			// is within the configured maximum.
-			refusingModel := createAdditionalChatModelWithReasoningEffort(t, adminClient, "google", "gemini-refusing", "low", "high")
+			// low, medium and high. It refuses minimal.
+			refusingModel := createAdditionalChatModelWithReasoningEffort(t, adminClient, "google", "gemini-refusing", "low")
 			_, err = adminClient.UpdateOrganizationChatModelOverride(ctx, firstUser.OrganizationID, overrideContext, codersdk.UpdateChatModelOverrideRequest{
 				ModelConfigID:   refusingModel.ID.String(),
 				ReasoningEffort: ptr.Ref("minimal"),
@@ -16937,7 +16904,7 @@ func TestChatModelOverridesComputerUse(t *testing.T) {
 
 	for _, providerType := range []string{"anthropic", "openai"} {
 		t.Run("Accepts"+providerType, func(t *testing.T) {
-			model := createAdditionalChatModelWithReasoningEffort(t, adminClient, providerType, "computer-use-"+uuid.NewString(), "medium", "high")
+			model := createAdditionalChatModelWithReasoningEffort(t, adminClient, providerType, "computer-use-"+uuid.NewString(), "medium")
 			updated, err := update(codersdk.UpdateChatModelOverrideRequest{
 				ModelConfigID:   model.ID.String(),
 				ReasoningEffort: ptr.Ref("high"),
@@ -17107,7 +17074,6 @@ func TestUserChatPersonalModelOverrides(t *testing.T) {
 		ContextLimit: &contextLimit,
 		ModelConfig: &codersdk.ChatModelCallConfig{ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
 			Default: ptr.Ref("medium"),
-			Max:     ptr.Ref("high"),
 		}},
 	})
 	require.NoError(t, err)
@@ -17248,7 +17214,6 @@ func TestUserChatPersonalModelOverrides(t *testing.T) {
 			{name: "RootRejectsDeploymentDefault", context: codersdk.ChatPersonalModelOverrideContextRoot, req: codersdk.UpdateUserChatPersonalModelOverrideRequest{Mode: codersdk.ChatPersonalModelOverrideModeDeploymentDefault}},
 			{name: "InvalidUUID", context: codersdk.ChatPersonalModelOverrideContextGeneral, req: codersdk.UpdateUserChatPersonalModelOverrideRequest{Mode: codersdk.ChatPersonalModelOverrideModeModel, ModelConfigID: "not-a-uuid"}},
 			{name: "UnsupportedEffort", context: codersdk.ChatPersonalModelOverrideContextGeneral, req: codersdk.UpdateUserChatPersonalModelOverrideRequest{Mode: codersdk.ChatPersonalModelOverrideModeModel, ModelConfigID: model.ID.String(), ReasoningEffort: ptr.Ref("high")}},
-			{name: "UnselectableEffort", context: codersdk.ChatPersonalModelOverrideContextGeneral, req: codersdk.UpdateUserChatPersonalModelOverrideRequest{Mode: codersdk.ChatPersonalModelOverrideModeModel, ModelConfigID: reasoningModel.ID.String(), ReasoningEffort: ptr.Ref("xhigh")}},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -17258,9 +17223,8 @@ func TestUserChatPersonalModelOverrides(t *testing.T) {
 		}
 
 		// A Gemini model that the capability data does not know accepts
-		// low, medium and high. It refuses none, although the level is
-		// within the configured maximum.
-		refusingModel := createAdditionalChatModelWithReasoningEffort(t, adminClient, "google", "gemini-refusing", "low", "high")
+		// low, medium and high. It refuses none.
+		refusingModel := createAdditionalChatModelWithReasoningEffort(t, adminClient, "google", "gemini-refusing", "low")
 		err := memberClient.UpdateUserChatPersonalModelOverride(ctx, firstUser.OrganizationID, codersdk.Me, codersdk.ChatPersonalModelOverrideContextGeneral, codersdk.UpdateUserChatPersonalModelOverrideRequest{
 			Mode:            codersdk.ChatPersonalModelOverrideModeModel,
 			ModelConfigID:   refusingModel.ID.String(),
@@ -17452,10 +17416,7 @@ func TestCreateChatPersonalModelOverrideRoot(t *testing.T) {
 			Model:        "claude-root-personal-reasoning-" + uuid.NewString(),
 			ContextLimit: &contextLimit,
 			ModelConfig: &codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-					Default: ptr.Ref("medium"),
-					Max:     ptr.Ref("high"),
-				},
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium")},
 			},
 		})
 		require.NoError(t, err)
@@ -17477,10 +17438,7 @@ func TestCreateChatPersonalModelOverrideRoot(t *testing.T) {
 			Model:        "claude-root-personal-empty-" + uuid.NewString(),
 			ContextLimit: &contextLimit,
 			ModelConfig: &codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-					Default: ptr.Ref("medium"),
-					Max:     ptr.Ref("high"),
-				},
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium")},
 			},
 		})
 		require.NoError(t, err)

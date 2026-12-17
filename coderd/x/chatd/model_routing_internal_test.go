@@ -874,7 +874,7 @@ func TestResolveModelCallReasoningCapability(t *testing.T) {
 			name:               "ReasoningOnUnknownGemini",
 			providerType:       database.AIProviderTypeGoogle,
 			model:              "gemini-robotics-er-2-preview",
-			options:            `{"capabilities":{"reasoning":true},"reasoning_effort":{"default":"none","max":"high"}}`,
+			options:            `{"capabilities":{"reasoning":true},"reasoning_effort":{"default":"none"}}`,
 			wantEffort:         "low",
 			wantThinkingConfig: map[string]any{"include_thoughts": true, "thinking_level": "low"},
 		},

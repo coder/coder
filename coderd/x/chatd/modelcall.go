@@ -150,7 +150,7 @@ func (p *Server) newModelCall(ctx context.Context, spec modelCallSpec, source mo
 
 	// clientCallConfig drives client construction; out.callConfig drives
 	// per-call option derivation.
-	clientCallConfig := chatprovider.MoveReasoningModelOverride(source.parsedOptions, source.route.Provider.Type, modelName)
+	clientCallConfig := chatprovider.MoveDeprecatedReasoningSettings(source.parsedOptions, source.route.Provider.Type, modelName)
 	clientCallConfig = chatprovider.DropReasoningSettingsWhenOff(clientCallConfig)
 	out.callConfig = clientCallConfig
 	switch {

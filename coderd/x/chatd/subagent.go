@@ -401,7 +401,7 @@ func (p *Server) listSpawnableModelConfigs(
 		if len(row.ChatModelConfig.Options) > 0 {
 			if err := json.Unmarshal(row.ChatModelConfig.Options, &callConfig); err == nil {
 				providerType := database.AIProviderType(row.Provider)
-				callConfig = chatprovider.MoveReasoningModelOverride(callConfig, providerType, row.ChatModelConfig.Model)
+				callConfig = chatprovider.MoveDeprecatedReasoningSettings(callConfig, providerType, row.ChatModelConfig.Model)
 				efforts := chatprovider.ReasoningEffortsForModel(
 					providerType, row.ChatModelConfig.Model, callConfig,
 				)

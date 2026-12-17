@@ -63,11 +63,9 @@
 				"json_name": "reasoning_effort.max",
 				"go_name": "ReasoningEffort.Max",
 				"type": "string",
-				"description": "Maximum reasoning effort the user may select",
-				"label": "Max Reasoning Effort",
 				"required": false,
-				"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
-				"input_type": "select"
+				"input_type": "input",
+				"hidden": true
 			},
 			{
 				"json_name": "capabilities.reasoning",

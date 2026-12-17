@@ -76,7 +76,7 @@ export const MockPersonalReasoningChatModel: ChatModel = {
 	display_name: "GPT-5",
 	is_default: false,
 	model_config: {
-		reasoning_effort: { default: "medium", max: "high" },
+		reasoning_effort: { default: "medium" },
 	},
 	reasoning_efforts: ["none", "minimal", "low", "medium", "high"],
 	default_reasoning_effort: "medium",

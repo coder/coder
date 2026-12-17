@@ -401,7 +401,7 @@ func TestChatModelReasoningEffortEnumTags(t *testing.T) {
 
 	want := strings.Join(codersdk.ChatModelReasoningEffortValues(), ",")
 	fields := map[reflect.Type][]string{
-		reflect.TypeFor[codersdk.ChatModelReasoningEffortConfig](): {"Default", "Max"},
+		reflect.TypeFor[codersdk.ChatModelReasoningEffortConfig](): {"Default"},
 		reflect.TypeFor[codersdk.ChatModelCapabilities]():          {"ReasoningEfforts"},
 	}
 	for typ, fieldNames := range fields {

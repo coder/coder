@@ -252,10 +252,8 @@ These options apply to all providers:
 | Presence Penalty      | Penalizes tokens that have already appeared in the conversation.                                 |
 | Frequency Penalty     | Penalizes tokens proportional to how often they have appeared.                                   |
 
-Each model has two reasoning effort settings.
-**Default Reasoning Effort** applies when the user has not selected a level.
-**Max Reasoning Effort** is the highest level a user can select.
-Both accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
+**Default Reasoning Effort** is the level that applies when the user has not selected one.
+It accepts `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 
 Some models don't accept every level.
 Coder detects the levels that a model accepts from model data that ships with each Coder release.
@@ -278,8 +276,7 @@ Where these rules give every level, Coder treats a Gemini model as accepting onl
 Coder adds `none` when the data says that thinking can be turned off for the model.
 The exception applies to a model identifier that starts with `gemini-`, `google/gemini-`, or `models/gemini-`, on a provider type other than OpenAI, Anthropic, and AWS Bedrock.
 
-Users can select the accepted levels up to **Max Reasoning Effort**.
-If every accepted level is above **Max Reasoning Effort**, users can select only the lowest accepted level.
+Users can select every accepted level.
 
 A level that users can't select moves to the next selectable level above it.
 If no selectable level is above it, the level moves to the highest selectable level.
@@ -291,8 +288,9 @@ To set the accepted levels for a model yourself, expand **Advanced** in the mode
 Your selection replaces the detected levels for that model.
 Leave the field empty to keep **Auto**, which uses the detection.
 Coder doesn't check your selection against the model, so requests might fail if you select a level that the model rejects.
+To stop users from selecting a level that the model accepts, such as the highest one, leave that level out of your selection.
 
-Users can select a level only when **Default Reasoning Effort** and **Max Reasoning Effort** are both set.
+Users can select a level only when **Default Reasoning Effort** is set.
 When you edit a saved model, the **Accepted Reasoning Efforts** field has a note with the levels that users can select with the saved settings.
 To see the levels after you change a setting, save the model and open it again.
 

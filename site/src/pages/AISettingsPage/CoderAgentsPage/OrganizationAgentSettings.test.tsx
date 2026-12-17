@@ -316,7 +316,7 @@ describe("OrganizationAgentSettings subagent model", () => {
 		// configured default up to it.
 		const mockReasoningModel: ChatModel = {
 			...mockAlternateModel,
-			model_config: { reasoning_effort: { default: "none", max: "high" } },
+			model_config: { reasoning_effort: { default: "none" } },
 			reasoning_efforts: ["low", "medium", "high"],
 			default_reasoning_effort: "low",
 		};

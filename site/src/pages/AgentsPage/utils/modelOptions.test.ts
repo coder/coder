@@ -477,7 +477,7 @@ describe("getModelOptionsFromModels", () => {
 				// The model accepts no level below low, so the server moved the
 				// configured default up to it.
 				model_config: {
-					reasoning_effort: { default: "none", max: "xhigh" },
+					reasoning_effort: { default: "none" },
 				},
 				reasoning_efforts: ["low", "medium", "high", "xhigh"],
 				default_reasoning_effort: "low",
