@@ -7,7 +7,6 @@ import {
 } from "#/components/ContextMenu/ContextMenu";
 import { toast } from "#/components/Toaster/toast";
 import { useClipboard } from "#/hooks/useClipboard";
-import { parsePullRequestUrl } from "../utils/pullRequest";
 
 type OverviewPullRequestMenuProps = {
 	url: string | undefined;
@@ -57,7 +56,7 @@ export const OverviewPullRequestMenu: React.FC<
 			>
 				<ContextMenuItem onSelect={openPullRequest}>
 					<ExternalLinkIcon aria-hidden />
-					{parsePullRequestUrl(url) ? "Open on GitHub" : "Open pull request"}
+					Open pull request
 				</ContextMenuItem>
 				<ContextMenuItem
 					onSelect={async () => {

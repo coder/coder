@@ -172,7 +172,7 @@ describe("ChatOverviewCardView", () => {
 		});
 	});
 
-	it("opens the PR on GitHub from the context menu", async () => {
+	it("opens the pull request from the context menu", async () => {
 		const user = userEvent.setup();
 		const open = vi.spyOn(window, "open").mockReturnValue(null);
 		const { onOpenTarget } = renderCard();
@@ -181,7 +181,7 @@ describe("ChatOverviewCardView", () => {
 			target: screen.getByRole("button", { name: /#123 Queue jobs/ }),
 		});
 		await user.click(
-			await screen.findByRole("menuitem", { name: "Open on GitHub" }),
+			await screen.findByRole("menuitem", { name: "Open pull request" }),
 		);
 		expect(open).toHaveBeenCalledExactlyOnceWith(
 			MockChatDiffStatus.url,
@@ -192,7 +192,7 @@ describe("ChatOverviewCardView", () => {
 	});
 
 	it.each(["Meta", "Control"])(
-		"opens the PR on GitHub on %s-click",
+		"opens the pull request on %s-click",
 		async (key) => {
 			const user = userEvent.setup();
 			const open = vi.spyOn(window, "open").mockReturnValue(null);
