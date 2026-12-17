@@ -58,7 +58,7 @@ import type {
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
 import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
-import { getPeekRows, getVisiblePeekRows } from "./WorkingBlockPeek";
+import { getPeekHeightKeys, getPeekRows } from "./WorkingBlockPeek";
 import {
 	getBlockSources,
 	getBlockTurnAttachments,
@@ -647,27 +647,16 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			return { ...item, itemKey, expansionKeys, expanded, peekRows };
 		});
 
-		// Removing an item, as when a turn's blocks merge at its end, or a row
-		// a peek shows can shrink the timeline. The scroller's resize observers
-		// wait a frame, so the layout effect syncs before paint rather than
-		// painting a clamped scroll position. An append cannot shrink it, and
-		// while following the end, handleResize scrolls there, away from a
-		// newly sent prompt. A peek keys each row it shows, so it removes a key
-		// exactly when it shrinks.
-		const itemKeys = items.flatMap((item) => {
-			if (item.type === "slice") {
-				return [item.slice.key];
-			}
-			const { itemKey, peekRows } = item;
-			const peekSlots = peekRows ? getVisiblePeekRows(peekRows) : 0;
-			return [
-				itemKey,
-				...Array.from(
-					{ length: peekSlots },
-					(_, slot) => `${itemKey}:peek:${slot}`,
-				),
-			];
-		});
+		// Removing an item, as when a turn's blocks merge at its end, or a peek's
+		// row can shrink the timeline. The scroller's resize observers wait a
+		// frame, so the layout effect syncs before paint rather than painting a
+		// clamped scroll position. An append cannot shrink it, and while
+		// following the end, handleResize scrolls there, away from a new prompt.
+		const itemKeys = items.flatMap((item) =>
+			item.type === "slice"
+				? [item.slice.key]
+				: [item.itemKey, ...getPeekHeightKeys(item.itemKey, item.peekRows)],
+		);
 		useLayoutEffect(() => {
 			const keys = new Set(itemKeys);
 			const removed = committedItemKeys.current.some((key) => !keys.has(key));
