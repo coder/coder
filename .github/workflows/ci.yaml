@@ -133,6 +133,7 @@ jobs:
               - ".github/scripts/pg-test-shards/**"
               - ".github/scripts/start-postgres.sh"
               - ".github/scripts/*fastclone*"
+              - ".github/scripts/*postgres-diagnostics*"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -826,6 +827,10 @@ jobs:
           test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
           embedded-pg-path: "R:/temp/embedded-pg"
           embedded-pg-cache: ${{ steps.embedded-pg-cache.outputs.embedded-pg-cache }}
+          # The diagnostics self-test only needs to run when the scripts it
+          # tests can change. The ci filter covers them, and main and the
+          # nightly gauntlet keep running it to catch runner image changes.
+          verify-postgres-diagnostics: ${{ needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main' }}
 
       - name: Publish Go test failure report
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
