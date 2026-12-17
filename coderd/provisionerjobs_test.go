@@ -474,3 +474,17 @@ func TestProvisionerJobLogs(t *testing.T) {
 		}
 	})
 }
+
+func requireLogStreamEnds(ctx context.Context, t *testing.T, logs <-chan codersdk.ProvisionerJobLog) {
+	t.Helper()
+	for {
+		select {
+		case _, ok := <-logs:
+			if !ok {
+				return
+			}
+		case <-ctx.Done():
+			require.Fail(t, "log stream is still open")
+		}
+	}
+}

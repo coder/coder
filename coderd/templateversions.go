@@ -280,6 +280,7 @@ func (api *API) patchCancelTemplateVersion(rw http.ResponseWriter, r *http.Reque
 		})
 		return
 	}
+	api.publishCanceledJobEndOfLogs(ctx, job)
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.Response{
 		Message: "Job has been marked as canceled...",
 	})
@@ -793,6 +794,7 @@ func (api *API) patchTemplateVersionDryRunCancel(rw http.ResponseWriter, r *http
 		})
 		return
 	}
+	api.publishCanceledJobEndOfLogs(ctx, job.ProvisionerJob)
 
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.Response{
 		Message: "Job has been marked as canceled.",

@@ -17,6 +17,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/provisionerjobs"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
@@ -212,6 +213,17 @@ func (api *API) provisionerJobLogs(rw http.ResponseWriter, r *http.Request, job 
 	api.WebsocketWaitMutex.Unlock()
 	defer api.WebsocketWaitGroup.Done()
 	follower.follow()
+}
+
+func (api *API) publishCanceledJobEndOfLogs(ctx context.Context, job database.ProvisionerJob) {
+	// The provisioner daemon that acquired a job ends its logs.
+	if job.WorkerID.Valid {
+		return
+	}
+	err := provisionerjobs.PublishEndOfLogs(api.Pubsub, job.ID)
+	if err != nil {
+		api.Logger.Warn(ctx, "failed to publish end of job logs", slog.F("job_id", job.ID), slog.Error(err))
+	}
 }
 
 func (api *API) provisionerJobResources(rw http.ResponseWriter, r *http.Request, job database.ProvisionerJob) {
