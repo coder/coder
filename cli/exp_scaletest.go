@@ -1943,23 +1943,16 @@ func (r *RootCmd) scaletestAutostart() *serpent.Command {
 				return xerrors.Errorf("--workspace-count must be greater than zero")
 			}
 
-			var reuseUsersList []loadtestutil.ReuseUser
+			var selectedReuseUsers []codersdk.User
 			if reuseUsers {
 				_, _ = fmt.Fprintln(inv.Stderr, "Reusing existing scaletest users...")
-				// Bound token lifetime to just beyond the run so tokens orphaned by a
-				// hard kill expire quickly rather than at the deployment default.
-				tokenLifetime := workspaceJobTimeout + autostartBuildTimeout + autostartDelay + time.Hour
 				pool, err := loadtestutil.GetScaletestUsersWithPrefix(ctx, client, loadtestutil.ReuseSearchPrefix(usernameInfix))
 				if err != nil {
 					return xerrors.Errorf("list scaletest users: %w", err)
 				}
-				users, err := loadtestutil.SelectReuseUsers(pool, int(workspaceCount), nil)
+				selectedReuseUsers, err = loadtestutil.SelectReuseUsers(pool, int(workspaceCount), nil)
 				if err != nil {
 					return annotateInsufficientUsersError(err, createUsersCommandHint(int(workspaceCount), 0, usernameInfix))
-				}
-				reuseUsersList, err = loadtestutil.MintReuseTokens(ctx, client, users, tokenLifetime)
-				if err != nil {
-					return xerrors.Errorf("mint reuse tokens: %w", err)
 				}
 			}
 
@@ -2007,6 +2000,19 @@ func (r *RootCmd) scaletestAutostart() *serpent.Command {
 			}
 			if !experiments.Enabled(codersdk.ExperimentWorkspaceBuildUpdates) {
 				return xerrors.New("the workspace-build-updates experiment must be enabled to run the autostart scaletest")
+			}
+
+			// Mint only after all preconditions pass so a failed check leaves no
+			// unused tokens behind.
+			var reuseUsersList []loadtestutil.ReuseUser
+			if reuseUsers {
+				// Bound token lifetime to just beyond the run so tokens orphaned by a
+				// hard kill expire quickly rather than at the deployment default.
+				tokenLifetime := workspaceJobTimeout + autostartBuildTimeout + autostartDelay + time.Hour
+				reuseUsersList, err = loadtestutil.MintReuseTokens(ctx, client, selectedReuseUsers, tokenLifetime)
+				if err != nil {
+					return xerrors.Errorf("mint reuse tokens: %w", err)
+				}
 			}
 
 			workspaceNames := make([]string, 0, workspaceCount)
