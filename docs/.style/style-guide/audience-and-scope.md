@@ -81,7 +81,7 @@ Generated reference pages stay separate.
 ```md
 # Configure single sign-on with Okta
 
-This page walks through configuring OIDC single sign-on against an Okta tenant.
+This page explains how to configure OIDC single sign-on against an Okta tenant.
 For Azure Active Directory, refer to [Configure SSO with Azure AD](./sso-azure-ad.md).
 For Google Workspace, refer to [Configure SSO with Google Workspace](./sso-google.md).
 ```
@@ -203,7 +203,7 @@ No Vale rule.*
 
 ### Gate privileged pages with a prerequisite callout
 
-Some pages walk through steps that only one role should run.
+Some pages give steps that only one role should run.
 If a reader from the wrong role follows the steps, they may misconfigure the deployment, escalate their own permissions, or break something for everyone else.
 
 For pages of that kind, add an `IMPORTANT` callout at the beginning of the page that names the required role and tells the wrong-role reader who to ask.
