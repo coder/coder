@@ -59,7 +59,7 @@ type Story = StoryObj<typeof WorkspacesFilterHarness>;
 const PLACEHOLDER = "Search and filter workspaces…";
 
 export const Default: Story = {
-	args: { initialQuery: "user:me" },
+	args: { initialQuery: "owner:me" },
 };
 
 export const SelectStatusOption: Story = {

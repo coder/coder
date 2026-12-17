@@ -133,7 +133,7 @@ const allWorkspaces = [
 ];
 
 const defaultFilter = getDefaultFilterProps<{ filter: UseFilterResult }>({
-	query: "user:me",
+	query: "owner:me",
 	values: {
 		owner: MockUserOwner.username,
 		template: undefined,

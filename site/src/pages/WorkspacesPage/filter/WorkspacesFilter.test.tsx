@@ -52,7 +52,7 @@ describe("WorkspacesFilter", () => {
 		["a user who can list others", undefined],
 		["a user who cannot list others", MockNoPermissions],
 	])(
-		"renders the default user:me as a scoped Owner chip for %s",
+		"renders user:me as a scoped Owner chip for %s",
 		async (_, permissions) => {
 			if (permissions) {
 				server.use(
