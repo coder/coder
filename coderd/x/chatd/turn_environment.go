@@ -28,6 +28,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
@@ -39,6 +40,81 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
+
+// turnSetup holds the turn-scoped dependencies prepared before step rendering:
+// owner permissions, model source, MCP connections, workspace binding, skills,
+// instructions, tools, and compaction triggers. runGenerationStep currently
+// builds a fresh setup per step; a follow-up caches it across steps of a turn
+// and invalidates it whenever chat configuration or workspace bindings change.
+type turnSetup struct {
+	server *Server
+	chat   database.Chat
+	owner  rbac.Subject
+	logger slog.Logger
+
+	modelSpec       modelCallSpec
+	modelSource     modelCallSource
+	resolved        resolvedModelCall
+	modelOpts       modelBuildOptions
+	reasoningSource reasoningProvenance
+	stageModel      chatloop.StageModel
+	debugSvc        *chatdebug.Service
+
+	workspaceCtx *turnWorkspaceContext
+
+	subagentInstruction string
+	instruction         string
+	resolvedSkills      []skillspkg.ResolvedSkill
+	memoryIndex         string
+	projectInstructions string
+	resolvedUserPrompt  string
+	planPathBlock       string
+	promptBehavior      systemPromptBehaviorContext
+
+	advisorRuntime        *chatadvisor.Runtime
+	advisorPromptSnapshot *[]fantasy.Message
+
+	baseTools           []fantasy.AgentTool
+	baseActiveToolNames []string
+	providerTools       []chatloop.ProviderTool
+	deferredCandidates  []deferredMCPTool
+	deferredSearch      bool
+	deferredEntries     []chattool.FindToolCatalogEntry
+	activationBudget    float64
+
+	dynamicToolNames   map[string]bool
+	stopAfterTools     map[string]struct{}
+	exclusiveToolNames map[string]bool
+	builtinToolNames   map[string]bool
+	toolNameToConfigID map[string]uuid.UUID
+
+	maxSteps int
+
+	compactionBinding       compactionTrigger
+	compactionBindingSource compactionTriggerSource
+	compactionOverride      *resolvedModelOverride
+	compactionOtherTrigger  compactionTrigger
+
+	cleanup func()
+}
+
+// Close releases the MCP connections and workspace state opened by setup.
+func (s *turnSetup) Close() {
+	if s != nil && s.cleanup != nil {
+		s.cleanup()
+	}
+}
+
+// currentChat returns the latest chat metadata snapshot observed by the
+// workspace context, falling back to the build-time chat row.
+func (s *turnSetup) currentChat(fallback database.Chat) database.Chat {
+	if s != nil && s.workspaceCtx != nil {
+		if snap := s.workspaceCtx.currentChatSnapshot(); snap.ID != uuid.Nil {
+			return snap
+		}
+	}
+	return fallback
+}
 
 // turnEnvironment is everything one generation step needs: the chat
 // snapshot, model call, prompt, toolset, and compaction inputs.
@@ -140,7 +216,38 @@ func (p *Server) effectiveMCPServerConfigs(
 func (p *Server) buildTurnEnvironment(
 	ctx context.Context,
 	input generationPrepareInput,
-) (env turnEnvironment, err error) {
+) (turnEnvironment, error) {
+	promptRows := input.PromptRows
+	if promptRows == nil {
+		var err error
+		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, input.Chat.ID)
+		if err != nil {
+			return turnEnvironment{}, xerrors.Errorf("get chat messages for prompt: %w", err)
+		}
+	}
+	input.PromptRows = promptRows
+	setup, err := p.buildTurnSetup(ctx, input)
+	if err != nil {
+		return turnEnvironment{}, err
+	}
+	env, err := setup.renderStep(ctx, stepRenderInput{
+		Chat:       setup.currentChat(input.Chat),
+		Messages:   input.Messages,
+		PromptRows: promptRows,
+		FullPrompt: true,
+	})
+	if err != nil {
+		setup.Close()
+		return turnEnvironment{}, err
+	}
+	env.cleanup = setup.Close
+	return env, nil
+}
+
+func (p *Server) buildTurnSetup(
+	ctx context.Context,
+	input generationPrepareInput,
+) (setup *turnSetup, err error) {
 	chat := input.Chat
 	logger := p.logger.With(
 		slog.F("chat_id", chat.ID),
@@ -158,12 +265,11 @@ func (p *Server) buildTurnEnvironment(
 
 	owner, err := loadChatOwner(ctx, p.db, chat.OwnerID)
 	if err != nil {
-		return turnEnvironment{}, xerrors.Errorf("load chat owner: %w", err)
+		return nil, xerrors.Errorf("load chat owner: %w", err)
 	}
 	ctx = withChatOwner(ctx, owner)
 
 	var (
-		promptRows       []database.ChatMessage
 		mcpConfigs       []database.MCPServerConfig
 		mcpTokens        []database.MCPServerUserToken
 		inlineMCPServers []mcpclient.Server
@@ -175,14 +281,6 @@ func (p *Server) buildTurnEnvironment(
 
 	usesMCPServers := turnUsesMCPServers(chat)
 	var g errgroup.Group
-	g.Go(func() error {
-		var err error
-		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-		if err != nil {
-			return xerrors.Errorf("get chat messages for prompt: %w", err)
-		}
-		return nil
-	})
 	g.Go(func() error {
 		var err error
 		mcpConfigs, err = p.effectiveMCPServerConfigs(ctx, chat)
@@ -204,27 +302,28 @@ func (p *Server) buildTurnEnvironment(
 		})
 	}
 	if err := g.Wait(); err != nil {
-		return turnEnvironment{}, err
+		return nil, err
 	}
 
 	apiKeyID, err := p.ensureSyntheticAPIKeyID(ctx, chat.OwnerID)
 	if err != nil {
-		return turnEnvironment{}, xerrors.Errorf("ensure synthetic API key: %w", err)
+		return nil, xerrors.Errorf("ensure synthetic API key: %w", err)
 	}
 	modelOpts := modelBuildOptions{ActiveAPIKeyID: apiKeyID}
 
 	isComputerUse := chat.Mode.Valid && chat.Mode.ChatMode == database.ChatModeComputerUse
 	requestedEffort := chatRequestedEffort(chat)
-	resolved, err := p.resolveModelCall(ctx, modelCallSpec{
+	modelSpec := modelCallSpec{
 		purpose:         "standard_turn",
 		chat:            chat,
 		requestedEffort: requestedEffort,
 		buildOptions:    modelOpts,
 		// The OpenAI computer tool exists only on the Responses API.
 		requireOpenAIResponses: isComputerUse,
-	})
+	}
+	resolved, err := p.resolveModelCall(ctx, modelSpec)
 	if err != nil {
-		return turnEnvironment{}, err
+		return nil, err
 	}
 	if input.RecordStageModel != nil {
 		input.RecordStageModel(resolved.stageModel())
@@ -237,7 +336,7 @@ func (p *Server) buildTurnEnvironment(
 		var ok bool
 		computerUseProvider, ok = chatprovider.ComputerUseProvider(resolved.route.Provider.Type, modelConfig.Model)
 		if !ok {
-			return turnEnvironment{}, xerrors.Errorf(
+			return nil, xerrors.Errorf(
 				"computer use requires %s, but model %q uses AI provider %q of type %q",
 				chatprovider.ComputerUseModelRequirement, modelConfig.Model, resolved.route.Provider.Name, resolved.route.Provider.Type,
 			)
@@ -290,18 +389,18 @@ func (p *Server) buildTurnEnvironment(
 
 	planModeInstructions, err := p.loadPlanModeInstructions(ctx, currentPlanMode)
 	if err != nil {
-		return turnEnvironment{}, err
+		return nil, err
 	}
 
 	var advisorRuntime *chatadvisor.Runtime
 	if isRootChat && !isPlanModeTurn && !isExploreSubagent {
 		advisorCfg, cfgErr := p.configCache.AdvisorConfig(ctx)
 		if cfgErr != nil {
-			return turnEnvironment{}, xerrors.Errorf("load advisor config: %w", cfgErr)
+			return nil, xerrors.Errorf("load advisor config: %w", cfgErr)
 		}
 		advisorUses, advisorErr := currentTurnAdvisorUses(ctx, logger, input.Messages)
 		if advisorErr != nil {
-			return turnEnvironment{}, xerrors.Errorf("count advisor uses: %w", advisorErr)
+			return nil, xerrors.Errorf("count advisor uses: %w", advisorErr)
 		}
 		advisorRuntime, advisorErr = p.newAdvisorRuntime(
 			ctx,
@@ -313,20 +412,11 @@ func (p *Server) buildTurnEnvironment(
 			logger,
 		)
 		if advisorErr != nil {
-			return turnEnvironment{}, advisorErr
+			return nil, advisorErr
 		}
 	}
 
-	var advisorPromptSnapshot []fantasy.Message
-	setAdvisorPromptSnapshot := func(msgs []fantasy.Message) {
-		if advisorRuntime == nil {
-			return
-		}
-		// The advisor reads the transcript as text. Replayed OpenAI
-		// reasoning can be foreign to the advisor model, and textualized
-		// tool calls would leave it without its required following item.
-		advisorPromptSnapshot = dropOpenAIReasoningParts(ctx, logger, msgs)
-	}
+	advisorPromptSnapshot := new([]fantasy.Message)
 
 	currentChat := chat
 	loadChatSnapshot := func(loadCtx context.Context, chatID uuid.UUID) (database.Chat, error) {
@@ -334,7 +424,7 @@ func (p *Server) buildTurnEnvironment(
 	}
 	var chatStateMu sync.Mutex
 	var workspaceMu sync.Mutex
-	workspaceCtx := turnWorkspaceContext{
+	workspaceCtx := &turnWorkspaceContext{
 		server:           p,
 		chatStateMu:      &chatStateMu,
 		currentChat:      &currentChat,
@@ -405,7 +495,6 @@ func (p *Server) buildTurnEnvironment(
 	}
 
 	var (
-		prompt              []fantasy.Message
 		instruction         string
 		mcpTools            []fantasy.AgentTool
 		mcpSummaries        []mcpclient.ConnectSummary
@@ -413,6 +502,8 @@ func (p *Server) buildTurnEnvironment(
 		inlineMCPSummaries  []mcpclient.ConnectSummary
 		workspaceMCPTools   []fantasy.AgentTool
 		workspaceSkills     []chattool.SkillMeta
+		pinnedResources     []database.ChatContextResource
+		hasPinnedResources  bool
 		personalSkills      []skillspkg.Skill
 		orgSkills           []skillspkg.Skill
 		projectSkills       []skillspkg.Skill
@@ -421,33 +512,6 @@ func (p *Server) buildTurnEnvironment(
 		projectInstructions string
 		planPathBlock       string
 	)
-
-	// Drop provider-executed tool history produced by a different provider,
-	// and OpenAI reasoning state produced by a different provider, model,
-	// or credential, or before the latest rejection of that source's
-	// encrypted reasoning, before building the prompt. A provider
-	// that shares another's wire format (e.g. Bedrock and Anthropic) can
-	// still reject the other's provider-specific blocks, so a mid-chat
-	// provider switch must not replay them.
-	//
-	// The pending-user segment (trailing user rows the assistant has not
-	// answered yet) is handled separately from here through prompt
-	// assembly: it is excluded from the compaction summarizer input and
-	// replayed verbatim after the compaction boundary. It must be located
-	// on the unsanitized rows because sanitization can drop an assistant
-	// row that separates an already-answered user message from the
-	// pending tail; locating it afterwards would pull that answered
-	// message into the tail. Sanitizing only the head is equivalent to
-	// sanitizing everything, since the tail is user-only and the
-	// sanitizer only rewrites assistant rows.
-	pendingRowsStart := pendingUserSegmentStart(promptRows)
-	reasoningSource.Epoch = currentReasoningEpoch(promptRows[:pendingRowsStart], reasoningSource)
-	sanitizedHead, err := p.sanitizeForeignProviderStateRows(ctx, logger, promptRows[:pendingRowsStart], chat.OwnerID, reasoningSource, resolved.modelCallSource)
-	if err != nil {
-		return turnEnvironment{}, err
-	}
-	promptRows = append(sanitizedHead[:len(sanitizedHead):len(sanitizedHead)], promptRows[pendingRowsStart:]...)
-	pendingRowsStart = len(sanitizedHead)
 
 	if chat.WorkspaceID.Valid {
 		// Resolve the workspace agent so the chat row's AgentID and
@@ -460,7 +524,7 @@ func (p *Server) buildTurnEnvironment(
 		agent, agentErr := workspaceCtx.getWorkspaceAgent(ctx)
 		if agentErr != nil {
 			if !isNoUsableWorkspaceAgent(agentErr) {
-				return turnEnvironment{}, xerrors.Errorf("get workspace agent: %w", agentErr)
+				return nil, xerrors.Errorf("get workspace agent: %w", agentErr)
 			}
 			logger.Debug(ctx, "workspace agent lookup failed, instruction header stays undecorated", slog.Error(agentErr))
 		}
@@ -473,23 +537,27 @@ func (p *Server) buildTurnEnvironment(
 		// pinned context is read below.
 		p.ensureChatContextPinnedOnFirstTurn(ctx, workspaceCtx.currentChatSnapshot())
 
-		var resolveErr error
-		instruction, workspaceSkills, resolveErr = p.resolveTurnWorkspaceContext(ctx, chat, agent)
-		if resolveErr != nil {
-			return turnEnvironment{}, resolveErr
+		var listErr error
+		pinnedResources, listErr = p.db.ListChatContextResourcesByChatID(ctx, chat.ID)
+		if listErr != nil {
+			return nil, xerrors.Errorf("list chat context resources: %w", listErr)
 		}
+		instruction, workspaceSkills = p.workspaceContextFromResources(ctx, chat, agent, pinnedResources)
 	}
+	// Mark pinned resources loaded for non-workspace chats as well so acpTools
+	// does not issue a redundant DB read when no workspace is bound.
+	hasPinnedResources = true
 
 	// Build the debug context before the connect phase so its
 	// outcomes can be recorded with run-creation context even when a
 	// later preparation step fails.
-	triggerMessageID, historyTipMessageID, triggerLabel := deriveChatDebugSeed(promptRows)
 	debugSvc := p.existingDebugService()
 	var debug *generationDebug
 	if resolved.debugEnabled {
 		if debugSvc == nil {
-			return turnEnvironment{}, xerrors.New("chat debug service missing after enablement check")
+			return nil, xerrors.New("chat debug service missing after enablement check")
 		}
+		triggerMessageID, historyTipMessageID, triggerLabel := deriveChatDebugSeed(input.PromptRows)
 		debug = &generationDebug{
 			Enabled:             true,
 			Service:             debugSvc,
@@ -502,26 +570,7 @@ func (p *Server) buildTurnEnvironment(
 		}
 	}
 
-	var pendingPrompt []fantasy.Message
 	var g2 errgroup.Group
-	g2.Go(func() error {
-		var err error
-		acceptsFilePart := model.AcceptsFilePartMediaType
-		fileResolver := p.chatFileResolver(model)
-		prompt, err = chatprompt.ConvertMessagesWithFiles(ctx, promptRows[:pendingRowsStart], fileResolver, logger, acceptsFilePart, chat.WorkspaceID)
-		if err != nil {
-			return xerrors.Errorf("build chat prompt: %w", err)
-		}
-		prompt = replaceUnsupportedMedia(ctx, logger, prompt, model)
-		if pendingRowsStart < len(promptRows) {
-			pendingPrompt, err = chatprompt.ConvertMessagesWithFiles(ctx, promptRows[pendingRowsStart:], fileResolver, logger, acceptsFilePart, chat.WorkspaceID)
-			if err != nil {
-				return xerrors.Errorf("build pending chat prompt tail: %w", err)
-			}
-			pendingPrompt = replaceUnsupportedMedia(ctx, logger, pendingPrompt, model)
-		}
-		return nil
-	})
 	g2.Go(func() error {
 		var err error
 		personalSkills, err = p.fetchPersonalSkillMetadata(ctx, chat.OwnerID)
@@ -634,12 +683,8 @@ func (p *Server) buildTurnEnvironment(
 			return nil
 		})
 	}
-	if chat.WorkspaceID.Valid && !isPlanModeTurn && !isExploreSubagent {
-		g2.Go(func() error {
-			var err error
-			workspaceMCPTools, err = p.pinnedWorkspaceMCPTools(ctx, chat, workspaceCtx.getWorkspaceConn)
-			return err
-		})
+	if hasPinnedResources && !isPlanModeTurn && !isExploreSubagent {
+		workspaceMCPTools = pinnedWorkspaceMCPToolsFromResources(pinnedResources, workspaceCtx.getWorkspaceConn)
 	}
 	// Resolve the per-chat plan path block in the parallel phase. It dials
 	// the workspace agent to read the home directory, so running it here lets
@@ -663,18 +708,8 @@ func (p *Server) buildTurnEnvironment(
 		input.RecordMCPConnectSummaries(ctx, chat, debug, mcpSummaries)
 	}
 	if g2Err != nil {
-		return turnEnvironment{}, g2Err
+		return nil, g2Err
 	}
-
-	prompt, sanitizeStats := chatsanitize.SanitizeAnthropicProviderToolHistory(model.Provider(), prompt)
-	chatsanitize.LogAnthropicProviderToolSanitization(
-		ctx,
-		logger,
-		"persisted_history_replay",
-		model.Provider(),
-		model.ModelID(),
-		sanitizeStats,
-	)
 
 	subagentInstruction := ""
 	if !isRootChat {
@@ -693,7 +728,7 @@ func (p *Server) buildTurnEnvironment(
 		memoryIndex = chattool.FormatMemoryGuidance(memoryProjectName)
 	}
 
-	storeChatAttachment := p.newStoreChatAttachmentFunc(&workspaceCtx)
+	storeChatAttachment := p.newStoreChatAttachmentFunc(workspaceCtx)
 	tools := []fantasy.AgentTool{
 		chattool.ReadFile(chattool.ReadFileOptions{GetWorkspaceConn: workspaceCtx.getWorkspaceConn}),
 		chattool.WriteFile(chattool.WriteFileOptions{
@@ -723,16 +758,18 @@ func (p *Server) buildTurnEnvironment(
 	}
 	if isRootChat {
 		tools, err = p.appendRootChatTools(ctx, tools, rootChatToolsOptions{
-			chat:            chat,
-			modelConfigID:   modelConfig.ID,
-			workspaceCtx:    &workspaceCtx,
-			workspaceMu:     &workspaceMu,
-			resolvePlanPath: resolvePlanPathForTools,
-			storeFile:       storeChatAttachment,
-			isPlanModeTurn:  isPlanModeTurn,
+			chat:               chat,
+			modelConfigID:      modelConfig.ID,
+			workspaceCtx:       workspaceCtx,
+			workspaceMu:        &workspaceMu,
+			resolvePlanPath:    resolvePlanPathForTools,
+			storeFile:          storeChatAttachment,
+			isPlanModeTurn:     isPlanModeTurn,
+			pinnedResources:    pinnedResources,
+			hasPinnedResources: hasPinnedResources,
 		})
 		if err != nil {
-			return turnEnvironment{}, err
+			return nil, err
 		}
 	}
 
@@ -740,38 +777,6 @@ func (p *Server) buildTurnEnvironment(
 		_, ok := tool.(acpSpawnTool)
 		return ok
 	})
-	prompt = buildSystemPrompt(
-		prompt,
-		subagentInstruction,
-		instruction,
-		initialResolvedSkills,
-		memoryIndex,
-		projectInstructions,
-		resolvedUserPrompt,
-		systemPromptBehaviorContext{
-			planMode:              currentPlanMode,
-			chatMode:              chat.Mode,
-			planModeInstructions:  planModeInstructions,
-			isRootChat:            isRootChat,
-			acpSubagentsAvailable: acpSubagentsAvailable,
-		},
-	)
-	if advisorRuntime != nil {
-		prompt = chatprompt.InsertSystem(prompt, chatadvisor.ParentGuidanceBlock)
-	}
-	prompt = renderPlanPathPrompt(prompt, planPathBlock)
-	compactionPromptMessages := prompt
-	pendingUserRows := promptRows[pendingRowsStart:]
-	if len(pendingUserRows) == 0 || len(pendingPrompt) == 0 {
-		pendingUserRows = nil
-	}
-	// Full slice expression: appending the tail must not share the
-	// head's backing array with the summarizer input.
-	prompt = append(prompt[:len(prompt):len(prompt)], pendingPrompt...)
-	if pendingUserRows == nil {
-		compactionPromptMessages = prompt
-	}
-	setAdvisorPromptSnapshot(prompt)
 
 	skillOpts := chattool.ReadSkillOptions{
 		GetWorkspaceConn: workspaceCtx.getWorkspaceConn,
@@ -823,7 +828,7 @@ func (p *Server) buildTurnEnvironment(
 		tools = append(tools, chatadvisor.Tool(chatadvisor.ToolOptions{
 			Runtime: advisorRuntime,
 			GetConversationSnapshot: func() []fantasy.Message {
-				return stripAdvisorGuidanceBlock(slices.Clone(advisorPromptSnapshot))
+				return stripAdvisorGuidanceBlock(slices.Clone(*advisorPromptSnapshot))
 			},
 		}))
 	}
@@ -883,7 +888,7 @@ func (p *Server) buildTurnEnvironment(
 	} else {
 		tools, dynamicToolNames, err = appendDynamicTools(ctx, logger, tools, chat.DynamicTools, currentPlanMode, chat.Mode, p.reservedDynamicToolNames())
 		if err != nil {
-			return turnEnvironment{}, err
+			return nil, err
 		}
 	}
 
@@ -913,7 +918,7 @@ func (p *Server) buildTurnEnvironment(
 			logger:           p.logger.Named("computer_use"),
 		})
 		if err != nil {
-			return turnEnvironment{}, xerrors.Errorf("register computer use provider tool for provider %q: %w", computerUseProvider, err)
+			return nil, xerrors.Errorf("register computer use provider tool for provider %q: %w", computerUseProvider, err)
 		}
 	} else {
 		providerTools, err = appendComputerUseProviderTool(providerTools, computerUseProviderToolOptions{
@@ -921,60 +926,28 @@ func (p *Server) buildTurnEnvironment(
 			isComputerUse:  false,
 		})
 		if err != nil {
-			return turnEnvironment{}, err
+			return nil, err
 		}
 	}
 
-	activeToolNames := activeToolNamesForTurn(tools, currentPlanMode, chat.ParentChatID, approvedPlanMCPConfigIDs)
+	baseActiveToolNames := activeToolNamesForTurn(tools, currentPlanMode, chat.ParentChatID, approvedPlanMCPConfigIDs)
 	if isExploreSubagent {
-		activeToolNames = allowedExploreToolNames(tools)
+		baseActiveToolNames = allowedExploreToolNames(tools)
 	}
-	var allowInactiveTools map[string]bool
-	if decideMCPToolSearch(mcpToolSearchInput{
+	deferredSearch := decideMCPToolSearch(mcpToolSearchInput{
 		candidates:       deferredCandidates,
 		dynamicToolNames: dynamicToolNames,
-	}) {
-		activationTokenBudget := float64(modelConfig.ContextLimit) / mcpToolSearchBudgetDivisor
-		findTools := chattool.FindTools(chattool.FindToolsOptions{
-			Entries:            deferredMCPToolEntries(deferredCandidates),
-			SchemaTokenBudget:  activationTokenBudget,
-			CatalogTokenBudget: activationTokenBudget,
-			// Calls total is counted in executeLocalTools, which also
-			// sees calls rejected before the tool runs; OnCall covers
-			// only calls that reach the handler or its decode.
-			OnCall: func(callCtx context.Context, call chattool.FindToolsCall) {
-				if call.Rejection == "" {
-					p.metrics.FindToolsMatchCount.Observe(float64(call.MatchCount))
-					p.metrics.FindToolsActivationsTotal.Add(float64(len(call.Activated)))
-					if call.MatchCount == 0 {
-						p.metrics.FindToolsEmptyTotal.Inc()
-					}
-				}
-				// Queries and names are model output that can echo
-				// prompt content, so standard logs carry only
-				// aggregate fields; raw values are visible through
-				// the opt-in chat debug logging path.
-				logger.Info(callCtx, "deferred MCP tool search",
-					slog.F("query_count", len(call.Queries)),
-					slog.F("name_count", len(call.Names)),
-					slog.F("match_count", call.MatchCount),
-					slog.F("activated_count", len(call.Activated)),
-					slog.F("total_deferred", call.TotalDeferred),
-					slog.F("rejection", call.Rejection),
-				)
-			},
-		})
-		tools, activeToolNames, allowInactiveTools = configureDeferredMCPToolSearch(
-			tools,
-			activeToolNames,
-			deferredCandidates,
-			findTools,
-			deriveDeferredMCPActivations(promptRows, deferredCandidates, activationTokenBudget),
-		)
+	})
+	var (
+		deferredEntries  []chattool.FindToolCatalogEntry
+		activationBudget float64
+	)
+	if deferredSearch {
+		activationBudget = float64(modelConfig.ContextLimit) / mcpToolSearchBudgetDivisor
+		deferredEntries = deferredMCPToolEntries(deferredCandidates)
 		builtinToolNames[chattool.FindToolsName] = true
 	}
 
-	toolDefinitions := chatloop.BuildToolDefinitions(tools, activeToolNames, providerTools)
 	toolNameToConfigID := make(map[string]uuid.UUID)
 	for _, t := range tools {
 		if mcpTool, ok := t.(mcpclient.MCPToolIdentifier); ok {
@@ -982,11 +955,10 @@ func (p *Server) buildTurnEnvironment(
 		}
 	}
 
-	compactionToolCallID := "chat_summarized_" + uuid.NewString()
 	effectiveThreshold := modelConfig.CompressionThreshold
 	thresholdOverride, ok, err := p.resolveUserCompactionThreshold(ctx, chat.OwnerID, modelConfig.ID)
 	if err != nil {
-		return turnEnvironment{}, err
+		return nil, err
 	}
 	if ok {
 		effectiveThreshold = thresholdOverride
@@ -1001,7 +973,7 @@ func (p *Server) buildTurnEnvironment(
 		organizationID: chat.OrganizationID,
 	})
 	if err != nil {
-		return turnEnvironment{}, err
+		return nil, err
 	}
 	binding := chatTrigger
 	bindingSource := compactionTriggerSourceChat
@@ -1020,73 +992,348 @@ func (p *Server) buildTurnEnvironment(
 			otherTrigger = chatTrigger
 		}
 	}
-	compactionStepUsage := latestPromptUsage(promptRows)
-	compactionNeeded := shouldCompactPromptUsage(compactionStepUsage, binding.contextLimit, binding.thresholdPercent)
-	// The options carry the chat model; generateCompaction swaps in the
-	// override client when one is configured.
-	compactionOptions := chatloop.GenerateCompactionOptions{
-		Model:                model.LanguageModel(),
-		Messages:             compactionPromptMessages,
-		ThresholdPercent:     binding.thresholdPercent,
-		ContextLimit:         binding.contextLimit,
-		ContextLimitFallback: binding.contextLimit,
-		ChatContextLimit:     modelConfig.ContextLimit,
-		ToolCallID:           compactionToolCallID,
-		ToolName:             "chat_summarized",
-		DebugSvc:             debugSvc,
-		ChatID:               chat.ID,
-		HistoryTipMessageID:  historyTipMessageID,
-		ResolvedProvider:     resolved.resolvedProvider,
-		ResolvedModel:        resolved.resolvedModel,
-		ModelConfigID:        modelConfig.ID,
-		StepUsage:            compactionStepUsage,
-		SummaryCall:          compactionSummaryCall(resolved),
-		ToolDefinitions:      toolDefinitions,
+
+	return &turnSetup{
+		server:              p,
+		chat:                chat,
+		owner:               owner,
+		logger:              logger,
+		modelSpec:           modelSpec,
+		modelSource:         resolved.modelCallSource,
+		resolved:            resolved,
+		modelOpts:           modelOpts,
+		reasoningSource:     reasoningSource,
+		stageModel:          resolved.stageModel(),
+		debugSvc:            debugSvc,
+		workspaceCtx:        workspaceCtx,
+		subagentInstruction: subagentInstruction,
+		instruction:         instruction,
+		resolvedSkills:      initialResolvedSkills,
+		memoryIndex:         memoryIndex,
+		projectInstructions: projectInstructions,
+		resolvedUserPrompt:  resolvedUserPrompt,
+		planPathBlock:       planPathBlock,
+		promptBehavior: systemPromptBehaviorContext{
+			planMode:              currentPlanMode,
+			chatMode:              chat.Mode,
+			planModeInstructions:  planModeInstructions,
+			isRootChat:            isRootChat,
+			acpSubagentsAvailable: acpSubagentsAvailable,
+		},
+		advisorRuntime:          advisorRuntime,
+		advisorPromptSnapshot:   advisorPromptSnapshot,
+		baseTools:               tools,
+		baseActiveToolNames:     baseActiveToolNames,
+		providerTools:           providerTools,
+		deferredCandidates:      deferredCandidates,
+		deferredSearch:          deferredSearch,
+		deferredEntries:         deferredEntries,
+		activationBudget:        activationBudget,
+		dynamicToolNames:        dynamicToolNames,
+		stopAfterTools:          stopAfterBehaviorTools(currentPlanMode, chat.Mode, chat.ParentChatID),
+		exclusiveToolNames:      exclusiveToolNames,
+		builtinToolNames:        builtinToolNames,
+		toolNameToConfigID:      toolNameToConfigID,
+		maxSteps:                p.chatLimits.MaxStepsPerTurn,
+		compactionBinding:       binding,
+		compactionBindingSource: bindingSource,
+		compactionOverride:      compactionOverride,
+		compactionOtherTrigger:  otherTrigger,
+		cleanup:                 cleanup,
+	}, nil
+}
+
+type stepRenderInput struct {
+	Chat       database.Chat
+	Messages   []database.ChatMessage
+	PromptRows []database.ChatMessage
+	FullPrompt bool
+	FreshModel bool
+	// Sanitized, when non-nil, carries the output of sanitizePromptRows so
+	// renderStep uses those exact rows, pending-user split, and reasoning
+	// epoch instead of sanitizing PromptRows again.
+	Sanitized *sanitizedPrompt
+}
+
+type sanitizedPrompt struct {
+	rows             []database.ChatMessage
+	pendingRowsStart int
+	reasoningEpoch   int
+}
+
+// sanitizePromptRows drops provider-executed tool history produced by a
+// different provider, and OpenAI reasoning state produced by a different
+// provider, model, or credential, or before the latest rejection of that
+// source's encrypted reasoning. A provider that shares another's wire format
+// (e.g. Bedrock and Anthropic) can still reject the other's provider-specific
+// blocks, so a mid-chat provider switch must not replay them.
+//
+// The pending-user segment (trailing user rows the assistant has not answered
+// yet) is located on the unsanitized rows because sanitization can drop an
+// assistant row that separates an already-answered user message from the
+// pending tail; locating it afterwards would pull that answered message into
+// the tail. Sanitizing only the head is equivalent to sanitizing everything,
+// since the tail is user-only and the sanitizer only rewrites assistant rows.
+func (s *turnSetup) sanitizePromptRows(
+	ctx context.Context,
+	chat database.Chat,
+	promptRows []database.ChatMessage,
+) (sanitizedPrompt, error) {
+	ctx = withChatOwner(ctx, s.owner)
+	reasoningSource := s.reasoningSource
+	pendingRowsStart := pendingUserSegmentStart(promptRows)
+	reasoningSource.Epoch = currentReasoningEpoch(promptRows[:pendingRowsStart], reasoningSource)
+	sanitizedHead, err := s.server.sanitizeForeignProviderStateRows(ctx, s.logger, promptRows[:pendingRowsStart], chat.OwnerID, reasoningSource, s.modelSource)
+	if err != nil {
+		return sanitizedPrompt{}, err
+	}
+	sanitizedPendingStart := len(sanitizedHead)
+	sanitizedHead = append(sanitizedHead[:sanitizedPendingStart:sanitizedPendingStart], promptRows[pendingRowsStart:]...)
+	return sanitizedPrompt{
+		rows:             sanitizedHead,
+		pendingRowsStart: sanitizedPendingStart,
+		reasoningEpoch:   reasoningSource.Epoch,
+	}, nil
+}
+
+// renderStep derives one step's turnEnvironment from a built turnSetup.
+// It reuses s.baseTools while recreating per-step deferred-search state
+// (find_tools and active tool list) so observer state cannot leak across
+// batches. Foreign provider sanitization runs when FullPrompt or deferredSearch
+// is enabled (unless already supplied via Sanitized); prompt conversion and
+// compaction options run only when FullPrompt is true.
+func (s *turnSetup) renderStep(ctx context.Context, input stepRenderInput) (turnEnvironment, error) {
+	ctx = withChatOwner(ctx, s.owner)
+	chat := input.Chat
+	promptRows := input.PromptRows
+
+	resolved := s.resolved
+	if input.FreshModel {
+		spec := s.modelSpec
+		spec.chat = chat
+		var err error
+		resolved, err = s.server.newModelCall(ctx, spec, s.modelSource)
+		if err != nil {
+			return turnEnvironment{}, err
+		}
+	}
+	model := resolved.model
+	modelConfig := resolved.dbConfig
+	reasoningSource := s.reasoningSource
+
+	var (
+		prompt                   []fantasy.Message
+		compactionPromptMessages []fantasy.Message
+		pendingUserRows          []database.ChatMessage
+		debug                    *generationDebug
+		historyTipMessageID      int64
+	)
+
+	var pendingRowsStart int
+	switch {
+	case input.Sanitized != nil:
+		promptRows = input.Sanitized.rows
+		pendingRowsStart = input.Sanitized.pendingRowsStart
+		reasoningSource.Epoch = input.Sanitized.reasoningEpoch
+	case input.FullPrompt || s.deferredSearch:
+		sanitized, err := s.sanitizePromptRows(ctx, chat, promptRows)
+		if err != nil {
+			return turnEnvironment{}, err
+		}
+		promptRows = sanitized.rows
+		pendingRowsStart = sanitized.pendingRowsStart
+		reasoningSource.Epoch = sanitized.reasoningEpoch
+	default:
+		pendingRowsStart = pendingUserSegmentStart(promptRows)
+		reasoningSource.Epoch = currentReasoningEpoch(promptRows[:pendingRowsStart], reasoningSource)
 	}
 
-	// workspaceCtx.currentChatSnapshot may carry a freshly persisted
-	// AgentID/BuildID binding from the getWorkspaceAgent call above.
-	// Return that snapshot so downstream consumers see the up-to-date
-	// metadata.
-	refreshedChat := workspaceCtx.currentChatSnapshot()
-	if refreshedChat.ID == uuid.Nil {
-		refreshedChat = chat
+	if input.FullPrompt {
+		var triggerMessageID int64
+		var triggerLabel string
+		triggerMessageID, historyTipMessageID, triggerLabel = deriveChatDebugSeed(promptRows)
+		if resolved.debugEnabled {
+			if s.debugSvc == nil {
+				return turnEnvironment{}, xerrors.New("chat debug service missing after enablement check")
+			}
+			debug = &generationDebug{
+				Enabled:             true,
+				Service:             s.debugSvc,
+				Provider:            resolved.resolvedProvider,
+				Model:               resolved.resolvedModel,
+				TriggerMessageID:    triggerMessageID,
+				HistoryTipMessageID: historyTipMessageID,
+				TriggerLabel:        triggerLabel,
+				ModelConfig:         modelConfig,
+			}
+		}
+
+		acceptsFilePart := model.AcceptsFilePartMediaType
+		fileResolver := s.server.chatFileResolver(model)
+		var err error
+		prompt, err = chatprompt.ConvertMessagesWithFiles(ctx, promptRows[:pendingRowsStart], fileResolver, s.logger, acceptsFilePart, chat.WorkspaceID)
+		if err != nil {
+			return turnEnvironment{}, xerrors.Errorf("build chat prompt: %w", err)
+		}
+		prompt = replaceUnsupportedMedia(ctx, s.logger, prompt, model)
+		var pendingPrompt []fantasy.Message
+		if pendingRowsStart < len(promptRows) {
+			pendingPrompt, err = chatprompt.ConvertMessagesWithFiles(ctx, promptRows[pendingRowsStart:], fileResolver, s.logger, acceptsFilePart, chat.WorkspaceID)
+			if err != nil {
+				return turnEnvironment{}, xerrors.Errorf("build pending chat prompt tail: %w", err)
+			}
+			pendingPrompt = replaceUnsupportedMedia(ctx, s.logger, pendingPrompt, model)
+		}
+
+		var sanitizeStats chatsanitize.AnthropicProviderToolSanitizationStats
+		prompt, sanitizeStats = chatsanitize.SanitizeAnthropicProviderToolHistory(model.Provider(), prompt)
+		chatsanitize.LogAnthropicProviderToolSanitization(
+			ctx,
+			s.logger,
+			"persisted_history_replay",
+			model.Provider(),
+			model.ModelID(),
+			sanitizeStats,
+		)
+
+		prompt = buildSystemPrompt(
+			prompt,
+			s.subagentInstruction,
+			s.instruction,
+			s.resolvedSkills,
+			s.memoryIndex,
+			s.projectInstructions,
+			s.resolvedUserPrompt,
+			s.promptBehavior,
+		)
+		if s.advisorRuntime != nil {
+			prompt = chatprompt.InsertSystem(prompt, chatadvisor.ParentGuidanceBlock)
+		}
+		prompt = renderPlanPathPrompt(prompt, s.planPathBlock)
+		compactionPromptMessages = prompt
+		pendingUserRows = promptRows[pendingRowsStart:]
+		if len(pendingUserRows) == 0 || len(pendingPrompt) == 0 {
+			pendingUserRows = nil
+		}
+		// Full slice expression: appending the tail must not share the
+		// head's backing array with the summarizer input.
+		prompt = append(prompt[:len(prompt):len(prompt)], pendingPrompt...)
+		if pendingUserRows == nil {
+			compactionPromptMessages = prompt
+		}
+		if s.advisorRuntime != nil {
+			// The advisor reads the transcript as text. Replayed OpenAI
+			// reasoning can be foreign to the advisor model, and textualized
+			// tool calls would leave it without its required following item.
+			*s.advisorPromptSnapshot = dropOpenAIReasoningParts(ctx, s.logger, prompt)
+		}
+	}
+
+	tools := s.baseTools
+	activeToolNames := slices.Clone(s.baseActiveToolNames)
+	var allowInactiveTools map[string]bool
+	if s.deferredSearch {
+		findTools := chattool.FindTools(chattool.FindToolsOptions{
+			Entries:            s.deferredEntries,
+			SchemaTokenBudget:  s.activationBudget,
+			CatalogTokenBudget: s.activationBudget,
+			// Calls total is counted in executeLocalTools, which also
+			// sees calls rejected before the tool runs; OnCall covers
+			// only calls that reach the handler or its decode.
+			OnCall: func(callCtx context.Context, call chattool.FindToolsCall) {
+				if call.Rejection == "" {
+					s.server.metrics.FindToolsMatchCount.Observe(float64(call.MatchCount))
+					s.server.metrics.FindToolsActivationsTotal.Add(float64(len(call.Activated)))
+					if call.MatchCount == 0 {
+						s.server.metrics.FindToolsEmptyTotal.Inc()
+					}
+				}
+				// Queries and names are model output that can echo
+				// prompt content, so standard logs carry only
+				// aggregate fields; raw values are visible through
+				// the opt-in chat debug logging path.
+				s.logger.Info(callCtx, "deferred MCP tool search",
+					slog.F("query_count", len(call.Queries)),
+					slog.F("name_count", len(call.Names)),
+					slog.F("match_count", call.MatchCount),
+					slog.F("activated_count", len(call.Activated)),
+					slog.F("total_deferred", call.TotalDeferred),
+					slog.F("rejection", call.Rejection),
+				)
+			},
+		})
+		tools, activeToolNames, allowInactiveTools = configureDeferredMCPToolSearch(
+			tools,
+			activeToolNames,
+			s.deferredCandidates,
+			findTools,
+			deriveDeferredMCPActivations(promptRows, s.deferredCandidates, s.activationBudget),
+		)
+	}
+
+	var compaction *generationCompaction
+	if input.FullPrompt {
+		toolDefinitions := chatloop.BuildToolDefinitions(tools, activeToolNames, s.providerTools)
+		compactionToolCallID := "chat_summarized_" + uuid.NewString()
+		compactionStepUsage := latestPromptUsage(promptRows)
+		compactionNeeded := shouldCompactPromptUsage(compactionStepUsage, s.compactionBinding.contextLimit, s.compactionBinding.thresholdPercent)
+		// The options carry the chat model; generateCompaction swaps in the
+		// override client when one is configured.
+		compactionOptions := chatloop.GenerateCompactionOptions{
+			Model:                model.LanguageModel(),
+			Messages:             compactionPromptMessages,
+			ThresholdPercent:     s.compactionBinding.thresholdPercent,
+			ContextLimit:         s.compactionBinding.contextLimit,
+			ContextLimitFallback: s.compactionBinding.contextLimit,
+			ChatContextLimit:     modelConfig.ContextLimit,
+			ToolCallID:           compactionToolCallID,
+			ToolName:             "chat_summarized",
+			DebugSvc:             s.debugSvc,
+			ChatID:               chat.ID,
+			HistoryTipMessageID:  historyTipMessageID,
+			ResolvedProvider:     resolved.resolvedProvider,
+			ResolvedModel:        resolved.resolvedModel,
+			ModelConfigID:        modelConfig.ID,
+			StepUsage:            compactionStepUsage,
+			SummaryCall:          compactionSummaryCall(resolved),
+			ToolDefinitions:      toolDefinitions,
+		}
+		compaction = &generationCompaction{
+			Override:        s.compactionOverride,
+			TriggerSource:   s.compactionBindingSource,
+			OtherTrigger:    s.compactionOtherTrigger,
+			ChatModelConfig: modelConfig,
+			Required:        compactionNeeded,
+			Options:         compactionOptions,
+			PendingUserRows: pendingUserRows,
+		}
 	}
 
 	return turnEnvironment{
-		Chat:                 refreshedChat,
+		Chat:                 chat,
 		Messages:             input.Messages,
 		Model:                model,
 		Prompt:               prompt,
 		Tools:                tools,
 		ActiveTools:          activeToolNames,
 		AllowInactiveTools:   allowInactiveTools,
-		ProviderTools:        providerTools,
-		ModelBuildOptions:    modelOpts,
+		ProviderTools:        s.providerTools,
+		ModelBuildOptions:    s.modelOpts,
 		ResolvedProvider:     resolved.resolvedProvider,
 		ReasoningProvenance:  reasoningSource,
 		ReasoningRejected:    resolved.reasoningRejected,
-		StageModel:           resolved.stageModel(),
+		StageModel:           s.stageModel,
 		ModelConfigID:        modelConfig.ID,
 		CallTemplate:         resolved.newCall(),
 		ContextLimitFallback: modelConfig.ContextLimit,
-		DynamicToolNames:     dynamicToolNames,
-		StopAfterTools:       stopAfterBehaviorTools(currentPlanMode, chat.Mode, chat.ParentChatID),
-		ExclusiveToolNames:   exclusiveToolNames,
-		BuiltinToolNames:     builtinToolNames,
-		ToolNameToConfigID:   toolNameToConfigID,
-		MaxSteps:             p.chatLimits.MaxStepsPerTurn,
-		Compaction: &generationCompaction{
-			Override:        compactionOverride,
-			TriggerSource:   bindingSource,
-			OtherTrigger:    otherTrigger,
-			ChatModelConfig: modelConfig,
-			Required:        compactionNeeded,
-			Options:         compactionOptions,
-			PendingUserRows: pendingUserRows,
-		},
-		Debug:   debug,
-		cleanup: cleanup,
+		DynamicToolNames:     s.dynamicToolNames,
+		StopAfterTools:       s.stopAfterTools,
+		ExclusiveToolNames:   s.exclusiveToolNames,
+		BuiltinToolNames:     s.builtinToolNames,
+		ToolNameToConfigID:   s.toolNameToConfigID,
+		MaxSteps:             s.maxSteps,
+		Compaction:           compaction,
+		Debug:                debug,
 	}, nil
 }
 
@@ -2280,6 +2527,12 @@ type rootChatToolsOptions struct {
 	resolvePlanPath func(context.Context) (string, string, error)
 	storeFile       chattool.StoreFileFunc
 	isPlanModeTurn  bool
+	// pinnedResources is preloaded once during turn setup to avoid reading
+	// chat_context_resources separately for prompt context, workspace MCP
+	// tools, and ACP harnesses. When hasPinnedResources is false, acpTools
+	// falls back to querying the database directly.
+	pinnedResources    []database.ChatContextResource
+	hasPinnedResources bool
 }
 
 func (p *Server) loadPlanModeInstructions(

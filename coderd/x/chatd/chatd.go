@@ -388,8 +388,15 @@ func (p *Server) pinnedWorkspaceMCPTools(
 	if err != nil {
 		return nil, xerrors.Errorf("list chat context resources: %w", err)
 	}
+	return pinnedWorkspaceMCPToolsFromResources(resources, getConn), nil
+}
+
+func pinnedWorkspaceMCPToolsFromResources(
+	resources []database.ChatContextResource,
+	getConn func(context.Context) (workspacesdk.AgentConn, error),
+) []fantasy.AgentTool {
 	infos := workspaceMCPToolInfosFromResources(resources)
-	return chattool.NewWorkspaceMCPTools(infos, getConn), nil
+	return chattool.NewWorkspaceMCPTools(infos, getConn)
 }
 
 // AgentConnFunc provides access to workspace agent connections.

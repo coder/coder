@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
 	"github.com/coder/coder/v2/coderd/x/chatd/chathooks"
@@ -35,8 +37,9 @@ import (
 // generationPrepareInput contains the committed state used to prepare one
 // generation action.
 type generationPrepareInput struct {
-	Chat     database.Chat
-	Messages []database.ChatMessage
+	Chat       database.Chat
+	Messages   []database.ChatMessage
+	PromptRows []database.ChatMessage
 	// RecordMCPConnectSummaries receives the preparation's per-server
 	// MCP connect outcomes as soon as the connect phase completes,
 	// with the debug context needed to create the run when no action
@@ -197,6 +200,86 @@ type generationDecisionInput struct {
 	compactionOtherTrigger     compactionTrigger
 }
 
+// decidePreBuildFinishAction returns a finish decision and true when the turn
+// can finish without building a turnSetup. It returns false when the last
+// assistant step has unanswered non-provider tool calls, a manual compaction
+// request is pending, or the turn still needs another model call. It does not
+// check stop-hook nudges, so callers must skip it while a nudge is pending.
+func decidePreBuildFinishAction(chat database.Chat, messages []database.ChatMessage, maxSteps int) (generationDecision, bool, error) {
+	if maxSteps < 1 {
+		return generationDecision{}, false, terminalGeneration(xerrors.Errorf("max steps must be positive, got %d", maxSteps))
+	}
+	hasUnanswered, err := hasUnansweredStepToolCalls(messages)
+	if err != nil {
+		return generationDecision{}, false, err
+	}
+	if hasUnanswered {
+		return generationDecision{}, false, nil
+	}
+	stopAfterTools := stopAfterBehaviorTools(chat.PlanMode, chat.Mode, chat.ParentChatID)
+	decision, ok, err := decideNonToolFinishOrManualCompact(chat, messages, stopAfterTools, maxSteps)
+	if err != nil || !ok || decision.kind != generationActionFinishTurn {
+		return generationDecision{}, false, err
+	}
+	return decision, true, nil
+}
+
+// decideNonToolFinishOrManualCompact evaluates the post-tool decision tail
+// shared by decidePreBuildFinishAction and decideGenerationAction: manual
+// compaction, stop-after-tool finish, completed history, and max-step limit.
+func decideNonToolFinishOrManualCompact(
+	chat database.Chat,
+	messages []database.ChatMessage,
+	stopAfterTools map[string]struct{},
+	maxSteps int,
+) (generationDecision, bool, error) {
+	// A manual compaction request wins over every non-tool decision:
+	// idle chats would otherwise finish the turn via the
+	// history-complete check before ever compacting. The request is
+	// ignored when nothing after the latest boundary is compactable
+	// (for example the history was edited between request and
+	// execution); the stale marker is then cleared by the terminal
+	// transition of this turn.
+	if chat.CompactionRequestedAt.Valid {
+		boundary := latestContextBoundaryIndex(messages)
+		if _, ok := firstUncompressedAssistantAfter(messages, boundary); ok {
+			return generationDecision{kind: generationActionCompact, forced: true}, true, nil
+		}
+	}
+
+	stopAfter, err := historyHasStopAfterToolResult(messages, stopAfterTools)
+	if err != nil {
+		return generationDecision{}, false, err
+	}
+	if stopAfter {
+		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonStopAfterTool}, true, nil
+	}
+	complete, err := currentHistoryComplete(messages)
+	if err != nil {
+		return generationDecision{}, false, err
+	}
+	if complete {
+		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonComplete}, true, nil
+	}
+	if currentTurnStepCount(messages) >= maxSteps {
+		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonMaxSteps}, true, nil
+	}
+	return generationDecision{}, false, nil
+}
+
+func hasUnansweredStepToolCalls(messages []database.ChatMessage) (bool, error) {
+	stepCalls, answered, _, err := lastStepToolCalls(messages)
+	if err != nil {
+		return false, err
+	}
+	for _, call := range stepCalls {
+		if !answered[call.ToolCallID] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func decideGenerationAction(input generationDecisionInput) (generationDecision, error) {
 	if input.maxSteps < 1 {
 		return generationDecision{}, terminalGeneration(xerrors.Errorf("max steps must be positive, got %d", input.maxSteps))
@@ -240,36 +323,10 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 		return generationDecision{kind: generationActionEnterRequiresAction}, nil
 	}
 
-	// A manual compaction request wins over every non-tool decision:
-	// idle chats would otherwise finish the turn via the
-	// history-complete check before ever compacting. The request is
-	// ignored when nothing after the latest boundary is compactable
-	// (for example the history was edited between request and
-	// execution); the stale marker is then cleared by the terminal
-	// transition of this turn.
-	if input.chat.CompactionRequestedAt.Valid {
-		boundary := latestContextBoundaryIndex(input.messages)
-		if _, ok := firstUncompressedAssistantAfter(input.messages, boundary); ok {
-			return generationDecision{kind: generationActionCompact, forced: true}, nil
-		}
-	}
-
-	stopAfter, err := historyHasStopAfterToolResult(input.messages, input.stopAfterTools)
-	if err != nil {
+	if decision, ok, err := decideNonToolFinishOrManualCompact(input.chat, input.messages, input.stopAfterTools, input.maxSteps); err != nil {
 		return generationDecision{}, err
-	}
-	if stopAfter {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonStopAfterTool}, nil
-	}
-	complete, err := currentHistoryComplete(input.messages)
-	if err != nil {
-		return generationDecision{}, err
-	}
-	if complete {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonComplete}, nil
-	}
-	if currentTurnStepCount(input.messages) >= input.maxSteps {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonMaxSteps}, nil
+	} else if ok {
+		return decision, nil
 	}
 	compactionRequirement := compactionRequirementNotNeeded
 	if input.compactionEnabled && input.compactionNeeded {
@@ -294,35 +351,11 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	}
 }
 
-func generationCompactionThreshold(compaction *generationCompaction) int32 {
-	if compaction == nil {
-		return 0
-	}
-	return compaction.Options.ThresholdPercent
-}
-
-// generationCompactionContextLimit returns the binding trigger's context
-// limit. The still-over-limit check must use it, or a binding override
-// trigger compacts repeatedly instead of returning errCompactionStillOverLimit.
 func generationCompactionContextLimit(compaction *generationCompaction) int64 {
 	if compaction == nil {
 		return 0
 	}
 	return compaction.Options.ContextLimit
-}
-
-func generationCompactionOtherTrigger(compaction *generationCompaction) compactionTrigger {
-	if compaction == nil {
-		return compactionTrigger{}
-	}
-	return compaction.OtherTrigger
-}
-
-func generationCompactionTriggerSource(compaction *generationCompaction) compactionTriggerSource {
-	if compaction == nil {
-		return compactionTriggerSourceChat
-	}
-	return compaction.TriggerSource
 }
 
 func unresolvedToolCallsFromHistory(
@@ -462,8 +495,9 @@ func (s *taskStarter) syncMemoryIndex(
 	input chatWorkerTaskStartInput,
 	chat database.Chat,
 	history []database.ChatMessage,
+	promptRows []database.ChatMessage,
 ) (sessionStartResult, error) {
-	message, ok, err := s.server.memoryIndexMessage(ctx, chat, history)
+	message, ok, err := s.server.memoryIndexMessage(ctx, chat, history, promptRows)
 	if err != nil {
 		// Memory is optional context; a lookup failure must not fail the turn.
 		s.server.logger.Warn(ctx, "failed to sync project memory index", slog.F("chat_id", chat.ID), slog.Error(err))
@@ -528,7 +562,7 @@ func (s *taskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskS
 	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID)
 	deletedToolCallsChecked := false
 	for {
-		chat, messages, err := loadGenerationState(ctx, machine, input)
+		chat, messages, promptRows, err := loadGenerationState(ctx, machine, input)
 		if err != nil {
 			return xerrors.Errorf("load generation state: %w", err)
 		}
@@ -543,7 +577,7 @@ func (s *taskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskS
 		var turnCtx context.Context
 		turnCtx, input.TurnToken = input.TurnSpan.Ensure(ctx, input.TaskID, chat, turnTriggerTime(chat, messages))
 		var again bool
-		input, again, err = s.runGenerationStep(turnCtx, machine, input, chat, messages)
+		input, again, err = s.runGenerationStep(turnCtx, machine, input, chat, messages, promptRows)
 		if again {
 			continue
 		}
@@ -610,6 +644,7 @@ func (s *taskStarter) runGenerationStep(
 	input chatWorkerTaskStartInput,
 	chat database.Chat,
 	messages []database.ChatMessage,
+	promptRows []database.ChatMessage,
 ) (next chatWorkerTaskStartInput, again bool, err error) {
 	ctx, stepSpan := s.server.stages.Start(ctx, chatloop.StageGenerationStep,
 		attribute.String(chatloop.AttrChatID, input.ChatID.String()),
@@ -629,27 +664,40 @@ func (s *taskStarter) runGenerationStep(
 			return input, true, nil
 		}
 	}
-	if synced, err := s.syncMemoryIndex(ctx, machine, input, chat, messages); err != nil {
+	if synced, err := s.syncMemoryIndex(ctx, machine, input, chat, messages, promptRows); err != nil {
 		return input, false, err
 	} else if synced.Chat.ID != uuid.Nil {
 		input.HistoryVersion = synced.Chat.HistoryVersion
 		return input, true, nil
 	}
+
+	if !input.StopNudges.isPending(stopNudgeKey(messages)) {
+		preDecision, done, preErr := decidePreBuildFinishAction(chat, messages, s.server.chatLimits.MaxStepsPerTurn)
+		if preErr != nil {
+			return input, false, s.finishGenerationError(ctx, machine, input, preErr, generationAttemptNotRequired)
+		}
+		if done {
+			stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(preDecision.kind)))
+			return input, false, s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
+		}
+	}
+
 	prepareInput := generationPrepareInput{
 		Chat:                      chat,
 		Messages:                  messages,
+		PromptRows:                promptRows,
 		RecordMCPConnectSummaries: input.DebugTurn.RecordMCPConnectSummaries,
 		RecordStageModel: func(model chatloop.StageModel) {
 			input.TurnSpan.SetProvider(input.TurnToken, model)
 		},
 	}
 	prepareCtx, prepareSpan := s.server.stages.Start(ctx, chatloop.StagePrepare)
-	prepared, err := retryGenerationPhase(prepareCtx, s, "prepare", func() (turnEnvironment, error) {
-		return s.server.buildTurnEnvironment(prepareCtx, prepareInput)
+	setup, err := retryGenerationPhase(prepareCtx, s, "prepare", func() (*turnSetup, error) {
+		return s.server.buildTurnSetup(prepareCtx, prepareInput)
 	})
 	if err == nil {
-		prepareSpan.SetModel(prepared.StageModel)
-		stepSpan.SetModel(prepared.StageModel)
+		prepareSpan.SetModel(setup.stageModel)
+		stepSpan.SetModel(setup.stageModel)
 	}
 	prepareSpan.End(err)
 	if err != nil {
@@ -658,35 +706,76 @@ func (s *taskStarter) runGenerationStep(
 		}
 		return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
 	}
-	cleanup := prepared.Close
-	var decision generationDecision
-	if input.StopNudges.consume(stopNudgeKey(prepared.Messages)) {
+	defer func() {
+		if setup != nil {
+			setup.Close()
+		}
+	}()
+
+	stepChat := setup.currentChat(chat)
+	var (
+		decision  generationDecision
+		sanitized *sanitizedPrompt
+	)
+	if input.StopNudges.consume(stopNudgeKey(messages)) {
 		decision = generationDecision{kind: generationActionGenerateAssistant}
 	} else {
+		// Sanitize here only when no tool call is unanswered, so compaction
+		// usage comes from the exact rows GenerateCompaction summarizes. Local
+		// tool batches skip provider-switch lookups unless deferred MCP tool
+		// search needs sanitized rows in renderStep.
+		hasUnanswered, callErr := hasUnansweredStepToolCalls(messages)
+		usageRows := promptRows
+		if callErr == nil && !hasUnanswered {
+			san, err := retryGenerationPhase(ctx, s, "sanitize", func() (sanitizedPrompt, error) {
+				return setup.sanitizePromptRows(ctx, stepChat, promptRows)
+			})
+			if err != nil {
+				if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
+					return input, false, xerrors.Errorf("sanitize prompt rows: %w", err)
+				}
+				return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+			}
+			sanitized = &san
+			usageRows = sanitized.rows
+		}
+		compactionStepUsage := latestPromptUsage(usageRows)
+		compactionNeeded := shouldCompactPromptUsage(compactionStepUsage, setup.compactionBinding.contextLimit, setup.compactionBinding.thresholdPercent)
 		decision, err = retryGenerationPhase(ctx, s, "decide", func() (generationDecision, error) {
 			return decideGenerationAction(generationDecisionInput{
-				chat:                       prepared.Chat,
-				messages:                   prepared.Messages,
-				dynamicToolNames:           prepared.DynamicToolNames,
-				exclusiveToolNames:         prepared.ExclusiveToolNames,
-				stopAfterTools:             prepared.StopAfterTools,
-				maxSteps:                   prepared.MaxSteps,
-				compactionEnabled:          prepared.Compaction != nil,
-				compactionNeeded:           prepared.Compaction != nil && prepared.Compaction.Required,
-				compactionThresholdPercent: generationCompactionThreshold(prepared.Compaction),
-				compactionContextLimit:     generationCompactionContextLimit(prepared.Compaction),
-				compactionTriggerSource:    generationCompactionTriggerSource(prepared.Compaction),
-				compactionOtherTrigger:     generationCompactionOtherTrigger(prepared.Compaction),
+				chat:                       stepChat,
+				messages:                   messages,
+				dynamicToolNames:           setup.dynamicToolNames,
+				exclusiveToolNames:         setup.exclusiveToolNames,
+				stopAfterTools:             setup.stopAfterTools,
+				maxSteps:                   setup.maxSteps,
+				compactionEnabled:          true,
+				compactionNeeded:           compactionNeeded,
+				compactionThresholdPercent: setup.compactionBinding.thresholdPercent,
+				// Must use the binding trigger's limit (not always the chat model's),
+				// or a binding override trigger compacts repeatedly instead of
+				// returning errCompactionStillOverLimit.
+				compactionContextLimit:  setup.compactionBinding.contextLimit,
+				compactionTriggerSource: setup.compactionBindingSource,
+				compactionOtherTrigger:  setup.compactionOtherTrigger,
 			})
 		})
 	}
 	if err != nil {
-		cleanup()
 		if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
 			return input, false, xerrors.Errorf("decide generation: %w", err)
 		}
-		if errors.Is(err, errCompactionStillOverLimit) && prepared.Compaction != nil {
-			metricProvider, metricModel := compactionMetricIdentity(prepared.Compaction)
+		if errors.Is(err, errCompactionStillOverLimit) {
+			metricProvider, metricModel := compactionMetricIdentity(&generationCompaction{
+				Override:        setup.compactionOverride,
+				TriggerSource:   setup.compactionBindingSource,
+				ChatModelConfig: setup.modelSource.dbConfig,
+				Options: chatloop.GenerateCompactionOptions{
+					Model:            setup.resolved.model.LanguageModel(),
+					ResolvedProvider: setup.resolved.resolvedProvider,
+					ResolvedModel:    setup.resolved.resolvedModel,
+				},
+			})
 			s.server.metrics.RecordCompaction(
 				metricProvider,
 				metricModel,
@@ -698,14 +787,40 @@ func (s *taskStarter) runGenerationStep(
 	}
 
 	stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(decision.kind)))
-	var actionErr error
 	switch decision.kind {
 	case generationActionEnterRequiresAction:
-		cleanup()
+		setup.Close()
+		setup = nil
 		return input, false, s.enterRequiresAction(ctx, machine, input)
 	case generationActionFinishTurn:
-		cleanup()
+		setup.Close()
+		setup = nil
 		return input, false, s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
+	}
+
+	needsPrompt := decision.kind != generationActionExecuteLocalTools ||
+		slices.ContainsFunc(decision.localToolCalls, func(call fantasy.ToolCallContent) bool {
+			return call.ToolName == chatadvisor.ToolName
+		})
+	renderInput := stepRenderInput{
+		Chat:       stepChat,
+		Messages:   messages,
+		PromptRows: promptRows,
+		FullPrompt: needsPrompt,
+		Sanitized:  sanitized,
+	}
+	prepared, err := retryGenerationPhase(ctx, s, "render", func() (turnEnvironment, error) {
+		return setup.renderStep(ctx, renderInput)
+	})
+	if err != nil {
+		if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
+			return input, false, xerrors.Errorf("render generation: %w", err)
+		}
+		return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+	}
+
+	var actionErr error
+	switch decision.kind {
 	case generationActionGenerateAssistant:
 		actionErr = s.generateAssistant(ctx, machine, input, prepared)
 	case generationActionExecuteLocalTools:
@@ -715,7 +830,8 @@ func (s *taskStarter) runGenerationStep(
 	default:
 		return input, false, s.finishGenerationError(ctx, machine, input, xerrors.Errorf("unknown generation action %q", decision.kind), generationAttemptNotRequired)
 	}
-	cleanup()
+	setup.Close()
+	setup = nil
 	if actionErr == nil {
 		return input, false, nil
 	}
@@ -759,10 +875,8 @@ func loadGenerationState(
 	ctx context.Context,
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
-) (database.Chat, []database.ChatMessage, error) {
-	var chat database.Chat
-	var messages []database.ChatMessage
-	err := machine.ReadSnapshot(func(store database.Store) error {
+) (chat database.Chat, messages, promptRows []database.ChatMessage, err error) {
+	err = machine.ReadSnapshot(func(store database.Store) error {
 		loadedChat, err := loadChatForTask(ctx, store, input, database.ChatStatusRunning, taskFenceOptions{requireHistory: true})
 		if err != nil {
 			return xerrors.Errorf("load chat for task: %w", err)
@@ -774,14 +888,19 @@ func loadGenerationState(
 		if err != nil {
 			return xerrors.Errorf("load chat messages: %w", err)
 		}
+		loadedPromptRows, err := store.GetChatMessagesForPromptByChatID(ctx, input.ChatID)
+		if err != nil {
+			return xerrors.Errorf("load chat messages for prompt: %w", err)
+		}
 		chat = loadedChat
 		messages = loadedMessages
+		promptRows = loadedPromptRows
 		return nil
 	})
 	if err != nil {
-		return database.Chat{}, nil, normalizeTaskInfrastructureError(err, "lock chat for generation")
+		return database.Chat{}, nil, nil, normalizeTaskInfrastructureError(err, "lock chat for generation")
 	}
-	return chat, messages, nil
+	return chat, messages, promptRows, nil
 }
 
 func (s *taskStarter) recordGenerationRetry(
@@ -853,11 +972,10 @@ func (s *taskStarter) waitGenerationRetry(ctx context.Context, delay time.Durati
 }
 
 const (
-	// generationPhaseMaxAttempts bounds how many times buildTurnEnvironment
-	// and decideGenerationAction run before the turn finishes with an
-	// error. Both phases are retried because buildTurnEnvironment performs
-	// I/O (DB reads, MCP connects, workspace dials) that can fail
-	// transiently.
+	// generationPhaseMaxAttempts bounds how many times buildTurnSetup,
+	// decideGenerationAction, and renderStep run before the turn finishes with
+	// an error. These phases are retried because preparation performs I/O (DB
+	// reads, MCP connects, workspace dials) that can fail transiently.
 	generationPhaseMaxAttempts = 3
 	// generationPhaseBaseBackoff is the delay before the first retry. It
 	// doubles on each subsequent attempt.

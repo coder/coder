@@ -1028,7 +1028,11 @@ func TestStartGeneration_CancelsDeletedToolCallsOnAgent(t *testing.T) {
 			build: func(t *testing.T, h *deletedToolCallsHistory) {
 				h.assistant(t, call("execute"))
 				h.editPrompt(t)
-				h.assistant(t, codersdk.ChatMessageText("done"))
+				// Leave a step in progress (answered tool call) so the
+				// second step still runs generation rather than finishing
+				// without building turn setup.
+				h.assistant(t, call("read_file"))
+				h.commit(t, database.ChatMessageRoleTool, database.ChatMessageVisibilityBoth, result("read_file"))
 			},
 		},
 		{

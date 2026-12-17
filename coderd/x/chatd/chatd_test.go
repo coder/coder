@@ -12198,10 +12198,10 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 	mcpTS := httptest.NewServer(testMCPHTTPHandler(mcpSrv))
 	t.Cleanup(mcpTS.Close)
 
-	// Serving the first assistant stream arms the failure, so the
-	// next preparation completes its MCP connect phase and then
-	// fails reading the compaction override before returning a
-	// prepared generation.
+	// Serving the first assistant stream returns an MCP tool call and arms
+	// the failure, so the following tool-step preparation completes its MCP
+	// connect phase and then fails reading the compaction override before
+	// returning a prepared generation.
 	var failOverrideReads atomic.Bool
 	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 		if !req.Stream {
@@ -12209,7 +12209,7 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 		}
 		failOverrideReads.Store(true)
 		return chattest.OpenAIStreamingResponse(
-			chattest.OpenAITextChunks("Done!")...,
+			chattest.OpenAIToolCallChunk("test-mcp__echo", `{"text":"hi"}`),
 		)
 	})
 
@@ -15128,9 +15128,8 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		}
 		generate := stepByAction(t, steps, "generate_assistant")
 		finish := stepByAction(t, steps, "finish_turn")
-		for _, step := range []sdktrace.ReadOnlySpan{generate, finish} {
-			requireChild(t, childOf(t, index, chatloop.StagePrepare, step), step)
-		}
+		requireChild(t, childOf(t, index, chatloop.StagePrepare, generate), generate)
+		require.Empty(t, childrenOf(index, chatloop.StagePrepare, finish), "finish_turn skips turn setup preparation")
 		stream := single(t, index, chatloop.StageStream)
 		requireChild(t, stream, generate)
 		requireChild(t, single(t, index, chatloop.StageTimeToFirstToken), stream)
