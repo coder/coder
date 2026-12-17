@@ -121,6 +121,17 @@ Related rules that draw the same boundary: [Describe the current version, for th
 *Why:* Any prose can drift, including a paraphrase.
 The ladder minimizes unverifiable drift: an exact value is checkable where the reader receives it, visible product wording is checkable against the screen, and a paraphrase is the fallback, not the default.
 
+### Back recommendations with data
+
+Support a recommendation with data whenever you can.
+Measure before you recommend a value.
+For example, measure peak memory under realistic load before you set a minimum memory recommendation above it.
+
+For how to word a recommendation, refer to [Write recommendations without "we"](./style-guide/voice-and-tone.md#write-recommendations-without-we).
+
+*Why:* Readers treat a recommendation as a requirement.
+A recommendation that rests on a measurement can be measured again when the product changes, and one that rests on a guess can't.
+
 ### Documentation lands with the change
 
 A PR that introduces or changes a user-facing feature includes the documentation for it whenever possible, in the same PR, or lands at the same time.
