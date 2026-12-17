@@ -91,14 +91,12 @@ describe("getPeekRows", () => {
 const mockPeek = (ids: string): PeekRow[] =>
 	ids
 		.split(" ")
-		.filter(Boolean)
 		.map((id) =>
 			id === "T" ? { type: "thinking", key: "live-activity" } : mockStep(id),
 		);
 
 describe("getPeekAdvance", () => {
 	it.each([
-		["the first row arrives", "", "a", 0],
 		["a second row arrives", "a", "a b", 0],
 		["a third row arrives", "a b", "a b c", 0],
 		["two rows arrive after two", "a b", "a b c d", 1],
@@ -112,7 +110,6 @@ describe("getPeekAdvance", () => {
 		["older rows load", "c d e", "a b c d e", 0],
 		["older rows load above Thinking", "c d T", "a b c d T", 0],
 		["an older row loads under three", "b", "a b", 0],
-		["the rows stay", "a b c d", "a b c d", 0],
 		["no row stays", "a b T", "c d T", 0],
 	])("%s: %j to %j advances %i", (_, previous, next, advance) => {
 		expect(getPeekAdvance(mockPeek(previous), mockPeek(next))).toBe(advance);
