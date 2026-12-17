@@ -40,7 +40,7 @@ import {
 } from "#/testHelpers/chatEntities";
 import {
 	MockChatModel,
-	MockChatModelProviderDescriptor,
+	MockChatReasoningModelCatalog,
 } from "#/testHelpers/chatModels";
 import {
 	MockUserChatCompactionThresholds,
@@ -119,30 +119,8 @@ const mockWorkspace: TypesGen.Workspace = {
 	},
 };
 
-const mockModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	models: [
-		{
-			...MockChatModel,
-			id: MODEL_CONFIG_ID,
-			organization_id: "test-org-id",
-			model: "gpt-4o",
-			display_name: "GPT-4o",
-			is_default: true,
-			model_config: {
-				reasoning_effort: { default: "medium", max: "high" },
-			},
-			reasoning_efforts: ["low", "medium", "high"],
-			default_reasoning_effort: "medium",
-			created_at: "2026-02-18T00:00:00.000Z",
-			updated_at: "2026-02-18T00:00:00.000Z",
-		},
-	],
-	providers: [MockChatModelProviderDescriptor],
-	unsupported_providers: [],
-};
-
 const foreignOnlyModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	...mockModelCatalog,
+	...MockChatReasoningModelCatalog,
 	models: [
 		{
 			...MockChatModel,
@@ -157,8 +135,8 @@ const foreignOnlyModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 
 const userApiKeyRequiredModelCatalog: TypesGen.OrganizationChatModelsResponse =
 	{
-		...mockModelCatalog,
-		providers: mockModelCatalog.providers.map((provider) => ({
+		...MockChatReasoningModelCatalog,
+		providers: MockChatReasoningModelCatalog.providers.map((provider) => ({
 			...provider,
 			available: false,
 			unavailable_reason: "user_api_key_required",
@@ -325,7 +303,7 @@ const buildQueries = (
 		},
 		{
 			key: organizationChatModelsKey(chat.organization_id),
-			data: mockModelCatalog,
+			data: MockChatReasoningModelCatalog,
 		},
 		{
 			key: userChatProviderConfigsKey,
