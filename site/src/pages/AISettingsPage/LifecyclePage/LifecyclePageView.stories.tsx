@@ -472,6 +472,7 @@ export const DirtyDebugLoggingToggle: Story = {
 };
 
 export const DebugLoggingForcedByDeployment: Story = {
+	parameters: pixelCapture,
 	args: {
 		debugLoggingData: { allow_users: false, forced_by_deployment: true },
 	},

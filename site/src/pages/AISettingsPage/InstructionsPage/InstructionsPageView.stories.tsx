@@ -60,6 +60,7 @@ type Story = StoryObj<typeof InstructionsPageView>;
 export const Default: Story = {};
 
 export const AdminWithDefaultToggleOff: Story = {
+	parameters: pixelCapture,
 	args: {
 		systemPromptData: {
 			system_prompt: "You are a custom assistant.",
