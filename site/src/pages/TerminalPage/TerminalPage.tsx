@@ -261,22 +261,24 @@ const TerminalPage: React.FC = () => {
 			<div className="flex flex-col h-screen" data-status={connectionStatus}>
 				<WorkspaceTerminal
 					ref={terminalRef}
-					agentId={workspaceAgent?.id}
-					operatingSystem={workspaceAgent?.operating_system}
-					initialCommand={initialCommand}
-					containerName={containerName}
-					containerUser={containerUser}
-					onStatusChange={setConnectionStatus}
-					onExit={setExitCode}
-					onTitleChange={setShellTitle}
-					onError={handleTerminalError}
-					reconnectionToken={reconnectionToken}
-					sessionId={sessionId}
-					baseUrl={terminalConfig.baseUrl}
-					terminalFontFamily={terminalConfig.fontFamily}
-					terminalFontSize={terminalConfig.fontSize}
-					renderer={terminalConfig.renderer}
-					onOpenLink={handleWebLink}
+					connection={{
+						agentId: workspaceAgent?.id,
+						operatingSystem: workspaceAgent?.operating_system,
+						initialCommand,
+						containerName,
+						containerUser,
+						reconnectionToken,
+						sessionId,
+						baseUrl: terminalConfig.baseUrl,
+					}}
+					appearance={terminalConfig}
+					events={{
+						onStatusChange: setConnectionStatus,
+						onExit: setExitCode,
+						onTitleChange: setShellTitle,
+						onError: handleTerminalError,
+						onOpenLink: handleWebLink,
+					}}
 					loading={
 						workspace.isLoading ||
 						config.isLoading ||

@@ -1,5 +1,11 @@
 import { API, encodePathSegment } from "#/api/api";
 
+export const encodeTerminalPayload = (
+	payload: Record<string, number | string>,
+) => {
+	return new TextEncoder().encode(JSON.stringify(payload));
+};
+
 export const terminalWebsocketUrl = async (
 	baseUrl: string | undefined,
 	reconnect: string,
