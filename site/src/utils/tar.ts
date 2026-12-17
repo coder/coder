@@ -160,6 +160,14 @@ export class TarReader {
 		}
 	}
 
+	/** The bytes of a file, as the archive holds them. */
+	getFileData(filename: string) {
+		const item = this.fileInfo.find((info) => info.name === filename);
+		if (item) {
+			return new Uint8Array(this.buffer, item.headerOffset + 512, item.size);
+		}
+	}
+
 	getFileBlob(filename: string, mimetype = "") {
 		const item = this.fileInfo.find((info) => info.name === filename);
 		if (item) {

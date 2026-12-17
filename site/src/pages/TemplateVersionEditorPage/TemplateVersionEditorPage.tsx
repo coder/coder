@@ -32,10 +32,17 @@ import {
 	templatePermissionChecks,
 } from "#/modules/permissions/templates";
 import { useWatchVersionLogs } from "#/modules/templates/useWatchVersionLogs";
-import { existsFile, type FileTree, traverse } from "#/utils/filetree";
+import {
+	existsFile,
+	type FileTree,
+	findEntrypointFile,
+} from "#/utils/filetree";
 import { pageTitle } from "#/utils/page";
-import { TarReader, TarWriter } from "#/utils/tar";
-import { createTemplateVersionFileTree } from "#/utils/templateVersion";
+import { TarReader } from "#/utils/tar";
+import {
+	createTemplateVersionFileTree,
+	generateVersionFiles,
+} from "#/utils/templateVersion";
 import { TemplateVersionEditor } from "./TemplateVersionEditor";
 
 const TemplateVersionEditorPage: React.FC = () => {
@@ -352,31 +359,6 @@ const useMissingVariables = (templateVersion: TemplateVersion | undefined) => {
 	};
 };
 
-const generateVersionFiles = async (
-	tarReader: TarReader,
-	fileTree: FileTree,
-) => {
-	const tar = new TarWriter();
-
-	traverse(fileTree, (content, _filename, fullPath) => {
-		// When a file is deleted. Don't add it to the tar.
-		if (content === undefined) {
-			return;
-		}
-
-		const baseFileInfo = tarReader.fileInfo.find((i) => i.name === fullPath);
-
-		if (typeof content === "string") {
-			tar.addFile(fullPath, content, baseFileInfo);
-			return;
-		}
-
-		tar.addFolder(fullPath, baseFileInfo);
-	});
-	const blob = (await tar.write()) as Blob;
-	return new File([blob], "template.tar", { type: "application/x-tar" });
-};
-
 const publishVersion = async (options: {
 	version: TemplateVersion;
 	data: PatchTemplateVersionRequest;
@@ -395,41 +377,6 @@ const publishVersion = async (options: {
 			id: version.id,
 		});
 	}
-};
-
-const defaultMainTerraformFile = "main.tf";
-
-// findEntrypointFile function locates the entrypoint file to open in the Editor.
-// It browses the filetree following these steps:
-// 1. If "main.tf" exists in root, return it.
-// 2. Traverse through sub-directories.
-// 3. If "main.tf" exists in a sub-directory, skip further browsing, and return the path.
-// 4. If "main.tf" was not found, return the last reviewed "".tf" file.
-export const findEntrypointFile = (fileTree: FileTree): string | undefined => {
-	let initialFile: string | undefined;
-
-	if (Object.keys(fileTree).find((key) => key === defaultMainTerraformFile)) {
-		return defaultMainTerraformFile;
-	}
-
-	let skip = false;
-	traverse(fileTree, (_, filename, path) => {
-		if (skip) {
-			return;
-		}
-
-		if (filename === defaultMainTerraformFile) {
-			initialFile = path;
-			skip = true;
-			return;
-		}
-
-		if (filename.endsWith(".tf")) {
-			initialFile = path;
-		}
-	});
-
-	return initialFile;
 };
 
 export const getActivePath = (

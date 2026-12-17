@@ -5,12 +5,18 @@ import {
 	MockOrganization2,
 	mockAxiosError,
 } from "#/testHelpers/entities";
-import { MockFoundation } from "#/testHelpers/foundations";
+import {
+	MockFoundation,
+	MockFoundationVersion,
+} from "#/testHelpers/foundations";
 import {
 	createFoundation,
 	deleteFoundation,
+	foundationBuildKey,
 	foundationKey,
 	foundationsByOrganizationKey,
+	foundationVersionsKey,
+	pushFoundationVersion,
 	updateFoundation,
 } from "./foundations";
 
@@ -144,5 +150,55 @@ describe("deleteFoundation", () => {
 
 		expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
 		expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false);
+	});
+});
+
+describe("pushFoundationVersion", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("invalidates the foundation and its versions", async () => {
+		const queryClient = new QueryClient();
+		const key = foundationKey(MockOrganization.name, MockFoundation.name);
+		const versionsKey = foundationVersionsKey(
+			MockOrganization.name,
+			MockFoundation.name,
+		);
+		const buildKey = foundationBuildKey(
+			MockOrganization.name,
+			MockFoundation.name,
+			"14",
+		);
+		const otherVersionsKey = foundationVersionsKey(
+			MockOrganization.name,
+			"network",
+		);
+		for (const queryKey of [key, versionsKey, buildKey, otherVersionsKey]) {
+			queryClient.setQueryData(queryKey, {});
+		}
+		vi.spyOn(API, "uploadFile").mockResolvedValue({ hash: "new-file" });
+		vi.spyOn(API.experimental, "createFoundationVersion").mockResolvedValue(
+			MockFoundationVersion,
+		);
+
+		await new MutationObserver(
+			queryClient,
+			pushFoundationVersion(queryClient),
+		).mutate({
+			organization: MockOrganization.name,
+			foundation: MockFoundation.name,
+			files: { "main.tf": "" },
+			base: undefined,
+			movedFrom: new Map(),
+			request: {},
+		});
+
+		expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(versionsKey)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(buildKey)?.isInvalidated).toBe(false);
+		expect(queryClient.getQueryState(otherVersionsKey)?.isInvalidated).toBe(
+			false,
+		);
 	});
 });

@@ -3,8 +3,6 @@ import {
 	ChevronLeftIcon,
 	ExternalLinkIcon,
 	PlayIcon,
-	PlusIcon,
-	TriangleAlertIcon,
 	XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -24,7 +22,6 @@ import type {
 } from "#/api/typesGenerated";
 import { Alert, AlertTitle } from "#/components/Alert/Alert";
 import { Button } from "#/components/Button/Button";
-import { Sidebar } from "#/components/FullPageLayout/Sidebar";
 import {
 	Topbar,
 	TopbarAvatar,
@@ -47,29 +44,13 @@ import {
 } from "#/modules/provisioners/ProvisionerAlert";
 import { ProvisionerStatusAlert } from "#/modules/provisioners/ProvisionerStatusAlert";
 import { WildcardHostnameWarning } from "#/modules/resources/WildcardHostnameWarning";
-import { isBinaryData } from "#/modules/templates/TemplateFiles/isBinaryData";
-import { TemplateFileTree } from "#/modules/templates/TemplateFiles/TemplateFileTree";
+import { FileTreeEditor } from "#/modules/templates/FileTreeEditor/FileTreeEditor";
 import { TemplateResourcesTable } from "#/modules/templates/TemplateResourcesTable/TemplateResourcesTable";
 import { WorkspaceBuildLogs } from "#/modules/workspaces/WorkspaceBuildLogs/WorkspaceBuildLogs";
 import type { PublishVersionData } from "#/pages/TemplateVersionEditorPage/types";
-import {
-	createFile,
-	existsFile,
-	type FileTree,
-	getFileText,
-	isFolder,
-	moveFile,
-	removeFile,
-	updateFile,
-} from "#/utils/filetree";
+import type { FileTree } from "#/utils/filetree";
 import { getOSKey } from "#/utils/platform";
-import {
-	CreateFileDialog,
-	DeleteFileDialog,
-	RenameFileDialog,
-} from "./FileDialog";
 import { MissingTemplateVariablesDialog } from "./MissingTemplateVariablesDialog";
-import { MonacoEditor } from "./MonacoEditor";
 import { ProvisionerTagsPopover } from "./ProvisionerTagsPopover";
 import { PublishTemplateVersionDialog } from "./PublishTemplateVersionDialog";
 import { TemplateVersionStatusBadge } from "./TemplateVersionStatusBadge";
@@ -136,9 +117,6 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 	const navigate = useNavigate();
 	const getLink = useLinks();
 	const [selectedTab, setSelectedTab] = useState<Tab>(defaultTab);
-	const [createFileOpen, setCreateFileOpen] = useState(false);
-	const [deleteFileOpen, setDeleteFileOpen] = useState<string>();
-	const [renameFileOpen, setRenameFileOpen] = useState<string>();
 	const [dirty, setDirty] = useState(false);
 	const matchingProvisioners = templateVersion.matched_provisioners?.count;
 	const availableProvisioners = templateVersion.matched_provisioners?.available;
@@ -207,10 +185,6 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 		}
 		previousVersion.current = templateVersion;
 	}, [templateVersion, navigate, templateLink]);
-
-	const editorValue = activePath ? getFileText(activePath, fileTree) : "";
-	const isEditorValueBinary =
-		typeof editorValue === "string" ? isBinaryData(editorValue) : false;
 
 	useLeaveSiteWarning(dirty);
 
@@ -326,253 +300,137 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 						</div>
 					)}
 
-					<Sidebar>
-						<div className="h-10.5 py-0 pr-2 pl-4 flex items-center">
-							<span className="text-content-primary text-sm">Files</span>
+					<FileTreeEditor
+						fileTree={fileTree}
+						onFileTreeChange={(updater) => {
+							onFileTreeChange(updater);
+							setDirty(true);
+						}}
+						activePath={activePath}
+						onActivePathChange={onActivePathChange}
+						footer={
+							<div className="border-t overflow-hidden flex flex-col">
+								<div
+									className={cn("flex items-center", selectedTab && "border-b")}
+								>
+									<div className="flex">
+										<button
+											type="button"
+											disabled={!buildLogs}
+											className={tabClassName(selectedTab === "logs")}
+											onClick={() => {
+												setSelectedTab("logs");
+											}}
+										>
+											Output
+										</button>
 
-							<div className="ml-auto [&_svg]:fill-content-primary">
-								<Tooltip>
-									<TooltipTrigger asChild>
+										<button
+											type="button"
+											disabled={!canPublish}
+											className={tabClassName(selectedTab === "resources")}
+											onClick={() => {
+												setSelectedTab("resources");
+											}}
+										>
+											Resources
+										</button>
+									</div>
+
+									{selectedTab === "logs" && gotBuildLogs && (
+										<a
+											href={`/api/v2/templateversions/${templateVersion.id}/logs?format=text`}
+											target="_blank"
+											rel="noopener noreferrer"
+											className="flex items-center gap-1 px-3 text-xs text-content-secondary hover:text-content-primary"
+										>
+											View raw logs
+											<ExternalLinkIcon className="size-3" />
+										</a>
+									)}
+
+									{selectedTab && (
 										<Button
 											size="icon"
 											variant="subtle"
-											aria-label="Create file"
-											onClick={(event) => {
-												setCreateFileOpen(true);
-												event.currentTarget.blur();
+											onClick={() => {
+												setSelectedTab(undefined);
 											}}
+											className={cn(
+												(selectedTab !== "logs" || !gotBuildLogs) && "ml-auto",
+											)}
 										>
-											<PlusIcon />
+											<XIcon />
 										</Button>
-									</TooltipTrigger>
-									<TooltipContent>Create file</TooltipContent>
-								</Tooltip>
-							</div>
-							<CreateFileDialog
-								fileTree={fileTree}
-								open={createFileOpen}
-								onClose={() => {
-									setCreateFileOpen(false);
-								}}
-								checkExists={(path) => existsFile(path, fileTree)}
-								onConfirm={(path) => {
-									onFileTreeChange((fileTree) =>
-										createFile(path, fileTree, ""),
-									);
-									onActivePathChange(path);
-									setCreateFileOpen(false);
-									setDirty(true);
-								}}
-							/>
-							<DeleteFileDialog
-								onConfirm={() => {
-									if (!deleteFileOpen) {
-										throw new Error("delete file must be set");
-									}
-									onFileTreeChange((fileTree) =>
-										removeFile(deleteFileOpen, fileTree),
-									);
-									setDeleteFileOpen(undefined);
-									if (activePath === deleteFileOpen) {
-										onActivePathChange(undefined);
-									}
-									setDirty(true);
-								}}
-								open={Boolean(deleteFileOpen)}
-								onClose={() => setDeleteFileOpen(undefined)}
-								filename={deleteFileOpen || ""}
-							/>
-							<RenameFileDialog
-								fileTree={fileTree}
-								open={Boolean(renameFileOpen)}
-								onClose={() => {
-									setRenameFileOpen(undefined);
-								}}
-								filename={renameFileOpen || ""}
-								checkExists={(path) => existsFile(path, fileTree)}
-								onConfirm={(newPath) => {
-									if (!renameFileOpen) {
-										return;
-									}
-									onFileTreeChange((fileTree) =>
-										moveFile(renameFileOpen, newPath, fileTree),
-									);
-									onActivePathChange(newPath);
-									setRenameFileOpen(undefined);
-									setDirty(true);
-								}}
-							/>
-						</div>
-						<TemplateFileTree
-							fileTree={fileTree}
-							onDelete={(file) => setDeleteFileOpen(file)}
-							onSelect={(filePath) => {
-								if (!isFolder(filePath, fileTree)) {
-									onActivePathChange(filePath);
-								}
-							}}
-							onRename={(file) => setRenameFileOpen(file)}
-							activePath={activePath}
-						/>
-					</Sidebar>
-
-					<div className="flex flex-col w-full min-h-full overflow-hidden">
-						<div className="flex-1 overflow-y-auto" data-pixel="ignore">
-							{activePath ? (
-								isEditorValueBinary ? (
-									<div
-										role="alert"
-										className="size-full flex items-center justify-center p-10"
-									>
-										<div className="flex flex-col items-center max-w-105 text-center">
-											<TriangleAlertIcon className="text-border-warning size-icon-lg" />
-											<p className="m-0 p-0 mt-6">
-												The file is not displayed in the text editor because it
-												is either binary or uses an unsupported text encoding.
-											</p>
-										</div>
-									</div>
-								) : (
-									<MonacoEditor
-										value={editorValue}
-										path={activePath}
-										onChange={(value) => {
-											if (!activePath) {
-												return;
-											}
-											onFileTreeChange((fileTree) =>
-												updateFile(activePath, value, fileTree),
-											);
-											setDirty(true);
-										}}
-									/>
-								)
-							) : (
-								<div>No file opened</div>
-							)}
-						</div>
-
-						<div className="border-t overflow-hidden flex flex-col">
-							<div
-								className={cn("flex items-center", selectedTab && "border-b")}
-							>
-								<div className="flex">
-									<button
-										type="button"
-										disabled={!buildLogs}
-										className={tabClassName(selectedTab === "logs")}
-										onClick={() => {
-											setSelectedTab("logs");
-										}}
-									>
-										Output
-									</button>
-
-									<button
-										type="button"
-										disabled={!canPublish}
-										className={tabClassName(selectedTab === "resources")}
-										onClick={() => {
-											setSelectedTab("resources");
-										}}
-									>
-										Resources
-									</button>
+									)}
 								</div>
 
-								{selectedTab === "logs" && gotBuildLogs && (
-									<a
-										href={`/api/v2/templateversions/${templateVersion.id}/logs?format=text`}
-										target="_blank"
-										rel="noopener noreferrer"
-										className="flex items-center gap-1 px-3 text-xs text-content-secondary hover:text-content-primary"
-									>
-										View raw logs
-										<ExternalLinkIcon className="size-3" />
-									</a>
-								)}
-
-								{selectedTab && (
-									<Button
-										size="icon"
-										variant="subtle"
-										onClick={() => {
-											setSelectedTab(undefined);
-										}}
-										className={cn(
-											(selectedTab !== "logs" || !gotBuildLogs) && "ml-auto",
-										)}
-									>
-										<XIcon />
-									</Button>
-								)}
-							</div>
-
-							{selectedTab === "logs" && (
-								<div className="flex flex-col h-70 overflow-y-auto">
-									{templateVersion.job.error ? (
-										<div className="sticky top-0 z-10">
-											<ProvisionerAlert
-												title="Error during the build"
-												detail={templateVersion.job.error}
-												severity="error"
-												tags={templateVersion.job.tags}
-												variant={AlertVariant.Inline}
-											/>
-										</div>
-									) : (
-										!gotBuildLogs && (
-											<>
-												<ProvisionerStatusAlert
-													matchingProvisioners={matchingProvisioners}
-													availableProvisioners={availableProvisioners}
+								{selectedTab === "logs" && (
+									<div className="flex flex-col h-70 overflow-y-auto">
+										{templateVersion.job.error ? (
+											<div className="sticky top-0 z-10">
+												<ProvisionerAlert
+													title="Error during the build"
+													detail={templateVersion.job.error}
+													severity="error"
 													tags={templateVersion.job.tags}
 													variant={AlertVariant.Inline}
 												/>
-												<Loader className="h-full" />
-											</>
-										)
-									)}
+											</div>
+										) : (
+											!gotBuildLogs && (
+												<>
+													<ProvisionerStatusAlert
+														matchingProvisioners={matchingProvisioners}
+														availableProvisioners={availableProvisioners}
+														tags={templateVersion.job.tags}
+														variant={AlertVariant.Inline}
+													/>
+													<Loader className="h-full" />
+												</>
+											)
+										)}
 
-									{gotBuildLogs && (
-										<WorkspaceBuildLogs
-											className={cn(
-												"rounded-none border-0",
-												"[&_.logs-header]:border-0 [&_.logs-header]:px-4 [&_.logs-header]:py-2 [&_.logs-header]:font-mono",
-												"[&_.logs-header:first-of-type]:pt-4 [&_.logs-header:last-child]:pb-4",
-												"[&_.logs-line]:pl-4",
-												"[&_.logs-container]:border-0!",
-											)}
-											hideTimestamps
-											logs={buildLogs}
-										/>
-									)}
+										{gotBuildLogs && (
+											<WorkspaceBuildLogs
+												className={cn(
+													"rounded-none border-0",
+													"[&_.logs-header]:border-0 [&_.logs-header]:px-4 [&_.logs-header]:py-2 [&_.logs-header]:font-mono",
+													"[&_.logs-header:first-of-type]:pt-4 [&_.logs-header:last-child]:pb-4",
+													"[&_.logs-line]:pl-4",
+													"[&_.logs-container]:border-0!",
+												)}
+												hideTimestamps
+												logs={buildLogs}
+											/>
+										)}
 
-									{resources && (
-										<WildcardHostnameWarning resources={resources} />
-									)}
-								</div>
-							)}
+										{resources && (
+											<WildcardHostnameWarning resources={resources} />
+										)}
+									</div>
+								)}
 
-							{selectedTab === "resources" && (
-								<div
-									className={cn(
-										"h-70 overflow-y-auto",
-										"[&_.resource-card]:border-l-0 [&_.resource-card]:border-r-0",
-										"[&_.resource-card:first-of-type]:border-t-0 [&_.resource-card:last-child]:border-b-0",
-									)}
-								>
-									{resources && (
-										<TemplateResourcesTable
-											resources={resources.filter(
-												(r) => r.workspace_transition === "start",
-											)}
-										/>
-									)}
-								</div>
-							)}
-						</div>
-					</div>
+								{selectedTab === "resources" && (
+									<div
+										className={cn(
+											"h-70 overflow-y-auto",
+											"[&_.resource-card]:border-l-0 [&_.resource-card]:border-r-0",
+											"[&_.resource-card:first-of-type]:border-t-0 [&_.resource-card:last-child]:border-b-0",
+										)}
+									>
+										{resources && (
+											<TemplateResourcesTable
+												resources={resources.filter(
+													(r) => r.workspace_transition === "start",
+												)}
+											/>
+										)}
+									</div>
+								)}
+							</div>
+						}
+					/>
 				</div>
 			</div>
 

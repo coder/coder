@@ -8,12 +8,16 @@ import { API } from "#/api/api";
 import { getErrorStatus } from "#/api/errors";
 import type {
 	CreateFoundationRequest,
+	CreateFoundationVersionRequest,
 	DeleteFoundationOptions,
 	Foundation,
 	FoundationBuild,
 	UpdateFoundationRequest,
 } from "#/api/typesGenerated";
 import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildStatus";
+import type { FileTree } from "#/utils/filetree";
+import type { TarReader } from "#/utils/tar";
+import { generateVersionFiles } from "#/utils/templateVersion";
 
 const buildPollInterval = 5_000;
 const overviewBuildsPollInterval = 30_000;
@@ -290,6 +294,58 @@ export const foundationVersions = (organization: string, foundation: string) =>
 			lastPage.length < versionsPageSize
 				? undefined
 				: pages.length * versionsPageSize,
+	});
+
+/** The name and message of a version push; the archive gives the file. */
+export type FoundationVersionPushRequest = Omit<
+	CreateFoundationVersionRequest,
+	"file_id"
+>;
+
+/**
+ * Uploads the files as an archive and pushes it as a new version, then reads
+ * the foundation and its versions again.
+ */
+export const pushFoundationVersion = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: async ({
+			organization,
+			foundation,
+			files,
+			base,
+			movedFrom,
+			request,
+		}: {
+			organization: string;
+			foundation: string;
+			files: FileTree;
+			base: TarReader | undefined;
+			/** The path in `base` of each moved file, by its path in `files`. */
+			movedFrom: ReadonlyMap<string, string>;
+			request: FoundationVersionPushRequest;
+		}) => {
+			const archive = await generateVersionFiles(base, files, movedFrom);
+			const { hash } = await API.uploadFile(archive);
+			return API.experimental.createFoundationVersion(
+				organization,
+				foundation,
+				{
+					...request,
+					file_id: hash,
+				},
+			);
+		},
+		onSuccess: async (_, { organization, foundation }) => {
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: foundationKey(organization, foundation),
+					exact: true,
+				}),
+				queryClient.invalidateQueries({
+					queryKey: foundationVersionsKey(organization, foundation),
+				}),
+			]);
+		},
 	});
 
 /**

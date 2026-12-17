@@ -8,6 +8,7 @@ import * as apiModule from "#/api/api";
 import { templateVersionVariablesKey } from "#/api/queries/templates";
 import type { TemplateVersion } from "#/api/typesGenerated";
 import { RequireAuth } from "#/contexts/auth/RequireAuth";
+import type { MonacoEditorProps } from "#/modules/templates/MonacoEditor/MonacoEditor";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockTemplate,
@@ -24,10 +25,8 @@ import {
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
-import type { FileTree } from "#/utils/filetree";
-import type { MonacoEditorProps } from "./MonacoEditor";
+import { type FileTree, findEntrypointFile } from "#/utils/filetree";
 import TemplateVersionEditorPage, {
-	findEntrypointFile,
 	getActivePath,
 } from "./TemplateVersionEditorPage";
 
@@ -35,7 +34,7 @@ const { API } = apiModule;
 
 // Monaco is a large and complicated codebase that slows tests down and we don't
 // need to test.
-vi.mock("#/pages/TemplateVersionEditorPage/MonacoEditor", () => ({
+vi.mock("#/modules/templates/MonacoEditor/MonacoEditor", () => ({
 	MonacoEditor: (props: MonacoEditorProps) => (
 		<textarea
 			data-testid="monaco-editor"
