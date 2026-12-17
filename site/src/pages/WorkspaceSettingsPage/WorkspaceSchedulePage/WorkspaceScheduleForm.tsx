@@ -444,7 +444,7 @@ export const ttlShutdownAt = (formTTL: number): string => {
 	}
 
 	try {
-		return `Your workspace will shut down ${humanDuration(formTTL * 60 * 60 * 1000)} after its next start.`;
+		return `Your workspace will shut down ${humanDuration(formTTL * 60 * 60 * 1000)} after it starts.`;
 	} catch (e) {
 		if (e instanceof RangeError) {
 			return "Please enter a limit that is less than or equal to 30 days (720 hours).";

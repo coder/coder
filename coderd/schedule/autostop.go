@@ -16,6 +16,11 @@ const (
 	// AutostopRequirementLeeway is the minimum time between build
 	// completion or a template schedule save and a newly scheduled required stop.
 	AutostopRequirementLeeway = 2 * time.Hour
+
+	// RunningBuildDeadlineGraceFloor is the minimum remaining time preserved
+	// when enabling or decreasing a running workspace's autostop TTL so active
+	// sessions can bump and idle workspaces can emit reminders before stopping.
+	RunningBuildDeadlineGraceFloor = 30 * time.Minute
 )
 
 type CalculateAutostopParams struct {
@@ -118,23 +123,7 @@ func CalculateAutostop(ctx context.Context, params CalculateAutostopParams) (Aut
 	ttl := workspaceTTL(workspace, templateSchedule)
 	if ttl > 0 {
 		// Only apply non-zero TTLs.
-		autostop.Deadline = buildCompletedAt.Add(ttl)
-		if params.WorkspaceAutostart != "" {
-			// If the deadline passes the next autostart, we need to extend the deadline to
-			// autostart + deadline. ActivityBumpWorkspace already covers this case
-			// when extending the deadline.
-			//
-			// Situation this is solving.
-			// 1. User has workspace with auto-start at 9:00am, 12 hour auto-stop.
-			// 2. Coder stops workspace at 9pm
-			// 3. User starts workspace at 9:45pm.
-			//	- The initial deadline is calculated to be 9:45am
-			//	- This crosses the autostart deadline, so the deadline is extended to 9pm
-			nextAutostart, ok := NextAutostart(params.WorkspaceBuildCompletedAt, params.WorkspaceAutostart, templateSchedule)
-			if ok && autostop.Deadline.After(nextAutostart) {
-				autostop.Deadline = nextAutostart.Add(ttl)
-			}
-		}
+		autostop.Deadline = deadlineWithAutostartCrossover(buildCompletedAt, ttl, params.WorkspaceAutostart, templateSchedule)
 	}
 
 	autostop.MaxDeadline, err = calculateMaxDeadline(ctx, params, templateSchedule.AutostopRequirement)
@@ -155,6 +144,110 @@ func CalculateAutostop(ctx context.Context, params CalculateAutostopParams) (Aut
 	}
 
 	return autostop, nil
+}
+
+// CalculateRunningBuildDeadlineParams configures CalculateRunningBuildDeadline.
+type CalculateRunningBuildDeadlineParams struct {
+	Now                time.Time
+	OldTTL             time.Duration
+	NewTTL             time.Duration
+	WorkspaceAutostart string
+	CurrentDeadline    time.Time
+	MaxDeadline        time.Time
+	TemplateSchedule   TemplateScheduleOptions
+}
+
+// CalculateRunningBuildDeadline computes the updated stop deadline for a
+// completed running start build when the workspace's autostop TTL changes.
+// A non-positive OldTTL or NewTTL indicates autostop is disabled.
+func CalculateRunningBuildDeadline(params CalculateRunningBuildDeadlineParams) time.Time {
+	if params.NewTTL <= 0 {
+		// Use max_deadline as the new build deadline. It will either be zero
+		// (manual shutdown) or a non-zero value required by template policy.
+		return params.MaxDeadline
+	}
+
+	// Treat re-saving the same TTL on an active deadline as a no-op so
+	// idempotent updates do not repeatedly push an idle workspace's deadline
+	// forward.
+	if !params.CurrentDeadline.IsZero() && params.OldTTL > 0 && params.NewTTL == params.OldTTL {
+		if !params.MaxDeadline.IsZero() && params.CurrentDeadline.After(params.MaxDeadline) {
+			return params.MaxDeadline
+		}
+		return params.CurrentDeadline
+	}
+
+	candidate := deadlineWithAutostartCrossover(params.Now, params.NewTTL, params.WorkspaceAutostart, params.TemplateSchedule)
+	graceFloor := params.Now.Add(RunningBuildDeadlineGraceFloor)
+
+	var newDeadline time.Time
+	switch {
+	case params.CurrentDeadline.IsZero() || params.OldTTL <= 0:
+		// Enabling autostop on a running workspace: apply the grace floor so
+		// enabling a very short TTL does not stop the workspace on the next
+		// lifecycle tick.
+		floor := graceFloor
+		if !params.CurrentDeadline.IsZero() && params.CurrentDeadline.Before(floor) {
+			floor = params.CurrentDeadline
+		}
+		if candidate.Before(floor) {
+			candidate = floor
+		}
+		newDeadline = candidate
+	case params.NewTTL > params.OldTTL:
+		// Increasing TTL: preserve any longer active deadline (for example,
+		// from an explicit deadline extension).
+		newDeadline = candidate
+		if params.CurrentDeadline.After(newDeadline) {
+			newDeadline = params.CurrentDeadline
+		}
+	default:
+		// Decreasing TTL: never extend past the current deadline, and enforce
+		// the minimum grace floor (capped at the current deadline).
+		if candidate.After(params.CurrentDeadline) {
+			candidate = params.CurrentDeadline
+		}
+		floor := graceFloor
+		if params.CurrentDeadline.Before(floor) {
+			floor = params.CurrentDeadline
+		}
+		if candidate.Before(floor) {
+			candidate = floor
+		}
+		newDeadline = candidate
+	}
+
+	if !params.MaxDeadline.IsZero() && newDeadline.After(params.MaxDeadline) {
+		newDeadline = params.MaxDeadline
+	}
+
+	return newDeadline
+}
+
+func deadlineWithAutostartCrossover(
+	base time.Time,
+	ttl time.Duration,
+	workspaceAutostart string,
+	templateSchedule TemplateScheduleOptions,
+) time.Time {
+	deadline := base.Add(ttl)
+	if workspaceAutostart != "" {
+		// If the deadline passes the next autostart, we need to extend the deadline to
+		// autostart + deadline. ActivityBumpWorkspace already covers this case
+		// when extending the deadline.
+		//
+		// Situation this is solving.
+		// 1. User has workspace with auto-start at 9:00am, 12 hour auto-stop.
+		// 2. Coder stops workspace at 9pm
+		// 3. User starts workspace at 9:45pm.
+		//	- The initial deadline is calculated to be 9:45am
+		//	- This crosses the autostart deadline, so the deadline is extended to 9pm
+		nextAutostart, ok := NextAutostart(base, workspaceAutostart, templateSchedule)
+		if ok && deadline.After(nextAutostart) {
+			deadline = nextAutostart.Add(ttl)
+		}
+	}
+	return deadline
 }
 
 func calculateMaxDeadline(ctx context.Context, params CalculateAutostopParams, requirement TemplateAutostopRequirement) (time.Time, error) {
