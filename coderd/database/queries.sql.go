@@ -2262,31 +2262,42 @@ WITH paginated_threads AS (
 	SELECT
 		-- Find thread root interceptions (thread_root_id IS NULL), apply cursor
 		-- pagination, and return the page.
-		aibridge_interceptions.id AS thread_id,
-		aibridge_interceptions.started_at
+		root.id AS thread_id,
+		root.started_at
 	FROM
-		aibridge_interceptions
+		aibridge_interceptions root
 	WHERE
-		aibridge_interceptions.session_id = $1::text
-		AND aibridge_interceptions.ended_at IS NOT NULL
-		AND aibridge_interceptions.thread_root_id IS NULL
+		root.session_id = $1::text
+		AND root.ended_at IS NOT NULL
+		AND root.thread_root_id IS NULL
 		-- Pagination cursor.
 		AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR
-			(aibridge_interceptions.started_at, aibridge_interceptions.id) > (
+			(root.started_at, root.id) > (
 				(SELECT started_at FROM aibridge_interceptions ai2 WHERE ai2.id = $2),
 				$2::uuid
 			)
 		)
 		AND ($3::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR
-			(aibridge_interceptions.started_at, aibridge_interceptions.id) < (
+			(root.started_at, root.id) < (
 				(SELECT started_at FROM aibridge_interceptions ai2 WHERE ai2.id = $3),
 				$3::uuid
 			)
 		)
-		-- @authorize_filter
+		-- Keep a thread when the viewer can read any of its interceptions, even
+		-- if they cannot read the root. The outer query returns only the
+		-- interceptions they can read. Unqualified columns in the injected
+		-- filter resolve to the inner table.
+		AND EXISTS (
+			SELECT 1
+			FROM aibridge_interceptions
+			WHERE aibridge_interceptions.session_id = root.session_id
+				AND aibridge_interceptions.ended_at IS NOT NULL
+				AND (aibridge_interceptions.id = root.id OR aibridge_interceptions.thread_root_id = root.id)
+				-- @authorize_filter
+		)
 	ORDER BY
-		aibridge_interceptions.started_at ASC,
-		aibridge_interceptions.id ASC
+		root.started_at ASC,
+		root.id ASC
 	LIMIT NULLIF($4::integer, 0)
 )
 SELECT

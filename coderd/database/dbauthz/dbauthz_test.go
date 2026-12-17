@@ -7959,6 +7959,18 @@ func (s *MethodTestSuite) TestAIBridge() {
 		check.Args(ids).Asserts(intc, policy.ActionRead).Returns([]database.AIBridgeUserPrompt{})
 	}))
 
+	// The child tables have no foreign key to their interception, so an ID
+	// with no interception must be refused, not skipped.
+	s.Run("ListAIBridgeUserPromptsByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
+		missing := uuid.New()
+		ids := []uuid.UUID{intc.ID, missing}
+		db.EXPECT().GetAIBridgeInterceptionsByIDs(gomock.Any(), ids).Return([]database.AIBridgeInterception{intc}, nil).AnyTimes()
+		check.Args(ids).Asserts().Errors(dbauthz.NotAuthorizedError{
+			Err: xerrors.Errorf("aibridge interception %q not found", missing),
+		})
+	}))
+
 	s.Run("ListAIBridgeToolUsagesByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
 		ids := []uuid.UUID{intc.ID}

@@ -245,7 +245,9 @@ func (q *querier) authorizeAIBridgeInterceptionAction(ctx context.Context, actio
 // authorizeAIBridgeInterceptionsRead authorizes reading every interception in
 // interceptionIDs. Sub-resources such as prompts and token usages inherit the
 // authorization of the interception they belong to, which is scoped to its
-// organization.
+// organization. The sub-resource tables have no foreign key to
+// aibridge_interceptions, so an ID without an interception is refused rather
+// than skipped.
 func (q *querier) authorizeAIBridgeInterceptionsRead(ctx context.Context, interceptionIDs []uuid.UUID) error {
 	act, ok := ActorFromContext(ctx)
 	if !ok {
@@ -255,6 +257,17 @@ func (q *querier) authorizeAIBridgeInterceptionsRead(ctx context.Context, interc
 	interceptions, err := q.db.GetAIBridgeInterceptionsByIDs(ctx, interceptionIDs)
 	if err != nil {
 		return xerrors.Errorf("fetch aibridge interceptions: %w", err)
+	}
+	found := make(map[uuid.UUID]struct{}, len(interceptions))
+	for _, interception := range interceptions {
+		found[interception.ID] = struct{}{}
+	}
+	for _, id := range interceptionIDs {
+		if _, ok := found[id]; !ok {
+			return NotAuthorizedError{
+				Err: xerrors.Errorf("aibridge interception %q not found", id),
+			}
+		}
 	}
 	if len(interceptions) == 0 {
 		return nil

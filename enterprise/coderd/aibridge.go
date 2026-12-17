@@ -397,10 +397,17 @@ func (api *API) aiBridgeGetSessionThreads(rw http.ResponseWriter, r *http.Reques
 		// Validate cursor IDs before querying threads. The SQL
 		// subquery returns NULL for unknown cursors, which silently
 		// filters out all rows instead of surfacing an error.
-		if err := validateInterceptionCursor(ctx, db, afterID, "after_id", sessionIDParam); err != nil {
+		//
+		// A cursor is a thread ID, which is the ID of the thread's root
+		// interception. The viewer may not be able to read that root when
+		// they read the thread through a later interception, so the lookup
+		// runs as the system. The viewer can already read this session, and
+		// the check only confirms the cursor belongs to it.
+		cursorCtx := dbauthz.AsSystemRestricted(ctx) //nolint:gocritic // See above.
+		if err := validateInterceptionCursor(cursorCtx, db, afterID, "after_id", sessionIDParam); err != nil {
 			return err
 		}
-		if err := validateInterceptionCursor(ctx, db, beforeID, "before_id", sessionIDParam); err != nil {
+		if err := validateInterceptionCursor(cursorCtx, db, beforeID, "before_id", sessionIDParam); err != nil {
 			return err
 		}
 
