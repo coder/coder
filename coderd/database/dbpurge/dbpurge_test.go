@@ -766,8 +766,9 @@ func TestDeleteOldWorkspaceAgentLogsRetention(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // It uses LockIDDBPurge.
 func TestDeleteOldProvisionerDaemons(t *testing.T) {
+	t.Parallel()
+
 	// TODO: must refactor DeleteOldProvisionerDaemons to allow passing in cutoff
 	//       before using quartz.NewMock
 	clk := quartz.NewReal()
@@ -2290,8 +2291,9 @@ func ptr[T any](v T) *T {
 	return &v
 }
 
-//nolint:paralleltest // It uses LockIDDBPurge.
 func TestPurgeChatDebugRuns(t *testing.T) {
+	t.Parallel()
+
 	now := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 
 	type chatDebugDeps struct {
@@ -2479,14 +2481,16 @@ func TestPurgeChatDebugRuns(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) { //nolint:paralleltest // subtests use LockIDDBPurge.
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			tt.run(t)
 		})
 	}
 }
 
-//nolint:paralleltest // It uses LockIDDBPurge.
 func TestDeleteOldChatFiles(t *testing.T) {
+	t.Parallel()
+
 	now := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 
 	// createChatFile inserts a chat file and backdates created_at.
@@ -3031,6 +3035,7 @@ func TestDeleteOldChatFiles(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			tc.run(t)
 		})
 	}
@@ -3086,8 +3091,9 @@ func awaitDoTicks(ctx context.Context, t *testing.T, clk *quartz.Mock, n int) fu
 	}
 }
 
-//nolint:paralleltest // It uses LockIDDBPurge.
 func TestBackfillChatMessagesSearchTsv(t *testing.T) {
+	t.Parallel()
+
 	now := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 
 	type chatSearchDeps struct {
@@ -3188,8 +3194,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.True(t, isNull, msg)
 	}
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("DrainConverges", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3219,8 +3225,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		requireNotBackfilled(ctx, t, rawDB, deletedMsg.ID, "deleted message should never be backfilled")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("BackfillsNewestFirst", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3248,8 +3254,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		}
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("NoTextSentinel", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3273,8 +3279,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Zero(t, countPending(ctx, t, rawDB), "sentinel rows should not reappear as pending")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("PerTickBound", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3298,8 +3304,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Zero(t, countPending(ctx, t, rawDB), "next tick continues draining")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("SkipsDeletedRows", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3319,8 +3325,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		requireNotBackfilled(ctx, t, rawDB, msg.ID, "deleted row should never be backfilled")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("BackfillsNewMessagesAfterDrain", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3343,8 +3349,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		requireBackfilled(ctx, t, rawDB, fresh.ID, "message inserted after drain should be backfilled on the next tick")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("ReindexesStaleConfigVectors", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3408,8 +3414,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Zero(t, countStale())
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("SteadyStateNoop", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3428,8 +3434,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Zero(t, backfilled, "empty queue should backfill zero rows")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("MetricsCountsBackfilledRows", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3452,8 +3458,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Equal(t, 3, backfilled, "counter should count exactly the eligible backfilled rows")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("SkippedWhenLockHeld", func(t *testing.T) {
+		t.Parallel()
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 		defer cancel()
 

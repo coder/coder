@@ -43,10 +43,11 @@ import (
 
 	"cdr.dev/slog/v3"
 	agentproto "github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/aibridge"
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/agentapi"
 	"github.com/coder/coder/v2/coderd/agentapi/metadatabatcher"
-	"github.com/coder/coder/v2/coderd/aibridge"
+	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridge/prices"
 	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	"github.com/coder/coder/v2/coderd/aiseats"
@@ -449,7 +450,7 @@ func New(options *Options) *API {
 	)
 
 	if options.IDPSync == nil {
-		options.IDPSync = idpsync.NewAGPLSync(options.Logger, options.RuntimeConfig, idpsync.FromDeploymentValues(options.DeploymentValues))
+		options.IDPSync = idpsync.NewAGPLSync(options.Authorizer, options.Logger, options.RuntimeConfig, idpsync.FromDeploymentValues(options.DeploymentValues))
 	}
 
 	if options.AppHostname != "" && options.AppHostnameRegex == nil || options.AppHostname == "" && options.AppHostnameRegex != nil {
@@ -2251,7 +2252,7 @@ func New(options *Options) *API {
 		proxies := []*proxyhealth.ProxyHost{
 			{
 				Host:    api.AccessURL.Host,
-				AppHost: appurl.ConvertAppHostForCSP(api.AccessURL.Host, api.AppHostname),
+				AppHost: appurl.ConvertAppHostForCSP(api.AccessURL.Host, api.subdomainAppHost()),
 			},
 		}
 		if f := api.WorkspaceProxyHostsFn.Load(); f != nil {
@@ -2335,8 +2336,8 @@ type API struct {
 	WebpushDispatcher webpush.Dispatcher
 	QuotaCommitter    atomic.Pointer[proto.QuotaCommitter]
 	AppearanceFetcher atomic.Pointer[appearance.Fetcher]
-	// WorkspaceProxyHostsFn returns the hosts of healthy workspace proxies
-	// for header reasons.
+	// WorkspaceProxyHostsFn returns the hosts of every registered workspace
+	// proxy for header reasons.
 	WorkspaceProxyHostsFn atomic.Pointer[func() []*proxyhealth.ProxyHost]
 	// TemplateScheduleStore is a pointer to an atomic pointer because this is
 	// passed to another struct, and we want them all to be the same reference.
@@ -2363,13 +2364,18 @@ type API struct {
 	// through an in-process aibridge transport instead of calling upstream
 	// providers directly. Registered by coderd at startup once aibridged is
 	// wired in-memory.
-	AIBridgeTransportFactory atomic.Pointer[aibridge.TransportFactory]
+	AIBridgeTransportFactory atomic.Pointer[agplaibridge.TransportFactory]
 	// aiGatewayHandler is the in-memory AI Gateway HTTP handler
 	// (no prefix stripping). Set by RegisterInMemoryAIBridgedHTTPHandler,
 	// used by the enterprise /api/v2/aibridge and /api/v2/ai-gateway
-	// routes (license-gated) which apply their own StripPrefix, and by
-	// the in-memory transport (used by chatd, license-exempt).
+	// routes (license-gated) which apply their own StripPrefix. The
+	// in-memory transport (used by chatd, license-exempt) holds the
+	// daemon directly and bypasses aiGatewayInflight.
 	aiGatewayHandler http.Handler
+	// aiGatewayInflight counts the requests in aiGatewayHandler so that
+	// shutdown can wait for them. Nil until
+	// RegisterInMemoryAIBridgedHTTPHandler.
+	aiGatewayInflight *aibridge.InflightGate
 	// AIGatewayServerMetrics records AI budget cost-control metrics. May be nil.
 	AIGatewayServerMetrics *aibridgedserver.Metrics
 
@@ -2459,6 +2465,15 @@ func chatDaemonPublishDiffStatusChangeFunc(chatDaemon *chatd.Server) gitsync.Pub
 		return nil
 	}
 	return chatDaemon.PublishDiffStatusChange
+}
+
+// StopChatAcquisition stops this replica from picking up more chats. Call it
+// when shutdown begins: Close interrupts the chats that the replica runs, and
+// another replica then has to run their current step again.
+func (api *API) StopChatAcquisition() {
+	if api.chatDaemon != nil {
+		api.chatDaemon.StopAcquisition()
+	}
 }
 
 // Close waits for all WebSocket connections to drain before returning.
