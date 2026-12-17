@@ -43,6 +43,7 @@ const baseArgs: InstructionsPageViewProps = {
 	organizationInstructions: null,
 };
 
+// Stories without a play can opt back into Pixel capture.
 const pixelCapture = { pixel: { exclude: false } };
 
 const meta = {
