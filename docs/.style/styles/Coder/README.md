@@ -27,8 +27,7 @@ Planned coverage:
    A contributor reading a Vale warning can then jump straight to the guidance.
 3. Land at `level: warning` first.
    Promote to `level: error` only after both conditions hold:
-   - The rule is objectively correct (typo, brand-name casing, banned
-     substitution).
+   - The rule is objectively correct (typo, brand-name casing, banned substitution).
    - The existing-content violation count for the rule reaches zero.
 4. A follow-up PR adds a parity continuous integration (CI) check for a matching `style-guide/` section per rule.
 

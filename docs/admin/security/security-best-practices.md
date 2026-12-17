@@ -45,10 +45,8 @@ To end every browser session when that duration elapses, even while the user is 
 To make sure only the Coder domain can set Coder's cookies, set [`--host-prefix-cookie`](../../reference/cli/server/index.md#--host-prefix-cookie) to `true`, then restart workspaces built before release 2.31.
 
 API tokens keep a fixed lifetime and aren't extended by use.
-The default [`--max-token-lifetime`](../../reference/cli/server/index.md#--max-token-lifetime) lets users create tokens that effectively never expire, so lower it to match your token rotation policy.
-[`--max-admin-token-lifetime`](../../reference/cli/server/index.md#--max-admin-token-lifetime) applies only to users with the site-wide `owner` role.
-Users with any other role, including `user-admin`, `template-admin`, and organization administrator roles, are limited by `--max-token-lifetime`.
-[`--default-token-lifetime`](../../reference/cli/server/index.md#--default-token-lifetime) sets the lifetime of tokens created without an explicit duration, such as when you run `coder login`.
+The default [`--max-token-lifetime`](../../reference/cli/server/index.md#--max-token-lifetime) lets users create tokens that effectively never expire, so lower it to match your token rotation policy. [`--max-admin-token-lifetime`](../../reference/cli/server/index.md#--max-admin-token-lifetime) applies only to users with the site-wide `owner` role.
+Users with any other role, including `user-admin`, `template-admin`, and organization administrator roles, are limited by `--max-token-lifetime`. [`--default-token-lifetime`](../../reference/cli/server/index.md#--default-token-lifetime) sets the lifetime of tokens created without an explicit duration, such as when you run `coder login`.
 To limit what a token can do and which resources it can reach, create it with [scopes and allow lists](../users/sessions-tokens.md#api-key-scopes).
 
 Lowering a token lifetime setting doesn't shorten tokens that already exist.

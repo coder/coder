@@ -134,7 +134,7 @@ The workspace agent evaluates paths and globs:
 - Environment variables such as `$HOME` expand inside the workspace.
 - Paths must resolve to absolute paths or start with `~/`, which resolves to the agent user's home directory.
 - Direct paths follow symlinks.
-   Glob traversal doesn't follow symlinks.
+  Glob traversal doesn't follow symlinks.
 - Collection is limited to 10,000 files and 100&nbsp;MiB in total.
 - Each file contributes at most its last 10&nbsp;MiB, or less if the total budget is nearly exhausted, with truncation recorded in the manifest.
 

@@ -498,6 +498,76 @@ checksum_source = "mise-versions"
 url = "https://github.com/digitalocean/doctl/releases/download/v1.186.0/doctl-1.186.0-windows-amd64.zip"
 url_api = "https://api.github.com/repos/digitalocean/doctl/releases/assets/639941866"
 
+[[tools."github:nickvigilante/sember"]]
+version = "0.1.3"
+backend = "github:nickvigilante/sember"
+
+[tools."github:nickvigilante/sember"."platforms.linux-arm64"]
+checksum = "sha256:b18cc7f8eff9f80ec15f1d9a95b072b156c6d8cb0f6701445814426b89a819ff"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-aarch64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639069976"
+
+[tools."github:nickvigilante/sember"."platforms.linux-arm64-musl"]
+checksum = "sha256:b18cc7f8eff9f80ec15f1d9a95b072b156c6d8cb0f6701445814426b89a819ff"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-aarch64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639069976"
+
+[tools."github:nickvigilante/sember"."platforms.linux-x64"]
+checksum = "sha256:f325be9ed685b48cb95f4acaa51e2ba42e8dca9b7a3a4656b91a99dc92ad894b"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-x86_64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639070010"
+
+[tools."github:nickvigilante/sember"."platforms.linux-x64-baseline"]
+checksum = "sha256:f325be9ed685b48cb95f4acaa51e2ba42e8dca9b7a3a4656b91a99dc92ad894b"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-x86_64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639070010"
+
+[tools."github:nickvigilante/sember"."platforms.linux-x64-musl"]
+checksum = "sha256:f325be9ed685b48cb95f4acaa51e2ba42e8dca9b7a3a4656b91a99dc92ad894b"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-x86_64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639070010"
+
+[tools."github:nickvigilante/sember"."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:f325be9ed685b48cb95f4acaa51e2ba42e8dca9b7a3a4656b91a99dc92ad894b"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-x86_64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639070010"
+
+[tools."github:nickvigilante/sember"."platforms.macos-arm64"]
+checksum = "sha256:6a1dc64ed37ad6d6db7d721ecd3e9276031121aee6c7153cff5f17fec1b23177"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-aarch64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639069980"
+
+[tools."github:nickvigilante/sember"."platforms.macos-x64"]
+checksum = "sha256:ea25c4b9b5c62f65d7df8c65f24ffc3e4da49914cc2f7b97c60f9c5a840260fc"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-x86_64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639070000"
+
+[tools."github:nickvigilante/sember"."platforms.macos-x64-baseline"]
+checksum = "sha256:ea25c4b9b5c62f65d7df8c65f24ffc3e4da49914cc2f7b97c60f9c5a840260fc"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-x86_64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639070000"
+
+[tools."github:nickvigilante/sember"."platforms.windows-x64"]
+checksum = "sha256:697b5268496546846d67a31a93447f00676e05403b79e4dff6411becc9d9b3a0"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639070009"
+
+[tools."github:nickvigilante/sember"."platforms.windows-x64-baseline"]
+checksum = "sha256:697b5268496546846d67a31a93447f00676e05403b79e4dff6411becc9d9b3a0"
+checksum_source = "mise-versions"
+url = "https://github.com/nickvigilante/sember/releases/download/v0.1.3/sember-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/nickvigilante/sember/releases/assets/639070009"
+
 [[tools.go]]
 version = "1.26.11"
 backend = "core:go"

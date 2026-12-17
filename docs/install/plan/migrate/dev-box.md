@@ -78,13 +78,20 @@ You use this inventory to build templates and to confirm that nothing was left b
 
 Collect the following from the Azure portal or the Azure CLI:
 
-- **Dev centers and projects**: which teams each project serves, and who holds each role on it.
-- **Pools**: the image, compute size, storage size, network connection, region, local administrator setting, and autostop schedule of each pool.
-- **Images**: each image definition, dev box definition, Marketplace image, and Azure Compute Gallery image that pools use.
-- **Customizations**: the catalogs attached to each dev center and project, and the tasks in each image definition file.
-- **Network connections**: the virtual network, subnet, and join type (Microsoft Entra join or Microsoft Entra hybrid join) of each one.
-- **Secrets**: each Azure Key Vault secret that customization files reference.
-- **Cost controls**: hibernation, stop on disconnect, auto-delete, and dev box limits for each project and pool.
+- **Dev centers and projects**:
+  which teams each project serves, and who holds each role on it.
+- **Pools**:
+  the image, compute size, storage size, network connection, region, local administrator setting, and autostop schedule of each pool.
+- **Images**:
+  each image definition, dev box definition, Marketplace image, and Azure Compute Gallery image that pools use.
+- **Customizations**:
+  the catalogs attached to each dev center and project, and the tasks in each image definition file.
+- **Network connections**:
+  the virtual network, subnet, and join type (Microsoft Entra join or Microsoft Entra hybrid join) of each one.
+- **Secrets**:
+  each Azure Key Vault secret that customization files reference.
+- **Cost controls**:
+  hibernation, stop on disconnect, auto-delete, and dev box limits for each project and pool.
 
 ## Step 2: Deploy the Coder control plane
 
@@ -184,11 +191,14 @@ The data disk persists while the workspace is stopped, so stopped workspaces als
 Dev Box team customizations run WinGet, PowerShell, and Git clone tasks from an image definition file.
 Coder has no equivalent file, so move each task to the image or to the template:
 
-- **Tasks that rarely change**: bake them into a custom image in your Azure Compute Gallery.
+- **Tasks that rarely change**:
+  bake them into a custom image in your Azure Compute Gallery.
   This keeps workspace startup fast.
-- **Tasks that run on every start**: add a [`coder_script`](../../../templates/extending-templates/index.md#run-scripts-on-workspace-lifecycle-events) to the template.
+- **Tasks that run on every start**:
+  add a [`coder_script`](../../../templates/extending-templates/index.md#run-scripts-on-workspace-lifecycle-events) to the template.
   On Windows, the Coder agent runs scripts with PowerShell.
-- **Developer-specific tasks**: ask developers to move their user customizations to a [dotfiles](../../../workspaces/workspace-dotfiles.md) repository.
+- **Developer-specific tasks**:
+  ask developers to move their user customizations to a [dotfiles](../../../workspaces/workspace-dotfiles.md) repository.
   The [Dotfiles module](https://registry.coder.com/modules/coder/dotfiles) runs a Bash script, so it doesn't run on Windows workspaces.
   On Windows, `coder dotfiles` runs the first of `install.ps1`, `bootstrap.ps1`, or `setup.ps1` that it finds in the repository root or its `script` folder, with PowerShell.
   It clones the repository with Git, so install Git in the image.
@@ -207,10 +217,12 @@ In Coder, developers authorize their own Git accounts through [external authenti
 
 Move other secrets as follows:
 
-- **Shared secrets**: give the workspace VM a managed identity and read values from Azure Key Vault at startup.
+- **Shared secrets**:
+  give the workspace VM a managed identity and read values from Azure Key Vault at startup.
   Do not put secret values in template code or parameters.
   Coder shows parameter values in cleartext to anyone who can view the workspace.
-- **Personal secrets**: ask developers to recreate them as [user secrets](../../../workspaces/user-secrets.md).
+- **Personal secrets**:
+  ask developers to recreate them as [user secrets](../../../workspaces/user-secrets.md).
 
 Refer to [Secrets](../../../admin/security/secrets.md) for more options.
 
@@ -221,9 +233,11 @@ Coder connects to Windows workspaces over RDP through the Coder agent, so worksp
 
 The starter template includes the [Windows RDP](https://registry.coder.com/modules/coder/windows-rdp) module, which adds these buttons to the workspace page:
 
-- **Web RDP**: opens an RDP session in the browser.
+- **Web RDP**:
+  opens an RDP session in the browser.
   It needs the wildcard access URL from [Step 2](#step-2-deploy-the-coder-control-plane).
-- **RDP Desktop**: opens the session in a desktop RDP client through [Coder Desktop](../../../workspaces/desktop/index.md).
+- **RDP Desktop**:
+  opens the session in a desktop RDP client through [Coder Desktop](../../../workspaces/desktop/index.md).
 
 Developers without Coder Desktop can forward the RDP port with `coder port-forward` and connect with any RDP client.
 Refer to [Remote desktops](../../../workspaces/workspace-access/remote-desktops.md) for each method.
@@ -246,20 +260,25 @@ Developers who run Visual Studio or other desktop tools inside Windows keep usin
 
 Recreate each cost control in your inventory with the matching Coder setting:
 
-- **Autostop schedule**: Dev Box stops every dev box in a pool at one time of day.
+- **Autostop schedule**:
+  Dev Box stops every dev box in a pool at one time of day.
   To stop workspaces at a set time in Coder, configure a daily [autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) (Premium) on the template.
   Workspaces then stop at the start of each developer's [quiet hours](../../../templates/managing-templates/schedule.md#user-quiet-hours) (Premium), even if they're in use.
   Set the default quiet hours with `CODER_QUIET_HOURS_DEFAULT_SCHEDULE`, and set `CODER_ALLOW_CUSTOM_QUIET_HOURS=false` so that developers can't change them.
   Unlike a Dev Box schedule, the default quiet hours apply to the whole deployment, not to one template.
   To stop idle workspaces instead, set a [default autostop](../../../templates/managing-templates/schedule.md#schedule) on the template, and let developers set [autostart and autostop](../../../workspaces/workspace-scheduling.md).
-- **Stop on disconnect**: Coder extends the autostop deadline by the template's activity bump duration when it detects activity.
+- **Stop on disconnect**:
+  Coder extends the autostop deadline by the template's activity bump duration when it detects activity.
   It stops the workspace after the deadline passes with no activity.
   Traffic through the Coder agent counts as activity, including RDP sessions that connect through Coder.
   Refer to [activity detection](../../../workspaces/workspace-scheduling.md#activity-detection).
-- **Hibernation**: Coder has no equivalent.
+- **Hibernation**:
+  Coder has no equivalent.
   Open applications don't survive a workspace stop, and the template decides which disks persist.
-- **Auto-delete**: configure the [dormancy threshold](../../../templates/managing-templates/schedule.md#dormancy-threshold) and [dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-auto-deletion) (Premium).
-- **Required restarts**: to apply image and template updates on a schedule, configure an [autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) (Premium).
+- **Auto-delete**:
+  configure the [dormancy threshold](../../../templates/managing-templates/schedule.md#dormancy-threshold) and [dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-auto-deletion) (Premium).
+- **Required restarts**:
+  to apply image and template updates on a schedule, configure an [autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) (Premium).
 
 ## Step 10: Plan for Intune and device policies
 

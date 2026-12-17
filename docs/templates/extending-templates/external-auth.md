@@ -4,23 +4,18 @@ draft: true
 
 # External authentication
 
-Coder integrates with any OpenID Connect provider to automate away the need for
-developers to authenticate with external services within their workspace. This
-can be used to authenticate with git providers, private registries, or any other
-service that requires authentication.
+Coder integrates with any OpenID Connect provider to automate away the need for developers to authenticate with external services within their workspace.
+This can be used to authenticate with git providers, private registries, or any other service that requires authentication.
 
 ## External Auth Providers
 
-External auth providers are configured using environment variables in the Coder
-Control Plane. See
-[External Authentication](../../admin/external-auth.md) for how to configure
-them.
+External auth providers are configured using environment variables in the Coder Control Plane.
+See [External Authentication](../../admin/external-auth.md) for how to configure them.
 
 ## Git Providers
 
-When developers use `git` inside their workspace, they are prompted to
-authenticate. After that, Coder will store and refresh tokens for future
-operations.
+When developers use `git` inside their workspace, they are prompted to authenticate.
+After that, Coder will store and refresh tokens for future operations.
 
 <video autoplay controls muted playsinline loop>
   <source src="../../../site/static/external-auth.mp4?raw=true" type="video/mp4">
@@ -31,9 +26,7 @@ This screencast shows a developer being prompted to authenticate with an externa
 
 ### Require git authentication in templates
 
-If your template requires git authentication (for example, running `git clone` in the
-[startup_script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script)),
-you can require users authenticate via git prior to creating a workspace:
+If your template requires git authentication (for example, running `git clone` in the [startup_script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script)), you can require users authenticate via git prior to creating a workspace:
 
 ![Git authentication in template](../../images/admin/git-auth-template.png)
 
@@ -42,9 +35,8 @@ you can require users authenticate via git prior to creating a workspace:
 > [!TIP]
 > This is the preferred authentication method.
 
-By default, the coder agent will configure native `git` authentication via the
-`GIT_ASKPASS` environment variable. Meaning, with no additional configuration,
-external authentication will work with native `git` commands.
+By default, the coder agent will configure native `git` authentication via the `GIT_ASKPASS` environment variable.
+Meaning, with no additional configuration, external authentication will work with native `git` commands.
 
 The providers your template declares also determine which token native `git` commands receive.
 For HTTPS Git operations, Coder selects from your template's declared providers first, and only matches against every provider configured on the deployment when none of the declared providers serve that host.
@@ -61,14 +53,11 @@ To check the auth token being used **from inside a running workspace**, run:
 coder external-auth access-token <external-auth-id>
 ```
 
-Note: Some IDE's override the `GIT_ASKPASS` environment variable and need to be
-configured.
+Note: Some IDE's override the `GIT_ASKPASS` environment variable and need to be configured.
 
 #### VSCode
 
-Use the
-[Coder](https://marketplace.visualstudio.com/items?itemName=coder.coder-remote)
-extension to automatically configure these settings for you!
+Use the [Coder](https://marketplace.visualstudio.com/items?itemName=coder.coder-remote) extension to automatically configure these settings for you!
 
 Otherwise, you can manually configure the following settings:
 
@@ -77,10 +66,9 @@ Otherwise, you can manually configure the following settings:
 
 ### Hard coded tokens do not auto-refresh
 
-If the token is required to be inserted into the workspace, for example
-[GitHub cli](https://cli.github.com/), the auth token can be inserted from the
-template. This token will not auto-refresh. The following example will
-authenticate via GitHub and auto-clone a repo into the `~/coder` directory.
+If the token is required to be inserted into the workspace, for example [GitHub cli](https://cli.github.com/), the auth token can be inserted from the template.
+This token will not auto-refresh.
+The following example will authenticate via GitHub and auto-clone a repo into the `~/coder` directory.
 
 ```tf
 data "coder_external_auth" "github" {
@@ -103,6 +91,4 @@ EOF
 }
 ```
 
-See the
-[Terraform provider documentation](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/external_auth)
-for all available options.
+See the [Terraform provider documentation](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/external_auth) for all available options.

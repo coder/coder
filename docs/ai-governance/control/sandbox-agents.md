@@ -6,9 +6,12 @@ description: Run AI agents in workspaces with fast startup and kernel, network, 
 The term "sandboxing" has become popular in the era of agentic coding to describe secure, isolated environments for AI agents.
 Common traits of a sandbox include:
 
-- **Kernel isolation**: agents run inside their own kernel, which reduces the risk of an escape to the host.
-- **Network isolation**: agents run with no (or limited) network access, which reduces the risk of data loss, a compromised supply chain, or prompt injection.
-- **Secrets isolation**: agents run with isolated or scoped-down secrets and identity, compared to the user, which reduces the blast radius.
+- **Kernel isolation**:
+  agents run inside their own kernel, which reduces the risk of an escape to the host.
+- **Network isolation**:
+  agents run with no (or limited) network access, which reduces the risk of data loss, a compromised supply chain, or prompt injection.
+- **Secrets isolation**:
+  agents run with isolated or scoped-down secrets and identity, compared to the user, which reduces the blast radius.
 
 Additionally, sandboxes are often seen as faster and lighter weight than traditional compute, quickly provisioning for agentic tasks.
 Coder workspaces can have every trait of a sandbox, including fast startup, and Coder supports the wider sandbox ecosystem.
@@ -113,10 +116,12 @@ The [Plain Sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs
 Coder Agents chooses the preset and parameter values when it calls `create_workspace`, so a parameter alone lets the agent pick a looser profile.
 To decide the profile for the agent:
 
-- **Limit options by group**: with [identity-aware parameters](../../templates/extending-templates/parameters/identity-aware-parameters.md), show a profile only to members of a group, such as `data.coder_workspace_owner.me.groups`.
+- **Limit options by group**:
+  with [identity-aware parameters](../../templates/extending-templates/parameters/identity-aware-parameters.md), show a profile only to members of a group, such as `data.coder_workspace_owner.me.groups`.
   Coder rejects values that aren't in the owner's options.
   If prebuilds use a limited profile, add the `prebuilds` user to the group.
-- **Use one template for each profile**: give agents only the strict templates.
+- **Use one template for each profile**:
+  give agents only the strict templates.
   On every other template, turn off **Allow Coder Agents to create workspaces using this template**, as in [Restrict available templates](../../coder-agents/platform-controls/template-optimization.md#restrict-available-templates).
   Developers can still create workspaces from the other templates.
 
@@ -195,10 +200,12 @@ For the connections Coder uses, refer to [Outbound network access](../../admin/s
 
 An egress proxy runs in one of two places:
 
-- **Separate proxy Pod**: the proxy runs in its own Pod, either one for each workspace or one shared by all workspaces.
+- **Separate proxy Pod**:
+  the proxy runs in its own Pod, either one for each workspace or one shared by all workspaces.
   A NetworkPolicy lets the workspace Pod reach only Coder and the proxy Pod, so the agent can't go around the proxy.
   The [Plain Sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-sandboxed) template uses this setup, with a separate Squid Pod for each workspace.
-- **Sidecar**: the proxy runs as a second container in the workspace Pod.
+- **Sidecar**:
+  the proxy runs as a second container in the workspace Pod.
   It's simpler to deploy, but the two containers share one network, and a NetworkPolicy can't tell their traffic apart.
   To stop the agent from going around the proxy, send all of the Pod's outbound traffic to the proxy, except the proxy's own, such as with `iptables` rules in an init container.
 

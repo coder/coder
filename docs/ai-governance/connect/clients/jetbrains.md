@@ -12,9 +12,12 @@ If the workspace is configured for AI Gateway, Claude Agent and Codex sessions r
 
 ## Prerequisites
 
-- **JetBrains IDE**: 2026.3 or later, connected to a Coder workspace with [JetBrains Toolbox](../../../workspaces/workspace-access/jetbrains/toolbox.md) or [JetBrains Gateway](../../../workspaces/workspace-access/jetbrains/gateway.md), or running locally.
-- **Air plugin**: Bundled and enabled by default.
-- **AI Gateway configuration**: Set up as described in [Configure the template](#configure-the-template) or [Use a local IDE](#use-a-local-ide).
+- **JetBrains IDE**:
+  2026.3 or later, connected to a Coder workspace with [JetBrains Toolbox](../../../workspaces/workspace-access/jetbrains/toolbox.md) or [JetBrains Gateway](../../../workspaces/workspace-access/jetbrains/gateway.md), or running locally.
+- **Air plugin**:
+  Bundled and enabled by default.
+- **AI Gateway configuration**:
+  Set up as described in [Configure the template](#configure-the-template) or [Use a local IDE](#use-a-local-ide).
 
 You don't need a JetBrains AI subscription.
 
@@ -42,5 +45,4 @@ Configure [Claude Code](./claude-code.md#centralized-api-key) and [Codex](./code
 1. Send a prompt.
 
 **References:**
-[Agents in IntelliJ IDEA](https://www.jetbrains.com/help/idea/agents-in-ide.html),
-[Configure agent authorization](https://www.jetbrains.com/help/air-ides/air-configure-authorization.html)
+[Agents in IntelliJ IDEA](https://www.jetbrains.com/help/idea/agents-in-ide.html), [Configure agent authorization](https://www.jetbrains.com/help/air-ides/air-configure-authorization.html)

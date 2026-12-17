@@ -41,7 +41,11 @@ For the first user, meaning the account created earliest on the installation, we
 
 Workspace agent statistics include session counts keyed by normalized application names, which can include custom IDE names that workspace agents report.
 
-For start builds of workspaces that Agent Relay creates, we read the `agent_relay_*` parameters that Agent Relay sets. We report the agent provider, the attempt number, and the client platform, lowercased and cut to 15 characters. We also report SHA-256 hashes of the session ID and pool name. The hashes let us count sessions and pools, but they do not hide common pool names such as `default`. We do not collect other parameter values.
+For start builds of workspaces that Agent Relay creates, we read the `agent_relay_*` parameters that Agent Relay sets.
+We report the agent provider, the attempt number, and the client platform, lowercased and cut to 15 characters.
+We also report SHA-256 hashes of the session ID and pool name.
+The hashes let us count sessions and pools, but they do not hide common pool names such as `default`.
+We do not collect other parameter values.
 
 <a id="why-we-collect"></a>
 

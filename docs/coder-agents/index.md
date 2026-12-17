@@ -361,7 +361,7 @@ While plan mode is active:
 - `propose_plan` snapshots the current plan file into the transcript so you can review it before implementation starts.
 - `execute` and `process_output` remain available for exploration, such as cloning repositories, searching code, and running inspection commands.
 - External MCP tools are available to root chats only for the server configurations an administrator approved for plan mode.
-   Workspace MCP tools and MCP tools for plan-mode sub-agents are not available.
+  Workspace MCP tools and MCP tools for plan-mode sub-agents are not available.
 - Dynamic tools, provider-native tools, and computer-use tools are not available.
 - Root plan-mode chats can also use external MCP tools that an administrator approved for plan mode.
 

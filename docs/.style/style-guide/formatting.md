@@ -57,14 +57,17 @@ tunnel, and forwards SSH and IDE traffic over the tunnel.
 
 Both **Don't** versions make the source harder to scan and cause spurious diffs on small edits.
 
-`markdownlint`'s `MD013` (line length) is already disabled, so the convention is editorial.
-Configure editors that auto-wrap on save to leave the source alone.
+`sember` applies the convention to every Markdown file under `docs/` except the pages that `make gen` writes.
+`make fmt/markdown` reformats the files, and `make lint/markdown` fails on a file that `sember` would change.
+`markdownlint`'s `MD013` (line length) stays disabled, and editors that auto-wrap on save should leave the source alone.
 
-`Coder.OneSentencePerLine` flags a sentence boundary followed by more text on the same source line.
-The rule is enabled per directory in `.vale.ini` rather than repo-wide, because the convention postdates most of the corpus.
-A directory joins the allowlist once its pages are converted.
+`sember` ends a sentence at a period, question mark, or exclamation point followed by a capital letter, a digit, or code font.
+Start each sentence with one of those, so `sember` doesn't join it to the sentence before it.
+Write a lowercase tool name at the start of a sentence in code font, such as `markdownlint`.
 
-*Vale rule: `Coder.OneSentencePerLine` (warning).*
+`Coder.OneSentencePerLine` also flags a sentence boundary followed by more text on the same source line, on contributor docs only.
+
+*Enforced by `sember` and `Coder.OneSentencePerLine` (warning).*
 
 ## Text formatting
 
@@ -337,9 +340,12 @@ Steps in an ordered list start with an imperative verb.
 
 Punctuation on list items follows the structure of each item:
 
-- **Complete sentences**: end with a period.
-- **Phrases that complete the lead-in clause from the preceding paragraph**: end with a period when the combined paragraph plus item reads as a sentence.
-- **Single-word or short-phrase labels**: no terminal punctuation.
+- **Complete sentences**:
+  end with a period.
+- **Phrases that complete the lead-in clause from the preceding paragraph**:
+  end with a period when the combined paragraph plus item reads as a sentence.
+- **Single-word or short-phrase labels**:
+  no terminal punctuation.
 
 Do not mix the styles inside one list.
 If one item is a complete sentence, rewrite the rest so every item is a complete sentence.

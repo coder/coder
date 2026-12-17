@@ -318,7 +318,7 @@ relevant Pylon article from the page body.
 **Always run these commands before submitting documentation:**
 
 ```sh
-make fmt/markdown   # Format markdown tables and content
+make fmt/markdown   # Format markdown tables, one sentence per line in docs/
 make lint/markdown  # Lint and fix markdown issues
 ```
 

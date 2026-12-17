@@ -79,11 +79,13 @@ For example, a model configuration can set an OpenAI-specific output token limit
 
 Token counts come from the model client Coder Agents uses, which drops some of what the provider reports:
 
-- **Anthropic:** when a response runs server-side tools such as web search, the model works in several internal iterations.
+- **Anthropic:**
+  when a response runs server-side tools such as web search, the model works in several internal iterations.
   Anthropic reports the input of all iterations, but the client keeps only the first iteration's input.
   `gen_ai.usage.input_tokens` and the cache attributes therefore undercount the billed input.
   Output tokens cover the whole response.
-- **OpenAI-compatible providers, such as OpenRouter:** the client does not read the cache writes these providers report, so `gen_ai.usage.cache_creation.input_tokens` is absent.
+- **OpenAI-compatible providers, such as OpenRouter:**
+  the client does not read the cache writes these providers report, so `gen_ai.usage.cache_creation.input_tokens` is absent.
   The input token total still includes them.
 
 [AI Governance cost control](../../ai-governance/control/cost-controls.md) has the same Anthropic gap, so its spend for those responses is also low.

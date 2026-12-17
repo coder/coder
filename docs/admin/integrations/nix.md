@@ -15,20 +15,27 @@ On NixOS, flakes can even set OS-level settings, so every workspace builds the s
 
 Nix and NixOS solve different problems, and you can use either or both, in containers or VMs:
 
-- **Nix develop shells for each repository's tech stack**: **developers** declare the languages and tools a project needs in a dev shell in the project's repository.
+- **Nix develop shells for each repository's tech stack**:
+  **developers** declare the languages and tools a project needs in a dev shell in the project's repository.
   Nix runs on your existing base image, such as Debian or Ubuntu, so the template doesn't change when a project's stack does.
   This is the closest equivalent to a `devcontainer.json`.
-- **NixOS for the template's base image**: **template administrators** define the workspace operating system, including system packages, services, and users, in a flake instead of maintaining an image.
+- **NixOS for the template's base image**:
+  **template administrators** define the workspace operating system, including system packages, services, and users, in a flake instead of maintaining an image.
 
 The two can combine: a NixOS template can also open each repository's dev shell.
 
 ## Why Nix instead of Dev Containers
 
-- **Reproducible**: `flake.lock` pins every package, so workspaces resolve identical versions.
-- **Flexible**: environments come from the flake and work in VMs, containers, or even locally, unlike Dev Containers, which require container-based workflows.
-- **Configurability**: package options and settings live in your flake, so you can declaratively manage more than dependencies (for example, kernel versions and modules, partition schemes, VS Code settings and extensions, and desktop environment configuration).
-- **Fast updates**: packages come from centralized binary caches (such as `cache.nixos.org`), and the Nix store can persist across workspace restarts.
-- **Safe changes (NixOS)**: a configuration that fails to build leaves the running system unchanged, and you can roll back to a previous generation.
+- **Reproducible**:
+  `flake.lock` pins every package, so workspaces resolve identical versions.
+- **Flexible**:
+  environments come from the flake and work in VMs, containers, or even locally, unlike Dev Containers, which require container-based workflows.
+- **Configurability**:
+  package options and settings live in your flake, so you can declaratively manage more than dependencies (for example, kernel versions and modules, partition schemes, VS Code settings and extensions, and desktop environment configuration).
+- **Fast updates**:
+  packages come from centralized binary caches (such as `cache.nixos.org`), and the Nix store can persist across workspace restarts.
+- **Safe changes (NixOS)**:
+  a configuration that fails to build leaves the running system unchanged, and you can roll back to a previous generation.
 
 ## Nix develop shells (repository/project level, for developers)
 

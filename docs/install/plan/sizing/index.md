@@ -184,8 +184,10 @@ Monitor CPU and memory usage of the control plane and the database, and adjust r
 
 Each reference architecture lists the hardware that Coder validated for the following limits:
 
-- **Concurrent running workspaces**: the number of workspaces running at the same time, including workspaces that AI agents use.
-- **Concurrent workspace builds**: the number of workspace builds that can run at the same time.
+- **Concurrent running workspaces**:
+  the number of workspaces running at the same time, including workspaces that AI agents use.
+- **Concurrent workspace builds**:
+  the number of workspace builds that can run at the same time.
   Each external provisioner runs one build at a time, so this limit matches the number of provisioners in the architecture.
 
 Coder derives these architectures from [scale tests](../../validate/scale-testing.md) that run each tier at its full number of concurrent running workspaces.

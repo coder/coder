@@ -104,8 +104,7 @@ Do not cut words that carry meaning to meet the limit.
 
 *Adapted from ASD-STE100 Issue 9, rule 5.1.
 Enforced by `Coder.StepLength` (`warning`).
-The rule counts the words in the first paragraph of each ordered-list step and flags instructions over 20.
-It approximates [How to count words](./voice-and-tone.md#how-to-count-words), and its header comment lists the approximations.*
+The rule counts the words in the first paragraph of each ordered-list step and flags instructions over 20. It approximates [How to count words](./voice-and-tone.md#how-to-count-words), and its header comment lists the approximations.*
 
 ## Use a full clause after before, after, when, and while
 

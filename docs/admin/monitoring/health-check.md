@@ -212,8 +212,7 @@ It doesn't run on the control plane, and its results don't appear on the deploym
 The check reads the maximum transmission unit (MTU) of each network interface on its own machine.
 It doesn't detect a low MTU on other devices along the network path, such as routers, load balancers, or firewalls.
 
-[`coder ping`](../../reference/cli/ping.md) checks both the client and the workspace.
-[`coder netcheck`](../../reference/cli/netcheck.md) and [`coder support bundle`](../../reference/cli/support/bundle.md) check only the machine that runs the command.
+[`coder ping`](../../reference/cli/ping.md) checks both the client and the workspace. [`coder netcheck`](../../reference/cli/netcheck.md) and [`coder support bundle`](../../reference/cli/support/bundle.md) check only the machine that runs the command.
 
 ### EIF01
 
@@ -233,15 +232,19 @@ A warning under `Possible agent-side issues with direct connections` is about th
 Increase the MTU of the affected interface to 1378 or higher, or use a different network interface.
 Who makes the change depends on where the interface is:
 
-- **Client**: The developer who uses that machine makes the change.
+- **Client**:
+  The developer who uses that machine makes the change.
   Virtual private network (VPN) clients often create tunnel interfaces with a low MTU.
   If your organization manages the VPN, its network administrator might need to increase the MTU of the tunnel.
-- **Workspace**: The administrator who manages the workspace infrastructure makes the change in the network configuration of the workspace, such as its virtual machine or container network settings.
+- **Workspace**:
+  The administrator who manages the workspace infrastructure makes the change in the network configuration of the workspace, such as its virtual machine or container network settings.
 
 If you can't change the MTU or use another interface, you can block direct connections so that traffic is relayed through DERP:
 
-- **For one client**: The developer sets the [`--disable-direct-connections`](../../reference/cli/index.md#--disable-direct-connections) flag or `CODER_DISABLE_DIRECT_CONNECTIONS` environment variable for the Coder CLI.
-- **For the whole deployment**: A Coder administrator sets the [`--block-direct-connections`](../../reference/cli/server/index.md#--block-direct-connections) flag or `CODER_BLOCK_DIRECT` environment variable on the control plane.
+- **For one client**:
+  The developer sets the [`--disable-direct-connections`](../../reference/cli/index.md#--disable-direct-connections) flag or `CODER_DISABLE_DIRECT_CONNECTIONS` environment variable for the Coder CLI.
+- **For the whole deployment**:
+  A Coder administrator sets the [`--block-direct-connections`](../../reference/cli/server/index.md#--block-direct-connections) flag or `CODER_BLOCK_DIRECT` environment variable on the control plane.
 
 For more information, refer to [Low MTU](../networking/troubleshooting.md#low-mtu) in the networking troubleshooting guide.
 

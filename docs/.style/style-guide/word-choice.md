@@ -440,9 +440,11 @@ The rule leaves the Git sense alone: it skips a "check out" followed within 3 wo
 End-of-page navigation that points the reader at related material uses the heading **Learn more**, not **Next steps**.
 The heading choice rests on 2 rationales:
 
-- **Sequencing**: "Next steps" implies the reader must follow a specific sequence.
+- **Sequencing**:
+  "Next steps" implies the reader must follow a specific sequence.
   "Learn more" frames the section as optional related reading, which matches the Diátaxis distinction between a tutorial (sequenced) and a how-to or reference (independent).
-- **Inclusive language**: "steps" reads as a physical-mobility metaphor.
+- **Inclusive language**:
+  "steps" reads as a physical-mobility metaphor.
   Readers who can't walk through steps still consume technical documentation.
   Neutral alternatives like "Learn more" don't encode that assumption.
 
@@ -472,7 +474,8 @@ The planned rule flags **Next steps** only.*
 A tutorial in an ordered series may add a **What's next?** section that points to the single next tutorial in that series.
 Place it before **Learn more** and write it as a short sentence with the link.
 
-**What's next?** is distinct from **Learn more**: it carries the reader along a defined sequence, while **Learn more** stays optional.
+**What's next?**
+is distinct from **Learn more**: it carries the reader along a defined sequence, while **Learn more** stays optional.
 It also avoids the "steps" mobility metaphor, so the ban on **Next steps** still holds.
 
 **Do**:

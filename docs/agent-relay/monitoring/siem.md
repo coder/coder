@@ -132,7 +132,8 @@ A Claude Code workspace build starting:
 }
 ```
 
-A Grok Build claim that failed after a build error. The user sees `message` in Grok Build:
+A Grok Build claim that failed after a build error.
+The user sees `message` in Grok Build:
 
 ```json
 {

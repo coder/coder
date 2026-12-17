@@ -143,8 +143,7 @@ If a template offers several configurations, such as [sandbox profiles](../ai-go
 - Make the strictest or most common configuration both the default preset and the parameter default.
   The dashboard selects the default preset first, and a request without a value uses the parameter default.
 
-Prebuilt workspaces need a Premium license.
-[agent-sandbox](https://agent-sandbox.sigs.k8s.io/) warm pools are another way to keep booted sandboxes ready in the cluster, as in the [agent-sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-agent-sandbox) template.
+Prebuilt workspaces need a Premium license. [agent-sandbox](https://agent-sandbox.sigs.k8s.io/) warm pools are another way to keep booted sandboxes ready in the cluster, as in the [agent-sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-agent-sandbox) template.
 
 ## Provisioners
 

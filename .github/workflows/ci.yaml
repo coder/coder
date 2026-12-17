@@ -343,7 +343,7 @@ jobs:
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
-          install-args: "go node pnpm helm aqua:crate-ci/typos"
+          install-args: "go node pnpm helm aqua:crate-ci/typos github:nickvigilante/sember"
 
       - name: Install pnpm dependencies
         uses: ./.github/actions/pnpm-install
@@ -523,7 +523,7 @@ jobs:
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
-          install-args: "go node pnpm terraform"
+          install-args: "go node pnpm terraform github:nickvigilante/sember"
 
       - name: Install pnpm dependencies
         uses: ./.github/actions/pnpm-install

@@ -96,8 +96,7 @@ Take a user who belongs to two organizations:
 The workspace rows assume the client authenticates with the workspace session token.
 The fallback picks organization A because the default budget policy, `highest`, selects the larger budget.
 
-If organization B had no budget at all, requests from B would have unlimited spend, even though the user has a budget in A.
-To limit a user everywhere, give them a budget in every organization they send requests from.
+If organization B had no budget at all, requests from B would have unlimited spend, even though the user has a budget in A. To limit a user everywhere, give them a budget in every organization they send requests from.
 
 When a user reaches their budget in one organization, requests from another organization where they're under budget, or have no budget, still go through.
 

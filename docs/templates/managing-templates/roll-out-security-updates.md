@@ -231,15 +231,19 @@ ca-certificates    <version>
 A new template version replaces the image, but not files that live outside it.
 Update these separately:
 
-- **Dev containers:** a dev container builds from the `devcontainer.json` in the project repository, not from the template's image.
+- **Dev containers:**
+  a dev container builds from the `devcontainer.json` in the project repository, not from the template's image.
   Change the image reference in the repository's dev container configuration to the new tag or digest, then have developers select **Rebuild** on the dev container.
   Refer to [Rebuild dev containers](../../workspaces/devcontainers/working-with-dev-containers.md#rebuild-dev-containers).
-- **`envbuilder` caches:** a template that uses a cache repository can start from a previously built image instead of building again.
+- **`envbuilder` caches:**
+  a template that uses a cache repository can start from a previously built image instead of building again.
   Change the base image reference in the dev container configuration, for example to a new digest, so the build doesn't reuse the cached image.
   Refer to [Layer and image caching](../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md#layer-and-image-caching) and the [`envbuilder` caching documentation](https://github.com/coder/envbuilder/blob/main/docs/caching.md).
-- **Persistent home volumes:** files in a persistent home directory survive updates.
+- **Persistent home volumes:**
+  files in a persistent home directory survive updates.
   A copy of a certificate bundle or a tool installed under the home directory, such as in a language virtual environment, keeps the old version until the user updates it.
-- **Persistent disks and VMs:** templates that keep a VM or its boot disk across stops don't get a new image on start.
+- **Persistent disks and VMs:**
+  templates that keep a VM or its boot disk across stops don't get a new image on start.
   Patch those workspaces with the operating system's package manager, for example in the startup script, or change the template so the boot disk is recreated.
   Refer to [Resource persistence](../extending-templates/resource-persistence.md).
 
