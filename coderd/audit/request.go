@@ -636,6 +636,7 @@ func InitRequest[T Auditable](w http.ResponseWriter, p *RequestParams) (*Request
 				additionalFieldsRaw = json.RawMessage(data)
 			}
 		}
+		additionalFieldsRaw = withAPIKeyID(logCtx, p.Log, req.Old, req.New, additionalFieldsRaw)
 
 		var userID uuid.UUID
 		key, ok := httpmw.APIKeyOptional(p.Request)
@@ -707,6 +708,7 @@ func BackgroundAudit[T Auditable](ctx context.Context, p *BackgroundAuditParams[
 	if p.AdditionalFields == nil {
 		p.AdditionalFields = json.RawMessage("{}")
 	}
+	p.AdditionalFields = withAPIKeyID(ctx, p.Log, p.Old, p.New, p.AdditionalFields)
 
 	auditLog := database.AuditLog{
 		ID:             uuid.New(),
@@ -732,6 +734,60 @@ func BackgroundAudit[T Auditable](ctx context.Context, p *BackgroundAuditParams[
 			slog.Error(err),
 		)
 	}
+}
+
+// APIKeyIDField is the additional fields key that holds the ID of the API key
+// an audit log is about.
+const APIKeyIDField = "api_key_id"
+
+// withAPIKeyID adds the API key's ID to the additional fields of an API key
+// audit log. API key logs use the owner's user ID as the resource ID, and
+// login, logout, and writes that don't change the ID carry no ID in the diff,
+// so without this there's no way to tie a log back to the key it's about.
+// Fields are returned unchanged for any other resource.
+func withAPIKeyID[T Auditable](ctx context.Context, log slog.Logger, old, newVal T, fields json.RawMessage) json.RawMessage {
+	keyID := apiKeyID(old, newVal)
+	if keyID == "" {
+		return fields
+	}
+
+	var merged map[string]json.RawMessage
+	err := json.Unmarshal(fields, &merged)
+	if err != nil {
+		log.Warn(ctx, "unmarshal additional fields", slog.Error(err))
+		return fields
+	}
+	// Unmarshaling a JSON null leaves the map nil.
+	if merged == nil {
+		merged = map[string]json.RawMessage{}
+	}
+
+	id, err := json.Marshal(keyID)
+	if err != nil {
+		log.Warn(ctx, "marshal api key id", slog.Error(err))
+		return fields
+	}
+	merged[APIKeyIDField] = id
+
+	data, err := json.Marshal(merged)
+	if err != nil {
+		log.Warn(ctx, "marshal additional fields", slog.Error(err))
+		return fields
+	}
+	return data
+}
+
+// apiKeyID returns the ID of the API key being audited, preferring the new
+// value. It returns "" if T isn't an API key or neither value has an ID, such
+// as a failed login.
+func apiKeyID[T Auditable](old, newVal T) string {
+	for _, v := range []T{newVal, old} {
+		key, ok := any(v).(database.APIKey)
+		if ok && key.ID != "" {
+			return key.ID
+		}
+	}
+	return ""
 }
 
 type WorkspaceBuildBaggage struct {
