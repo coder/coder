@@ -40,7 +40,8 @@ import {
 } from "#/testHelpers/chatEntities";
 import {
 	MockChatModel,
-	MockChatModelProviderDescriptor,
+	MockChatReasoningModelCatalog,
+	MockChatRecoveryModelCatalog,
 } from "#/testHelpers/chatModels";
 import {
 	MockUserChatCompactionThresholds,
@@ -103,7 +104,6 @@ const AgentChatPageLayout: React.FC = () => {
 const CHAT_ID = "chat-1";
 const MODEL_CONFIG_ID = "model-config-1";
 const STALE_MODEL_CONFIG_ID = "stale-model-config";
-const DISABLED_DEFAULT_MODEL_CONFIG_ID = "disabled-default-model-config";
 const RECOVERY_MODEL_CONFIG_ID = "recovery-model-config";
 
 const mockWorkspace: TypesGen.Workspace = {
@@ -122,30 +122,8 @@ const mockWorkspace: TypesGen.Workspace = {
 	},
 };
 
-const mockModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	models: [
-		{
-			...MockChatModel,
-			id: MODEL_CONFIG_ID,
-			organization_id: "test-org-id",
-			model: "gpt-4o",
-			display_name: "GPT-4o",
-			is_default: true,
-			model_config: {
-				reasoning_effort: { default: "medium", max: "high" },
-			},
-			reasoning_efforts: ["low", "medium", "high"],
-			default_reasoning_effort: "medium",
-			created_at: "2026-02-18T00:00:00.000Z",
-			updated_at: "2026-02-18T00:00:00.000Z",
-		},
-	],
-	providers: [MockChatModelProviderDescriptor],
-	unsupported_providers: [],
-};
-
 const foreignOnlyModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	...mockModelCatalog,
+	...MockChatReasoningModelCatalog,
 	models: [
 		{
 			...MockChatModel,
@@ -160,8 +138,8 @@ const foreignOnlyModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 
 const userApiKeyRequiredModelCatalog: TypesGen.OrganizationChatModelsResponse =
 	{
-		...mockModelCatalog,
-		providers: mockModelCatalog.providers.map((provider) => ({
+		...MockChatReasoningModelCatalog,
+		providers: MockChatReasoningModelCatalog.providers.map((provider) => ({
 			...provider,
 			available: false,
 			unavailable_reason: "user_api_key_required",
@@ -190,30 +168,6 @@ const baseChatFields = {
 	summary: null,
 	children: [],
 } as const;
-
-const recoveryModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	...mockModelCatalog,
-	models: [
-		{
-			...MockChatModel,
-			id: DISABLED_DEFAULT_MODEL_CONFIG_ID,
-			organization_id: baseChatFields.organization_id,
-			model: "gpt-4o",
-			display_name: "Disabled local default",
-			enabled: false,
-			is_default: true,
-		},
-		{
-			...MockChatModel,
-			id: RECOVERY_MODEL_CONFIG_ID,
-			organization_id: baseChatFields.organization_id,
-			model: "gpt-4.1",
-			display_name: "Usable local model",
-			enabled: true,
-			is_default: false,
-		},
-	],
-};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -352,7 +306,7 @@ const buildQueries = (
 		},
 		{
 			key: organizationChatModelsKey(chat.organization_id),
-			data: mockModelCatalog,
+			data: MockChatReasoningModelCatalog,
 		},
 		{
 			key: userChatProviderConfigsKey,
@@ -1471,7 +1425,7 @@ export const StaleEditedModelUsesUsableLocalModel: Story = {
 			),
 			{
 				key: organizationChatModelsKey(baseChatFields.organization_id),
-				data: recoveryModelCatalog,
+				data: MockChatRecoveryModelCatalog,
 			},
 		],
 	},
