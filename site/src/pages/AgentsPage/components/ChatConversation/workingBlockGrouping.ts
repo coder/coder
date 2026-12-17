@@ -520,70 +520,57 @@ export const getBlockSources = (
 		return sources && sliceEndsRow(row, slice) ? sources : [];
 	});
 
+// A question or a client tool still running while the turn is parked
+// (requires_action) needs the user, so its row stays visible.
+const keepsRowVisible = (
+	visibleTools: readonly MergedTool[],
+	{ isTurnActive }: GroupWorkingBlocksOptions,
+) =>
+	visibleTools.some((tool) => UNCOLLAPSIBLE_TOOLS.has(tool.name)) ||
+	(!isTurnActive && visibleTools.some((tool) => tool.status === "running"));
+
 /**
- * Pieces of a row that can fold, or undefined for a row that never folds and
- * closes any open block. A live row that shows nothing yet has no pieces: it
- * is the turn working on its next step.
+ * Pieces of a persisted row that can fold, or undefined for a row that never
+ * folds and closes any open block.
  */
-const getRowPieces = (
-	row: TimelineRow,
+const getMessagePieces = (
+	{ entry: { message, parsed } }: TimelineMessageRow,
 	options: GroupWorkingBlocksOptions,
 ): RowPieces | undefined => {
-	let blocks: readonly RenderBlock[];
-	let tools: readonly MergedTool[];
-	if (row.type === "live") {
-		if (!options.isLiveRowCollapsible) {
-			return undefined;
-		}
-		blocks = options.liveBlocks;
-		tools = options.liveTools;
-	} else {
-		const { message, parsed } = row.entry;
-		if (message.role !== "assistant" || parsed.hookNotices.length > 0) {
-			return undefined;
-		}
-		blocks = parsed.blocks;
-		tools = parsed.tools;
-	}
-
-	const { visibleBlocks, visibleTools } = getVisibleContent(blocks, tools);
-	if (visibleBlocks.length === 0) {
-		return row.type === "live" ? splitRowPieces(blocks, tools) : undefined;
-	}
-
-	if (visibleTools.some((tool) => UNCOLLAPSIBLE_TOOLS.has(tool.name))) {
+	if (message.role !== "assistant" || parsed.hookNotices.length > 0) {
 		return undefined;
 	}
-
-	// A tool still running while the turn is parked (requires_action) is
-	// waiting on a client, so it stays visible like a question.
-	if (
-		!options.isTurnActive &&
-		visibleTools.some((tool) => tool.status === "running")
-	) {
-		return undefined;
-	}
-
-	return splitRowPieces(blocks, tools);
+	const { visibleBlocks, visibleTools } = getVisibleContent(
+		parsed.blocks,
+		parsed.tools,
+	);
+	return visibleBlocks.length === 0 || keepsRowVisible(visibleTools, options)
+		? undefined
+		: splitRowPieces(parsed.blocks, parsed.tools);
 };
 
 /**
- * The state of a block that a row closes: a persisted row completes it, and
- * the live row leaves it replying only once the live row has output, as a
- * status row is not a reply.
+ * The live row's pieces when they can fold, and the state of a block it
+ * closes: output or a row the user must see is a reply, while a status row or
+ * work it shows unfolded is not. A live row that shows nothing yet has no
+ * pieces: it is the turn working on its next step.
  */
-const getClosedState = (
-	row: TimelineRow,
-	{ liveBlocks, liveTools }: GroupWorkingBlocksOptions,
-): WorkingBlockState => {
-	if (row.type === "message") {
-		return "complete";
-	}
-	return splitRowPieces(liveBlocks, liveTools).pieces.some(
-		(piece) => piece.kind === "output",
-	)
-		? "replying"
-		: "working";
+const getLiveRow = (
+	options: GroupWorkingBlocksOptions,
+): { pieces?: RowPieces; closedState: WorkingBlockState } => {
+	const split = splitRowPieces(options.liveBlocks, options.liveTools);
+	const { visibleTools } = getVisibleContent(
+		options.liveBlocks,
+		options.liveTools,
+	);
+	const staysVisible = keepsRowVisible(visibleTools, options);
+	return {
+		pieces: options.isLiveRowCollapsible && !staysVisible ? split : undefined,
+		closedState:
+			staysVisible || split.pieces.some((piece) => piece.kind === "output")
+				? "replying"
+				: "working",
+	};
 };
 
 /**
@@ -650,7 +637,10 @@ export const groupWorkingBlocks = (
 	entries: readonly ParsedMessageEntry[],
 	options: GroupWorkingBlocksOptions,
 ): WorkingBlockLayout => {
-	const rowPieces = rows.map((row) => getRowPieces(row, options));
+	const liveRow = getLiveRow(options);
+	const rowPieces = rows.map((row) =>
+		row.type === "live" ? liveRow.pieces : getMessagePieces(row, options),
+	);
 	const drafts: Draft[] = [];
 	const pieceDrafts: (Draft | undefined)[][] = rows.map(() => []);
 	const openAtStart: (Draft | undefined)[] = [];
@@ -678,7 +668,7 @@ export const groupWorkingBlocks = (
 	let ordinal = 0;
 	const closeAnyBlock = (row: TimelineRow) => {
 		if (open) {
-			open.state = getClosedState(row, options);
+			open.state = row.type === "message" ? "complete" : liveRow.closedState;
 			open = undefined;
 		}
 		pendingText = [];

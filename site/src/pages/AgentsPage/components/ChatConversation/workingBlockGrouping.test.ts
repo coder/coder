@@ -1341,6 +1341,21 @@ describe("groupWorkingBlocks", () => {
 			},
 		);
 
+		it.each(["ask_user_question", "propose_plan"])(
+			"closes the block as replying when the live row streams %s",
+			(name) => {
+				const prompt = user("Go");
+				const steps = step("a", 1, 2);
+				const { rows, blocks } = groupLive(
+					[prompt, ...steps],
+					[call("q", at(3), name)],
+				);
+
+				expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
+				expect(blocks[0].state).toBe("replying");
+			},
+		);
+
 		it("hands the live block off to a completed block that shares its liveKey", () => {
 			const prompt = user("Go");
 			const steps = step("a", 1, 2);
