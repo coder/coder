@@ -1,20 +1,15 @@
 import { cn } from "cn";
-import { OctagonXIcon } from "lucide-react";
 import type React from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { CopyButton } from "#/components/CopyButton/CopyButton";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
-import {
 	type AgentDisplayState,
 	resolveAgentDisplayState,
 } from "./displayMode";
+import { SignalBadge } from "./SignalBadge";
 import { TerminalOutput } from "./TerminalOutput";
 import { ToolCall } from "./ToolCall";
-import { signalTooltipLabel, type ToolStatus } from "./utils";
+import type { ToolStatus } from "./utils";
 
 type ProcessOutputToolProps = {
 	output: string;
@@ -97,20 +92,7 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 			badges={
 				<>
 					{killedBySignal && !isRunning && (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<span
-									aria-label={signalTooltipLabel(killedBySignal)}
-									role="img"
-									className="flex shrink-0 items-center text-content-secondary"
-								>
-									<OctagonXIcon aria-hidden className="size-3.5 shrink-0" />
-								</span>
-							</TooltipTrigger>
-							<TooltipContent>
-								{signalTooltipLabel(killedBySignal)}
-							</TooltipContent>
-						</Tooltip>
+						<SignalBadge signal={killedBySignal} />
 					)}
 					{isFailed && (
 						<span className="rounded px-1.5 py-0.5 font-mono text-2xs leading-none bg-surface-red text-content-destructive">
