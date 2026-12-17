@@ -110,6 +110,9 @@ runs:
       run: |
         nohup vmstat -t 1 > "${RUNNER_TEMP}/vmstat.log" 2>&1 &
         echo $! > "${RUNNER_TEMP}/vmstat.pid"
+        # bench harness: runner details and TIME_WAIT/GOTMPDIR samples.
+        echo "bench: nproc=$(nproc) cpu=$(lscpu | sed -n 's/^Model name: *//p') mem=$(free -g | awk '/Mem:/{print $2}')G"
+        nohup bash -c 'while true; do echo "$(date +%s) tw=$(ss -Htan state time-wait | wc -l) tmpmb=$(df -m --output=used "$GOTMPDIR" | tail -1 | tr -d " ") memused=$(free -m | awk "/Mem:/{print \$3}")"; sleep 5; done' > "${RUNNER_TEMP}/bench-samples.log" 2>&1 &
         if command -v iostat > /dev/null; then
           nohup iostat -dxt 1 > "${RUNNER_TEMP}/iostat.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/iostat.pid"
@@ -241,6 +244,13 @@ runs:
           make test
         fi
 
+    - name: Bench summary
+      if: always() && runner.os == 'Linux'
+      shell: bash
+      run: |
+        echo "bench: nproc=$(nproc) cpu=$(lscpu | sed -n 's/^Model name: *//p') mem=$(free -g | awk '/Mem:/{print $2}')G"
+        awk '{split($2,a,"=");split($3,b,"=");split($4,c,"="); if(a[2]>tw)tw=a[2]; if(b[2]>tmp)tmp=b[2]; if(c[2]>mem)mem=c[2]} END {print "bench: peak_timewait=" tw " peak_gotmpdir_mb=" tmp " peak_mem_used_mb=" mem}' "${RUNNER_TEMP}/bench-samples.log" || true
+        awk 'NR>2 && $15 ~ /^[0-9]+$/ {n++; idle+=$15; if ($15<5) low++} END {if (n) print "bench: vmstat_samples=" n " avg_idle=" idle/n " secs_idle_below_5pct=" low+0}' "${RUNNER_TEMP}/vmstat.log" || true
     # Keep per-test timings so slow tests can be found without Datadog. A
     # green run keeps only the result events (about 1% of the file); a failed
     # run keeps the whole file, test output included. A week covers the runs
