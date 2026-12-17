@@ -1,8 +1,10 @@
 import { ListTreeIcon } from "lucide-react";
-import { Component } from "react";
+import { Component, useRef } from "react";
 import { useTime } from "#/hooks/useTime";
 import { humanDurationShort } from "#/utils/time";
+import { useMessageScrollerUserLayoutIntent } from "#/vendor/message-scroller";
 import { ToolCall } from "../ChatElements/tools/ToolCall";
+import { WorkingBlockPeek } from "./WorkingBlockPeek";
 import type { WorkingBlock } from "./workingBlockGrouping";
 
 /**
@@ -28,8 +30,10 @@ export const didPrependIntoBlock = (
  */
 const atLeast = (block: WorkingBlock) => (block.isPartial ? "at least " : "");
 
-const countLabel = (block: WorkingBlock, count: number, noun: string) =>
-	`${count} ${noun}${count === 1 ? "" : "s"}${block.isPartial ? " or more" : ""}`;
+const getStepsLabel = ({ stepCount, isPartial }: WorkingBlock) =>
+	stepCount > 0
+		? `${stepCount} step${stepCount === 1 ? "" : "s"}${isPartial ? " or more" : ""}`
+		: "";
 
 const padTwo = (value: number) => value.toString().padStart(2, "0");
 
@@ -54,22 +58,23 @@ const LiveLabel: React.FC<LiveLabelProps> = ({ block }) => {
 	// Only the live block subscribes to a clock; completed blocks render a
 	// fixed label, so long transcripts never tick.
 	const now = useTime(() => Date.now());
+	const stepsLabel = getStepsLabel(block);
+	const steps = stepsLabel && ` (${stepsLabel})`;
 
 	if (block.startedAt === undefined) {
-		return <ToolCall.Label>Working</ToolCall.Label>;
+		return <ToolCall.Label>{`Working${steps}`}</ToolCall.Label>;
 	}
 
 	const elapsed = formatLiveElapsed(now - block.startedAt);
 	return (
 		<ToolCall.Label className="tabular-nums">
-			{`Working for ${atLeast(block)}${elapsed}`}
+			{`Working for ${atLeast(block)}${elapsed}${steps}`}
 		</ToolCall.Label>
 	);
 };
 
 const getCompletedWorkingLabel = (block: WorkingBlock): string => {
-	const steps =
-		block.stepCount > 0 ? countLabel(block, block.stepCount, "step") : "";
+	const steps = getStepsLabel(block);
 	if (block.startedAt === undefined || block.endedAt === undefined) {
 		return steps ? `Completed ${steps}` : "Completed";
 	}
@@ -156,6 +161,7 @@ type WorkingBlockDisclosureProps = {
 	block: WorkingBlock;
 	expanded: boolean;
 	onExpandedChange: (expanded: boolean) => void;
+	peekRows?: React.ComponentProps<typeof WorkingBlockPeek>["rows"];
 	children: React.ReactNode;
 };
 
@@ -166,12 +172,24 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 	block,
 	expanded,
 	onExpandedChange,
+	peekRows,
 	children,
 }) => {
+	const rootRef = useRef<HTMLDivElement>(null);
+	const userLayoutIntent = useMessageScrollerUserLayoutIntent();
 	const isLive = block.state !== "complete";
+	// The peek unmounts as the block expands, so the root is the toggled
+	// element.
+	const expandFromPeek = () => {
+		if (rootRef.current) {
+			userLayoutIntent(rootRef.current, { revealEnd: true });
+		}
+		onExpandedChange(true);
+	};
 
 	return (
 		<ToolCall.Root
+			ref={rootRef}
 			status={isLive ? "running" : "completed"}
 			hasContent
 			expanded={expanded}
@@ -189,6 +207,9 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 				)}
 				<ToolCall.Chevron />
 			</ToolCall.HeaderButton>
+			{peekRows && (
+				<WorkingBlockPeek rows={peekRows} onExpand={expandFromPeek} />
+			)}
 			<ToolCall.Content>
 				<WorkingBlockContent memberIds={block.memberIds}>
 					{children}

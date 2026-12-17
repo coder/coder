@@ -58,6 +58,7 @@ import type {
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
 import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
+import { getPeekRows } from "./WorkingBlockPeek";
 import {
 	getBlockSources,
 	getBlockTurnAttachments,
@@ -68,7 +69,6 @@ import {
 	groupWorkingBlocks,
 	isAgentAttachmentOnlyRow,
 	type RowSlice,
-	type WorkingBlock,
 	wholeRowItem,
 } from "./workingBlockGrouping";
 
@@ -573,66 +573,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			setLiveBlockKeys(nextLiveBlockKeys);
 		}
 
-		// Removing an item, as when a turn's blocks merge at its end, can shrink
-		// the timeline. The scroller's resize observers wait a frame, so the
-		// layout effect syncs before paint rather than painting a clamped scroll
-		// position. An append cannot shrink it, and while following the end,
-		// handleResize scrolls there, away from a newly sent prompt.
-		const itemKeys = layout.items.map((item) =>
-			item.type === "block"
-				? (nextLiveBlockKeys.itemKeys.get(item.block.key) ?? item.block.key)
-				: item.slice.key,
-		);
-		useLayoutEffect(() => {
-			const keys = new Set(itemKeys);
-			const removed = committedItemKeys.current.some((key) => !keys.has(key));
-			committedItemKeys.current = itemKeys;
-			if (removed) {
-				handleResize();
-			}
-		});
-
-		const getItemKey = (block: WorkingBlock) =>
-			nextLiveBlockKeys.itemKeys.get(block.key) ?? block.key;
-
-		// Build a set of message IDs that appear after the message
-		// currently being edited so they can be visually faded.
-		const editingIndex = parsedMessages.findIndex(
-			(entry) => entry.message.id === editingMessageId,
-		);
-		const afterEditingMessageIds = new Set(
-			editingIndex === -1
-				? []
-				: parsedMessages
-						.slice(editingIndex + 1)
-						.map((entry) => entry.message.id),
-		);
-
-		// Ordered list of visible user rows, used to drive the per-bubble
-		// prev/next arrow buttons that jump the transcript to the neighbouring
-		// user prompt. The row key doubles as the scroller's message ID.
-		const userRowKeys: string[] = [];
-		let latestPrompt: TimelineMessageRow | undefined;
-		for (const row of renderRows) {
-			if (row.type === "message" && row.entry.message.role === "user") {
-				userRowKeys.push(row.key);
-				latestPrompt = row;
-			}
-		}
-		const pinnablePrompt = usePinnablePrompt(latestPrompt, parsedMessages);
-		if (renderRows.length === 0) {
-			return null;
-		}
-
-		const userNeighborsByKey = new Map<
-			string,
-			{ prevKey?: string; nextKey?: string }
-		>(
-			userRowKeys.map((key, index) => [
-				key,
-				{ prevKey: userRowKeys[index - 1], nextKey: userRowKeys[index + 1] },
-			]),
-		);
 		let latestAskUserQuestionToolId: string | undefined;
 		let hasUserResponseAfterAskQuestion = false;
 		const askUserQuestionResponseTextByToolId = new Map<string, string>();
@@ -684,6 +624,88 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 					}),
 		});
 
+		const items = layout.items.map((item) => {
+			if (item.type === "slice") {
+				return item;
+			}
+			const itemKey =
+				nextLiveBlockKeys.itemKeys.get(item.block.key) ?? item.block.key;
+			const expansionKeys = getExpansionKeys(item.block, itemKey);
+			const expandedKey = expansionKeys.findLast((key) =>
+				expandedBlocks.has(key),
+			);
+			const expanded =
+				expandedKey !== undefined && expandedBlocks.get(expandedKey) === true;
+			const peekRows = expanded
+				? undefined
+				: getPeekRows(
+						item.block,
+						renderRows,
+						{ blocks: liveBlocks, tools: liveTools, status: liveStatus },
+						getRowEnvironment,
+					);
+			return { ...item, itemKey, expansionKeys, expanded, peekRows };
+		});
+
+		// Removing an item or a peek, as when a turn's blocks merge at its end,
+		// can shrink the timeline. The scroller's resize observers wait a frame,
+		// so the layout effect syncs before paint rather than painting a clamped
+		// scroll position. An append cannot shrink it, and while following the
+		// end, handleResize scrolls there, away from a newly sent prompt.
+		const itemKeys = items.flatMap((item) => {
+			if (item.type === "slice") {
+				return [item.slice.key];
+			}
+			const { itemKey, peekRows } = item;
+			return peekRows ? [itemKey, `${itemKey}:peek`] : [itemKey];
+		});
+		useLayoutEffect(() => {
+			const keys = new Set(itemKeys);
+			const removed = committedItemKeys.current.some((key) => !keys.has(key));
+			committedItemKeys.current = itemKeys;
+			if (removed) {
+				handleResize();
+			}
+		});
+
+		// Build a set of message IDs that appear after the message
+		// currently being edited so they can be visually faded.
+		const editingIndex = parsedMessages.findIndex(
+			(entry) => entry.message.id === editingMessageId,
+		);
+		const afterEditingMessageIds = new Set(
+			editingIndex === -1
+				? []
+				: parsedMessages
+						.slice(editingIndex + 1)
+						.map((entry) => entry.message.id),
+		);
+
+		// Ordered list of visible user rows, used to drive the per-bubble
+		// prev/next arrow buttons that jump the transcript to the neighbouring
+		// user prompt. The row key doubles as the scroller's message ID.
+		const userRowKeys: string[] = [];
+		let latestPrompt: TimelineMessageRow | undefined;
+		for (const row of renderRows) {
+			if (row.type === "message" && row.entry.message.role === "user") {
+				userRowKeys.push(row.key);
+				latestPrompt = row;
+			}
+		}
+		const pinnablePrompt = usePinnablePrompt(latestPrompt, parsedMessages);
+		if (renderRows.length === 0) {
+			return null;
+		}
+
+		const userNeighborsByKey = new Map<
+			string,
+			{ prevKey?: string; nextKey?: string }
+		>(
+			userRowKeys.map((key, index) => [
+				key,
+				{ prevKey: userRowKeys[index - 1], nextKey: userRowKeys[index + 1] },
+			]),
+		);
 		const renderSlice = (
 			slice: RowSlice,
 			{ inWorkingBlock }: { inWorkingBlock: boolean },
@@ -739,18 +761,10 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		return (
 			<FileProbeProvider evictedFileIds={evictedFileIds}>
 				<LightboxHost>
-					{layout.items.map((item) => {
+					{items.map((item) => {
 						if (item.type === "block") {
-							const { block } = item;
-							const itemKey = getItemKey(block);
-
-							const expansionKeys = getExpansionKeys(block, itemKey);
-							const expandedKey = expansionKeys.findLast((key) =>
-								expandedBlocks.has(key),
-							);
-							const expanded =
-								expandedKey !== undefined &&
-								expandedBlocks.get(expandedKey) === true;
+							const { block, itemKey, expansionKeys, expanded, peekRows } =
+								item;
 
 							const firstRow = renderRows[block.slices[0].rowIndex];
 							const isAfterEditingMessage =
@@ -771,6 +785,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 									<WorkingBlockDisclosure
 										block={block}
 										expanded={expanded}
+										peekRows={peekRows}
 										onExpandedChange={(value) => {
 											keepBlock(block.liveKey);
 											setExpandedBlocks((previous) => {
@@ -820,9 +835,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 							</MessageScroller.Item>
 						);
 					})}
-					<FoldFocusRestorer
-						items={foldFocusItems(layout.items, renderRows, getItemKey)}
-					/>
+					<FoldFocusRestorer items={foldFocusItems(items, renderRows)} />
 				</LightboxHost>
 			</FileProbeProvider>
 		);

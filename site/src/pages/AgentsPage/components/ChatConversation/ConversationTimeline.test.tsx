@@ -11,6 +11,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useLayoutEffect } from "react";
 import { QueryClientProvider } from "react-query";
+import { MemoryRouter } from "react-router";
 import { defaultUrlTransform } from "streamdown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { preferenceSettingsKey } from "#/api/queries/users";
@@ -99,36 +100,38 @@ function renderTimeline(
 		...props
 	}: TimelineStage) => (
 		<QueryClientProvider client={queryClient}>
-			<MessageScroller.Provider autoScroll defaultScrollPosition="end">
-				<MessageScroller.Root>
-					<MessageScroller.Viewport>
-						<MessageScroller.Content>
-							<ConversationTimeline
-								organizationId="organization-id"
-								urlTransform={defaultUrlTransform}
-								mcpServers={[]}
-								streamTools={[]}
-								liveStatus={buildLiveStatus()}
-								subagentStatusOverrides={new Map()}
-								subagentTitles={new Map()}
-								subagentVariants={new Map()}
-								parsedMessages={parseMessagesWithMergedTools(messages, {
-									pendingToolCallIDs,
-								})}
-								chatStatus={null}
-								hasMoreMessages={false}
-								isChatCompleted
-								showDesktopPreviews={false}
-								hasActiveStream={false}
-								isAwaitingFirstStreamChunk={false}
-								onSendAskUserQuestionResponse={vi.fn()}
-								{...props}
-							/>
-							{afterTimeline?.()}
-						</MessageScroller.Content>
-					</MessageScroller.Viewport>
-				</MessageScroller.Root>
-			</MessageScroller.Provider>
+			<MemoryRouter>
+				<MessageScroller.Provider autoScroll defaultScrollPosition="end">
+					<MessageScroller.Root>
+						<MessageScroller.Viewport>
+							<MessageScroller.Content>
+								<ConversationTimeline
+									organizationId="organization-id"
+									urlTransform={defaultUrlTransform}
+									mcpServers={[]}
+									streamTools={[]}
+									liveStatus={buildLiveStatus()}
+									subagentStatusOverrides={new Map()}
+									subagentTitles={new Map()}
+									subagentVariants={new Map()}
+									parsedMessages={parseMessagesWithMergedTools(messages, {
+										pendingToolCallIDs,
+									})}
+									chatStatus={null}
+									hasMoreMessages={false}
+									isChatCompleted
+									showDesktopPreviews={false}
+									hasActiveStream={false}
+									isAwaitingFirstStreamChunk={false}
+									onSendAskUserQuestionResponse={vi.fn()}
+									{...props}
+								/>
+								{afterTimeline?.()}
+							</MessageScroller.Content>
+						</MessageScroller.Viewport>
+					</MessageScroller.Root>
+				</MessageScroller.Provider>
+			</MemoryRouter>
 		</QueryClientProvider>
 	);
 
@@ -467,7 +470,9 @@ describe("ConversationTimeline working blocks", () => {
 		});
 
 		await user.click(
-			screen.getByRole("button", { name: "Working for at least 12s" }),
+			screen.getByRole("button", {
+				name: "Working for at least 12s (2 steps or more)",
+			}),
 		);
 		const copyCommand = focusCopyCommand(2);
 
@@ -570,7 +575,9 @@ describe("ConversationTimeline working blocks", () => {
 		const { rerenderStage } = renderTimeline(stage([mockLiveStep]));
 
 		await user.click(
-			screen.getByRole("button", { name: "Working for at least 8s" }),
+			screen.getByRole("button", {
+				name: "Working for at least 8s (1 step or more)",
+			}),
 		);
 		const copyCommand = focusCopyCommand(5);
 
@@ -600,6 +607,44 @@ const streamingStage = (
 	]),
 });
 
+const mockRecordedWaitMessages: ChatMessage[] = [
+	MockWorkingMessages[0],
+	{
+		...MockChatMessage,
+		id: 2,
+		role: "assistant",
+		created_at: workingFixtureTime(1),
+		content: [
+			{
+				type: "tool-call",
+				tool_call_id: "wait",
+				tool_name: "wait_agent",
+				args: { chat_id: "computer-use-chat" },
+				created_at: workingFixtureTime(1),
+			},
+		],
+	},
+	{
+		...MockChatMessage,
+		id: 3,
+		role: "tool",
+		created_at: workingFixtureTime(4),
+		content: [
+			{
+				type: "tool-result",
+				tool_call_id: "wait",
+				tool_name: "wait_agent",
+				result: {
+					type: "computer_use",
+					status: "completed",
+					recording_file_id: "recording",
+				},
+				created_at: workingFixtureTime(4),
+			},
+		],
+	},
+];
+
 describe("ConversationTimeline live working blocks", () => {
 	it("keeps streamed text mounted between the block it closes and the next step's block", () => {
 		const messages = MockWorkingMessages.slice(0, 3);
@@ -610,7 +655,9 @@ describe("ConversationTimeline live working blocks", () => {
 			...buildStreamRenderState([note]),
 		});
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (1 step)",
+		});
 		summary.focus();
 		const liveAssistant = screen.getByTestId("chat-message-live-assistant");
 
@@ -635,7 +682,9 @@ describe("ConversationTimeline live working blocks", () => {
 			streamingStage(MockWorkingMessages.slice(0, 1), "first", 1),
 		);
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (1 step)",
+		});
 		await user.click(summary);
 
 		rerenderStage(streamingStage(MockWorkingMessages.slice(0, 3), "second", 5));
@@ -667,7 +716,7 @@ describe("ConversationTimeline live working blocks", () => {
 			...buildStreamRenderState([reasoning]),
 		});
 
-		await user.click(screen.getByRole("button", { name: "Working for 12s" }));
+		await user.click(screen.getByRole("button", { name: /^Working for 12s/ }));
 		const thinking = await screen.findByRole("button", {
 			name: /Summarizing/,
 		});
@@ -682,6 +731,28 @@ describe("ConversationTimeline live working blocks", () => {
 			]),
 		});
 		expect(thinking).toHaveFocus();
+	});
+
+	it("leaves a collapsed block's peek out of the tab order", async () => {
+		const user = userEvent.setup();
+		renderTimeline({
+			messages: mockRecordedWaitMessages,
+			chatStatus: "running",
+			...buildStreamRenderState([
+				{
+					type: "tool-call",
+					tool_call_id: "next",
+					tool_name: "execute",
+					args: { command: "echo next" },
+					created_at: workingFixtureTime(5),
+				},
+			]),
+		});
+
+		screen.getByRole("button", { name: /^Working for/ }).focus();
+		await user.tab();
+
+		expect(document.body).toHaveFocus();
 	});
 
 	it.each([
@@ -729,7 +800,9 @@ describe("ConversationTimeline live working blocks", () => {
 			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
 		});
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (2 steps)",
+		});
 		summary.focus();
 
 		rerenderStage({
@@ -766,7 +839,7 @@ describe("ConversationTimeline live working blocks", () => {
 		});
 
 		const summary = screen.getByRole("button", {
-			name: "Working for at least 12s",
+			name: "Working for at least 12s (2 steps or more)",
 		});
 		await user.click(summary);
 
@@ -1386,6 +1459,69 @@ describe("ConversationTimeline in a MessageScroller", () => {
 
 		expect(scrollTo.mock.calls).toEqual([
 			[expect.objectContaining({ top: viewport().scrollTop })],
+		]);
+	});
+});
+
+describe("ConversationTimeline working block peek in a MessageScroller", () => {
+	// The block's summary row, plus its peek's two rows while it shows.
+	let blockHeight = 102;
+	setupMessageScrollerLayout({
+		rowHeight: (messageId) =>
+			messageId.startsWith("working:")
+				? blockHeight
+				: scrollRowHeight(messageId),
+	});
+
+	const renderPeekingTurn = async () => {
+		const committedScrollTops: number[] = [];
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => (
+				<>
+					<CommitScrollTop onCommit={(top) => committedScrollTops.push(top)} />
+					<VisibleRows />
+				</>
+			),
+		);
+		await flushLayout();
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
+		await flushLayout();
+		const messages = [...mockScrollHistory, ...mockSplitTurn.slice(0, 3)];
+		blockHeight = 102;
+		rerenderStage(streamingStage(messages, "next", 5));
+		await flushLayout();
+		return { rerenderStage, messages, committedScrollTops };
+	};
+
+	it("keeps the anchored prompt in place in the commit where its block's peek ends", async () => {
+		const { rerenderStage, messages, committedScrollTops } =
+			await renderPeekingTurn();
+		const anchoredScrollTop = viewport().scrollTop;
+		committedScrollTops.length = 0;
+
+		blockHeight = 40;
+		rerenderStage({
+			messages,
+			chatStatus: "running",
+			...buildStreamRenderState([
+				{ type: "text", text: "The workspace looks healthy." },
+			]),
+		});
+
+		expect(committedScrollTops).toEqual([anchoredScrollTop]);
+	});
+
+	it("reveals a block that expands from its peek", async () => {
+		const user = userEvent.setup();
+		await renderPeekingTurn();
+
+		blockHeight = 300;
+		await user.click(screen.getByText("Running echo next…"));
+
+		expect(await visibleRowsAfterLayout()).toEqual([
+			`message:${mockSplitTurn[0].id}`,
+			`working:live:message:${mockSplitTurn[0].id}:0`,
 		]);
 	});
 });

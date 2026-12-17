@@ -1,9 +1,9 @@
 import { Component } from "react";
 import type { TimelineRow } from "./timelineRows";
 import {
+	type RowSlice,
 	rowMessageIds,
 	type WorkingBlock,
-	type WorkingBlockLayout,
 } from "./workingBlockGrouping";
 
 type FocusItem = {
@@ -17,14 +17,16 @@ type FocusItem = {
 
 /** Each item's scroller key and rows, marking ended-turn blocks as folds. */
 export const foldFocusItems = (
-	items: WorkingBlockLayout["items"],
+	items: readonly (
+		| { type: "slice"; slice: RowSlice }
+		| { type: "block"; block: WorkingBlock; itemKey: string }
+	)[],
 	rows: readonly TimelineRow[],
-	getItemKey: (block: WorkingBlock) => string,
 ): FocusItem[] =>
 	items.map((item) =>
 		item.type === "block"
 			? {
-					itemKey: getItemKey(item.block),
+					itemKey: item.itemKey,
 					memberIds: item.block.memberIds,
 					isFold: item.block.turnKey !== undefined,
 				}
