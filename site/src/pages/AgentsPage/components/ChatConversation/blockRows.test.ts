@@ -94,6 +94,15 @@ const mockPersistedSource: BlockRowSource = {
 	tools: [mockSecondExecuteTool],
 	isStreaming: false,
 };
+const mockSettledFileSource: BlockRowSource = {
+	blocks: [mockStoredFile, mockThinkingBlock],
+	tools: [],
+	isStreaming: false,
+};
+const mockStreamingFileSource: BlockRowSource = {
+	...mockSettledFileSource,
+	isStreaming: true,
+};
 const mockSplitBlocks: RenderBlock[] = [
 	mockThinkingBlock,
 	mockExecuteBlock,
@@ -283,12 +292,25 @@ describe("prepareBlockRows", () => {
 });
 
 describe("prepareSliceRows", () => {
-	it("prepares a single source as prepareBlockRows does", () => {
-		expect(prepareSliceRows([mockLiveSource]).map(({ row }) => row)).toEqual(
-			prepareBlockRows(mockLiveSource.blocks, mockLiveSource.tools, {
-				isStreaming: true,
-			}),
-		);
+	it("pairs each row with its source, streams each source by its own flag, and keys a repeated file apart", () => {
+		const rows = prepareSliceRows([
+			mockSettledFileSource,
+			mockStreamingFileSource,
+		]);
+
+		expect(rows).toMatchObject([
+			{ source: mockSettledFileSource, row: { type: "file" } },
+			{
+				source: mockSettledFileSource,
+				row: { type: "thinking", isStreaming: false },
+			},
+			{ source: mockStreamingFileSource, row: { type: "file" } },
+			{
+				source: mockStreamingFileSource,
+				row: { type: "thinking", isStreaming: true },
+			},
+		]);
+		expect(rows[0].row.key).not.toBe(rows[2].row.key);
 	});
 
 	it("keeps every key when the live slice persists", () => {
