@@ -56,7 +56,7 @@ See [Proxy TLS Configuration](#proxy-tls-configuration) for how to generate and 
 The proxy intercepts HTTPS traffic for hostnames matching the base URL of each enabled AI [Provider](../providers.md) configured in AI Gateway.
 All other traffic is tunneled through without decryption.
 
-If a [provider reload](../providers.md#monitoring-and-reloads) disables the provider or maps the hostname to a different provider, the proxy returns `403 Forbidden` on the next request over the existing connection.
+After a [provider reload](../providers.md#monitoring-and-reloads), the proxy returns `403 Forbidden` on the next request over an existing tunnel if the hostname no longer maps to the provider name recorded when the tunnel opened.
 
 ### Proxy target
 
