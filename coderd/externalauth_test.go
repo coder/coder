@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -143,12 +144,15 @@ func TestExternalAuthByID(t *testing.T) {
 		for _, tc := range []struct {
 			name          string
 			noRefresh     bool
+			readOnlyKey   bool
 			authenticated bool
 		}{
 			{name: "Refreshed", authenticated: true},
 			// The dashboard starts a new sign-in on this answer, so it must
 			// not be an error.
 			{name: "RefreshDisabled", noRefresh: true},
+			// A refresh writes the link, which this key cannot do.
+			{name: "ReadOnlyKey", readOnlyKey: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -183,6 +187,15 @@ func TestExternalAuthByID(t *testing.T) {
 					OAuthExtra:        link.OAuthExtra,
 				})
 				require.NoError(t, err)
+
+				if tc.readOnlyKey {
+					token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+						Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeUserReadPersonal},
+					})
+					require.NoError(t, err)
+					client = codersdk.New(client.URL)
+					client.SetSessionToken(token.Key)
+				}
 
 				auth, err := client.ExternalAuthByID(ctx, providerID)
 				require.NoError(t, err)
@@ -1329,6 +1342,30 @@ func TestExternalAuthCallback(t *testing.T) {
 		require.Equal(t, expectedURI, location.RequestURI())
 		require.Equal(t, client.URL.Host, location.Host)
 		require.NotContains(t, location.String(), maliciousHost)
+	})
+
+	t.Run("NoAccountLookup", func(t *testing.T) {
+		t.Parallel()
+
+		var validations atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			validations.Add(1)
+		}))
+		defer srv.Close()
+		client := coderdtest.New(t, &coderdtest.Options{
+			ExternalAuthConfigs: []*externalauth.Config{{
+				ValidateURL:              srv.URL,
+				InstrumentedOAuth2Config: &testutil.OAuth2Config{},
+				ID:                       "gitlab",
+				Type:                     codersdk.EnhancedExternalAuthProviderGitLab.String(),
+				RefreshGroup:             new(singleflight.Group),
+			}},
+		})
+		_ = coderdtest.CreateFirstUser(t, client)
+
+		resp := coderdtest.RequestExternalAuthCallback(t, "gitlab", client)
+		require.Equal(t, http.StatusTemporaryRedirect, resp.StatusCode)
+		require.Zero(t, validations.Load(), "this provider type cannot name the account")
 	})
 
 	t.Run("ValidateURL", func(t *testing.T) {

@@ -683,7 +683,7 @@ func (c *Config) ValidateToken(ctx context.Context, token *oauth2.Token) (bool, 
 	}
 
 	var user *codersdk.ExternalAuthUser
-	if c.Type == string(codersdk.EnhancedExternalAuthProviderGitHub) {
+	if c.ReportsUser() {
 		var ghUser github.User
 		err = json.NewDecoder(res.Body).Decode(&ghUser)
 		if err == nil {
@@ -698,6 +698,12 @@ func (c *Config) ValidateToken(ctx context.Context, token *oauth2.Token) (bool, 
 	}
 
 	return true, user, nil
+}
+
+// ReportsUser reports whether ValidateToken can return the user that owns a
+// token. Only GitHub's validate response is read for one.
+func (c *Config) ReportsUser() bool {
+	return c.Type == string(codersdk.EnhancedExternalAuthProviderGitHub)
 }
 
 // rateLimitLogInterval is the minimum time between rate-limited validation

@@ -126,15 +126,14 @@ func (api *API) readExternalAuthLink(w http.ResponseWriter, r *http.Request, use
 		httpapi.Write(ctx, w, http.StatusOK, res)
 		return
 	}
-	// An expired token that can be refreshed is still a working link.
+	// An expired token that can be refreshed is still a working link. A
+	// failed refresh keeps the expired token, which reads as unauthenticated.
 	if !link.OAuthToken().Valid() {
-		link, err = config.RefreshToken(ctx, api.Database, link)
-		if err != nil && !externalauth.IsInvalidTokenError(err) {
-			httpapi.Write(ctx, w, http.StatusInternalServerError, codersdk.Response{
-				Message: "Failed to refresh external auth token.",
-				Detail:  err.Error(),
-			})
-			return
+		refreshed, err := config.RefreshToken(ctx, api.Database, link)
+		if err != nil {
+			api.Logger.Debug(ctx, "refresh external auth token", slog.Error(err))
+		} else {
+			link = refreshed
 		}
 	}
 	var eg errgroup.Group
@@ -638,6 +637,9 @@ type externalAuthLinkAuditFields struct {
 // owns the token, or "" when the provider does not name the account. The
 // link is already saved, so a failure must not fail the request.
 func externalAuthProviderLogin(ctx context.Context, config *externalauth.Config, token *oauth2.Token) string {
+	if !config.ReportsUser() {
+		return ""
+	}
 	_, user, err := config.ValidateToken(ctx, token)
 	if err != nil || user == nil {
 		return ""
