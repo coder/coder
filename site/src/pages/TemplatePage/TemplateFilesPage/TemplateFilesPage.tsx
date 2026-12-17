@@ -10,6 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Loader } from "#/components/Loader/Loader";
+import { linkToTemplate, useLinks } from "#/modules/navigation";
 import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { TemplateFiles } from "#/modules/templates/TemplateFiles/TemplateFiles";
 import { useTemplateLayoutContext } from "#/pages/TemplatePage/TemplateLayout";
@@ -22,6 +23,7 @@ const TemplateFilesPage: React.FC = () => {
 	};
 	const location = useLocation();
 	const navigate = useNavigate();
+	const getLink = useLinks();
 	const locationState = location.state as { justCreated?: boolean } | null;
 	const justCreated = locationState?.justCreated === true;
 
@@ -103,11 +105,11 @@ const TemplateFilesPage: React.FC = () => {
 
 			{shouldDisplayFiles ? (
 				<TemplateFiles
-					organizationName={template.organization_name}
-					templateName={template.name}
-					versionName={activeVersion.name}
 					currentFiles={currentFiles}
 					baseFiles={previousFiles}
+					getEditLink={(filename) =>
+						`${getLink(linkToTemplate(template.organization_name, template.name))}/versions/${activeVersion.name}/edit?path=${filename}`
+					}
 				/>
 			) : !error ? (
 				<Loader />

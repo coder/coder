@@ -101,6 +101,9 @@ const FoundationLayout: React.FC = () => {
 						<TabLink to="." value="overview">
 							Overview
 						</TabLink>
+						<TabLink to="files" value="files">
+							Files
+						</TabLink>
 						{(permissionsQuery.data.canUpdateFoundation ||
 							permissionsQuery.data.canDeleteFoundation) && (
 							<TabLink to="settings" value="settings">

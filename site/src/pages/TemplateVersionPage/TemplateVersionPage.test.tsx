@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
 	renderWithAuth,
 	waitForLoaderToBeRemoved,
@@ -31,19 +32,35 @@ const setup = async () => {
 		() => "a minute ago",
 	);
 
-	renderWithAuth(<TemplateVersionPage />, {
+	const { router } = renderWithAuth(<TemplateVersionPage />, {
 		route: `/templates/${TEMPLATE_NAME}/versions/${VERSION_NAME}`,
 		path: "/templates/:template/versions/:version",
+		extraRoutes: [
+			{ path: "/templates/:template/versions/:version/edit", element: <div /> },
+		],
 	});
 	await waitForLoaderToBeRemoved();
+	return router;
 };
 
 describe("TemplateVersionPage", () => {
-	beforeEach(setup);
-
-	it("shows files", () => {
+	it("shows files", async () => {
+		await setup();
 		const files = screen.getByTestId("template-files-content");
 		expect(within(files).getByText(TERRAFORM_FILENAME)).toBeInTheDocument();
 		expect(within(files).getByText(README_FILENAME)).toBeInTheDocument();
+	});
+
+	it("opens the edit page of a file", async () => {
+		const router = await setup();
+		const files = screen.getByTestId("template-files-content");
+		const [, readmeEditLink] = within(files).getAllByRole("link", {
+			name: "Edit",
+		});
+		await userEvent.click(readmeEditLink);
+		expect(router.state.location).toMatchObject({
+			pathname: `/templates/${TEMPLATE_NAME}/versions/${VERSION_NAME}/edit`,
+			search: `?path=${README_FILENAME}`,
+		});
 	});
 });

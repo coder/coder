@@ -18,6 +18,8 @@ const meta: Meta<typeof TemplateFiles> = {
 	args: {
 		currentFiles: exampleFiles,
 		baseFiles: exampleFiles,
+		getEditLink: (filename) =>
+			`/templates/docker/versions/v1/edit?path=${filename}`,
 	},
 };
 

@@ -18,6 +18,17 @@ export const latestFoundationVersionId = (
 	return foundation.latest_version_id;
 };
 
+/**
+ * The version a page shows: the one the URL names (its name or ID), else the
+ * latest.
+ */
+export const selectedFoundationVersionNameOrId = (
+	foundation: Foundation,
+	requested: string | null,
+): string | undefined => {
+	return requested || latestFoundationVersionId(foundation);
+};
+
 /** Whether the latest version is not the version of the applied build. */
 export const hasUnappliedVersion = (
 	foundation: Foundation,

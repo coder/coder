@@ -4,6 +4,7 @@ import {
 	type FoundationPermissions,
 	foundationPermissionChecks,
 } from "#/modules/permissions/foundations";
+import type { TemplateVersionFiles } from "#/utils/templateVersion";
 import {
 	MockOrganization,
 	MockProvisionerJob,
@@ -33,7 +34,8 @@ const mockFoundationJob: TypesGen.ProvisionerJob = {
 	},
 };
 
-const mockFirstVersion: TypesGen.FoundationVersion = {
+/** Version 1 of `MockFoundation`, the version of Apply #12. */
+export const MockFoundationFirstVersion: TypesGen.FoundationVersion = {
 	id: "test-foundation-version-1",
 	foundation_id: foundationId,
 	version_number: 1,
@@ -60,8 +62,8 @@ export const MockFoundationVersion: TypesGen.FoundationVersion = {
 export const MockFoundationApplyBuild: TypesGen.FoundationBuild = {
 	id: "test-foundation-build-12",
 	foundation_id: foundationId,
-	foundation_version_id: mockFirstVersion.id,
-	foundation_version_name: mockFirstVersion.name,
+	foundation_version_id: MockFoundationFirstVersion.id,
+	foundation_version_name: MockFoundationFirstVersion.name,
 	build_number: 12,
 	action: "apply",
 	initiator_id: MockUserOwner.id,
@@ -232,6 +234,7 @@ export const MockNetworkFoundation: TypesGen.Foundation = {
 	outputs: undefined,
 	templates: undefined,
 };
+
 /** Every check on the foundations of the organization allowed. */
 export const MockFoundationPermissions: FoundationPermissions = {
 	canUpdateFoundation: true,
@@ -255,4 +258,50 @@ export const MockUnprotectedFoundation: TypesGen.Foundation = {
 export const MockFoundationWithoutVersion: TypesGen.Foundation = {
 	...MockNeverAppliedFoundation,
 	latest_version_id: undefined,
+};
+
+/** The text files of `MockFoundationVersion`. */
+export const MockFoundationFiles: TemplateVersionFiles = {
+	"main.tf": `locals {
+  cluster_endpoint = "https://cluster.example.com:6443"
+}
+
+resource "kubernetes_namespace" "workspaces" {
+  metadata {
+    name = "coder-workspaces"
+  }
+}
+
+resource "kubernetes_network_policy" "egress" {
+  metadata {
+    name      = "egress"
+    namespace = kubernetes_namespace.workspaces.metadata[0].name
+  }
+
+  spec {
+    pod_selector {}
+    policy_types = ["Egress"]
+  }
+}
+
+resource "kubernetes_secret" "registry" {
+  metadata {
+    name      = "registry"
+    namespace = kubernetes_namespace.workspaces.metadata[0].name
+  }
+}
+`,
+	"outputs.tf": `output "namespace" {
+  value = kubernetes_namespace.workspaces.metadata[0].name
+}
+
+output "cluster_endpoint" {
+  value = local.cluster_endpoint
+}
+
+output "registry_token" {
+  value     = kubernetes_secret.registry.data["token"]
+  sensitive = true
+}
+`,
 };

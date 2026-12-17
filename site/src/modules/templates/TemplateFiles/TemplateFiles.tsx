@@ -4,32 +4,26 @@ import { EditIcon } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { Link as RouterLink } from "react-router";
 import { SyntaxHighlighter } from "#/components/SyntaxHighlighter/SyntaxHighlighter";
-import { linkToTemplate, useLinks } from "#/modules/navigation";
 import type { FileTree } from "#/utils/filetree";
 import type { TemplateVersionFiles } from "#/utils/templateVersion";
 import { getTemplateFileIcon } from "./TemplateFileIcon";
 import { TemplateFileTree } from "./TemplateFileTree";
 
 type TemplateFilesProps = {
-	organizationName: string;
-	templateName: string;
-	versionName: string;
 	currentFiles: TemplateVersionFiles;
 	/**
 	 * Files used to compare with current files
 	 */
 	baseFiles?: TemplateVersionFiles;
+	/** The link to edit a file. Without it, files show no edit link. */
+	getEditLink?: (filename: string) => string;
 };
 
 export const TemplateFiles: React.FC<TemplateFilesProps> = ({
-	organizationName,
-	templateName,
-	versionName,
 	currentFiles,
 	baseFiles,
+	getEditLink,
 }) => {
-	const getLink = useLinks();
-
 	const fileInfo = useCallback(
 		(filename: string) => {
 			const value = currentFiles[filename].trim();
@@ -53,10 +47,6 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 		}
 		return tree;
 	}, [fileInfo, currentFiles]);
-
-	const versionLink = `${getLink(
-		linkToTemplate(organizationName, templateName),
-	)}/versions/${versionName}`;
 
 	return (
 		<div>
@@ -115,15 +105,17 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 											</span>
 										</div>
 
-										<div className="ml-auto">
-											<RouterLink
-												to={`${versionLink}/edit?path=${filename}`}
-												className="flex items-center gap-1 text-sm no-underline text-content-secondary hover:text-content-primary"
-											>
-												<EditIcon className="text-inherit size-icon-xs" />
-												Edit
-											</RouterLink>
-										</div>
+										{getEditLink && (
+											<div className="ml-auto">
+												<RouterLink
+													to={getEditLink(filename)}
+													className="flex items-center gap-1 text-sm no-underline text-content-secondary hover:text-content-primary"
+												>
+													<EditIcon className="text-inherit size-icon-xs" />
+													Edit
+												</RouterLink>
+											</div>
+										)}
 									</header>
 									<SyntaxHighlighter
 										filename={filename}

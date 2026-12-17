@@ -1,4 +1,9 @@
-import { mutationOptions, type QueryClient, queryOptions } from "react-query";
+import {
+	infiniteQueryOptions,
+	mutationOptions,
+	type QueryClient,
+	queryOptions,
+} from "react-query";
 import { API } from "#/api/api";
 import { getErrorStatus } from "#/api/errors";
 import type {
@@ -13,6 +18,7 @@ import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildSt
 const buildPollInterval = 5_000;
 const overviewBuildsPollInterval = 30_000;
 const buildsPageSize = 25;
+const versionsPageSize = 25;
 
 /** Whether a read failed because the resource is gone or out of reach. */
 const isRefusedRead = (error: unknown) => {
@@ -262,6 +268,28 @@ export const overviewFoundationBuilds = (
 		refetchInterval: ({ state }) =>
 			isRefusedRead(state.error) ? false : overviewBuildsPollInterval,
 		refetchOnWindowFocus: true,
+	});
+
+/** The key of the pages of a foundation's versions. */
+export const foundationVersionsKey = (
+	organization: string,
+	foundation: string,
+) => [...foundationKey(organization, foundation), "versions"] as const;
+
+/** Reads a foundation's versions, newest first, a page at a time. */
+export const foundationVersions = (organization: string, foundation: string) =>
+	infiniteQueryOptions({
+		queryKey: foundationVersionsKey(organization, foundation),
+		queryFn: ({ pageParam }) =>
+			API.experimental.getFoundationVersions(organization, foundation, {
+				limit: versionsPageSize,
+				offset: pageParam,
+			}),
+		initialPageParam: 0,
+		getNextPageParam: (lastPage, pages) =>
+			lastPage.length < versionsPageSize
+				? undefined
+				: pages.length * versionsPageSize,
 	});
 
 /**

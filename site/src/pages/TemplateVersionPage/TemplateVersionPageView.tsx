@@ -116,11 +116,11 @@ export const TemplateVersionPageView: React.FC<
 
 						{canUpdateTemplate && currentFiles && (
 							<TemplateFiles
-								organizationName={organizationName}
-								templateName={templateName}
-								versionName={versionName}
 								currentFiles={currentFiles}
 								baseFiles={baseFiles}
+								getEditLink={(filename) =>
+									`${templateLink}/versions/${versionName}/edit?path=${filename}`
+								}
 							/>
 						)}
 					</>

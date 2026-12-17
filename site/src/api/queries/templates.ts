@@ -340,9 +340,13 @@ export const resources = (versionId: string) => {
 	};
 };
 
+/** The key of the text files of an archive. */
+export const templateFilesKey = (fileId: string) =>
+	["templateFiles", fileId] as const;
+
 export const templateFiles = (fileId: string) => {
 	return {
-		queryKey: ["templateFiles", fileId],
+		queryKey: templateFilesKey(fileId),
 		queryFn: async () => {
 			const tarFile = await API.getFile(fileId);
 			return getTemplateVersionFiles(tarFile);
