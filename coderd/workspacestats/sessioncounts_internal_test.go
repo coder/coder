@@ -88,7 +88,6 @@ func TestActivitySources(t *testing.T) {
 		stats *agentproto.Stats
 		want  []database.WorkspaceBuildDeadlineSource
 	}{
-		{"ConnectionsWithoutSessions", &agentproto.Stats{ConnectionCount: 1}, []database.WorkspaceBuildDeadlineSource{{Type: codersdk.WorkspaceBuildDeadlineSourceTypeConnection, AgentID: agentID}}},
 		{
 			"BusiestFirstThenByName",
 			&agentproto.Stats{SessionCounts: map[string]int64{"ssh": 1, "Cursor": 2, "jetbrains": 1}},

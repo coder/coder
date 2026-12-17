@@ -2,7 +2,6 @@ package migrations_test
 
 import (
 	"database/sql"
-	"os"
 	"testing"
 	"time"
 
@@ -15,15 +14,7 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestMigration000661WorkspaceBuildDeadlineReason(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.SkipNow()
-	}
-
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 660)
-
+func testMigration000661WorkspaceBuildDeadlineReason(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	db := database.New(sqlDB)
 	org, err := db.GetDefaultOrganization(ctx)
@@ -52,38 +43,18 @@ func TestMigration000661WorkspaceBuildDeadlineReason(t *testing.T) {
 		buildID, workspace.ID, version.ID, user.ID, job.ID, deadline)
 	require.NoError(t, err)
 
-	migration, err := os.ReadFile("000661_workspace_build_deadline_reason.up.sql")
+	v, _, err := next()
 	require.NoError(t, err)
-	_, err = sqlDB.ExecContext(ctx, string(migration))
+	require.Equal(t, uint(661), v)
+
+	// A previous server can still extend the original deadline without attribution.
+	var got time.Time
+	var empty bool
+	err = sqlDB.QueryRowContext(ctx, `UPDATE workspace_builds
+		SET deadline = deadline + interval '1 hour', updated_at = NOW() WHERE id = $1
+		RETURNING deadline, deadline_reason IS NULL AND deadline_changed_at IS NULL
+			AND deadline_changed_by IS NULL AND deadline_sources = '[]'::jsonb`, buildID).Scan(&got, &empty)
 	require.NoError(t, err)
-
-	type snapshot struct {
-		Deadline  time.Time
-		Reason    sql.NullString
-		ChangedAt sql.NullTime
-		ChangedBy uuid.NullUUID
-		Sources   string
-	}
-	get := func() snapshot {
-		var got snapshot
-		err := sqlDB.QueryRowContext(ctx, `SELECT deadline, deadline_reason, deadline_changed_at,
-			deadline_changed_by, deadline_sources::text
-			FROM workspace_builds WHERE id = $1`, buildID).Scan(&got.Deadline, &got.Reason, &got.ChangedAt, &got.ChangedBy, &got.Sources)
-		require.NoError(t, err)
-		return got
-	}
-
-	// THEN: The build has an unknown snapshot without a time, and its
-	// deadline is unchanged.
-	got := get()
-	require.True(t, deadline.Equal(got.Deadline), "deadline changed from %s to %s", deadline, got.Deadline)
-	require.Equal(t, snapshot{Deadline: got.Deadline, Sources: "[]"}, got)
-
-	// WHEN: A previous server changes the deadline without a snapshot.
-	_, err = sqlDB.ExecContext(ctx, `UPDATE workspace_builds SET deadline = deadline + interval '1 hour', updated_at = NOW() WHERE id = $1`, buildID)
-	require.NoError(t, err)
-
-	// THEN: The deadline changes without a recorded reason or time.
-	got.Deadline = got.Deadline.Add(time.Hour)
-	require.Equal(t, got, get())
+	require.Equal(t, deadline.Add(time.Hour), got.UTC())
+	require.True(t, empty, "a legacy build must not have an invented explanation")
 }

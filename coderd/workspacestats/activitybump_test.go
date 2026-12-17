@@ -325,35 +325,19 @@ func insertPrevWorkspaceBuild(t *testing.T, db database.Store, orgID, tvID, work
 	})
 }
 
-func TestActivityBumpWorkspaceSources(t *testing.T) {
+func TestActivityBumpWorkspaceInvalidDuplicate(t *testing.T) {
 	t.Parallel()
 
 	db, _ := dbtestutil.NewDB(t)
 	sink := testutil.NewFakeSink(t)
-	workspaceID, agent1, agent2 := uuid.New(), uuid.New(), uuid.New()
-	app1, app2 := uuid.New(), uuid.New()
-
-	cursor := database.WorkspaceBuildDeadlineSource{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "cursor", AgentID: agent1}
-	want := database.WorkspaceBuildDeadlineSources{
-		cursor,
-		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "codium", AgentID: agent1},
-		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "vscodium", AgentID: agent1},
-		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "cursor", AgentID: agent2},
-		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp, AppID: app1, AgentID: agent1, DisplayName: "App"},
-		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp, AppID: app2, AgentID: agent1, DisplayName: "App"},
+	app := database.WorkspaceBuildDeadlineSource{
+		Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp,
+		AppID: uuid.New(), AgentID: uuid.New(), DisplayName: "App",
 	}
-	duplicateApp := want[5]
-	duplicateApp.DisplayName = "Changed label"
-	value, err := append(want, cursor, duplicateApp).Value()
-	require.NoError(t, err)
-	var got database.WorkspaceBuildDeadlineSources
-	require.NoError(t, got.Scan(value))
-	require.Equal(t, want, got)
-
-	// An invalid duplicate must fail the bump, not disappear during deduplication.
-	duplicateApp.DisplayName = ""
-	workspacestats.ActivityBumpWorkspace(testutil.Context(t, testutil.WaitShort), slog.Make(sink), db, workspaceID, time.Time{},
-		workspacestats.ActivityBumpReasonWorkspaceStats, want[5], duplicateApp)
+	invalid := app
+	invalid.DisplayName = ""
+	workspacestats.ActivityBumpWorkspace(testutil.Context(t, testutil.WaitShort), slog.Make(sink), db, uuid.New(), time.Time{},
+		workspacestats.ActivityBumpReasonWorkspaceStats, app, invalid)
 
 	errs := sink.Entries(func(e slog.SinkEntry) bool { return e.Level == slog.LevelError })
 	require.Len(t, errs, 1)

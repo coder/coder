@@ -411,6 +411,7 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000635ChatModelOverrideComputerUse", 635, testMigration000635ChatModelOverrideComputerUse},
 		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
 		{"Migration000656AIModelConfigCustomRoles", 656, testMigration000656AIModelConfigCustomRoles},
+		{"Migration000661WorkspaceBuildDeadlineReason", 661, testMigration000661WorkspaceBuildDeadlineReason},
 	}
 	for _, step := range steps {
 		stepTo(step.version - 1)
