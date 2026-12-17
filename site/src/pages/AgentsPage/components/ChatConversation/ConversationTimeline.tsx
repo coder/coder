@@ -673,6 +673,26 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				? askUserQuestionResponseTextByToolId
 				: undefined;
 
+		const getRowEnvironment = (row: TimelineRow) => ({
+			organizationId,
+			subagentTitles,
+			subagentVariants,
+			urlTransform,
+			mcpServers,
+			...(row.type === "live"
+				? { subagentStatusOverrides, hasUserResponseAfterAskQuestion: false }
+				: {
+						showDesktopPreviews,
+						onImplementPlan,
+						onSendAskUserQuestionResponse,
+						isChatCompleted,
+						latestAskUserQuestionToolId,
+						askUserQuestionResponseTextByToolId:
+							historicalAskUserQuestionResponseTextByToolId,
+						hasUserResponseAfterAskQuestion,
+					}),
+		});
+
 		const renderSlice = (
 			slice: RowSlice,
 			{ inWorkingBlock }: { inWorkingBlock: boolean },
@@ -684,23 +704,16 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				pieceEnd: slice.pieceRange?.end,
 				inWorkingBlock,
 				hideAttachments: collapseSteps && !inWorkingBlock,
+				...getRowEnvironment(row),
 			};
 			if (row.type === "live") {
 				return (
 					<ChatMessageItem
 						key={slice.key}
 						{...sliceProps}
-						organizationId={organizationId}
 						liveStatus={liveStatus}
 						liveBlocks={liveBlocks}
 						liveTools={liveTools}
-						subagentStatusOverrides={
-							showsStreamOutput ? subagentStatusOverrides : undefined
-						}
-						subagentTitles={subagentTitles}
-						subagentVariants={subagentVariants}
-						urlTransform={urlTransform}
-						mcpServers={mcpServers}
 					/>
 				);
 			}
@@ -713,20 +726,10 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				<ChatMessageItem
 					key={slice.key}
 					{...sliceProps}
-					organizationId={organizationId}
 					message={message}
 					parsed={parsed}
 					onEditUserMessage={isUser ? onEditUserMessage : undefined}
 					editingMessageId={editingMessageId}
-					onImplementPlan={onImplementPlan}
-					onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
-					isChatCompleted={isChatCompleted}
-					latestAskUserQuestionToolId={latestAskUserQuestionToolId}
-					askUserQuestionResponseTextByToolId={
-						historicalAskUserQuestionResponseTextByToolId
-					}
-					hasUserResponseAfterAskQuestion={hasUserResponseAfterAskQuestion}
-					urlTransform={urlTransform}
 					// A block's item dims and inerts its slices as a whole.
 					isAfterEditingMessage={
 						!inWorkingBlock && afterEditingMessageIds.has(message.id)
@@ -735,10 +738,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 					hasActiveStream={hasActiveStream}
 					isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
 					isLastMessage={row.isLastMessage}
-					mcpServers={mcpServers}
-					subagentTitles={subagentTitles}
-					subagentVariants={subagentVariants}
-					showDesktopPreviews={showDesktopPreviews}
 					prevUserMessageKey={neighbors?.prevKey}
 					nextUserMessageKey={neighbors?.nextKey}
 					onJumpToUserMessage={isUser ? jumpToUserMessage : undefined}
