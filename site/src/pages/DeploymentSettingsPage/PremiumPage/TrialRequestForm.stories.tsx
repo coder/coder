@@ -51,11 +51,12 @@ export const ValidationErrors: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
+		await userEvent.click(canvas.getByRole("checkbox"));
 		await userEvent.click(
 			canvas.getByRole("button", { name: "Start a trial" }),
 		);
 
-		await canvas.findByText("Please acknowledge the database requirements.");
+		await canvas.findByText("Please enter an email address.");
 	},
 };
 

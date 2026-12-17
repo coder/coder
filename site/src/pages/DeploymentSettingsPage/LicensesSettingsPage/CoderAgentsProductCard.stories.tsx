@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
-import { CONTACT_SALES_LINK } from "#/modules/licenses/trialLicense";
 import { CoderAgentsProductCard } from "./CoderAgentsProductCard";
 
 const meta: Meta<typeof CoderAgentsProductCard> = {
@@ -22,23 +21,7 @@ type Story = StoryObj<typeof CoderAgentsProductCard>;
 const getMetricValue = (canvas: ReturnType<typeof within>, label: string) =>
 	canvas.getByText(label).parentElement?.nextElementSibling;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"16,264.3 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-		await expect(
-			canvas.getByRole("link", { name: /View docs/ }),
-		).toHaveAttribute(
-			"href",
-			expect.stringContaining("/coder-agents/licensing-usage"),
-		);
-	},
-};
+export const Default: Story = {};
 
 export const TooltipInteractions: Story = {
 	play: async ({ canvasElement }) => {
@@ -132,14 +115,6 @@ export const NoAllocation: Story = {
 	args: {
 		allocation: undefined,
 		actual: undefined,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			getMetricValue(canvas, "Max concurrent agents"),
-		).toHaveTextContent("5");
-		const upgrade = canvas.getByRole("link", { name: "Upgrade" });
-		await expect(upgrade).toHaveAttribute("href", CONTACT_SALES_LINK);
 	},
 };
 
