@@ -13,7 +13,7 @@ Your template decides which apps appear on the workspace page, so start with the
 
 | Tool                                                                       | Runs where                                  | Needs                                                           | Page                                              |
 |----------------------------------------------------------------------------|---------------------------------------------|-----------------------------------------------------------------|---------------------------------------------------|
-| Coder Desktop                                                              | Your computer (macOS or Windows)            | The Coder Desktop app and administrator rights on your computer | [Coder Desktop](../desktop/index.md)              |
+| Coder Desktop                                                              | Your computer (macOS or Windows)            | The Coder Desktop app and administrator rights on your computer | [Coder Desktop](./desktop/index.md)               |
 | SSH                                                                        | Your terminal                               | The `coder` CLI                                                 | [SSH](./ssh.md)                                   |
 | Web terminal                                                               | Your browser                                | Nothing                                                         | [Web terminal](./web-terminal.md)                 |
 | VS Code and VS Code-based editors (Grok Build, Devin Desktop, Antigravity) | Your computer                               | The editor and the Coder extension                              | [VS Code-based editors](./ides/vscode-based.md)   |
@@ -31,7 +31,7 @@ Deployment operators can learn how connection types affect performance in [Plan 
 
 ## Coder Desktop
 
-[Coder Desktop](../desktop/index.md) is a native app that connects your computer to your workspaces through a virtual private network (VPN) tunnel.
+[Coder Desktop](./desktop/index.md) is a native app that connects your computer to your workspaces through a virtual private network (VPN) tunnel.
 Every workspace gets a hostname, such as `my-workspace.coder`, that works with any SSH client, browser, or IDE, and every port in the workspace is forwarded for you.
 It also syncs files between a local directory and your workspace.
 

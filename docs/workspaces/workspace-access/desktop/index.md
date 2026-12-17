@@ -10,7 +10,7 @@ Connect to workspace services using simple hostnames like `myworkspace.coder`, l
 > [!TIP]
 > Coder Desktop provides **automatic port forwarding** to every service running in your workspace.
 > Any port your application listens on is instantly accessible at `workspace-name.coder:PORT` with no manual setup required.
-> For a comparison of all port forwarding methods, refer to [Ports and port forwarding](../workspace-access/port-forwarding.md).
+> For a comparison of all port forwarding methods, refer to [Ports and port forwarding](../port-forwarding.md).
 
 ## What you'll need
 
@@ -104,7 +104,7 @@ You might need to select **^** to show hidden icons.
 <a id="administrator-configuration"></a>
 <a id="disable-automatic-updates"></a>
 
-Your administrator can manage Coder Desktop settings, such as automatic updates, on managed devices, as described in [Coder Desktop administration](../../admin/integrations/coder-desktop.md).
+Your administrator can manage Coder Desktop settings, such as automatic updates, on managed devices, as described in [Coder Desktop administration](../../../admin/integrations/coder-desktop.md).
 
 <a id="testing-your-connection"></a>
 
@@ -365,4 +365,4 @@ If you encounter issues not covered here:
 ## Next steps
 
 - [Coder Connect and file sync](./desktop-connect-sync.md)
-- [Compare port forwarding methods](../workspace-access/port-forwarding.md)
+- [Compare port forwarding methods](../port-forwarding.md)

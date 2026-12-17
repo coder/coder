@@ -1,7 +1,7 @@
 title: Connect to a workspace
 path: ./index.md
 children:
-  - folder: ../desktop
+  - folder: desktop
   - title: SSH
     path: ./ssh.md
   - title: Web terminal

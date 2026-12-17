@@ -9,7 +9,7 @@ Use Coder Desktop to work on your workspaces and files as though they're on your
 
 While active, Coder Connect lists the workspaces you own and configures your system to connect to them over private IPv6 addresses and custom hostnames ending in `.coder`.
 
-![Coder Desktop list of workspaces](../../images/user-guides/desktop/coder-desktop-workspaces.png)
+![Coder Desktop list of workspaces](../../../images/user-guides/desktop/coder-desktop-workspaces.png)
 
 To copy the `.coder` hostname of a workspace agent, select the copy icon beside it.
 
@@ -27,7 +27,7 @@ For example, you can access a web server on port `8080` by visiting `http://your
 This works for all Transmission Control Protocol (TCP) ports.
 Start a service in your workspace and access it immediately from your local machine at `http://your-workspace.coder:PORT`.
 
-For other port forwarding methods (CLI, dashboard, SSH), refer to [Ports and port forwarding](../workspace-access/port-forwarding.md).
+For other port forwarding methods (CLI, dashboard, SSH), refer to [Ports and port forwarding](../port-forwarding.md).
 
 ### Ping your workspace
 
@@ -62,15 +62,15 @@ You can work offline, add screenshots to documentation, or use local development
 
 1. In the Coder Desktop app, select **File sync**.
 
-   ![Coder Desktop File Sync screen](../../images/user-guides/desktop/coder-desktop-file-sync.png)
+   ![Coder Desktop File Sync screen](../../../images/user-guides/desktop/coder-desktop-file-sync.png)
 
 1. Select the **+** in the corner to select the local path, workspace, and remote path, then select **Add**:
 
-   ![Coder Desktop File Sync add paths](../../images/user-guides/desktop/coder-desktop-file-sync-add.png)
+   ![Coder Desktop File Sync add paths](../../../images/user-guides/desktop/coder-desktop-file-sync-add.png)
 
 1. File sync clones your workspace directory to your local directory, then watches for changes:
 
-   ![Coder Desktop File Sync watching](../../images/user-guides/desktop/coder-desktop-file-sync-watching.png)
+   ![Coder Desktop File Sync watching](../../../images/user-guides/desktop/coder-desktop-file-sync-watching.png)
 
    For more information about the current status, hover your mouse over the status.
 
@@ -89,7 +89,7 @@ File sync shows a `Conflicts` status when it detects conflicting files.
 
 You can hover your mouse over the status for the list of conflicts:
 
-![Desktop file sync conflicts mouseover](../../images/user-guides/desktop/coder-desktop-file-sync-conflicts-mouseover.png)
+![Desktop file sync conflicts mouseover](../../../images/user-guides/desktop/coder-desktop-file-sync-conflicts-mouseover.png)
 
 If you encounter a synchronization conflict, delete the conflicting file that contains changes you don't want to keep.
 
@@ -117,7 +117,7 @@ Even though the browser displays a warning about an insecure connection without 
 
    If you need to enter multiple URLs, use a comma to separate them.
 
-   ![Google Chrome insecure origin settings](../../images/user-guides/desktop/chrome-insecure-origin.png)
+   ![Google Chrome insecure origin settings](../../../images/user-guides/desktop/chrome-insecure-origin.png)
 
 1. Make sure that the dropdown to the right of the text field is set to **Enabled**.
 
@@ -146,7 +146,7 @@ Even though the browser displays a warning about an insecure connection without 
 
 1. Select the tick icon.
 
-   ![Firefox insecure origin settings](../../images/user-guides/desktop/firefox-insecure-origin.png)
+   ![Firefox insecure origin settings](../../../images/user-guides/desktop/firefox-insecure-origin.png)
 
 1. Web apps on the configured hostnames now work in a secure context, without a restart.
 

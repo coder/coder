@@ -1770,6 +1770,22 @@
     "destination": "workspaces/workspace-access/agent-apps/claude-desktop"
   },
   {
+    "source": "workspaces/desktop",
+    "destination": "workspaces/workspace-access/desktop"
+  },
+  {
+    "source": "workspaces/desktop/*",
+    "destination": "workspaces/workspace-access/desktop/*"
+  },
+  {
+    "source": "user-guides/desktop",
+    "destination": "workspaces/workspace-access/desktop"
+  },
+  {
+    "source": "user-guides/desktop/*",
+    "destination": "workspaces/workspace-access/desktop/*"
+  },
+  {
     "source": "user-guides",
     "destination": "workspaces"
   },

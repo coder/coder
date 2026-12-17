@@ -23,11 +23,11 @@ Coder Desktop and `coder port-forward` are usually faster than the dashboard, wh
 > [!TIP]
 > Coder Desktop is the recommended way to reach workspace ports.
 
-[Coder Desktop](../desktop/index.md) creates a VPN tunnel that forwards every port in your workspace.
+[Coder Desktop](./desktop/index.md) creates a VPN tunnel that forwards every port in your workspace.
 Any service that listens on a port is available at `<workspace-name>.coder:<port>` on your local machine, with no extra commands.
 
 Install Coder Desktop, turn on **Coder Connect**, and open `http://<workspace-name>.coder:<port>` in your browser.
-For details, refer to [Coder Connect and file sync](../desktop/desktop-connect-sync.md).
+For details, refer to [Coder Connect and file sync](./desktop/desktop-connect-sync.md).
 
 <a id="the-coder-port-forward-command"></a>
 

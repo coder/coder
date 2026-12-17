@@ -24,7 +24,7 @@ Your workspace must have RDP turned on.
 
 #### Coder Desktop
 
-1. In [Coder Desktop](../desktop/index.md), turn on **Coder Connect**.
+1. In [Coder Desktop](./desktop/index.md), turn on **Coder Connect**.
 1. In your RDP client, connect to `<workspace-name>.coder`.
 
 If your template includes the RDP Desktop button, select it on the workspace page to open an RDP session in one click.
@@ -92,7 +92,7 @@ You can connect with the [Amazon DCV desktop client](https://docs.aws.amazon.com
 
 #### Coder Desktop
 
-1. In [Coder Desktop](../desktop/index.md), turn on **Coder Connect**.
+1. In [Coder Desktop](./desktop/index.md), turn on **Coder Connect**.
 1. In the DCV client, connect to `<workspace-name>.coder:8443`.
 
 #### CLI
@@ -130,7 +130,7 @@ Install a VNC client on your local machine, for example [TigerVNC](https://tiger
 
 #### Coder Desktop
 
-1. In [Coder Desktop](../desktop/index.md), turn on **Coder Connect**.
+1. In [Coder Desktop](./desktop/index.md), turn on **Coder Connect**.
 1. In your VNC client, connect to `<workspace-name>.coder:5900`.
 
 #### CLI

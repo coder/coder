@@ -112,7 +112,7 @@ For more about sharing, refer to [Shared workspaces](../shared-workspaces.md).
 
 By default, `coder config-ssh` writes one wildcard block that matches every host that ends in `.coder`.
 New workspaces work right away, so you only need to run the command again when you change its options or move the `coder` binary.
-The block runs `coder ssh` as a proxy, and skips the proxy when [Coder Desktop](../desktop/index.md) already connects you to the workspace.
+The block runs `coder ssh` as a proxy, and skips the proxy when [Coder Desktop](./desktop/index.md) already connects you to the workspace.
 
 ### Hostnames
 
@@ -297,5 +297,5 @@ For more checks, refer to [Troubleshoot workspaces](../troubleshooting.md).
 
 - [`coder ssh` reference](../../reference/cli/ssh.md)
 - [`coder config-ssh` reference](../../reference/cli/config-ssh.md)
-- [Coder Desktop](../desktop/index.md), which gives every workspace a hostname without SSH configuration
+- [Coder Desktop](./desktop/index.md), which gives every workspace a hostname without SSH configuration
 - [Ports and port forwarding](./port-forwarding.md)

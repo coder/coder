@@ -28,7 +28,7 @@ Refer to [Templates](../templates/index.md) or [Administration](../admin/index.m
 | Web terminal                            | Browser                         | Nothing to install                        | [Web terminal](./workspace-access/web-terminal.md)               |
 | code-server and other web-based editors | Browser                         | An app that your template adds            | [Web-based editors](./workspace-access/ides/web-ides.md)         |
 | Remote desktop                          | Desktop client or browser       | A desktop that your template adds         | [Remote desktops](./workspace-access/remote-desktops.md)         |
-| Coder Desktop                           | Desktop app (macOS and Windows) | Coder Desktop                             | [Coder Desktop](./desktop/index.md)                              |
+| Coder Desktop                           | Desktop app (macOS and Windows) | Coder Desktop                             | [Coder Desktop](./workspace-access/desktop/index.md)             |
 
 For every option, including Zed, Emacs, and agent apps such as Claude Desktop, refer to [Connect to a workspace](./workspace-access/index.md).
 

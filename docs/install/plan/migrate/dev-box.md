@@ -223,7 +223,7 @@ The starter template includes the [Windows RDP](https://registry.coder.com/modul
 
 - **Web RDP**: opens an RDP session in the browser.
   It needs the wildcard access URL from [Step 2](#step-2-deploy-the-coder-control-plane).
-- **RDP Desktop**: opens the session in a desktop RDP client through [Coder Desktop](../../../workspaces/desktop/index.md).
+- **RDP Desktop**: opens the session in a desktop RDP client through [Coder Desktop](../../../workspaces/workspace-access/desktop/index.md).
 
 Developers without Coder Desktop can forward the RDP port with `coder port-forward` and connect with any RDP client.
 Refer to [Remote desktops](../../../workspaces/workspace-access/remote-desktops.md) for each method.

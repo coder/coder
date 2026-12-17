@@ -4,7 +4,7 @@ description: Configure Coder Desktop on managed devices with mobile device manag
 ---
 
 Organizations that manage Coder Desktop installs can configure the app with mobile device management (MDM) or group policy.
-For how developers install and use Coder Desktop, refer to [Coder Desktop](../../workspaces/desktop/index.md).
+For how developers install and use Coder Desktop, refer to [Coder Desktop](../../workspaces/workspace-access/desktop/index.md).
 
 ## Disable automatic updates
 

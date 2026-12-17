@@ -547,7 +547,10 @@ export const InstallCoderDesktopMacOS: Story = {
 				const menu = await openDropdown(canvasElement);
 				expect(
 					menu.getByRole("menuitem", { name: "Install Coder Desktop" }),
-				).toHaveAttribute("href", "https://coder.com/docs/user-guides/desktop");
+				).toHaveAttribute(
+					"href",
+					"https://coder.com/docs/workspaces/workspace-access/desktop",
+				);
 				expect(
 					menu.getByRole("menuitem", { name: "Install CLI" }),
 				).toBeInTheDocument();

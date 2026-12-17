@@ -126,12 +126,12 @@ Refer to the [CLI reference](./cli/index.md).
 ### Coder Connect
 
 The Coder Desktop feature that runs a local tunnel so workspaces are reachable at `workspace-name.coder` hostnames.
-Refer to [Coder Desktop](../workspaces/desktop/index.md).
+Refer to [Coder Desktop](../workspaces/workspace-access/desktop/index.md).
 
 ### Coder Desktop
 
 A native desktop application that connects your machine to your workspaces so you can reach them by hostname and launch apps without configuring the CLI.
-Refer to [Coder Desktop](../workspaces/desktop/index.md).
+Refer to [Coder Desktop](../workspaces/workspace-access/desktop/index.md).
 
 ### Coder extension for VS Code
 

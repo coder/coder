@@ -68,7 +68,7 @@ Editor-specific fixes live on each editor's page:
 
 - [VS Code connection timeouts and reconnects](./workspace-access/ides/vscode-based/vscode.md)
 - [JetBrains IDEs](./workspace-access/ides/jetbrains/index.md)
-- [Coder Desktop](./desktop/index.md)
+- [Coder Desktop](./workspace-access/desktop/index.md)
 - [Web terminal](./workspace-access/web-terminal.md)
 - [Dev containers](./devcontainers/troubleshooting-dev-containers.md)
 
