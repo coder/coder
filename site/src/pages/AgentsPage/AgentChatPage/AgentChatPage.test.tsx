@@ -1,4 +1,3 @@
-import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -39,6 +38,8 @@ import {
 import {
 	MockChatModel,
 	MockChatModelProviderDescriptor,
+	MockChatReasoningModelCatalog,
+	MockChatRecoveryModelCatalog,
 } from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
@@ -58,11 +59,6 @@ import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { server } from "#/testHelpers/server";
 import { MockSkill } from "#/testHelpers/skills";
-import {
-	withAuthProvider,
-	withDashboardProvider,
-	withProxyProvider,
-} from "#/testHelpers/storybook";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import {
 	createMockWebSocket,
@@ -92,7 +88,6 @@ import {
 	savePersistedSidebarTabId,
 } from "../utils/sidebarTabStorage";
 import AgentChatPage from "./AgentChatPage";
-import * as stories from "./AgentChatPage.stories";
 
 const mockProjectChat = { ...MockChat, project_id: "project-1" };
 const mockPullRequestChat = {
@@ -174,24 +169,8 @@ const mockOlderMessages = () =>
 		has_more: true,
 	});
 
-// Keep the test's controllable stream instead of replacing the global WebSocket.
-const {
-	WithMessageHistory,
-	StaleHistoricalModelUsesLocalDefault,
-	DetailQueryError,
-} = composeStories({
-	...stories,
-	default: {
-		...stories.default,
-		decorators: [withAuthProvider, withDashboardProvider, withProxyProvider()],
-	},
-});
-
-const renderChatPage = (
-	chat: Chat,
-	layout = <Outlet context={outletContext} />,
-) =>
-	renderWithAuth(layout, {
+const renderChatPage = (chat: Chat) =>
+	renderWithAuth(<Outlet context={outletContext} />, {
 		path: "/agents",
 		route: `/agents/${chat.id}`,
 		children: [{ path: ":agentId", element: <AgentChatPage /> }],
@@ -2233,24 +2212,9 @@ describe("AgentChatPage", () => {
 	describe("history editing and error recovery", () => {
 		it("only sends reasoning_effort on edit when changed during edit mode", async () => {
 			const publish = mockChatPageApi(MockChat);
-			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
-				models: [
-					{
-						...MockChatModel,
-						id: MockChat.last_model_config_id,
-						organization_id: MockChat.organization_id,
-						display_name: "GPT-4o",
-						is_default: true,
-						model_config: {
-							reasoning_effort: { default: "medium", max: "high" },
-						},
-						reasoning_efforts: ["low", "medium", "high"],
-						default_reasoning_effort: "medium",
-					},
-				],
-				providers: [MockChatModelProviderDescriptor],
-				unsupported_providers: [],
-			});
+			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue(
+				MockChatReasoningModelCatalog,
+			);
 			const message5: TypesGen.ChatMessage = {
 				...MockChatMessage,
 				id: 5,
@@ -2277,7 +2241,7 @@ describe("AgentChatPage", () => {
 				.mockResolvedValue({ message: message5 });
 
 			const user = userEvent.setup();
-			renderChatPage(MockChat, <WithMessageHistory />);
+			renderChatPage(MockChat);
 
 			const changeReasoningEffort = async (key: string) => {
 				const modelSelector = await screen.findByRole("combobox", {
@@ -2296,6 +2260,9 @@ describe("AgentChatPage", () => {
 			await user.click(screen.getByRole("button", { name: "Save edit" }));
 			await waitFor(() => {
 				expect(editChatMessage).toHaveBeenCalledTimes(1);
+				expect(
+					screen.getByRole("textbox", { name: "Chat message" }),
+				).toBeEnabled();
 			});
 
 			publish([
@@ -2345,7 +2312,6 @@ describe("AgentChatPage", () => {
 
 		it("recovers a stale edited model to a usable local model", async () => {
 			const staleModelId = "stale-model-config";
-			const disabledDefaultModelId = "disabled-default-model-config";
 			const recoveryModelId = "recovery-model-config";
 			const staleChat: Chat = {
 				...MockChat,
@@ -2366,30 +2332,9 @@ describe("AgentChatPage", () => {
 				has_more: false,
 				snapshot_version: 1,
 			});
-			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
-				models: [
-					{
-						...MockChatModel,
-						id: disabledDefaultModelId,
-						organization_id: staleChat.organization_id,
-						model: "gpt-4o",
-						display_name: "Disabled local default",
-						enabled: false,
-						is_default: true,
-					},
-					{
-						...MockChatModel,
-						id: recoveryModelId,
-						organization_id: staleChat.organization_id,
-						model: "gpt-4.1",
-						display_name: "Usable local model",
-						enabled: true,
-						is_default: false,
-					},
-				],
-				providers: [MockChatModelProviderDescriptor],
-				unsupported_providers: [],
-			});
+			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue(
+				MockChatRecoveryModelCatalog,
+			);
 			const editChatMessage = vi
 				.spyOn(API.experimental, "editChatMessage")
 				.mockResolvedValue({
@@ -2403,7 +2348,7 @@ describe("AgentChatPage", () => {
 				});
 
 			const user = userEvent.setup();
-			renderChatPage(staleChat, <StaleHistoricalModelUsesLocalDefault />);
+			renderChatPage(staleChat);
 
 			await user.click(
 				await screen.findByRole("button", { name: "Edit message" }),
@@ -2426,13 +2371,14 @@ describe("AgentChatPage", () => {
 			mockChatPageApi(MockChat);
 			const getChat = vi
 				.spyOn(API.experimental, "getChat")
-				.mockRejectedValueOnce(
-					mockApiError({ message: "Internal server error" }),
-				)
+				.mockRejectedValueOnce({
+					...mockApiError({ message: "Internal server error." }),
+					status: 500,
+				})
 				.mockResolvedValue(MockChat);
 
 			const user = userEvent.setup();
-			const { queryClient } = renderChatPage(MockChat, <DetailQueryError />);
+			const { queryClient } = renderChatPage(MockChat);
 
 			const retry = await screen.findByRole("button", { name: "Try again" });
 			getChat.mockClear();
