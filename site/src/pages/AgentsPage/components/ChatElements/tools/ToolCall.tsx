@@ -482,7 +482,7 @@ type ToolCallRowProps = Omit<ToolCallRootProps, "children"> &
 const keepHeader = (header: React.ReactNode) => header;
 
 /** A tool call row built from parts. */
-const Row: React.FC<ToolCallRowProps> = ({
+const FullRow: React.FC<ToolCallRowProps> = ({
 	iconName,
 	iconUrl,
 	serverName,
@@ -525,6 +525,77 @@ const Row: React.FC<ToolCallRowProps> = ({
 		<Content>{children}</Content>
 	</Root>
 );
+
+const OneLineContext = createContext(false);
+
+/**
+ * Renders the {@link ToolCall.Row}s inside as one line each: the line and its
+ * badges, without the toggle, actions, body, or detail.
+ */
+const OneLine: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+	<OneLineContext value>{children}</OneLineContext>
+);
+
+// The renderer's root className styles the full row, so it does not apply,
+// and the stacked policy badge does not fit one line, so an icon marks it.
+const OneLineRow: React.FC<ToolCallRowProps> = ({
+	iconName,
+	iconUrl,
+	serverName,
+	icon,
+	label,
+	secondaryLabel,
+	duration,
+	showStatus,
+	badges,
+	status,
+	isError,
+	errorMessage,
+}) => {
+	const { hookRewritten } = useContext(ToolPolicyContext);
+	return (
+		<Root
+			status={status}
+			isError={isError}
+			errorMessage={errorMessage}
+			hasContent={false}
+		>
+			<HeaderLayout>
+				<HeaderRow className="min-w-0">
+					<Line
+						iconName={iconName}
+						iconUrl={iconUrl}
+						serverName={serverName}
+						icon={icon}
+						label={label}
+						secondaryLabel={secondaryLabel}
+						duration={duration}
+						showStatus={showStatus}
+					/>
+					{hookRewritten && (
+						<ShieldIcon
+							role="img"
+							aria-label="Modified by policy"
+							className="size-3 shrink-0"
+						/>
+					)}
+				</HeaderRow>
+				<HeaderActions className="empty:hidden">{badges}</HeaderActions>
+			</HeaderLayout>
+		</Root>
+	);
+};
+
+/**
+ * A tool call row built from parts, laid out in full, or as one line inside
+ * {@link ToolCall.OneLine}.
+ */
+const Row: React.FC<ToolCallRowProps> = (props) =>
+	useContext(OneLineContext) ? (
+		<OneLineRow {...props} />
+	) : (
+		<FullRow {...props} />
+	);
 
 type ToolCallErrorDetailProps = {
 	children: string;
@@ -611,6 +682,7 @@ const Scrollable: React.FC<ToolCallScrollableProps> = ({
 export const ToolCall = {
 	Root,
 	Row,
+	OneLine,
 	PolicyProvider,
 	HeaderRow,
 	HeaderButton,
