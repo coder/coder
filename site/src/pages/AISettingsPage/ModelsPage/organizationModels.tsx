@@ -43,8 +43,11 @@ export const useAccessibleModelOrganizations = (
 	return {
 		organizations: accessibleOrganizations,
 		permissionsByOrganization: permissionsQuery.data,
+		// Only the first fetch of each organization blocks the layout. A refetch
+		// of a failed one would otherwise swap the page for a loader on every
+		// mount, and the remounted page would refetch it again.
 		isLoading:
-			queries.some((query) => query.isLoading) || permissionsQuery.isLoading,
+			queries.some((query) => !query.isFetched) || permissionsQuery.isLoading,
 		error: hasData ? null : (requestError ?? null),
 		partialError: hasData ? (requestError ?? null) : null,
 	};
@@ -138,6 +141,26 @@ export const creatableModelOrganizations = (
 		(organization) =>
 			permissionsByOrganization?.[organization.id]?.createChatModelConfigs,
 	);
+
+/**
+ * The organization Add model creates in: the active one when it is listed and
+ * allows it, otherwise the first listed one that does.
+ */
+export const addModelOrganizationFor = (
+	activeOrganization: Organization,
+	activePermissions: OrganizationPermissions | undefined,
+	listedOrganizations: readonly Organization[],
+	permissionsByOrganization?: Readonly<
+		Record<string, OrganizationPermissions | undefined>
+	>,
+): Organization | undefined =>
+	activePermissions?.createChatModelConfigs &&
+	listedOrganizations.some((org) => org.id === activeOrganization.id)
+		? activeOrganization
+		: creatableModelOrganizations(
+				listedOrganizations,
+				permissionsByOrganization,
+			)[0];
 
 const organizationModelSettingsPath = (
 	organization: Organization,

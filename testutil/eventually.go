@@ -19,8 +19,9 @@ import (
 // deadline or timeout set. Eventually will panic if this is not
 // the case in order to avoid potentially waiting forever.
 //
-// condition is not run in a goroutine; use the provided
-// context argument for cancellation if required.
+// condition is checked once immediately, then every tick until it
+// returns true or ctx is done. condition is not run in a goroutine;
+// use the provided context argument for cancellation if required.
 func Eventually(ctx context.Context, t testing.TB, condition func(ctx context.Context) (done bool), tick time.Duration, msgAndArgs ...interface{}) (done bool) {
 	t.Helper()
 
@@ -35,6 +36,13 @@ func Eventually(ctx context.Context, t testing.TB, condition func(ctx context.Co
 			panic("developer error: first argument of msgAndArgs must be a string")
 		}
 		msg = fmt.Sprintf(m, msgAndArgs[1:]...)
+	}
+
+	if !assert.NoError(t, ctx.Err(), msg) {
+		return false
+	}
+	if condition(ctx) {
+		return true
 	}
 
 	ticker := time.NewTicker(tick)

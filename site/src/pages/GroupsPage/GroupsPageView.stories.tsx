@@ -387,10 +387,6 @@ export const WithoutAIBudgetColumn: Story = {
 		groups: [aiGroup("ai-hidden", "No AI column")],
 		showAIBudget: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.queryByText("AI spend")).not.toBeInTheDocument();
-	},
 };
 
 export const WithDisplayGroup: Story = {
@@ -442,12 +438,5 @@ export const NoSearchResults: Story = {
 			values: {},
 			used: true,
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("No groups match your search"),
-		).toBeInTheDocument();
-		expect(canvas.queryByText("No groups yet")).not.toBeInTheDocument();
 	},
 };

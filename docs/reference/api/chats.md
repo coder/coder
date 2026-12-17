@@ -2297,6 +2297,7 @@ Returns every file part in the user-visible user and assistant messages of a cha
 {
   "attachments": [
     {
+      "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "file": {
         "data": "string",
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
@@ -2723,7 +2724,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 `GET /api/v2/chats/{chat}/diff`
 
 Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.
-The `diff` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.
+The `diff` field is empty when the chat tracks no repository or no git provider matches the remote.
+When the chat owner has no usable token for the provider, `diff` is empty and `external_auth_required` is set.
 Set `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.
 
 ### Parameters
@@ -2743,6 +2745,12 @@ Set `origin` and `branch` together to pick one tracked ref, or omit both to use 
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "external_auth_required": {
+    "authenticate_url": "string",
+    "display_icon": "string",
+    "display_name": "string",
+    "provider_id": "string"
+  },
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -5094,6 +5102,7 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
       "computer_use_provider": "anthropic",
       "context_limit": 0,
       "created_at": "2019-08-24T14:15:22Z",
+      "default_reasoning_effort": "string",
       "display_name": "string",
       "enabled": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -5101,7 +5110,10 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
       "model": "string",
       "model_config": {
         "capabilities": {
-          "reasoning": true
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
         },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
@@ -5326,7 +5338,10 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -5503,6 +5518,7 @@ Requires permission to create chat model configurations in the organization. The
   "computer_use_provider": "anthropic",
   "context_limit": 0,
   "created_at": "2019-08-24T14:15:22Z",
+  "default_reasoning_effort": "string",
   "display_name": "string",
   "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -5510,7 +5526,10 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,

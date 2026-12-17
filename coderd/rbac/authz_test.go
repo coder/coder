@@ -3,6 +3,7 @@ package rbac_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -352,6 +353,31 @@ func TestCache(t *testing.T) {
 		// Yields only 1 call to the wrapped Authorizer for that subject
 		rec.AssertActor(t, subj, rec.Pair(action, obj))
 		require.NoError(t, rec.AllAsserted(), "all assertions should have been made")
+	})
+
+	t.Run("ReexpandedBuiltInRoles", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := context.Background()
+		roles := slices.Concat(rbac.SiteBuiltInRoles(), rbac.OrganizationRoles(uuid.New()))
+		for _, role := range roles {
+			rec := &coderdtest.RecordingAuthorizer{
+				Wrapped: &coderdtest.FakeAuthorizer{},
+			}
+			authz := rbac.Cacher(rec)
+			subj, obj, action := coderdtest.RandomRBACSubject(), coderdtest.RandomRBACObject(), coderdtest.RandomRBACAction()
+
+			// Each request expands its subject's roles again. Map iteration
+			// order is random, so a single expansion can match by chance.
+			for range 20 {
+				expanded, err := rbac.RoleByName(role.Identifier)
+				require.NoError(t, err)
+				subj.Roles = rbac.Roles{expanded}
+				_ = authz.Authorize(ctx, subj, action, obj)
+			}
+
+			assert.Equalf(t, 1, len(rec.AllCalls(nil)), "evaluations for role %s", role.Identifier)
+		}
 	})
 
 	t.Run("DontCacheTransientErrors", func(t *testing.T) {

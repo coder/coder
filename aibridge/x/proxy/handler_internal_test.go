@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -848,6 +849,14 @@ func TestForwardingExtraction(t *testing.T) {
 			wantModel:     "gpt-test",
 		},
 		{
+			name:      "ResponsesRequest",
+			provider:  openAIProvider,
+			route:     "/responses",
+			body:      `{"model":"gpt-test","stream":true,"input":"hi"}`,
+			status:    http.StatusOK,
+			wantModel: "gpt-test",
+		},
+		{
 			name:     "InvalidJSON",
 			provider: anthropicProvider,
 			route:    "/v1/messages",
@@ -982,6 +991,88 @@ func TestForwardingExtraction(t *testing.T) {
 				tokens = append(tokens, *usage)
 			}
 			require.Equal(t, tc.wantTokens, tokens)
+		})
+	}
+}
+
+// Extractors get the request scoped logger and context, not the
+// provider's logger, for both the request and response processing.
+// Fragile, but checking logs is simplest to verify that.
+func TestForwardingExtractionUsesRequestLoggerAndContext(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		provider    func(t *testing.T) provider.Provider
+		route       string
+		body        string
+		contentType string
+		wantMessage string
+	}{
+		{
+			name: "Request",
+			provider: func(*testing.T) provider.Provider {
+				return provider.NewOpenAI(config.OpenAI{BaseURL: "https://upstream.example.test"})
+			},
+			route:       "/responses",
+			body:        `{"model":"gpt-test","input":[{"role":"user","content":[{"type":"input_text","text":42}]}]}`,
+			contentType: "application/json",
+			wantMessage: "unexpected input content array element text type: Number",
+		},
+		{
+			name: "Response",
+			provider: func(t *testing.T) provider.Provider {
+				prov, err := provider.NewAnthropic(t.Context(), config.Anthropic{BaseURL: "https://upstream.example.test"}, nil, nil)
+				require.NoError(t, err)
+				return prov
+			},
+			route:       "/v1/messages",
+			body:        `{"model":"claude-test","messages":[{"role":"user","content":"hi"}]}`,
+			wantMessage: "failed to determine response format; using request stream flag",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			prov := tc.provider(t)
+			h := newTestForwardingHandler(t, prov, nil)
+			sink := codertestutil.NewFakeSink(t)
+			h.logger = sink.Logger()
+			rec := &testutil.MockRecorder{}
+			h.recorder = rec
+			h.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				_, err := io.Copy(io.Discard, r.Body)
+				header := http.Header{}
+				if tc.contentType != "" {
+					header.Set("Content-Type", tc.contentType)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(`{}`))}, err
+			})
+			req := requestWithAuth(t, strings.NewReader(tc.body))
+			req.URL.Path = prov.RoutePrefix() + tc.route
+			h.ServeHTTP(httptest.NewRecorder(), req)
+			require.NoError(t, h.inflight.Shutdown(codertestutil.Context(t, codertestutil.WaitLong)))
+
+			starts := rec.RecordedInterceptions()
+			require.Len(t, starts, 1)
+			// path and initiator_id come from the request's logger,
+			// interception_id from its context.
+			wantFields := []slog.Field{
+				slog.F("path", req.URL.Path),
+				slog.F("initiator_id", aibcontext.ActorIDFromContext(req.Context())),
+				slog.F("interception_id", starts[0].ID),
+			}
+			entries := sink.Entries()
+			matches := func(e slog.SinkEntry) bool {
+				if e.Message != tc.wantMessage {
+					return false
+				}
+				for _, field := range wantFields {
+					if !slices.Contains(e.Fields, field) {
+						return false
+					}
+				}
+				return true
+			}
+			require.True(t, slices.ContainsFunc(entries, matches), "no %q entry with fields %v in %v", tc.wantMessage, wantFields, entries)
 		})
 	}
 }

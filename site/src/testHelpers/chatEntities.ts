@@ -7,6 +7,7 @@ import type {
 	ChatContext,
 	ChatContextResource,
 	ChatCost,
+	ChatDiffExternalAuth,
 	ChatDiffStatus,
 	ChatFileMetadata,
 	ChatMessage,
@@ -413,6 +414,13 @@ export const MockChatDiffStatus: ChatDiffStatus = {
 	additions: 1,
 	deletions: 0,
 	changed_files: 1,
+};
+
+export const MockChatDiffExternalAuth: ChatDiffExternalAuth = {
+	provider_id: "github",
+	display_name: "GitHub",
+	display_icon: "/icon/github.svg",
+	authenticate_url: "https://coder.example.com/external-auth/github",
 };
 
 export const MockChatQueuedMessageUnderEdit: ChatQueuedMessage = {

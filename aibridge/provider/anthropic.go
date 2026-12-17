@@ -192,9 +192,9 @@ func (p *Anthropic) CreateInterceptor(_ http.ResponseWriter, r *http.Request, tr
 }
 
 // CreateExtractor serves the messages route.
-func (p *Anthropic) CreateExtractor(path string) extractors.Extractor {
+func (p *Anthropic) CreateExtractor(path string, logger slog.Logger) extractors.Extractor {
 	if path == p.RoutePrefix()+routeMessages {
-		return extractors.NewMessages(p.cfg.Logger)
+		return extractors.NewMessages(logger)
 	}
 	return nil
 }
