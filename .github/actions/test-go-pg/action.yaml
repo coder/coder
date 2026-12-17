@@ -238,7 +238,9 @@ runs:
           export TEST_PACKAGES
         fi
 
-        if [[ ${RUNNER_OS} == Windows ]]; then
+        if [[ ${RUNNER_OS} == Windows && ${HARNESS_NOSAMPLER:-} == true ]]; then
+          make test
+        elif [[ ${RUNNER_OS} == Windows ]]; then
           target="test"
           [[ ${RACE_DETECTION} == true ]] && target=test-race
           export CODER_TEST_PSMODULEPATH_PRESENT="${PSModulePath+present}"

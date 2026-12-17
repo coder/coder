@@ -47,6 +47,7 @@ jobs:
       HARNESS_NOMODDL: ${{ matrix.nomoddl || '' }}
       HARNESS_WARM: ${{ matrix.warm || '' }}
       HARNESS_NORAMDISK: ${{ matrix.noramdisk || '' }}
+      HARNESS_NOSAMPLER: ${{ matrix.nosampler || '' }}
       GOFLAGS: ${{ matrix.goflags || '' }}
     steps:
       - name: Harness runner info and Defender

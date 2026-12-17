@@ -21,6 +21,10 @@ var GoleakOptions []goleak.Option = []goleak.Option{
 	// The go-winio library starts a process-level I/O completion port
 	// goroutine via sync.Once that is never terminated.
 	goleak.IgnoreAnyFunction("github.com/Microsoft/go-winio.ioCompletionProcessor"),
+	// nats-server starts each statsz update in an untracked goroutine. On
+	// Windows the first update initializes PDH performance counters, which
+	// can take seconds, so the goroutine can outlive a short test binary.
+	goleak.IgnoreAnyFunction("github.com/nats-io/nats-server/v2/server.(*Server).sendStatszUpdate"),
 	// The stall detector started from TestMain runs until the process exits.
 	goleak.IgnoreTopFunction("github.com/coder/coder/v2/testutil.StartStallDetector.func1"),
 	// Same for the memory guard.
