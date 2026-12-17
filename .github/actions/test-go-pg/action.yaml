@@ -2,6 +2,9 @@ name: "Test Go with PostgreSQL"
 description: "Run Go tests with PostgreSQL database"
 
 inputs:
+  # The patched server avoids copying the entire template for each test.
+  # Benchmarks, tradeoffs, and when to switch back to stock PostgreSQL:
+  # https://github.com/coder/coder/pull/33554
   fastclone:
     description: "Use the pinned disposable PostgreSQL build for integration tests"
     default: "false"
