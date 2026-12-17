@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
+import { MockChatModel } from "#/testHelpers/chatModels";
+import { Tool } from "./Tool";
 import { ToolCall } from "./ToolCall";
 
 const meta: Meta = {
@@ -118,5 +120,60 @@ export const RowWithDetail: Story = {
 				</ToolCall.Row>
 			))}
 		</div>
+	),
+};
+
+const toolEnvironment = {
+	organizationId: MockChatModel.organization_id,
+	mcpServers: [],
+	isError: false,
+	subagentTitles: new Map(),
+	subagentVariants: new Map(),
+	shellToolDisplayMode: "auto",
+	codeDiffDisplayMode: "auto",
+} satisfies Partial<React.ComponentProps<typeof Tool>>;
+
+export const OneLineRows: Story = {
+	render: () => (
+		<ToolCall.OneLine>
+			<div className="flex flex-col gap-2">
+				<Tool
+					{...toolEnvironment}
+					name="write_file"
+					args={{
+						path: "src/utils/helpers.ts",
+						content: "export const helper = true;\n",
+					}}
+					result={{ success: true }}
+					hookRewritten
+				/>
+				<Tool
+					{...toolEnvironment}
+					name="read_file"
+					status="error"
+					isError
+					args={{ path: "site/src/config.ts" }}
+					result={{ error: "permission denied" }}
+				/>
+				<Tool
+					{...toolEnvironment}
+					name="process_output"
+					killedBySignal="terminate"
+					args={{ process_id: "process-123" }}
+					result={{
+						command: "npm start",
+						output: "> Starting Vite dev server...",
+						exit_code: 143,
+					}}
+				/>
+				<Tool
+					{...toolEnvironment}
+					name="execute"
+					args={{ command: "git fetch origin" }}
+					parsedCommands={[["git", "fetch"]]}
+					result={{ output: "From github.com:coder/coder", exit_code: 0 }}
+				/>
+			</div>
+		</ToolCall.OneLine>
 	),
 };
