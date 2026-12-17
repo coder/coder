@@ -3,7 +3,6 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
-import type { AgentChatSendShortcut } from "#/api/typesGenerated";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import * as stories from "./AgentSettingsGeneralPageView.stories";
@@ -17,22 +16,7 @@ describe("AgentSettingsGeneralPageView", () => {
 	});
 
 	it("toggles the send shortcut preference", async () => {
-		let agentChatSendShortcut: AgentChatSendShortcut =
-			MockUserPreferenceSettings.agent_chat_send_shortcut;
-		vi.spyOn(API, "getUserPreferenceSettings").mockImplementation(async () => ({
-			...MockUserPreferenceSettings,
-			agent_chat_send_shortcut: agentChatSendShortcut,
-		}));
-		const updateUserPreferenceSettings = vi
-			.spyOn(API, "updateUserPreferenceSettings")
-			.mockImplementation(async (req) => {
-				agentChatSendShortcut =
-					req.agent_chat_send_shortcut ?? agentChatSendShortcut;
-				return {
-					...MockUserPreferenceSettings,
-					agent_chat_send_shortcut: agentChatSendShortcut,
-				};
-			});
+		await TogglesSendShortcut.load();
 
 		const user = userEvent.setup();
 		render(<TogglesSendShortcut />);
@@ -44,7 +28,7 @@ describe("AgentSettingsGeneralPageView", () => {
 
 		await user.click(toggle);
 		await waitFor(() => {
-			expect(updateUserPreferenceSettings).toHaveBeenCalledWith({
+			expect(API.updateUserPreferenceSettings).toHaveBeenCalledWith({
 				agent_chat_send_shortcut: "modifier_enter",
 			});
 			expect(toggle).toBeChecked();
