@@ -481,16 +481,16 @@ type ToolCallRowProps = Omit<ToolCallRootProps, "children"> &
 
 const keepHeader = (header: React.ReactNode) => header;
 
+type ToolCallRowLayoutProps = Omit<
+	ToolCallRowProps,
+	keyof ToolCallLineProps
+> & {
+	line: React.ReactNode;
+};
+
 /** A tool call row built from parts. */
-const FullRow: React.FC<ToolCallRowProps> = ({
-	iconName,
-	iconUrl,
-	serverName,
-	icon,
-	label,
-	secondaryLabel,
-	duration,
-	showStatus,
+const FullRow: React.FC<ToolCallRowLayoutProps> = ({
+	line,
 	badges,
 	actions,
 	detail,
@@ -503,16 +503,7 @@ const FullRow: React.FC<ToolCallRowProps> = ({
 		{wrapHeader(
 			<HeaderLayout>
 				<HeaderButton alwaysButton={alwaysButton}>
-					<Line
-						iconName={iconName}
-						iconUrl={iconUrl}
-						serverName={serverName}
-						icon={icon}
-						label={label}
-						secondaryLabel={secondaryLabel}
-						duration={duration}
-						showStatus={showStatus}
-					/>
+					{line}
 					<Chevron />
 				</HeaderButton>
 				<HeaderActions className="empty:hidden">
@@ -538,15 +529,8 @@ const OneLine: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 // The renderer's root className styles the full row, so it does not apply,
 // and the stacked policy badge does not fit one line, so an icon marks it.
-const OneLineRow: React.FC<ToolCallRowProps> = ({
-	iconName,
-	iconUrl,
-	serverName,
-	icon,
-	label,
-	secondaryLabel,
-	duration,
-	showStatus,
+const OneLineRow: React.FC<ToolCallRowLayoutProps> = ({
+	line,
 	badges,
 	status,
 	isError,
@@ -562,16 +546,7 @@ const OneLineRow: React.FC<ToolCallRowProps> = ({
 		>
 			<HeaderLayout>
 				<HeaderRow className="min-w-0">
-					<Line
-						iconName={iconName}
-						iconUrl={iconUrl}
-						serverName={serverName}
-						icon={icon}
-						label={label}
-						secondaryLabel={secondaryLabel}
-						duration={duration}
-						showStatus={showStatus}
-					/>
+					{line}
 					{hookRewritten && (
 						<ShieldIcon
 							role="img"
@@ -590,12 +565,35 @@ const OneLineRow: React.FC<ToolCallRowProps> = ({
  * A tool call row built from parts, laid out in full, or as one line inside
  * {@link ToolCall.OneLine}.
  */
-const Row: React.FC<ToolCallRowProps> = (props) =>
-	useContext(OneLineContext) ? (
-		<OneLineRow {...props} />
-	) : (
-		<FullRow {...props} />
+const Row: React.FC<ToolCallRowProps> = ({
+	iconName,
+	iconUrl,
+	serverName,
+	icon,
+	label,
+	secondaryLabel,
+	duration,
+	showStatus,
+	...layoutProps
+}) => {
+	const line = (
+		<Line
+			iconName={iconName}
+			iconUrl={iconUrl}
+			serverName={serverName}
+			icon={icon}
+			label={label}
+			secondaryLabel={secondaryLabel}
+			duration={duration}
+			showStatus={showStatus}
+		/>
 	);
+	return useContext(OneLineContext) ? (
+		<OneLineRow line={line} {...layoutProps} />
+	) : (
+		<FullRow line={line} {...layoutProps} />
+	);
+};
 
 type ToolCallErrorDetailProps = {
 	children: string;
