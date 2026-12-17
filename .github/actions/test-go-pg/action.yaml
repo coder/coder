@@ -237,6 +237,8 @@ runs:
         { grep -E '"Action":"(pass|fail|skip)"' "${GOTESTSUM_JSONFILE}" || [[ $? -eq 1 ]]; } |
           jq -c '{Package, Test, Action, Elapsed}' > "${RUNNER_TEMP}/go-test-timings.json"
 
+        python3 .github/scripts/test-cost.py < "${RUNNER_TEMP}/go-test-timings.json"
+
     - name: Upload gotestsum timings
       if: success() && inputs.gotestsum-json-file != ''
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
