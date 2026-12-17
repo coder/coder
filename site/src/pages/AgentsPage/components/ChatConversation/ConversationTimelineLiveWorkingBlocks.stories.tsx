@@ -36,6 +36,7 @@ const meta: Meta<typeof ConversationTimeline> = {
 		organizationId: "organization-id",
 		subagentTitles: new Map(),
 		chatStatus: "running",
+		liveStatus: buildLiveStatus(),
 		parsedMessages: parseMessagesWithMergedTools(MockWorkingMessages),
 	},
 	decorators: [
@@ -100,7 +101,6 @@ export const RunningBetweenSteps: Story = {
 export const AttachmentFoldsIntoLiveBlock: Story = {
 	args: {
 		parsedMessages: parseMessagesWithMergedTools(MockAttachedFileMessages),
-		liveStatus: buildLiveStatus(),
 	},
 	play: expandBlock("Working for 12s (1 step)"),
 };
@@ -245,7 +245,6 @@ const MockLaterPendingToolMessage: ChatMessage = {
 export const RequiresActionKeepsTextBetweenSteps: Story = {
 	args: {
 		chatStatus: "requires_action",
-		liveStatus: buildLiveStatus(),
 		parsedMessages: parseMessagesWithMergedTools(
 			[
 				...MockWorkingMessages.slice(0, 3),
