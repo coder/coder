@@ -427,7 +427,7 @@ describe("ToolCall.Root disclosure", () => {
 });
 
 describe("ToolCall.OneLine", () => {
-	it("leaves nothing focusable and mounts none of a row's parts", async () => {
+	it("leaves nothing focusable and mounts no actions, detail or body", async () => {
 		const user = userEvent.setup();
 		const mounted = vi.fn();
 		const Part: React.FC<{ name: string }> = ({ name }) => {
