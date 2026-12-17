@@ -4,10 +4,12 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"slices"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/xerrors"
+	protobuf "google.golang.org/protobuf/proto"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge"
@@ -132,6 +134,16 @@ type providerRPCReloader struct {
 	// reloadSlot serializes reloads so an older fetch cannot replace a newer
 	// snapshot. It is a channel so a waiter can give up when its ctx ends.
 	reloadSlot chan struct{}
+
+	// published is guarded by reloadSlot. Keep a fingerprint rather than
+	// retaining the RPC response, which contains plaintext credentials.
+	published *providerSnapshot
+}
+
+type providerSnapshot struct {
+	fingerprint [sha256.Size]byte
+	outcomes    []aibridged.ProviderOutcome
+	partial     bool
 }
 
 // NewProviderRPCReloader fetches and builds provider snapshots over DRPC and
@@ -173,9 +185,9 @@ func (r *providerRPCReloader) Reload(ctx context.Context) error {
 	return err
 }
 
-// ReloadProviders fetches the provider set, publishes it, and returns each
-// provider's build outcome once requests use the new snapshot. It waits for a
-// running reload unless ctx ends first.
+// ReloadProviders fetches the provider set and returns each provider's build
+// outcome once requests use the current settings. It waits for a running
+// reload unless ctx ends first.
 func (r *providerRPCReloader) ReloadProviders(ctx context.Context) ([]aibridged.ProviderOutcome, error) {
 	select {
 	case r.reloadSlot <- struct{}{}:
@@ -197,9 +209,36 @@ func (r *providerRPCReloader) ReloadProviders(ctx context.Context) ([]aibridged.
 		// beyond the operator's actual misconfiguration.
 		return nil, xerrors.Errorf("fetch ai providers: %w", err)
 	}
+	// The RPC orders both providers and keys. Republishing identical settings
+	// would evict cached bridges and reset key cooldowns and circuit breakers.
+	data, err := protobuf.MarshalOptions{Deterministic: true}.Marshal(resp)
+	if err != nil {
+		return nil, xerrors.Errorf("marshal ai providers for comparison: %w", err)
+	}
+	fingerprint := sha256.Sum256(data)
+	unchanged := r.published != nil && r.published.fingerprint == fingerprint
+	if unchanged && !r.published.partial {
+		r.providerMetrics.RecordReloadSuccess(r.published.outcomes)
+		return slices.Clone(r.published.outcomes), nil
+	}
+
+	// Retry failed builds even without a settings change. In that case,
+	// only publish if the set of providers that built has changed.
 	providers, outcomes := BuildProvidersFromProto(ctx, resp.GetProviders(), r.cfg, r.logger, r.aibridgeMetrics)
-	if err := r.replaceProviders(ctx, providers); err != nil {
-		return nil, xerrors.Errorf("replace ai providers: %w", err)
+	if !unchanged || !slices.EqualFunc(r.published.outcomes, outcomes, func(a, b aibridged.ProviderOutcome) bool {
+		return a.Status == b.Status
+	}) {
+		if err := r.replaceProviders(ctx, providers); err != nil {
+			return nil, xerrors.Errorf("replace ai providers: %w", err)
+		}
+		r.published = &providerSnapshot{fingerprint: fingerprint, outcomes: slices.Clone(outcomes)}
+		for i, outcome := range outcomes {
+			if outcome.Status == aibridged.ProviderStatusError {
+				r.published.partial = true
+				// Build errors can include provider settings. Only retain the status.
+				r.published.outcomes[i].Err = nil
+			}
+		}
 	}
 	r.providerMetrics.RecordReloadSuccess(outcomes)
 	return outcomes, nil

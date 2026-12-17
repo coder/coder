@@ -8,7 +8,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
@@ -18,6 +20,7 @@ import (
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/aibridge"
+	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	"github.com/coder/coder/v2/coderd/aibridged/aibridgedmock"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
@@ -65,6 +68,73 @@ func TestProviderRPCReloaderPublication(t *testing.T) {
 	}
 }
 
+func TestProviderRPCReloaderPreservesCooldown(t *testing.T) {
+	t.Parallel()
+
+	for _, partial := range []bool{false, true} {
+		name := "Healthy"
+		if partial {
+			name = "AnotherProviderFailedToBuild"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			client := aibridgedmock.NewMockDRPCClient(gomock.NewController(t))
+			key := "original"
+			client.EXPECT().GetAIProviders(gomock.Any(), gomock.Any()).Times(4).DoAndReturn(
+				func(context.Context, *proto.GetAIProvidersRequest) (*proto.GetAIProvidersResponse, error) {
+					providers := []*proto.AIProvider{{
+						Name: "primary", Type: "openai", Enabled: true, Keys: []string{key},
+					}}
+					if partial {
+						providers = append(providers, &proto.AIProvider{
+							Name: "broken", Type: "openai", Enabled: true, Keys: []string{"duplicate", "duplicate"},
+						})
+					}
+					return &proto.GetAIProvidersResponse{Providers: providers}, nil
+				})
+			var active *keypool.Pool
+			var publishErr error
+			reloader := makeProviderRPCReloader(func(_ context.Context, providers []aibridge.Provider) error {
+				if publishErr != nil {
+					return publishErr
+				}
+				require.Len(t, providers, 1)
+				active = providers[0].KeyPool()
+				return nil
+			}, func(context.Context) (aibridged.DRPCClient, error) {
+				return client, nil
+			}, codersdk.AIBridgeConfig{}, slogtest.Make(t, &slogtest.Options{IgnoreErrors: partial}), nil, nil)
+
+			outcomes, err := reloader.ReloadProviders(t.Context())
+			require.NoError(t, err)
+			outcomes[0].Name = "caller edit"
+			first, poolErr := active.Walker().Next()
+			require.Nil(t, poolErr)
+			first.MarkTemporary(time.Minute)
+
+			outcomes, err = reloader.ReloadProviders(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, []keypool.KeyState{keypool.KeyStateTemporary}, active.PoolState())
+			require.Equal(t, "primary", outcomes[0].Name)
+			if partial {
+				require.Equal(t, aibridged.ProviderStatusError, outcomes[1].Status)
+				require.Error(t, outcomes[1].Err)
+			}
+
+			// A failed publication must not make the rotated key look current.
+			key = "rotated"
+			publishErr = xerrors.New("publish failed")
+			require.ErrorIs(t, reloader.Reload(t.Context()), publishErr)
+			publishErr = nil
+			require.NoError(t, reloader.Reload(t.Context()))
+			rotated, poolErr := active.Walker().Next()
+			require.Nil(t, poolErr)
+			require.Equal(t, key, rotated.Value())
+		})
+	}
+}
+
 func TestProviderRPCReloaderReloadsDoNotOverlap(t *testing.T) {
 	t.Parallel()
 
@@ -78,7 +148,8 @@ func TestProviderRPCReloaderReloadsDoNotOverlap(t *testing.T) {
 				overlapped.Store(true)
 			}
 			runtime.Gosched()
-			return &proto.GetAIProvidersResponse{}, nil
+			// Vary the snapshot so every reload reaches publication.
+			return &proto.GetAIProvidersResponse{Providers: []*proto.AIProvider{{Name: uuid.NewString()}}}, nil
 		})
 	reloader := NewProviderRPCReloader(func(context.Context, []aibridge.Provider) error {
 		runtime.Gosched()
