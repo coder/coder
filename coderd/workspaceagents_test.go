@@ -2745,6 +2745,8 @@ func TestWorkspaceAgent_Metadata_CatchMemoryLeak(t *testing.T) {
 		Pubsub:                   psub,
 		IncludeProvisionerDaemon: true,
 		Logger:                   &logger,
+		// Flush when both distinct keys arrive instead of waiting for the periodic flush.
+		MetadataBatcherOptions: []metadatabatcher.Option{metadatabatcher.WithBatchSize(2)},
 	})
 	user := coderdtest.CreateFirstUser(t, client)
 	r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
