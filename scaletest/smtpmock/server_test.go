@@ -112,6 +112,19 @@ func TestServer_FilterByEmail(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, summaries, 1)
 	require.Equal(t, "Email for admin", summaries[0].Subject)
+
+	// Mail arriving after a lookup is returned by the next lookup, and the
+	// recipient match ignores case.
+	err = sendTestEmail(srv.SMTPAddress(), "admin@coder.com", "Second email for admin", "Body 3")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return srv.MessageCount() == 3
+	}, testutil.WaitShort, testutil.IntervalMedium)
+
+	summaries = getMessages(ctx, t, srv, "ADMIN@coder.com")
+	require.Len(t, summaries, 2)
+	require.Equal(t, "Email for admin", summaries[0].Subject)
+	require.Equal(t, "Second email for admin", summaries[1].Subject)
 }
 
 func TestServer_NotificationTemplateID(t *testing.T) {
@@ -210,6 +223,7 @@ func TestServer_Purge(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return srv.MessageCount() == 1
 	}, testutil.WaitShort, testutil.IntervalMedium)
+	require.Len(t, getMessages(ctx, t, srv, "test-user@coder.com"), 1)
 
 	url := fmt.Sprintf("%s/purge", srv.APIAddress())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
@@ -221,6 +235,34 @@ func TestServer_Purge(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	require.Equal(t, 0, srv.MessageCount())
+
+	// Mail received after a purge is returned without the purged mail, even
+	// when no lookup happened in between.
+	err = sendTestEmail(srv.SMTPAddress(), "test-user@coder.com", "After purge", "Body")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return srv.MessageCount() == 1
+	}, testutil.WaitShort, testutil.IntervalMedium)
+
+	summaries := getMessages(ctx, t, srv, "test-user@coder.com")
+	require.Len(t, summaries, 1)
+	require.Equal(t, "After purge", summaries[0].Subject)
+}
+
+func getMessages(ctx context.Context, t *testing.T, srv *smtpmock.Server, email string) []smtpmock.EmailSummary {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.APIAddress()+"/messages?email="+email, nil)
+	require.NoError(t, err)
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var summaries []smtpmock.EmailSummary
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&summaries))
+	return summaries
 }
 
 func sendTestEmail(smtpAddr, to, subject, body string) error {

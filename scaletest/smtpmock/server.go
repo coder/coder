@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,6 +35,21 @@ type Server struct {
 	hostAddress string
 	smtpPort    int
 	apiPort     int
+
+	// indexMu serializes index refreshes, lookups, and purges so the index
+	// always mirrors a prefix of the SMTP server's message list.
+	indexMu sync.Mutex
+	// indexRefreshes counts completed index refreshes. Requests use it to
+	// share a refresh that started after they arrived instead of each copying
+	// and scanning every stored message.
+	indexRefreshes atomic.Uint64
+	// indexed is the number of SMTP server messages already summarized.
+	indexed int
+	// allSummaries holds every parsed message in arrival order.
+	allSummaries []EmailSummary
+	// summariesByRecipient holds parsed messages keyed by lowercased RCPT TO
+	// address, in arrival order.
+	summariesByRecipient map[string][]EmailSummary
 }
 
 type Config struct {
@@ -111,10 +128,22 @@ func (s *Server) MessageCount() int {
 	return len(s.smtpServer.Messages())
 }
 
+// Purge removes all stored messages. The index is reset under the same lock so
+// no refresh can index messages that are about to be removed.
 func (s *Server) Purge() {
-	if s.smtpServer != nil {
-		s.smtpServer.MessagesAndPurge()
+	if s.smtpServer == nil {
+		return
 	}
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+	s.smtpServer.MessagesAndPurge()
+	s.resetIndexLocked()
+}
+
+func (s *Server) resetIndexLocked() {
+	s.indexed = 0
+	s.allSummaries = nil
+	s.summariesByRecipient = nil
 }
 
 func (s *Server) startAPIServer(ctx context.Context) error {
@@ -153,28 +182,13 @@ func (s *Server) startAPIServer(ctx context.Context) error {
 }
 
 func (s *Server) handlePurge(w http.ResponseWriter, _ *http.Request) {
-	s.smtpServer.MessagesAndPurge()
+	s.Purge()
 	w.WriteHeader(http.StatusOK)
 }
 
 func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	email := r.URL.Query().Get("email")
-	msgs := s.smtpServer.Messages()
-
-	var summaries []EmailSummary
-	for _, msg := range msgs {
-		recipients := msg.RcpttoRequestResponse()
-		if !matchesRecipient(recipients, email) {
-			continue
-		}
-
-		summary, err := parseEmailSummary(msg.MsgRequest())
-		if err != nil {
-			s.logger.Warn(r.Context(), "failed to parse email summary", slog.Error(err))
-			continue
-		}
-		summaries = append(summaries, summary)
-	}
+	summaries := s.summaries(r.Context(), email)
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(summaries); err != nil {
@@ -182,27 +196,84 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func matchesRecipient(recipients [][]string, email string) bool {
-	if email == "" {
-		return true
+// summaries returns the parsed messages addressed to email, or every parsed
+// message when email is empty. The result reflects at least every message the
+// SMTP server had stored when the call started.
+func (s *Server) summaries(ctx context.Context, email string) []EmailSummary {
+	arrival := s.indexRefreshes.Load()
+
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+
+	// A refresh in progress at arrival may have copied the message list before
+	// this call started, but the one after it cannot have, so two completed
+	// refreshes since arrival mean the index is fresh enough.
+	if s.indexRefreshes.Load() < arrival+2 {
+		s.refreshIndexLocked(ctx)
 	}
-	return slices.ContainsFunc(recipients, func(rcptPair []string) bool {
+
+	if email == "" {
+		return slices.Clone(s.allSummaries)
+	}
+	return slices.Clone(s.summariesByRecipient[strings.ToLower(email)])
+}
+
+// refreshIndexLocked summarizes messages received since the previous refresh,
+// so each message is parsed once instead of once per request.
+func (s *Server) refreshIndexLocked(ctx context.Context) {
+	defer s.indexRefreshes.Add(1)
+
+	msgs := s.smtpServer.Messages()
+	if len(msgs) < s.indexed {
+		// Messages are only removed through purge, which resets the index;
+		// rebuild rather than serve summaries for removed messages.
+		s.resetIndexLocked()
+	}
+
+	for _, msg := range msgs[s.indexed:] {
+		recipients := recipientAddresses(msg.RcpttoRequestResponse())
+		summary, err := parseEmailSummary(msg.MsgRequest())
+		if err != nil {
+			s.logger.Warn(ctx, "failed to parse email summary", slog.Error(err))
+			continue
+		}
+
+		s.allSummaries = append(s.allSummaries, summary)
+		if len(recipients) > 0 && s.summariesByRecipient == nil {
+			s.summariesByRecipient = make(map[string][]EmailSummary)
+		}
+		for _, addr := range recipients {
+			s.summariesByRecipient[addr] = append(s.summariesByRecipient[addr], summary)
+		}
+	}
+	s.indexed = len(msgs)
+}
+
+// recipientAddresses returns the distinct lowercased RCPT TO addresses of a
+// message, skipping entries that do not parse.
+func recipientAddresses(recipients [][]string) []string {
+	var addrs []string
+	for _, rcptPair := range recipients {
 		if len(rcptPair) == 0 {
-			return false
+			continue
 		}
 
 		addrPart, ok := strings.CutPrefix(rcptPair[0], "RCPT TO:")
 		if !ok {
-			return false
+			continue
 		}
 
 		addr, err := mail.ParseAddress(addrPart)
 		if err != nil {
-			return false
+			continue
 		}
 
-		return strings.EqualFold(addr.Address, email)
-	})
+		key := strings.ToLower(addr.Address)
+		if !slices.Contains(addrs, key) {
+			addrs = append(addrs, key)
+		}
+	}
+	return addrs
 }
 
 func parseEmailSummary(message string) (EmailSummary, error) {
