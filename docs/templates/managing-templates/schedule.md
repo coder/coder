@@ -22,6 +22,30 @@ You can also manage the lifecycle of failed or inactive workspaces.
   Move inactive workspaces into a dormant state with a [dormancy threshold](#dormancy-threshold), and optionally delete dormant workspaces with [dormancy auto-deletion](#dormancy-auto-deletion).
   These are two separate settings.
 
+## Autostop reminder
+
+An autostop reminder notifies workspace owners before Coder stops their workspace automatically.
+
+To set a reminder, enter the number of hours before the stop time in **Autostop reminder (hours)** in the template's schedule settings.
+To set it from the CLI, use the [`--autostop-reminder`](../../reference/cli/templates/edit.md#--autostop-reminder) flag:
+
+```shell
+coder templates edit my-template --autostop-reminder 1h
+```
+
+The default is `0`, which turns off reminders.
+Any other value must be at least one minute.
+
+Reminders apply only to workspaces that have a stop time.
+A workspace gets a stop time from **Default autostop**, an [autostop requirement](#autostop-requirement), or the owner's own autostop setting.
+
+When the stop time is within the reminder window, Coder sends the owner a **Workspace autostop reminder** [notification](../../admin/monitoring/notifications/index.md#workspace-events).
+Coder sends one reminder for each stop time.
+If the stop time changes, for example because activity extended it, Coder can send another reminder when the new stop time enters the window.
+
+If **Activity bump** is set and the owner used the workspace in the last 15&nbsp;minutes, Coder holds the reminder, because activity can still move the stop time.
+Coder sends the reminder anyway when a required stop from the autostop requirement falls within the window, because activity can't move a required stop.
+
 ## Allow users scheduling
 
 > [!NOTE]
@@ -91,6 +115,31 @@ When Coder schedules a new required stop, it selects the first eligible start of
 If a clock change skips the start of quiet hours on a required day, Coder can use the next quiet-hours start.
 That start can fall on a weekday or in a week outside the template's schedule.
 
+### Quiet hours and time zones for required stops
+
+Coder stops each workspace at the start of its owner's quiet hours, in the time zone of the owner's quiet-hours schedule.
+If an owner hasn't set quiet hours, or your deployment doesn't allow custom quiet hours, Coder uses the deployment's default quiet hours.
+The default is 00:00 UTC, which can fall during working hours for users in other time zones.
+Before you turn on an autostop requirement, set the default quiet hours to a time outside working hours for most of your users.
+Refer to [User quiet hours](#user-quiet-hours).
+
+### First required stop after a change
+
+Coder counts the weeks between required stops from a fixed starting week, the week of Monday, January 2, 2023, not from the day you save the setting or the day a workspace starts.
+The first required stop after you turn on the requirement or change **Weeks between required stops** can come in the current week.
+Tell your users about the change before you save it.
+
+### Plan for many required stops at once
+
+Coder doesn't spread required stops over time.
+Every workspace whose owner has the same quiet hours reaches its required stop at the same time, and each stop runs a workspace build on a provisioner.
+On a template with many workspaces, these builds can queue on your provisioners all at once.
+
+To spread the load:
+
+- Let users set their own quiet hours, which Coder allows by default.
+- Give your [provisioners](../../install/operate/provisioners/index.md) enough capacity for the stop builds and for the start builds that follow when users return.
+
 ## User quiet hours
 
 > [!NOTE]
@@ -110,6 +159,64 @@ It is recommended to set the default quiet hours to a time when most users are n
 Admins can force users to use the default quiet hours with the [CODER_ALLOW_CUSTOM_QUIET_HOURS](../../reference/cli/server/index.md#--allow-custom-quiet-hours) environment variable.
 Users will still be able to see the page, but will be unable to set a custom time or timezone.
 If users have already set a custom quiet hours schedule, it will be ignored and the default will be used instead.
+
+## When schedule changes take effect
+
+Some schedule settings change existing workspaces as soon as you save them.
+Others apply only to new workspaces or the next time a workspace starts.
+Without a Premium license, only **Default autostop**, **Activity bump**, and **Autostop reminder** apply.
+For the CLI flag and default of each setting, refer to the [Schedule section of the template settings reference](./settings.md#schedule).
+
+- **Default autostop**:
+  If users can customize autostop, existing workspaces keep their own autostop duration, and the new default applies to workspaces created after the change.
+  If users can't customize autostop, Coder sets every workspace on the template to the new default, and the new duration applies the next time each workspace starts.
+  Running workspaces keep their current stop time.
+  If you set the default to `0` and users can't customize autostop, running workspaces stop only at a required stop, if the template has an [autostop requirement](#autostop-requirement).
+- **Activity bump**:
+  Applies to running workspaces the next time Coder detects activity.
+- **Autostop reminder**:
+  Applies to running workspaces right away.
+- **Autostop requirement**:
+  When you save any change to the schedule, Coder recalculates the required stop of every running workspace on the template.
+  Coder skips prebuilt workspaces, and workspaces whose current required stop is less than two hours away.
+- **Allow users to customize autostop duration for workspaces**:
+  When you turn it off, Coder sets every workspace on the template to the template's **Default autostop**.
+  Running workspaces keep their current stop time.
+- **Allow users to automatically start workspaces on a schedule**:
+  When you turn it off, workspaces stop autostarting.
+  Coder keeps each workspace's autostart schedule, so autostart resumes when you turn the setting back on.
+- **Autostart days**:
+  Coder recalculates the next autostart of every workspace on the template.
+  If a workspace's autostart schedule falls on a day that you removed, the workspace doesn't autostart that day.
+  Coder uses the time zone of the workspace's autostart schedule to decide which day it is.
+- **Failure cleanup**:
+  Applies right away.
+  Coder runs a stop build for every workspace whose last start or stop build failed longer ago than the new value.
+- **Dormancy threshold**:
+  Applies right away.
+  Coder makes every workspace that no one has used for longer than the new value dormant, and stops it if it's running.
+- **Dormancy auto-deletion**:
+  Coder recalculates the deletion date of every dormant workspace from the time it became dormant, and deletes any workspace whose new deletion date has passed.
+  If auto-deletion stays on, Coder also sends each owner of a dormant workspace a **Workspace marked for deletion** notification.
+  If you turn off auto-deletion, Coder clears the deletion date of every dormant workspace.
+
+### Reset inactivity and dormancy periods
+
+> [!NOTE]
+> Dormancy threshold and dormancy auto-deletion are Premium features.
+> [Learn more](https://coder.com/pricing#compare-plans).
+
+When you shorten **Time until dormant** or **Time until deletion**, workspaces can become dormant or be deleted as soon as you save.
+If the change affects any workspaces now or in the next 7&nbsp;days, the dashboard opens a **Workspace scheduling** dialog that shows how many workspaces it affects.
+
+The dialog shows an option for each kind of change.
+Select the options you want, then select **Submit**:
+
+- **Prevent dormancy - Reset all workspace inactivity periods** restarts the inactivity period of every workspace on the template from now.
+- **Prevent deletion - Reset all workspace dormancy periods** restarts the dormancy period of every dormant workspace on the template from now.
+
+The `coder templates edit` command doesn't show this dialog or reset these periods.
+To reset them from a script, set `update_workspace_last_used_at` or `update_workspace_dormant_at` to `true` in an [Update template settings by ID](../../reference/api/templates.md#update-template-settings-by-id) request.
 
 ## Keep workspaces running while coding agents work
 

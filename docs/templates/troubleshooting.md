@@ -126,6 +126,111 @@ Confirm that Docker is installed and running on the host.
 If you run Docker through rootless Docker, [Colima](https://colima.run), Podman, or a similar tool, the daemon might expose its socket at a non-default path, so set `DOCKER_HOST` to point at it.
 Refer to [Cannot connect to the Docker daemon](../install/server/docker.md#cannot-connect-to-the-docker-daemon) for the full steps.
 
+## Template build errors
+
+Every workspace build and template import runs `terraform init`, `terraform plan`, and, for builds, `terraform apply` on a provisioner.
+If a build fails before the agent starts, the cause is in the build log, not in the workspace.
+
+To find the log:
+
+- For a workspace build, open the workspace in the dashboard and view the logs of the failed build.
+- For a template version, read the output of `coder templates push`, which streams the import log.
+- If you're an admin, list recent jobs with [`coder provisioner jobs list`](../reference/cli/provisioner/jobs/list.md) or open [Provisioner jobs](../install/operate/provisioners/manage-provisioner-jobs.md) in the dashboard.
+
+### Build waits for a provisioner
+
+If no provisioner can run the job, the build stays pending and Coder shows this message:
+
+```text
+Your build has been enqueued, but there are no provisioners that accept the required tags. Once a compatible provisioner becomes available, your build will continue. Please contact your administrator.
+```
+
+A provisioner runs a job only when it belongs to the same organization and its tags match the job's tags.
+To fix a tag mismatch:
+
+1. Compare the requested tags in the message with the tags that [`coder provisioner list`](../reference/cli/provisioner/list.md) shows.
+1. Push the template again with tags that a running provisioner accepts, for example `coder templates push --provisioner-tag environment=on_prem`.
+
+`coder templates push` reuses the provisioner tags of the active template version when you don't pass `--provisioner-tag`.
+To clear inherited tags, pass `--provisioner-tag="-"`.
+Tags that you set with the [`coder_workspace_tags`](./extending-templates/workspace-tags.md) data source don't apply to the template import job, so set the import job's tags with `--provisioner-tag`.
+
+If the message says that provisioners that accept the required tags have not responded for longer than expected, matching provisioners exist but aren't responding.
+Ask your administrator to check them.
+
+Coder fails a pending job after 30 minutes when no provisioner that can run it is online and making progress.
+Refer to [Automatic job timeouts](../install/operate/provisioners/manage-provisioner-jobs.md#automatic-job-timeouts) and [Provisioner tags](../install/operate/provisioners/index.md#provisioner-tags).
+
+### Terraform init fails
+
+When `terraform init` fails, the build error starts with `initialize terraform:`.
+Terraform's own error message is in the build log above it.
+Common causes:
+
+- The provisioner can't reach a registry.
+  Messages such as `no such host`, `connection refused`, or `i/o timeout` mean the provisioner can't reach the Terraform Registry, the Coder Registry, or your mirror.
+  Allow the provisioner to reach them, or configure a mirror as described in [Air-gapped deployments](../install/prepare/airgap.md) and [Mirror the Coder Registry](../install/prepare/registry-mirror.md).
+- No provider version is available that matches the template.
+  Commit a `.terraform.lock.hcl` file to pin provider versions, and make sure your mirror offers those versions.
+  Refer to [Template lock file](./managing-templates/speed-up-templates.md#template-lock-file).
+- A module comes from a private Git repository.
+  The provisioner needs Git credentials for it.
+  Refer to [Private git repository](./extending-templates/modules.md#private-git-repository).
+
+Coder reuses the provider versions that it selected when you imported the template version.
+If `terraform init` fails with those versions, the build retries without them and logs this warning:
+
+```text
+Retrying terraform init without the provider versions selected when this template version was imported.
+```
+
+If the warning appears on every build, push a new template version and update workspaces to it.
+
+If the provisioner log (the Coder server log, for built-in provisioners) warns that `.terraform.lock.hcl was modified during init`, your lock file is missing provider hashes for the provisioner's platform.
+Add them with `terraform providers lock` for every platform that your provisioners run on, then push the template again:
+
+```shell
+terraform providers lock -platform=linux_amd64 -platform=linux_arm64
+```
+
+### Provider credentials are missing
+
+Terraform providers authenticate with the environment of the provisioner that runs the build, not with your local machine or the workspace.
+Built-in provisioners run inside the Coder server, so they use the server's environment.
+Each external provisioner needs its own credentials.
+
+If the build log shows an authentication or permission error from a cloud provider, check that:
+
+- The credentials exist where the provisioner runs, for example as environment variables or files in the provisioner's container.
+- The credentials aren't in environment variables that start with `CODER_`.
+  Coder removes `CODER_` variables from the environment before it runs Terraform.
+- Every tool that the template runs during the build is installed in the provisioner's image.
+  The official Coder image includes Terraform, `bash`, `curl`, `wget`, `git`, `openssl`, and an SSH client, and no cloud command-line tools.
+
+Refer to [Provider authentication](./extending-templates/auth/provider-authentication.md) for how to authenticate the provisioner with each cloud.
+
+### Build is terminated as hung
+
+If a running job sends no updates for 5 minutes, Coder fails it and writes this message to the build log:
+
+```text
+Coder: Build has been detected as hung for 5 minutes and will be terminated.
+```
+
+One cause is that the provisioner process stopped during the build, for example because its container ran out of memory.
+Each provisioner daemon runs one job at a time, and built-in provisioners share the memory of the Coder server.
+To fix it:
+
+1. Check whether the provisioner restarted or was terminated during the build.
+1. If it ran out of memory, raise its memory limit.
+   Refer to [Adjust provisioner CPU/memory](./managing-templates/speed-up-templates.md#adjust-provisioner-cpumemory).
+1. If you run several built-in provisioners on each Coder server, lower [`CODER_PROVISIONER_DAEMONS`](../reference/cli/server/index.md#--provisioner-daemons) or move builds to [external provisioners](../install/operate/provisioners/index.md).
+
+For problems with the workspace's own Kubernetes pod, such as a pod that stays pending, is evicted, or is OOMKilled, install [Kubernetes event logs](../admin/integrations/kubernetes-logs.md).
+It streams Kubernetes events for the pod into the workspace startup logs.
+
+For more provisioner job states and how to cancel stuck jobs, refer to [Manage provisioner jobs](../install/operate/provisioners/manage-provisioner-jobs.md).
+
 ## Docker Workspaces on Raspberry Pi OS
 
 ### Unable to query ContainerMemory

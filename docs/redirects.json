@@ -1634,6 +1634,10 @@
     "destination": "templates/managing-templates/open-in-coder"
   },
   {
+    "source": "admin/templates/extending-templates/external-auth",
+    "destination": "templates/extending-templates/auth/external-auth"
+  },
+  {
     "source": "admin/templates/*",
     "destination": "templates/*"
   },
@@ -2148,5 +2152,9 @@
   {
     "source": "templates/open-in-coder",
     "destination": "templates/managing-templates/open-in-coder"
+  },
+  {
+    "source": "templates/extending-templates/external-auth",
+    "destination": "templates/extending-templates/auth/external-auth"
   }
 ]

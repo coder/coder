@@ -9,5 +9,6 @@ The pages in this section cover both, and how to keep secrets out of the templat
 <div class="cards">
 
 - [Provider authentication](./provider-authentication.md): Authenticate the Coder control plane to cloud provider APIs so it can provision workspaces.
+- [External authentication](./external-auth.md): Require users to link Git providers and other OAuth 2.0 services, and use their tokens in the workspace.
 
 </div>

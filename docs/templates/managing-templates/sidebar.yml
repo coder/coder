@@ -1,6 +1,10 @@
 title: Manage templates
 path: ./index.md
 children:
+  - title: Template settings
+    path: ./settings.md
+  - title: Template versions
+    path: ./versions.md
   - title: Permissions
     path: ./template-permissions.md
   - title: Workspace scheduling

@@ -1,58 +1,56 @@
 ---
 title: Manage templates
-description: Learn how to edit, version, and manage Coder templates, along with recommended best practices.
+description: Edit, version, and roll out Coder templates, and control who can use them.
 ---
 
-You create and edit Coder templates as [Terraform](https://developer.hashicorp.com/terraform/intro) configuration files (`.tf`) and any supporting files, like a README or configuration files for other services.
+After you create a template, you edit it, publish new versions, and decide who can use it.
+The [Template Admin](../../admin/users/groups-roles.md#roles) role and above can create and manage templates.
+Developers create workspaces from them.
 
-## Who creates templates?
+<div class="cards">
 
-The [Template Admin](../../admin/users/groups-roles.md#roles) role (and above) can create templates.
-End users, like developers, create workspaces from them.
-Templates can also be [managed with git](./change-management.md), allowing any developer to propose changes to a template.
+- [Template settings](./settings.md): Find every template setting, its CLI flag, its default, and whether changing it affects existing workspaces.
+- [Template versions](./versions.md): Publish, promote, archive, and deprecate template versions, and delete templates.
+- [Permissions](./template-permissions.md): Control which users and groups can use, edit, and administer each Coder template.
+- [Workspace scheduling](./schedule.md): Configure template settings that control how workspaces autostart, autostop, and stay available.
+- [Change management](./change-management.md): Manage Coder template changes with source control, versioning, and CI/CD publishing.
+- [Image management](./image-management.md): Build and manage the container images that back your Coder templates.
+- [Speed up template builds](./speed-up-templates.md): Speed up Coder template builds and workspace startup with practical optimizations.
+- [Security updates](./roll-out-security-updates.md): Roll out a patched image to every new and existing workspace.
+- [Template dependencies](./dependencies.md): Manage provider and module dependencies in your Coder templates to keep builds reproducible.
+- [Open in Coder](./open-in-coder.md): Add an Open in Coder button to your repositories and wikis so users can create workspaces fast.
+- [External workspaces](./external-workspaces.md): Connect externally managed servers and machines to Coder as external workspaces.
 
-You can give different users and groups access to templates with [role-based access control](template-permissions.md).
+</div>
 
 <a id="creating-templates"></a>
 
 ## Create templates
 
-The [template builder](../creating-templates.md#template-builder) is the recommended way to create templates.
-It guides you through selecting a base infrastructure template, adding modules (IDEs, tools, integrations), and configuring template settings without writing Terraform.
-
-Starter templates for common cloud providers (AWS, Azure) and orchestrators (Kubernetes, Docker) are available as base templates within the builder.
-You can modify the generated template to use your own images, Amazon Virtual Private Cloud (VPC), cloud credentials, and so on.
-Coder supports all Terraform resources and properties.
-
-If you prefer to use Coder on the [command line](../../reference/cli/index.md), use `coder templates init` to pull a starter template, then `coder templates push` to upload it.
-
-Coder starter templates are also available on our [GitHub repo](../../../examples/templates).
-
-## Community Templates
-
-As well as Coder's starter templates, you can see a list of community templates by our users [here](../../../examples/templates/community-templates.md).
+To create a template, use the [template builder](../creating-templates.md#template-builder) or start from a [starter template](../starter-templates.md).
+Templates can also be [managed with Git](./change-management.md), so any developer can propose changes to a template.
 
 <a id="editing-templates"></a>
 
 ## Edit templates
 
-Our templates are meant to be modified for your use cases.
+Templates are meant to be modified for your use cases.
 You can edit any template's files directly in the Coder dashboard.
 
 ![Editing a template](../../images/templates/choosing-edit-template.gif)
 
-If you'd prefer to use the CLI, use `coder templates pull`, edit the template files, then `coder templates push`.
+To use the CLI instead, run `coder templates pull`, edit the template files, then `coder templates push`.
 
 > [!TIP]
-> Even if you are a Terraform expert, we suggest reading our [guided tour of a template](../template-from-scratch.md).
+> Even if you are a Terraform expert, read [Write a template from scratch](../template-from-scratch.md) for a guided tour of a template.
 
 <a id="updating-templates"></a>
 
 ## Update templates
 
-Coder tracks a template's versions, keeping all developer workspaces up-to-date.
+Coder tracks every version of a template, so developer workspaces can stay up to date.
 When you publish a new version, developers are notified to get the latest infrastructure, software, or security patches.
-Learn more about [change management](./change-management.md).
+To publish, promote, and archive versions, refer to [Template versions](./versions.md).
 
 ![Updating a template](../../images/templates/update.png)
 
@@ -134,26 +132,4 @@ While the setting is off, the workspace name field is disabled and the API rejec
 
 ## Delete templates
 
-You can delete a template using both the coder CLI and UI.
-Only [template admins and owners](../../admin/users/groups-roles.md#roles) can delete a template, and the template must have no remaining workspaces associated with it, in any state.
-Prebuilt workspaces don't block deletion.
-
-In the UI, navigate to the template you want to delete, and select the dropdown in the right-hand corner of the page to delete the template.
-
-![delete-template](../../images/delete-template.png)
-
-Using the CLI, login to Coder and run the following command to delete a template:
-
-```sh
-coder templates delete <template-name>
-```
-
-## Next steps
-
-- [Image management](./image-management.md)
-- [Dev Containers CLI integration](../../admin/integrations/devcontainers/integration.md)
-- [Nix(OS)](../../admin/integrations/nix.md) (more flexible alternative to Dev Containers using Nix flakes)
-- [Change management](./change-management.md)
-
-> [!TIP]
-> If you're unsure about which dependency management technology to use, join the [Coder community](https://coder.com/community) to be guided towards the best approach.
+To delete a template, and for what blocks deletion, refer to [Delete a template](./versions.md#delete-a-template).

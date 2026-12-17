@@ -1,12 +1,18 @@
 title: Templates
 path: ./index.md
 children:
+  - title: How templates work
+    path: ./how-templates-work.md
   - title: Creating templates
     path: ./creating-templates.md
   - title: Write a template from scratch
     path: ./template-from-scratch.md
+  - title: Starter templates
+    path: ./starter-templates.md
   - folder: extending-templates
   - folder: managing-templates
+  - title: Templates for AI agents
+    path: ./ai-agents.md
   - title: Test templates through CI/CD
     path: ./testing-templates.md
   - title: Troubleshoot templates

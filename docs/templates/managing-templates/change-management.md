@@ -85,6 +85,13 @@ coder templates push --yes $CODER_TEMPLATE_NAME \
     --name=$CODER_TEMPLATE_VERSION # Version name is optional
 ```
 
+### Template settings in pipelines
+
+`coder templates push` publishes new template versions, but it doesn't change template settings.
+To change settings from a pipeline, use [`coder templates edit`](../../reference/cli/templates/edit.md).
+A few settings have no CLI flag.
+To change those, refer to [Change a setting that has no CLI flag](./settings.md#change-a-setting-that-has-no-cli-flag).
+
 <a id="testing-and-publishing-coder-templates-in-cicd"></a>
 
 ## Test and publish Coder templates in CI/CD

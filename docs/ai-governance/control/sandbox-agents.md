@@ -402,7 +402,7 @@ Examples and references:
 - [Vault JWT module](https://registry.coder.com/modules/coder/vault-jwt): authenticate to Vault with the user's OpenID Connect (OIDC) token instead of a static secret in the workspace.
 - [Scope permissions and credentials](../../coder-agents/platform-controls/template-optimization.md#scope-permissions-and-credentials) and [Git identity](../../coder-agents/platform-controls/template-optimization.md#git-identity): credentials and commit identity for agent templates.
 - [API key scopes reference](../../reference/api-key-scopes.md): each scope and the permissions it grants.
-- [External auth in templates](../../templates/extending-templates/external-auth.md): which providers a template requests, and when the owner links them.
+- [External auth in templates](../../templates/extending-templates/auth/external-auth.md): which providers a template requests, and when the owner links them.
 - [AI Gateway authentication](../connect/auth.md): how clients, gateway keys, and provider keys differ.
 - [Amazon EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html), [GKE Workload Identity Federation](https://cloud.google.com/kubernetes-engine/docs/concepts/workload-identity), and [AKS Workload Identity](https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview): give a workspace Pod a cloud identity without a static key.
 
@@ -442,12 +442,12 @@ Examples and references:
 A sandbox limits what an agent can do.
 Logs show what it did, so you can tell whether the limits worked.
 
-| Method                                                                              | Provided by   | What it records                                             |
-|-------------------------------------------------------------------------------------|---------------|-------------------------------------------------------------|
-| [AI Gateway audit](../capture/ai-sessions.md)                                       | Coder Premium | Prompts, tool calls, and token use for each model request.  |
+| Method                                                                                     | Provided by   | What it records                                             |
+|--------------------------------------------------------------------------------------------|---------------|-------------------------------------------------------------|
+| [AI Gateway audit](../capture/ai-sessions.md)                                              | Coder Premium | Prompts, tool calls, and token use for each model request.  |
 | [Workspace process logging](../../templates/extending-templates/agents/process-logging.md) | Coder Premium | Each process started in the workspace container, with eBPF. |
-| [Connection logs](../../admin/monitoring/connection-logs.md)                        | Coder Premium | SSH, app, and port-forward sessions into the workspace.     |
-| [Audit logs](../../admin/security/audit-logs.md)                                    | Coder Premium | Changes to templates, workspaces, users, and tokens.        |
+| [Connection logs](../../admin/monitoring/connection-logs.md)                               | Coder Premium | SSH, app, and port-forward sessions into the workspace.     |
+| [Audit logs](../../admin/security/audit-logs.md)                                           | Coder Premium | Changes to templates, workspaces, users, and tokens.        |
 
 ## Learn more
 

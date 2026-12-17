@@ -146,6 +146,68 @@ claude plugin install coder-workspace-status@coder-skills
 To control the order in which scripts run, refer to [Script ordering](./agents/script-ordering.md).
 For what the plugin shows, refer to [Show workspace status in Claude Code](../../workspaces/cli-tools/claude-code.md#show-workspace-status-in-claude-code).
 
+## Pin module versions
+
+Pin every module to a version so that a module release can't change your workspaces without a template change.
+
+For modules from the Coder Registry or another Terraform registry, set `version`:
+
+```tf
+module "code-server" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder/code-server/coder"
+  version  = "1.6.0"
+  agent_id = coder_agent.main.id
+}
+```
+
+An exact version, such as `"1.6.0"`, is the most predictable choice for production templates.
+A constraint, such as `"~> 1.6"`, accepts newer matching releases, as described in Terraform's [Version constraints](https://developer.hashicorp.com/terraform/language/expressions/version-constraints) documentation.
+
+With [module caching](#module-caching), a template version keeps the module versions that Terraform selected when you published it.
+A constraint picks up a newer release only when you publish a new template version.
+Before you raise a pin, review what changed in the module between the two versions.
+
+According to Terraform's [Module sources](https://developer.hashicorp.com/terraform/language/modules/sources) documentation, the `version` argument applies only to registry modules.
+For a module from a Git repository, the same documentation describes a `ref` argument in the source address that selects the revision:
+
+```tf
+module "base" {
+  source = "git::https://github.com/example-org/coder-modules.git//base?ref=v1.2.0"
+}
+```
+
+To pin a Git module to exact content, set `ref` to a commit SHA instead of a branch or tag.
+According to HashiCorp's [dependency lock file documentation](https://developer.hashicorp.com/terraform/language/files/dependency-lock), the `.terraform.lock.hcl` file records provider versions and checksums, but not module versions.
+
+## Share modules across templates
+
+Use one of these patterns to reuse your own Terraform code in more than one template:
+
+- **A Git repository of modules.**
+  Reference each module with a `git::` source and a pinned `ref`, as in the previous example.
+  The provisioner clones the repository during `terraform init`, so it needs network access to the Git host and, for a private repository, [Git credentials](#private-git-repository).
+  The official Coder image includes `git`.
+- **A private Terraform registry.**
+  Publish your modules to a registry such as Artifactory and reference them by registry address and `version`.
+  Refer to [Artifactory Local Repository](#artifactory-local-repository).
+- **A local module inside the template directory.**
+  Reference it with a relative path, such as `source = "./modules/base"`.
+  `coder templates push` uploads the template directory with its subdirectories, so the module travels with each template version.
+  The upload skips hidden files and directories, and it can't include paths outside the template directory, such as `../shared`.
+
+A Git repository or a registry lets several templates share one copy of the code.
+A local module is simpler, but each template carries its own copy.
+
+To share a local module between templates without copying it, link it into each template directory, then push the template as a tar archive that follows the link:
+
+```shell
+ln -s ../modules template_1/modules
+tar -cvh -C ./template_1 . | coder templates push -d - <template-name>
+```
+
+With `-d -`, `coder templates push` reads the template as a tar archive from standard input.
+
 ## Module caching
 
 Module caching is enabled by default for all templates.
@@ -165,6 +227,24 @@ To force Coder to re-download modules on every workspace build instead of using 
 > Builds also stop reusing the [provider lock file](../managing-templates/speed-up-templates.md#template-lock-file) that Coder keeps when you publish the template version.
 > This isn't recommended for production templates.
 
+### Module versions in the cache
+
+The module archive that Coder stores with each template version also includes modules that other modules call.
+Each workspace build unpacks that archive into its working directory before it runs `terraform init`.
+Coder doesn't pass `-upgrade` to `terraform init`, and Terraform's [`terraform init` documentation](https://developer.hashicorp.com/terraform/cli/commands/init) describes how `-upgrade` controls whether it updates modules that are already installed.
+
+As a result, while module caching is on, every build of a template version uses the module code that existed when you published that version:
+
+- A new module release that matches your version constraint doesn't reach existing template versions.
+- A Git module that points at a branch stays at the commit that Coder fetched at import.
+- A template import still downloads every module, so the provisioner needs to reach your module sources when you publish a template version.
+
+To pick up new module code, publish a new template version.
+To publish one without editing the template, [refresh the template data](../managing-templates/index.md#refresh-template-data).
+
+To turn off module caching for every template in the deployment, set [`CODER_PROVISIONER_DISABLE_MODULE_CACHE`](../../reference/cli/server/index.md#--provisioner-disable-module-cache) to `true`.
+Individual templates can't opt back in.
+
 ## Offline installations
 
 In offline and restricted deployments, there are three ways to fetch modules.
@@ -179,6 +259,28 @@ Configure Artifactory as a **Remote Terraform Repository** that proxies and cach
 This approach provides automatic updates and requires no manual synchronization.
 
 See [Mirror the Coder Registry with JFrog Artifactory](../../install/prepare/registry-mirror.md) for complete setup instructions.
+
+### Modules that call other modules
+
+Some Coder Registry modules call other Registry modules with a hardcoded `registry.coder.com` source.
+For example, the [Claude Code module](https://registry.coder.com/modules/coder/claude-code) calls the `coder-utils` module.
+When you change the `source` of a module in your template to point at your mirror, the modules it calls still use `registry.coder.com`, so `terraform init` fails without access to the public registry.
+
+To send those requests to your mirror too, alias `registry.coder.com` to the mirror in the Terraform CLI configuration on your control plane or provisioners.
+HashiCorp documents the [`host` block](https://developer.hashicorp.com/terraform/cli/config/config-file#host), which overrides service discovery for a hostname:
+
+```tf
+host "registry.coder.com" {
+  services = {
+    "modules.v1" = "https://<your-artifactory-host>/artifactory/api/terraform/coder-registry/v1/modules/"
+  }
+}
+```
+
+If your mirror needs a token, configure Terraform [credentials](https://developer.hashicorp.com/terraform/cli/config/config-file#credentials) for it, then confirm that `terraform init` succeeds with a template that uses a module like Claude Code.
+If your mirror caches modules on first request, include modules that call other modules when you pre-warm it, as described in [Caching Behavior](../../install/prepare/registry-mirror.md#caching-behavior).
+
+For the rest of the mirror setup, refer to [Mirror the Coder Registry with JFrog Artifactory](../../install/prepare/registry-mirror.md).
 
 ### Artifactory Local Repository
 

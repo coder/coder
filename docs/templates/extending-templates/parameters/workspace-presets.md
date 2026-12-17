@@ -88,6 +88,57 @@ data "coder_parameter" "region" {
 
 </details>
 
+## Select a preset by default
+
+Set `default = true` on a preset to select it when a user creates a workspace from the template:
+
+```tf
+data "coder_workspace_preset" "standard" {
+  name    = "Standard"
+  default = true
+  parameters = {
+    "machine_type" = "n1-standard-2"
+  }
+}
+```
+
+Only one preset in a template version can be the default.
+If more than one preset sets `default = true`, the template version fails to import with this error:
+
+```text
+a maximum of 1 coder_workspace_preset can be marked as default, but 2 are set
+```
+
+`coder create` applies the default preset when you don't pass `--preset`.
+If the template has presets and none is the default, `coder create` asks you to choose one.
+To create a workspace without a preset, pass `--preset none`.
+
+## How Coder evaluates presets
+
+Coder reads presets once, when it imports a template version, and stores each preset's name and parameter values with that version.
+This has some consequences:
+
+- A preset's values can't change based on what a user selects in the form or on who the user is.
+  Any expression in a preset resolves at import time, when no workspace or workspace owner exists.
+- To change a preset, publish a new template version.
+- Preset names must be unique within a template version.
+  A template version that defines two presets with the same `name` fails to import.
+
+When a build uses a preset, the preset's values replace any values that are supplied for the same parameters.
+Parameters that the preset doesn't set stay editable.
+
+## List a template's presets
+
+To check which presets a template version defines, and which one is the default, run [`coder templates presets list`](../../../reference/cli/templates/presets/list.md):
+
+```shell
+coder templates presets list my-template
+```
+
+The command lists the presets of the active version.
+To list the presets of another version, pass `--template-version <version-name>`.
+The output includes each preset's parameters, whether it's the default, and its number of desired prebuilt workspaces.
+
 ## Learn more
 
 [Prebuilt workspaces](../prebuilt-workspaces.md) use presets to define the configuration of each pool of ready-to-claim workspaces.
