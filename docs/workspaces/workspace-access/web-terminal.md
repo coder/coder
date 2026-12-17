@@ -119,6 +119,7 @@ printf '\033]0;%s\007' "backend"
 
 Many shells, including the default `~/.bashrc` on Ubuntu and Debian, set the title at each prompt, which replaces a title set this way.
 To keep your own title, set it in your `PS1` prompt.
+A terminal opened from a command app keeps the app's name as its title.
 
 ### Rendering Engine
 

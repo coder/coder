@@ -91,7 +91,7 @@ const TerminalPageHead: React.FC<TerminalPageHeadProps> = ({
 	return (
 		<title>
 			{pageTitle(
-				app ? defaultLabel : shellTitle.trim() || defaultLabel,
+				(!app && shellTitle.trim()) || defaultLabel,
 				`${workspace.owner_name}/${workspace.name}`,
 			)}
 		</title>
