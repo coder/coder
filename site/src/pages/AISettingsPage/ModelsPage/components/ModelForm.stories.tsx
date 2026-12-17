@@ -215,6 +215,7 @@ export const AddHidesDisabledProviders: Story = {
 	},
 };
 
+/** A ?provider= query parameter can preselect a disabled provider on the add page. */
 export const AddBlocksDisabledSelectedProvider: Story = {
 	args: {
 		providerStates: [MockOpenAIProviderState, MockDisabledProviderState],
