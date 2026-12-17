@@ -634,3 +634,40 @@ func TestFoundationVersion(t *testing.T) {
 		}
 	})
 }
+
+// TestFoundationVersionArchive holds who reads the archive of a foundation's
+// version through GET /api/v2/files/{id}.
+func TestFoundationVersionArchive(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	archive := []byte("archive of the version")
+	version := ft.versionWithFiles(t, ft.foundation(t), archive)
+
+	requireNotFound := func(t *testing.T, client *codersdk.ExperimentalClient, fileID uuid.UUID) {
+		t.Helper()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, _, err := client.Download(ctx, fileID)
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+	}
+
+	t.Run("TemplateAdmin", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// The version's file was uploaded by another user.
+		data, _, err := ft.admin.Download(ctx, version.FileID)
+		require.NoError(t, err)
+		require.Equal(t, archive, data)
+	})
+
+	t.Run("NoFoundationVersion", func(t *testing.T) {
+		t.Parallel()
+
+		file := dbgen.File(t, ft.db, database.File{CreatedBy: ft.userID, Hash: uuid.NewString(), Data: archive})
+		requireNotFound(t, ft.reader, file.ID)
+		requireNotFound(t, ft.admin, file.ID)
+	})
+}

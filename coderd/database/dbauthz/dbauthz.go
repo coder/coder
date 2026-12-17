@@ -1495,6 +1495,23 @@ func (q *querier) authorizeUpdateFileTemplate(ctx context.Context, file database
 	}
 }
 
+// authorizeReadFileFoundation checks whether the actor can read a foundation
+// that has a version with the file.
+func (q *querier) authorizeReadFileFoundation(ctx context.Context, file database.File) error {
+	rows, err := q.db.GetFileFoundations(ctx, file.ID)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := q.authorizeContext(ctx, policy.ActionRead, row); err == nil {
+			return nil
+		}
+	}
+	return NotAuthorizedError{
+		Err: xerrors.Errorf("not authorized to read file %s", file.ID),
+	}
+}
+
 // convertToOrganizationRoles converts a set of scoped role names to their unique
 // scoped names. The database stores roles as an array of strings, and needs to be
 // converted.
@@ -4459,13 +4476,21 @@ func (q *querier) GetFileByID(ctx context.Context, id uuid.UUID) (database.File,
 	}
 	err = q.authorizeContext(ctx, policy.ActionRead, file)
 	if err != nil {
-		// Check the user's access to the file's templates.
-		if q.authorizeUpdateFileTemplate(ctx, file) != nil {
+		// Check the user's access to the file's templates, then to the
+		// foundations whose versions have the file.
+		if q.authorizeUpdateFileTemplate(ctx, file) != nil && q.authorizeReadFileFoundation(ctx, file) != nil {
 			return database.File{}, err
 		}
 	}
 
 	return file, nil
+}
+
+func (q *querier) GetFileFoundations(ctx context.Context, fileID uuid.UUID) ([]database.GetFileFoundationsRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetFileFoundations(ctx, fileID)
 }
 
 func (q *querier) GetFileTemplates(ctx context.Context, fileID uuid.UUID) ([]database.GetFileTemplatesRow, error) {

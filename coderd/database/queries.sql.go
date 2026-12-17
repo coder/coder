@@ -17854,6 +17854,50 @@ func (q *sqlQuerier) GetFileByID(ctx context.Context, id uuid.UUID) (File, error
 	return i, err
 }
 
+const getFileFoundations = `-- name: GetFileFoundations :many
+SELECT DISTINCT
+	foundations.id,
+	foundations.organization_id
+FROM
+	foundation_versions
+INNER JOIN
+	foundations
+	ON foundations.id = foundation_versions.foundation_id
+WHERE
+	foundation_versions.file_id = $1
+	AND foundations.deleted = false
+`
+
+type GetFileFoundationsRow struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+}
+
+// Get the foundations that are not deleted and have a version that uses a
+// file, one row for each foundation.
+func (q *sqlQuerier) GetFileFoundations(ctx context.Context, fileID uuid.UUID) ([]GetFileFoundationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFileFoundations, fileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFileFoundationsRow
+	for rows.Next() {
+		var i GetFileFoundationsRow
+		if err := rows.Scan(&i.ID, &i.OrganizationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFileTemplates = `-- name: GetFileTemplates :many
 SELECT
 	files.id AS file_id,

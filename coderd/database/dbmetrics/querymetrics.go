@@ -2384,6 +2384,14 @@ func (m queryMetricsStore) GetFileByID(ctx context.Context, id uuid.UUID) (datab
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFileFoundations(ctx context.Context, fileID uuid.UUID) ([]database.GetFileFoundationsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFileFoundations(ctx, fileID)
+	m.queryLatencies.WithLabelValues("GetFileFoundations").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFileFoundations").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFileTemplates(ctx context.Context, fileID uuid.UUID) ([]database.GetFileTemplatesRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFileTemplates(ctx, fileID)

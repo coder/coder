@@ -24103,6 +24103,51 @@ func TestGetFoundationByIDForShare(t *testing.T) {
 	require.NoError(t, tryLock(ctx, noKeyUpdateLock))
 }
 
+func TestGetFileFoundations(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	ctx := testutil.Context(t, testutil.WaitShort)
+	newFile := func() database.File {
+		return dbgen.File(t, db, database.File{CreatedBy: user.ID, Hash: uuid.NewString()})
+	}
+
+	// A foundation with two versions of the file, and a deleted foundation
+	// with one.
+	file := newFile()
+	foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	deleted := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	for _, foundationID := range []uuid.UUID{foundation.ID, foundation.ID, deleted.ID} {
+		dbgen.FoundationVersion(t, db, database.FoundationVersion{FoundationID: foundationID, FileID: file.ID, CreatedBy: user.ID})
+	}
+	require.NoError(t, db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+		ID:        deleted.ID,
+		UpdatedAt: dbtime.Now(),
+	}))
+
+	got, err := db.GetFileFoundations(ctx, file.ID)
+	require.NoError(t, err)
+	require.Equal(t, []database.GetFileFoundationsRow{{ID: foundation.ID, OrganizationID: org.ID}}, got)
+
+	// The file of a template version.
+	templateFile := newFile()
+	dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+		JobID: dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			InitiatorID:    user.ID,
+			FileID:         templateFile.ID,
+			Type:           database.ProvisionerJobTypeTemplateVersionImport,
+		}).ID,
+	})
+	got, err = db.GetFileFoundations(ctx, templateFile.ID)
+	require.NoError(t, err)
+	require.Empty(t, got)
+}
+
 func TestUpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(t *testing.T) {
 	t.Parallel()
 

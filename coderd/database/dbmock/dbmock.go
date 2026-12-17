@@ -4480,6 +4480,21 @@ func (mr *MockStoreMockRecorder) GetFileByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFileByID", reflect.TypeOf((*MockStore)(nil).GetFileByID), ctx, id)
 }
 
+// GetFileFoundations mocks base method.
+func (m *MockStore) GetFileFoundations(ctx context.Context, fileID uuid.UUID) ([]database.GetFileFoundationsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFileFoundations", ctx, fileID)
+	ret0, _ := ret[0].([]database.GetFileFoundationsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFileFoundations indicates an expected call of GetFileFoundations.
+func (mr *MockStoreMockRecorder) GetFileFoundations(ctx, fileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFileFoundations", reflect.TypeOf((*MockStore)(nil).GetFileFoundations), ctx, fileID)
+}
+
 // GetFileTemplates mocks base method.
 func (m *MockStore) GetFileTemplates(ctx context.Context, fileID uuid.UUID) ([]database.GetFileTemplatesRow, error) {
 	m.ctrl.T.Helper()

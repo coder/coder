@@ -31,6 +31,7 @@ import (
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/rbac/rolestore"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
@@ -2402,6 +2403,9 @@ func (s *MethodTestSuite) TestFile() {
 		f := testutil.Fake(s.T(), faker, database.File{})
 		dbm.EXPECT().GetFileByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
 		dbm.EXPECT().GetFileTemplates(gomock.Any(), f.ID).Return([]database.GetFileTemplatesRow{}, nil).AnyTimes()
+		// A refused read asks for the foundations whose versions have the
+		// file.
+		dbm.EXPECT().GetFileFoundations(gomock.Any(), f.ID).Return([]database.GetFileFoundationsRow{}, nil).MinTimes(1)
 		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(f)
 	}))
 	s.Run("InsertFile", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -6289,6 +6293,11 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		dbm.EXPECT().GetDeploymentWorkspaceStats(gomock.Any()).Return(database.GetDeploymentWorkspaceStatsRow{}, nil).AnyTimes()
 		check.Args().Asserts()
 	}))
+	s.Run("GetFileFoundations", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		id := uuid.New()
+		dbm.EXPECT().GetFileFoundations(gomock.Any(), id).Return([]database.GetFileFoundationsRow{}, nil).AnyTimes()
+		check.Args(id).Asserts(rbac.ResourceSystem, policy.ActionRead)
+	}))
 	s.Run("GetFileTemplates", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		id := uuid.New()
 		dbm.EXPECT().GetFileTemplates(gomock.Any(), id).Return([]database.GetFileTemplatesRow{}, nil).AnyTimes()
@@ -9255,6 +9264,96 @@ func TestAsFoundationStatusReader(t *testing.T) {
 			_, err = db.GetFoundationBuildPlanFileByID(ctx, plan.ID)
 			require.True(t, dbauthz.IsNotAuthorizedError(err), "the plan file: %v", err)
 		}
+	})
+}
+
+// TestGetFileByIDFoundationVersion holds who reads the file of a foundation's
+// version through its foundation.
+func TestGetFileByIDFoundationVersion(t *testing.T) {
+	t.Parallel()
+
+	rawDB, _ := dbtestutil.NewDB(t)
+	authz := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+	db := dbauthz.New(rawDB, authz, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+
+	org := dbgen.Organization(t, rawDB, database.Organization{})
+	uploader := dbgen.User(t, rawDB, database.User{})
+	file := dbgen.File(t, rawDB, database.File{CreatedBy: uploader.ID})
+	foundation := dbgen.Foundation(t, rawDB, database.Foundation{OrganizationID: org.ID, CreatedBy: uploader.ID})
+	dbgen.FoundationVersion(t, rawDB, database.FoundationVersion{FoundationID: foundation.ID, FileID: file.ID, CreatedBy: uploader.ID})
+
+	// as returns a context with a subject of a new user that holds the
+	// roles.
+	as := func(roles ...rbac.RoleIdentifier) context.Context {
+		t.Helper()
+		expanded, err := rolestore.Expand(context.Background(), rawDB, roles)
+		require.NoError(t, err)
+		return dbauthz.As(context.Background(), rbac.Subject{
+			ID:     uuid.NewString(),
+			Roles:  expanded,
+			Groups: []string{},
+			Scope:  rbac.ExpandableScope(rbac.ScopeAll),
+		})
+	}
+
+	got, err := db.GetFileByID(as(rbac.RoleMember(), rbac.ScopedRoleOrgTemplateAdmin(org.ID)), file.ID)
+	require.NoError(t, err, "a template admin of the organization")
+	require.Equal(t, file.ID, got.ID)
+	_, err = db.GetFileByID(as(rbac.RoleMember(), rbac.ScopedRoleOrgTemplateAdmin(uuid.New())), file.ID)
+	require.True(t, dbauthz.IsNotAuthorizedError(err), "a template admin of another organization: %v", err)
+	_, err = db.GetFileByID(as(rbac.RoleMember(), rbac.ScopedRoleOrgMember(org.ID)), file.ID)
+	require.True(t, dbauthz.IsNotAuthorizedError(err), "a member of the organization: %v", err)
+	_, err = db.GetFileByID(dbauthz.AsWorkspaceBuilder(context.Background()), file.ID)
+	require.NoError(t, err, "the workspace builder")
+}
+
+// TestGetFileByIDFoundationQuery holds when GetFileByID reads the foundations
+// whose versions have the file, and its error when that read fails.
+func TestGetFileByIDFoundationQuery(t *testing.T) {
+	t.Parallel()
+
+	file := database.File{ID: uuid.New(), CreatedBy: uuid.New()}
+	member, err := rbac.RoleByName(rbac.RoleMember())
+	require.NoError(t, err)
+	// as returns a context with a subject of the user that holds the member
+	// role.
+	as := func(userID uuid.UUID) context.Context {
+		return dbauthz.As(context.Background(), rbac.Subject{
+			ID:     userID.String(),
+			Roles:  rbac.Roles{member},
+			Groups: []string{},
+			Scope:  rbac.ExpandableScope(rbac.ScopeAll),
+		})
+	}
+	// newDB returns a store whose mock fails the test on a call it does not
+	// expect, and the store with authorization over it.
+	newDB := func(t *testing.T) (*dbmock.MockStore, database.Store) {
+		dbm := dbmock.NewMockStore(gomock.NewController(t))
+		dbm.EXPECT().Wrappers().Return([]string{}).AnyTimes()
+		dbm.EXPECT().GetFileByID(gomock.Any(), file.ID).Return(file, nil)
+		authz := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+		return dbm, dbauthz.New(dbm, authz, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+	}
+
+	t.Run("FileReadPasses", func(t *testing.T) {
+		t.Parallel()
+
+		_, db := newDB(t)
+		got, err := db.GetFileByID(as(file.CreatedBy), file.ID)
+		require.NoError(t, err, "the uploader")
+		require.Equal(t, file, got)
+	})
+
+	t.Run("QueryFails", func(t *testing.T) {
+		t.Parallel()
+
+		dbm, db := newDB(t)
+		queryErr := xerrors.New("foundations unavailable")
+		dbm.EXPECT().GetFileTemplates(gomock.Any(), file.ID).Return(nil, nil)
+		dbm.EXPECT().GetFileFoundations(gomock.Any(), file.ID).Return(nil, queryErr)
+		_, err := db.GetFileByID(as(uuid.New()), file.ID)
+		require.True(t, dbauthz.IsNotAuthorizedError(err), "the file read's refusal: %v", err)
+		require.NotErrorIs(t, err, queryErr)
 	})
 }
 

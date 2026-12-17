@@ -55,3 +55,19 @@ WHERE
 	AND provisioner_jobs.type = 'template_version_import'
 	AND file_id = @file_id
 ;
+
+-- name: GetFileFoundations :many
+-- Get the foundations that are not deleted and have a version that uses a
+-- file, one row for each foundation.
+SELECT DISTINCT
+	foundations.id,
+	foundations.organization_id
+FROM
+	foundation_versions
+INNER JOIN
+	foundations
+	ON foundations.id = foundation_versions.foundation_id
+WHERE
+	foundation_versions.file_id = @file_id
+	AND foundations.deleted = false
+;
