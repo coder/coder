@@ -27,12 +27,12 @@ type upstreamReasoningOption struct {
 // buildCapabilities converts the upstream reasoning and input fields into the
 // model capability catalog for the configured providers. A model with no
 // reasoning field gets no row. A provider with no row is an error, and so is
-// a catalog in which no model lists a reasoning effort, or none lists what it
-// takes as input, so an upstream schema change does not ship a catalog that
-// has lost a field.
+// a catalog in which no model lists a reasoning effort, or none takes images
+// as input, so an upstream schema change does not ship a catalog that has
+// lost a field.
 func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []string) (modelcaps.Catalog, error) {
 	catalog := make(modelcaps.Catalog, len(providerIDs))
-	listsEffort, listsInput := false, false
+	listsEffort, takesImages := false, false
 	for _, providerID := range providerIDs {
 		rows := make(map[string]modelcaps.Capabilities)
 		for modelID, m := range upstream[providerID].Models {
@@ -45,7 +45,7 @@ func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []strin
 			}
 			capabilities.ImageInput = imageInput(m.Modalities.Input)
 			listsEffort = listsEffort || len(capabilities.ReasoningEfforts) > 0
-			listsInput = listsInput || capabilities.ImageInput != nil
+			takesImages = takesImages || ptr.NilToEmpty(capabilities.ImageInput)
 			// Lookups ignore case, so two IDs that differ only in case would
 			// share one row.
 			key := strings.ToLower(modelID)
@@ -62,8 +62,8 @@ func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []strin
 	if !listsEffort {
 		return nil, xerrors.New("no model lists a reasoning effort; upstream schema may have changed")
 	}
-	if !listsInput {
-		return nil, xerrors.New("no model lists what it takes as input; upstream schema may have changed")
+	if !takesImages {
+		return nil, xerrors.New("no model takes images as input; upstream schema may have changed")
 	}
 	return catalog, nil
 }

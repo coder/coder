@@ -156,7 +156,18 @@ func TestBuildCapabilitiesErrors(t *testing.T) {
 			upstream: `{"openai": {"models": {
 				"gpt-x": {"reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low"]}]}
 			}}}`,
-			errContains: "no model lists what it takes as input",
+			errContains: "no model takes images as input",
+		},
+		{
+			name: "NoModelListsImageAsInput",
+			upstream: `{"openai": {"models": {
+				"gpt-x": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low"]}],
+					"modalities": {"input": ["text", "vision"]}
+				}
+			}}}`,
+			errContains: "no model takes images as input",
 		},
 	}
 	for _, tt := range tests {
