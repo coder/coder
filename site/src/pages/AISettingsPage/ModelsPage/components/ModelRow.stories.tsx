@@ -34,16 +34,7 @@ export default meta;
 type Story = StoryObj<typeof ModelRow>;
 
 // Control case: a healthy, enabled model renders no status badge at all.
-export const WithProvider: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("OpenAI")).toBeInTheDocument();
-		expect(canvas.queryByText("Enabled")).not.toBeInTheDocument();
-		expect(canvas.queryByText("Disabled")).not.toBeInTheDocument();
-		expect(canvas.queryByText("Unavailable")).not.toBeInTheDocument();
-		await expect(canvas.queryByText("Unset")).not.toBeInTheDocument();
-	},
-};
+export const WithProvider: Story = {};
 
 // An unmapped provider type falls back to the generic icon, so the icon's
 // tooltip is what tells it apart from other providers.

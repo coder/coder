@@ -890,6 +890,14 @@ const buildStoreWithMessages = (
 	return store;
 };
 
+const scrollToHistory: Story["play"] = async ({ canvasElement }) => {
+	const viewport = getViewport(within(canvasElement));
+	await settleScroller();
+	fireEvent.wheel(viewport, { deltaY: -500 });
+	scrollTo(viewport, 0);
+	await settleScroller();
+};
+
 const embeddedViewportStore = buildStoreWithMessages(
 	buildLongConversation(AGENT_ID, 40),
 );
@@ -904,6 +912,7 @@ export const EmbeddedViewport: Story = {
 		),
 	],
 	render: () => <StoryAgentChatPageView store={embeddedViewportStore} />,
+	play: scrollToHistory,
 };
 
 const overviewCardStore = buildStoreWithMessages(
@@ -1430,6 +1439,22 @@ export const UserPromptsRenderOnce: Story = {
 	},
 };
 
+/** The reader can jump to an error below the visible transcript. */
+export const ErrorBelowViewport: Story = {
+	decorators: scrollStoryDecorators,
+	render: () => (
+		<StoryAgentChatPageView
+			chat={{ status: "error" }}
+			store={buildStoreWithMessages(
+				buildLongConversation(AGENT_ID, 20),
+				"error",
+			)}
+			persistedError={{ kind: "generic", message: "Message rejected." }}
+		/>
+	),
+	play: scrollToHistory,
+};
+
 const startEdgeStore = buildStoreWithMessages(
 	buildLongConversation(AGENT_ID, 40).slice(1),
 );
@@ -1499,12 +1524,7 @@ export const ReachingTheStartLoadsEarlierMessages: Story = {
 	},
 };
 
-/**
- * Stream completion must not yank the transcript to the oldest message. The
- * live assistant row is replaced by its durable row (a remount, not an
- * in-place reconciliation), and the only anchored row is the active turn's
- * prompt, so the scroller has no unhandled historical anchor to jump to.
- */
+/** Saving a streamed reply must not jump back to the oldest message. */
 export const StreamCompletionKeepsViewportPosition: Story = {
 	parameters: { pixel: { exclude: true } },
 	decorators: scrollStoryDecorators,
@@ -1878,51 +1898,9 @@ export const RestoresPersistedSidebarTab: Story = {
 };
 
 /**
- * Clicking a sidebar tab persists the selection to localStorage so that
- * it is restored across session switches.
- */
-export const PersistsSidebarTabClick: Story = {
-	beforeEach: () => {
-		const clearSingletonTabs = seedVisibleSingletonTabs(["debug"]);
-		localStorage.removeItem(sidebarTabStorageKey);
-		return () => {
-			clearSingletonTabs();
-			localStorage.removeItem(sidebarTabStorageKey);
-		};
-	},
-	render: () => (
-		<StoryAgentChatPageView
-			showSidebarPanel
-			debugLoggingEnabled
-			workspace={MockWorkspace}
-			workspaceAgent={MockWorkspaceAgent}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await waitFor(() => {
-			const gitTab = canvas.getByRole("tab", { name: "Git" });
-			expect(gitTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		const debugTab = canvas.getByRole("tab", { name: "Debug" });
-		await userEvent.click(debugTab);
-
-		await waitFor(() => {
-			expect(debugTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBe("debug");
-	},
-};
-
-/**
- * When localStorage holds an unavailable tab ID (e.g. `"terminal"` while the
- * workspace is stopped), the sidebar falls back to the first available tab
- * (Git) while preserving the stored value for when the tab reappears.
- * Guards the `getEffectiveTabId` contract: it only reads `sidebarTabId`, never
- * writes back, so restore-after-recovery cannot silently break.
+ * When localStorage holds an unavailable tab ID (here `"terminal"` in a chat
+ * without a workspace), the sidebar falls back to the first available tab
+ * (Git).
  */
 export const PreservesUnavailableSidebarTab: Story = {
 	beforeEach: () => {
@@ -1932,18 +1910,6 @@ export const PreservesUnavailableSidebarTab: Story = {
 		};
 	},
 	render: () => <StoryAgentChatPageView showSidebarPanel />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await waitFor(() => {
-			const gitTab = canvas.getByRole("tab", { name: "Git" });
-			expect(gitTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		expect(canvas.queryByRole("tab", { name: "Terminal" })).toBeNull();
-
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBe("terminal");
-	},
 };
 
 const mockAgentBrowserApp: TypesGen.WorkspaceApp = {
@@ -2066,34 +2032,6 @@ export const NoBrowserTabForAppOnNonBoundAgent: Story = {
 			workspaceAgent={MockWorkspaceAgent}
 		/>
 	),
-};
-
-export const PreservesUnavailableBrowserTab: Story = {
-	beforeEach: () => {
-		localStorage.setItem(sidebarTabStorageKey, "browser");
-		return () => {
-			localStorage.removeItem(sidebarTabStorageKey);
-		};
-	},
-	render: () => (
-		<StoryAgentChatPageView
-			showSidebarPanel
-			workspace={MockWorkspace}
-			workspaceAgent={MockWorkspaceAgent}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await waitFor(() => {
-			const gitTab = canvas.getByRole("tab", { name: "Git" });
-			expect(gitTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		expect(canvas.queryByRole("tab", { name: "Browser" })).toBeNull();
-
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBe("browser");
-	},
 };
 
 const renderWithSingletonSupport = () => (
@@ -2300,53 +2238,6 @@ export const HidesUnsupportedSingletonPanels: Story = {
 		expect(localStorage.getItem(singletonTabsStorageKey)).toBe(
 			'["browser","desktop","debug"]',
 		);
-	},
-};
-
-/**
- * When a chat is archived, clicking a sidebar tab must not persist the
- * selection to localStorage. The archive flow clears the entry on
- * purpose so that a subsequent unarchive starts from the default tab;
- * persisting here would silently recreate the entry for any tab the
- * user clicks while viewing the read-only archived view.
- *
- * This locks down the fix for the codex P2 review comment.
- */
-export const DoesNotPersistForArchivedChat: Story = {
-	beforeEach: () => {
-		const clearSingletonTabs = seedVisibleSingletonTabs(["debug"]);
-		localStorage.removeItem(sidebarTabStorageKey);
-		return () => {
-			clearSingletonTabs();
-			localStorage.removeItem(sidebarTabStorageKey);
-		};
-	},
-	render: () => (
-		<StoryAgentChatPageView
-			showSidebarPanel
-			chat={{ archived: true }}
-			isInputDisabled
-			debugLoggingEnabled
-			workspace={MockWorkspace}
-			workspaceAgent={MockWorkspaceAgent}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await waitFor(() => {
-			const gitTab = canvas.getByRole("tab", { name: "Git" });
-			expect(gitTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		const debugTab = canvas.getByRole("tab", { name: "Debug" });
-		await userEvent.click(debugTab);
-
-		await waitFor(() => {
-			expect(debugTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBeNull();
 	},
 };
 

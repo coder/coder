@@ -49,7 +49,10 @@ import {
 } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { rewriteLocalhostURL } from "#/utils/portForward";
-import { MessageScroller, useMessageScroller } from "#/vendor/message-scroller";
+import {
+	MessageScroller,
+	useMessageScrollerContext,
+} from "#/vendor/message-scroller";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import type { ChatMessageInputRef } from "../components/AgentChatInput";
 import {
@@ -67,6 +70,7 @@ import {
 	useChatSelector,
 	useChatStore,
 } from "../components/ChatConversation/chatStore";
+import { queuedPromptKey } from "../components/ChatConversation/messageHelpers";
 import { submitChatTurn } from "../components/ChatConversation/submitChatTurn";
 import { useChatToolInvalidations } from "../components/ChatConversation/useChatToolInvalidations";
 import { useWorkspaceWatch } from "../components/ChatConversation/useWorkspaceWatch";
@@ -388,7 +392,6 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const aiGatewayDisabled = !useAIGatewayEnabled();
-	const { scrollToEnd } = useMessageScroller();
 	const {
 		store,
 		loadStatus,
@@ -582,17 +585,22 @@ const AgentChatPage: React.FC = () => {
 		}
 	};
 
+	const { preparePin } = useMessageScrollerContext();
 	const requestPromoteQueuedMessage = async (id: number) => {
 		store.clearClientError();
 		clearChatErrorReason(agentId);
+		const finishPin = preparePin();
 		try {
 			await store.runPendingAction(
 				{ kind: "promoteQueued", queuedMessageID: id },
 				() => promoteQueuedMessage(id),
 			);
 		} catch (error) {
+			finishPin(undefined);
 			handleRequestError(error);
+			return;
 		}
+		finishPin(queuedPromptKey(id));
 	};
 
 	const saveQueuedMessage = (
@@ -725,6 +733,7 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const chatTurnDeps = {
+		preparePin,
 		isSubmissionPending,
 		hasModelOptions,
 		isEditReasoningEffortDirtyRef,
@@ -763,7 +772,6 @@ const AgentChatPage: React.FC = () => {
 		invalidateChat: (chatId: string) => {
 			void invalidateChatEntity(queryClient, chatId);
 		},
-		scrollToEnd,
 		setCachedChatPlanMode,
 	};
 

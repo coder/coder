@@ -79,6 +79,14 @@ var (
 	messagesDeltaTypeThinking  = string(constant.ValueOf[constant.ThinkingDelta]())
 )
 
+// messagesExtraTokenTypes maps the token usage extra types to the usage paths
+// they are read from.
+var messagesExtraTokenTypes = []extraTokenType{
+	{key: "web_search_requests", path: messagesUsagePathWebSearchRequests},
+	{key: "cache_ephemeral_1h_input", path: messagesUsagePathEphemeral1hInput},
+	{key: "cache_ephemeral_5m_input", path: messagesUsagePathEphemeral5mInput},
+}
+
 // messagesExtractor extracts recording facts from Anthropic Messages API
 // traffic.
 type messagesExtractor struct {
@@ -90,6 +98,26 @@ type messagesExtractor struct {
 	// streaming reports whether the request asked for a streamed response.
 	// Used as fallback, response metadata has priority.
 	streaming bool
+}
+
+// messagesStreamBlock holds the facts of one streamed content block.
+type messagesStreamBlock struct {
+	blockType  string
+	toolCallID string
+	toolName   string
+	toolInput  []byte
+	thinking   strings.Builder
+}
+
+// messagesStream accumulates the facts of a Messages SSE stream.
+type messagesStream struct {
+	started       bool
+	msgID         string
+	model         string
+	usage         *recorder.TokenUsageRecord
+	responseError error
+	blocks        []*messagesStreamBlock // blocks preserves order.
+	blocksByIndex map[int64]*messagesStreamBlock
 }
 
 // NewMessages returns an [Extractor] for one Anthropic Messages API request.
@@ -161,10 +189,13 @@ func (e *messagesExtractor) extractBlocking(body []byte) (ResponseResult, error)
 	if e.prompt != nil && msgID != "" {
 		result.Prompt = &recorder.PromptUsageRecord{MsgID: msgID, Prompt: *e.prompt}
 	}
-	usage := recorder.TokenUsageRecord{MsgID: msgID, ProviderModel: providerModel}
-	usageErr := updateMessagesTokenUsage(&usage, msg.Get(messagesRespPathUsage))
-	result.Tokens = []recorder.TokenUsageRecord{usage}
-	extractErr = errors.Join(extractErr, usageErr)
+	if usage := msg.Get(messagesRespPathUsage); usage.IsObject() {
+		record := recorder.TokenUsageRecord{MsgID: msgID, ProviderModel: providerModel}
+		extractErr = errors.Join(extractErr, updateMessagesTokenUsage(&record, usage))
+		result.Tokens = []recorder.TokenUsageRecord{record}
+	} else if usage.Type != gjson.Null {
+		extractErr = errors.Join(extractErr, xerrors.Errorf("unexpected %s type: %s", messagesRespPathUsage, usage.Type))
+	}
 
 	content := msg.Get(messagesRespPathContent)
 	if content.Type != gjson.Null && !content.IsArray() {
@@ -208,24 +239,6 @@ func (e *messagesExtractor) extractBlocking(body []byte) (ResponseResult, error)
 		}
 	}
 	return result, extractErr
-}
-
-// messagesStreamBlock holds the facts of one streamed content block.
-type messagesStreamBlock struct {
-	blockType  string
-	toolCallID string
-	toolName   string
-	toolInput  []byte
-	thinking   strings.Builder
-}
-
-// messagesStream accumulates the facts of a Messages SSE stream.
-type messagesStream struct {
-	msgID         string
-	usage         *recorder.TokenUsageRecord
-	responseError error
-	blocks        []*messagesStreamBlock // blocks preserves order.
-	blocksByIndex map[int64]*messagesStreamBlock
 }
 
 // extractStreaming extracts facts from a Messages SSE stream. It only reads the
@@ -314,18 +327,16 @@ func (s *messagesStream) messageStart(event sse.Event) error {
 	if err != nil {
 		return err
 	}
-	// A malformed message still starts the usage that message_delta updates.
-	s.usage = &recorder.TokenUsageRecord{}
+	// A malformed message still starts the message that message_delta updates.
+	s.started = true
 	msg := data.Get(messagesEventPathMessage)
 	if !msg.IsObject() {
 		return xerrors.Errorf("unexpected %s message type: %s", event.Type, msg.Type)
 	}
-	var idErr error
+	var idErr, modelErr error
 	s.msgID, idErr = stringField(msg, messagesRespPathID)
-	model, modelErr := stringField(msg, messagesRespPathModel)
-	s.usage.MsgID = s.msgID
-	s.usage.ProviderModel = model
-	usageErr := updateMessagesTokenUsage(s.usage, msg.Get(messagesRespPathUsage))
+	s.model, modelErr = stringField(msg, messagesRespPathModel)
+	usageErr := s.updateUsage(msg.Get(messagesRespPathUsage))
 	return errors.Join(idErr, modelErr, usageErr)
 }
 
@@ -335,10 +346,23 @@ func (s *messagesStream) messageDelta(event sse.Event) error {
 	if err != nil {
 		return err
 	}
-	if s.usage == nil {
+	if !s.started {
 		return xerrors.New("message_delta without message_start")
 	}
-	return updateMessagesTokenUsage(s.usage, data.Get(messagesEventPathUsage))
+	return s.updateUsage(data.Get(messagesEventPathUsage))
+}
+
+func (s *messagesStream) updateUsage(usage gjson.Result) error {
+	if usage.Type == gjson.Null {
+		return nil
+	}
+	if !usage.IsObject() {
+		return xerrors.Errorf("unexpected usage type: %s", usage.Type)
+	}
+	if s.usage == nil {
+		s.usage = &recorder.TokenUsageRecord{}
+	}
+	return updateMessagesTokenUsage(s.usage, usage)
 }
 
 // contentBlockStart adds a content block to the current message.
@@ -430,7 +454,10 @@ func decodeMessagesStreamError(data string) error {
 func (s *messagesStream) result(prompt *string) ResponseResult {
 	result := ResponseResult{ResponseError: s.responseError}
 	if s.usage != nil {
-		result.Tokens = []recorder.TokenUsageRecord{*s.usage}
+		usage := *s.usage
+		usage.MsgID = s.msgID
+		usage.ProviderModel = s.model
+		result.Tokens = []recorder.TokenUsageRecord{usage}
 	}
 	if prompt != nil && s.msgID != "" {
 		result.Prompt = &recorder.PromptUsageRecord{MsgID: s.msgID, Prompt: *prompt}
@@ -503,9 +530,6 @@ func messagesBlockEventData(event sse.Event) (gjson.Result, int64, error) {
 // updateMessagesTokenUsage applies the reported counts as totals. Fields
 // omitted by a later stream event retain their last reported values.
 func updateMessagesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Result) error {
-	if usage.Type != gjson.Null && !usage.IsObject() {
-		return xerrors.Errorf("unexpected usage type: %s", usage.Type)
-	}
 	var usageErr error
 	for _, path := range []string{messagesUsagePathServerToolUse, messagesUsagePathCacheCreation} {
 		field := usage.Get(path)
@@ -527,21 +551,7 @@ func updateMessagesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Res
 	if serviceTier != "" {
 		record.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: serviceTier}
 	}
-	updateExtra := func(key string, path string) {
-		previous, seen := record.ExtraTokenTypes[key]
-		count := readInt(path, previous)
-		if !seen && count == 0 {
-			return
-		}
-		if record.ExtraTokenTypes == nil {
-			record.ExtraTokenTypes = make(map[string]int64)
-		}
-		record.ExtraTokenTypes[key] = count
-	}
-	updateExtra("web_search_requests", messagesUsagePathWebSearchRequests)
-	updateExtra("cache_ephemeral_1h_input", messagesUsagePathEphemeral1hInput)
-	updateExtra("cache_ephemeral_5m_input", messagesUsagePathEphemeral5mInput)
-	return usageErr
+	return errors.Join(usageErr, updateExtraTokenTypes(record, usage, messagesExtraTokenTypes))
 }
 
 // decodeMessagesError decodes the Messages API error envelope of an HTTP

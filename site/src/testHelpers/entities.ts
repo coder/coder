@@ -1756,6 +1756,7 @@ export const MockWorkspace: TypesGen.Workspace = {
 	template_active_version_id: MockTemplate.active_version_id,
 	template_require_active_version: MockTemplate.require_active_version,
 	template_use_classic_parameter_flow: true,
+	template_loaded: true,
 	outdated: false,
 	owner_id: MockUserOwner.id,
 	organization_id: MockOrganization.id,
@@ -1780,6 +1781,12 @@ export const MockWorkspace: TypesGen.Workspace = {
 	is_prebuild: false,
 	shared_with: [],
 };
+
+export const MockUserDefaultWorkspaceSchedule: TypesGen.UserDefaultWorkspaceSchedule =
+	{
+		autostart_schedule: "CRON_TZ=Asia/Tokyo 0 9 * * 1-5",
+		ttl_ms: 8 * 60 * 60 * 1000,
+	};
 
 export const MockPrebuiltWorkspace = {
 	...MockWorkspace,

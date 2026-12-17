@@ -2,6 +2,7 @@ import type * as TypesGen from "#/api/typesGenerated";
 import { getAttachmentHref } from "../../utils/chatAttachments";
 import { asRecord } from "../ChatElements/runtimeTypeUtils";
 import { shouldRenderTool } from "../ChatElements/tools/toolVisibility";
+import { isPendingRowID } from "./chatStore";
 import type {
 	MergedTool,
 	ParsedMessageContent,
@@ -263,16 +264,28 @@ const mergeReadFileMessageGroup = (
 	};
 };
 
-// A merged group's row key cannot come from its first member: prepending
-// history into the group changes it. Key off the newest member instead, which
-// pagination never changes for an existing group. The tradeoff: a live turn
-// that keeps appending reads to the tail group changes the key and remounts
-// the row, collapsing its expansion state. No client-side key is stable in
-// both directions; prepend stability wins because scroll preservation
-// depends on it.
-export const getDisplayMessageKey = (entry: ParsedMessageEntry): string => {
+/** Stable identity shared by a queued prompt and its delivered user row. */
+export const queuedPromptKey = (id: number) => `queued-message:${id}`;
+
+/**
+ * Returns the row identity used for rendering and scrolling. Merged groups
+ * use their newest member so prepending history preserves the scroll target,
+ * at the cost of remounting the group when live reads extend it.
+ */
+export const getDisplayMessageKey = (
+	entry: Pick<ParsedMessageEntry, "message" | "mergedFrom">,
+): string => {
 	if (entry.mergedFrom === undefined) {
-		return `message:${entry.message.id}`;
+		const { id, role, queued_message_id } = entry.message;
+		// A pending edit can still carry the original prompt's queue ID.
+		if (
+			role === "user" &&
+			queued_message_id !== undefined &&
+			!isPendingRowID(id)
+		) {
+			return queuedPromptKey(queued_message_id);
+		}
+		return `message:${id}`;
 	}
 	return `read-file-group:through:${entry.mergedFrom[entry.mergedFrom.length - 1]}`;
 };

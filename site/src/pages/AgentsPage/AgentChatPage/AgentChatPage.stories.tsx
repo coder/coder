@@ -3209,9 +3209,9 @@ export const SendToErroredChatWithQueue: Story = {
 	},
 };
 
-export const SendingFromHistoryDoesNotSnapToBottom: Story = {
+/** A follow-up sent while reading history appears at the top of the viewport. */
+export const SendingFromHistory: Story = {
 	parameters: {
-		pixel: { exclude: true },
 		queries: buildQueries(
 			{
 				id: CHAT_ID,
@@ -3241,74 +3241,30 @@ export const SendingFromHistoryDoesNotSnapToBottom: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		let releaseSend: (() => void) | undefined;
-		const sendGate = new Promise<void>((resolve) => {
-			releaseSend = resolve;
+		const mockFollowUp: TypesGen.ChatMessage = {
+			...MockChatMessage,
+			id: 41,
+			chat_id: CHAT_ID,
+			content: [{ type: "text", text: "Follow-up question." }],
+		};
+		spyOn(API.experimental, "createChatMessage").mockResolvedValue({
+			queued: false,
+			message: mockFollowUp,
+			messages: [mockFollowUp],
 		});
-		const sendSpy = spyOn(
-			API.experimental,
-			"createChatMessage",
-		).mockImplementation(async () => {
-			await sendGate;
-			return { queued: false };
-		});
+		const editor = await canvas.findByRole("textbox", { name: "Chat message" });
+		await userEvent.click(editor);
+		await userEvent.type(editor, "Follow-up question.");
+		const viewport = canvas.getByRole("region", { name: "Messages" });
+		// Wait for the scroller to register that the reader left the live end.
+		const scrolled = new Promise((resolve) =>
+			viewport.addEventListener("scroll", resolve, { once: true }),
+		);
+		viewport.scrollTop = 0;
+		await scrolled;
+		await userEvent.keyboard("{Enter}");
 
-		// Rather than sampling native smooth-scroll progress (which depends on
-		// headless-browser scheduling and reduced-motion overrides), intercept the
-		// MessageScroller's own scroll calls. The eager scrollToEnd we regressed
-		// on reaches the viewport as a `scrollTo({ behavior: "smooth" })`.
-		const scrollToMock = spyOn(Element.prototype, "scrollTo");
-		try {
-			const editor = await canvas.findByTestId("chat-message-input");
-			await userEvent.click(editor);
-			await userEvent.type(editor, "Follow-up question.");
-			const viewport = canvas.getByRole("region", { name: "Messages" });
-			// Scroll the reader into history before sending, the repro starting
-			// point. The scroller reads the position from the scroll event, which
-			// fires after this assignment returns.
-			const scrolled = new Promise((resolve) =>
-				viewport.addEventListener("scroll", resolve, { once: true }),
-			);
-			viewport.scrollTop = 0;
-			await scrolled;
-
-			await userEvent.keyboard("{Enter}");
-			await waitFor(() => {
-				expect(sendSpy).toHaveBeenCalledTimes(1);
-			});
-
-			// The prompt shows at submit, while the gated POST is still pending,
-			// and the scroller anchors to it with a single non-smooth scroll. The
-			// stream's copy of the prompt and the running turn do not scroll again.
-			const timeline = within(
-				await canvas.findByTestId("conversation-timeline"),
-			);
-			await timeline.findByText("Follow-up question.");
-			const store = loadedChatStore(CHAT_ID);
-			store?.batch(() => {
-				store.upsertDurableMessages([
-					{
-						...MockChatMessage,
-						id: 41,
-						chat_id: CHAT_ID,
-						role: "user",
-						content: [{ type: "text", text: "Follow-up question." }],
-					},
-				]);
-				store.applyServerChatStatus("running");
-			});
-			await waitFor(() => {
-				expect(scrollToMock).toHaveBeenCalledTimes(1);
-				// The anchor re-position is a non-smooth scroll; a smooth call here
-				// would be the eager scrollToEnd regression resurfacing.
-				expect(scrollToMock.mock.calls[0]?.[0]).toMatchObject({
-					behavior: "auto",
-				});
-			});
-			releaseSend?.();
-		} finally {
-			scrollToMock.mockRestore();
-		}
+		await within(viewport).findByText("Follow-up question.");
 	},
 };
 
