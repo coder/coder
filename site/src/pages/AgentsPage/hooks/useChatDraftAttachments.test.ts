@@ -339,6 +339,36 @@ describe("useChatDraftAttachments", () => {
 		unmount();
 	});
 
+	it("keeps the media type the server stored through a restore", async () => {
+		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
+			id: "file-typed",
+			media_type: "image/png",
+		});
+		const { result, unmount } = renderHook(() =>
+			useChatDraftAttachments(orgID, chatID),
+		);
+		const file = new File(["png"], "screenshot", { lastModified: 14 });
+
+		act(() => {
+			result.current.handleAttach([file]);
+		});
+		await vi.waitFor(() => {
+			expect(result.current.uploadStates.get(file)).toMatchObject({
+				status: "uploaded",
+				storedMediaType: "image/png",
+			});
+		});
+		unmount();
+
+		const restored = renderHook(() => useChatDraftAttachments(orgID, chatID));
+		expect(
+			restored.result.current.uploadStates.get(
+				restored.result.current.attachments[0],
+			),
+		).toMatchObject({ fileId: "file-typed", storedMediaType: "image/png" });
+		restored.unmount();
+	});
+
 	it("rejects files over the attachment size limit without uploading", () => {
 		const uploadSpy = vi.spyOn(API.experimental, "uploadChatFile");
 		const { result, unmount } = renderHook(() =>

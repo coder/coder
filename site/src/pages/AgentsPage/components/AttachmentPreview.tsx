@@ -21,6 +21,9 @@ export type UploadState = {
 	// without the send gate believing it is ready to dispatch.
 	status: "pending" | "processing" | "uploading" | "uploaded" | "error";
 	fileId?: string;
+	// The type the server stored the file with. file.type keeps what the
+	// browser said, which is no type for some files.
+	storedMediaType?: string;
 	error?: string;
 	draftWarning?: string;
 };

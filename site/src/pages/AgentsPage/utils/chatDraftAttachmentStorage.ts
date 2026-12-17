@@ -1,3 +1,4 @@
+import { asOptionalString } from "../components/ChatElements/runtimeTypeUtils";
 import { decodeDataURL } from "./dataUrls";
 
 type ChatDraftAttachmentRecord = {
@@ -17,6 +18,7 @@ type ChatDraftAttachmentRecord = {
 	| {
 			status: "uploaded";
 			fileId: string;
+			storedMediaType?: string;
 	  }
 );
 
@@ -127,7 +129,7 @@ const validateRecord = (
 		};
 	}
 	if (status === "uploaded") {
-		const { fileId } = value;
+		const { fileId, storedMediaType } = value;
 		if (!isString(fileId)) {
 			return null;
 		}
@@ -135,6 +137,7 @@ const validateRecord = (
 			status,
 			clientId,
 			fileId,
+			storedMediaType: asOptionalString(storedMediaType),
 			fileName,
 			fileType,
 			lastModified,

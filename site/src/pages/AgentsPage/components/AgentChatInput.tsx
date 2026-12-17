@@ -155,11 +155,13 @@ const imageInputRefusal = (
 		return undefined;
 	}
 	// A send skips an image whose upload failed.
-	const sendsImage = attachments.some(
-		(file) =>
-			isRasterImageMediaType(file.type) &&
-			uploadStates?.get(file)?.status !== "error",
-	);
+	const sendsImage = attachments.some((file) => {
+		const upload = uploadStates?.get(file);
+		return (
+			isRasterImageMediaType(upload?.storedMediaType ?? file.type) &&
+			upload?.status !== "error"
+		);
+	});
 	return sendsImage
 		? `${model.displayName} doesn't take images. Remove the image attachments or select another model.`
 		: undefined;
@@ -848,8 +850,11 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 		}
 	}, [isLoading, lockWhileLoading]);
 	const workspaceUploadEntries = workspaceUploads?.uploads ?? [];
-	const model = draftModelOption(modelOptions, selectedModel, editingKind);
-	const imageRefusal = imageInputRefusal(model, attachments, uploadStates);
+	const imageRefusal = imageInputRefusal(
+		draftModelOption(modelOptions, selectedModel, editingKind),
+		attachments,
+		uploadStates,
+	);
 	const isSendHeldByAttachments = attachmentsHoldSend(
 		imageRefusal,
 		attachments,

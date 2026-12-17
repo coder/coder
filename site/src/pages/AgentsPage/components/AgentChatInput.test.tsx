@@ -250,7 +250,8 @@ describe("AgentChatInput", () => {
 			"GLM-5.2 doesn't take images. Remove the image attachments or select another model.";
 		type Draft = {
 			selectedModel?: string;
-			mediaType?: string;
+			fileType?: string;
+			storedMediaType?: string;
 			uploadStatus?: "uploaded" | "error";
 			editingKind?: "queued";
 			warning?: string;
@@ -265,8 +266,14 @@ describe("AgentChatInput", () => {
 				says: `${refusal} Check this prompt.`,
 			},
 			{
+				name: "holds a draft whose image only the server could type",
+				draft: { fileType: "", storedMediaType: "image/png" },
+				sends: 0,
+				says: refusal,
+			},
+			{
 				name: "sends a draft that has a PDF",
-				draft: { mediaType: "application/pdf" },
+				draft: { fileType: "application/pdf" },
 				sends: 1,
 			},
 			{
@@ -289,7 +296,7 @@ describe("AgentChatInput", () => {
 			const onSend = vi.fn();
 			const attachment = createMockFile(
 				"attachment",
-				draft.mediaType ?? "image/png",
+				draft.fileType ?? "image/png",
 			);
 
 			renderInput(
@@ -301,7 +308,13 @@ describe("AgentChatInput", () => {
 					attachments={[attachment]}
 					uploadStates={
 						new Map([
-							[attachment, { status: draft.uploadStatus ?? "uploaded" }],
+							[
+								attachment,
+								{
+									status: draft.uploadStatus ?? "uploaded",
+									storedMediaType: draft.storedMediaType,
+								},
+							],
 						])
 					}
 					editingKind={draft.editingKind}
