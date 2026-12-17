@@ -150,6 +150,18 @@ type Server struct {
 }
 
 func NewServer(options ServerOptions) *Server {
+	// Browsers refuse a cookie for a single-label domain such as "localhost",
+	// so the sign-in host cannot sign in the apps of a wildcard such as
+	// "*.localhost:3000". See setAppSessionCookie.
+	if _, suffix, ok := strings.Cut(options.Hostname, "."); ok {
+		if host, _, err := net.SplitHostPort(suffix); err == nil {
+			suffix = host
+		}
+		if !strings.Contains(suffix, ".") {
+			options.Logger.Warn(context.Background(), "browsers refuse the app session cookie for a single-label domain, so subdomain apps cannot sign in; use a wildcard access URL with a dotted parent domain such as *.apps.localhost:3000",
+				slog.F("wildcard_hostname", options.Hostname), slog.F("cookie_domain", suffix))
+		}
+	}
 	return &Server{
 		ServerOptions: options,
 		cookies:       NewAppCookies(options.Hostname),
