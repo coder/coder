@@ -291,7 +291,10 @@ To set the accepted levels for a model yourself, expand **Advanced** in the mode
 Your selection replaces the detected levels for that model.
 Leave the field empty to keep **Auto**, which uses the detection.
 Coder doesn't check your selection against the model, so requests might fail if you select a level that the model rejects.
+
 Users can select a level only when **Default Reasoning Effort** and **Max Reasoning Effort** are both set.
+When you edit a saved model, the **Accepted Reasoning Efforts** field has a note with the levels that users can select with the saved settings.
+To see the levels after you change a setting, save the model and open it again.
 
 Coder also detects whether a model is a reasoning model.
 The model data decides whether users can select a reasoning effort and whether a Gemini model receives a thinking configuration.

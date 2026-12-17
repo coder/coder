@@ -107,7 +107,7 @@ export const ModelFormFields: React.FC<{
 	selectedProviderType: string;
 	onProviderChange: (providerKey: string) => void;
 	isDuplicating: boolean;
-	isEditing: boolean;
+	editingModel: TypesGen.ChatModel | undefined;
 	isSaving: boolean;
 	isReadOnly: boolean;
 	canSubmit: boolean;
@@ -133,7 +133,7 @@ export const ModelFormFields: React.FC<{
 	selectedProviderType,
 	onProviderChange,
 	isDuplicating,
-	isEditing,
+	editingModel,
 	isSaving,
 	isReadOnly,
 	canSubmit,
@@ -157,6 +157,7 @@ export const ModelFormFields: React.FC<{
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
+	const isEditing = Boolean(editingModel);
 	const selectableOrganizations = isEditing
 		? accessibleOrganizations
 		: creatableModelOrganizations(
@@ -373,6 +374,7 @@ export const ModelFormFields: React.FC<{
 							form={form}
 							fieldErrors={modelConfigFormBuildResult.fieldErrors}
 							disabled={isSaving || isReadOnly}
+							savedModel={editingModel}
 						/>
 						<div className="flex min-w-0 flex-col gap-1.5">
 							<Label
