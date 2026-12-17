@@ -232,7 +232,6 @@ export const MockNetworkFoundation: TypesGen.Foundation = {
 	outputs: undefined,
 	templates: undefined,
 };
-
 /** Every check on the foundations of the organization allowed. */
 export const MockFoundationPermissions: FoundationPermissions = {
 	canUpdateFoundation: true,

@@ -3,8 +3,10 @@ import { API } from "#/api/api";
 import { getErrorStatus } from "#/api/errors";
 import type {
 	CreateFoundationRequest,
+	DeleteFoundationOptions,
 	Foundation,
 	FoundationBuild,
+	UpdateFoundationRequest,
 } from "#/api/typesGenerated";
 import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildStatus";
 
@@ -82,6 +84,62 @@ export const foundation = (
 			return next;
 		},
 		refetchOnWindowFocus: true,
+	});
+
+/**
+ * Updates a foundation. A rename reads it under its new name; the caller
+ * drops the old name's queries once it has moved to the new URL.
+ */
+export const updateFoundation = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: ({
+			organization,
+			foundation,
+			request,
+		}: {
+			organization: string;
+			foundation: string;
+			request: UpdateFoundationRequest;
+		}) => API.experimental.updateFoundation(organization, foundation, request),
+		onSuccess: async (updated, { organization, foundation, request }) => {
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: foundationsByOrganizationKey(organization),
+				}),
+				queryClient.invalidateQueries({
+					queryKey: foundationKey(
+						organization,
+						request.name === undefined ? foundation : updated.name,
+					),
+					exact: true,
+				}),
+			]);
+		},
+	});
+
+/** Deletes a foundation. A refused delete reads the foundation again. */
+export const deleteFoundation = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: ({
+			organization,
+			foundation,
+			options,
+		}: {
+			organization: string;
+			foundation: string;
+			options: DeleteFoundationOptions;
+		}) => API.experimental.deleteFoundation(organization, foundation, options),
+		onSuccess: async (_, { organization }) => {
+			await queryClient.invalidateQueries({
+				queryKey: foundationsByOrganizationKey(organization),
+			});
+		},
+		onError: async (_, { organization, foundation }) => {
+			await queryClient.invalidateQueries({
+				queryKey: foundationKey(organization, foundation),
+				exact: true,
+			});
+		},
 	});
 
 /**

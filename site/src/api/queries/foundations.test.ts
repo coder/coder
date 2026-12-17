@@ -1,8 +1,18 @@
 import { MutationObserver, QueryClient } from "react-query";
 import { API } from "#/api/api";
-import { MockOrganization, MockOrganization2 } from "#/testHelpers/entities";
+import {
+	MockOrganization,
+	MockOrganization2,
+	mockAxiosError,
+} from "#/testHelpers/entities";
 import { MockFoundation } from "#/testHelpers/foundations";
-import { createFoundation, foundationsByOrganizationKey } from "./foundations";
+import {
+	createFoundation,
+	deleteFoundation,
+	foundationKey,
+	foundationsByOrganizationKey,
+	updateFoundation,
+} from "./foundations";
 
 describe("createFoundation", () => {
 	afterEach(() => {
@@ -29,5 +39,110 @@ describe("createFoundation", () => {
 
 		expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
 		expect(queryClient.getQueryState(otherListKey)?.isInvalidated).toBe(false);
+	});
+});
+
+describe("updateFoundation", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("invalidates the list and the foundation under its URL name", async () => {
+		const queryClient = new QueryClient();
+		const listKey = foundationsByOrganizationKey(MockOrganization.name);
+		const key = foundationKey(MockOrganization.name, MockFoundation.name);
+		const otherKey = foundationKey(MockOrganization.name, "network");
+		queryClient.setQueryData(listKey, []);
+		queryClient.setQueryData(key, MockFoundation);
+		queryClient.setQueryData(otherKey, MockFoundation);
+		vi.spyOn(API.experimental, "updateFoundation").mockResolvedValue(
+			MockFoundation,
+		);
+
+		await new MutationObserver(
+			queryClient,
+			updateFoundation(queryClient),
+		).mutate({
+			organization: MockOrganization.name,
+			foundation: MockFoundation.name,
+			request: { description: "Egress policy" },
+		});
+
+		expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false);
+	});
+
+	it("reads a renamed foundation under its new name", async () => {
+		const queryClient = new QueryClient();
+		const oldKey = foundationKey(MockOrganization.name, MockFoundation.name);
+		const renamedKey = foundationKey(MockOrganization.name, "platform");
+		queryClient.setQueryData(oldKey, MockFoundation);
+		queryClient.setQueryData(renamedKey, MockFoundation);
+		vi.spyOn(API.experimental, "updateFoundation").mockResolvedValue({
+			...MockFoundation,
+			name: "platform",
+		});
+
+		await new MutationObserver(
+			queryClient,
+			updateFoundation(queryClient),
+		).mutate({
+			organization: MockOrganization.name,
+			foundation: MockFoundation.name,
+			request: { name: "platform" },
+		});
+
+		expect(queryClient.getQueryState(renamedKey)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(oldKey)?.isInvalidated).toBe(false);
+	});
+});
+
+describe("deleteFoundation", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("invalidates the foundation list of its organization", async () => {
+		const queryClient = new QueryClient();
+		const listKey = foundationsByOrganizationKey(MockOrganization.name);
+		const otherListKey = foundationsByOrganizationKey(MockOrganization2.name);
+		queryClient.setQueryData(listKey, []);
+		queryClient.setQueryData(otherListKey, []);
+		vi.spyOn(API.experimental, "deleteFoundation").mockResolvedValue();
+
+		await new MutationObserver(
+			queryClient,
+			deleteFoundation(queryClient),
+		).mutate({
+			organization: MockOrganization.name,
+			foundation: MockFoundation.name,
+			options: {},
+		});
+
+		expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(otherListKey)?.isInvalidated).toBe(false);
+	});
+
+	it("reads the foundation again when the delete is refused", async () => {
+		const queryClient = new QueryClient();
+		const key = foundationKey(MockOrganization.name, MockFoundation.name);
+		const otherKey = foundationKey(MockOrganization.name, "network");
+		queryClient.setQueryData(key, MockFoundation);
+		queryClient.setQueryData(otherKey, MockFoundation);
+		vi.spyOn(API.experimental, "deleteFoundation").mockRejectedValue(
+			mockAxiosError({ status: 409, message: "Templates are attached." }),
+		);
+
+		await expect(
+			new MutationObserver(queryClient, deleteFoundation(queryClient)).mutate({
+				organization: MockOrganization.name,
+				foundation: MockFoundation.name,
+				options: {},
+			}),
+		).rejects.toThrow("Templates are attached.");
+
+		expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false);
 	});
 });
