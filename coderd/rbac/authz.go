@@ -307,7 +307,7 @@ type RegoAuthorizer struct {
 
 	// unconditional stores only inputs for which the embedded policy allowed
 	// every object. A nil cache keeps NewAuthorizer uncached.
-	unconditional *tlru.Cache[int, ast.Value]
+	unconditional *tlru.Cache[int, preparedGrant]
 
 	authorizeHist *prometheus.HistogramVec
 	prepareHist   prometheus.Histogram
@@ -342,9 +342,36 @@ func NewStrictCachingAuthorizer(registry prometheus.Registerer) Authorizer {
 func newCachingRegoAuthorizer(registry prometheus.Registerer, strict bool) *RegoAuthorizer {
 	auth := NewAuthorizer(registry)
 	auth.strict = strict
-	// Expanded subjects can be large. Keep a small working set per authorizer.
-	auth.unconditional = tlru.New[int](tlru.ConstantCost[ast.Value], 128)
+	auth.unconditional = tlru.New[int](func(g preparedGrant) int { return g.cost }, prepareCacheBudget)
 	return auth
+}
+
+// Budget in approximate bytes, not an exact heap limit. Expanded organization
+// permissions can make a single input much larger than a typical subject.
+const prepareCacheBudget = 4 << 20
+
+type preparedGrant struct {
+	input ast.Value
+	cost  int
+}
+
+func (a RegoAuthorizer) cacheGrant(input ast.Value) {
+	// Estimate the AST once, outside the cache lock. Account for term and
+	// container overhead as well as variable-length strings.
+	cost := 0
+	ast.WalkTerms(input, func(term *ast.Term) bool {
+		cost += 128
+		if s, ok := term.Value.(ast.String); ok {
+			cost += len(s)
+		}
+		return cost > prepareCacheBudget
+	})
+	if cost > prepareCacheBudget {
+		return
+	}
+	// Retain at most 128 entries even for small inputs.
+	grant := preparedGrant{input: input, cost: max(cost, prepareCacheBudget/128)}
+	a.unconditional.Set(input.Hash(), grant, time.Minute)
 }
 
 // NewStrictAuthorizer is for testing only. It skips the caching layer,
@@ -681,7 +708,7 @@ func (a RegoAuthorizer) newPartialAuthorizer(ctx context.Context, subject Subjec
 	if a.unconditional != nil {
 		// The hash only selects a candidate. Compare the entire effective OPA
 		// input, including expanded permissions, groups, scope, action and type.
-		if prev, _, ok := a.unconditional.Get(input.Hash()); ok && input.Compare(prev) == 0 {
+		if prev, _, ok := a.unconditional.Get(input.Hash()); ok && input.Compare(prev.input) == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -708,7 +735,7 @@ func (a RegoAuthorizer) newPartialAuthorizer(ctx context.Context, subject Subjec
 			// forward.
 			pAuth.alwaysTrue = true
 			if a.unconditional != nil {
-				a.unconditional.Set(input.Hash(), input, time.Minute)
+				a.cacheGrant(input)
 			}
 			preparedQueries = []rego.PreparedEvalQuery{}
 			break

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -111,6 +112,27 @@ func TestPrepareCache(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPrepareCacheOversizedInput(t *testing.T) {
+	t.Parallel()
+
+	auth := newCachingRegoAuthorizer(prometheus.NewRegistry(), false)
+	actor := Subject{ID: uuid.NewString(), Roles: RoleIdentifiers{RoleOwner()}, Scope: ScopeAll}
+	small, err := regoPartialInputValue(actor, policy.ActionRead, ResourceUser.Type)
+	require.NoError(t, err)
+	auth.cacheGrant(small)
+
+	// An oversized grant must not evict the working set or survive itself.
+	actor.Groups = []string{strings.Repeat("x", prepareCacheBudget)}
+	large, err := regoPartialInputValue(actor, policy.ActionRead, ResourceUser.Type)
+	require.NoError(t, err)
+	auth.cacheGrant(large)
+	entry, _, ok := auth.unconditional.Get(small.Hash())
+	require.True(t, ok)
+	require.Zero(t, small.Compare(entry.input))
+	entry, _, ok = auth.unconditional.Get(large.Hash())
+	require.False(t, ok && large.Compare(entry.input) == 0)
 }
 
 func TestPrepareCacheCollision(t *testing.T) {
