@@ -2312,7 +2312,7 @@ describe("AgentChatPage", () => {
 
 		it("recovers a stale edited model to a usable local model", async () => {
 			const staleModelId = "stale-model-config";
-			const recoveryModelId = "recovery-model-config";
+			const recoveryModelId = MockChatRecoveryModelCatalog.models[1].id;
 			const staleChat: Chat = {
 				...MockChat,
 				last_model_config_id: staleModelId,
