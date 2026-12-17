@@ -1943,6 +1943,20 @@ func (r *RootCmd) scaletestAutostart() *serpent.Command {
 				return xerrors.Errorf("--workspace-count must be greater than zero")
 			}
 
+			workspaceNames := make([]string, 0, workspaceCount)
+			for i := range workspaceCount {
+				workspaceNames = append(workspaceNames, loadtestutil.GenerateDeterministicWorkspaceName(strconv.Itoa(int(i))))
+			}
+			// Build updates are dispatched by workspace name across all owners, so
+			// any existing workspace with one of these names would corrupt the run.
+			existing, _, err := getScaletestWorkspaces(ctx, client, "", "")
+			if err != nil {
+				return xerrors.Errorf("check for existing scaletest workspaces: %w", err)
+			}
+			if err := checkAutostartWorkspaceNamesFree(existing, workspaceNames); err != nil {
+				return err
+			}
+
 			var selectedReuseUsers []codersdk.User
 			if reuseUsers {
 				_, _ = fmt.Fprintln(inv.Stderr, "Reusing existing scaletest users...")
@@ -2015,12 +2029,7 @@ func (r *RootCmd) scaletestAutostart() *serpent.Command {
 				}
 			}
 
-			workspaceNames := make([]string, 0, workspaceCount)
 			resultSink := make(chan autostart.RunResult, workspaceCount)
-			for i := range workspaceCount {
-				id := strconv.Itoa(int(i))
-				workspaceNames = append(workspaceNames, loadtestutil.GenerateDeterministicWorkspaceName(id))
-			}
 			dispatcher := autostart.NewWorkspaceDispatcher(workspaceNames)
 
 			decoder, err := client.WatchAllWorkspaceBuilds(ctx)
@@ -2202,6 +2211,35 @@ func (r *RootCmd) scaletestAutostart() *serpent.Command {
 	timeoutStrategy.attach(&cmd.Options)
 	cleanupStrategy.attach(&cmd.Options)
 	return cmd
+}
+
+// checkAutostartWorkspaceNamesFree returns an error listing the existing
+// workspaces that use any of names, so the caller can clean them up first.
+func checkAutostartWorkspaceNamesFree(existing []codersdk.Workspace, names []string) error {
+	wanted := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		wanted[n] = struct{}{}
+	}
+	var conflicts []string
+	for _, w := range existing {
+		if _, ok := wanted[w.Name]; ok {
+			conflicts = append(conflicts, w.OwnerName+"/"+w.Name)
+		}
+	}
+	if len(conflicts) == 0 {
+		return nil
+	}
+	slices.Sort(conflicts)
+	const maxListed = 10
+	listed := conflicts
+	if len(listed) > maxListed {
+		listed = listed[:maxListed]
+	}
+	msg := fmt.Sprintf("%d workspace(s) already use autostart scaletest workspace names: %s", len(conflicts), strings.Join(listed, ", "))
+	if len(conflicts) > maxListed {
+		msg += fmt.Sprintf(", and %d more", len(conflicts)-maxListed)
+	}
+	return xerrors.Errorf("%s. Delete them first, for example with: coder exp scaletest cleanup", msg)
 }
 
 // createUsersCommandHint returns the create-users command that provisions a
