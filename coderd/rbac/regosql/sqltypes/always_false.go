@@ -1,9 +1,5 @@
 package sqltypes
 
-import (
-	"github.com/open-policy-agent/opa/ast"
-)
-
 var (
 	_ Node            = alwaysFalse{}
 	_ VariableMatcher = alwaysFalse{}
@@ -33,9 +29,9 @@ func AlwaysFalseNode(n Node) Node {
 // UseAs uses a type no one supports to always override with false.
 func (alwaysFalse) UseAs() Node { return alwaysFalse{} }
 
-func (f alwaysFalse) ConvertVariable(rego ast.Ref) (Node, bool) {
+func (f alwaysFalse) ConvertVariable(v Variable) (Node, bool) {
 	if f.Matcher != nil {
-		n, ok := f.Matcher.ConvertVariable(rego)
+		n, ok := f.Matcher.ConvertVariable(v)
 		if ok {
 			return alwaysFalse{
 				Matcher:   f.Matcher,

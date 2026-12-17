@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/open-policy-agent/opa/topdown"
 	"golang.org/x/xerrors"
 
 	slog "cdr.dev/slog/v3"
@@ -76,21 +75,13 @@ func IsNotAuthorizedError(err error) bool {
 }
 
 func logNotAuthorizedError(ctx context.Context, logger slog.Logger, err error) error {
+	// A canceled operation is not a policy denial and must not become sql.ErrNoRows.
+	if xerrors.Is(err, context.Canceled) || xerrors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	// Only log the errors if it is an UnauthorizedError error.
 	internalError := new(rbac.UnauthorizedError)
 	if err != nil && xerrors.As(err, &internalError) {
-		e := new(topdown.Error)
-		if xerrors.As(err, &e) || e.Code == topdown.CancelErr {
-			// For some reason rego changes a canceled context to a topdown.CancelErr. We
-			// expect to check for canceled context errors if the user cancels the request,
-			// so we should change the error to a context.Canceled error.
-			//
-			// NotAuthorizedError is == to sql.ErrNoRows, which is not correct
-			// if it's actually a canceled context.
-			contextError := *internalError
-			contextError.SetInternal(context.Canceled)
-			return &contextError
-		}
 		logger.Debug(ctx, "unauthorized",
 			slog.F("internal_error", internalError.Internal()),
 			slog.F("input", internalError.Input()),

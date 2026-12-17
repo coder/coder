@@ -217,7 +217,7 @@ func TestCoverageModelFields(t *testing.T) {
 			// reach the guards.
 			name:   "Role",
 			typ:    reflect.TypeOf(Role{}),
-			fields: []string{"Identifier", "DisplayName", "Site", "User", "ByOrgID", "cachedRegoValue"},
+			fields: []string{"Identifier", "DisplayName", "Site", "User", "ByOrgID"},
 		},
 		{
 			name:   "Scope",

@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 
 	"github.com/google/uuid"
-	"github.com/open-policy-agent/opa/ast"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/rbac/policy"
@@ -418,8 +417,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 
 	// Static roles that never change should be allocated in a closure.
 	// This is to ensure these data structures are only allocated once and not
-	// on every authorize call. 'withCachedRegoValue' can be used as well to
-	// preallocate the rego value that is used by the rego eval engine.
+	// on every authorize call.
 	ownerRole := Role{
 		Identifier:  RoleOwner(),
 		DisplayName: "Owner",
@@ -451,7 +449,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 		),
 		User:    []Permission{},
 		ByOrgID: map[string]OrgPermissions{},
-	}.withCachedRegoValue()
+	}
 
 	memberRole := Role{
 		Identifier:  RoleMember(),
@@ -485,7 +483,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 			})...,
 		),
 		ByOrgID: map[string]OrgPermissions{},
-	}.withCachedRegoValue()
+	}
 
 	auditorRole := Role{
 		Identifier:  RoleAuditor(),
@@ -514,7 +512,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 		}),
 		User:    []Permission{},
 		ByOrgID: map[string]OrgPermissions{},
-	}.withCachedRegoValue()
+	}
 
 	templateAdminRole := Role{
 		Identifier:  RoleTemplateAdmin(),
@@ -538,7 +536,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 		}),
 		User:    []Permission{},
 		ByOrgID: map[string]OrgPermissions{},
-	}.withCachedRegoValue()
+	}
 
 	userAdminRole := Role{
 		Identifier:  RoleUserAdmin(),
@@ -562,7 +560,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 		}),
 		User:    []Permission{},
 		ByOrgID: map[string]OrgPermissions{},
-	}.withCachedRegoValue()
+	}
 
 	roles := builtInRoleMap{
 		// admin grants all actions to all resources.
@@ -880,7 +878,7 @@ type ExpandableRoles interface {
 	Names() []RoleIdentifier
 }
 
-// Permission is the format passed into the rego.
+// Permission grants or negates an action on a resource type.
 type Permission struct {
 	// Negate makes this a negative permission
 	Negate       bool          `json:"negate"`
@@ -917,9 +915,6 @@ func (perm Permission) Valid() error {
 // - Org permissions apply to EVERYTHING in a given ORG
 // - User permissions apply to all resources the user owns
 // - OrgMember permissions apply to resources in the given org that the user owns
-// This is the type passed into the rego as a json payload.
-// Users of this package should instead **only** use the role names, and
-// this package will expand the role names into their json payloads.
 type Role struct {
 	Identifier RoleIdentifier `json:"name"`
 	// DisplayName is used for UI purposes. If the role has no display name,
@@ -930,10 +925,6 @@ type Role struct {
 	// ByOrgID is a map of organization IDs to permissions. Grouping by
 	// organization makes roles easy to combine.
 	ByOrgID map[string]OrgPermissions `json:"by_org_id"`
-
-	// cachedRegoValue can be used to cache the rego value for this role.
-	// This is helpful for static roles that never change.
-	cachedRegoValue ast.Value
 }
 
 type OrgPermissions struct {
