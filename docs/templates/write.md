@@ -1,6 +1,6 @@
 ---
-title: Write a template from scratch
-description: Learn how to write a Coder template from scratch with Terraform, step by step.
+title: Write your first template
+description: Learn how to write a Coder template in Terraform that provisions a workspace as a Docker container.
 ---
 
 > [!TIP]

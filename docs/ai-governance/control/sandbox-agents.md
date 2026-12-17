@@ -414,11 +414,11 @@ If the sandbox takes minutes to start, users run the agent on their own machine 
 
 To see a Kubernetes template go from 98&nbsp;seconds to 1.8&nbsp;seconds, watch [Improving Coder Workspace Startup Times](https://www.youtube.com/watch?v=-xcVJQWVCxs&t=514s).
 
-| Method                                                               | How it works                                                                                       | Tradeoffs                                                                                 |
-|----------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|
-| [Prebuilt workspaces](../../templates/extend/prebuilt-workspaces.md) | Coder keeps a pool of ready workspaces for each preset, and a user claims one at create.           | Coder Premium. Idle workspaces cost compute, and a slow claim can cancel out the gain.    |
-| [Speed up templates](../../templates/manage/speed-up-templates.md)   | Find slow steps with the build timeline, and move tools into the image instead of startup scripts. | Available in Coder, with no idle cost. A larger image takes longer to pull on a new node. |
-| [agent-sandbox](https://agent-sandbox.sigs.k8s.io/) warm pools       | A `SandboxWarmPool` keeps booted sandboxes ready in the cluster.                                   | Another controller to run in the cluster, and idle sandboxes cost compute.                |
+| Method                                                                  | How it works                                                                                       | Tradeoffs                                                                                 |
+|-------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|
+| [Prebuilt workspaces](../../templates/extend/prebuilt-workspaces.md)    | Coder keeps a pool of ready workspaces for each preset, and a user claims one at create.           | Coder Premium. Idle workspaces cost compute, and a slow claim can cancel out the gain.    |
+| [Speed up templates and workspaces](../../templates/manage/speed-up.md) | Find slow steps with the build timeline, and move tools into the image instead of startup scripts. | Available in Coder, with no idle cost. A larger image takes longer to pull on a new node. |
+| [agent-sandbox](https://agent-sandbox.sigs.k8s.io/) warm pools          | A `SandboxWarmPool` keeps booted sandboxes ready in the cluster.                                   | Another controller to run in the cluster, and idle sandboxes cost compute.                |
 
 A claim changes the workspace owner, so a resource that uses the owner's name in an immutable field is replaced at claim, and the claim is slow.
 To keep the claim fast, refer to [Prevent resource replacement](../../templates/extend/prebuilt-workspaces.md#prevent-resource-replacement).
@@ -431,7 +431,7 @@ Examples and references:
 
 - [agent-sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-agent-sandbox) template: prebuilds or agent-sandbox warm pools.
 - [Plain Sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-sandboxed) and [OpenShell (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-openshell) templates: prebuilds, with a speed tuning guide in each README.
-- [Pre-warm Kubernetes nodes](../../templates/manage/speed-up-templates.md#pre-warm-kubernetes-nodes) and [build tools into the image](../../templates/manage/speed-up-templates.md#build-tools-into-the-image): keep nodes ready during working hours, and skip downloads at start.
+- [Pre-warm Kubernetes nodes](../../templates/manage/speed-up.md#pre-warm-kubernetes-nodes) and [build tools into the image](../../templates/manage/speed-up.md#build-tools-into-the-image): keep nodes ready during working hours, and skip downloads at start.
 - [Prebuilt workspace scheduling](../../templates/extend/prebuilt-workspaces.md#scheduling): scale the pool up during work hours and down at night.
 - [Manage resource quotas](../../templates/extend/prebuilt-workspaces.md#manage-resource-quotas): account for idle prebuilds in user and group quotas.
 - [Pre-install tools and dependencies](../../coder-agents/platform-controls/template-optimization.md#pre-install-tools-and-dependencies): bake the agent CLI and language toolchains into the image.

@@ -145,6 +145,6 @@ The Iron Bank image is a container image, so deploy it with [Kubernetes](./kuber
 
 - [Validate your deployment](../validate/index.md)
 - [Set up your control plane](../../admin/setup/index.md)
-- [Create your first template](../../templates/template-from-scratch.md)
+- [Create your first template](../../templates/write.md)
 - [Upgrade Coder](../operate/upgrade.md)
 - [Uninstall Coder](../operate/uninstall.md)

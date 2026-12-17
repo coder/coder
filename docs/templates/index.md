@@ -15,8 +15,8 @@ Refer to [Workspaces](../workspaces/index.md) or [Administration](../admin/index
 ## Create a template
 
 - [Create a template](./create.md) with the template builder, which composes a working template from a base template and Coder Registry modules without writing Terraform.
-- Start from a [starter template](./starter-templates.md) for your platform, such as Docker, Kubernetes, or AWS.
-- [Write a template from scratch](./template-from-scratch.md) to learn the Coder-specific concepts behind every template.
+- Start from a [starter template](./starters.md) for your platform, such as Docker, Kubernetes, or AWS.
+- [Write your first template](./write.md) to learn the Coder-specific concepts behind every template.
 
 Start with one general-purpose template for basic tasks.
 As your deployment grows, add templates for the needs of different teams.

@@ -270,7 +270,7 @@ Ona runs prebuilds without user secrets.
 In Coder, a prebuilt workspace belongs to the `prebuilds` system user until a developer claims it.
 Run steps that need the developer's identity, such as cloning with their Git credentials, after the claim.
 
-Refer to [Speed up your workspaces](../../../templates/manage/speed-up-templates.md) for more ways to reduce startup time.
+For more ways to reduce startup time, refer to [Speed up templates and workspaces](../../../templates/manage/speed-up.md).
 
 ## Move secrets
 

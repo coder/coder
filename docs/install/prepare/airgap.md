@@ -312,5 +312,5 @@ Installation of the [Visual Studio Code Remote - SSH extension](https://code.vis
 
 ## Next steps
 
-- [Create your first template](../../templates/template-from-scratch.md)
+- [Create your first template](../../templates/write.md)
 - [Control plane configuration](../../admin/setup/index.md)

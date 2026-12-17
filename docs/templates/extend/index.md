@@ -6,7 +6,7 @@ description: Extend your Coder templates with agents, parameters, apps, resource
 Most features that you add to a template are resources and data sources of the [Coder Terraform provider](https://registry.terraform.io/providers/coder/coder/latest/docs).
 The provider docs list every attribute, with examples.
 To learn how the provider's resources fit together, refer to [How templates work](../how-templates-work.md).
-For complete templates to start from, refer to [Starter templates](../starter-templates.md).
+For complete templates to start from, refer to [Starter templates](../starters.md).
 
 <div class="cards">
 

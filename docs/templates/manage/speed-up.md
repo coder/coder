@@ -1,5 +1,5 @@
 ---
-title: Speed up your Coder templates and workspaces
+title: Speed up templates and workspaces
 description: Speed up Coder template builds and workspace startup with practical optimizations.
 ---
 

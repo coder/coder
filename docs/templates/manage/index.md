@@ -15,7 +15,7 @@ Developers create workspaces from them.
 - [Workspace scheduling](./schedule.md): Configure template settings that control how workspaces autostart, autostop, and stay available.
 - [Manage templates as code](./change-management.md): Keep templates in source control, and test and publish them from continuous integration and continuous delivery (CI/CD) pipelines.
 - [Image management](./image-management.md): Build and manage the container images that back your Coder templates.
-- [Speed up template builds](./speed-up-templates.md): Speed up Coder template builds and workspace startup with practical optimizations.
+- [Speed up templates and workspaces](./speed-up.md): Speed up Coder template builds and workspace startup with practical optimizations.
 - [Security updates](./roll-out-security-updates.md): Roll out a patched image to every new and existing workspace.
 - [Template dependencies](./dependencies.md): Manage provider and module dependencies in your Coder templates to keep builds reproducible.
 - [Open in Coder](./open-in-coder.md): Add an Open in Coder button to your repositories and wikis so users can create workspaces fast.
@@ -27,7 +27,7 @@ Developers create workspaces from them.
 
 ## Create templates
 
-To create a template, use the [template builder](../create.md#template-builder) or start from a [starter template](../starter-templates.md).
+To create a template, use the [template builder](../create.md#template-builder) or start from a [starter template](../starters.md).
 Templates can also be [managed with Git](./change-management.md), so any developer can propose changes to a template.
 
 <a id="editing-templates"></a>
@@ -42,7 +42,7 @@ You can edit any template's files directly in the Coder dashboard.
 To use the CLI instead, run `coder templates pull`, edit the template files, then `coder templates push`.
 
 > [!TIP]
-> Even if you are a Terraform expert, read [Write a template from scratch](../template-from-scratch.md) for a guided tour of a template.
+> Even if you are a Terraform expert, read [Write your first template](../write.md) for a guided tour of a template.
 
 <a id="updating-templates"></a>
 

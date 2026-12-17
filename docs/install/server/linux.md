@@ -155,6 +155,6 @@ To test a configuration change without the service manager, run `coder server` i
 
 - [Validate your deployment](../validate/index.md)
 - [Set up your control plane](../../admin/setup/index.md)
-- [Create your first template](../../templates/template-from-scratch.md)
+- [Create your first template](../../templates/write.md)
 - [Upgrade Coder](../operate/upgrade.md)
 - [Uninstall Coder](../operate/uninstall.md)

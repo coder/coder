@@ -249,12 +249,12 @@ For every attribute, refer to the provider's documentation on the Terraform Regi
 | `coder_external_auth`    | External services that users authenticate with before they create a workspace      | [External authentication](./extend/auth/external-auth.md)                     | [coder_external_auth](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/external_auth)       |
 | `coder_workspace_tags`   | Tags that select the provisioners for a workspace's builds                         | [Workspace tags](./extend/workspace-tags.md)                                  | [coder_workspace_tags](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_tags)     |
 | `coder_script_order`     | Ordering constraints between `coder_script` resources                              | [Script ordering](./extend/agents/script-ordering.md)                         | [coder_script_order](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/script_order)         |
-| `coder_provisioner`      | The operating system and architecture of the provisioner that runs the build       | [Write a template from scratch](./template-from-scratch.md)                   | [coder_provisioner](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/provisioner)           |
+| `coder_provisioner`      | The operating system and architecture of the provisioner that runs the build       | [Write your first template](./write.md)                                       | [coder_provisioner](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/provisioner)           |
 | `coder_task`             | Coder Tasks (deprecated)                                                           | [Templates for AI agents](./ai-agents.md)                                     | [coder_task](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/task)                         |
 
 ## Learn more
 
 - [Create a template](./create.md)
-- [Write a template from scratch](./template-from-scratch.md)
-- [Starter templates](./starter-templates.md)
+- [Write your first template](./write.md)
+- [Starter templates](./starters.md)
 - [Extend templates](./extend/index.md)

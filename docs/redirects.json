@@ -173,11 +173,11 @@
   },
   {
     "source": "templates/tutorial",
-    "destination": "templates/template-from-scratch"
+    "destination": "templates/write"
   },
   {
     "source": "templates/tour",
-    "destination": "templates/template-from-scratch"
+    "destination": "templates/write"
   },
   {
     "source": "templates/best-practices",
@@ -1543,7 +1543,7 @@
   },
   {
     "source": "tutorials/template-from-scratch",
-    "destination": "templates/template-from-scratch"
+    "destination": "templates/write"
   },
   {
     "source": "tutorials/testing-templates",
@@ -1690,8 +1690,20 @@
     "destination": "templates/extend/*"
   },
   {
+    "source": "admin/templates/managing-templates/speed-up-templates",
+    "destination": "templates/manage/speed-up"
+  },
+  {
     "source": "admin/templates/managing-templates/*",
     "destination": "templates/manage/*"
+  },
+  {
+    "source": "admin/templates/template-from-scratch",
+    "destination": "templates/write"
+  },
+  {
+    "source": "admin/templates/starter-templates",
+    "destination": "templates/starters"
   },
   {
     "source": "admin/templates/*",
@@ -1715,7 +1727,7 @@
   },
   {
     "source": "tutorials/best-practices/speed-up-templates",
-    "destination": "templates/manage/speed-up-templates"
+    "destination": "templates/manage/speed-up"
   },
   {
     "source": "tutorials/cloning-git-repositories",
@@ -1971,7 +1983,7 @@
   },
   {
     "source": "workspaces/speed-up-templates",
-    "destination": "templates/manage/speed-up-templates"
+    "destination": "templates/manage/speed-up"
   },
   {
     "source": "workspaces/workspace-access/claude-desktop",
@@ -2282,6 +2294,10 @@
     "destination": "templates/manage/permissions"
   },
   {
+    "source": "templates/managing-templates/speed-up-templates",
+    "destination": "templates/manage/speed-up"
+  },
+  {
     "source": "templates/managing-templates/*",
     "destination": "templates/manage/*"
   },
@@ -2292,5 +2308,13 @@
   {
     "source": "templates/troubleshooting",
     "destination": "templates/troubleshoot"
+  },
+  {
+    "source": "templates/template-from-scratch",
+    "destination": "templates/write"
+  },
+  {
+    "source": "templates/starter-templates",
+    "destination": "templates/starters"
   }
 ]

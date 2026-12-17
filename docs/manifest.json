@@ -342,14 +342,14 @@
 					"path": "./templates/create.md"
 				},
 				{
-					"title": "Write a template from scratch",
-					"description": "Learn how to write a Coder template from scratch with Terraform, step by step.",
-					"path": "./templates/template-from-scratch.md"
+					"title": "Write your first template",
+					"description": "Learn how to write a Coder template in Terraform that provisions a workspace as a Docker container.",
+					"path": "./templates/write.md"
 				},
 				{
 					"title": "Starter templates",
 					"description": "Learn where Coder starter templates come from, how the example templates, bundled starters, template builder bases, and Coder Registry templates differ, and how to turn one into your own template.",
-					"path": "./templates/starter-templates.md"
+					"path": "./templates/starters.md"
 				},
 				{
 					"title": "Extend templates",
@@ -638,9 +638,9 @@
 							"path": "./templates/manage/image-management.md"
 						},
 						{
-							"title": "Speed up template builds",
+							"title": "Speed up templates and workspaces",
 							"description": "Speed up Coder template builds and workspace startup with practical optimizations.",
-							"path": "./templates/manage/speed-up-templates.md"
+							"path": "./templates/manage/speed-up.md"
 						},
 						{
 							"title": "Security updates",

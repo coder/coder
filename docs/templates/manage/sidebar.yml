@@ -13,8 +13,8 @@ children:
     path: ./change-management.md
   - title: Image management
     path: ./image-management.md
-  - title: Speed up template builds
-    path: ./speed-up-templates.md
+  - title: Speed up templates and workspaces
+    path: ./speed-up.md
   - title: Security updates
     path: ./roll-out-security-updates.md
   - title: Template dependencies

@@ -146,5 +146,5 @@ For production deployments, we recommend setting an [access URL](../../admin/set
 
 ## Next steps
 
-- [Create your first template](../../templates/template-from-scratch.md)
+- [Create your first template](../../templates/write.md)
 - [Control plane configuration](../../admin/setup/index.md)

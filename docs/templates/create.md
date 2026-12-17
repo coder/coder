@@ -81,7 +81,7 @@ The template builder's first step also links to alternative creation paths:
 - **Upload an existing template**:
   Upload a `.tar.gz` or `.zip` of Terraform files you have authored locally.
 - **Start from scratch**:
-  Follow the [template from scratch tutorial](./template-from-scratch.md) to write Terraform by hand.
+  Follow [Write your first template](./write.md) to write Terraform by hand.
 - **Browse community templates**:
   Browse the [Coder Registry](https://registry.coder.com/templates) for community and official templates.
 
@@ -187,17 +187,19 @@ You will then see your new template in the dashboard.
 
 </div>
 
-## From scratch (advanced)
+<a id="from-scratch-advanced"></a>
 
-There might be cases where you want to create a template from scratch.
-You can use [any Terraform provider](https://registry.terraform.io) with Coder to create templates for additional clouds (for example, Hetzner, Alibaba) or orchestrators (VMware, Proxmox) that we do not provide example templates for.
+## Write your own template (advanced)
+
+Write your own template when no starter template fits your infrastructure.
+You can use [any Terraform provider](https://registry.terraform.io) with Coder, including providers for other clouds (for example, Hetzner or Alibaba) and orchestrators (for example, VMware or Proxmox).
 
 Refer to the following resources:
 
-- [Tutorial: Create a template from scratch](./template-from-scratch.md)
-- [Extending templates](./extend/index.md): Features and concepts around templates (agents, parameters, variables, and so on)
+- [Write your first template](./write.md): A tutorial that builds a template for Docker workspaces
+- [Extend templates](./extend/index.md): Agents, parameters, variables, and other template features
 - [Coder Registry](https://registry.coder.com/templates): Official and community templates for Coder
-- [Coder Terraform Provider Reference](https://registry.terraform.io/providers/coder/coder)
+- [Coder Terraform provider reference](https://registry.terraform.io/providers/coder/coder)
 
 ### Next steps
 

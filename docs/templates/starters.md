@@ -114,12 +114,12 @@ To turn one into a template that you maintain:
 1. Commit the template files to source control and publish new versions from there.
    Learn more in [Manage templates as code](./manage/change-management.md).
 
-If no starter template fits your infrastructure, [write a template from scratch](./template-from-scratch.md).
+If no starter template fits your infrastructure, follow [Write your first template](./write.md).
 To understand what Coder does with the template's Terraform, read [How templates work](./how-templates-work.md).
 
 ## Learn more
 
 - [Create a template](./create.md)
-- [Write a template from scratch](./template-from-scratch.md)
+- [Write your first template](./write.md)
 - [Manage templates as code](./manage/change-management.md)
 - [Reuse template code with modules](./extend/modules.md)

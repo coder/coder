@@ -162,5 +162,5 @@ To update or manage your Coder deployment later:
 
 ## Next steps
 
-- [Create your first template](../../../templates/template-from-scratch.md)
+- [Create your first template](../../../templates/write.md)
 - [Control plane configuration](../../../admin/setup/index.md)

@@ -5,10 +5,10 @@ children:
     path: ./how-templates-work.md
   - title: Create a template
     path: ./create.md
-  - title: Write a template from scratch
-    path: ./template-from-scratch.md
+  - title: Write your first template
+    path: ./write.md
   - title: Starter templates
-    path: ./starter-templates.md
+    path: ./starters.md
   - folder: extend
   - folder: manage
   - title: Templates for AI agents

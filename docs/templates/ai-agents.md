@@ -45,4 +45,4 @@ Agent Relay is a Premium feature.
 
 [Prebuilt workspaces](./extend/prebuilt-workspaces.md) keep workspaces ready to claim, so an agent doesn't wait for a full build.
 Prebuilt workspaces are a Premium feature.
-For other ways to shorten builds, refer to [Speed up template builds](./manage/speed-up-templates.md).
+For other ways to shorten builds, refer to [Speed up templates and workspaces](./manage/speed-up.md).

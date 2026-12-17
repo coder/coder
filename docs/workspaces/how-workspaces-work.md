@@ -82,7 +82,7 @@ These include any [`coder_script`](https://registry.terraform.io/providers/coder
 ![Workspace build timings UI](../images/admin/templates/troubleshooting/workspace-build-timings-ui.png)
 
 If your workspace takes a long time to start, share the timeline with your template administrator.
-To learn how administrators shorten build times, refer to [Speed up template builds](../templates/manage/speed-up-templates.md).
+To learn how administrators shorten build times, refer to [Speed up templates and workspaces](../templates/manage/speed-up.md).
 
 <a id="stopping-workspaces"></a>
 <a id="stop-workspaces"></a>

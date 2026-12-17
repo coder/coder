@@ -193,7 +193,7 @@ Coder has no equivalent file, so move each task to the image or to the template:
   On Windows, `coder dotfiles` runs the first of `install.ps1`, `bootstrap.ps1`, or `setup.ps1` that it finds in the repository root or its `script` folder, with PowerShell.
   It clones the repository with Git, so install Git in the image.
 
-Refer to [Speed up your workspaces](../../../templates/manage/speed-up-templates.md) for more ways to reduce startup time.
+For more ways to reduce startup time, refer to [Speed up templates and workspaces](../../../templates/manage/speed-up.md).
 
 ## Step 6: Configure Git authentication and secrets
 
