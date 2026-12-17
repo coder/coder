@@ -25,7 +25,6 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
@@ -37,6 +36,7 @@ import (
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/coderd/usage/usagetypes"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
@@ -205,7 +205,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		agentID := uuid.New()
 		// Since the queries exclude the current minute
@@ -273,7 +273,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		agentID := uuid.New()
 		minute := dbtime.Now().Add(-2 * time.Minute).Truncate(time.Minute)
@@ -303,7 +303,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		agentID := uuid.New()
 		// Since the queries exclude the current minute
@@ -1011,7 +1011,7 @@ func TestGetWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		// Since the queries exclude the current minute
 		insertTime := dbtime.Now().Add(-time.Minute)
@@ -1147,7 +1147,7 @@ func TestGetWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		// Since the queries exclude the current minute
 		insertTime := dbtime.Now().Add(-time.Minute)
@@ -1303,7 +1303,7 @@ func TestGetTemplatesWithAgentsAllowedFilter(t *testing.T) {
 		}
 	}
 
-	prepared, err := (&coderdtest.FakeAuthorizer{}).Prepare(
+	prepared, err := (&rbactest.FakeAuthorizer{}).Prepare(
 		ctx,
 		rbac.Subject{},
 		policy.ActionRead,
@@ -1688,7 +1688,7 @@ func TestGetAuthorizedWorkspacesAndAgentsByOwnerID(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 		userSubject, _, err := httpmw.UserRBACSubject(ctx, authzdb, user.ID, rbac.ExpandableScope(rbac.ScopeAll))
 		require.NoError(t, err)
@@ -2087,7 +2087,7 @@ func TestGetAuthorizedChats(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 		// As member: should see only own 2 chats.
 		memberSubject, _, err := httpmw.UserRBACSubject(ctx, authzdb, member.ID, rbac.ExpandableScope(rbac.ScopeAll))
@@ -2281,7 +2281,7 @@ func TestGetAuthorizedChatsACLSharing(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []uuid.UUID{ownerChat.ID, recipientChat.ID}, chatIDs(ownedAndShared))
 
-	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 	recipientCtx := dbauthz.As(ctx, recipientSubject)
 	authzRows, err := authzdb.GetChats(recipientCtx, database.GetChatsParams{})
 	require.NoError(t, err)
@@ -2549,7 +2549,7 @@ func TestGetChatProjectsOwnedOrSharedWithUserID(t *testing.T) {
 	all := []uuid.UUID{private.ID, userShared.ID, groupShared.ID, everyoneShared.ID, outsiderShared.ID, noRead.ID, groupNoRead.ID, everyoneNoRead.ID, wildcardShared.ID, groupWildcard.ID, everyoneWildcard.ID}
 
 	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
-	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 	ids := func(projects []database.ChatProject) []uuid.UUID {
 		got := make([]uuid.UUID, 0, len(projects))
 		for _, project := range projects {
@@ -2690,7 +2690,7 @@ func TestGetAuthorizedChatsACLSharingGroupACL(t *testing.T) {
 	require.Empty(t, sharedOnly[0].Chat.UserACL)
 	require.Equal(t, sharedGroupACL, sharedOnly[0].Chat.GroupACL)
 
-	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 	recipientCtx := dbauthz.As(ctx, recipientSubject)
 	authzSharedOnly, err := authzdb.GetChats(recipientCtx, database.GetChatsParams{
 		SharedOnly:         true,
@@ -4731,7 +4731,7 @@ func TestAuthorizedAuditLogs(t *testing.T) {
 	var allLogs []database.AuditLog
 	db, _ := dbtestutil.NewDB(t)
 	authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-	db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 	siteWideIDs := []uuid.UUID{uuid.New(), uuid.New()}
 	for _, id := range siteWideIDs {
@@ -4921,7 +4921,7 @@ func TestGetAuthorizedConnectionLogsOffset(t *testing.T) {
 	var allLogs []database.ConnectionLog
 	db, _ := dbtestutil.NewDB(t)
 	authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-	authDB := dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authDB := dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 	orgA := dbfake.Organization(t, db).Do()
 	orgB := dbfake.Organization(t, db).Do()
@@ -10826,7 +10826,7 @@ func TestUserSecretsAuthorization(t *testing.T) {
 	// Use raw database and wrap with dbauthz for authorization testing
 	db, _ := dbtestutil.NewDB(t)
 	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
-	authDB := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authDB := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 	// Create test users
 	user1 := dbgen.User(t, db, database.User{})

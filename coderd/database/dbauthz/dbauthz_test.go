@@ -20,7 +20,6 @@ import (
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -30,6 +29,7 @@ import (
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
@@ -52,7 +52,7 @@ func TestAsNoActor(t *testing.T) {
 
 	t.Run("AsActor", func(t *testing.T) {
 		t.Parallel()
-		ctx := dbauthz.As(context.Background(), coderdtest.RandomRBACSubject())
+		ctx := dbauthz.As(context.Background(), rbactest.RandomRBACSubject())
 		_, ok := dbauthz.ActorFromContext(ctx)
 		require.True(t, ok, "actor present")
 	})
@@ -60,7 +60,7 @@ func TestAsNoActor(t *testing.T) {
 	t.Run("DeleteActor", func(t *testing.T) {
 		t.Parallel()
 		// First set an actor
-		ctx := dbauthz.As(context.Background(), coderdtest.RandomRBACSubject())
+		ctx := dbauthz.As(context.Background(), rbactest.RandomRBACSubject())
 		_, ok := dbauthz.ActorFromContext(ctx)
 		require.True(t, ok, "actor present")
 
@@ -77,7 +77,7 @@ func TestPing(t *testing.T) {
 	db := dbmock.NewMockStore(gomock.NewController(t))
 	db.EXPECT().Wrappers().Times(1).Return([]string{})
 	db.EXPECT().Ping(gomock.Any()).Times(1).Return(time.Second, nil)
-	q := dbauthz.New(db, &coderdtest.RecordingAuthorizer{}, slog.Make(), coderdtest.AccessControlStorePointer())
+	q := dbauthz.New(db, &rbactest.RecordingAuthorizer{}, slog.Make(), rbactest.AccessControlStorePointer())
 	_, err := q.Ping(context.Background())
 	require.NoError(t, err, "must not error")
 }
@@ -89,11 +89,11 @@ func TestPing(t *testing.T) {
 func TestSingleUseDeleteNotFound(t *testing.T) {
 	t.Parallel()
 
-	ctx := dbauthz.As(context.Background(), coderdtest.RandomRBACSubject())
+	ctx := dbauthz.As(context.Background(), rbactest.RandomRBACSubject())
 	newQuerier := func(t *testing.T) (*dbmock.MockStore, database.Store) {
 		db := dbmock.NewMockStore(gomock.NewController(t))
 		db.EXPECT().Wrappers().Return([]string{}).AnyTimes()
-		return db, dbauthz.New(db, &coderdtest.RecordingAuthorizer{}, slog.Make(), coderdtest.AccessControlStorePointer())
+		return db, dbauthz.New(db, &rbactest.RecordingAuthorizer{}, slog.Make(), rbactest.AccessControlStorePointer())
 	}
 
 	t.Run("DeleteAPIKeyByIDReturningRow", func(t *testing.T) {
@@ -136,9 +136,9 @@ func TestInTX(t *testing.T) {
 	)
 
 	db.EXPECT().Wrappers().Times(1).Return([]string{}) // called by dbauthz.New
-	q := dbauthz.New(db, &coderdtest.RecordingAuthorizer{
-		Wrapped: (&coderdtest.FakeAuthorizer{}).AlwaysReturn(xerrors.New("custom error")),
-	}, slog.Make(), coderdtest.AccessControlStorePointer())
+	q := dbauthz.New(db, &rbactest.RecordingAuthorizer{
+		Wrapped: (&rbactest.FakeAuthorizer{}).AlwaysReturn(xerrors.New("custom error")),
+	}, slog.Make(), rbactest.AccessControlStorePointer())
 
 	db.EXPECT().InTx(gomock.Any(), gomock.Any()).Times(1).DoAndReturn(
 		func(f func(database.Store) error, _ *database.TxOptions) error {
@@ -165,8 +165,8 @@ func TestNew(t *testing.T) {
 		ctrl  = gomock.NewController(t)
 		db    = dbmock.NewMockStore(ctrl)
 		faker = gofakeit.New(0)
-		rec   = &coderdtest.RecordingAuthorizer{
-			Wrapped: &coderdtest.FakeAuthorizer{},
+		rec   = &rbactest.RecordingAuthorizer{
+			Wrapped: &rbactest.FakeAuthorizer{},
 		}
 		subj = rbac.Subject{}
 		ctx  = dbauthz.As(context.Background(), rbac.Subject{})
@@ -176,8 +176,8 @@ func TestNew(t *testing.T) {
 	db.EXPECT().GetWorkspaceByID(gomock.Any(), exp.ID).Times(1).Return(exp, nil)
 	// Double wrap should not cause an actual double wrap. So only 1 rbac call
 	// should be made.
-	az := dbauthz.New(db, rec, slog.Make(), coderdtest.AccessControlStorePointer())
-	az = dbauthz.New(az, rec, slog.Make(), coderdtest.AccessControlStorePointer())
+	az := dbauthz.New(db, rec, slog.Make(), rbactest.AccessControlStorePointer())
+	az = dbauthz.New(az, rec, slog.Make(), rbactest.AccessControlStorePointer())
 
 	w, err := az.GetWorkspaceByID(ctx, exp.ID)
 	require.NoError(t, err, "must not error")
@@ -198,7 +198,7 @@ func TestGetChatDiffStatusesByChatIDsMixedAccess(t *testing.T) {
 	unreadable := testutil.Fake(t, faker, database.Chat{})
 	ids := []uuid.UUID{readable.ID, unreadable.ID}
 
-	authz := &coderdtest.FakeAuthorizer{
+	authz := &rbactest.FakeAuthorizer{
 		ConditionalReturn: func(_ context.Context, _ rbac.Subject, _ policy.Action, object rbac.Object) error {
 			if object.ID == unreadable.ID.String() {
 				return xerrors.New("denied")
@@ -209,7 +209,7 @@ func TestGetChatDiffStatusesByChatIDsMixedAccess(t *testing.T) {
 	db := dbmock.NewMockStore(gomock.NewController(t))
 	db.EXPECT().Wrappers().Return([]string{}).AnyTimes()
 	db.EXPECT().GetChatsByIDs(gomock.Any(), ids).Times(1).Return([]database.Chat{readable, unreadable}, nil)
-	q := dbauthz.New(db, authz, slog.Make(), coderdtest.AccessControlStorePointer())
+	q := dbauthz.New(db, authz, slog.Make(), rbactest.AccessControlStorePointer())
 
 	_, err := q.GetChatDiffStatusesByChatIDs(ctx, ids)
 	require.True(t, dbauthz.IsNotAuthorizedError(err), "expected not authorized, got %v", err)
@@ -222,7 +222,7 @@ func TestChatFilesAllowLinkedChatReads(t *testing.T) {
 		ID:    uuid.NewString(),
 		Scope: rbac.ScopeAll,
 	})
-	authorizer := &coderdtest.FakeAuthorizer{
+	authorizer := &rbactest.FakeAuthorizer{
 		ConditionalReturn: func(_ context.Context, _ rbac.Subject, action policy.Action, object rbac.Object) error {
 			if action == policy.ActionRead && object.Type == rbac.ResourceChat.Type {
 				return xerrors.New("direct file auth denied")
@@ -242,7 +242,7 @@ func TestChatFilesAllowLinkedChatReads(t *testing.T) {
 		db.EXPECT().GetChatFileByID(gomock.Any(), file.ID).Return(file, nil)
 		db.EXPECT().GetAuthorizedChatsByChatFileID(gomock.Any(), file.ID, gomock.Any()).Return([]database.Chat{{ID: uuid.New()}}, nil)
 
-		q := dbauthz.New(db, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(db, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		got, err := q.GetChatFileByID(ctx, file.ID)
 
 		require.NoError(t, err)
@@ -260,7 +260,7 @@ func TestChatFilesAllowLinkedChatReads(t *testing.T) {
 		db.EXPECT().GetChatFilesByIDs(gomock.Any(), []uuid.UUID{file.ID}).Return([]database.ChatFile{file}, nil)
 		db.EXPECT().GetAuthorizedChatsByChatFileID(gomock.Any(), file.ID, gomock.Any()).Return([]database.Chat{{ID: uuid.New()}}, nil)
 
-		q := dbauthz.New(db, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(db, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		got, err := q.GetChatFilesByIDs(ctx, []uuid.UUID{file.ID})
 
 		require.NoError(t, err)
@@ -279,7 +279,7 @@ func TestChatFilesAllowLinkedChatReads(t *testing.T) {
 		db.EXPECT().GetChatFileDataPrefixesByIDs(gomock.Any(), arg).Return([]database.GetChatFileDataPrefixesByIDsRow{row}, nil)
 		db.EXPECT().GetAuthorizedChatsByChatFileID(gomock.Any(), row.ID, gomock.Any()).Return([]database.Chat{{ID: uuid.New()}}, nil)
 
-		q := dbauthz.New(db, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(db, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		got, err := q.GetChatFileDataPrefixesByIDs(ctx, arg)
 
 		require.NoError(t, err)
@@ -307,7 +307,7 @@ func TestUpdateChatACLByIDGuards(t *testing.T) {
 		db := dbmock.NewMockStore(ctrl)
 		db.EXPECT().Wrappers().Return([]string{}).AnyTimes()
 
-		q := dbauthz.New(db, &coderdtest.FakeAuthorizer{}, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(db, &rbactest.FakeAuthorizer{}, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		err := q.UpdateChatACLByID(ctx, arg)
 
 		require.Error(t, err)
@@ -327,7 +327,7 @@ func TestUpdateChatACLByIDGuards(t *testing.T) {
 			ParentChatID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
 		}, nil)
 
-		q := dbauthz.New(db, &coderdtest.FakeAuthorizer{}, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(db, &rbactest.FakeAuthorizer{}, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		err := q.UpdateChatACLByID(ctx, arg)
 
 		require.Error(t, err)
@@ -346,7 +346,7 @@ func TestIsChatProjectUsableByUserIDDisabled(t *testing.T) {
 	db.EXPECT().Wrappers().Return([]string{}).AnyTimes()
 	project := database.ChatProject{ID: uuid.New(), OwnerID: uuid.New()}
 	db.EXPECT().GetChatProjectByID(gomock.Any(), project.ID).Return(project, nil).Times(2)
-	q := dbauthz.New(db, &coderdtest.FakeAuthorizer{}, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+	q := dbauthz.New(db, &rbactest.FakeAuthorizer{}, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 	ctx := dbauthz.As(context.Background(), rbac.Subject{ID: uuid.NewString(), Scope: rbac.ScopeAll})
 
 	accessible, err := q.IsChatProjectUsableByUserID(ctx, database.IsChatProjectUsableByUserIDParams{ProjectID: project.ID, UserID: project.OwnerID})
@@ -371,7 +371,7 @@ func TestUpdateChatProjectACLByIDDisabled(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	db := dbmock.NewMockStore(ctrl)
 	db.EXPECT().Wrappers().Return([]string{}).AnyTimes()
-	q := dbauthz.New(db, &coderdtest.FakeAuthorizer{}, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+	q := dbauthz.New(db, &rbactest.FakeAuthorizer{}, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 	ctx := dbauthz.As(context.Background(), rbac.Subject{ID: uuid.NewString(), Scope: rbac.ScopeAll})
 
 	err := q.UpdateChatProjectACLByID(ctx, database.UpdateChatProjectACLByIDParams{
@@ -463,7 +463,7 @@ func TestUpdateChatModelConfigACLByIDAuthorization(t *testing.T) {
 
 			q := dbauthz.New(db, rbac.NewAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, &slogtest.Options{
 				IgnoreErrors: true,
-			}), coderdtest.AccessControlStorePointer())
+			}), rbactest.AccessControlStorePointer())
 			got, err := q.UpdateChatModelConfigACLByID(dbauthz.As(t.Context(), testCase.subject), arg)
 
 			switch {
@@ -490,9 +490,9 @@ func TestUpdateChatModelConfigACLByIDAuthorization(t *testing.T) {
 func TestDBAuthzRecursive(t *testing.T) {
 	t.Parallel()
 	db, _ := dbtestutil.NewDB(t)
-	q := dbauthz.New(db, &coderdtest.RecordingAuthorizer{
-		Wrapped: &coderdtest.FakeAuthorizer{},
-	}, slog.Make(), coderdtest.AccessControlStorePointer())
+	q := dbauthz.New(db, &rbactest.RecordingAuthorizer{
+		Wrapped: &rbactest.FakeAuthorizer{},
+	}, slog.Make(), rbactest.AccessControlStorePointer())
 	actor := rbac.Subject{
 		ID:     uuid.NewString(),
 		Roles:  rbac.RoleIdentifiers{rbac.RoleOwner()},
@@ -7751,7 +7751,7 @@ func TestGetTotalChatMessageRuntimeMsInRange_HumanRolesDenied(t *testing.T) {
 		ctx := dbauthz.As(testutil.Context(t, testutil.WaitShort), subj)
 		mDB := dbmock.NewMockStore(gomock.NewController(t))
 		mDB.EXPECT().Wrappers().Times(1).Return([]string{})
-		dbz := dbauthz.New(mDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		dbz := dbauthz.New(mDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		_, err := dbz.GetTotalChatMessageRuntimeMsInRange(ctx, database.GetTotalChatMessageRuntimeMsInRangeParams{})
 		require.True(t, dbauthz.IsNotAuthorizedError(err), "role %s must be denied", role)
 	}
@@ -8523,8 +8523,8 @@ func TestGetLatestWorkspaceBuildByWorkspaceID_FastPath(t *testing.T) {
 		Scope:  rbac.ScopeAll,
 	}
 
-	authorizer := &coderdtest.RecordingAuthorizer{
-		Wrapped: (&coderdtest.FakeAuthorizer{}).AlwaysReturn(nil),
+	authorizer := &rbactest.RecordingAuthorizer{
+		Wrapped: (&rbactest.FakeAuthorizer{}).AlwaysReturn(nil),
 	}
 
 	t.Run("WithWorkspaceRBAC", func(t *testing.T) {
@@ -8541,7 +8541,7 @@ func TestGetLatestWorkspaceBuildByWorkspaceID_FastPath(t *testing.T) {
 		dbm.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspace.ID).Return(build, nil).AnyTimes()
 		dbm.EXPECT().Wrappers().Return([]string{})
 
-		q := dbauthz.New(dbm, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(dbm, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 
 		result, err := q.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspace.ID)
 		require.NoError(t, err)
@@ -8558,7 +8558,7 @@ func TestGetLatestWorkspaceBuildByWorkspaceID_FastPath(t *testing.T) {
 		dbm.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspace.ID).Return(build, nil).AnyTimes()
 		dbm.EXPECT().Wrappers().Return([]string{})
 
-		q := dbauthz.New(dbm, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(dbm, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 
 		result, err := q.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspace.ID)
 		require.NoError(t, err)
@@ -8598,8 +8598,8 @@ func TestGetWorkspaceAgentByID_FastPath(t *testing.T) {
 		Scope:  rbac.ScopeAll,
 	}
 
-	authorizer := &coderdtest.RecordingAuthorizer{
-		Wrapped: (&coderdtest.FakeAuthorizer{}).AlwaysReturn(nil),
+	authorizer := &rbactest.RecordingAuthorizer{
+		Wrapped: (&rbactest.FakeAuthorizer{}).AlwaysReturn(nil),
 	}
 
 	t.Run("WithWorkspaceRBAC", func(t *testing.T) {
@@ -8617,7 +8617,7 @@ func TestGetWorkspaceAgentByID_FastPath(t *testing.T) {
 		// GetWorkspaceByAgentID should NOT be called
 		mockDB.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).Return(agent, nil)
 
-		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 
 		result, err := q.GetWorkspaceAgentByID(ctx, agentID)
 		require.NoError(t, err)
@@ -8636,7 +8636,7 @@ func TestGetWorkspaceAgentByID_FastPath(t *testing.T) {
 		mockDB.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agentID).Return(workspace, nil)
 		mockDB.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).Return(agent, nil)
 
-		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 
 		result, err := q.GetWorkspaceAgentByID(ctx, agentID)
 		require.NoError(t, err)
@@ -8673,7 +8673,7 @@ func TestAuthorizeProvisionerJob_SystemFastPath(t *testing.T) {
 		// the test if either is invoked.
 		mockDB.EXPECT().GetProvisionerJobByID(gomock.Any(), jobID).Return(job, nil)
 
-		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		ctx := dbauthz.AsSystemRestricted(context.Background())
 
 		got, err := q.GetProvisionerJobByID(ctx, jobID)
@@ -8699,7 +8699,7 @@ func TestAuthorizeProvisionerJob_SystemFastPath(t *testing.T) {
 		mockDB.EXPECT().Wrappers().Return([]string{})
 		mockDB.EXPECT().GetProvisionerJobByID(gomock.Any(), tvJobID).Return(tvJob, nil)
 
-		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		ctx := dbauthz.AsSystemRestricted(context.Background())
 
 		got, err := q.GetProvisionerJobByID(ctx, tvJobID)
@@ -8742,7 +8742,7 @@ func TestAuthorizeProvisionerJob_SystemFastPath(t *testing.T) {
 		mockDB.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), jobID).Return(build, nil)
 		mockDB.EXPECT().GetWorkspaceByID(gomock.Any(), wsID).Return(workspace, nil)
 
-		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		ctx := dbauthz.As(context.Background(), auditor)
 
 		_, err := q.GetProvisionerJobByID(ctx, jobID)
