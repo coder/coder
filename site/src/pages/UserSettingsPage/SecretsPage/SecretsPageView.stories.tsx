@@ -16,7 +16,12 @@ import {
 } from "#/testHelpers/entities";
 import { SecretsPageView } from "./SecretsPageView";
 
-const visibleSecrets = MockUserSecrets.slice(0, 4);
+// Keep the relative timestamps stable across Pixel runs.
+const updatedAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
+const visibleSecrets = MockUserSecrets.slice(0, 4).map((secret) => ({
+	...secret,
+	updated_at: updatedAt,
+}));
 const PLACEHOLDER_INPUT = "placeholder input";
 
 const meta: Meta<typeof SecretsPageView> = {
@@ -520,7 +525,7 @@ const fileOnlySecret = findVisibleSecretByName("config-json");
 const dualTargetSecret = findVisibleSecretByName("SERVICE_API_KEY");
 const filePathDisabledSecrets = [
 	...visibleSecrets,
-	MockDisabledFileOnlyUserSecret,
+	{ ...MockDisabledFileOnlyUserSecret, updated_at: updatedAt },
 ];
 
 export const FilePathDisabledStatusAndCreate: Story = {
