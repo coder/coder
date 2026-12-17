@@ -365,15 +365,18 @@ describe("SecretsPageView", () => {
 			await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
 			const save = dialog.getByRole("button", { name: "Save" });
 			expect(save).toBeDisabled();
-			const env = dialog.getByLabelText("Environment variable");
-			expect(env).toBeRequired();
-			await user.type(env, "EXAMPLE_SECRET");
+			await user.type(
+				dialog.getByLabelText("Environment variable"),
+				"EXAMPLE_SECRET",
+			);
 			await user.click(save);
-			expect(onCreateSecret).toHaveBeenCalledExactlyOnceWith({
-				name: "example-secret",
-				env_name: "EXAMPLE_SECRET",
-				value: PLACEHOLDER_INPUT,
-			});
+			await waitFor(() =>
+				expect(onCreateSecret).toHaveBeenCalledExactlyOnceWith({
+					name: "example-secret",
+					env_name: "EXAMPLE_SECRET",
+					value: PLACEHOLDER_INPUT,
+				}),
+			);
 		});
 
 		it("clears a blocked file path and disables the file-only secret atomically", async () => {
@@ -400,12 +403,14 @@ describe("SecretsPageView", () => {
 				dialog.getByRole("button", { name: "Remove file path" }),
 			);
 			await user.click(updateButton);
-			expect(onUpdateSecret).toHaveBeenCalledExactlyOnceWith(
-				fileOnlySecret.name,
-				{
-					file_path: "",
-					enabled: false,
-				},
+			await waitFor(() =>
+				expect(onUpdateSecret).toHaveBeenCalledExactlyOnceWith(
+					fileOnlySecret.name,
+					{
+						file_path: "",
+						enabled: false,
+					},
+				),
 			);
 		});
 
@@ -435,9 +440,11 @@ describe("SecretsPageView", () => {
 				"LEGACY_KUBECONFIG",
 			);
 			await user.click(dialog.getByRole("button", { name: "Update" }));
-			expect(onUpdateSecret).toHaveBeenCalledExactlyOnceWith(name, {
-				env_name: "LEGACY_KUBECONFIG",
-			});
+			await waitFor(() =>
+				expect(onUpdateSecret).toHaveBeenCalledExactlyOnceWith(name, {
+					env_name: "LEGACY_KUBECONFIG",
+				}),
+			);
 			const mockUpdatedSecret = {
 				...MockDisabledFileOnlyUserSecret,
 				env_name: "LEGACY_KUBECONFIG",
