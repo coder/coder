@@ -76,9 +76,12 @@ describe("RightPanelAddTabControl", () => {
 		const portsTrigger = await screen.findByRole("menuitem", {
 			name: "Ports (3)",
 		});
-		await user.click(portsTrigger);
+		await user.keyboard("{End}");
+		expect(portsTrigger).toHaveFocus();
+		await user.keyboard("{ArrowRight}");
 		const port8080 = await screen.findByRole("menuitem", { name: /8080/ });
-		port8080.focus();
+		await user.keyboard("{Home}{ArrowDown}");
+		expect(port8080).toHaveFocus();
 		await user.keyboard("{Enter}");
 		expect(onOpenPort).toHaveBeenCalledWith(
 			expect.objectContaining({ port: 8080 }),
