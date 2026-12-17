@@ -4,11 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as stories from "./InstructionsPageView.stories";
 
-const {
-	Default,
-	SystemPromptSaveErrorThenCancel,
-	PlanModeInstructionsSaveError,
-} = composeStories(stories);
+const { Default, SystemPromptSaveError, PlanModeInstructionsSaveError } =
+	composeStories(stories);
 
 const createResetSpies = () => ({
 	onResetSystemPromptSave: vi.fn(),
@@ -43,7 +40,7 @@ describe("InstructionsPageView", () => {
 	it("resets dirty edits and save errors when Cancel is clicked", async () => {
 		const user = userEvent.setup();
 		const props = createResetSpies();
-		render(<SystemPromptSaveErrorThenCancel {...props} />);
+		render(<SystemPromptSaveError {...props} />);
 
 		const textarea = screen.getByLabelText("Additional system instructions");
 		await user.type(textarea, " edited");
