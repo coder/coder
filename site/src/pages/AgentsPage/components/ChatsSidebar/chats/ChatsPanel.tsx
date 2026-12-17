@@ -68,8 +68,8 @@ import {
 } from "../tree/DraggableChatTreeNode";
 import { getChatStatusDisplay } from "../tree/statusConfig";
 import { ChatDragAnnouncer } from "./ChatDragAnnouncer";
-import { ChatListScrollArea } from "./ChatListScrollArea";
 import { ChatDropArea } from "./ChatDropArea";
+import { ChatListScrollArea } from "./ChatListScrollArea";
 import {
 	ChatSectionHeader,
 	getSectionToggleTestId,
