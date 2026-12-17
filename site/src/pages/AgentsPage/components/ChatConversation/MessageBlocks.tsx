@@ -74,51 +74,6 @@ type BlockRowEnvironment = {
 	codeDiffDisplayMode: TypesGen.AgentDisplayMode;
 };
 
-type MergedToolRowProps = {
-	tool: MergedTool;
-	environment: BlockRowEnvironment;
-};
-
-const MergedToolRow: React.FC<MergedToolRowProps> = ({ tool, environment }) => (
-	<Tool
-		organizationId={environment.organizationId}
-		name={tool.name}
-		args={tool.args}
-		result={tool.result}
-		reasoning={tool.reasoning}
-		status={tool.status}
-		isError={tool.isError}
-		isMedia={tool.isMedia}
-		killedBySignal={tool.killedBySignal}
-		shellToolDisplayMode={environment.shellToolDisplayMode}
-		codeDiffDisplayMode={environment.codeDiffDisplayMode}
-		subagentTitles={environment.subagentTitles}
-		subagentVariants={environment.subagentVariants}
-		showDesktopPreviews={environment.showDesktopPreviews}
-		subagentStatusOverrides={environment.subagentStatusOverrides}
-		mcpServerConfigId={tool.mcpServerConfigId}
-		mcpServers={environment.mcpServers}
-		onImplementPlan={environment.onImplementPlan}
-		onSendAskUserQuestionResponse={environment.onSendAskUserQuestionResponse}
-		isChatCompleted={environment.isChatCompleted}
-		isLatestAskUserQuestion={
-			tool.id === environment.latestAskUserQuestionToolId &&
-			!environment.hasUserResponseAfterAskQuestion
-		}
-		previousResponseText={
-			tool.name === "ask_user_question"
-				? environment.askUserQuestionResponseTextByToolId?.get(tool.id)
-				: undefined
-		}
-		modelIntent={tool.modelIntent}
-		parsedCommands={tool.parsedCommands}
-		startedAt={tool.startedAt}
-		hookRewritten={tool.hookRewritten}
-		providerExecuted={tool.providerExecuted}
-		foundPages={tool.foundPages}
-	/>
-);
-
 type MessageBlockRowProps = {
 	row: BlockRow;
 	environment: BlockRowEnvironment;
@@ -170,8 +125,48 @@ const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
 			);
 		case "reads":
 			return <ReadFileTimelineBlock tools={row.tools} />;
-		case "tool":
-			return <MergedToolRow tool={row.tool} environment={environment} />;
+		case "tool": {
+			const { tool } = row;
+			return (
+				<Tool
+					organizationId={environment.organizationId}
+					name={tool.name}
+					args={tool.args}
+					result={tool.result}
+					reasoning={tool.reasoning}
+					status={tool.status}
+					isError={tool.isError}
+					isMedia={tool.isMedia}
+					killedBySignal={tool.killedBySignal}
+					shellToolDisplayMode={environment.shellToolDisplayMode}
+					codeDiffDisplayMode={environment.codeDiffDisplayMode}
+					subagentTitles={environment.subagentTitles}
+					subagentVariants={environment.subagentVariants}
+					showDesktopPreviews={environment.showDesktopPreviews}
+					subagentStatusOverrides={environment.subagentStatusOverrides}
+					mcpServerConfigId={tool.mcpServerConfigId}
+					mcpServers={environment.mcpServers}
+					onImplementPlan={environment.onImplementPlan}
+					onSendAskUserQuestionResponse={
+						environment.onSendAskUserQuestionResponse
+					}
+					isChatCompleted={environment.isChatCompleted}
+					isLatestAskUserQuestion={
+						tool.id === environment.latestAskUserQuestionToolId &&
+						!environment.hasUserResponseAfterAskQuestion
+					}
+					previousResponseText={environment.askUserQuestionResponseTextByToolId?.get(
+						tool.id,
+					)}
+					modelIntent={tool.modelIntent}
+					parsedCommands={tool.parsedCommands}
+					startedAt={tool.startedAt}
+					hookRewritten={tool.hookRewritten}
+					providerExecuted={tool.providerExecuted}
+					foundPages={tool.foundPages}
+				/>
+			);
+		}
 		default: {
 			const _exhaustive: never = row;
 			return _exhaustive;
@@ -179,6 +174,7 @@ const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
 	}
 };
 
+/** A message's blocks and tools, with what their rows render with. */
 export type BlockListProps = Omit<
 	BlockRowEnvironment,
 	"thinkingDisplayMode" | "shellToolDisplayMode" | "codeDiffDisplayMode"
@@ -188,10 +184,10 @@ export type BlockListProps = Omit<
 	isStreaming: boolean;
 };
 
-// Shared block renderer for durable messages and the live assistant turn.
-// Encapsulates the response / thinking / tool / file / sources switch so both
-// consumers stay in sync. PascalCase so the React Compiler auto-memoizes every
-// element inside.
+/**
+ * Renders a message's blocks as prepared rows, for durable messages and the
+ * live assistant turn alike, so both stay in sync.
+ */
 export const BlockList: React.FC<BlockListProps> = ({
 	blocks,
 	tools,
