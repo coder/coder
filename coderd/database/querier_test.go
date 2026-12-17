@@ -11870,7 +11870,15 @@ func TestWorkspaceBuildDeadlineChangeConcurrentWriters(t *testing.T) {
 			}
 
 			errRollback := xerrors.New("roll back user change")
+			// The competing writer needs its own connection to contend for the row lock.
 			bumpErr := make(chan error, 1)
+			bump := func() {
+				bumpErr <- db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
+					WorkspaceID:     build.WorkspaceID,
+					DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
+					DeadlineSources: sources,
+				})
+			}
 			txErr := db.InTx(func(tx database.Store) error {
 				err := tx.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
 					ID:                build.ID,
@@ -11884,14 +11892,7 @@ func TestWorkspaceBuildDeadlineChangeConcurrentWriters(t *testing.T) {
 					return err
 				}
 
-				// Wait for the second writer to block on our row before committing.
-				go func() {
-					bumpErr <- db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
-						WorkspaceID:     build.WorkspaceID,
-						DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
-						DeadlineSources: sources,
-					})
-				}()
+				go bump()
 				testutil.Eventually(ctx, t, func(ctx context.Context) bool {
 					var waiting bool
 					err := sqlDB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
