@@ -13,14 +13,14 @@ However, there are often benefits to running external provisioner daemons:
 
 - **Isolate APIs:**
   Deploy provisioners in isolated environments (on-prem, AWS, Azure) instead of exposing APIs (Docker, Kubernetes, VMware) to the control plane.
-  See [Provider Authentication](../../../templates/extending-templates/auth/provider-authentication.md) for more details.
+  Refer to [Provider Authentication](../../../templates/extending-templates/auth/provider-authentication.md) for more details.
 
 - **Isolate secrets**:
   Keep Coder unaware of cloud secrets, manage/rotate secrets on provisioner servers.
 
 - **Reduce control plane load**:
   External provisioners reduce load and build queue times from the control plane.
-  See [Scaling Coder](../../validate/scale-testing.md) for more details.
+  Refer to [Scaling Coder](../../validate/scale-testing.md) for more details.
 
 Each provisioner runs a single [concurrent workspace build](../../validate/scale-testing.md#control-plane-provisionerd).
 For example, running 30 provisioner containers will allow 30 users to start workspaces at the same time.
@@ -38,7 +38,7 @@ The provisioner daemon must authenticate with your Coder deployment.
 
 ## Scoped Key (Recommended)
 
-We recommend creating finely-scoped keys for provisioners.
+Coder recommends finely scoped keys for provisioners.
 Keys are scoped to an organization, and optionally to a specific set of tags.
 
 1. Use `coder provisioner` to create the key:
@@ -98,7 +98,7 @@ Note: Any user can start [user-scoped provisioners](#user-scoped-provisioners), 
 
 ## Global PSK (Not Recommended)
 
-We do not recommend using global pre-shared key (PSK).
+Coder doesn't recommend a global pre-shared key (PSK).
 
 Global pre-shared keys (PSK) make it difficult to rotate keys or isolate provisioners.
 
@@ -149,7 +149,7 @@ This can also be done in the UI when building a template:
 ![template tags](../../../images/admin/provisioner-tags.png)
 
 Alternatively, a template can target a provisioner via [workspace tags](../../../../examples/workspace-tags) inside the Terraform.
-See the [workspace tags documentation](../../../templates/extending-templates/workspace-tags.md) for more information.
+Refer to the [workspace tags documentation](../../../templates/extending-templates/workspace-tags.md) for more information.
 
 > [!NOTE]
 > Workspace tags defined with the `coder_workspace_tags` data source template **do not** automatically apply to the template import job!

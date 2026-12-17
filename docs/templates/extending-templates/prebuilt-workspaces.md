@@ -95,7 +95,7 @@ Prebuilt workspaces follow a specific lifecycle from creation through eligibilit
    1. The workspace name changes to the user's requested name.
    1. `terraform apply` is executed using the new ownership details.
 
-      This might affect the [`coder_workspace`](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace) and [`coder_workspace_owner`](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_owner) datasources (see [Prevent resource replacement](#prevent-resource-replacement) for further considerations).
+      This might affect the [`coder_workspace`](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace) and [`coder_workspace_owner`](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_owner) datasources (for further considerations, refer to [Prevent resource replacement](#prevent-resource-replacement)).
 
    The claiming process is transparent to the developer — the workspace will just be ready faster than usual.
 
@@ -325,7 +325,7 @@ Therefore, the command must be executed by a user with Owner level access.
 Existing prebuilt workspaces will remain in place.
 
 **Important**:
-Remember to run `coder prebuilds resume` once all impact has been mitigated (see the last step in this section).
+Remember to run `coder prebuilds resume` once all impact has been mitigated, as the last step in this section describes.
 
 #### Assess prebuild queue impact
 
@@ -447,12 +447,12 @@ This keeps other provisioners available to handle user-initiated jobs.
 
    Provisioner keys are org-scoped and their tags are inferred automatically by provisioner daemons that use the key.
    **Note:** `coder_workspace_tags` are cumulative, so if your template already defines provisioner tags, you will need to create the provisioner key with the same tags plus the `is_prebuild=true` tag so that prebuild jobs correctly match the dedicated prebuild pool.
-   See [Scoped Key](../../install/operate/provisioners/index.md#scoped-key-recommended) for instructions on how to create a provisioner key.
+   To create a provisioner key, refer to [Scoped Key](../../install/operate/provisioners/index.md#scoped-key-recommended).
 
 1. Deploy a separate provisioner pool using that key (for example, via the [Helm coder-provisioner chart](https://github.com/coder/coder/pkgs/container/chart%2Fcoder-provisioner)).
 
    Daemons in this pool will only execute jobs that include all of the tags specified in their provisioner key.
-   See [External provisioners](../../install/operate/provisioners/index.md) for environment-specific deployment examples.
+   For environment-specific deployment examples, refer to [External provisioners](../../install/operate/provisioners/index.md).
 
 1. Update the template to conditionally add the prebuild tag for prebuild jobs.
 
@@ -472,7 +472,7 @@ Because the condition evaluates based on the workspace owner, provisioning or de
 > [!NOTE]
 > The prebuild provisioner pool can still accept non-prebuild jobs.
 > To achieve a fully isolated setup, add an additional tag (`is_prebuild=false`) to your standard provisioners, making sure there is a clean separation between prebuild and non-prebuild workloads.
-> See [Provisioner Tags](../../install/operate/provisioners/index.md#provisioner-tags) for further details.
+> For further details, refer to [Provisioner Tags](../../install/operate/provisioners/index.md#provisioner-tags).
 
 #### Validation
 

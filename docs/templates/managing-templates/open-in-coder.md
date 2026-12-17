@@ -18,7 +18,7 @@ To support any infrastructure and software stack, Coder provides a generic appro
 
 ### 1. Set up git authentication
 
-See [External Authentication](../../admin/external-auth.md) to set up Git authentication in your Coder deployment.
+To set up Git authentication in your Coder deployment, refer to [External authentication](../../admin/external-auth.md).
 
 ### 2. Modify your template to auto-clone repos
 

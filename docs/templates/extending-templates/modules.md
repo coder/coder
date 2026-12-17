@@ -3,7 +3,7 @@ title: Reuse template code
 description: Reuse Terraform code across your Coder templates with shared, versioned modules.
 ---
 
-To reuse code across different Coder templates, such as common scripts or resource definitions, we suggest using [Terraform Modules](https://developer.hashicorp.com/terraform/language/modules).
+To reuse code across different Coder templates, such as common scripts or resource definitions, use [Terraform Modules](https://developer.hashicorp.com/terraform/language/modules).
 
 You can store these modules externally from your Coder deployment, like in a git repository or a Terraform registry.
 This example shows how to reference a module from your template:
@@ -34,7 +34,7 @@ Learn more about [creating modules](https://developer.hashicorp.com/terraform/la
 ## Coder modules
 
 Coder publishes plenty of modules that can be used to simplify some common tasks across templates.
-Some of the modules we publish are,
+Some of the modules that Coder publishes are:
 
 1. [`code-server`](https://registry.coder.com/modules/coder/code-server) and [`vscode-web`](https://registry.coder.com/modules/coder/vscode-web)
 2. [`git-clone`](https://registry.coder.com/modules/coder/git-clone)
@@ -258,7 +258,7 @@ In offline and restricted deployments, there are three ways to fetch modules.
 Configure Artifactory as a **Remote Terraform Repository** that proxies and caches the Coder registry.
 This approach provides automatic updates and requires no manual synchronization.
 
-See [Mirror the Coder Registry with JFrog Artifactory](../../install/prepare/registry-mirror.md) for complete setup instructions.
+For complete setup instructions, refer to [Mirror the Coder Registry with JFrog Artifactory](../../install/prepare/registry-mirror.md).
 
 ### Modules that call other modules
 
@@ -328,7 +328,7 @@ Based on the instructions [here](https://jfrog.com/blog/tour-terraform-registrie
 
 #### Example template
 
-We have an example template [here](../../../examples/jfrog/remote/main.tf) that uses our [JFrog Docker](../../../examples/jfrog/docker/main.tf) template as the underlying module.
+The [JFrog remote example template](../../../examples/jfrog/remote/main.tf) uses the [JFrog Docker](../../../examples/jfrog/docker/main.tf) template as the underlying module.
 
 ### Private git repository
 

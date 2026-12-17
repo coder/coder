@@ -4,7 +4,7 @@ description: Add and configure web IDEs in your Coder templates as coder_app res
 ---
 
 In Coder, web IDEs are defined as [coder_app](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) resources in the template.
-With our generic model, any web application can be used as a Coder application.
+With Coder's generic app model, any web application can be a Coder app.
 For example:
 
 ```tf
@@ -27,7 +27,7 @@ resource "coder_app" "portainer" {
 
 ## code-server
 
-[code-server](https://github.com/coder/code-server) is our supported method of running VS Code in the web browser.
+[code-server](https://github.com/coder/code-server) is the Coder-supported way to run VS Code in the web browser.
 A simple way to install code-server in Linux/macOS workspaces is via the Coder agent in your template:
 
 ```console
@@ -54,7 +54,7 @@ resource "coder_agent" "main" {
 }
 ```
 
-For advanced use, we recommend installing code-server in your VM snapshot or container image.
+For advanced use, install code-server in your VM snapshot or container image.
 Here's a Dockerfile which leverages some special [code-server features](https://coder.com/docs/code-server):
 
 ```dockerfile
@@ -282,6 +282,17 @@ resource "coder_app" "airflow" {
     interval  = 10
     threshold = 60
   }
+}
+```
+
+Or, use the [Airflow module](https://registry.coder.com/modules/nataindata/apache-airflow) from the Coder Registry:
+
+```tf
+module "airflow" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/nataindata/apache-airflow/coder"
+  version  = "2.0.1"
+  agent_id = coder_agent.main.id
 }
 ```
 

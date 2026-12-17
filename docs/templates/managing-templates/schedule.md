@@ -94,7 +94,7 @@ Dormancy Auto-Deletion is only available for licensed customers.
 Autostop requirement is a template setting that determines how often workspaces using the template must automatically stop.
 Autostop requirement ignores any active connections, and guarantees that workspaces do not run in perpetuity when connections are left open inadvertently.
 
-Workspaces will apply the template autostop requirement on the given day in the user's timezone and specified quiet hours (see below).
+Workspaces will apply the template autostop requirement on the given day in the user's timezone and specified quiet hours, described below.
 This makes sure that workspaces will not be stopped during work hours.
 
 The available options are "Days", which can be set to "Off", "Daily", "Saturday" or "Sunday", and "Weeks", which can be set to any number from 1 to 16.

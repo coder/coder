@@ -9,7 +9,7 @@ These options let you control how Coder interacts with your dev container withou
 > [!TIP]
 >
 > Alternatively, template administrators can also define apps, scripts, and environment variables for dev containers directly in Terraform.
-> See [Attach resources to dev containers](../../templates/extending-templates/containers/devcontainers/integration.md#attach-resources-to-dev-containers) for details.
+> Refer to [Attach resources to dev containers](../../templates/extending-templates/containers/devcontainers/integration.md#attach-resources-to-dev-containers) for details.
 
 ## Ignore a dev container
 
@@ -156,7 +156,7 @@ Each app supports the following properties:
 | `order`       | number  | Sort order for display                                        |
 | `hidden`      | boolean | Hide the app from the UI                                      |
 | `subdomain`   | boolean | Use subdomain-based access                                    |
-| `healthCheck` | object  | Health check configuration (see below)                        |
+| `healthCheck` | object  | Health check configuration (described below)                  |
 
 An external app's `url` must include a scheme and a host, such as `zed://ssh/...` or `https://...`.
 Coder rejects `javascript`, `vbscript`, `data`, `blob`, `file`, and `filesystem` URLs, and URLs that contain control characters.

@@ -1,6 +1,6 @@
 ---
 title: Dev Containers
-description: Configure dev container support in your templates using either Docker or Envbuilder.
+description: Configure your templates to run dev containers with the Dev Containers integration.
 ---
 
 Dev containers allow developers to define their development environment as code using the [Dev Container specification](https://containers.dev/).
@@ -15,8 +15,7 @@ By adopting dev containers, organizations can:
 - **Improve security**:
   Use hardened base images and controlled package registries to enforce security policies while enabling developer self-service.
 
-Coder supports two approaches for running dev containers.
-Choose based on your infrastructure and workflow requirements.
+To run dev containers in workspaces, configure your template for the Dev Containers Integration.
 
 > [!TIP]
 > Nix flakes are an alternate way to handle dependency management.
@@ -27,33 +26,21 @@ Choose based on your infrastructure and workflow requirements.
 ## Dev Containers Integration
 
 The Dev Containers Integration uses the standard `@devcontainers/cli` and Docker to run containers inside your workspace.
-This is the recommended approach for most use cases.
+It needs Docker in the workspace, either Docker-in-Docker or a mounted socket.
+With it, developers can:
 
-**Best for:**
-
-- Workspaces with Docker available (Docker-in-Docker or mounted socket)
-- Dev container management in the Coder dashboard (discovery, status, rebuild)
-- Multiple dev containers per workspace
+- Manage dev containers in the Coder dashboard, including discovery, status, and rebuilds.
+- Run multiple dev containers in one workspace.
 
 [Configure Dev Containers Integration](./integration.md)
 
-For user documentation, see the [Dev Containers user guide](../../../../workspaces/devcontainers/index.md).
+For user documentation, refer to the [Dev Containers user guide](../../../../workspaces/devcontainers/index.md).
 
 ## Envbuilder
 
 > [!WARNING]
 > Envbuilder is in **maintenance mode** with no new features planned.
->
-> The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](./integration.md).
-> To find the best approach for your deployment, join our [community](https://coder.com/community) to be guided towards the best approach.
+> Use the [Dev Containers Integration](./integration.md) for new templates.
 
-Envbuilder transforms the workspace image itself from a `devcontainer.json`, rather than running containers inside the workspace.
-It does not require a Docker daemon.
-
-**Best for:**
-
-- Environments where Docker is unavailable or restricted
-- Infrastructure-level control over image builds, caching, and security scanning
-- Kubernetes-native deployments without privileged containers
-
-[Configure Envbuilder](./envbuilder/index.md)
+Envbuilder builds the workspace image itself from a `devcontainer.json`, rather than running containers inside the workspace.
+If your templates already use it, refer to [Envbuilder](./envbuilder/index.md).

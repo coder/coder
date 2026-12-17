@@ -4,7 +4,7 @@ description: Coordinate units of work within startup scripts using experimental 
 state: [early access]
 ---
 
-We recommend using [declarative script ordering](../script-ordering.md) instead of `coder exp sync` to order whole startup and shutdown scripts.
+To order whole startup and shutdown scripts, use [declarative script ordering](../script-ordering.md) instead of `coder exp sync`.
 
 As a template author, you can use the experimental `coder exp sync` commands to coordinate named units of work within startup scripts.
 You can mark a unit complete while its script continues other work.
@@ -38,4 +38,4 @@ The script waits for `git-clone` to complete before installing dependencies.
 After installation succeeds, it marks `install-dependencies` complete and continues with `npm run build`.
 Other scripts that depend on `install-dependencies` can proceed without waiting for the build to finish.
 
-For more information, refer to the [usage documentation](./usage.md), [troubleshooting documentation](./troubleshooting.md), or view our [examples](./example.md).
+For more information, refer to the [usage documentation](./usage.md), the [troubleshooting documentation](./troubleshooting.md), or the [examples](./example.md).

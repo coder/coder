@@ -128,7 +128,7 @@ Coder writes the batch to the database every 5&nbsp;seconds, or sooner when 500 
 Each write is a single statement that covers every entry in the batch.
 After each write, Coder sends notifications to the UI for the agents it updated, so live stats keep streaming.
 
-For example, let's say you have
+For example, suppose that you have:
 
 - 10 running agents
 - each with 6 metadata snippets

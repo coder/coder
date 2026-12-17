@@ -7,14 +7,14 @@ description: Configure Envbuilder registry authentication and layer caching for 
 > Envbuilder is in **maintenance mode** with no new features planned.
 >
 > The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../integration.md).
-> To find the best approach for your deployment, join our [community](https://coder.com/community) to be guided towards the best approach.
+> To find the best approach for your deployment, ask in the [Coder Discord server](https://discord.gg/coder).
 
 Make sure Envbuilder can only pull pre-approved images and artifacts by configuring it with your existing HTTP proxies, firewalls, and artifact managers.
 
 ## Configure registry authentication
 
 You might need to authenticate to your container registry, such as Artifactory, or Git provider such as GitLab, to use Envbuilder.
-See the [Envbuilder documentation](https://github.com/coder/envbuilder/blob/main/docs/container-registry-auth.md) for more information.
+Refer to the [Envbuilder documentation](https://github.com/coder/envbuilder/blob/main/docs/container-registry-auth.md) for more information.
 
 ## Layer and image caching
 

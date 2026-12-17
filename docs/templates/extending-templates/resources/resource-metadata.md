@@ -95,7 +95,7 @@ resource "coder_metadata" "resource_with_icon" {
 }
 ```
 
-To make it easier for you to customize your resource we added some built-in icons:
+To help you customize your resources, Coder includes some built-in icons:
 
 - Folder `/icon/folder.svg`
 - Memory `/icon/memory.svg`
@@ -103,8 +103,8 @@ To make it easier for you to customize your resource we added some built-in icon
 - Widgets `/icon/widgets.svg`
 - Database `/icon/database.svg`
 
-We also have other icons related to the IDEs.
-You can see more information on how to use the builtin icons [here](./icons.md).
+Coder also includes icons for IDEs.
+To use the built-in icons, refer to [Icons](./icons.md).
 
 ## Set a daily cost
 

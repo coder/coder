@@ -47,7 +47,7 @@ They're specified by a URL, which can be to an image hosted on a content deliver
 ## Bundled icons
 
 Coder is distributed with a bundle of icons for popular cloud providers and programming languages.
-You can see all of the icons (or suggest new ones) in our repository on [GitHub](../../../../site/static/icon).
+To browse all of the icons, or to suggest new ones, visit the [icon directory on GitHub](../../../../site/static/icon).
 
 You can also view the entire list, with search and previews, by navigating to `/icons` on your Coder deployment (for example, `https://coder.example.com/icons`).
 This can be particularly useful in airgapped deployments.
@@ -57,7 +57,7 @@ This can be particularly useful in airgapped deployments.
 ## External icons
 
 You can use any image served over HTTPS as an icon, by specifying the full URL of the image.
-We recommend that you use a CDN that you control, but it can be served from any source that you trust.
+A CDN that you control is best, but you can serve the image from any source that you trust.
 
 You can also embed an image by using data: URLs.
 

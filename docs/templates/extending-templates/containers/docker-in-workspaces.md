@@ -9,7 +9,7 @@ There are a few ways to run Docker within container-based Coder workspaces.
 |------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [Sysbox container runtime](#sysbox-container-runtime)      | Install the Sysbox runtime on your Kubernetes nodes or Docker host(s) for secure docker-in-docker and systemd-in-docker. Works with Google Kubernetes Engine (GKE), Amazon Elastic Kubernetes Service (EKS), Azure Kubernetes Service (AKS), Docker. | Requires [compatible nodes](https://github.com/nestybox/sysbox#host-requirements). [Limitations](https://github.com/nestybox/sysbox/blob/master/docs/user-guide/limitations.md)                                                                    |
 | [Envbox](#envbox)                                          | A container image with all the packages necessary to run an inner Sysbox container. Removes the need to setup sysbox-runc on your nodes. Works with GKE, EKS, AKS.                                                                                   | Requires running the outer container as privileged (the inner container that acts as the workspace is locked down). Requires compatible [nodes](https://github.com/nestybox/sysbox/blob/master/docs/distro-compat.md#sysbox-distro-compatibility). |
-| [Rootless Podman](#rootless-podman)                        | Run Podman inside Coder workspaces. Does not require a custom runtime or privileged containers. Works with GKE, EKS, AKS, Rancher Kubernetes Engine (RKE), OpenShift                                                                                 | Requires a Filesystem in Userspace (FUSE) device plugin, or native overlay storage on kernel 5.13 or later. [See all](https://github.com/containers/podman/blob/main/rootless.md#shortcomings-of-rootless-podman)                                  |
+| [Rootless Podman](#rootless-podman)                        | Run Podman inside Coder workspaces. Does not require a custom runtime or privileged containers. Works with GKE, EKS, AKS, Rancher Kubernetes Engine (RKE), OpenShift                                                                                 | Requires a Filesystem in Userspace (FUSE) device plugin, or native overlay storage on kernel 5.13 or later. [Full list](https://github.com/containers/podman/blob/main/rootless.md#shortcomings-of-rootless-podman)                                |
 | [Privileged docker sidecar](#privileged-sidecar-container) | Run Docker as a privileged sidecar container.                                                                                                                                                                                                        | Requires a privileged container. Workspaces can break out to root on the host machine.                                                                                                                                                             |
 
 ## Sysbox container runtime
@@ -17,7 +17,7 @@ There are a few ways to run Docker within container-based Coder workspaces.
 The [Sysbox](https://github.com/nestybox/sysbox) container runtime allows unprivileged users to run system-level applications, such as Docker, securely from the workspace containers.
 Sysbox requires a [compatible Linux distribution](https://github.com/nestybox/sysbox/blob/master/docs/distro-compat.md) to implement these security features.
 Sysbox can also be used to run systemd inside Coder workspaces.
-See [Systemd in Docker](#systemd-in-docker).
+Refer to [Systemd in Docker](#systemd-in-docker).
 
 ### Use Sysbox in Docker-based templates
 
@@ -126,7 +126,7 @@ Some drawbacks include:
 
 - The outer container must be run as privileged
   - Note: the inner container is _not_ privileged.
-    For more information on the security of sysbox containers see sysbox's [official documentation](https://github.com/nestybox/sysbox/blob/master/docs/user-guide/security.md).
+    For more information on the security of Sysbox containers, refer to the Sysbox [official documentation](https://github.com/nestybox/sysbox/blob/master/docs/user-guide/security.md).
 - Initial workspace startup is slower than running `sysbox-runc` directly on the nodes.
   This is due to `envbox` having to pull the image to its own Docker cache on its initial startup.
   Once the image is cached in `envbox`, startup performance is similar.
@@ -289,7 +289,7 @@ Before using Podman, review the following documentation:
    coder templates push
    ```
 
-   > For more information around the requirements of rootless podman pods, see: [How to run Podman inside of Kubernetes](https://www.redhat.com/sysadmin/podman-inside-kubernetes)
+   > For the requirements of rootless Podman pods, refer to [How to run Podman inside of Kubernetes](https://www.redhat.com/sysadmin/podman-inside-kubernetes).
 
 ### Rootless Podman on Bottlerocket nodes
 
@@ -436,7 +436,6 @@ Start the API socket from the agent `startup_script` as shown in [Use native ove
 Building dev container features, such as `docker-outside-of-docker`, fails against rootless Podman because the dev container CLI builds them with BuildKit, which can't start inside the workspace.
 Run `devcontainer up --buildkit never` with `DOCKER_BUILDKIT=0` set to use the classic builder instead.
 Coder's [dev container integration](devcontainers/index.md) doesn't pass this flag, so it doesn't support rootless Podman workspaces yet.
-To run dev containers on Kubernetes without a container engine in the workspace, use [Envbuilder](devcontainers/envbuilder/index.md) instead.
 
 ## Privileged sidecar container
 

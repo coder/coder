@@ -26,23 +26,27 @@ If you're new to Terraform, refer to [HashiCorp's tutorials](https://developer.h
 
 ## Extend a template
 
-| To add                                                              | Refer to                                                            |
-|---------------------------------------------------------------------|---------------------------------------------------------------------|
-| Startup scripts, environment variables, and live agent metadata     | [Agents and startup](./extending-templates/agents/index.md)         |
-| Options that users choose when they create a workspace              | [Parameters](./extending-templates/parameters/index.md)             |
-| IDEs, web apps, and port sharing                                    | [Apps and ports](./extending-templates/apps/index.md)               |
-| Resource details in the dashboard, icons, and persistent home disks | [Resources](./extending-templates/resources/index.md)               |
-| Cloud credentials, Git provider tokens, and secrets                 | [Authentication and secrets](./extending-templates/auth/index.md)   |
-| Docker and dev containers                                           | [Containers](./extending-templates/containers/index.md)             |
-| Shared Terraform code and Coder Registry modules                    | [Reuse template code](./extending-templates/modules.md)             |
-| Workspaces that are ready before users ask for them                 | [Prebuilt workspaces](./extending-templates/prebuilt-workspaces.md) |
-| Builds that run on specific provisioners                            | [Workspace tags](./extending-templates/workspace-tags.md)           |
-| Your own images                                                     | [Image management](./managing-templates/image-management.md)        |
-| Environments defined with Nix flakes                                | [Nix(OS)](../admin/integrations/nix.md)                             |
+<div class="cards">
+
+- [Agents and startup](./extending-templates/agents/index.md): Add startup scripts, environment variables, and live agent metadata.
+- [Parameters](./extending-templates/parameters/index.md): Let users choose options when they create a workspace.
+- [Apps and ports](./extending-templates/apps/index.md): Add IDEs, web apps, and port sharing.
+- [Resources](./extending-templates/resources/index.md): Show resource details and icons in the dashboard, and keep home disks.
+- [Authentication and secrets](./extending-templates/auth/index.md): Give workspaces cloud credentials, Git provider tokens, and secrets.
+- [Containers](./extending-templates/containers/index.md): Run Docker and dev containers in workspaces.
+- [Reuse template code](./extending-templates/modules.md): Share Terraform code and use Coder Registry modules.
+- [Prebuilt workspaces](./extending-templates/prebuilt-workspaces.md): Have workspaces ready before users ask for them.
+- [Workspace tags](./extending-templates/workspace-tags.md): Run builds on specific provisioners.
+- [Image management](./managing-templates/image-management.md): Build and maintain your own workspace images.
+- [Nix(OS)](../admin/integrations/nix.md): Define environments with Nix flakes.
+
+</div>
 
 For every option, refer to [Extend templates](./extending-templates/index.md).
 
 ## Manage and roll out templates
+
+<div class="cards">
 
 - [Template settings](./managing-templates/settings.md): Find every template setting, its CLI flag, and whether changing it affects existing workspaces.
 - [Template versions](./managing-templates/versions.md): Promote, archive, and deprecate versions, and delete templates.
@@ -51,6 +55,8 @@ For every option, refer to [Extend templates](./extending-templates/index.md).
 - [Workspace scheduling](./managing-templates/schedule.md): Set autostart, autostop, and dormancy rules for the template's workspaces.
 - [Roll out security updates](./managing-templates/roll-out-security-updates.md): Get a fix into every workspace.
 - [External workspaces](./managing-templates/external-workspaces.md): Connect infrastructure that Coder doesn't provision to Coder workspaces.
+
+</div>
 
 ## Templates for AI agents
 

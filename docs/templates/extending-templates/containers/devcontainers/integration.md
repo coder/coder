@@ -10,7 +10,6 @@ description: Configure a Coder template for native dev containers backed by Dock
 > To use them in Coder with or without NixOS, consult the [Nix(OS)](../../../../admin/integrations/nix.md) page.
 
 This guide covers the Dev Containers Integration, which uses Docker.
-For environments without Docker, see [Envbuilder](./envbuilder/index.md) (maintenance mode ⚠️) as an alternative.
 
 To enable Dev Containers in workspaces, configure your template with the Dev Containers modules and configurations outlined in this doc.
 
@@ -36,7 +35,7 @@ This is the recommended approach for most use cases.
 
 Alternatively, enable automatic discovery of Dev Containers in Git repositories.
 The agent scans for `devcontainer.json` files and surfaces them in the Coder UI.
-See [Environment Variables](#environment-variables) for configuration options.
+Refer to [Environment Variables](#environment-variables) for configuration options.
 
 This approach is useful when developers frequently switch between repositories or work with many projects, as it reduces template maintenance overhead.
 
@@ -91,7 +90,7 @@ resource "docker_container" "workspace" {
 }
 ```
 
-See the [Environment Variables](#environment-variables) section below for more details on available configuration options.
+Refer to the [Environment Variables](#environment-variables) section below for more details on available configuration options.
 
 ## Environment Variables
 

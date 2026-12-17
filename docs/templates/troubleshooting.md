@@ -24,12 +24,12 @@ While troubleshooting steps vary by resource, here are some general best practic
   - The Coder agent shutdown script logs are typically stored in `/tmp/coder-shutdown-script.log`
   - Logs for each `coder_script` resource are typically stored in `/tmp/coder-script-<log_source_id>.log`
 - This can also happen if the websockets are not being forwarded correctly when running Coder behind a reverse proxy.
-  [Read our reverse-proxy docs](../admin/setup/index.md#tls--reverse-proxy)
+  To configure the proxy, refer to [TLS and reverse proxy](../admin/setup/index.md#tls--reverse-proxy).
 
 ## Startup script issues
 
 Depending on the contents of the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1), and whether or not the [startup script behavior](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script_behavior-1) is set to blocking or non-blocking, you might notice issues related to the startup script.
-In this section we will cover common scenarios and how to resolve them.
+This section covers common scenarios and how to resolve them.
 
 ### Unable to access workspace, startup script is still running
 
@@ -38,8 +38,8 @@ In such an event, you can always access the workspace by using the web terminal,
 If the startup script is running longer than it should, or never completing, you can try to [debug the startup script](#debug-the-startup-script) to resolve the issue.
 Alternatively, you can try to force the startup script to exit by terminating processes started by it or terminating the startup script itself (on Linux, `ps` and `kill` are useful tools).
 
-For tips on how to write a startup script that doesn't run forever, see the [`startup_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) section.
-For more ways to override the startup script behavior, see the [`startup_script_behavior`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script_behavior-1) section.
+For tips on how to write a startup script that doesn't run forever, refer to the [`startup_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) section.
+For more ways to override the startup script behavior, refer to the [`startup_script_behavior`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script_behavior-1) section.
 
 Template authors can also set the [startup script behavior](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script_behavior-1) option to non-blocking, which will allow users to access the workspace while the startup script is still running.
 Note that the workspace must be updated after changing this option.
@@ -47,7 +47,7 @@ Note that the workspace must be updated after changing this option.
 ### Your workspace may be incomplete
 
 If you see a warning that your workspace may be incomplete, it means you should be aware that programs, files, or settings might be missing from your workspace.
-This can happen if the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) is still running or has exited with a non-zero status (see [startup script error](#startup-script-exited-with-an-error)).
+This can happen if the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) is still running or has exited with a non-zero status (refer to [startup script error](#startup-script-exited-with-an-error)).
 No action is necessary, but you might want to [start a new shell session](#session-was-started-before-the-startup-script-finished) after it has completed or check the [startup script logs](#debug-the-startup-script) to see if there are any issues.
 
 ### Session was started before the startup script finished
@@ -79,7 +79,7 @@ Common causes for startup script errors:
 
 ### Debug the startup script
 
-The simplest way to debug the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) is to open the workspace in the Coder dashboard and select **Logs** on the agent (if the logs aren't already visible).
+The quickest way to debug the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) is to open the workspace in the Coder dashboard and select **Logs** on the agent (if the logs aren't already visible).
 This will show all the output from the script.
 Another option is to view the log file inside the workspace (usually `/tmp/coder-startup-script.log`).
 If the logs don't indicate what's going on or going wrong, you can increase verbosity by adding `set -x` to the top of the startup script (note that this will show all commands run and might output sensitive information).
@@ -100,12 +100,12 @@ fi
 ```
 
 > [!NOTE]
-> We don't use `set -x` here because we're manually echoing the commands.
+> This script doesn't use `set -x` because it echoes the commands manually.
 > This protects against sensitive information being shown in the log.
 
-This script tells us what command is being run and what the exit status is.
-If the exit status is non-zero, it means the command failed and we exit the script.
-Since we are manually checking the exit status here, we don't need `set -e` at the top of the script to exit on error.
+This script logs each command that it runs and the command's exit status.
+If the exit status is non-zero, the command failed and the script exits.
+Because the script checks the exit status itself, it doesn't need `set -e` at the top to exit on error.
 
 > [!NOTE]
 > If you aren't seeing any logs, check that the `dir` directive points to a valid directory in the file system.
@@ -113,7 +113,7 @@ Since we are manually checking the exit status here, we don't need `set -e` at t
 ## Slow workspace startup times
 
 If your workspaces are taking longer to start than expected, or longer than desired, you can diagnose which steps have the highest impact in the workspace build timings UI (available in v2.17 and beyond).
-Admins can programmatically pull startup times for individual workspace builds using our [build timings API endpoint](../reference/api/builds.md#get-workspace-build-timings-by-id).
+Admins can programmatically pull startup times for individual workspace builds using the [build timings API endpoint](../reference/api/builds.md#get-workspace-build-timings-by-id).
 
 Refer to the [guide on optimizing workspace build times](./managing-templates/speed-up-templates.md) to optimize your templates based on this data.
 

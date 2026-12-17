@@ -8,7 +8,7 @@ Refer to the [JetBrains documentation for more information](https://www.jetbrain
 
 This page is an example that the Coder team used as a proof-of-concept (POC) of the JetBrains Gateway Offline Mode solution.
 
-We used Ubuntu on a virtual machine to test the steps.
+The Coder team tested the steps on Ubuntu, on a virtual machine.
 If you have a suggestion or encounter an issue, [file a GitHub issue](https://github.com/coder/coder/issues/new?title=request%28docs%29%3A+jetbrains-airgapped+-+request+title+here%0D%0A&labels=["community","docs"]&body=doc%3A+%5Bjetbrains-airgapped%5D%28https%3A%2F%2Fcoder.com%2Fdocs%2Finstall%2Fprepare%2Fjetbrains-airgapped%29%0D%0A%0D%0Aplease+enter+your+request+here%0D%0A).
 
 ## 1. Deploy the server and install the Client Downloader
@@ -27,7 +27,7 @@ tar -xzvf jetbrains-clients-downloader-linux-x86_64.tar.gz
 JetBrains Gateway requires both a backend to be installed on the remote host (your Coder workspace) and a client to be installed on your local machine.
 You can host both on the server in this example.
 
-See here for the full [JetBrains product list and builds](https://data.services.jetbrains.com/products).
+For every product and build, refer to the [JetBrains product list and builds](https://data.services.jetbrains.com/products).
 Below is the full list of supported `--platforms-filter` values:
 
 ```console
@@ -52,13 +52,12 @@ mkdir ~/clients
 ./jetbrains-clients-downloader-linux-x86_64-*/bin/jetbrains-clients-downloader --products-filter <product-code> --build-filter <build-number> --platforms-filter linux-x64,windows-x64,osx-x64 ~/clients
 ```
 
-We now have both clients and backends installed.
+Both clients and backends are now installed.
 
 ## 3. Install a web server
 
 You will need to run a web server in order to serve requests to the backend and client files.
-We installed `nginx` and setup a fully qualified domain name (FQDN) and routed all requests to `/`.
-See below:
+This example uses `nginx`, with a fully qualified domain name (FQDN) that routes all requests to `/`:
 
 ```console
 server {
@@ -78,7 +77,7 @@ server {
 ```
 
 Then, configure your DNS entry to point to the IP address of the server.
-For the purposes of the POC, we did not configure TLS, although that is a supported option.
+The POC doesn't configure TLS, although TLS is supported.
 
 ## 4. Add Client Files
 
@@ -145,7 +144,7 @@ With the server now configured, you can now configure your local machine to use 
 Here is the documentation to [setup SSH config via the Coder CLI](../../workspaces/access/ssh.md#configure-ssh).
 On the Gateway side, follow [Connect manually over SSH](../../workspaces/access/ides/jetbrains/gateway.md#connect-manually-over-ssh) until you select the JetBrains IDE and the project directory.
 
-Instead of downloading from jetbrains.com, we will point Gateway to our server endpoint.
+Instead of downloading from jetbrains.com, point Gateway to your server endpoint.
 Select `Installation options...` and select `Use download link`.
 Note that the URL must explicitly reference the archive file:
 

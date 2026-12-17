@@ -28,7 +28,7 @@ The Coder server essentially runs a `terraform apply` every time a workspace is 
 > Haven't written Terraform before?
 > Visit HashiCorp's [Getting Started Guides](https://developer.hashicorp.com/terraform/tutorials).
 
-Here's a simplified diagram that shows the main parts of the template we'll create:
+This simplified diagram shows the main parts of the template that you create:
 
 ![Template architecture](../images/templates/template-architecture.png)
 
@@ -71,8 +71,8 @@ WORKDIR /home/${USER}
 Go back to the `template-tour` directory with `cd ..`, then create a Terraform `main.tf` file there to provision the workspace's resources.
 
 Start by setting up the providers.
-At a minimum, we need the `coder` provider.
-For this template, we also need the `docker` provider:
+At a minimum, you need the `coder` provider.
+This template also needs the `docker` provider:
 
 ```tf
 terraform {
@@ -110,8 +110,8 @@ Notice that the `provider` blocks for `coder` and `docker` are empty.
 In a more practical template, you would add arguments to these blocks to configure the providers, if needed.
 
 The [`coder_workspace`](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace) data source provides details about the state of a workspace, such as its name, owner, and so on.
-The data source also lets us know when a workspace is being started or stopped.
-We'll use this information in later steps to:
+The data source also tells you when a workspace is being started or stopped.
+Later steps use this information to:
 
 - Set some environment variables based on the workspace owner.
 - Manage ephemeral and persistent storage.
@@ -121,7 +121,7 @@ We'll use this information in later steps to:
 All templates need to create and run a [Coder agent](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent).
 This lets developers connect to their workspaces.
 The `coder_agent` resource runs inside the compute aspect of your workspace, typically a VM or container.
-In our case, it will run in Docker.
+In this template, it runs in Docker.
 
 You do not need to have any open ports on the compute aspect, but the agent needs `curl` access to the control plane.
 
@@ -174,7 +174,7 @@ This template's agent also runs a startup script, sets environment variables, an
 
   - Installs [code-server](https://coder.com/docs/code-server), a browser-based [VS Code](https://code.visualstudio.com/) app that runs in the workspace.
 
-    We'll give users access to code-server through `coder_app` later.
+    A later step gives users access to code-server through `coder_app`.
 
 - [`env` block](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#env)
 
@@ -187,7 +187,7 @@ This template's agent also runs a startup script, sets environment variables, an
 
   - Your template can use metadata to show information to the workspace owner Coder displays this metadata in the Coder dashboard.
 
-    Our template has `metadata` blocks for CPU and RAM usage.
+    This template has `metadata` blocks for CPU and RAM usage.
 
 ## 4. coder_app
 
@@ -197,9 +197,9 @@ A [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/
 
 This is commonly used for [web IDEs](../workspaces/access/ides/web/index.md) such as [code-server](https://coder.com/docs/code-server), RStudio, and JupyterLab.
 
-We installed code-server in the `startup_script` argument.
+The `startup_script` argument installs code-server.
 To add code-server to the workspace, make it available in the workspace with a `coder_app` resource.
-See [web IDEs](../workspaces/access/ides/web/index.md) for more examples:
+Refer to [web IDEs](../workspaces/access/ides/web/index.md) for more examples:
 
 ```tf
 resource "coder_app" "code-server" {
@@ -234,16 +234,16 @@ resource "coder_app" "coder-server-doc" {
 ## 5. Persistent and ephemeral resources
 
 Managing the lifecycle of template resources is important.
-We want to make sure that workspaces use computing, storage, and other services efficiently.
+Make sure that workspaces use computing, storage, and other services efficiently.
 
-We want our workspace's home directory to persist after the workspace is stopped so that a developer can continue their work when they start the workspace again.
+In this template, the workspace's home directory persists after the workspace is stopped, so that a developer can continue their work when they start the workspace again.
 
-We do this in 2 parts:
+This takes two parts:
 
-- Our `docker_volume` resource uses the `lifecycle` block with the `ignore_changes = all` argument to prevent accidental deletions.
+- The `docker_volume` resource uses the `lifecycle` block with the `ignore_changes = all` argument to prevent accidental deletions.
 - To prevent Terraform from destroying persistent Docker volumes when a workspace is renamed, the volume name uses `data.coder_workspace.me.id`, which never changes for the life of the workspace.
 
-Later, we use the Terraform [count](https://developer.hashicorp.com/terraform/language/meta-arguments/count) meta-argument to make sure that our Docker container is ephemeral.
+A later step uses the Terraform [count](https://developer.hashicorp.com/terraform/language/meta-arguments/count) meta-argument to make sure that the Docker container is ephemeral.
 
 ```tf
 resource "docker_volume" "home_volume" {
@@ -255,11 +255,11 @@ resource "docker_volume" "home_volume" {
 }
 ```
 
-For details, see [Resource persistence](./extending-templates/resources/resource-persistence.md).
+For details, refer to [Resource persistence](./extending-templates/resources/resource-persistence.md).
 
 ## 6. Set up the Docker container
 
-To set up our Docker container, our template has a `docker_image` resource that uses `build/Dockerfile`, which we created earlier:
+To set up the Docker container, the template has a `docker_image` resource that uses `build/Dockerfile`, which you created earlier:
 
 ```tf
 resource "docker_image" "main" {
@@ -276,7 +276,7 @@ resource "docker_image" "main" {
 }
 ```
 
-Our `docker_container` resource uses `coder_workspace` `start_count` to start and stop the Docker container:
+The `docker_container` resource uses `coder_workspace` `start_count` to start and stop the Docker container:
 
 ```tf
 resource "docker_container" "workspace" {
@@ -307,10 +307,10 @@ resource "docker_container" "workspace" {
 
 Save `main.tf` and exit the editor.
 
-Now that we've created the files for our template, we can add them to our Coder deployment.
+Now that you've created the files for your template, add them to your Coder deployment.
 
-We can do this with the Coder CLI or the Coder dashboard.
-In this example, we'll use the Coder CLI.
+You can do this with the Coder CLI or the Coder dashboard.
+This example uses the Coder CLI.
 
 1. Log in to your Coder deployment from the CLI.
    This is where you need the URL for your deployment:

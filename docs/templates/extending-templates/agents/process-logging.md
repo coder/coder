@@ -21,7 +21,7 @@ Note that these logs are not recorded or captured by the Coder organization in a
 
 ## How this works
 
-Coder uses [eBPF](https://ebpf.io/) (which we chose for its minimal performance impact) to perform in-kernel logging and filtering of all exec system calls originating from the workspace container.
+Coder uses [eBPF](https://ebpf.io/) (chosen for its minimal performance impact) to perform in-kernel logging and filtering of all exec system calls originating from the workspace container.
 
 The core of this feature is also open source and can be found in the [exectrace](https://github.com/coder/exectrace) GitHub repo.
 The enterprise component (in the `enterprise/` directory of the repo) is responsible for starting the eBPF program with the correct filtering options for the specific workspace.
@@ -49,12 +49,11 @@ cat "/boot/config-$(uname -r)" | grep CONFIG_DEBUG_INFO_BTF
 If these requirements are not met, workspaces will fail to start for security reasons.
 
 Your template must be a Kubernetes template.
-Workspace process logging is not compatible with the `sysbox-runc` runtime due to technical limitations, but it is compatible with our `envbox` template family.
+Workspace process logging is not compatible with the `sysbox-runc` runtime due to technical limitations, but it is compatible with the `envbox` template family.
 
 ## Example templates
 
-We provide working example templates for Kubernetes, and Kubernetes with `envbox` (for [Docker support in workspaces](../containers/docker-in-workspaces.md)).
-You can view these templates in the [exectrace repo](https://github.com/coder/exectrace/tree/main/enterprise/templates).
+The [exectrace repository](https://github.com/coder/exectrace/tree/main/enterprise/templates) has working example templates for Kubernetes, and for Kubernetes with `envbox`, which adds [Docker support in workspaces](../containers/docker-in-workspaces.md).
 
 <a id="configuring-custom-templates-to-use-workspace-process-logging"></a>
 

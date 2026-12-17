@@ -14,15 +14,66 @@ Users set their own quiet hours in **Account** > **Quiet hours**, as described i
 
 ## Set the default quiet hours
 
-To set the default quiet hours for users who haven't set their own, set [`CODER_QUIET_HOURS_DEFAULT_SCHEDULE`](../../reference/cli/server/index.md#--default-quiet-hours-schedule), or the `--default-quiet-hours-schedule` flag of `coder server`.
-The value is a cron expression with only a minute and an hour, such as `CRON_TZ=America/Chicago 30 2 * * *`, which starts quiet hours at 2:30 AM in the America/Chicago timezone.
+To set the default quiet hours for users who haven't set their own, use an environment variable, a CLI flag, or the YAML configuration file:
+
+<div class="tabs">
+
+### Environment variable
+
+```sh
+CODER_QUIET_HOURS_DEFAULT_SCHEDULE="CRON_TZ=America/Chicago 30 2 * * *"
+```
+
+### CLI flag
+
+```sh
+coder server --default-quiet-hours-schedule="CRON_TZ=America/Chicago 30 2 * * *"
+```
+
+### YAML
+
+```yaml
+userQuietHoursSchedule:
+  defaultQuietHoursSchedule: "CRON_TZ=America/Chicago 30 2 * * *"
+```
+
+</div>
+
+The value is a cron expression with only a minute and an hour.
+This example starts quiet hours at 2:30 AM in the America/Chicago timezone.
 The day-of-month, month, and day-of-week fields must be `*`.
 The default is 00:00 Coordinated Universal Time (UTC).
 
 Set the default to a time when most users aren't using Coder.
+For the full option reference, refer to [`--default-quiet-hours-schedule`](../../reference/cli/server/index.md#--default-quiet-hours-schedule).
 
 ## Require the default quiet hours
 
-To stop users from setting their own quiet hours, set [`CODER_ALLOW_CUSTOM_QUIET_HOURS`](../../reference/cli/server/index.md#--allow-custom-quiet-hours) to `false`.
+To stop users from setting their own quiet hours, set the option to `false`:
+
+<div class="tabs">
+
+### Environment variable
+
+```sh
+CODER_ALLOW_CUSTOM_QUIET_HOURS=false
+```
+
+### CLI flag
+
+```sh
+coder server --allow-custom-quiet-hours=false
+```
+
+### YAML
+
+```yaml
+userQuietHoursSchedule:
+  allowCustomQuietHours: false
+```
+
+</div>
+
 Users can still see the **Quiet hours** page, but can't set a custom time or timezone.
 If a user already set custom quiet hours, Coder ignores them and uses the default.
+For the full option reference, refer to [`--allow-custom-quiet-hours`](../../reference/cli/server/index.md#--allow-custom-quiet-hours).

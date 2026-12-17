@@ -4,11 +4,11 @@ description: Learn the recommended ways to get secrets into your Coder workspace
 ---
 
 Coder is open-minded about how you get your secrets into your workspaces.
-For more information about how to use secrets and other security tips, visit our guide to [security best practices](../../../admin/security/security-best-practices.md#secrets).
+For more information about how to use secrets and other security tips, visit the [security best practices](../../../admin/security/security-best-practices.md#secrets) guide.
 
 Use this guide to configure how templates make secrets available to Coder workspaces.
-To authenticate workspace provisioners with Coder, see the <a href="../../../install/operate/provisioners/index.md#authentication">provisioners documentation</a>.
-For secret values that developers manage themselves, see [User secrets](../../../workspaces/personalize/user-secrets.md).
+To authenticate workspace provisioners with Coder, refer to the <a href="../../../install/operate/provisioners/index.md#authentication">provisioners documentation</a>.
+For secret values that developers manage themselves, refer to [User secrets](../../../workspaces/personalize/user-secrets.md).
 
 ## Before you begin
 
@@ -47,7 +47,7 @@ User secrets are developer-managed values that Coder injects at workspace start.
 If a user secret targets the same environment variable name or file path as a template-provided variable or file, Coder injects the user secret into that workspace.
 A secret can be disabled, in which case it is stored but not injected until it is re-enabled.
 User secret values are covered by [Database Encryption](../../../admin/security/database-encryption.md) when it is enabled.
-See the [User secrets guide](../../../workspaces/personalize/user-secrets.md).
+Refer to the [User secrets guide](../../../workspaces/personalize/user-secrets.md).
 
 ## Workspace secrets
 
@@ -119,7 +119,7 @@ resource "coder_metadata" "twilio_key" {
 For more advanced secrets management, you can use a secrets management tool to store and retrieve secrets in your workspace.
 For example, you can use [HashiCorp Vault](https://www.vaultproject.io/) to inject secrets into your workspace.
 
-Refer to our [HashiCorp Vault Integration](../../../admin/integrations/vault.md) guide for more information on how to integrate HashiCorp Vault with Coder.
+Refer to the [HashiCorp Vault Integration](../../../admin/integrations/vault.md) guide for more information on how to integrate HashiCorp Vault with Coder.
 
 ## Next steps
 

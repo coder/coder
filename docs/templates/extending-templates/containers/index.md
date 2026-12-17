@@ -8,6 +8,6 @@ The pages in this section cover templates that run containers in the workspace, 
 <div class="cards">
 
 - [Docker in workspaces](./docker-in-workspaces.md): Run Docker inside container-based Coder workspaces using several supported approaches.
-- [Dev Containers](./devcontainers/index.md): Run the dev containers that a repository defines, with the Dev Containers integration or Envbuilder.
+- [Dev Containers](./devcontainers/index.md): Run the dev containers that a repository defines with the Dev Containers integration.
 
 </div>

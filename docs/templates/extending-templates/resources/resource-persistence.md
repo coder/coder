@@ -47,7 +47,7 @@ resource "docker_volume" "home_volume" {
 }
 ```
 
-Because we depend on `data.coder_workspace_owner.me.name`, if the owner changes their username, Terraform will recreate the volume (wiping its data!) the next time that Coder starts the workspace.
+Because the volume name depends on `data.coder_workspace_owner.me.name`, if the owner changes their username, Terraform will recreate the volume (wiping its data!) the next time that Coder starts the workspace.
 
 ✅ To prevent this, use immutable IDs:
 

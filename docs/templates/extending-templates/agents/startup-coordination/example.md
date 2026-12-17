@@ -6,7 +6,7 @@ description: A complete, production-ready example of coordinating workspace star
 To order whole scripts without calling the CLI, refer to [declarative script ordering](../script-ordering.md).
 The examples below use `coder exp sync` for coordination inside script bodies.
 
-## Script Example
+## Script example
 
 This example shows a complete, production-ready script that starts Claude Code only after a repository has been cloned.
 It includes error handling, graceful degradation, and cleanup on exit:
@@ -75,14 +75,14 @@ This script demonstrates several [best practices](./usage.md#best-practices):
 - Graceful degradation when `coder exp sync` isn't available
 - Redirecting `coder exp sync` output to reduce noise in logs
 
-## Template Migration Example
+## Template migration example
 
 Below is a simple example Docker template that clones [Miguel Grinberg's example Flask repo](https://github.com/miguelgrinberg/microblog/) using the [`git-clone` module](https://registry.coder.com/modules/coder/git-clone) and installs the required dependencies for the project:
 
 - Python development headers (required for building some Python packages)
 - Python dependencies from the project's `requirements.txt`
 
-We've omitted some details (such as persistent storage) for brevity, but these are easily added.
+For brevity, this example omits some details, such as persistent storage, that you can add.
 
 ### Before
 
@@ -130,12 +130,12 @@ resource "coder_script" "setup" {
 }
 ```
 
-We can note the following issues in the above template:
+The template above has these issues:
 
 1. There is a race between cloning the repository and the `pip install` commands, which can sometimes cause failed workspace startups.
 2. The `apt` commands can run independently of the `git clone` command, meaning that there is a potential speedup here.
 
-Based on the above, we can improve both the startup time and reliability of the template by splitting the monolithic startup script into multiple independent scripts:
+To improve both the startup time and the reliability of the template, split the monolithic startup script into multiple independent scripts:
 
 - Install `apt` dependencies
 - Install `pip` dependencies (depends on the `git-clone` module and the above step)
@@ -209,11 +209,11 @@ resource "coder_script" "pip-install" {
 
 A short summary of the changes:
 
-- We've broken the monolithic "setup" script into two separate scripts: one for the `apt` commands, and one for the `pip` commands.
-  - In each script, we've added a `coder exp sync start $SCRIPT_NAME` command to mark the startup script as started.
-  - We've also added an exit trap to make sure that we mark the startup scripts as completed.
+- The monolithic "setup" script is now two separate scripts: one for the `apt` commands, and one for the `pip` commands.
+  - Each script runs `coder exp sync start $SCRIPT_NAME` to mark the startup script as started.
+  - Each script has an exit trap that marks the startup script as completed.
     Without this, the `coder exp sync start` command would eventually time out.
-- We have used the `post_clone_script` feature of the `git-clone` module to allow waiting on the Git repository clone.
-- In the `pip-install` script, we have declared a dependency on both `git-clone` and `apt-install`.
+- The `post_clone_script` feature of the `git-clone` module lets other scripts wait for the Git repository clone.
+- The `pip-install` script declares a dependency on both `git-clone` and `apt-install`.
 
 With these changes, the startup time has been reduced significantly and there is no longer any possibility of a race condition.

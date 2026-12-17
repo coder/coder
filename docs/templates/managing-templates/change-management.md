@@ -3,7 +3,7 @@ title: Manage templates as code
 description: Keep Coder templates in source control, and test and publish them from CI/CD pipelines.
 ---
 
-We recommend source-controlling your templates as you would any other code, and automating the creation of new versions in continuous integration and continuous delivery (CI/CD) pipelines.
+Keep your templates in source control as you would any other code, and automate the creation of new versions in continuous integration and continuous delivery (CI/CD) pipelines.
 
 These pipelines will require tokens for your deployment.
 To cap token lifetime on creation, [configure the control plane to set a shorter max token lifetime](../../reference/cli/server/index.md#--max-token-lifetime).
@@ -54,12 +54,12 @@ resource "coderd_template" "kubernetes" {
 }
 ```
 
-For an example, see how we push our development image [with GitHub actions](../../../.github/workflows/dogfood.yaml).
+For an example, refer to the [GitHub Actions workflow](../../../.github/workflows/dogfood.yaml) that pushes Coder's development image.
 
 ## Coder CLI
 
 You can [install Coder](https://coder.com/downloads) CLI to automate pushing new template versions in CI/CD pipelines.
-For GitHub Actions, see our [setup-coder](https://github.com/coder/setup-coder) action.
+For GitHub Actions, use the [setup-coder](https://github.com/coder/setup-coder) action.
 
 ```console
 # Install the Coder CLI

@@ -131,7 +131,7 @@ resource "coder_env" "extra_path" {
 }
 ```
 
-See the [Coder Terraform provider documentation](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/env) for the complete `coder_env` reference.
+For the complete `coder_env` reference, refer to the [Coder Terraform provider documentation](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/env).
 
 ## Set the Git identity
 
