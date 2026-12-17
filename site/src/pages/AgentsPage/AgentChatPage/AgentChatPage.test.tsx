@@ -21,7 +21,7 @@ import {
 import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
-import { chatStoreKey } from "#/api/queries/chats";
+import { chatEntityKey, chatStoreKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -39,6 +39,8 @@ import {
 import {
 	MockChatModel,
 	MockChatModelProviderDescriptor,
+	MockChatReasoningModelCatalog,
+	MockChatRecoveryModelCatalog,
 } from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
@@ -2452,6 +2454,190 @@ describe("AgentChatPage", () => {
 					url_path: "/docs",
 				}),
 			);
+		});
+	});
+
+	describe("history editing and error recovery", () => {
+		it("only sends reasoning_effort on edit when changed during edit mode", async () => {
+			const publish = mockChatPageApi(MockChat);
+			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue(
+				MockChatReasoningModelCatalog,
+			);
+			const message5: TypesGen.ChatMessage = {
+				...MockChatMessage,
+				id: 5,
+				chat_id: MockChat.id,
+				model_config_id: MockChat.last_model_config_id,
+				content: [{ type: "text", text: "Show an example edit" }],
+			};
+			const message6: TypesGen.ChatMessage = {
+				...MockChatMessage,
+				id: 6,
+				chat_id: MockChat.id,
+				role: "assistant",
+				model_config_id: MockChat.last_model_config_id,
+				content: [{ type: "text", text: "Here is the reply." }],
+			};
+			vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
+				messages: [message5, message6],
+				queued_messages: [],
+				has_more: false,
+				snapshot_version: 1,
+			});
+			const editChatMessage = vi
+				.spyOn(API.experimental, "editChatMessage")
+				.mockResolvedValue({ message: message5 });
+
+			const user = userEvent.setup();
+			renderChatPage(MockChat);
+
+			const changeReasoningEffort = async (key: string) => {
+				const modelSelector = await screen.findByRole("combobox", {
+					name: "GPT-4o",
+				});
+				await user.click(modelSelector);
+				const slider = await screen.findByRole("slider");
+				slider.focus();
+				await user.keyboard(key);
+				await user.click(modelSelector);
+			};
+			await changeReasoningEffort("{ArrowRight}");
+			await user.click(
+				await screen.findByRole("button", { name: "Edit message" }),
+			);
+			await user.click(screen.getByRole("button", { name: "Save edit" }));
+			await waitFor(() => {
+				expect(editChatMessage).toHaveBeenCalledTimes(1);
+				expect(
+					screen.getByRole("textbox", { name: "Chat message" }),
+				).toBeEnabled();
+			});
+
+			publish([
+				{
+					type: "history_reset",
+					chat_id: MockChat.id,
+					snapshot_version: 2,
+					history_reset: { from_message_id: 5 },
+				},
+				{
+					type: "message",
+					chat_id: MockChat.id,
+					snapshot_version: 2,
+					message: { ...message5, id: 7 },
+				},
+				{
+					type: "status",
+					chat_id: MockChat.id,
+					status: { status: "waiting" },
+				},
+			]);
+			const replacement = await screen.findByTestId("chat-message-message:7");
+			await user.click(
+				within(replacement).getByRole("button", { name: "Edit message" }),
+			);
+			await changeReasoningEffort("{ArrowLeft}");
+			await user.click(screen.getByRole("button", { name: "Save edit" }));
+			await waitFor(() => {
+				expect(editChatMessage).toHaveBeenCalledTimes(2);
+			});
+
+			expect(editChatMessage).toHaveBeenNthCalledWith(
+				1,
+				MockChat.id,
+				5,
+				expect.not.objectContaining({
+					reasoning_effort: expect.anything(),
+				}),
+			);
+			expect(editChatMessage).toHaveBeenNthCalledWith(
+				2,
+				MockChat.id,
+				7,
+				expect.objectContaining({ reasoning_effort: "medium" }),
+			);
+		});
+
+		it("recovers a stale edited model to a usable local model", async () => {
+			const staleModelId = "stale-model-config";
+			const recoveryModelId = MockChatRecoveryModelCatalog.models[1].id;
+			const staleChat: Chat = {
+				...MockChat,
+				last_model_config_id: staleModelId,
+			};
+			mockChatPageApi(staleChat);
+			vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
+				messages: [
+					{
+						...MockChatMessage,
+						id: 5,
+						chat_id: staleChat.id,
+						model_config_id: staleModelId,
+						content: [{ type: "text", text: "Edit this request" }],
+					},
+				],
+				queued_messages: [],
+				has_more: false,
+				snapshot_version: 1,
+			});
+			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue(
+				MockChatRecoveryModelCatalog,
+			);
+			const editChatMessage = vi
+				.spyOn(API.experimental, "editChatMessage")
+				.mockResolvedValue({
+					message: {
+						...MockChatMessage,
+						id: 5,
+						chat_id: staleChat.id,
+						model_config_id: recoveryModelId,
+						content: [{ type: "text", text: "Edit this request" }],
+					},
+				});
+
+			const user = userEvent.setup();
+			renderChatPage(staleChat);
+
+			await user.click(
+				await screen.findByRole("button", { name: "Edit message" }),
+			);
+			await user.click(screen.getByRole("button", { name: "Save edit" }));
+
+			await waitFor(() => {
+				expect(editChatMessage).toHaveBeenCalledTimes(1);
+			});
+			expect(editChatMessage).toHaveBeenCalledWith(
+				staleChat.id,
+				5,
+				expect.objectContaining({
+					model_config_id: recoveryModelId,
+				}),
+			);
+		});
+
+		it("recovers from a chat load error when retrying", async () => {
+			mockChatPageApi(MockChat);
+			const getChat = vi
+				.spyOn(API.experimental, "getChat")
+				.mockRejectedValueOnce({
+					...mockApiError({ message: "Internal server error." }),
+					status: 500,
+				})
+				.mockResolvedValue(MockChat);
+
+			const user = userEvent.setup();
+			const { queryClient } = renderChatPage(MockChat);
+
+			const retry = await screen.findByRole("button", { name: "Try again" });
+			getChat.mockClear();
+			await user.click(retry);
+
+			await waitFor(() => {
+				expect(getChat).toHaveBeenCalledWith(MockChat.id, expect.anything());
+				expect(
+					queryClient.getQueryState(chatEntityKey(MockChat.id))?.status,
+				).toBe("success");
+			});
 		});
 	});
 });
