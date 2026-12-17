@@ -18,7 +18,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import type { ConfigurationEditing } from "./ModelConfigurationPanel";
+import type { ConfigurationEditing } from "../configurationRequests";
 
 type ModelConfigurationMenuProps = {
 	model: AIModel;
@@ -149,13 +149,13 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 					</DropdownMenuItem>
 				)}
 				{showDuplicate && (
-					<DropdownMenuItem onClick={onDuplicate}>
+					<DropdownMenuItem disabled={disabled} onClick={onDuplicate}>
 						<CopyIcon />
 						Duplicate
 					</DropdownMenuItem>
 				)}
 				{showPermissions && (
-					<DropdownMenuItem onClick={onManagePermissions}>
+					<DropdownMenuItem disabled={disabled} onClick={onManagePermissions}>
 						<ShieldIcon />
 						Manage permissions
 					</DropdownMenuItem>

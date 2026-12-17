@@ -5,7 +5,7 @@ import type { AIModel, ChatModel } from "#/api/typesGenerated";
 import { mockApiError } from "#/testHelpers/entities";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { mockAIModel, mockGPT5 } from "../../testFixtures";
-import type { ConfigurationEditing } from "./ModelConfigurationPanel";
+import type { ConfigurationEditing } from "../configurationRequests";
 import { ModelConfigurationsSection } from "./ModelConfigurationsSection";
 
 const mockLowEffortConfiguration: ChatModel = {
@@ -32,14 +32,19 @@ const renderSection = (overrides: Partial<ConfigurationEditing> = {}) => {
 		onDelete: vi.fn().mockResolvedValue(undefined),
 		...overrides,
 	};
-	renderComponent(
+	const renderWith = (model: AIModel) => (
 		<ModelConfigurationsSection
-			model={mockModelWithTwoConfigurations}
+			model={model}
 			modelUnavailable={false}
 			editing={editing}
-		/>,
+		/>
 	);
-	return editing;
+	const view = renderComponent(renderWith(mockModelWithTwoConfigurations));
+	return {
+		...editing,
+		/** Delivers a refetched model, as the page does. */
+		refetch: (model: AIModel) => view.rerender(renderWith(model)),
+	};
 };
 
 const openMenu = async (
@@ -71,7 +76,25 @@ describe("ModelConfigurationsSection", () => {
 		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
 			display_name: "GPT-5 fast",
 			context_limit: 64000,
-			model_config: {},
+		});
+	});
+
+	it("sends the provider options only when one of them changed", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection();
+
+		await user.click(
+			screen.getByRole("button", { name: "GPT-5 (low effort)" }),
+		);
+		const form = screen.getByRole("form", { name: "GPT-5 (low effort)" });
+		await user.click(within(form).getByRole("button", { name: /Advanced/ }));
+		await user.type(within(form).getByLabelText(/Temperature/), "0.5");
+		await user.click(
+			within(form).getByRole("button", { name: "Save configuration" }),
+		);
+
+		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
+			model_config: expect.objectContaining({ temperature: 0.5 }),
 		});
 	});
 
@@ -103,7 +126,6 @@ describe("ModelConfigurationsSection", () => {
 		expect(onUpdate).toHaveBeenCalledTimes(2);
 		expect(onUpdate).toHaveBeenLastCalledWith(mockLowEffortConfiguration.id, {
 			context_limit: 64000,
-			model_config: {},
 		});
 	});
 
@@ -133,7 +155,6 @@ describe("ModelConfigurationsSection", () => {
 
 		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
 			context_limit: 64000,
-			model_config: {},
 		});
 	});
 
@@ -215,7 +236,9 @@ describe("ModelConfigurationsSection", () => {
 		const { onCreate } = renderSection();
 
 		await user.click(screen.getByRole("button", { name: "Add configuration" }));
-		const form = screen.getByRole("form", { name: mockAIModel.model });
+		const form = screen.getByRole("form", {
+			name: `${mockAIModel.model} (not saved)`,
+		});
 		await user.type(within(form).getByLabelText(/Context limit/), "32000");
 		await user.click(
 			within(form).getByRole("button", { name: "Save configuration" }),
@@ -235,14 +258,24 @@ describe("ModelConfigurationsSection", () => {
 		);
 	});
 
-	it("duplicates a configuration's settings, but not its default", async () => {
+	it("duplicates a configuration's saved settings, but not its default or unsaved edits", async () => {
 		const user = userEvent.setup();
 		const { onCreate } = renderSection();
 
+		await user.click(screen.getByRole("button", { name: "GPT-5" }));
+		const contextLimit = within(
+			screen.getByRole("form", { name: "GPT-5" }),
+		).getByLabelText(/Context limit/);
+		await user.clear(contextLimit);
+		await user.type(contextLimit, "64000");
 		await openMenu(user, "GPT-5");
 		await user.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+		// The draft's name tells it apart from the configuration it copies.
 		await user.click(
-			screen.getByRole("button", { name: "Save configuration" }),
+			within(screen.getByRole("form", { name: "GPT-5 (not saved)" })).getByRole(
+				"button",
+				{ name: "Save configuration" },
+			),
 		);
 
 		expect(onCreate).toHaveBeenCalledWith({
@@ -253,6 +286,68 @@ describe("ModelConfigurationsSection", () => {
 			display_name: mockGPT5.display_name,
 			context_limit: mockGPT5.context_limit,
 			compression_threshold: mockGPT5.compression_threshold,
+		});
+	});
+
+	it("doesn't save a cleared display name or compression threshold, which the server would keep", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection();
+
+		await user.click(
+			screen.getByRole("button", { name: "GPT-5 (low effort)" }),
+		);
+		const form = screen.getByRole("form", { name: "GPT-5 (low effort)" });
+		const save = () =>
+			user.click(
+				within(form).getByRole("button", { name: "Save configuration" }),
+			);
+		await user.clear(within(form).getByLabelText("Display name"));
+		await save();
+		await user.click(within(form).getByRole("button", { name: "Cancel" }));
+		await user.click(within(form).getByRole("button", { name: /Advanced/ }));
+		await user.clear(within(form).getByLabelText(/Compression threshold/));
+		await save();
+
+		expect(onUpdate).not.toHaveBeenCalled();
+	});
+
+	it("shows another admin's change in a panel without edits, and keeps a panel's edits without reverting the change", async () => {
+		const user = userEvent.setup();
+		const { onUpdate, refetch } = renderSection();
+
+		await user.click(screen.getByRole("button", { name: "GPT-5" }));
+		await user.click(
+			screen.getByRole("button", { name: "GPT-5 (low effort)" }),
+		);
+		const editedLimit = within(
+			screen.getByRole("form", { name: "GPT-5" }),
+		).getByLabelText(/Context limit/);
+		await user.clear(editedLimit);
+		await user.type(editedLimit, "64000");
+		refetch({
+			...mockModelWithTwoConfigurations,
+			coder_agents_configurations: [
+				{ ...mockGPT5, display_name: "GPT-5 renamed" },
+				{ ...mockLowEffortConfiguration, context_limit: 100000 },
+			],
+		});
+
+		await waitFor(() =>
+			expect(
+				within(
+					screen.getByRole("form", { name: "GPT-5 (low effort)" }),
+				).getByLabelText(/Context limit/),
+			).toHaveValue("100000"),
+		);
+		expect(editedLimit).toHaveValue("64000");
+		await user.click(
+			within(screen.getByRole("form", { name: "GPT-5 renamed" })).getByRole(
+				"button",
+				{ name: "Save configuration" },
+			),
+		);
+		expect(onUpdate).toHaveBeenCalledWith(mockGPT5.id, {
+			context_limit: 64000,
 		});
 	});
 });

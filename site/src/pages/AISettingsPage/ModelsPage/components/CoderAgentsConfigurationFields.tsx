@@ -58,9 +58,13 @@ export const DisplayNameField: React.FC<DisplayNameFieldProps> = ({
 				<span className="text-xs font-bold text-content-destructive">*</span>
 			)}
 		</Label>
-		<p className="m-0 text-xs text-content-secondary">
-			Friendly name. Defaults to identifier if blank.
-		</p>
+		{field.error ? (
+			<p className="m-0 text-xs text-content-destructive">{field.helperText}</p>
+		) : (
+			<p className="m-0 text-xs text-content-secondary">
+				Friendly name. Defaults to identifier if blank.
+			</p>
+		)}
 		<Input
 			id={field.id}
 			name={field.name}
@@ -70,6 +74,7 @@ export const DisplayNameField: React.FC<DisplayNameFieldProps> = ({
 			onChange={field.onChange}
 			onBlur={field.onBlur}
 			disabled={disabled}
+			aria-invalid={field.error}
 		/>
 	</div>
 );
