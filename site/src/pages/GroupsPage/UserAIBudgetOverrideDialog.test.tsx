@@ -3,11 +3,12 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
-import type { GroupAIBudget, UserAIBudgetOverride } from "#/api/typesGenerated";
 import { maxAIBudgetDollars } from "#/modules/groups";
 import {
 	MockGroup,
 	MockGroup2,
+	MockGroupAIBudget,
+	MockUserAIBudgetOverride,
 	MockUserMember,
 	mockAxiosError,
 } from "#/testHelpers/entities";
@@ -21,26 +22,13 @@ const {
 	SubmitBlockedAboveMaximum,
 } = composeStories(stories);
 
-const mockOverride: UserAIBudgetOverride = {
-	user_id: MockUserMember.id,
-	group_id: MockGroup2.id,
-	spend_limit_micros: 12_000_000_000,
-	created_at: "2026-01-01T00:00:00Z",
-	updated_at: "2026-01-01T00:00:00Z",
-};
-
-const mockGroupBudget: GroupAIBudget = {
-	group_id: MockGroup.id,
-	spend_limit_micros: 5_000_000_000,
-	created_at: "2026-01-01T00:00:00Z",
-	updated_at: "2026-01-01T00:00:00Z",
-};
-
 describe("UserAIBudgetOverrideDialog", () => {
 	beforeEach(() => {
 		vi.spyOn(API, "getGroups").mockResolvedValue([MockGroup, MockGroup2]);
-		vi.spyOn(API, "getUserAIBudgetOverride").mockResolvedValue(mockOverride);
-		vi.spyOn(API, "getGroupAIBudget").mockResolvedValue(mockGroupBudget);
+		vi.spyOn(API, "getUserAIBudgetOverride").mockResolvedValue(
+			MockUserAIBudgetOverride,
+		);
+		vi.spyOn(API, "getGroupAIBudget").mockResolvedValue(MockGroupAIBudget);
 	});
 
 	it("seeds an uncapped override empty and validates only after blur", async () => {
@@ -70,7 +58,10 @@ describe("UserAIBudgetOverrideDialog", () => {
 		const user = userEvent.setup();
 		const upsertSpy = vi
 			.spyOn(API, "upsertUserAIBudgetOverride")
-			.mockResolvedValue({ ...mockOverride, group_id: MockGroup.id });
+			.mockResolvedValue({
+				...MockUserAIBudgetOverride,
+				group_id: MockGroup.id,
+			});
 		render(<WithOverride />);
 
 		await user.click(
@@ -82,7 +73,7 @@ describe("UserAIBudgetOverrideDialog", () => {
 		await waitFor(() =>
 			expect(upsertSpy).toHaveBeenCalledWith(MockUserMember.id, {
 				group_id: MockGroup.id,
-				spend_limit_micros: mockOverride.spend_limit_micros,
+				spend_limit_micros: MockUserAIBudgetOverride.spend_limit_micros,
 			}),
 		);
 	});
