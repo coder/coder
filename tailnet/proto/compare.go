@@ -1,20 +1,10 @@
 package proto
 
-import (
-	"bytes"
+import gProto "google.golang.org/protobuf/proto"
 
-	gProto "google.golang.org/protobuf/proto"
-)
-
-// Equal returns true if the nodes have the same contents
+// Equal reports whether the nodes have the same contents.
 func (s *Node) Equal(o *Node) (bool, error) {
-	sBytes, err := gProto.Marshal(s)
-	if err != nil {
-		return false, err
-	}
-	oBytes, err := gProto.Marshal(o)
-	if err != nil {
-		return false, err
-	}
-	return bytes.Equal(sBytes, oBytes), nil
+	// Marshal can emit DERP map entries in different orders, making
+	// unchanged peers look like updates on every coordinator snapshot.
+	return gProto.Equal(s, o), nil
 }
