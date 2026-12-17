@@ -257,6 +257,9 @@ func IsInvalidTokenError(err error) bool {
 
 // RefreshToken automatically refreshes the token if expired and permitted.
 // Tokens are then validated, whether or not they were refreshed.
+// A refreshed token is saved before it is validated. Once it is saved, the
+// returned link is the refreshed one, whatever error follows. The returned
+// link is never empty.
 func (c *Config) RefreshToken(ctx context.Context, db database.Store, externalAuthLink database.ExternalAuthLink) (database.ExternalAuthLink, error) {
 	// If the token is expired and refresh is disabled, prompt the user to
 	// authenticate manually again.
@@ -506,7 +509,7 @@ func (c *Config) refreshAndValidateToken(ctx context.Context, db database.Store,
 		RefreshLeaseExpiresAt: externalAuthLink.RefreshLeaseExpiresAt,
 	})
 	if err != nil {
-		return updatedAuthLink, xerrors.Errorf("persist refreshed token: %w", err)
+		return externalAuthLink, xerrors.Errorf("persist refreshed token: %w", err)
 	}
 
 	user, err := c.validateWithRetry(ctx, token)

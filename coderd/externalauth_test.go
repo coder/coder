@@ -142,12 +142,17 @@ func TestExternalAuthByID(t *testing.T) {
 	t.Run("ExpiredToken", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
-			name          string
-			noRefresh     bool
-			readOnlyKey   bool
+			name        string
+			noRefresh   bool
+			readOnlyKey bool
+			// validateFails makes the provider fail the validation that
+			// follows the refresh.
+			validateFails bool
 			authenticated bool
 		}{
 			{name: "Refreshed", authenticated: true},
+			// The refreshed token is saved before it is validated.
+			{name: "RefreshedThenValidateFails", validateFails: true, authenticated: true},
 			// The dashboard starts a new sign-in on this answer, so it must
 			// not be an error.
 			{name: "RefreshDisabled", noRefresh: true},
@@ -158,9 +163,17 @@ func TestExternalAuthByID(t *testing.T) {
 				t.Parallel()
 				const providerID = "fake-github"
 				fake := oidctest.NewFakeIDP(t, oidctest.WithServing())
+				var failValidation atomic.Bool
 				owner, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
 					ExternalAuthConfigs: []*externalauth.Config{
-						fake.ExternalAuthConfig(t, providerID, nil, func(cfg *externalauth.Config) {
+						fake.ExternalAuthConfig(t, providerID, &oidctest.ExternalAuthConfigOptions{
+							ValidatePayload: func(string) (any, int, error) {
+								if failValidation.CompareAndSwap(true, false) {
+									return nil, http.StatusInternalServerError, nil
+								}
+								return github.User{}, 0, nil
+							},
+						}, func(cfg *externalauth.Config) {
 							cfg.Type = codersdk.EnhancedExternalAuthProviderGitHub.String()
 							cfg.NoRefresh = tc.noRefresh
 						}),
@@ -197,6 +210,7 @@ func TestExternalAuthByID(t *testing.T) {
 					client.SetSessionToken(token.Key)
 				}
 
+				failValidation.Store(tc.validateFails)
 				auth, err := client.ExternalAuthByID(ctx, providerID)
 				require.NoError(t, err)
 				require.Equal(t, tc.authenticated, auth.Authenticated)
