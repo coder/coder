@@ -1,10 +1,52 @@
 import { mutationOptions, type QueryClient, queryOptions } from "react-query";
 import { API } from "#/api/api";
-import type { ChatAutomation } from "#/api/typesGenerated";
+import type {
+	AuthorizationRequest,
+	ChatAutomation,
+} from "#/api/typesGenerated";
+import { checkAuthorization, getAuthorizationKey } from "./authCheck";
+import {
+	invalidateChatEntity,
+	invalidateChatListQueries,
+	invalidateChatPrompts,
+} from "./chats";
 
 /** Identifies an organization's automation list in the query cache. */
 export const chatAutomationsKey = (organizationId: string) =>
 	["chat-automations", organizationId] as const;
+
+/** Identifies one automation within its organization's query and mutation keys. */
+export const chatAutomationKey = (organizationId: string, id: string) =>
+	[...chatAutomationsKey(organizationId), id] as const;
+
+const chatAutomationAuthorizationRequest = (
+	automations: readonly ChatAutomation[],
+): AuthorizationRequest => {
+	const checks: AuthorizationRequest["checks"] = {};
+	for (const automation of automations) {
+		for (const action of ["run", "update", "delete"] as const) {
+			checks[`${automation.id}:${action}`] = {
+				action,
+				object: {
+					resource_type: "chat_automation",
+					owner_id: automation.owner_id,
+					organization_id: automation.organization_id,
+				},
+			};
+		}
+	}
+	return { checks };
+};
+
+/** Identifies the permissions for an automation list's owners and organizations. */
+export const chatAutomationPermissionsKey = (
+	automations: readonly ChatAutomation[],
+) => getAuthorizationKey(chatAutomationAuthorizationRequest(automations));
+
+/** Checks actions against each automation's owner and organization. */
+export const chatAutomationPermissions = (
+	automations: readonly ChatAutomation[],
+) => checkAuthorization(chatAutomationAuthorizationRequest(automations));
 
 /** Lists the automations the caller can read in an organization. */
 export const chatAutomations = (organizationId: string) =>
@@ -12,6 +54,68 @@ export const chatAutomations = (organizationId: string) =>
 		queryKey: chatAutomationsKey(organizationId),
 		queryFn: ({ signal }) =>
 			API.experimental.getChatAutomations(organizationId, signal),
+		refetchInterval: 30_000,
+	});
+
+/** Updates enabled state and reconciles the list even after an ambiguous error. */
+export const updateChatAutomation = (
+	queryClient: QueryClient,
+	organizationId: string,
+	id: string,
+) =>
+	mutationOptions({
+		mutationKey: [...chatAutomationKey(organizationId, id), "update"],
+		mutationFn: (enabled: boolean) =>
+			API.experimental.updateChatAutomation(organizationId, id, { enabled }),
+		retry: false,
+		onSuccess: (automation) => {
+			queryClient.setQueryData(
+				chatAutomationKey(organizationId, id),
+				automation,
+			);
+			queryClient.setQueryData<ChatAutomation[]>(
+				chatAutomationsKey(organizationId),
+				(current) =>
+					current?.map((item) => (item.id === id ? automation : item)),
+			);
+		},
+		onSettled: () =>
+			queryClient.invalidateQueries({
+				queryKey: chatAutomationsKey(organizationId),
+			}),
+	});
+
+/** Runs a schedule once without retrying a potentially accepted prompt. */
+export const runChatAutomation = (
+	queryClient: QueryClient,
+	automation: ChatAutomation,
+) =>
+	mutationOptions({
+		mutationKey: [
+			...chatAutomationKey(automation.organization_id, automation.id),
+			"run",
+		],
+		mutationFn: () =>
+			API.experimental.runChatAutomation(
+				automation.organization_id,
+				automation.id,
+			),
+		retry: false,
+		onSettled: async (result) => {
+			const chatId = result?.chat_id ?? automation.target_chat_id;
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: chatAutomationsKey(automation.organization_id),
+				}),
+				invalidateChatListQueries(queryClient),
+				...(chatId
+					? [
+							invalidateChatEntity(queryClient, chatId),
+							invalidateChatPrompts(queryClient, chatId),
+						]
+					: []),
+			]);
+		},
 	});
 
 /** Invalidates the owning organization's list after either deletion outcome. */

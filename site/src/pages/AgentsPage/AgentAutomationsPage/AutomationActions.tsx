@@ -1,0 +1,286 @@
+import { cn } from "cn";
+import {
+	EllipsisVerticalIcon,
+	MessagesSquareIcon,
+	PencilIcon,
+	PlayIcon,
+	PowerIcon,
+	TrashIcon,
+} from "lucide-react";
+import { useId, useRef } from "react";
+import { useIsMutating, useMutation, useQueryClient } from "react-query";
+import { Link } from "react-router";
+import { getErrorMessage, isApiError } from "#/api/errors";
+import {
+	chatAutomationKey,
+	runChatAutomation,
+	updateChatAutomation,
+} from "#/api/queries/chatAutomations";
+import type {
+	AuthorizationResponse,
+	ChatAutomation,
+} from "#/api/typesGenerated";
+import { Button } from "#/components/Button/Button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "#/components/DropdownMenu/DropdownMenu";
+import { Spinner } from "#/components/Spinner/Spinner";
+import { toast } from "#/components/Toaster/toast";
+
+type AutomationActionsProps = {
+	automation: ChatAutomation;
+	permissions: AuthorizationResponse | undefined;
+	isCheckingPermissions: boolean;
+	onMenuTrigger: React.ReactEventHandler<HTMLButtonElement>;
+	onDeleteAutomation: (automation: ChatAutomation) => void;
+	onUpdateSettled: () => void;
+};
+
+const getActionDisabledReason = (
+	permissions: AuthorizationResponse | undefined,
+	isCheckingPermissions: boolean,
+	isPending: boolean,
+) => {
+	if (!permissions) {
+		return isCheckingPermissions
+			? "Checking permissions…"
+			: "Permissions unavailable.";
+	}
+	if (isPending) {
+		return "An automation action is in progress.";
+	}
+	return undefined;
+};
+
+const getRunDisabledReason = (automation: ChatAutomation, canRun: boolean) => {
+	if (!canRun) {
+		return "Only the owner can run this automation.";
+	}
+	if (automation.kind !== "schedule") {
+		return "Event automations run when an event arrives.";
+	}
+	if (!automation.enabled) {
+		return "Enable this automation first.";
+	}
+	return undefined;
+};
+
+/** Keeps each automation's actions pending until its server state is refreshed. */
+export const AutomationActions: React.FC<AutomationActionsProps> = ({
+	automation,
+	permissions,
+	isCheckingPermissions,
+	onMenuTrigger,
+	onDeleteAutomation,
+	onUpdateSettled,
+}) => {
+	const queryClient = useQueryClient();
+	const mutationFilter = {
+		mutationKey: chatAutomationKey(automation.organization_id, automation.id),
+	};
+	const isPending = useIsMutating(mutationFilter) > 0;
+	const deleteSelectedRef = useRef(false);
+	const runMutation = useMutation({
+		...runChatAutomation(queryClient, automation),
+		onSuccess: (result) => {
+			if (result.outcome === "accepted") {
+				toast.success("Automation run accepted.");
+				return;
+			}
+			const options = {
+				description:
+					result.reason.replaceAll("_", " ") || "No reason was provided.",
+			};
+			if (result.outcome === "skipped") {
+				toast.warning("Automation run skipped.", options);
+			} else {
+				toast.error("Automation run refused.", options);
+			}
+		},
+		onError: (error) => {
+			toast.error(
+				getErrorMessage(error, "Could not confirm the automation run."),
+				{
+					description:
+						!isApiError(error) || error.response.status >= 500
+							? "The run may have started. Check the latest run before trying again."
+							: undefined,
+				},
+			);
+		},
+	});
+	const updateOptions = updateChatAutomation(
+		queryClient,
+		automation.organization_id,
+		automation.id,
+	);
+	const updateMutation = useMutation({
+		...updateOptions,
+		onSuccess: async (updated, ...args) => {
+			await updateOptions.onSuccess?.(updated, ...args);
+			toast.success(
+				updated.enabled ? "Automation enabled." : "Automation disabled.",
+			);
+		},
+		onError: (error) => {
+			toast.error(getErrorMessage(error, "Failed to update automation."));
+		},
+		onSettled: async (...args) => {
+			await updateOptions.onSettled?.(...args);
+			onUpdateSettled();
+		},
+	});
+	const unavailableReason = getActionDisabledReason(
+		permissions,
+		isCheckingPermissions,
+		isPending,
+	);
+	const runDisabledReason =
+		unavailableReason ||
+		getRunDisabledReason(
+			automation,
+			Boolean(permissions?.[`${automation.id}:run`]),
+		);
+	const updateDisabledReason =
+		unavailableReason ||
+		(!permissions?.[`${automation.id}:update`]
+			? "You do not have permission to update this automation."
+			: undefined);
+
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button
+					size="icon"
+					variant="subtle"
+					aria-label={`More actions for ${automation.name}`}
+					aria-busy={isPending}
+					onPointerDown={onMenuTrigger}
+					onKeyDown={onMenuTrigger}
+				>
+					<Spinner loading={isPending} size="sm" aria-hidden="true">
+						<EllipsisVerticalIcon aria-hidden="true" />
+					</Spinner>
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				align="end"
+				onCloseAutoFocus={(event) => {
+					if (deleteSelectedRef.current) {
+						deleteSelectedRef.current = false;
+						event.preventDefault();
+						// The menu must release focus before the dialog takes it.
+						onDeleteAutomation(automation);
+					}
+				}}
+			>
+				<AutomationMenuItem
+					icon={<PlayIcon />}
+					label="Run now"
+					disabledReason={runDisabledReason}
+					onSelect={() => {
+						if (!queryClient.isMutating(mutationFilter)) {
+							runMutation.mutate();
+						}
+					}}
+				/>
+				<AutomationMenuItem
+					icon={<PowerIcon />}
+					label={automation.enabled ? "Disable" : "Enable"}
+					disabledReason={updateDisabledReason}
+					onSelect={() => {
+						if (!queryClient.isMutating(mutationFilter)) {
+							updateMutation.mutate(!automation.enabled);
+						}
+					}}
+				/>
+				{automation.target_mode === "existing_chat" &&
+					automation.target_chat && (
+						<DropdownMenuItem asChild>
+							<Link
+								to={`/agents/${encodeURIComponent(automation.target_chat.id)}`}
+							>
+								<MessagesSquareIcon />
+								View chat
+							</Link>
+						</DropdownMenuItem>
+					)}
+				<AutomationMenuItem
+					icon={<PencilIcon />}
+					label="Edit"
+					disabledReason="Editing automation details is not available."
+				/>
+				<DropdownMenuSeparator />
+				<AutomationMenuItem
+					className="text-content-destructive focus:text-content-destructive"
+					icon={<TrashIcon />}
+					label="Delete…"
+					disabledReason={
+						unavailableReason ||
+						(!permissions?.[`${automation.id}:delete`]
+							? "You do not have permission to delete this automation."
+							: undefined)
+					}
+					onSelect={() => {
+						if (!queryClient.isMutating(mutationFilter)) {
+							deleteSelectedRef.current = true;
+						}
+					}}
+				/>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+};
+
+type AutomationMenuItemProps = {
+	className?: string;
+	icon: React.ReactNode;
+	label: string;
+	disabledReason: string | undefined;
+	onSelect?: () => void;
+};
+
+const AutomationMenuItem: React.FC<AutomationMenuItemProps> = ({
+	className,
+	icon,
+	label,
+	disabledReason,
+	onSelect,
+}) => {
+	const descriptionId = useId();
+	return (
+		<DropdownMenuItem
+			className={cn(
+				"items-start aria-disabled:opacity-100 aria-disabled:text-content-secondary",
+				className,
+			)}
+			aria-label={label}
+			aria-describedby={disabledReason ? descriptionId : undefined}
+			aria-disabled={Boolean(disabledReason)}
+			onSelect={(event) => {
+				if (disabledReason) {
+					event.preventDefault();
+					return;
+				}
+				onSelect?.();
+			}}
+		>
+			{icon}
+			<div className="flex min-w-0 flex-col">
+				<span>{label}</span>
+				{disabledReason && (
+					<span
+						id={descriptionId}
+						className="max-w-52 whitespace-normal text-xs font-normal text-content-secondary"
+					>
+						{disabledReason}
+					</span>
+				)}
+			</div>
+		</DropdownMenuItem>
+	);
+};

@@ -13,7 +13,10 @@ import {
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
-import { chatAutomationsKey } from "#/api/queries/chatAutomations";
+import {
+	chatAutomationPermissionsKey,
+	chatAutomationsKey,
+} from "#/api/queries/chatAutomations";
 import {
 	chatProjectSummariesKey,
 	chatProjectsKey,
@@ -283,6 +286,11 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		// Seeded automation data still refetches on the polling interval.
+		spyOn(API.experimental, "getChatAutomations").mockResolvedValue([
+			MockChatAutomation,
+			MockNewChatAutomation,
+		]);
 		spyOn(
 			API.experimental,
 			"getUserChatPersonalModelOverrides",
@@ -418,6 +426,20 @@ export const Automations: Story = {
 			{
 				key: chatAutomationsKey(MockDefaultOrganization.id),
 				data: [MockChatAutomation, MockNewChatAutomation],
+			},
+			{
+				key: chatAutomationPermissionsKey([
+					MockChatAutomation,
+					MockNewChatAutomation,
+				]),
+				data: {
+					[`${MockChatAutomation.id}:run`]: true,
+					[`${MockChatAutomation.id}:update`]: true,
+					[`${MockChatAutomation.id}:delete`]: true,
+					[`${MockNewChatAutomation.id}:run`]: true,
+					[`${MockNewChatAutomation.id}:update`]: true,
+					[`${MockNewChatAutomation.id}:delete`]: true,
+				},
 			},
 		],
 		reactRouter: reactRouterParameters({
