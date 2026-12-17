@@ -209,7 +209,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				items={branchSection.rows}
 				groupByRepo={
 					branchSection.showRepoNames
-						? (row) => row.repo ?? "Unknown repository"
+						? (row) => row.repo ?? { id: "", label: "Unknown repository" }
 						: undefined
 				}
 				render={(row) => (
@@ -288,7 +288,7 @@ type BranchRowProps = {
 
 const BranchRow: React.FC<BranchRowProps> = ({ row, onOpenTarget }) => {
 	const icon = getPRIconConfig(row.status);
-	const { url } = row.status;
+	const { prUrl } = row;
 	return (
 		<div className="flex items-center">
 			<OverviewRow
@@ -307,9 +307,9 @@ const BranchRow: React.FC<BranchRowProps> = ({ row, onOpenTarget }) => {
 						: undefined
 				}
 			/>
-			{url && /^https?:\/\//i.test(url) && (
+			{prUrl && /^https?:\/\//i.test(prUrl) && (
 				<Button asChild variant="subtle" size="icon" className="size-6">
-					<a href={url} target="_blank" rel="noreferrer">
+					<a href={prUrl} target="_blank" rel="noreferrer">
 						<ArrowUpRightIcon aria-hidden />
 						<span className="sr-only">Open {row.label}</span>
 						<NewTabLabel />

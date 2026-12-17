@@ -21,6 +21,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
+import type { OverviewBranchRepo } from "../utils/overviewBranches";
 import type { OverviewSectionDragData } from "../utils/overviewSectionDrag";
 import {
 	type OverviewSectionId,
@@ -254,7 +255,7 @@ type OverviewListSectionProps<T> = Omit<
 > & {
 	items: readonly T[];
 	render: (item: T) => React.ReactNode;
-	groupByRepo?: (item: T) => string;
+	groupByRepo?: (item: T) => OverviewBranchRepo;
 };
 
 /**
@@ -270,23 +271,23 @@ export const OverviewListSection = <T,>({
 	const [showAll, setShowAll] = useState(false);
 	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
 	const visible = showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS);
-	const groups = new Map<string, T[]>();
+	const groups = new Map<string, { label: string; rows: T[] }>();
 	if (groupByRepo) {
 		for (const item of visible) {
-			const repo = groupByRepo(item);
-			const group = groups.get(repo) ?? [];
-			group.push(item);
-			groups.set(repo, group);
+			const { id, label } = groupByRepo(item);
+			const group = groups.get(id) ?? { label, rows: [] };
+			group.rows.push(item);
+			groups.set(id, group);
 		}
 	}
 	return (
 		<ChatOverviewCardSection {...sectionProps}>
 			{groupByRepo
-				? Array.from(groups, ([repo, rows]) => (
+				? Array.from(groups, ([id, { label, rows }]) => (
 						<div
-							key={repo}
+							key={id}
 							role="group"
-							aria-label={repo}
+							aria-label={label}
 							className="flex flex-col"
 						>
 							<span
@@ -296,7 +297,7 @@ export const OverviewListSection = <T,>({
 								)}
 							>
 								<FolderGit2Icon aria-hidden className="size-3 shrink-0" />
-								<span className="wrap-anywhere">{repo}</span>
+								<span className="wrap-anywhere">{label}</span>
 							</span>
 							{rows.map(render)}
 						</div>

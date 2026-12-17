@@ -275,6 +275,30 @@ describe("ChatOverviewCardView", () => {
 		]);
 	});
 
+	it("opens the right diff for matching PR numbers and paths on different hosts", async () => {
+		const user = userEvent.setup();
+		const mockOtherPR = {
+			...MockChatDiffStatus,
+			remote_origin: "git@github.example.com:coder/coder.git",
+			url: "https://github.example.com/coder/coder/pull/123",
+		};
+		const { onOpenTarget } = renderCard({
+			...mockChatOverview,
+			branches: [mockOtherPR, MockChatDiffStatus],
+		});
+		const section = within(
+			screen.getByRole("region", { name: "2 branches in 2 repos" }),
+		);
+		const repo = within(
+			section.getByRole("group", { name: "github.example.com/coder/coder" }),
+		);
+		await user.click(repo.getByRole("button", { name: /#123/ }));
+		expect(onOpenTarget).toHaveBeenCalledExactlyOnceWith({
+			tabId: "git",
+			view: { type: "remote", refId: viewIdFor(mockOtherPR) },
+		});
+	});
+
 	it("opens the right diff for matching PR numbers across repos and a branch past the cap", async () => {
 		const user = userEvent.setup();
 		const mockDocsPR = {
@@ -286,7 +310,7 @@ describe("ChatOverviewCardView", () => {
 		const mockBranch = {
 			...MockChatDiffStatus,
 			git_branch: "fix/cache",
-			url: undefined,
+			url: "https://github.example.com/coder/coder/tree/fix/cache",
 			pr_number: undefined,
 			pull_request_state: undefined,
 			pull_request_title: "",
@@ -296,7 +320,7 @@ describe("ChatOverviewCardView", () => {
 			branches: [
 				mockDocsPR,
 				mockBranch,
-				{ ...mockBranch, git_branch: "fix/docs" },
+				{ ...mockBranch, git_branch: "fix/docs", url: undefined },
 				MockChatDiffStatus,
 			],
 		});
@@ -309,6 +333,8 @@ describe("ChatOverviewCardView", () => {
 			tabId: "git",
 			view: { type: "remote", refId: viewIdFor(mockDocsPR) },
 		});
+		await user.tab();
+		expect(docs.getByRole("link", { name: /#123/ })).toHaveFocus();
 		await user.click(
 			section.getByRole("button", { name: "Show 1 more branch" }),
 		);
@@ -317,6 +343,10 @@ describe("ChatOverviewCardView", () => {
 			tabId: "git",
 			view: { type: "remote", refId: viewIdFor(mockBranch) },
 		});
+		await user.tab();
+		expect(
+			section.getByRole("button", { name: "Show fewer branches" }),
+		).toHaveFocus();
 	});
 
 	it("opens nothing from a repository without changes", async () => {

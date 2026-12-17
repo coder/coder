@@ -148,7 +148,7 @@ export const Full: Story = {};
 const mockBranch = {
 	...MockChatDiffStatus,
 	git_branch: "docs/migration",
-	url: undefined,
+	url: "https://github.example.com/coder/coder/tree/docs/migration",
 	pr_number: undefined,
 	pull_request_state: undefined,
 	pull_request_title: "",
@@ -186,6 +186,22 @@ const mockMultiRepoOverview: ChatOverview = {
 
 export const MultipleRepos: Story = {
 	args: { overview: mockMultiRepoOverview },
+};
+
+export const SameRepoPathOnDifferentHosts: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [
+				MockChatDiffStatus,
+				{
+					...MockChatDiffStatus,
+					remote_origin: "git@github.example.com:coder/coder.git",
+					url: "https://github.example.com/coder/coder/pull/123",
+				},
+			],
+		},
+	},
 };
 
 export const MultipleReposExpanded: Story = {
@@ -228,7 +244,7 @@ export const BranchesWithoutOpenPRs: Story = {
 		overview: {
 			...mockEmptyChatOverview,
 			branches: [
-				{ ...mockBranch, git_branch: undefined },
+				{ ...mockBranch, git_branch: undefined, url: undefined },
 				mockBranch,
 				{ ...MockChatDiffStatus, pull_request_state: "closed" },
 			],

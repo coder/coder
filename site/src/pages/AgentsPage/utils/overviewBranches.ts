@@ -4,15 +4,14 @@ import {
 	primaryRefIdFor,
 	viewIdFor,
 } from "../components/GitPanel/gitViews";
-import { originRepoLabel } from "./originRepoLabel";
+import { parseRepoOrigin } from "./originRepoLabel";
 import { parsePullRequestUrl, prNumber } from "./pullRequest";
 
-const repoName = (status: ChatDiffStatus) => {
-	if (status.remote_origin) {
-		return originRepoLabel(status.remote_origin);
-	}
+const branchRepo = (status: ChatDiffStatus) => {
+	if (status.remote_origin) return parseRepoOrigin(status.remote_origin);
 	const pr = parsePullRequestUrl(status.url);
-	return pr && `${pr.owner}/${pr.repo}`;
+	if (!pr || !status.url) return null;
+	return { host: new URL(status.url).host, path: `${pr.owner}/${pr.repo}` };
 };
 
 const branchState = (status: ChatDiffStatus, number: string | undefined) => {
@@ -38,11 +37,15 @@ const stateLabels = {
 	unknown: "Unknown",
 };
 
+/** A repository's host-qualified identity and its shortest unambiguous label. */
+export type OverviewBranchRepo = { id: string; label: string };
+
 /** One tracked ref and its Git panel target. */
 export type OverviewBranch = {
 	status: ChatDiffStatus;
 	id: string;
-	repo: string | null;
+	repo: OverviewBranchRepo | null;
+	prUrl: string | undefined;
 	label: string;
 	state: keyof typeof stateLabels;
 	subtitle: string;
@@ -78,21 +81,32 @@ export function getOverviewBranches(
 	primary: ChatDiffStatus | undefined,
 ) {
 	const primaryId = primaryRefIdFor(primary);
-	const repos = new Set<string>();
+	const repos = new Map<string, OverviewBranchRepo>();
+	const pathCounts = new Map<string, number>();
 	const prRepos = new Set<string>();
 	// The API lists refs in first-report order, not last activity order.
 	const rows = statuses.toReversed().map((status): OverviewBranch => {
 		const number = prNumber(status);
-		const repo = repoName(status);
-		if (repo) {
-			repos.add(repo);
-			if (number) prRepos.add(repo);
+		const origin = branchRepo(status);
+		let repo = null;
+		if (origin) {
+			const { host, path } = origin;
+			const id = `${host}/${path}`;
+			repo = repos.get(id);
+			if (!repo) {
+				repo = { id, label: path };
+				repos.set(id, repo);
+				pathCounts.set(path, (pathCounts.get(path) ?? 0) + 1);
+			}
+			if (number) prRepos.add(id);
 		}
 		const state = branchState(status, number);
 		return {
 			status,
 			id: viewIdFor(status),
 			repo,
+			// The API can also return a branch tree URL when there is no PR.
+			prUrl: number ? status.url : undefined,
 			label: number
 				? `#${number} ${status.pull_request_title.trim() || "Pull request"}`
 				: status.git_branch || status.head_branch || "No branch",
@@ -101,6 +115,10 @@ export function getOverviewBranches(
 			isSelectable: isSelectableRef(status, primaryId),
 		};
 	});
+	// Only qualify paths shared by multiple hosts.
+	for (const repo of repos.values()) {
+		if (pathCounts.get(repo.label) !== 1) repo.label = repo.id;
+	}
 	// The primary ref was reported most recently, even if first tracked long ago.
 	rows.sort(
 		(a, b) =>

@@ -176,7 +176,8 @@ The workspace appears when the chat has one, with its status under its name, suc
 A running workspace reads **Preparing** while its agent connects or runs its startup scripts, and **Unhealthy** when an agent has a problem, such as a lost connection.
 A running workspace shows the time left, such as **Stops in 58m**, when it stops within the hour or its [required stop](../workspaces/workspace-scheduling.md#autostop-requirement) is less than two hours away.
 Select the workspace name to open the workspace in a new tab.
-A repository without uncommitted changes shows zero added and zero deleted lines, and you cannot select it.
+**Repositories** counts lines you added and deleted in the workspace but haven't committed.
+You cannot select a repository when both counts are zero.
 The card lists up to five sub-agents and shows the ones that are not idle first.
 
 To show or hide the card, select **Toggle overview** (the list icon) in the chat top bar.
@@ -197,7 +198,9 @@ The branch section starts collapsed and summarizes pull request status.
 The heading counts all tracked branches, including those without a pull request.
 If the branches span multiple repositories, the heading also counts the repositories, as in **5 branches in 2 repos**.
 Select the heading to show up to three branches.
+Pull request rows show review status instead of line counts.
 The card groups rows by repository only when more than one repository has a pull request.
+If two repositories have the same path on different Git hosts, their labels include the host names.
 To show the remaining branches, select the button that counts them, such as **Show 2 more**.
 
 Select a branch or pull request to open its diff in the **Git** tab in the right panel.
