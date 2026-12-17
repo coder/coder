@@ -157,6 +157,8 @@ Conventions:
 - The H1 names the outcome.
 - The first paragraph names the audience and confirms the outcome.
 - The first paragraph also links to sibling pages for adjacent audiences or outcomes when those exist.
+- Keep the intro to a few sentences.
+  It says what the page helps the reader accomplish, whether the page applies to the reader's role or permissions, and any other context the reader needs before they start.
 
 Do not put a metadata line such as `*Audience: a developer.*` before the first paragraph.
 The audience appears in the prose itself.

@@ -15,6 +15,46 @@ STE optimizes for readers who must never misread an instruction.
 The Coder docs adopt its procedure-level discipline and a few of its word-level rules, such as [Choose words that have one meaning](./word-choice.md#choose-words-that-have-one-meaning).
 The full controlled dictionary stays out, because it serves that stricter audience.
 
+## Include only the parts a how-to needs
+
+Every how-to guide has two parts:
+
+- What the reader accomplishes, stated in the page intro.
+- The procedure, as numbered steps.
+
+Add these parts only when they apply to the task:
+
+- Prerequisites.
+- Verification, which tells the reader how to confirm that the procedure worked.
+- Troubleshooting, for common problems and their solutions.
+- Learn more.
+
+Never invent a prerequisite.
+List only what the reader must have or do before the first step, such as a role, a tool, or a running deployment.
+
+**Do**:
+
+```md
+## Prerequisites
+
+- The Coder CLI, logged in to your deployment.
+```
+
+**Don't**:
+
+```md
+## Prerequisites
+
+- Familiarity with Kubernetes.
+- A Coder account.
+```
+
+The **Don't** example lists Kubernetes on a page that never uses it, and a Coder account, which every reader of the page already has.
+Both prerequisites are invented.
+
+*Documentation-only.
+No Vale rule.*
+
 ## One instruction per step
 
 Each numbered step contains one action.

@@ -22,9 +22,9 @@ The doctrine for adding Vale rules lives in the [Vale doctrine README](../README
 ## What the tooling checks, and what it doesn't
 
 A clean `make lint/prose` run is not evidence that a page follows this guide.
-The guide documents 97 rules.
+The guide documents 99 rules.
 Automated tooling checks 25 of them, and 1 of those 25 doesn't run on published pages.
-The other 72 are yours to apply by reading, 73 on published pages, where the one-sentence-per-line rule is off.
+The other 74 are yours to apply by reading, 75 on published pages, where the one-sentence-per-line rule is off.
 
 Open the section that matches what you're writing and work through it.
 The linters catch a narrow band of mechanical errors; they can't tell you that a page serves 2 audiences, buries a required step in a `NOTE`, or wraps every paragraph at 80 columns.
@@ -74,13 +74,13 @@ The markdownlint, emdash, docs HTML, and docs-manifest checks do fail the build.
 |-----------------------------------------------------------------------|-------|--------------|---------|--------------------|
 | [Audience and scope](./audience-and-scope.md)                         | 8     | 0            | 0       | 8                  |
 | [Voice and tone](./voice-and-tone.md)                                 | 16    | 2            | 3       | 11                 |
-| [Procedural writing](./procedural-writing.md)                         | 6     | 1            | 0       | 5                  |
+| [Procedural writing](./procedural-writing.md)                         | 7     | 1            | 0       | 6                  |
 | [Word choice](./word-choice.md)                                       | 20    | 5            | 9       | 6                  |
 | [Accessibility and inclusion](./accessibility-and-inclusion.md)       | 17    | 9            | 1       | 7                  |
 | [Capitalization and punctuation](./capitalization-and-punctuation.md) | 12    | 4            | 6       | 2                  |
-| [Formatting](./formatting.md)                                         | 13    | 3            | 0       | 10                 |
+| [Formatting](./formatting.md)                                         | 14    | 3            | 0       | 11                 |
 | [Numbers, units, and dates](./numbers-units-and-dates.md)             | 5     | 1            | 4       | 0                  |
-| **Total**                                                             | 97    | 25           | 23      | 49                 |
+| **Total**                                                             | 99    | 25           | 23      | 51                 |
 
 Every column counts rule sections, not linter rule names.
 A rule section is a heading that carries an enforcement footer, the italic line that names the section's enforcement status.
@@ -122,11 +122,11 @@ This section is the only place that states the counts; the agent-facing guides l
 |-----------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [Audience and scope](./audience-and-scope.md)                         | One audience per page; one outcome per page; declare both up front; what each audience already knows; Coder personas                                                                                                                                                                                                                     |
 | [Voice and tone](./voice-and-tone.md)                                 | Second person; no first-person singular or plural, except "Contact us"; recommendations without "we"; describe the product, not the sale; minimal humor; active voice; present tense; sentence and paragraph budgets; how to count words; verbs over noun forms; pronoun referents; spelled-out negative instructions; no "please"       |
-| [Procedural writing](./procedural-writing.md)                         | One instruction per step; condition before instruction; 20-word step limit; full clauses instead of `-ing` clauses; callouts inform, steps instruct; warnings state the consequence                                                                                                                                                      |
+| [Procedural writing](./procedural-writing.md)                         | Required and optional parts of a how-to; one instruction per step; condition before instruction; 20-word step limit; full clauses instead of `-ing` clauses; callouts inform, steps instruct; warnings state the consequence                                                                                                             |
 | [Word choice](./word-choice.md)                                       | Canonical brand and product names; feature versus instance; one term per concept; words that have one meaning; US spelling; noun stacks; "refer to" or "visit" over "see" or "check out"; "select" over "click"; weasel words; compliance claims; plain English for product actions; keep internal-only references out of published docs |
 | [Accessibility and inclusion](./accessibility-and-inclusion.md)       | WCAG target; no assumptions about the reader's abilities; inclusive pronouns, substitutions, and LGBTQ terms; descriptive link text; alt text; page descriptions; heading structure; reading level                                                                                                                                       |
 | [Capitalization and punctuation](./capitalization-and-punctuation.md) | Sentence-case headings; no gerund leads; no em-dashes; no semicolons in prose; no periods in acronyms; commas; US-style quotation                                                                                                                                                                                                        |
-| [Formatting](./formatting.md)                                         | Bold for UI; italics for emphasis; code font for identifiers; language fences on code blocks; callouts; tabs; lists; tables; links; images; screenshots sparingly                                                                                                                                                                        |
+| [Formatting](./formatting.md)                                         | Bold for UI; italics for emphasis; code font for identifiers; language fences on code blocks; copy-pasteable code samples; callouts; tabs; lists; tables; links; images; screenshots sparingly                                                                                                                                           |
 | [Numbers, units, and dates](./numbers-units-and-dates.md)             | Digits for 6 and higher, either way for 0-5; "more than X"/"X or more" always spelled out below 6; non-breaking space between number and unit; `Month Day, Year` dates; 12-hour time with AM/PM                                                                                                                                          |
 | [Editor setup](./editor-setup.md)                                     | Vale editor integration for VS Code, Cursor, JetBrains, and Neovim (placeholder)                                                                                                                                                                                                                                                         |
 
