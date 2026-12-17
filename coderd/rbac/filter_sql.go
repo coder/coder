@@ -118,6 +118,7 @@ func (b *filterBuilder) variable(field string, index sqltypes.Node) sqltypes.Nod
 	b.err = xerrors.Errorf("no SQL mapping for %q", field)
 	return nil
 }
+
 func (b *filterBuilder) acl(p *preparedPolicy, org sqltypes.Node) sqltypes.BooleanNode {
 	var terms []sqltypes.BooleanNode
 	add := func(column sqltypes.Node) {
