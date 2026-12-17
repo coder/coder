@@ -1,0 +1,9 @@
+title: Personalize your workspace
+path: ./index.md
+children:
+  - title: Dotfiles
+    path: ./dotfiles.md
+  - title: User secrets
+    path: ./user-secrets.md
+  - title: Git authentication and repositories
+    path: ./git.md

@@ -174,7 +174,7 @@ This changes how Coder handles the sub-agent:
 
 ### Interaction with devcontainer.json customizations
 
-Terraform-defined resources and [`devcontainer.json` customizations](../../../workspaces/devcontainers/customizing-dev-containers.md) work together with some limitations.
+Terraform-defined resources and [`devcontainer.json` customizations](../../../workspaces/devcontainers/customize.md) work together with some limitations.
 The `displayApps` settings from `devcontainer.json` are applied to terraform-managed dev containers, so you can control built-in app visibility (for example, hide VS Code Insiders) via `devcontainer.json` even when using Terraform resources.
 
 However, custom `apps` defined in `devcontainer.json` are **not applied** to terraform-managed dev containers.
@@ -191,7 +191,7 @@ Available options include:
 - `displayApps` — Control which built-in apps appear
 - `apps` — Define custom applications
 
-For the full reference, see [Customizing dev containers](../../../workspaces/devcontainers/customizing-dev-containers.md).
+For the full reference, refer to [Customize dev containers](../../../workspaces/devcontainers/customize.md).
 
 ## Complete Template Example
 
@@ -276,9 +276,9 @@ With autostart enabled:
 The [Docker (Dev Containers)](../../../../examples/templates/docker-devcontainer) starter template demonstrates Dev Containers integration using Docker-in-Docker.
 It includes the `devcontainers-cli` module, `git-clone` module, and the `coder_devcontainer` resource.
 
-## Next Steps
+## Learn more
 
 - [Dev Containers Integration](../../../workspaces/devcontainers/index.md)
-- [Customizing Dev Containers](../../../workspaces/devcontainers/customizing-dev-containers.md)
-- [Working with Dev Containers](../../../workspaces/devcontainers/working-with-dev-containers.md)
-- [Troubleshooting Dev Containers](../../../workspaces/devcontainers/troubleshooting-dev-containers.md)
+- [Customize dev containers](../../../workspaces/devcontainers/customize.md)
+- [Use dev containers](../../../workspaces/devcontainers/use.md)
+- [Troubleshoot dev containers](../../../workspaces/devcontainers/troubleshoot.md)

@@ -1,24 +1,14 @@
 title: Workspaces
 path: ./index.md
 children:
-  - folder: workspace-access
-  - folder: desktop
-  - title: Manage workspaces
-    path: ./workspace-management.md
+  - title: How workspaces work
+    path: ./how-workspaces-work.md
+  - folder: manage
+  - folder: access
+  - folder: personalize
+  - folder: cli-tools
   - title: Shared workspaces
-    path: ./shared-workspaces.md
-  - title: Persistent shared workspaces
-    path: ./persistent-shared-workspaces.md
-  - title: Manage workspace schedules
-    path: ./workspace-scheduling.md
-  - title: Workspace lifecycle
-    path: ./workspace-lifecycle.md
+    path: ./share.md
   - folder: devcontainers
-  - title: Dotfiles
-    path: ./workspace-dotfiles.md
-  - title: User secrets
-    path: ./user-secrets.md
-  - title: Cloning Git repositories
-    path: ./cloning-git-repositories.md
-  - title: Speed up your workspaces
-    path: ./speed-up-templates.md
+  - title: Troubleshoot
+    path: ./troubleshoot.md

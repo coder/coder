@@ -3,6 +3,8 @@ path: ./index.md
 children:
   - title: Image management
     path: ./image-management.md
+  - title: Speed up template builds
+    path: ./speed-up-templates.md
   - title: Security updates
     path: ./roll-out-security-updates.md
   - title: Change management

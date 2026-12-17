@@ -45,12 +45,12 @@ The sections that follow cover each area in detail.
 | [Runner](https://ona.com/docs/ona/runners/overview) (AWS or GCP)                   | The infrastructure a template provisions, plus [provisioners](../../operate/provisioners/index.md) that run Terraform                                                                              |
 | Environment class                                                                  | A template [parameter](../../../templates/extending-templates/parameters/index.md) for instance size                                                                                               |
 | [Project](https://ona.com/docs/ona/projects/overview)                              | A [template](../../../templates/index.md), with one [workspace preset](../../../templates/extending-templates/parameters/workspace-presets.md) per repository                                      |
-| Environment                                                                        | [Workspace](../../../workspaces/workspace-management.md)                                                                                                                                           |
+| Environment                                                                        | [Workspace](../../../workspaces/manage/index.md)                                                                                                                                                   |
 | `devcontainer.json`                                                                | [Dev Containers integration](../../../admin/integrations/devcontainers/integration.md) or [Envbuilder](../../../admin/integrations/devcontainers/envbuilder/index.md)                              |
 | Tasks and services in `.ona/config.yaml`                                           | Dev container lifecycle commands, [`coder_script`, and `coder_app`](../../../templates/extending-templates/index.md)                                                                               |
 | [Prebuilds](https://ona.com/docs/ona/projects/prebuilds) and warm pools            | [Envbuilder caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md) and [prebuilt workspaces](../../../templates/extending-templates/prebuilt-workspaces.md) |
 | Organization and project secrets                                                   | Values that templates inject from your secret manager (refer to [Secrets](../../../admin/security/secrets.md))                                                                                     |
-| User secrets                                                                       | [User secrets](../../../workspaces/user-secrets.md)                                                                                                                                                |
+| User secrets                                                                       | [User secrets](../../../workspaces/personalize/user-secrets.md)                                                                                                                                    |
 | Git providers configured on each runner                                            | [External authentication](../../../admin/external-auth.md), configured once for the deployment                                                                                                     |
 | Codex Agent                                                                        | [Coder Agents](../../../coder-agents/index.md), or Codex CLI running in a workspace                                                                                                                |
 | [Automations](https://ona.com/docs/ona/automations/overview)                       | The [Chats API](../../../reference/api/chats.md), called from CI, schedulers, or webhooks                                                                                                          |
@@ -236,12 +236,12 @@ Before you test, check each `devcontainer.json` and its scripts for these Ona-sp
 Ona runs tasks and services from `.ona/config.yaml`.
 Coder has no equivalent file, so move each entry to the dev container lifecycle commands or to the template.
 
-| Ona trigger             | When Ona runs it                                 | Coder equivalent                                                                                                                                      |
-|-------------------------|--------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `prebuild`              | During prebuilds only                            | `onCreateCommand` or `updateContentCommand` in `devcontainer.json`                                                                                    |
-| `postDevcontainerStart` | After the dev container first starts or rebuilds | `postCreateCommand` in `devcontainer.json`                                                                                                            |
-| `postEnvironmentStart`  | Every time the environment starts                | `postStartCommand` in `devcontainer.json`, or a `coder_script` with `run_on_start = true`                                                             |
-| `manual`                | On demand from the UI or CLI                     | A `coder_app` with a `command`, or a [custom app](../../../workspaces/devcontainers/customizing-dev-containers.md#custom-apps) in `devcontainer.json` |
+| Ona trigger             | When Ona runs it                                 | Coder equivalent                                                                                                                     |
+|-------------------------|--------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
+| `prebuild`              | During prebuilds only                            | `onCreateCommand` or `updateContentCommand` in `devcontainer.json`                                                                   |
+| `postDevcontainerStart` | After the dev container first starts or rebuilds | `postCreateCommand` in `devcontainer.json`                                                                                           |
+| `postEnvironmentStart`  | Every time the environment starts                | `postStartCommand` in `devcontainer.json`, or a `coder_script` with `run_on_start = true`                                            |
+| `manual`                | On demand from the UI or CLI                     | A `coder_app` with a `command`, or a [custom app](../../../workspaces/devcontainers/customize.md#custom-apps) in `devcontainer.json` |
 
 Ona services are long-running processes, such as databases and development servers.
 In Coder, start them with a `coder_script` and expose their ports with a `coder_app`:
@@ -255,7 +255,7 @@ resource "coder_script" "postgres" {
 }
 ```
 
-If the service runs inside a dev container, define it as a [custom app](../../../workspaces/devcontainers/customizing-dev-containers.md#custom-apps) with a health check in `devcontainer.json` instead.
+If the service runs inside a dev container, define it as a [custom app](../../../workspaces/devcontainers/customize.md#custom-apps) with a health check in `devcontainer.json` instead.
 
 ## Speed up workspace startup
 
@@ -270,7 +270,7 @@ Ona runs prebuilds without user secrets.
 In Coder, a prebuilt workspace belongs to the `prebuilds` system user until a developer claims it.
 Run steps that need the developer's identity, such as cloning with their Git credentials, after the claim.
 
-Refer to [Speed up your workspaces](../../../workspaces/speed-up-templates.md) for more ways to reduce startup time.
+Refer to [Speed up your workspaces](../../../templates/managing-templates/speed-up-templates.md) for more ways to reduce startup time.
 
 ## Move secrets
 
@@ -280,7 +280,7 @@ Move each scope as follows:
 - **Organization and project secrets**: give the workspace compute a cloud identity, such as an Identity and Access Management (IAM) role or service account, and read values from your secret manager at startup.
   Alternatively, use [dynamic secrets](../../../admin/security/secrets.md#dynamic-secrets) that the template creates for each workspace.
   Do not put secret values in template code or template parameters, because users with template or workspace access can read them.
-- **User secrets**: ask developers to recreate them as Coder [user secrets](../../../workspaces/user-secrets.md).
+- **User secrets**: ask developers to recreate them as Coder [user secrets](../../../workspaces/personalize/user-secrets.md).
   Each user secret can target an environment variable, a file path, or both, like Ona environment variable and file secrets.
 - **Container registry secrets**: give the provisioner or workspace infrastructure access to the registry.
   For Kubernetes, use an [image pull secret](../../operate/image-pull-secret.md).
@@ -294,7 +294,7 @@ Recreate each Ona policy in your inventory with the matching Coder setting.
 
 | Ona policy                                                                                           | Coder setting                                                                                                                                                                                               |
 |------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [Auto-stop timeout](https://ona.com/docs/ona/organizations/policies/environment-timeout)             | [Autostop and activity detection](../../../workspaces/workspace-scheduling.md), with defaults set in [template scheduling](../../../templates/managing-templates/schedule.md)                               |
+| [Auto-stop timeout](https://ona.com/docs/ona/organizations/policies/environment-timeout)             | [Autostop and activity detection](../../../workspaces/manage/schedule.md), with defaults set in [template scheduling](../../../templates/managing-templates/schedule.md)                                    |
 | [Maximum environment lifetime](https://ona.com/docs/ona/organizations/policies/environment-lifetime) | [Autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) (Premium)                                                                                                    |
 | [Archive timing and auto-delete](https://ona.com/docs/ona/environments/archive-auto-delete)          | [Dormancy threshold](../../../templates/managing-templates/schedule.md#dormancy-threshold) and [dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-auto-deletion) (Premium) |
 | Environment limits                                                                                   | [Quotas](../../../admin/users/quotas.md) (Premium), which limit workspaces by a per-group budget                                                                                                            |
@@ -310,15 +310,15 @@ Recreate each Ona policy in your inventory with the matching Coder setting.
 Ona connects editors to environments over SSH.
 Coder does the same, so developers keep the editors they use today:
 
-- [Visual Studio Code](../../../workspaces/workspace-access/vscode.md), through the Coder extension.
-- [Grok Build](../../../workspaces/workspace-access/cursor.md) (formerly Cursor), through the [Cursor module](https://registry.coder.com/modules/coder/cursor).
-- [JetBrains IDEs](../../../workspaces/workspace-access/jetbrains/toolbox.md), through JetBrains Toolbox.
-- [VS Code in the browser](../../../workspaces/workspace-access/web-ides.md), through code-server or VS Code Web.
-- [Zed](../../../workspaces/workspace-access/zed.md) and other SSH editors, after developers run `coder config-ssh`.
+- [Visual Studio Code](../../../workspaces/access/ides/vscode-based/vscode.md), through the Coder extension.
+- [Grok Build](../../../workspaces/access/ides/vscode-based/grok-build.md) (formerly Cursor), through the [Cursor module](https://registry.coder.com/modules/coder/cursor).
+- [JetBrains IDEs](../../../workspaces/access/ides/jetbrains/index.md), through JetBrains Toolbox.
+- [VS Code in the browser](../../../workspaces/access/ides/web/index.md), through code-server or VS Code Web.
+- [Zed](../../../workspaces/access/ides/zed.md) and other SSH editors, after developers run `coder config-ssh`.
 
 Developers can keep their Ona dotfiles repository.
 Ona and Coder both clone the repository and run the first install script they find, such as `install.sh`, `bootstrap.sh`, or `setup.sh`.
-Add the [dotfiles module](https://registry.coder.com/modules/coder/dotfiles) to your templates, then refer developers to [Dotfiles](../../../workspaces/workspace-dotfiles.md).
+Add the [dotfiles module](https://registry.coder.com/modules/coder/dotfiles) to your templates, then refer developers to [Dotfiles](../../../workspaces/personalize/dotfiles.md).
 
 If your repositories have a "Build with Ona" README button, replace it with an [Open in Coder](../../../templates/open-in-coder.md) link.
 

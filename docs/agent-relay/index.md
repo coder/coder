@@ -9,7 +9,7 @@ state: [premium]
 > Agent Relay requires a Premium license.
 > To try it, [request a Premium trial](https://coder.com/trial).
 
-Agent Relay connects a cloud-hosted AI coding agent's sessions to self-hosted [Coder workspaces](../workspaces/workspace-management.md).
+Agent Relay connects a cloud-hosted AI coding agent's sessions to self-hosted [Coder workspaces](../workspaces/manage/index.md).
 Developers keep the cloud agent's client and workflow.
 Coder provides the workspace where the agent's tool calls run.
 

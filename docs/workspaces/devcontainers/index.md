@@ -14,7 +14,7 @@ For workspaces without Docker, administrators can configure [Envbuilder](../../a
 > Envbuilder is in **maintenance mode** with no new features planned.
 >
 > The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../../admin/integrations/devcontainers/integration.md).
-> To find the best approach for your deployment, ask in the [Coder Discord server](https://discord.gg/coder).
+> To find the best approach for your deployment, [reach out to us for help](../../support/index.md).
 
 <!-- Separate the alerts so they render as two blocks. -->
 
@@ -27,7 +27,6 @@ For workspaces without Docker, administrators can configure [Envbuilder](../../a
 
 ## Prerequisites
 
-- Coder version 2.24.0 or later
 - Docker available inside your workspace
 - The `@devcontainers/cli` installed in your workspace
 
@@ -93,7 +92,7 @@ You can connect via:
 - **SSH** using `coder ssh <workspace>.<agent>`
 - **VS Code** using the "Open in VS Code Desktop" button
 
-See [Working with dev containers](./working-with-dev-containers.md) for detailed connection instructions.
+For detailed connection instructions, refer to [Use dev containers](./use.md).
 
 ## How it works
 
@@ -116,7 +115,7 @@ Each dev container gets its own agent name, derived from the workspace folder pa
 For example, a dev container with workspace folder `/home/coder/my-app` will have an agent named `my-app`.
 
 Agent names are sanitized to contain only lowercase alphanumeric characters and hyphens.
-You can also set a [custom agent name](./customizing-dev-containers.md#custom-agent-name) in your `devcontainer.json`.
+You can also set a [custom agent name](./customize.md#custom-agent-name) in your `devcontainer.json`.
 
 ## Limitations
 
@@ -127,10 +126,10 @@ You can also set a [custom agent name](./customizing-dev-containers.md#custom-ag
   For single-container dev containers, use `coder port-forward` to access ports directly on the sub-agent.
 - Some advanced dev container features might have limited support
 
-## Next steps
+## Learn more
 
-- [Working with dev containers](./working-with-dev-containers.md): SSH, IDE integration, and port forwarding
-- [Customizing dev containers](./customizing-dev-containers.md): Custom agent names, apps, and display options
-- [Troubleshooting dev containers](./troubleshooting-dev-containers.md): Diagnose common issues
+- [Use dev containers](./use.md): SSH, IDE integration, and port forwarding
+- [Customize dev containers](./customize.md): Custom agent names, apps, and display options
+- [Troubleshoot dev containers](./troubleshoot.md): Diagnose common issues
 - [Dev Container specification](https://containers.dev/): Advanced configuration options
 - [Dev Container features](https://containers.dev/features): Enhance your environment with pre-built tools

@@ -347,6 +347,11 @@
 							"path": "./templates/managing-templates/image-management.md"
 						},
 						{
+							"title": "Speed up template builds",
+							"description": "Speed up Coder template builds and workspace startup with practical optimizations.",
+							"path": "./templates/managing-templates/speed-up-templates.md"
+						},
+						{
 							"title": "Security updates",
 							"description": "Roll out a patched image to every new and existing workspace by publishing a template version and updating outdated workspaces.",
 							"path": "./templates/managing-templates/roll-out-security-updates.md"
@@ -484,6 +489,11 @@
 							"path": "./templates/extending-templates/web-ides.md"
 						},
 						{
+							"title": "Remote desktops in templates",
+							"description": "Add RDP, Amazon DCV, and VNC desktop access to your templates with Coder Registry modules.",
+							"path": "./templates/extending-templates/remote-desktops.md"
+						},
+						{
 							"title": "Pre-install JetBrains IDEs",
 							"description": "Pre-install JetBrains IDE backends in your template for faster first-time connections.",
 							"path": "./templates/extending-templates/jetbrains-preinstall.md"
@@ -580,147 +590,255 @@
 		},
 		{
 			"title": "Workspaces",
-			"description": "Guides for Coder end users on accessing, managing, and personalizing their workspaces.",
+			"description": "Create, connect to, and personalize your Coder workspaces.",
 			"path": "./workspaces/index.md",
 			"icon_path": "./images/icons/users.svg",
 			"children": [
 				{
-					"title": "Workspace access",
-					"description": "Connect to your Coder workspace using SSH, your IDE, a web terminal, remote desktop, and more.",
-					"path": "./workspaces/workspace-access/index.md",
+					"title": "How workspaces work",
+					"description": "How Coder builds a workspace from a template, what each workspace status means, and what persists when a workspace stops.",
+					"path": "./workspaces/how-workspaces-work.md",
+					"icon_path": "./images/icons/circle-dot.svg"
+				},
+				{
+					"title": "Manage workspaces",
+					"description": "Create, find, start, stop, update, rename, delete, and schedule your Coder workspaces.",
+					"path": "./workspaces/manage/index.md",
+					"icon_path": "./images/icons/generic.svg",
+					"children": [
+						{
+							"title": "Create",
+							"description": "Create a workspace from a template in the dashboard, with the CLI, or through the API.",
+							"path": "./workspaces/manage/create.md"
+						},
+						{
+							"title": "Find and organize",
+							"description": "Filter the workspaces list, mark favorites, and apply actions to several workspaces at once.",
+							"path": "./workspaces/manage/find-and-organize.md"
+						},
+						{
+							"title": "Start, stop, and restart",
+							"description": "Start, stop, and restart a workspace from the dashboard, the CLI, or the API.",
+							"path": "./workspaces/manage/start-stop-restart.md"
+						},
+						{
+							"title": "Update",
+							"description": "Move a workspace to the template's active version, turn on automatic updates, and change or repair its parameters.",
+							"path": "./workspaces/manage/update.md"
+						},
+						{
+							"title": "Rename or delete",
+							"description": "Rename a workspace when its template allows it, delete a workspace you no longer need, and orphan the resources of a broken workspace.",
+							"path": "./workspaces/manage/rename-or-delete.md"
+						},
+						{
+							"title": "Schedule",
+							"description": "Control cloud costs by scheduling when your Coder workspaces automatically start and stop.",
+							"path": "./workspaces/manage/schedule.md",
+							"icon_path": "./images/icons/stopwatch.svg"
+						},
+						{
+							"title": "Page tour",
+							"description": "Reference for the controls, banners, settings, and panels on a workspace page in the Coder dashboard.",
+							"path": "./workspaces/manage/page-tour.md"
+						}
+					]
+				},
+				{
+					"title": "Connect to a workspace",
+					"description": "Choose how to connect to your Coder workspace, from SSH and your IDE to a web terminal, remote desktop, and forwarded ports.",
+					"path": "./workspaces/access/index.md",
 					"icon_path": "./images/icons/access.svg",
 					"children": [
 						{
-							"title": "Visual Studio Code",
-							"description": "Develop in your Coder workspace remotely with VS Code, using the desktop app or the browser.",
-							"path": "./workspaces/workspace-access/vscode.md"
-						},
-						{
-							"title": "Web terminal",
-							"description": "Use the browser-based web terminal to run commands in your workspace without any local setup.",
-							"path": "./workspaces/workspace-access/web-terminal.md"
-						},
-						{
-							"title": "JetBrains IDEs",
-							"description": "Connect JetBrains IDEs to Coder workspaces using JetBrains Toolbox or Gateway.",
-							"path": "./workspaces/workspace-access/jetbrains/index.md",
+							"title": "Coder Desktop",
+							"description": "Transform remote workspaces into seamless local development environments with no port forwarding required.",
+							"path": "./workspaces/access/desktop/index.md",
+							"icon_path": "./images/icons/computer-code.svg",
 							"children": [
 								{
-									"title": "JetBrains Gateway",
-									"description": "Use JetBrains Gateway to open and work in your Coder workspace from a full JetBrains IDE.",
-									"path": "./workspaces/workspace-access/jetbrains/gateway.md"
-								},
-								{
-									"title": "JetBrains Toolbox",
-									"description": "Connect to and manage your Coder workspaces from the JetBrains Toolbox app.",
-									"path": "./workspaces/workspace-access/jetbrains/toolbox.md"
+									"title": "Connect and sync",
+									"description": "Use Coder Desktop to connect to workspaces and sync their code and files to your local machine.",
+									"path": "./workspaces/access/desktop/connect-sync.md"
 								}
 							]
 						},
 						{
-							"title": "Remote desktops",
-							"description": "Connect to a GUI-based desktop in your Coder workspace using RDP, including Windows workspaces.",
-							"path": "./workspaces/workspace-access/remote-desktops.md"
+							"title": "SSH",
+							"description": "Connect to your workspace over SSH with the Coder CLI or any SSH client.",
+							"path": "./workspaces/access/ssh.md"
 						},
 						{
-							"title": "Emacs TRAMP",
-							"description": "Use Emacs TRAMP to edit files and run commands in your Coder workspace over SSH.",
-							"path": "./workspaces/workspace-access/emacs-tramp.md"
+							"title": "Web terminal",
+							"description": "Use the browser-based web terminal to run commands in your workspace without any local setup.",
+							"path": "./workspaces/access/web-terminal.md"
 						},
 						{
-							"title": "Workspace ports",
-							"description": "Securely access ports and processes running inside your Coder workspace from your local machine.",
-							"path": "./workspaces/workspace-access/port-forwarding.md"
+							"title": "IDEs",
+							"description": "Pick a code editor to connect to your Coder workspace, from a desktop app on your computer or an editor in your browser.",
+							"path": "./workspaces/access/ides/index.md",
+							"children": [
+								{
+									"title": "VS Code-based editors",
+									"description": "Connect VS Code, Grok Build, Devin Desktop, or Antigravity to your Coder workspace with the Coder extension.",
+									"path": "./workspaces/access/ides/vscode-based/index.md",
+									"children": [
+										{
+											"title": "Visual Studio Code",
+											"description": "Develop in your Coder workspace remotely with VS Code, using the desktop app or the browser.",
+											"path": "./workspaces/access/ides/vscode-based/vscode.md"
+										},
+										{
+											"title": "Grok Build",
+											"description": "Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.",
+											"path": "./workspaces/access/ides/vscode-based/grok-build.md"
+										},
+										{
+											"title": "Devin Desktop",
+											"description": "Access your Coder workspace with Devin Desktop (formerly Windsurf), the AI-powered code editor, over SSH.",
+											"path": "./workspaces/access/ides/vscode-based/devin-desktop.md"
+										},
+										{
+											"title": "Antigravity",
+											"description": "Access your Coder workspace with the Antigravity agentic code editor over SSH.",
+											"path": "./workspaces/access/ides/vscode-based/antigravity.md"
+										}
+									]
+								},
+								{
+									"title": "Web-based editors",
+									"description": "Open web-based editors such as code-server, Jupyter, and RStudio from your workspace in the browser, with no local install.",
+									"path": "./workspaces/access/ides/web/index.md",
+									"children": [
+										{
+											"title": "code-server",
+											"description": "Access your Coder workspace in the browser with code-server, the VS Code experience over the web.",
+											"path": "./workspaces/access/ides/web/code-server.md"
+										},
+										{
+											"title": "VS Code Web",
+											"description": "Open VS Code Web, the browser version of VS Code that Microsoft provides, from your Coder workspace.",
+											"path": "./workspaces/access/ides/web/vscode-web.md"
+										},
+										{
+											"title": "Jupyter",
+											"description": "Open Jupyter Notebook or JupyterLab from your Coder workspace in the browser.",
+											"path": "./workspaces/access/ides/web/jupyter.md"
+										},
+										{
+											"title": "RStudio",
+											"description": "Open RStudio Server from your Coder workspace to write and run R code in the browser.",
+											"path": "./workspaces/access/ides/web/rstudio.md"
+										},
+										{
+											"title": "Airflow",
+											"description": "Open the Apache Airflow web interface from your Coder workspace to build and monitor data pipelines.",
+											"path": "./workspaces/access/ides/web/airflow.md"
+										},
+										{
+											"title": "File Browser",
+											"description": "Upload, download, and view files in your Coder workspace from the browser with File Browser.",
+											"path": "./workspaces/access/ides/web/file-browser.md"
+										}
+									]
+								},
+								{
+									"title": "JetBrains IDEs",
+									"description": "Connect JetBrains IDEs to your Coder workspace with the Coder provider for JetBrains Toolbox.",
+									"path": "./workspaces/access/ides/jetbrains/index.md",
+									"children": [
+										{
+											"title": "JetBrains Gateway",
+											"description": "Use JetBrains Gateway to open and work in your Coder workspace from a full JetBrains IDE.",
+											"path": "./workspaces/access/ides/jetbrains/gateway.md",
+											"state": ["deprecated"]
+										}
+									]
+								},
+								{
+									"title": "Zed",
+									"description": "Access your Coder workspace with the Zed collaborative code editor over SSH.",
+									"path": "./workspaces/access/ides/zed.md"
+								},
+								{
+									"title": "Emacs TRAMP",
+									"description": "Use Emacs TRAMP to edit files and run commands in your Coder workspace over SSH.",
+									"path": "./workspaces/access/ides/emacs-tramp.md"
+								}
+							]
 						},
 						{
-							"title": "File browser",
-							"description": "Upload, download, and manage files in your Coder workspace from the browser with File Browser.",
-							"path": "./workspaces/workspace-access/filebrowser.md"
+							"title": "Agent apps",
+							"description": "Use desktop AI agent apps with your Coder workspaces.",
+							"path": "./workspaces/access/agent-apps/index.md",
+							"children": [
+								{
+									"title": "Claude Desktop",
+									"description": "Let Claude Desktop access your Coder workspaces.",
+									"path": "./workspaces/access/agent-apps/claude-desktop.md"
+								}
+							]
 						},
 						{
-							"title": "Web IDEs",
-							"description": "Access your Coder workspace through web-based IDEs that run in the browser, with no local install.",
-							"path": "./workspaces/workspace-access/web-ides.md"
+							"title": "Remote desktop",
+							"description": "Connect to a graphical desktop in your Coder workspace with RDP, Amazon DCV, or VNC.",
+							"path": "./workspaces/access/remote-desktops.md"
 						},
 						{
-							"title": "code-server",
-							"description": "Access your Coder workspace in the browser with code-server, the VS Code experience over the web.",
-							"path": "./workspaces/workspace-access/code-server.md"
-						},
-						{
-							"title": "Zed",
-							"description": "Access your Coder workspace with the Zed collaborative code editor over SSH.",
-							"path": "./workspaces/workspace-access/zed.md"
-						},
-						{
-							"title": "Grok Build",
-							"description": "Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.",
-							"path": "./workspaces/workspace-access/cursor.md"
-						},
-						{
-							"title": "Devin Desktop",
-							"description": "Access your Coder workspace with Devin Desktop (formerly Windsurf), the AI-powered code editor, over SSH.",
-							"path": "./workspaces/workspace-access/devin-desktop.md"
-						},
-						{
-							"title": "Antigravity",
-							"description": "Access your Coder workspace with the Antigravity agentic code editor over SSH.",
-							"path": "./workspaces/workspace-access/antigravity.md"
-						},
-						{
-							"title": "Claude Desktop",
-							"description": "Let Claude Desktop access your Coder workspaces.",
-							"path": "./workspaces/workspace-access/claude-desktop.md"
-						},
-						{
-							"title": "Claude Code with a Claude subscription",
-							"description": "Sign in to Claude Code in your Coder workspace with your Claude subscription instead of an API key.",
-							"path": "./workspaces/workspace-access/claude-code-subscription.md"
+							"title": "Ports and port forwarding",
+							"description": "Reach web apps and other services that run in your workspace from your local machine or browser.",
+							"path": "./workspaces/access/port-forwarding.md"
 						}
 					]
 				},
 				{
-					"title": "Coder Desktop",
-					"description": "Transform remote workspaces into seamless local development environments with no port forwarding required.",
-					"path": "./workspaces/desktop/index.md",
-					"icon_path": "./images/icons/computer-code.svg",
+					"title": "Personalize your workspace",
+					"description": "Bring your dotfiles, secrets, and Git access into every Coder workspace you create.",
+					"path": "./workspaces/personalize/index.md",
+					"icon_path": "./images/icons/art-pad.svg",
 					"children": [
 						{
-							"title": "Coder Desktop Connect and sync",
-							"description": "Use Coder Desktop to connect to workspaces and sync their code and files to your local machine.",
-							"path": "./workspaces/desktop/desktop-connect-sync.md"
+							"title": "Dotfiles",
+							"description": "Personalize your Coder workspaces by applying your dotfiles repository with the coder dotfiles command.",
+							"path": "./workspaces/personalize/dotfiles.md",
+							"icon_path": "./images/icons/art-pad.svg"
+						},
+						{
+							"title": "User secrets",
+							"description": "Store secret values in Coder and automatically inject them into workspaces.",
+							"path": "./workspaces/personalize/user-secrets.md",
+							"icon_path": "./images/icons/secrets.svg"
+						},
+						{
+							"title": "Git authentication and repositories",
+							"description": "Link your Git account, authenticate Git over HTTPS or SSH, set your commit identity, and clone repositories in a Coder workspace.",
+							"path": "./workspaces/personalize/git.md"
 						}
 					]
 				},
 				{
-					"title": "Manage workspaces",
-					"description": "Create, start, stop, update, and delete your Coder workspaces from the dashboard or CLI.",
-					"path": "./workspaces/workspace-management.md",
-					"icon_path": "./images/icons/generic.svg"
+					"title": "Use CLI tools in your workspace",
+					"description": "Install, sign in to, and keep command-line tools working in a Coder workspace.",
+					"path": "./workspaces/cli-tools/index.md",
+					"icon_path": "./images/icons/terminal.svg",
+					"children": [
+						{
+							"title": "Claude Code",
+							"description": "Sign in to Claude Code in your Coder workspace with your Claude subscription, and show workspace status in Claude Code.",
+							"path": "./workspaces/cli-tools/claude-code.md"
+						},
+						{
+							"title": "GitHub CLI",
+							"description": "Use the GitHub CLI in a Coder workspace with the GitHub token from Coder external authentication.",
+							"path": "./workspaces/cli-tools/github-cli.md"
+						}
+					]
 				},
 				{
 					"title": "Shared workspaces",
 					"description": "Let multiple users securely connect to a single Coder workspace to program and debug together.",
-					"path": "./workspaces/shared-workspaces.md",
+					"path": "./workspaces/share.md",
 					"icon_path": "./images/icons/generic.svg"
-				},
-				{
-					"title": "Persistent shared workspaces",
-					"description": "Set up long-lived shared workspaces with service accounts and workspace sharing.",
-					"path": "./workspaces/persistent-shared-workspaces.md",
-					"state": ["premium"]
-				},
-				{
-					"title": "Manage workspace schedules",
-					"description": "Control cloud costs by scheduling when your Coder workspaces automatically start and stop.",
-					"path": "./workspaces/workspace-scheduling.md",
-					"icon_path": "./images/icons/stopwatch.svg"
-				},
-				{
-					"title": "Workspace lifecycle",
-					"description": "A guide to the workspace lifecycle, from creation and status through stopping and deletion.",
-					"path": "./workspaces/workspace-lifecycle.md",
-					"icon_path": "./images/icons/circle-dot.svg"
 				},
 				{
 					"title": "Dev Containers",
@@ -729,43 +847,27 @@
 					"icon_path": "./images/icons/container.svg",
 					"children": [
 						{
-							"title": "Work with dev containers",
+							"title": "Use",
 							"description": "Access and work inside dev containers in your Coder workspace over SSH, your IDE, or the web terminal.",
-							"path": "./workspaces/devcontainers/working-with-dev-containers.md"
+							"path": "./workspaces/devcontainers/use.md"
 						},
 						{
-							"title": "Customizing dev containers",
+							"title": "Customize",
 							"description": "Configure custom agent names, apps, and display options in devcontainer.json.",
-							"path": "./workspaces/devcontainers/customizing-dev-containers.md"
+							"path": "./workspaces/devcontainers/customize.md"
 						},
 						{
-							"title": "Troubleshooting dev containers",
+							"title": "Troubleshoot",
 							"description": "Diagnose and resolve common issues with dev containers in your Coder workspace.",
-							"path": "./workspaces/devcontainers/troubleshooting-dev-containers.md"
+							"path": "./workspaces/devcontainers/troubleshoot.md"
 						}
 					]
 				},
 				{
-					"title": "Dotfiles",
-					"description": "Personalize your Coder workspaces by applying your dotfiles repository with the coder dotfiles command.",
-					"path": "./workspaces/workspace-dotfiles.md",
-					"icon_path": "./images/icons/art-pad.svg"
-				},
-				{
-					"title": "User secrets",
-					"description": "Store secret values in Coder and automatically inject them into workspaces.",
-					"path": "./workspaces/user-secrets.md",
-					"icon_path": "./images/icons/secrets.svg"
-				},
-				{
-					"title": "Cloning Git repositories",
-					"description": "Learn how to automatically clone Git repositories into your Coder workspaces on startup.",
-					"path": "./workspaces/cloning-git-repositories.md"
-				},
-				{
-					"title": "Speed up your workspaces",
-					"description": "Speed up Coder template builds and workspace startup with practical optimizations.",
-					"path": "./workspaces/speed-up-templates.md"
+					"title": "Troubleshoot",
+					"description": "Fix common problems when a Coder workspace won't start, won't connect, or stops unexpectedly.",
+					"path": "./workspaces/troubleshoot.md",
+					"icon_path": "./images/icons/wrench.svg"
 				}
 			]
 		},
@@ -1228,6 +1330,11 @@
 							"state": ["premium"]
 						},
 						{
+							"title": "Web terminal",
+							"description": "Choose the renderer that the web terminal uses for every user in your deployment.",
+							"path": "./admin/setup/web-terminal.md"
+						},
+						{
 							"title": "Configuration reference",
 							"description": "Searchable list of every Coder server setting with its environment variable, CLI flag, and YAML key.",
 							"path": "./admin/setup/configuration-reference.md"
@@ -1297,6 +1404,12 @@
 							"title": "Headless authentication",
 							"description": "Create and manage headless service accounts for automated systems and API integrations.",
 							"path": "./admin/users/headless-auth.md",
+							"state": ["premium"]
+						},
+						{
+							"title": "Persistent shared workspaces",
+							"description": "Set up long-lived shared workspaces with service accounts and workspace sharing.",
+							"path": "./admin/users/persistent-shared-workspaces.md",
 							"state": ["premium"]
 						},
 						{
@@ -1462,6 +1575,11 @@
 									]
 								}
 							]
+						},
+						{
+							"title": "Coder Desktop",
+							"description": "Configure Coder Desktop on managed devices with mobile device management (MDM) or group policy.",
+							"path": "./admin/integrations/coder-desktop.md"
 						},
 						{
 							"title": "Nix(OS)",

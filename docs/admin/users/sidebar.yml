@@ -8,6 +8,8 @@ children:
     path: ./password-auth.md
   - title: Headless authentication
     path: ./headless-auth.md
+  - title: Persistent shared workspaces
+    path: ./persistent-shared-workspaces.md
   - title: Groups and roles
     path: ./groups-roles.md
   - title: IdP sync

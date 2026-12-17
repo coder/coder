@@ -42,7 +42,7 @@
 	"popular": [
 		{
 			"title": "Connect over SSH",
-			"href": "/workspaces/workspace-access#ssh"
+			"href": "/workspaces/access/ssh"
 		},
 		{
 			"title": "Docker in workspaces",
@@ -122,19 +122,19 @@
 			"links": [
 				{
 					"title": "Connect to a workspace",
-					"href": "/workspaces/workspace-access"
+					"href": "/workspaces/access"
 				},
 				{
 					"title": "VS Code",
-					"href": "/workspaces/workspace-access/vscode"
+					"href": "/workspaces/access/ides/vscode-based/vscode"
 				},
 				{
 					"title": "JetBrains IDEs",
-					"href": "/workspaces/workspace-access/jetbrains"
+					"href": "/workspaces/access/ides/jetbrains"
 				},
-				"/workspaces/workspace-access/port-forwarding",
-				"/workspaces/workspace-access/web-terminal",
-				"/workspaces/workspace-access/code-server"
+				"/workspaces/access/port-forwarding",
+				"/workspaces/access/web-terminal",
+				"/workspaces/access/ides/web/code-server"
 			]
 		},
 		{
@@ -163,32 +163,32 @@
 			"items": [
 				{
 					"name": "VS Code",
-					"href": "/workspaces/workspace-access/vscode",
+					"href": "/workspaces/access/ides/vscode-based/vscode",
 					"logo": "vscode"
 				},
 				{
 					"name": "JetBrains",
-					"href": "/workspaces/workspace-access/jetbrains",
+					"href": "/workspaces/access/ides/jetbrains",
 					"logo": "jetbrains"
 				},
 				{
 					"name": "Grok Build",
-					"href": "/workspaces/workspace-access/cursor",
+					"href": "/workspaces/access/ides/vscode-based/grok-build",
 					"logo": "cursor"
 				},
 				{
 					"name": "Zed",
-					"href": "/workspaces/workspace-access/zed",
+					"href": "/workspaces/access/ides/zed",
 					"logo": "zed"
 				},
 				{
 					"name": "Web terminal",
-					"href": "/workspaces/workspace-access/web-terminal",
+					"href": "/workspaces/access/web-terminal",
 					"icon": "TerminalWindow"
 				},
 				{
 					"name": "SSH",
-					"href": "/workspaces/workspace-access#ssh",
+					"href": "/workspaces/access/ssh",
 					"icon": "Key"
 				}
 			]

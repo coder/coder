@@ -39,8 +39,8 @@ For any information not strictly contained in these sections, refer to our [freq
 
 ### Workspace
 
-- A [workspace](../workspaces/workspace-management.md) is the environment that a developer works in.
-  Developers on a team each work from their own workspace and can use [multiple IDEs](../workspaces/workspace-access/index.md).
+- A [workspace](../workspaces/manage/index.md) is the environment that a developer works in.
+  Developers on a team each work from their own workspace and can use [multiple IDEs](../workspaces/access/index.md).
 - Managed by: Developers
 
 ### Development containers (dev containers)
@@ -53,7 +53,7 @@ For any information not strictly contained in these sections, refer to our [freq
 ### Dotfiles / personalization
 
 - Users might have their own specific preferences relating to shell prompt, custom keybindings, color schemes, and more.
-  Users can leverage Coder's [dotfiles support](../workspaces/workspace-dotfiles.md) or create their own script to personalize their workspace.
+  Users can leverage Coder's [dotfiles support](../workspaces/personalize/dotfiles.md) or create their own script to personalize their workspace.
   Be aware that users with root permissions in their workspace can override almost all of the previous configuration.
 - Managed by: Individual Users
 

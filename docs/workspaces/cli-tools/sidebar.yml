@@ -1,0 +1,7 @@
+title: Use CLI tools in your workspace
+path: ./index.md
+children:
+  - title: Claude Code
+    path: ./claude-code.md
+  - title: GitHub CLI
+    path: ./github-cli.md
