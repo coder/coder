@@ -639,7 +639,7 @@ const docTemplate = `{
         },
         "/api/experimental/organizations/{organization}/ai/models/{aimodel}": {
             "get": {
-                "description": "Returns one of the organization's AI Governance models, in any lifecycle state, with the Coder Agents configurations that serve it and that the caller can read.",
+                "description": "Returns one of the organization's AI Governance models, in any lifecycle state, with the Coder Agents configurations that serve it and that the caller can read.\nAs in the list, a model whose provider is deleted is not found unless a live Coder Agents configuration still serves it.",
                 "produces": [
                     "application/json"
                 ],

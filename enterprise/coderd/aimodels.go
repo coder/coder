@@ -100,6 +100,7 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 //
 // @Summary Get AI Governance model
 // @Description Returns one of the organization's AI Governance models, in any lifecycle state, with the Coder Agents configurations that serve it and that the caller can read.
+// @Description As in the list, a model whose provider is deleted is not found unless a live Coder Agents configuration still serves it.
 // @ID get-organization-ai-model
 // @Security CoderSessionToken
 // @Produce json

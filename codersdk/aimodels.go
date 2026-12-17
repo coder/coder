@@ -144,7 +144,8 @@ func (c *ExperimentalClient) AIModels(ctx context.Context, organization uuid.UUI
 }
 
 // AIModel returns one of the organization's AI Governance models, in any
-// state.
+// state. As in the list, a model whose provider is deleted is not found
+// unless a live Coder Agents configuration still serves it.
 func (c *ExperimentalClient) AIModel(ctx context.Context, organization, id uuid.UUID) (AIModel, error) {
 	res, err := c.Request(ctx, http.MethodGet,
 		fmt.Sprintf("/api/experimental/organizations/%s/ai/models/%s", organization.String(), id.String()),
