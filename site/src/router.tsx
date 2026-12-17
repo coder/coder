@@ -352,6 +352,10 @@ const FoundationSettingsPage = lazy(
 			"./pages/FoundationPage/FoundationSettingsPage/FoundationSettingsPage"
 		),
 );
+const FoundationBuildsPage = lazy(
+	() =>
+		import("./pages/FoundationPage/FoundationBuildsPage/FoundationBuildsPage"),
+);
 const TemplatePrebuildsPage = lazy(
 	() =>
 		import("./pages/TemplatePage/TemplatePrebuildsPage/TemplatePrebuildsPage"),
@@ -675,6 +679,7 @@ export const router = createBrowserRouter(
 								<Route path="edit" element={<FoundationFilesEditPage />} />
 							</Route>
 							<Route path="versions" element={<FoundationVersionsPage />} />
+							<Route path="builds" element={<FoundationBuildsPage />} />
 							<Route path="settings" element={<FoundationSettingsPage />} />
 						</Route>
 					</Route>

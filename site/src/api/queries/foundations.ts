@@ -214,6 +214,39 @@ const foundationBuildsKey = (organization: string, foundation: string) =>
 const latestFoundationBuildsKey = (organization: string, foundation: string) =>
 	[...foundationBuildsKey(organization, foundation), "latest"] as const;
 
+/** The key of the pages of a foundation's builds. */
+export const infiniteFoundationBuildsKey = (
+	organization: string,
+	foundation: string,
+) => [...foundationBuildsKey(organization, foundation), "infinite"] as const;
+
+/**
+ * Reads a foundation's builds a page at a time, newest first, again on an
+ * interval while a listed build is active, until a read is refused.
+ */
+export const infiniteFoundationBuilds = (
+	organization: string,
+	foundation: string,
+) =>
+	infiniteQueryOptions({
+		queryKey: infiniteFoundationBuildsKey(organization, foundation),
+		initialPageParam: 0,
+		getNextPageParam: (lastPage: FoundationBuild[], pages) =>
+			lastPage.length < buildsPageSize
+				? undefined
+				: pages.length * buildsPageSize,
+		queryFn: ({ pageParam }) =>
+			API.experimental.getFoundationBuilds(organization, foundation, {
+				limit: buildsPageSize,
+				offset: pageParam,
+			}),
+		refetchInterval: ({ state }) =>
+			!isRefusedRead(state.error) &&
+			state.data?.pages.some((page) => page.some(isActiveFoundationBuild))
+				? buildPollInterval
+				: false,
+	});
+
 /** The key of the first page of builds as the Overview reads it. */
 export const overviewFoundationBuildsKey = (
 	organization: string,

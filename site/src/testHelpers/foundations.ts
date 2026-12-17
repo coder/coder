@@ -314,3 +314,81 @@ output "registry_token" {
 }
 `,
 };
+
+/** Plan #22 of the latest version, running on a provisioner. */
+export const MockFoundationRunningPlanBuild: TypesGen.FoundationBuild = {
+	...MockFoundationPlanBuild,
+	id: "test-foundation-build-22",
+	build_number: 22,
+	created_at: "2026-12-16T11:59:30Z",
+	updated_at: "2026-12-16T11:59:50Z",
+	last_heartbeat_at: "2026-12-16T11:59:50Z",
+	plan_summary: undefined,
+	plan_diff: undefined,
+	plan_review: undefined,
+	job: {
+		...MockFoundationPlanBuild.job,
+		id: "test-foundation-job-22",
+		input: { foundation_build_id: "test-foundation-build-22" },
+		status: "running",
+		created_at: "2026-12-16T11:59:30Z",
+		started_at: "2026-12-16T11:59:31Z",
+		completed_at: undefined,
+	},
+};
+
+/** Plans #40 to #16, a full first page of builds, newest first. */
+export const MockFoundationBuildsFirstPage: TypesGen.FoundationBuild[] =
+	Array.from({ length: 25 }, (_, index) => ({
+		...MockFoundationPlanBuild,
+		id: `test-foundation-build-${40 - index}`,
+		build_number: 40 - index,
+	}));
+
+/** Destroy plan #17, which can be applied. */
+export const MockFoundationDestroyPlanBuild: TypesGen.FoundationBuild = {
+	...MockFoundationPlanBuild,
+	id: "test-foundation-build-17",
+	build_number: 17,
+	plan_mode: "destroy",
+	foundation_version_id: MockFoundationFirstVersion.id,
+	foundation_version_name: MockFoundationFirstVersion.name,
+	job: {
+		...MockFoundationPlanBuild.job,
+		id: "test-foundation-job-17",
+		input: { foundation_build_id: "test-foundation-build-17" },
+	},
+	plan_summary: {
+		resource_changes: [
+			{ address: "kubernetes_namespace.workspaces", actions: ["delete"] },
+			{ address: "kubernetes_network_policy.egress", actions: ["delete"] },
+		],
+		output_changes: [
+			{
+				name: "namespace",
+				actions: ["delete"],
+				after_unknown: false,
+				sensitive: false,
+			},
+		],
+	},
+	plan_diff: [
+		"Terraform used the selected providers to generate the following execution",
+		"plan. Resource actions are indicated with the following symbols:",
+		"  - destroy",
+		"",
+		"Terraform will perform the following actions:",
+		"",
+		"  # kubernetes_namespace.workspaces will be destroyed",
+		'  - resource "kubernetes_namespace" "workspaces" {',
+		'      - id = "coder-workspaces" -> null',
+		"    }",
+		"",
+		"  # kubernetes_network_policy.egress will be destroyed",
+		'  - resource "kubernetes_network_policy" "egress" {',
+		'      - id = "coder-workspaces/workspace-egress" -> null',
+		"    }",
+		"",
+		"Plan: 0 to add, 0 to change, 2 to destroy.",
+	].join("\n"),
+};
