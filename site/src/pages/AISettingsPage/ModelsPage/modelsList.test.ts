@@ -139,7 +139,7 @@ describe("sortModels", () => {
 });
 
 describe("sortAIModels", () => {
-	it("orders models in one organization by provider type, then model ID", () => {
+	it("orders models in one organization by display name, then provider label", () => {
 		expect(
 			sortAIModels(
 				[mockAIModelTwoAgentConfigs, mockAIModelGPT5, mockAIModelClaude],

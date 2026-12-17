@@ -3850,7 +3850,7 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
-	/** Lists an organization's AI Governance models in one lifecycle state. */
+	/** Lists an organization's active AI Governance models. */
 	getAIModels = async (organizationId: string): Promise<TypesGen.AIModel[]> => {
 		const response = await this.axios.get<TypesGen.AIModel[]>(
 			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models`,

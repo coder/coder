@@ -314,6 +314,14 @@ export const mockAIModelPriceRemoved: AIModel = {
 	org_price_id: "org-price-removed",
 };
 
+export const mockAIModelConfigsDisabled: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-configs-disabled",
+	model: "gpt-4o-mini",
+	display_name: "GPT-4o mini",
+	coder_agents_configurations: [mockDisabledModel],
+};
+
 export const mockAIModelTwoAgentConfigs: AIModel = {
 	...mockAIModelGPT5,
 	id: "ai-model-two-agent-configs",

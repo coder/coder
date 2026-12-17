@@ -23,6 +23,7 @@ import {
 	MockAnthropicProviderState,
 	MockModelAIProviders,
 	MockOpenAIProviderState,
+	mockAIModelConfigsDisabled,
 	mockAIModelGPT5,
 	mockAIModelNoGateway,
 	mockClaude,
@@ -165,6 +166,7 @@ describe("ModelsPage", () => {
 		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
 			mockAIModelGPT5,
 			mockAIModelNoGateway,
+			mockAIModelConfigsDisabled,
 		]);
 		renderModelsPage(
 			"/ai/settings/models",
@@ -189,10 +191,14 @@ describe("ModelsPage", () => {
 		).toEqual(expect.arrayContaining(["AI Gateway", "Coder Agents"]));
 		// AI Gateway, then the Coder Agents configuration count.
 		expect((await cellTexts(/GPT-5/)).slice(-2)).toEqual(["Configured", "1"]);
-		expect((await cellTexts(/GPT-4o/)).slice(-2)).toEqual([
+		expect((await cellTexts(/GPT-4o \(no gateway\)/)).slice(-2)).toEqual([
 			"Not configured",
 			"1",
 		]);
+		// The name cell shows Default for the default configuration's model and
+		// Disabled when every configuration is disabled.
+		expect((await cellTexts(/GPT-5/))[0]).toContain("Default");
+		expect((await cellTexts(/GPT-4o mini/))[0]).toContain("Disabled");
 	});
 
 	it("lists Coder Agents models for organization admins without the AI Governance license", async () => {

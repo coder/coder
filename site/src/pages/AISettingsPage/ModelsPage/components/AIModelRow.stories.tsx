@@ -3,6 +3,7 @@ import { screen, userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockOrganization2 } from "#/testHelpers/entities";
 import {
+	mockAIModelConfigsDisabled,
 	mockAIModelGPT5,
 	mockAIModelNoGateway,
 	mockAIModelPriceRemoved,
@@ -48,6 +49,10 @@ export const ProviderDisabled: Story = {
 		await userEvent.hover(canvas.getByRole("button", { name: "Unavailable" }));
 		await screen.findByRole("tooltip");
 	},
+};
+
+export const ConfigurationsDisabled: Story = {
+	args: { model: mockAIModelConfigsDisabled },
 };
 
 export const NoGatewayConfig: Story = {

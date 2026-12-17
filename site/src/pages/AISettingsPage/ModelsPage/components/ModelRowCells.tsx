@@ -17,7 +17,7 @@ type ModelNameCellProps = {
 	providerType: string;
 	/** Icon configured on the model's provider, if any. */
 	providerIcon?: string;
-	/** Dims the icon and name of a model that is disabled or retired. */
+	/** Dims the icon and name of a disabled model. */
 	muted: boolean;
 	/** Badges shown after the name. */
 	badges?: React.ReactNode;
@@ -122,7 +122,7 @@ export const OrganizationCell: React.FC<{
 };
 
 type ModelCellTextProps = {
-	/** Dims the text of a model that is disabled or retired. */
+	/** Dims the text of a disabled model. */
 	muted: boolean;
 	title?: string;
 	className?: string;

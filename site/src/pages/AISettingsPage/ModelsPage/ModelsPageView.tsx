@@ -191,19 +191,6 @@ const AddModelDropdown: React.FC<AddModelDropdownProps> = ({
 	);
 };
 
-type EmptyState = {
-	message: string;
-	description: string;
-	/** Whether the empty state offers the Add model action. */
-	offersAddModel: boolean;
-};
-
-const EMPTY_STATE: EmptyState = {
-	message: "No models configured",
-	description: "Configured models will appear here.",
-	offersAddModel: true,
-};
-
 type ModelsTableContentProps = {
 	isLoading: boolean;
 	/** The list failed to load. The error is shown above the table. */
@@ -213,9 +200,7 @@ type ModelsTableContentProps = {
 	/** Models are configured, but none match the filter. */
 	noMatches: boolean;
 	showOrganizations: boolean;
-	/** What the table shows when the listed state has no models. */
-	emptyState: EmptyState;
-	/** Action offered when no models are configured, if emptyState offers it. */
+	/** Action offered when no models are configured. */
 	emptyCta: React.ReactNode;
 	/** The rows of the current page. */
 	children: React.ReactNode;
@@ -228,7 +213,6 @@ const ModelsTableContent: React.FC<ModelsTableContentProps> = ({
 	isEmpty,
 	noMatches,
 	showOrganizations,
-	emptyState,
 	emptyCta,
 	children,
 }) => {
@@ -241,9 +225,9 @@ const ModelsTableContent: React.FC<ModelsTableContentProps> = ({
 	if (isEmpty) {
 		return (
 			<TableEmpty
-				message={emptyState.message}
-				description={emptyState.description}
-				cta={emptyState.offersAddModel ? emptyCta : undefined}
+				message="No models configured"
+				description="Configured models will appear here."
+				cta={emptyCta}
 			/>
 		);
 	}
@@ -486,7 +470,6 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 						isEmpty={listing.totalCount === 0 && !organizationFilterMatchesNone}
 						noMatches={listing.filteredCount === 0}
 						showOrganizations={showOrganizations}
-						emptyState={EMPTY_STATE}
 						emptyCta={
 							addModelOrganization ? (
 								<AddModelDropdown

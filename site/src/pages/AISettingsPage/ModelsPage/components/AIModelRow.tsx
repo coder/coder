@@ -3,6 +3,7 @@ import type {
 	AIModelProvider,
 	Organization,
 } from "#/api/typesGenerated";
+import { Badge } from "#/components/Badge/Badge";
 import { TableCell, TableRow } from "#/components/Table/Table";
 import {
 	ModelCellPlaceholder,
@@ -40,6 +41,14 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 	organization,
 }) => {
 	const providerLabel = model.provider.display_name || model.provider.name;
+	const configurations = model.coder_agents_configurations;
+	// As in the member view: Default when one of the model's Coder Agents
+	// configurations is the default, Disabled when it has configurations and
+	// none of them is enabled.
+	const isDefault = configurations.some((config) => config.is_default);
+	const disabled =
+		configurations.length > 0 &&
+		configurations.every((config) => !config.enabled);
 	// The AI Gateway column reads an organization price as AI Gateway being
 	// configured. Removing an organization price records a row with every
 	// price null, so org_price_id stays set: check the prices instead.
@@ -52,7 +61,21 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 			<ModelNameCell
 				displayName={model.display_name || model.model}
 				providerType={model.provider.type}
-				muted={false}
+				muted={disabled}
+				badges={
+					<>
+						{isDefault && (
+							<Badge variant="default" className="shrink-0">
+								Default
+							</Badge>
+						)}
+						{disabled && (
+							<Badge variant="default" className="shrink-0">
+								Disabled
+							</Badge>
+						)}
+					</>
+				}
 				unavailableReason={unavailableReason(model.provider)}
 			/>
 			{organization && <OrganizationCell organization={organization} />}
@@ -62,20 +85,20 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 						{providerLabel} (deleted)
 					</ModelCellPlaceholder>
 				) : (
-					<ModelCellText muted={false} title={providerLabel}>
+					<ModelCellText muted={disabled} title={providerLabel}>
 						{providerLabel}
 					</ModelCellText>
 				)}
 			</TableCell>
 			<TableCell>
 				{hasOrganizationPrice ? (
-					<ModelCellText muted={false}>Configured</ModelCellText>
+					<ModelCellText muted={disabled}>Configured</ModelCellText>
 				) : (
 					<ModelCellPlaceholder>Not configured</ModelCellPlaceholder>
 				)}
 			</TableCell>
 			<TableCell>
-				<ModelCellText muted={false} className="tabular-nums">
+				<ModelCellText muted={disabled} className="tabular-nums">
 					{model.coder_agents_configurations.length}
 				</ModelCellText>
 			</TableCell>
