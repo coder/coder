@@ -905,9 +905,13 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 	ctx, wsNetConn := WebsocketNetConn(ctx, conn, websocket.MessageBinary)
 	defer wsNetConn.Close() // Also closes conn.
 
-	ctx = s.WSWatcher.Watch(ctx, s.Logger, conn)
-
-	agentConn, release, err := s.AgentProvider.AgentConn(ctx, appToken.AgentID)
+	// Nothing reads the websocket until the PTY is connected, so a liveness
+	// probe cannot see its pong during the dial and ends a slow but healthy
+	// dial after one probe interval plus the probe timeout. Bound the dial with
+	// its own deadline and start probing once the agent has answered.
+	dialCtx, cancelDial := context.WithTimeout(ctx, ptyAgentDialTimeout)
+	agentConn, release, err := s.AgentProvider.AgentConn(dialCtx, appToken.AgentID)
+	cancelDial()
 	if err != nil {
 		// A 101 response logs the request at debug, so log unreachable agents
 		// at warn here. Use s.Logger: Fields already has agent_id.
@@ -921,6 +925,8 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	log.Debug(ctx, "dialed workspace agent")
+
+	ctx = s.WSWatcher.Watch(ctx, s.Logger, conn)
 
 	// Pass through the client session ID to the agent via the header.
 	if clientSessionID != "" {
@@ -980,6 +986,10 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 // ptyStatusTimeout bounds how long closing a terminal websocket waits on the
 // agent to report whether the session's process exited.
 const ptyStatusTimeout = 5 * time.Second
+
+// ptyAgentDialTimeout bounds how long a terminal waits for the agent to
+// answer. It matches the cap on app proxy dials.
+const ptyAgentDialTimeout = time.Minute
 
 // ptyEOFConn calls onEOF once when the agent ends the stream, before the read
 // returns.

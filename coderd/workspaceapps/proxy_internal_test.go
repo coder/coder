@@ -4,16 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogjson"
@@ -21,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
+	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 	"github.com/coder/websocket"
@@ -164,14 +169,11 @@ func (unreachableAgentProvider) ServeHTTPDebug(http.ResponseWriter, *http.Reques
 
 func (unreachableAgentProvider) Close() error { return nil }
 
-func TestWorkspaceAgentPTY_AgentUnreachable(t *testing.T) {
-	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitShort)
+// servePTY serves workspaceAgentPTY for agentID and returns the websocket URL
+// of a new terminal session.
+func servePTY(t *testing.T, logger slog.Logger, agentID uuid.UUID, provider AgentProvider, watcher *httpapi.WSWatcher) string {
+	t.Helper()
 
-	logs := testutil.NewWaitBuffer()
-	logger := slog.Make(slogjson.Sink(logs)).Leveled(slog.LevelDebug)
-
-	agentID := uuid.New()
 	basePath := fmt.Sprintf("/api/v2/workspaceagents/%s/pty", agentID)
 	accessURL, err := url.Parse("http://coder.test")
 	require.NoError(t, err)
@@ -188,11 +190,8 @@ func TestWorkspaceAgentPTY_AgentUnreachable(t *testing.T) {
 			},
 			AgentID: agentID,
 		}},
-		AgentProvider: unreachableAgentProvider{fields: []slog.Field{
-			slog.F("agent_id", agentID),
-			slog.F("reason", "no_node"),
-		}},
-		WSWatcher: httpapi.NewWSWatcher(quartz.NewReal(), nil),
+		AgentProvider: provider,
+		WSWatcher:     watcher,
 	})
 	r := chi.NewRouter()
 	r.Use(tracing.StatusWriterMiddleware, tracing.Middleware(nil, tracing.DefaultRoutePatterns, "coderd"))
@@ -200,7 +199,22 @@ func TestWorkspaceAgentPTY_AgentUnreachable(t *testing.T) {
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 
-	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + basePath + "?reconnect=" + uuid.NewString()
+	return "ws" + strings.TrimPrefix(srv.URL, "http") + basePath + "?reconnect=" + uuid.NewString()
+}
+
+func TestWorkspaceAgentPTY_AgentUnreachable(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	logs := testutil.NewWaitBuffer()
+	logger := slog.Make(slogjson.Sink(logs)).Leveled(slog.LevelDebug)
+
+	agentID := uuid.New()
+	wsURL := servePTY(t, logger, agentID, unreachableAgentProvider{fields: []slog.Field{
+		slog.F("agent_id", agentID),
+		slog.F("reason", "no_node"),
+	}}, httpapi.NewWSWatcher(quartz.NewReal(), nil))
+
 	conn, _, err := websocket.Dial(ctx, wsURL, nil) //nolint:bodyclose // The response body is nil after a successful upgrade.
 	require.NoError(t, err)
 	defer conn.Close(websocket.StatusNormalClosure, "")
@@ -229,6 +243,99 @@ func TestWorkspaceAgentPTY_AgentUnreachable(t *testing.T) {
 		require.Equal(t, "no_node", entry.Fields["reason"])
 	}
 	require.True(t, found, "no agent is unreachable log line")
+}
+
+// pendingAgentProvider passes each AgentConn context to the test and waits
+// for the test to supply the connection or for the context to end.
+type pendingAgentProvider struct {
+	dials chan context.Context
+	conns chan workspacesdk.AgentConn
+}
+
+func (pendingAgentProvider) ReverseProxy(*url.URL, *url.URL, uuid.UUID, appurl.ApplicationURL, string) *httputil.ReverseProxy {
+	panic("unexpected ReverseProxy call")
+}
+
+func (p pendingAgentProvider) AgentConn(ctx context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+	select {
+	case p.dials <- ctx:
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+	select {
+	case conn := <-p.conns:
+		return conn, func() {}, nil
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+}
+
+func (pendingAgentProvider) ServeHTTPDebug(http.ResponseWriter, *http.Request) {}
+
+func (pendingAgentProvider) Close() error { return nil }
+
+// TestWorkspaceAgentPTY_AgentDial checks that the wait for the agent has its
+// own deadline and that liveness probing starts once the agent answers.
+// Nothing reads the websocket during the wait, so a probe running then cannot
+// see its pong and would end any dial longer than one probe interval plus the
+// probe timeout.
+func TestWorkspaceAgentPTY_AgentDial(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	mClock := quartz.NewMock(t)
+	tickerTrap := mClock.Trap().NewTicker("WSWatcher")
+	defer tickerTrap.Close()
+	probes := make(chan httpapi.ProbeResult, 1)
+	watcher := httpapi.NewWSWatcher(mClock, func(_ context.Context, r httpapi.ProbeResult) {
+		probes <- r
+	})
+	provider := pendingAgentProvider{
+		dials: make(chan context.Context, 1),
+		conns: make(chan workspacesdk.AgentConn, 1),
+	}
+	wsURL := servePTY(t, testutil.Logger(t), uuid.New(), provider, watcher)
+
+	conn, _, err := websocket.Dial(ctx, wsURL, nil) //nolint:bodyclose // The response body is nil after a successful upgrade.
+	require.NoError(t, err)
+	defer conn.Close(websocket.StatusNormalClosure, "")
+	// Read so the client answers pings.
+	clientData := make(chan []byte, 1)
+	go func() {
+		for {
+			_, b, err := conn.Read(ctx)
+			if err != nil {
+				return
+			}
+			clientData <- b
+		}
+	}()
+
+	dialCtx := testutil.RequireReceive(ctx, t, provider.dials)
+	deadline, ok := dialCtx.Deadline()
+	require.True(t, ok, "the agent dial has no deadline")
+	require.LessOrEqual(t, time.Until(deadline), ptyAgentDialTimeout)
+
+	ptyServer, ptyAgent := net.Pipe()
+	t.Cleanup(func() {
+		_ = ptyServer.Close()
+		_ = ptyAgent.Close()
+	})
+	agentConn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
+	agentConn.EXPECT().ReconnectingPTY(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(ptyServer, nil)
+	agentConn.EXPECT().ReconnectingPTYStatus(gomock.Any(), gomock.Any()).
+		Return(workspacesdk.ReconnectingPTYStatus{}, xerrors.New("unsupported")).AnyTimes()
+	testutil.RequireSend(ctx, t, provider.conns, workspacesdk.AgentConn(agentConn))
+
+	// The session copies agent output to the client.
+	_, err = ptyAgent.Write([]byte("ready"))
+	require.NoError(t, err)
+	require.Equal(t, []byte("ready"), testutil.RequireReceive(ctx, t, clientData))
+
+	tickerTrap.MustWait(ctx).MustRelease(ctx)
+	mClock.Advance(httpapi.HeartbeatInterval).MustWait(ctx)
+	require.Equal(t, httpapi.ProbeOK, testutil.RequireReceive(ctx, t, probes))
 }
 
 func Test_stripQueryParam(t *testing.T) {
