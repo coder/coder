@@ -25,6 +25,9 @@ type Capabilities struct {
 	// ReasoningEfforts lists the reasoning effort levels the model accepts by
 	// name, lowest first. It is empty when the data names no level.
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+	// DefaultReasoningEffort is the level the model runs at when a request
+	// names none. It is empty when the data gives none.
+	DefaultReasoningEffort string `json:"default_reasoning_effort,omitempty"`
 	// ThinkingBudget is set when the model takes a thinking token budget and
 	// no level name. Its Min is 0 when the model can turn thinking off.
 	ThinkingBudget *TokenRange `json:"thinking_budget,omitempty"`
