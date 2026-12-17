@@ -11,6 +11,8 @@ import { MockOrganization } from "#/testHelpers/entities";
 import {
 	foundationRoutePath,
 	MockFoundation,
+	MockFoundationApplyBuild,
+	MockFoundationDestroyPlanBuild,
 	MockFoundationPermissions,
 	MockFoundationPlanBuild,
 	MockFoundationPlanLogs,
@@ -26,7 +28,12 @@ import {
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import FoundationBuildPage from "./FoundationBuildPage";
 
-const renderPage = (builds: readonly FoundationBuild[]) => {
+const renderPage = (
+	builds: readonly FoundationBuild[],
+	{
+		foundationSegment = MockFoundation.name,
+	}: { foundationSegment?: string } = {},
+) => {
 	let buildReads = 0;
 	server.use(
 		http.get(foundationRoutePath, () => HttpResponse.json(MockFoundation)),
@@ -44,7 +51,7 @@ const renderPage = (builds: readonly FoundationBuild[]) => {
 		}),
 	);
 	const { router } = renderWithAuth(<FoundationLayout />, {
-		route: `/foundations/${MockOrganization.name}/${MockFoundation.name}/builds/${MockFoundationPlanBuild.build_number}`,
+		route: `/foundations/${MockOrganization.name}/${foundationSegment}/builds/${MockFoundationPlanBuild.build_number}`,
 		path: "/foundations/:organization/:foundation",
 		children: [
 			{ path: "builds/:buildNumber", element: <FoundationBuildPage /> },
@@ -167,6 +174,106 @@ describe("FoundationBuildPage", () => {
 			),
 		);
 		expect(requests).toEqual([expected]);
+	});
+
+	it("applies the plan and goes to the new build's page", async () => {
+		const requests: unknown[] = [];
+		const user = userEvent.setup();
+		const { router } = renderPage([MockFoundationPlanBuild]);
+		server.use(
+			http.post(`${foundationRoutePath}/apply`, async ({ request }) => {
+				requests.push(await request.json());
+				return HttpResponse.json(
+					{ ...MockFoundationApplyBuild, build_number: 15 },
+					{ status: 201 },
+				);
+			}),
+		);
+
+		await user.click(
+			await screen.findByRole("button", { name: "Apply this plan" }),
+		);
+		await user.click(
+			within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }),
+		);
+
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				`/foundations/${MockOrganization.name}/${MockFoundation.name}/builds/15`,
+			),
+		);
+		expect(requests).toEqual([{ plan_build_id: MockFoundationPlanBuild.id }]);
+	});
+
+	it("stays on the plan after a refusal, reads it again, and sends no second request", async () => {
+		let applyRequests = 0;
+		let readsAtRefusal: number | undefined;
+		const user = userEvent.setup();
+		const { router, buildReads } = renderPage([MockFoundationPlanBuild]);
+		server.use(
+			http.post(`${foundationRoutePath}/apply`, () => {
+				applyRequests++;
+				readsAtRefusal = buildReads();
+				return HttpResponse.json(
+					{ message: "The plan is stale." },
+					{ status: 409 },
+				);
+			}),
+		);
+		const planPath = `/foundations/${MockOrganization.name}/${MockFoundation.name}/builds/${MockFoundationPlanBuild.build_number}`;
+
+		await user.click(
+			await screen.findByRole("button", { name: "Apply this plan" }),
+		);
+		await user.click(
+			within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }),
+		);
+
+		await waitFor(() =>
+			expect(buildReads()).toBeGreaterThan(
+				readsAtRefusal ?? Number.POSITIVE_INFINITY,
+			),
+		);
+		expect(applyRequests).toBe(1);
+		expect(router.state.location.pathname).toBe(planPath);
+		expect(
+			within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }),
+		).toBeEnabled();
+	});
+
+	it("destroys once the foundation's name is typed, also on a URL by the foundation's ID", async () => {
+		const requests: unknown[] = [];
+		const user = userEvent.setup();
+		renderPage([MockFoundationDestroyPlanBuild], {
+			foundationSegment: MockFoundation.id,
+		});
+		server.use(
+			http.post(`${foundationRoutePath}/destroy`, async ({ request }) => {
+				requests.push(await request.json());
+				return HttpResponse.json(
+					{ ...MockFoundationApplyBuild, action: "destroy", build_number: 15 },
+					{ status: 201 },
+				);
+			}),
+		);
+
+		await user.click(await screen.findByRole("button", { name: "Destroy" }));
+		const dialog = within(screen.getByRole("dialog"));
+		await user.click(dialog.getByRole("button", { name: "Destroy" }));
+		await user.type(dialog.getByLabelText("Foundation name"), "wrong{Enter}");
+		expect(requests).toEqual([]);
+		await user.clear(dialog.getByLabelText("Foundation name"));
+		await user.type(
+			dialog.getByLabelText("Foundation name"),
+			MockFoundation.name,
+		);
+		await user.click(dialog.getByRole("button", { name: "Destroy" }));
+
+		await waitFor(() =>
+			expect(requests).toEqual([
+				{ plan_build_id: MockFoundationDestroyPlanBuild.id },
+			]),
+		);
 	});
 
 	it("opens the logs again after the last log when the stream of an active build closes", async () => {

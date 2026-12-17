@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import {
 	cancelFoundationBuild,
+	createFoundationApply,
+	createFoundationDestroy,
 	foundationBuild,
 	foundationVersion,
 	latestFoundationBuilds,
@@ -14,6 +17,7 @@ import { foundationBuildName } from "#/modules/foundations/foundationBuildName";
 import { canStartFoundationPlan } from "#/modules/foundations/foundationState";
 import { useFoundationBuildLogs } from "#/modules/foundations/useFoundationBuildLogs";
 import { useStartFoundationPlan } from "#/modules/foundations/useStartFoundationPlan";
+import { linkToFoundationBuild } from "#/modules/navigation";
 import { useFoundationLayoutContext } from "#/pages/FoundationPage/FoundationLayout";
 import { pageTitle } from "#/utils/page";
 import { foundationBuildTabs, selectedFoundationBuildTab } from "./buildTabs";
@@ -27,6 +31,7 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 	now = new Date(),
 }) => {
 	const queryClient = useQueryClient();
+	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const pickedTab = searchParams.get("tab");
 	const { buildNumber = "" } = useParams();
@@ -75,6 +80,13 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 		organization,
 		foundationName,
 	);
+	const applyMutation = useMutation(
+		createFoundationApply(queryClient, organization, foundationName),
+	);
+	const destroyMutation = useMutation(
+		createFoundationDestroy(queryClient, organization, foundationName),
+	);
+	const [isApplyDialogOpen, setIsApplyDialogOpen] = useState(false);
 
 	if (!build) {
 		return buildQuery.error ? (
@@ -95,6 +107,33 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 				},
 			},
 		);
+	};
+
+	const runMutation =
+		build.plan_mode === "destroy" ? destroyMutation : applyMutation;
+
+	const openApplyDialog = () => {
+		runMutation.reset();
+		setIsApplyDialogOpen(true);
+		void buildQuery.refetch();
+	};
+
+	const confirmApply = () => {
+		runMutation.mutate(build.id, {
+			onSuccess: (created) => {
+				setIsApplyDialogOpen(false);
+				navigate(
+					linkToFoundationBuild(
+						organization,
+						foundationName,
+						created.build_number,
+					),
+				);
+			},
+			onError: () => {
+				void buildQuery.refetch();
+			},
+		});
 	};
 
 	return (
@@ -131,6 +170,13 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 				onPlanAgain={() =>
 					startPlan(build.plan_mode ?? "normal", build.foundation_version_id)
 				}
+				canApplyFoundation={permissions.canApplyFoundation}
+				isApplyDialogOpen={isApplyDialogOpen}
+				isApplying={runMutation.isPending}
+				applyError={runMutation.error}
+				onOpenApplyDialog={openApplyDialog}
+				onCloseApplyDialog={() => setIsApplyDialogOpen(false)}
+				onConfirmApply={confirmApply}
 				now={now}
 			/>
 		</>

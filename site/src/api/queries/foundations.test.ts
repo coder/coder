@@ -7,12 +7,15 @@ import {
 } from "#/testHelpers/entities";
 import {
 	MockFoundation,
+	MockFoundationApplyBuild,
 	MockFoundationPlanBuild,
 	MockFoundationVersion,
 } from "#/testHelpers/foundations";
 import {
 	cancelFoundationBuild,
 	createFoundation,
+	createFoundationApply,
+	createFoundationDestroy,
 	createFoundationPlan,
 	deleteFoundation,
 	foundationBuildKey,
@@ -281,5 +284,34 @@ describe("foundation build mutations", () => {
 		]) {
 			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
 		}
+	});
+
+	it("invalidates the foundation and its builds only on an apply", async () => {
+		const queryClient = seededQueryClient();
+		vi.spyOn(API.experimental, "createFoundationApply").mockResolvedValue(
+			MockFoundationApplyBuild,
+		);
+
+		await new MutationObserver(
+			queryClient,
+			createFoundationApply(queryClient, organization, name),
+		).mutate(MockFoundationPlanBuild.id);
+
+		expectBuildsInvalidated(queryClient);
+	});
+
+	it("invalidates the foundation and its builds only on a destroy", async () => {
+		const queryClient = seededQueryClient();
+		vi.spyOn(API.experimental, "createFoundationDestroy").mockResolvedValue({
+			...MockFoundationApplyBuild,
+			action: "destroy",
+		});
+
+		await new MutationObserver(
+			queryClient,
+			createFoundationDestroy(queryClient, organization, name),
+		).mutate(MockFoundationPlanBuild.id);
+
+		expectBuildsInvalidated(queryClient);
 	});
 });

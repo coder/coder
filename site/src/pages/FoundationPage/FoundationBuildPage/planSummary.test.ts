@@ -26,7 +26,12 @@ describe("planCounts", () => {
 			{ address: "data.a.read", actions: ["read"] },
 		];
 
-		expect(planCounts(changes)).toEqual({ add: 3, change: 1, destroy: 3 });
+		expect(planCounts(changes)).toEqual({
+			add: 3,
+			change: 1,
+			destroy: 3,
+			resources: 5,
+		});
 	});
 });
 

@@ -20,6 +20,9 @@ type BuildActionsProps = {
 	canPlanAgain: boolean;
 	isPlanning: boolean;
 	onPlanAgain: () => void;
+	canApplyFoundation: boolean;
+	applyButtonRef: React.Ref<HTMLButtonElement>;
+	onOpenApplyDialog: () => void;
 };
 
 /** The buttons of a build's page; nothing when no action applies. */
@@ -36,6 +39,9 @@ export const BuildActions: React.FC<BuildActionsProps> = ({
 	canPlanAgain,
 	isPlanning,
 	onPlanAgain,
+	canApplyFoundation,
+	applyButtonRef,
+	onOpenApplyDialog,
 }) => {
 	const { status } = build.job;
 	const isPlan = build.action === "plan";
@@ -47,9 +53,16 @@ export const BuildActions: React.FC<BuildActionsProps> = ({
 		(status === "running" || status === "canceling");
 	const showPlanAgain =
 		canPlanAgain && isPlan && !isActiveFoundationBuild(build);
+	const showApply = canApplyFoundation && isPlan;
 	const plan = reviewedPlan?.data;
 
-	if (!showCancel && !showForceCancel && !showPlanAgain && !plan) {
+	if (
+		!showCancel &&
+		!showForceCancel &&
+		!showPlanAgain &&
+		!showApply &&
+		!plan
+	) {
 		return null;
 	}
 
@@ -87,6 +100,15 @@ export const BuildActions: React.FC<BuildActionsProps> = ({
 				<Button variant="outline" disabled={isPlanning} onClick={onPlanAgain}>
 					<Spinner loading={isPlanning} />
 					Plan again
+				</Button>
+			)}
+			{showApply && (
+				<Button
+					ref={applyButtonRef}
+					disabled={!build.plan_review?.can_apply}
+					onClick={onOpenApplyDialog}
+				>
+					{build.plan_mode === "destroy" ? "Destroy" : "Apply this plan"}
 				</Button>
 			)}
 		</div>

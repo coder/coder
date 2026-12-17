@@ -26,6 +26,7 @@ import { ApplyBanner } from "./ApplyBanner";
 import { failureStanding, resultStanding } from "./applyResult";
 import { BuildActions } from "./BuildActions";
 import type { FoundationBuildTab } from "./buildTabs";
+import { FoundationApplyDialog } from "./FoundationApplyDialog";
 import { FoundationBuildHeader } from "./FoundationBuildHeader";
 import { PlanBanner } from "./PlanBanner";
 import { PlanChanges } from "./PlanChanges";
@@ -57,6 +58,13 @@ type FoundationBuildPageViewProps = {
 	canPlanAgain: boolean;
 	isPlanning: boolean;
 	onPlanAgain: () => void;
+	canApplyFoundation: boolean;
+	isApplyDialogOpen: boolean;
+	isApplying: boolean;
+	applyError: unknown;
+	onOpenApplyDialog: () => void;
+	onCloseApplyDialog: () => void;
+	onConfirmApply: () => void;
 	now: Date;
 };
 
@@ -83,10 +91,18 @@ export const FoundationBuildPageView: React.FC<
 	canPlanAgain,
 	isPlanning,
 	onPlanAgain,
+	canApplyFoundation,
+	isApplyDialogOpen,
+	isApplying,
+	applyError,
+	onOpenApplyDialog,
+	onCloseApplyDialog,
+	onConfirmApply,
 	now,
 }) => {
 	const [isForceCancelOpen, setIsForceCancelOpen] = useState(false);
 	const forceCancelButtonRef = useRef<HTMLButtonElement>(null);
+	const applyButtonRef = useRef<HTMLButtonElement>(null);
 	const buildName = foundationBuildName(build);
 	const isActive = isActiveFoundationBuild(build);
 
@@ -114,6 +130,9 @@ export const FoundationBuildPageView: React.FC<
 						canPlanAgain={canPlanAgain}
 						isPlanning={isPlanning}
 						onPlanAgain={onPlanAgain}
+						canApplyFoundation={canApplyFoundation}
+						applyButtonRef={applyButtonRef}
+						onOpenApplyDialog={onOpenApplyDialog}
 					/>
 				}
 			/>
@@ -148,6 +167,22 @@ export const FoundationBuildPageView: React.FC<
 				logsFailed={logsFailed}
 				reviewedPlan={reviewedPlan}
 			/>
+
+			{canApplyFoundation && build.action === "plan" && (
+				<FoundationApplyDialog
+					plan={build}
+					foundationName={foundation.name}
+					isOpen={isApplyDialogOpen}
+					isPending={isApplying}
+					error={applyError}
+					onClose={onCloseApplyDialog}
+					onConfirm={onConfirmApply}
+					onCloseAutoFocus={(event) => {
+						event.preventDefault();
+						applyButtonRef.current?.focus();
+					}}
+				/>
+			)}
 
 			<ConfirmDialog
 				type="delete"

@@ -11,11 +11,13 @@ import type {
 	FoundationBuild,
 	FoundationPlanReview,
 } from "#/api/typesGenerated";
+import type { FoundationPermissions } from "#/modules/permissions/foundations";
 import FoundationLayout from "#/pages/FoundationPage/FoundationLayout";
 import {
 	MockOrganization,
 	MockUserMember,
 	MockUserOwner,
+	mockApiError,
 } from "#/testHelpers/entities";
 import {
 	foundationPermissionsKey,
@@ -64,6 +66,13 @@ const meta: Meta<typeof FoundationBuildPageView> = {
 		canPlanAgain: true,
 		isPlanning: false,
 		onPlanAgain: fn(),
+		canApplyFoundation: true,
+		isApplyDialogOpen: false,
+		isApplying: false,
+		applyError: undefined,
+		onOpenApplyDialog: fn(),
+		onCloseApplyDialog: fn(),
+		onConfirmApply: fn(),
 		now,
 	},
 	parameters: {
@@ -137,6 +146,43 @@ export const QueuedPlan: Story = {
 		},
 		tab: "logs",
 		logs: undefined,
+	},
+};
+
+export const BuildReadFailed: Story = {
+	args: {
+		build: MockFoundationRunningPlanBuild,
+		error: mockApiError({ message: "Unable to read the build." }),
+		tab: "logs",
+		logs: MockFoundationPlanLogs.slice(0, 4),
+	},
+};
+
+const mockNoPermissions: FoundationPermissions = {
+	canUpdateFoundation: false,
+	canApplyFoundation: false,
+	canDeleteFoundation: false,
+	canAttachFoundation: false,
+};
+
+export const WithoutPermissions: Story = {
+	args: {
+		build: MockFoundationRunningPlanBuild,
+		tab: "logs",
+		logs: MockFoundationPlanLogs.slice(0, 4),
+		canCancel: false,
+		canPlanAgain: false,
+		canApplyFoundation: false,
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: mockNoPermissions },
+			{
+				key: foundationBuildKey(organization, name, "14"),
+				data: MockFoundationPlanBuild,
+			},
+		],
 	},
 };
 
@@ -782,6 +828,7 @@ export const ReviewedPlanLoadError: Story = {
 	args: {
 		build: mockSucceededApply,
 		builds: [mockSucceededApply],
+		error: mockApiError({ message: "Unable to read the reviewed plan." }),
 		reviewedPlan: {
 			data: undefined,
 			error: new Error("Unable to read the reviewed plan."),
@@ -802,6 +849,57 @@ export const ReviewedPlanLoadError: Story = {
 		reactRouter: {
 			location: {
 				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+export const ApplyDialog: Story = {
+	args: {
+		build: MockFoundationPlanBuild,
+		logs: MockFoundationPlanLogs,
+		isApplyDialogOpen: true,
+	},
+};
+
+export const ApplyDialogRefused: Story = {
+	args: {
+		build: MockFoundationPlanBuild,
+		logs: MockFoundationPlanLogs,
+		isApplyDialogOpen: true,
+		applyError: mockApiError({
+			message: "The plan is stale.",
+			detail: "An apply or destroy finished after the plan ran.",
+		}),
+	},
+};
+
+export const ApplyDialogForStalePlan: Story = {
+	args: {
+		build: mockStalePlan,
+		logs: MockFoundationPlanLogs,
+		isApplyDialogOpen: true,
+	},
+};
+
+export const DestroyDialog: Story = {
+	args: {
+		build: MockFoundationDestroyPlanBuild,
+		logs: MockFoundationPlanLogs,
+		isApplyDialogOpen: true,
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "17"),
+				data: MockFoundationDestroyPlanBuild,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "17" },
 			},
 		},
 	},

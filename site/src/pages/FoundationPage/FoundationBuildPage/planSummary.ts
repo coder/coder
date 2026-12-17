@@ -5,7 +5,13 @@ import type {
 } from "#/api/typesGenerated";
 import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildStatus";
 
-type PlanCounts = { add: number; change: number; destroy: number };
+type PlanCounts = {
+	add: number;
+	change: number;
+	destroy: number;
+	/** The resources counted in any of the three. */
+	resources: number;
+};
 
 /**
  * Counts a plan's resource changes as Terraform counts them: a replace counts
@@ -14,16 +20,22 @@ type PlanCounts = { add: number; change: number; destroy: number };
 export const planCounts = (
 	changes: readonly FoundationResourceChange[],
 ): PlanCounts => {
-	const counts: PlanCounts = { add: 0, change: 0, destroy: 0 };
+	const counts: PlanCounts = { add: 0, change: 0, destroy: 0, resources: 0 };
 	for (const { actions } of changes) {
-		if (actions.includes("create")) {
+		const isCreate = actions.includes("create");
+		const isUpdate = actions.includes("update");
+		const isDelete = actions.includes("delete");
+		if (isCreate) {
 			counts.add++;
 		}
-		if (actions.includes("update")) {
+		if (isUpdate) {
 			counts.change++;
 		}
-		if (actions.includes("delete")) {
+		if (isDelete) {
 			counts.destroy++;
+		}
+		if (isCreate || isUpdate || isDelete) {
+			counts.resources++;
 		}
 	}
 	return counts;

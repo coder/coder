@@ -441,6 +441,7 @@ export const cancelFoundationBuild = (
 			invalidateFoundationBuilds(queryClient, organization, foundation),
 	});
 
+/** Starts a Plan and reads the foundation's build lists again. */
 export const createFoundationPlan = (
 	queryClient: QueryClient,
 	organization: string,
@@ -453,6 +454,36 @@ export const createFoundationPlan = (
 			queryClient.invalidateQueries({
 				queryKey: foundationBuildsKey(organization, foundation),
 			}),
+	});
+
+/** Starts an Apply of a reviewed Plan. */
+export const createFoundationApply = (
+	queryClient: QueryClient,
+	organization: string,
+	foundation: string,
+) =>
+	mutationOptions({
+		mutationFn: (planBuildId: string) =>
+			API.experimental.createFoundationApply(organization, foundation, {
+				plan_build_id: planBuildId,
+			}),
+		onSuccess: () =>
+			invalidateFoundationBuilds(queryClient, organization, foundation),
+	});
+
+/** Starts a Destroy of a reviewed destroy Plan. */
+export const createFoundationDestroy = (
+	queryClient: QueryClient,
+	organization: string,
+	foundation: string,
+) =>
+	mutationOptions({
+		mutationFn: (planBuildId: string) =>
+			API.experimental.createFoundationDestroy(organization, foundation, {
+				plan_build_id: planBuildId,
+			}),
+		onSuccess: () =>
+			invalidateFoundationBuilds(queryClient, organization, foundation),
 	});
 
 /**
