@@ -34,7 +34,7 @@ If any answer routes you away from the docs, refer to the [routing table](#routi
 4. Is it a detailed guide to what to do when the product fails or misbehaves?
    **Support KB (Pylon)**, not docs.
 
-   Common problems and their solutions can stay on the page for the task.
+   Common problems and their solutions can stay on the page for the task, and so can troubleshooting topics already in the docs.
 5. Is it about contributing to the Coder codebase or writing style?
    **GitHub** (or public Notion), not docs.
 6. Is it already documented by a third-party vendor (Terraform, AWS, Azure, GCP, and so on)?
@@ -412,8 +412,9 @@ Each entry includes the destination and the reason.
   Route to the support knowledge base (Pylon).
   Troubleshooting documentation is primarily owned by Support, with Docs as secondary owner where needed.
 
-  The docs can still cover common problems and their solutions on the page for the task.
-  A detailed guide organized by symptom, cause, action, and workaround belongs in the KB.
+  The docs can still cover common problems and their solutions on the page for the task, and troubleshooting topics already in the docs can stay.
+  Copy every troubleshooting topic in the docs to the KB as well, as a draft for Support, which decides what the KB publishes.
+  A new detailed guide organized by symptom, cause, action, and workaround starts in the KB.
   The troubleshooting section of [Get started](../get-started/index.md) is a one-time exception and stays in the docs.
 
   *Why:* The docs explain how the product works and how to use it.
@@ -481,10 +482,10 @@ When content doesn't belong in the docs, here's where it goes.
 These items have been agreed in principle but the mechanics are still under investigation.
 Update this section as they land.
 
-- **In-docs troubleshooting migration.**
-  Audits the existing `## Troubleshooting` sections and dedicated troubleshooting pages under `docs/`, rewrites them for KB voice, and uploads them via the Pylon API.
-  Until that work lands, link out to the relevant Pylon article from the page body.
-  If no Pylon article exists yet, leave the existing inline troubleshooting in place rather than removing it.
+- **In-docs troubleshooting copy to the KB.**
+  Copies the existing `## Troubleshooting` sections and dedicated troubleshooting pages under `docs/` to the KB through the Pylon API, rewritten for KB voice, as drafts for Support.
+  The topics stay in the docs.
+  Where a Pylon article exists, link to it from the page body.
   Common problems and their solutions stay on the page for the task, as [What does not belong in the docs](#what-does-not-belong-in-the-docs) describes.
 - **Pylon KB widget implementation.**
   The direction is decided (embedded widget surfacing relevant KB articles per page or section).

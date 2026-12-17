@@ -316,9 +316,26 @@ The persona names are vocabulary for writers planning a page.
 They don't appear in published prose.
 Inside a page, name the audience by the role the reader recognizes from their own work (`developer`, `template author`, `Coder deployment administrator`).
 
+The persona names and definitions on this page match Coder's internal persona definitions, which product and design maintain.
+The sponsor persona is Steven the Sponsor, not Steve.
+Where this page differs from the internal definitions, the internal definitions win until this page is updated.
+
 ### Primary personas
 
 These personas cover the audiences most Coder docs pages serve.
+
+Each primary persona brings knowledge that a page can assume.
+The table also covers AI agents, which read the docs on behalf of users.
+A page assumes what's in the **Assume** column without explaining it, links to an outside source for the **Link** column, and teaches the **Explain** column.
+It never relies on anything in the **Don't assume** column.
+
+| Reader                       | Assume                                                                                                              | Link                                                          | Explain                                                                                          | Don't assume                                                                |
+|------------------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------|--------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
+| Dave the Developer           | Git, an IDE, the command line, their own language toolchain                                                         | SSH configuration, dev containers                             | The Coder concepts they use: workspaces, templates as a user sees them, ports, IDE connections   | Kubernetes, Terraform, Coder administration, networking                     |
+| Ada the Infrastructure Admin | Kubernetes, Helm, their cloud provider, TLS, DNS, and load balancers, identity providers and SSO, PostgreSQL basics | Provider-specific setup, such as a managed Kubernetes service | Coder architecture, provisioners, the control plane's network requirements, Coder settings       |                                                                             |
+| Perry the Platform Engineer  | Terraform, containers, Kubernetes basics, CI/CD, infrastructure as code                                             | Advanced Terraform patterns, provider documentation           | Template structure, the Coder Terraform provider, agents and modules, parameters, AI agent setup |                                                                             |
+| Steven the Sponsor           | Business outcomes, security and compliance vocabulary                                                               |                                                               | What Coder does for their organization, in outcomes and capabilities                             | The CLI, Terraform, Kubernetes. A page for Steven requires no hands-on work |
+| AI agents reading for a user | Parsing structured output, following exact procedures                                                               |                                                               |                                                                                                  | Visuals. Agents need explicit instructions and exact commands and values    |
 
 #### Perry the Platform Engineer
 
@@ -362,6 +379,11 @@ Their success metric is uptime, so they trust proven, well-documented configurat
 Steven is the CTO.
 They approve the Coder purchase and stay close enough to the architecture to ask sharp questions, but they no longer write code.
 They need overview pages that explain what Coder is, how it fits the existing stack, what it costs, and what its security and compliance posture looks like.
+
+One Why Coder? page, at the start of the docs sidebar, is written for Steven and may explain why an organization chooses Coder.
+It's the only page that makes the case for Coder.
+Every other page assumes the reader has already chosen Coder, and return-on-investment and evaluation content for Steven stays factual.
+The Why Coder? page still follows the rest of this guide.
 
 *Coder surface:* architecture overviews, why-Coder framing, pricing and licensing, security and compliance summaries, release notes, success-metric dashboards.
 
@@ -417,6 +439,25 @@ They aren't the platform owner.
 They run their team inside the guardrails Perry or Ada set up.
 
 *Coder surface:* groups, group memberships, group-owned secrets, group-scoped templates, group audit logs.
+
+#### Olivia the Observability Engineer
+
+Olivia runs the telemetry pipeline that carries logs, metrics, and traces to the security, observability, and data warehouse tools across the company.
+They aren't a Coder administrator: Ada or Perry configures Coder, and Olivia tells them where to send its records and in what format.
+They need docs for what a Coder deployment emits, the schemas it uses, how to route sensitive streams separately from general logs, and what happens to records when a destination is down.
+
+*Coder surface:* metrics, logs, traces, and audit records that a deployment emits, and the settings that send them to collectors, the SIEM, and the data warehouse.
+
+#### Audrey the Auditor
+
+Audrey leads IT audit and controls testing in internal audit or governance, risk, and compliance, outside engineering.
+They test whether the controls over systems, access, and change operated during a period, and they work by sampling users, AI agents, and changes.
+They need docs that show how to export complete, timestamped evidence: who and what has access, who approved it, and which actions a person or an agent took.
+
+*Coder surface:* audit logs, users, service accounts and AI agent identities, roles and group assignments, exports used as audit evidence.
+
+Coder's internal persona definitions also list Trevor the Trader and Theo the Tinkerer, which are still in draft.
+Do not target them until they are defined.
 
 ## Learn more
 
