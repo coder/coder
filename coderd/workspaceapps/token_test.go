@@ -355,7 +355,9 @@ func Test_AppSignInPayload(t *testing.T) {
 		// Valid until 30s past expiry to allow for clock skew, and no longer.
 		require.NoError(t, payload.Validate(jwt.Expected{Time: now.Add(59 * time.Second)}))
 		require.Error(t, payload.Validate(jwt.Expected{Time: now.Add(61 * time.Second)}))
-		require.Error(t, payload.Validate(jwt.Expected{Time: now.Add(-31 * time.Second)}))
+		// Valid from 90s before minting, for a server whose clock is behind.
+		require.NoError(t, payload.Validate(jwt.Expected{Time: now.Add(-89 * time.Second)}))
+		require.Error(t, payload.Validate(jwt.Expected{Time: now.Add(-91 * time.Second)}))
 
 		payload.ID = ""
 		require.Error(t, payload.Validate(jwt.Expected{Time: now}))
