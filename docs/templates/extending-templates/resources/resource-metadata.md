@@ -9,15 +9,15 @@ You can use `coder_metadata` to show Terraform resource attributes like these:
 
 - Compute resources
 - IP addresses
-- [Secrets](../../admin/security/secrets.md#display-secrets)
+- [Secrets](../../../admin/security/secrets.md#display-secrets)
 - Important file paths
 
-![ui](../../images/admin/templates/coder-metadata-ui.png)
+![ui](../../../images/admin/templates/coder-metadata-ui.png)
 
 > [!NOTE]
 > Coder automatically generates the <code>type</code> metadata.
 
-You can also present automatically updating, dynamic values with [agent metadata](./agent-metadata.md).
+You can also present automatically updating, dynamic values with [agent metadata](../agents/agent-metadata.md).
 
 ## Example
 
@@ -108,5 +108,5 @@ You can see more information on how to use the builtin icons [here](./icons.md).
 
 ## Up next
 
-- [Secrets](../../admin/security/secrets.md)
-- [Agent metadata](./agent-metadata.md)
+- [Secrets](../../../admin/security/secrets.md)
+- [Agent metadata](../agents/agent-metadata.md)

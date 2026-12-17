@@ -180,7 +180,7 @@ Refer to the [`coder_script` resource](https://registry.terraform.io/providers/c
 ### `coder_script_order`
 
 The Terraform data source that declares dependencies between startup or shutdown scripts within one workspace agent or dev container sub-agent.
-Refer to [Order startup and shutdown scripts](../templates/extending-templates/script-ordering.md).
+Refer to [Order startup and shutdown scripts](../templates/extending-templates/agents/script-ordering.md).
 
 ### `coderd`
 
@@ -262,7 +262,7 @@ Refer to [Dev containers](../templates/extending-templates/devcontainers.md).
 
 A field on `coder_agent` that toggles the built-in agent apps, such as `vscode`, `vscode_insiders`, `web_terminal`, `ssh_helper`, and `port_forwarding_helper`.
 The enabled apps appear as buttons in the row on the workspace page.
-Refer to [Web IDEs](../templates/extending-templates/web-ides.md).
+Refer to [Web IDEs](../templates/extending-templates/apps/web-ides.md).
 
 ### Dormancy
 
@@ -295,7 +295,7 @@ Refer to [Envbuilder](../admin/integrations/devcontainers/envbuilder/index.md) a
 ### Ephemeral resource
 
 A resource that is destroyed when the workspace stops and recreated on the next start.
-Refer to [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Refer to [Resource persistence](../templates/extending-templates/resources/resource-persistence.md).
 
 ### External authentication
 
@@ -425,7 +425,7 @@ A supporting resource, such as a disk or network object, that a computational re
 ### Persistent resource
 
 A resource that stays provisioned when the workspace stops, so its state survives a restart.
-Refer to [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Refer to [Resource persistence](../templates/extending-templates/resources/resource-persistence.md).
 
 ### Personal access token
 
@@ -496,7 +496,7 @@ Refer to [Releases](./releases.md).
 ### Resource
 
 Any Terraform resource created by a template build, whether or not it runs a workspace agent.
-Refer to [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Refer to [Resource persistence](../templates/extending-templates/resources/resource-persistence.md).
 
 ### Resource quota
 
@@ -596,7 +596,7 @@ Refer to [Templates](../templates/index.md).
 ### Template hardening
 
 Terraform patterns, such as `prevent_destroy` and `ignore_changes`, that protect persistent resources from accidental destruction.
-Refer to [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Refer to [Resource persistence](../templates/extending-templates/resources/resource-persistence.md).
 
 ### Template usage insights
 
@@ -647,7 +647,7 @@ Refer to [Workspace scheduling](../workspaces/manage/schedule.md).
 
 A record of the processes executed inside workspaces.
 This is a Premium feature.
-Refer to [Process logging](../templates/extending-templates/process-logging.md).
+Refer to [Process logging](../templates/extending-templates/agents/process-logging.md).
 
 ### Workspace proxy
 

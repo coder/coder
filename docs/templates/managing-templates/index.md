@@ -1,5 +1,5 @@
 ---
-title: Work with templates
+title: Manage templates
 description: Learn how to edit, version, and manage Coder templates, along with recommended best practices.
 ---
 
@@ -11,7 +11,7 @@ The [Template Admin](../../admin/users/groups-roles.md#roles) role (and above) c
 End users, like developers, create workspaces from them.
 Templates can also be [managed with git](./change-management.md), allowing any developer to propose changes to a template.
 
-You can give different users and groups access to templates with [role-based access control](../template-permissions.md).
+You can give different users and groups access to templates with [role-based access control](template-permissions.md).
 
 <a id="creating-templates"></a>
 
@@ -115,7 +115,7 @@ Attributes such as a volume name, a disk name, or an instance name usually force
 Labels, tags, and environment variables usually don't.
 
 If a resource would be replaced, reference an immutable identifier instead, such as `data.coder_workspace.me.id`.
-Refer to [Resource persistence](../extending-templates/resource-persistence.md) for the full set of practices.
+Refer to [Resource persistence](../extending-templates/resources/resource-persistence.md) for the full set of practices.
 
 ### Enable renaming for a template
 

@@ -166,7 +166,7 @@ resource "coder_agent" "main" {
 
 Because Docker runs on the same machine as the control plane, the Docker provider doesn't need credentials.
 If your workspaces run on a remote host or a cloud platform, the provider for that platform needs credentials.
-Refer to [Provider authentication](./extending-templates/provider-authentication.md).
+Refer to [Provider authentication](./extending-templates/auth/provider-authentication.md).
 
 This template's agent also runs a startup script, sets environment variables, and provides metadata.
 
@@ -183,7 +183,7 @@ This template's agent also runs a startup script, sets environment variables, an
     The `coder_workspace_owner` data source supplies the owner's name and email for these environment variables.
     This way, the owner can make git commits immediately without any manual configuration.
 
-- [`metadata`](./extending-templates/agent-metadata.md) blocks
+- [`metadata`](./extending-templates/agents/agent-metadata.md) blocks
 
   - Your template can use metadata to show information to the workspace owner Coder displays this metadata in the Coder dashboard.
 
@@ -255,7 +255,7 @@ resource "docker_volume" "home_volume" {
 }
 ```
 
-For details, see [Resource persistence](./extending-templates/resource-persistence.md).
+For details, see [Resource persistence](./extending-templates/resources/resource-persistence.md).
 
 ## 6. Set up the Docker container
 

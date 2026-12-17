@@ -46,7 +46,7 @@
 		},
 		{
 			"title": "Docker in workspaces",
-			"href": "/templates/extending-templates/docker-in-workspaces"
+			"href": "/templates/extending-templates/containers/docker-in-workspaces"
 		},
 		{
 			"title": "Reset a password",

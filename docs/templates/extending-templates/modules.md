@@ -143,7 +143,7 @@ claude plugin marketplace add coder/skills
 claude plugin install coder-workspace-status@coder-skills
 ```
 
-To control the order in which scripts run, refer to [Script ordering](./script-ordering.md).
+To control the order in which scripts run, refer to [Script ordering](./agents/script-ordering.md).
 For what the plugin shows, refer to [Show workspace status in Claude Code](../../workspaces/cli-tools/claude-code.md#show-workspace-status-in-claude-code).
 
 ## Module caching

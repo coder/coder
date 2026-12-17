@@ -134,7 +134,7 @@ Kernel isolation gives each workspace its own kernel, or a kernel in user space,
 | [Kata Containers](https://katacontainers.io/)                                       | Each Pod runs in a small VM with its own kernel, with a hypervisor such as QEMU or Cloud Hypervisor.                               | Needs bare metal or nested virtualization, which many managed nodes don't have. Uses more memory for each Pod.                            |
 | [Nitro Sandboxes](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing.html) | Each Pod runs in its own Firecracker VM on the AWS Nitro hypervisor, with the `isolated-sandbox` RuntimeClass.                     | EKS only. Built into EKS Auto Mode; managed node groups need a custom Amazon Machine Image (AMI). No GPUs, and a fixed size for each Pod. |
 
-[Sysbox](../../templates/extending-templates/docker-in-workspaces.md#sysbox-container-runtime) isn't kernel isolation.
+[Sysbox](../../templates/extending-templates/containers/docker-in-workspaces.md#sysbox-container-runtime) isn't kernel isolation.
 It runs Docker and systemd in the workspace without a privileged container, by mapping root in the workspace to an unprivileged user on the node, but every system call still goes to the node's kernel.
 Use it when agents need Docker, and add gVisor or Kata if they also need kernel isolation.
 For what its user namespaces cover, refer to [Sysbox security](https://github.com/nestybox/sysbox/blob/master/docs/user-guide/security.md).
@@ -157,7 +157,7 @@ The RuntimeClass name is whatever the cluster administrator created, such as `gv
 To let users pick a runtime, set `runtime_class_name` from a [parameter](../../templates/extending-templates/parameters/index.md).
 To run sandboxed Pods on their own nodes, add a node selector and a [toleration](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/) for a tainted node pool.
 
-[Workspace process logging](../../templates/extending-templates/process-logging.md) runs a privileged eBPF sidecar in the workspace Pod.
+[Workspace process logging](../../templates/extending-templates/agents/process-logging.md) runs a privileged eBPF sidecar in the workspace Pod.
 With gVisor, Kata, or Nitro Sandboxes, that sidecar runs inside the sandbox too, so test process logging with your runtime before you rely on it.
 
 Examples and references:
@@ -445,14 +445,14 @@ Logs show what it did, so you can tell whether the limits worked.
 | Method                                                                              | Provided by   | What it records                                             |
 |-------------------------------------------------------------------------------------|---------------|-------------------------------------------------------------|
 | [AI Gateway audit](../capture/ai-sessions.md)                                       | Coder Premium | Prompts, tool calls, and token use for each model request.  |
-| [Workspace process logging](../../templates/extending-templates/process-logging.md) | Coder Premium | Each process started in the workspace container, with eBPF. |
+| [Workspace process logging](../../templates/extending-templates/agents/process-logging.md) | Coder Premium | Each process started in the workspace container, with eBPF. |
 | [Connection logs](../../admin/monitoring/connection-logs.md)                        | Coder Premium | SSH, app, and port-forward sessions into the workspace.     |
 | [Audit logs](../../admin/security/audit-logs.md)                                    | Coder Premium | Changes to templates, workspaces, users, and tokens.        |
 
 ## Learn more
 
 - [AI agent security has to be layered](https://coder.com/blog/ai-agent-security-has-to-be-layered)
-- [Docker in workspaces](../../templates/extending-templates/docker-in-workspaces.md)
+- [Docker in workspaces](../../templates/extending-templates/containers/docker-in-workspaces.md)
 - [Template optimization for Coder Agents](../../coder-agents/platform-controls/template-optimization.md)
 - [AI Gateway](../connect/ai-gateway.md)
 - [Agent Relay](../../agent-relay/index.md)

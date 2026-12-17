@@ -7,7 +7,7 @@ Use [RStudio Server](https://posit.co/products/open-source/rstudio-server/) to w
 When your template includes it, RStudio appears as a button on the workspace page.
 To open it, select its button.
 
-If your workspace page has no RStudio button, ask your template administrator to add it by following [RStudio](../../../../templates/extending-templates/web-ides.md#rstudio).
+If your workspace page has no RStudio button, ask your template administrator to add it by following [RStudio](../../../../templates/extending-templates/apps/web-ides.md#rstudio).
 
 ![RStudio in Coder](../../../../images/rstudio-port-forward.png)
 

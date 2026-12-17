@@ -16,7 +16,7 @@ Coder doesn't show a persistence indicator, so check your workspace:
 
 - Read the template description, which often says what persists.
 - On the workspace page, open the **Resources** panel and select a resource.
-  Templates can label volumes with [resource metadata](../../templates/extending-templates/resource-metadata.md), such as the directory that a volume holds.
+  Templates can label volumes with [resource metadata](../../templates/extending-templates/resources/resource-metadata.md), such as the directory that a volume holds.
 - In the workspace, list the mounted volumes:
 
 <div class="tabs">
@@ -59,7 +59,7 @@ To keep a tool after a restart, install it in one of these places:
 - From your dotfiles install script, or from the `~/personalize` script if your template runs it, so it reinstalls on every start.
   Refer to [Dotfiles](../personalize/dotfiles.md).
 - In the workspace image.
-  Ask your template administrator to add it, as described in [Resource persistence](../../templates/extending-templates/resource-persistence.md).
+  Ask your template administrator to add it, as described in [Resource persistence](../../templates/extending-templates/resources/resource-persistence.md).
 
 Tools that you install with `apt` or into `/usr/local` disappear on restart unless the image includes them.
 

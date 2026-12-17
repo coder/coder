@@ -444,7 +444,7 @@ Expire every token that the incident might cover, as in [Expire leaked tokens](#
 ### 3. Stop the workspaces
 
 Stopping a workspace runs the template's stop transition.
-In templates that follow the [resource persistence](../../templates/extending-templates/resource-persistence.md) pattern, stop removes the compute and keeps the persistent storage.
+In templates that follow the [resource persistence](../../templates/extending-templates/resources/resource-persistence.md) pattern, stop removes the compute and keeps the persistent storage.
 When the compute is gone, every open session to it ends, including direct ones.
 
 <div class="tabs">

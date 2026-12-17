@@ -3,7 +3,7 @@ title: Workspace startup coordination usage
 description: Declare units and dependencies with coder exp sync to coordinate your workspace startup scripts.
 ---
 
-For dependencies between whole startup or shutdown scripts, use [declarative script ordering](../extending-templates/script-ordering.md) instead of `coder exp sync`.
+For dependencies between whole startup or shutdown scripts, use [declarative script ordering](../script-ordering.md) instead of `coder exp sync`.
 
 > [!NOTE]
 > The `coder exp sync` commands are experimental and might change without notice.
@@ -124,7 +124,7 @@ Before rolling out to all users:
 3. Verify all units reach "completed" status using `coder exp sync list`
 4. Test workspace functionality
 
-Once you're satisfied, [promote the new template version](../../reference/cli/templates/versions/promote.md).
+Once you're satisfied, [promote the new template version](../../../../reference/cli/templates/versions/promote.md).
 
 ### Handle missing CLI gracefully
 

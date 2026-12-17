@@ -5,7 +5,7 @@ description: Connect to a graphical desktop in your Coder workspace with RDP, Am
 
 Connect to a graphical desktop in your workspace from a desktop client or from your browser.
 Which methods you can use depends on your template.
-If you need a method that your workspace doesn't offer, ask your template administrator to add it, as described in [Remote desktops in templates](../../templates/extending-templates/remote-desktops.md).
+If you need a method that your workspace doesn't offer, ask your template administrator to add it, as described in [Remote desktops in templates](../../templates/extending-templates/apps/remote-desktops.md).
 
 To give a Coder Agents chat a virtual desktop, refer to [Virtual desktop](../../coder-agents/platform-controls/virtual-desktop.md).
 

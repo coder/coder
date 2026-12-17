@@ -21,7 +21,7 @@ The template decides which resources persist.
 Files that you keep on a persistent resource, such as a home volume, survive a restart, and files elsewhere don't.
 To find out which directories persist in your workspace, refer to [Use CLI tools in your workspace](./cli-tools/index.md).
 
-Template administrators can learn more about resource configuration in [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Template administrators can learn more about resource configuration in [Resource persistence](../templates/extending-templates/resources/resource-persistence.md).
 
 <a id="workspace-states"></a>
 
@@ -68,7 +68,7 @@ The workspace's computational resources start the agent process, which opens con
 
 Once started, the Coder agent runs your workspace startup scripts.
 These can configure tools, service connections, or personalization with [dotfiles](./personalize/dotfiles.md).
-For complex initialization with multiple dependent scripts, refer to [Workspace startup coordination](../templates/startup-coordination/index.md).
+For complex initialization with multiple dependent scripts, refer to [Workspace startup coordination](../templates/extending-templates/agents/startup-coordination/index.md).
 
 Once these steps complete, your workspace is in the `running` status.
 You can [connect to it](./access/index.md), [stop it](./manage/start-stop-restart.md) when you're away, or [delete it](./manage/rename-or-delete.md) once it's no longer in use.

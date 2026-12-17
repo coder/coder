@@ -5,12 +5,8 @@ children:
     path: ./creating-templates.md
   - title: Write a template from scratch
     path: ./template-from-scratch.md
-  - folder: managing-templates
   - folder: extending-templates
-  - title: Open in Coder
-    path: ./open-in-coder.md
-  - title: Permissions
-    path: ./template-permissions.md
+  - folder: managing-templates
   - title: Test templates through CI/CD
     path: ./testing-templates.md
   - title: Troubleshoot templates

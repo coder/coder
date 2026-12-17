@@ -131,7 +131,7 @@ The Coder Registry has starting points for [AWS](https://registry.coder.com/temp
 
 The control plane runs Terraform with its built-in provisioners by default.
 If different regions or accounts need separate credentials or network access, run [external provisioners](../../operate/provisioners/index.md) in each one and route templates to them with provisioner tags.
-Give provisioners cloud credentials through the environment they run in, as described in [Provider authentication](../../../templates/extending-templates/provider-authentication.md).
+Give provisioners cloud credentials through the environment they run in, as described in [Provider authentication](../../../templates/extending-templates/auth/provider-authentication.md).
 
 ### Recreate environment classes
 
@@ -179,14 +179,14 @@ data "coder_workspace_preset" "payments_api" {
 ```
 
 If a project needs different infrastructure, such as GPUs or a separate network, create a separate template for it.
-Use [template permissions](../../../templates/template-permissions.md) (Premium) to limit who can use each template, as Ona project sharing does.
+Use [template permissions](../../../templates/managing-templates/template-permissions.md) (Premium) to limit who can use each template, as Ona project sharing does.
 
 ### Keep data across restarts
 
 Ona environments keep their disk across stops and starts.
 In Coder, what persists depends on the template.
 Many templates keep the home directory on a persistent volume and recreate compute on each start.
-Refer to [Resource persistence](../../../templates/extending-templates/resource-persistence.md) to choose what to keep.
+Refer to [Resource persistence](../../../templates/extending-templates/resources/resource-persistence.md) to choose what to keep.
 
 ## Bring your Dev Container configuration
 
@@ -298,7 +298,7 @@ Recreate each Ona policy in your inventory with the matching Coder setting.
 | [Maximum environment lifetime](https://ona.com/docs/ona/organizations/policies/environment-lifetime) | [Autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) (Premium)                                                                                                    |
 | [Archive timing and auto-delete](https://ona.com/docs/ona/environments/archive-auto-delete)          | [Dormancy threshold](../../../templates/managing-templates/schedule.md#dormancy-threshold) and [dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-auto-deletion) (Premium) |
 | Environment limits                                                                                   | [Quotas](../../../admin/users/quotas.md) (Premium), which limit workspaces by a per-group budget                                                                                                            |
-| Project creation                                                                                     | [Template permissions](../../../templates/template-permissions.md) and [roles](../../../admin/users/groups-roles.md) (Premium)                                                                              |
+| Project creation                                                                                     | [Template permissions](../../../templates/managing-templates/template-permissions.md) and [roles](../../../admin/users/groups-roles.md) (Premium)                                                                              |
 | Editor restrictions                                                                                  | The IDE apps and modules that you include in each template                                                                                                                                                  |
 | Port sharing                                                                                         | [Maximum port sharing level](../../../admin/networking/port-forwarding.md#configure-maximum-port-sharing-level) (Premium)                                                                                   |
 | Default image                                                                                        | The base image or default `devcontainer.json` in each template                                                                                                                                              |
@@ -320,7 +320,7 @@ Developers can keep their Ona dotfiles repository.
 Ona and Coder both clone the repository and run the first install script they find, such as `install.sh`, `bootstrap.sh`, or `setup.sh`.
 Add the [dotfiles module](https://registry.coder.com/modules/coder/dotfiles) to your templates, then refer developers to [Dotfiles](../../../workspaces/personalize/dotfiles.md).
 
-If your repositories have a "Build with Ona" README button, replace it with an [Open in Coder](../../../templates/open-in-coder.md) link.
+If your repositories have a "Build with Ona" README button, replace it with an [Open in Coder](../../../templates/managing-templates/open-in-coder.md) link.
 
 ## Move agent workloads
 

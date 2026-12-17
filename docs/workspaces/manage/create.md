@@ -164,7 +164,7 @@ First, Coder shows a **Warning: Automatic workspace creation** dialog that lists
 Select **Confirm and create** only if you trust the link.
 If the template needs an external authentication provider that you haven't connected, Coder turns off automatic creation and shows the form instead.
 
-To learn how to build these links, refer to [Open in Coder](../../templates/open-in-coder.md).
+To learn how to build these links, refer to [Open in Coder](../../templates/managing-templates/open-in-coder.md).
 
 ## `coder create` flags
 

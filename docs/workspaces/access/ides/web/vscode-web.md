@@ -10,7 +10,7 @@ To open it, select its button.
 
 For how VS Code Web differs from code-server, refer to [code-server](./code-server.md).
 
-If your workspace page has no VS Code Web button, ask your template administrator to add it by following [VS Code Web](../../../../templates/extending-templates/web-ides.md#vs-code-web).
+If your workspace page has no VS Code Web button, ask your template administrator to add it by following [VS Code Web](../../../../templates/extending-templates/apps/web-ides.md#vs-code-web).
 
 ![VS Code Web in Coder](../../../../images/vscode-web.gif)
 

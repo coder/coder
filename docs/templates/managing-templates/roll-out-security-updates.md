@@ -241,7 +241,7 @@ Update these separately:
   A copy of a certificate bundle or a tool installed under the home directory, such as in a language virtual environment, keeps the old version until the user updates it.
 - **Persistent disks and VMs:** templates that keep a VM or its boot disk across stops don't get a new image on start.
   Patch those workspaces with the operating system's package manager, for example in the startup script, or change the template so the boot disk is recreated.
-  Refer to [Resource persistence](../extending-templates/resource-persistence.md).
+  Refer to [Resource persistence](../extending-templates/resources/resource-persistence.md).
 
 Prebuilt workspaces follow the active version.
 When you promote a new version, Coder deletes prebuilt workspaces for older versions and creates new ones on the active version.

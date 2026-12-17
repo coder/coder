@@ -248,7 +248,7 @@ Agent Relay hands a workspace to the provider as soon as its build succeeds, and
 Without an ordering rule, the agent can run commands while your startup scripts are still cloning repositories or installing tools.
 
 To make the worker wait, put the setup that sessions need in `coder_script` resources or modules.
-Then add a [`coder_script_order`](../templates/extending-templates/script-ordering.md) rule that runs the Agent Relay module after them:
+Then add a [`coder_script_order`](../templates/extending-templates/agents/script-ordering.md) rule that runs the Agent Relay module after them:
 
 ```tf
 resource "coder_script" "setup" {

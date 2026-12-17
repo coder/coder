@@ -29,7 +29,7 @@ They're specified by a URL, which can be to an image hosted on a content deliver
   }
   ```
 
-- [**Authentication Providers**](../../admin/external-auth.md):
+- [**Authentication Providers**](../../../admin/external-auth.md):
 
   - Use icons for external authentication providers to make them recognizable.
     You can set an icon for each provider by setting the `CODER_EXTERNAL_AUTH_X_DISPLAY_ICON` environment variable, where `X` is the number of the provider.
@@ -39,7 +39,7 @@ They're specified by a URL, which can be to an image hosted on a content deliver
     CODER_EXTERNAL_AUTH_1_DISPLAY_ICON=/icon/google.svg
     ```
 
-- [**Support Links**](../../admin/setup/appearance.md#support-links):
+- [**Support Links**](../../../admin/setup/appearance.md#support-links):
 
   - Use icons for support links to make them recognizable.
     You can set the `icon` field for each link in `CODER_SUPPORT_LINKS` array.
@@ -47,12 +47,12 @@ They're specified by a URL, which can be to an image hosted on a content deliver
 ## Bundled icons
 
 Coder is distributed with a bundle of icons for popular cloud providers and programming languages.
-You can see all of the icons (or suggest new ones) in our repository on [GitHub](../../../site/static/icon).
+You can see all of the icons (or suggest new ones) in our repository on [GitHub](../../../../site/static/icon).
 
 You can also view the entire list, with search and previews, by navigating to `/icons` on your Coder deployment (for example, `https://coder.example.com/icons`).
 This can be particularly useful in airgapped deployments.
 
-![The icon gallery](../../images/icons-gallery.png)
+![The icon gallery](../../../images/icons-gallery.png)
 
 ## External icons
 

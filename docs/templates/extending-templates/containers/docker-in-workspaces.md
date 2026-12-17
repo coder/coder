@@ -134,7 +134,7 @@ Some drawbacks include:
 Envbox requires the same kernel requirements as running sysbox directly on the nodes.
 Refer to sysbox's [compatibility matrix](https://github.com/nestybox/sysbox/blob/master/docs/distro-compat.md#sysbox-distro-compatibility) to make sure your nodes are compliant.
 
-To get started with `envbox`, refer to the [starter template](../../../examples/templates/kubernetes-envbox) or visit the [repo](https://github.com/coder/envbox).
+To get started with `envbox`, refer to the [starter template](../../../../examples/templates/kubernetes-envbox) or visit the [repo](https://github.com/coder/envbox).
 
 <a id="authenticating-with-a-private-registry"></a>
 
@@ -435,8 +435,8 @@ Start the API socket from the agent `startup_script` as shown in [Use native ove
 
 Building dev container features, such as `docker-outside-of-docker`, fails against rootless Podman because the dev container CLI builds them with BuildKit, which can't start inside the workspace.
 Run `devcontainer up --buildkit never` with `DOCKER_BUILDKIT=0` set to use the classic builder instead.
-Coder's [dev container integration](../../admin/integrations/devcontainers/index.md) doesn't pass this flag, so it doesn't support rootless Podman workspaces yet.
-To run dev containers on Kubernetes without a container engine in the workspace, use [Envbuilder](../../admin/integrations/devcontainers/envbuilder/index.md) instead.
+Coder's [dev container integration](../../../admin/integrations/devcontainers/index.md) doesn't pass this flag, so it doesn't support rootless Podman workspaces yet.
+To run dev containers on Kubernetes without a container engine in the workspace, use [Envbuilder](../../../admin/integrations/devcontainers/envbuilder/index.md) instead.
 
 ## Privileged sidecar container
 

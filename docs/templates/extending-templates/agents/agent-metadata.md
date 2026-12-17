@@ -3,10 +3,10 @@ title: Agent metadata
 description: Display real-time metrics from the workspace agent, such as CPU, memory, and disk usage.
 ---
 
-![agent-metadata](../../images/admin/templates/agent-metadata-ui.png)
+![agent-metadata](../../../images/admin/templates/agent-metadata-ui.png)
 
 You can show live operational metrics to workspace users with agent metadata.
-It is the dynamic complement of [resource metadata](./resource-metadata.md).
+It is the dynamic complement of [resource metadata](../resources/resource-metadata.md).
 
 You specify agent metadata in the [`coder_agent`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent).
 
@@ -15,7 +15,7 @@ You specify agent metadata in the [`coder_agent`](https://registry.terraform.io/
 All of these examples use [heredoc strings](https://developer.hashicorp.com/terraform/language/expressions/strings#heredoc-strings) for the script declaration.
 With heredoc strings, you can script without messy escape codes, just as if you were working in your terminal.
 
-Some of the examples use the [`coder stat`](../../reference/cli/stat/index.md) command.
+Some of the examples use the [`coder stat`](../../../reference/cli/stat/index.md) command.
 This is useful for determining CPU and memory usage of the VM or container that the workspace is running in, which is more accurate than resource usage about the workspace's host.
 
 Here's a standard set of metadata snippets for Linux agents:
@@ -141,5 +141,5 @@ To lower the load, reduce the number of metadata snippets in the template.
 
 ## Next Steps
 
-- [Resource metadata](./resource-metadata.md)
-- [Parameters](./parameters/index.md)
+- [Resource metadata](../resources/resource-metadata.md)
+- [Parameters](../parameters/index.md)

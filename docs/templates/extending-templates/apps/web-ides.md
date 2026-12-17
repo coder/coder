@@ -93,7 +93,7 @@ resource "coder_app" "code-server" {
 }
 ```
 
-![code-server in a workspace](../../images/code-server-ide.png)
+![code-server in a workspace](../../../images/code-server-ide.png)
 
 ## VS Code Web
 
@@ -159,7 +159,7 @@ module "jupyter-notebook" {
 }
 ```
 
-![Jupyter Notebook in Coder](../../images/jupyter-notebook.png)
+![Jupyter Notebook in Coder](../../../images/jupyter-notebook.png)
 
 ## JupyterLab
 
@@ -206,10 +206,10 @@ module "jupyter" {
 }
 ```
 
-If you cannot enable a [wildcard subdomain](../../admin/setup/index.md#wildcard-access-url), you can configure the template to run Jupyter on a path.
-There is however [security risk](../../reference/cli/server/index.md#--dangerous-allow-path-app-sharing) running an app on a path and the template code is more complicated with coder value substitution to recreate the path structure.
+If you cannot enable a [wildcard subdomain](../../../admin/setup/index.md#wildcard-access-url), you can configure the template to run Jupyter on a path.
+There is however [security risk](../../../reference/cli/server/index.md#--dangerous-allow-path-app-sharing) running an app on a path and the template code is more complicated with coder value substitution to recreate the path structure.
 
-![JupyterLab in Coder](../../images/jupyter.png)
+![JupyterLab in Coder](../../../images/jupyter.png)
 
 ## RStudio
 
@@ -248,7 +248,7 @@ resource "coder_app" "rstudio" {
 If you cannot enable a [wildcard subdomain](https://coder.com/docs/admin/setup#wildcard-access-url), you can configure the template to run RStudio on a path using an NGINX reverse proxy in the template.
 There is however [security risk](https://coder.com/docs/reference/cli/server#--dangerous-allow-path-app-sharing) running an app on a path and the template code is more complicated with coder value substitution to recreate the path structure.
 
-![RStudio in Coder](../../images/rstudio-port-forward.png)
+![RStudio in Coder](../../../images/rstudio-port-forward.png)
 
 ## Airflow
 
@@ -285,7 +285,7 @@ resource "coder_app" "airflow" {
 }
 ```
 
-![Airflow in Coder](../../images/airflow-port-forward.png)
+![Airflow in Coder](../../../images/airflow-port-forward.png)
 
 ## File Browser
 
@@ -335,7 +335,7 @@ module "filebrowser" {
 }
 ```
 
-![File Browser](../../images/file-browser.png)
+![File Browser](../../../images/file-browser.png)
 
 ## Desktop IDE buttons
 
@@ -354,7 +354,7 @@ module "antigravity" {
 }
 ```
 
-For how users connect with these editors, refer to [VS Code-based editors](../../workspaces/access/ides/vscode-based/index.md).
+For how users connect with these editors, refer to [VS Code-based editors](../../../workspaces/access/ides/vscode-based/index.md).
 
 <a id="adding-extensions-to-custom-images"></a>
 
@@ -364,7 +364,7 @@ You can add VS Code extensions to a custom image and install them when the works
 
 1. Download the extension's `.vsix` file from the Microsoft public marketplace.
 
-   ![Code Web Extensions](../../images/ides/copilot.png)
+   ![Code Web Extensions](../../../images/ides/copilot.png)
 
 1. Add the `vsix` extension files to the same folder as your Dockerfile.
 
@@ -423,9 +423,9 @@ You can add VS Code extensions to a custom image and install them when the works
 1. Create a workspace from the template.
 
 The extension is available in code-server in the new workspace.
-Users can also install extensions themselves, as described in [VS Code extensions](../../workspaces/access/ides/vscode-based/vscode.md#vs-code-extensions).
+Users can also install extensions themselves, as described in [VS Code extensions](../../../workspaces/access/ides/vscode-based/vscode.md#vs-code-extensions).
 
 ## SSH Fallback
 
-If you prefer to run web IDEs in localhost, you can port forward using [SSH](../../workspaces/access/ssh.md) or the Coder CLI `port-forward` sub-command.
+If you prefer to run web IDEs in localhost, you can port forward using [SSH](../../../workspaces/access/ssh.md) or the Coder CLI `port-forward` sub-command.
 Some web IDEs might not support URL base path adjustment so port forwarding is the only approach.

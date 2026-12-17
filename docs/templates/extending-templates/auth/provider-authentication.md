@@ -8,7 +8,7 @@ description: Authenticate the Coder control plane to cloud provider APIs so it c
 > Assume every user has cleartext access to every template.
 
 The control plane's [provisioner](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/provisioner) process needs to authenticate with other provider APIs to provision workspaces.
-Run the control plane, or an [external provisioner](../../install/operate/provisioners/index.md), in an environment that is already authenticated with the provider.
+Run the control plane, or an [external provisioner](../../../install/operate/provisioners/index.md), in an environment that is already authenticated with the provider.
 This approach has these advantages:
 
 - Simplifies the template.
@@ -36,7 +36,7 @@ These platforms have Terraform providers that support authenticated environments
 There are two ways to use a remote Docker host for authentication:
 
 - Configure the Docker provider to use a [remote host over SSH or Transmission Control Protocol (TCP)](https://registry.terraform.io/providers/kreuzwerker/docker/latest/docs#remote-hosts).
-- Run an [external provisioner](../../install/operate/provisioners/index.md) on the remote docker host.
+- Run an [external provisioner](../../../install/operate/provisioners/index.md) on the remote docker host.
 
 Other providers might also support authenticated environments.
 Check the [documentation of the Terraform provider](https://registry.terraform.io/browse/providers) for details.

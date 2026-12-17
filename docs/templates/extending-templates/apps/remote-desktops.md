@@ -4,7 +4,7 @@ description: Add RDP, Amazon DCV, and VNC desktop access to your templates with 
 ---
 
 Add graphical desktop access to the workspaces your template creates.
-Developers connect with the steps in [Remote desktop](../../workspaces/access/remote-desktops.md).
+Developers connect with the steps in [Remote desktop](../../../workspaces/access/remote-desktops.md).
 
 ## Windows RDP in the browser
 
@@ -16,7 +16,7 @@ The module uses the username `Administrator` and the password `coderRDP!` by def
 
 ## RDP through Coder Desktop
 
-The [RDP Desktop](https://registry.coder.com/modules/coder/local-windows-rdp) module adds a button that opens an RDP session in the developer's local RDP client through [Coder Desktop](../../workspaces/access/desktop/index.md).
+The [RDP Desktop](https://registry.coder.com/modules/coder/local-windows-rdp) module adds a button that opens an RDP session in the developer's local RDP client through [Coder Desktop](../../../workspaces/access/desktop/index.md).
 
 To add the button yourself, add a `coder_app` resource with a `coder://` URL to the template:
 

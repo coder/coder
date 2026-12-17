@@ -53,7 +53,7 @@ Workspace process logging is not compatible with the `sysbox-runc` runtime due t
 
 ## Example templates
 
-We provide working example templates for Kubernetes, and Kubernetes with `envbox` (for [Docker support in workspaces](./docker-in-workspaces.md)).
+We provide working example templates for Kubernetes, and Kubernetes with `envbox` (for [Docker support in workspaces](../containers/docker-in-workspaces.md)).
 You can view these templates in the [exectrace repo](https://github.com/coder/exectrace/tree/main/enterprise/templates).
 
 <a id="configuring-custom-templates-to-use-workspace-process-logging"></a>

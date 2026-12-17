@@ -12,7 +12,7 @@ Alternatively, you can view our [example templates](../../../examples/templates)
 
 For users to connect to a workspace, the template must include a [`coder_agent`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent).
 The associated agent will facilitate [workspace connections](../../workspaces/access/index.md) via SSH, port forwarding, and IDEs.
-The agent can also display real-time [workspace metadata](./agent-metadata.md) like resource usage.
+The agent can also display real-time [workspace metadata](./agents/agent-metadata.md) like resource usage.
 
 ```tf
 resource "coder_agent" "dev" {
@@ -25,7 +25,7 @@ resource "coder_agent" "dev" {
 }
 ```
 
-You can also leverage [resource metadata](./resource-metadata.md) to display static resource information from your template.
+You can also leverage [resource metadata](./resources/resource-metadata.md) to display static resource information from your template.
 
 Templates must include some computational resource to start the agent.
 All processes on the workspace are then spawned from the agent.
@@ -62,7 +62,7 @@ Additional IDEs, documentation, or services can be associated to your workspace 
 ![Coder Apps in the dashboard](../../images/admin/templates/coder-apps-ui.png)
 
 Note that some apps are associated to the agent by default as [`display_apps`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#nested-schema-for-display_apps) and can be hidden directly in the [`coder_agent`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent) resource.
-You can arrange the display orientation of Coder apps in your template using [resource ordering](./resource-ordering.md).
+You can arrange the display orientation of Coder apps in your template using [resource ordering](./resources/resource-ordering.md).
 
 ### Coder app examples
 
@@ -134,9 +134,9 @@ Refer to [Customize dev containers](../../workspaces/devcontainers/customize.md)
 ## Environment variables
 
 Use the [`coder_env`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/env) resource to inject environment variables into workspace agents.
-Multiple resources can target the same variable using [merge strategies](./environment-variables.md) like `append` and `prepend`, which is useful for building up `PATH`-style variables across modules.
+Multiple resources can target the same variable using [merge strategies](./agents/environment-variables.md) like `append` and `prepend`, which is useful for building up `PATH`-style variables across modules.
 
-See [Environment variables](./environment-variables.md) for details.
+See [Environment variables](./agents/environment-variables.md) for details.
 
 <a id="running-scripts-on-workspace-lifecycle"></a>
 

@@ -9,13 +9,13 @@ To open one, select its button.
 
 ## Jupyter Notebook
 
-If your workspace page has no Jupyter Notebook button, ask your template administrator to add it by following [Jupyter Notebook](../../../../templates/extending-templates/web-ides.md#jupyter-notebook).
+If your workspace page has no Jupyter Notebook button, ask your template administrator to add it by following [Jupyter Notebook](../../../../templates/extending-templates/apps/web-ides.md#jupyter-notebook).
 
 ![Jupyter Notebook in Coder](../../../../images/jupyter-notebook.png)
 
 ## JupyterLab
 
-If your workspace page has no JupyterLab button, ask your template administrator to add it by following [JupyterLab](../../../../templates/extending-templates/web-ides.md#jupyterlab).
+If your workspace page has no JupyterLab button, ask your template administrator to add it by following [JupyterLab](../../../../templates/extending-templates/apps/web-ides.md#jupyterlab).
 
 ![JupyterLab in Coder](../../../../images/jupyter.png)
 

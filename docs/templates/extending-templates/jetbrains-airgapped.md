@@ -156,4 +156,4 @@ Gateway should now download the backend and clients from the server into your re
 
 ## Next steps
 
-- [Pre-install the JetBrains IDEs backend in your workspace](./jetbrains-preinstall.md)
+- [Pre-install the JetBrains IDEs backend in your workspace](./apps/jetbrains-preinstall.md)

@@ -89,7 +89,7 @@ Template and workspace operations received several improvements:
 - Terraform modules are [cached per template version](../../../templates/managing-templates/speed-up-templates.md) to reduce repeated downloads and make workspace starts more deterministic.
 - [Prebuild](../../../templates/extending-templates/prebuilt-workspaces.md) claiming is more durable and idempotent.
 - Prebuild presets are validated with dynamic parameter validation.
-- [`coder_env`](../../../templates/extending-templates/environment-variables.md) supports `merge_strategy`.
+- [`coder_env`](../../../templates/extending-templates/agents/environment-variables.md) supports `merge_strategy`.
 - [User secrets](../../../workspaces/personalize/user-secrets.md) can be created, encrypted, audited, and injected into workspaces.
 - The dashboard warns about active prebuilds when duplicating templates.
 

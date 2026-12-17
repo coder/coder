@@ -10,7 +10,7 @@ state: [premium]
 
 Licensed Coder administrators can control who can use and modify the template.
 
-![Template Permissions](../images/templates/permissions.png)
+![Template Permissions](../../images/templates/permissions.png)
 
 Permissions allow you to control who can use and modify the template.
 Both individual user and groups can be added to the access list for a template.

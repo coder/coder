@@ -112,7 +112,7 @@ coder list --search user:me
 ![Sharing with a user or group](../images/user-guides/workspace-sharing-shared-view.png)
 
 To open or manage a shared workspace, you also need permission to view its template.
-[Template permissions](../templates/template-permissions.md) can restrict who has it.
+[Template permissions](../templates/managing-templates/template-permissions.md) can restrict who has it.
 Without it, the workspace still appears on the **Workspaces** page, with a warning icon next to its name, but you can't open, start, or stop it.
 Ask an administrator for access to the template.
 
@@ -130,7 +130,7 @@ This restriction applies even when the user has been granted access through work
 Subdomain-based apps run in an isolated browser security context, so Coder lets other users open them.
 If a shared user sees a 404 page on an app, ask your platform team to serve the app on a subdomain.
 That takes a [wildcard access URL](../admin/networking/wildcard-access-url.md) on the deployment and `subdomain = true` on the app in the template.
-For template examples that set `subdomain`, refer to [Web IDEs in templates](../templates/extending-templates/web-ides.md).
+For template examples that set `subdomain`, refer to [Web IDEs in templates](../templates/extending-templates/apps/web-ides.md).
 
 ### Policies
 

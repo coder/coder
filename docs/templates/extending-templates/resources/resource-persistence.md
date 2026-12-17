@@ -60,7 +60,7 @@ Because we depend on `data.coder_workspace_owner.me.name`, if the owner changes 
 - `data.coder_workspace_owner.me.name`
 
 Workspace renaming is disabled by default to help prevent this kind of destruction, but a template admin can enable it.
-Refer to [Workspace renaming](../managing-templates/index.md#workspace-renaming).
+Refer to [Workspace renaming](../../managing-templates/index.md#workspace-renaming).
 
 ```tf
 data "coder_workspace" "me" {

@@ -5,7 +5,7 @@ description: Access your Coder workspace in the browser with code-server, the VS
 
 [code-server](https://github.com/coder/code-server) is the Coder-supported way to run VS Code in the web browser.
 If your template includes it, select its button on the workspace page to open it in your browser.
-If you don't see it, ask your template administrator to add it by following [code-server](../../../../templates/extending-templates/web-ides.md#code-server).
+If you don't see it, ask your template administrator to add it by following [code-server](../../../../templates/extending-templates/apps/web-ides.md#code-server).
 
 ![code-server in a workspace](../../../../images/code-server-ide.png)
 

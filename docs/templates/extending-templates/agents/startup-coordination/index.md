@@ -4,7 +4,7 @@ description: Coordinate units of work within startup scripts using experimental 
 state: [early access]
 ---
 
-We recommend using [declarative script ordering](../extending-templates/script-ordering.md) instead of `coder exp sync` to order whole startup and shutdown scripts.
+We recommend using [declarative script ordering](../script-ordering.md) instead of `coder exp sync` to order whole startup and shutdown scripts.
 
 As a template author, you can use the experimental `coder exp sync` commands to coordinate named units of work within startup scripts.
 You can mark a unit complete while its script continues other work.
