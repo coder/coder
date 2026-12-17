@@ -634,10 +634,9 @@ func TestProvision_Cancel(t *testing.T) {
 	}
 }
 
-// below we exec fake_cancel_hang.sh, which causes the kernel to execute it, and if more than
-// one process tries to do this, it can cause "text file busy"
-// nolint: paralleltest
 func TestProvision_CancelTimeout(t *testing.T) {
+	t.Parallel()
+
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
 	fakeBin := filepath.Join(cwd, "testdata", "fake_cancel_hang.sh")
@@ -658,7 +657,9 @@ func TestProvision_CancelTimeout(t *testing.T) {
 			wantError: "killed",
 		},
 	}
+	// Keep the two users of fake_cancel_hang.sh serial to avoid text file busy.
 	for _, tt := range tests {
+		//nolint:paralleltest
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			binPath := filepath.Join(dir, "terraform")
