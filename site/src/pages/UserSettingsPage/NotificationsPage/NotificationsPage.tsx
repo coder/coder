@@ -11,7 +11,7 @@ import {
 	updateUserNotificationPreferences,
 	userNotificationPreferences,
 } from "#/api/queries/notifications";
-import type { NotificationTemplate } from "#/api/typesGenerated";
+import type { Experiment, NotificationTemplate } from "#/api/typesGenerated";
 import { Loader } from "#/components/Loader/Loader";
 import {
 	SettingsHeader,
@@ -26,6 +26,7 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import {
 	castNotificationMethod,
 	methodIcons,
@@ -34,10 +35,12 @@ import {
 	selectDisabledPreferences,
 } from "#/modules/notifications/utils";
 import type { Permissions } from "#/modules/permissions";
+import { canViewFoundations } from "#/modules/permissions/foundations";
 import { pageTitle } from "#/utils/page";
 
 const NotificationsPage: React.FC = () => {
 	const { user, permissions } = useAuthenticated();
+	const { experiments } = useDashboard();
 	const [
 		disabledPreferences,
 		systemTemplatesByGroup,
@@ -115,7 +118,7 @@ const NotificationsPage: React.FC = () => {
 			{ready ? (
 				<div className="flex flex-col gap-8">
 					{Object.entries(allTemplatesByGroup).map(([group, templates]) => {
-						if (!canSeeNotificationGroup(group, permissions)) {
+						if (!canSeeNotificationGroup(group, permissions, experiments)) {
 							return null;
 						}
 
@@ -251,6 +254,7 @@ export default NotificationsPage;
 function canSeeNotificationGroup(
 	group: string,
 	permissions: Permissions,
+	experiments: readonly Experiment[],
 ): boolean {
 	switch (group) {
 		case "Template Events":
@@ -264,6 +268,8 @@ function canSeeNotificationGroup(
 			return true;
 		case "AI Cost Control Admin Events":
 			return permissions.createUser;
+		case "Foundation Events":
+			return canViewFoundations(experiments, permissions);
 		default:
 			return false;
 	}

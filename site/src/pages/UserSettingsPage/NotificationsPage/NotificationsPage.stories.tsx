@@ -15,6 +15,7 @@ import {
 	MockSystemNotificationTemplates,
 	MockUserOwner,
 } from "#/testHelpers/entities";
+import { MockFoundationNotificationTemplates } from "#/testHelpers/foundations";
 import {
 	withAuthProvider,
 	withDashboardProvider,
@@ -90,6 +91,67 @@ export const ToggleNotification: Story = {
 			"Workspace Marked as Dormant",
 		);
 		await user.click(notificationLabel);
+	},
+};
+
+const mockFoundationReaderPermissions = {
+	createTemplates: true,
+	createUser: true,
+	viewAnyFoundation: true,
+};
+
+export const WithFoundationEvents: Story = {
+	parameters: {
+		experiments: ["notifications", "foundations"],
+		queries: [
+			{
+				key: userNotificationPreferencesKey(MockUserOwner.id),
+				data: MockNotificationPreferences,
+			},
+			{
+				key: systemNotificationTemplatesKey,
+				data: [
+					...MockSystemNotificationTemplates,
+					...MockFoundationNotificationTemplates,
+				],
+			},
+			{
+				key: customNotificationTemplatesKey,
+				data: MockCustomNotificationTemplates,
+			},
+			{
+				key: notificationDispatchMethodsKey,
+				data: MockNotificationMethodsResponse,
+			},
+		],
+		permissions: mockFoundationReaderPermissions,
+	},
+};
+
+export const WithoutFoundationsExperiment: Story = {
+	parameters: {
+		queries: [
+			{
+				key: userNotificationPreferencesKey(MockUserOwner.id),
+				data: MockNotificationPreferences,
+			},
+			{
+				key: systemNotificationTemplatesKey,
+				data: [
+					...MockSystemNotificationTemplates,
+					...MockFoundationNotificationTemplates,
+				],
+			},
+			{
+				key: customNotificationTemplatesKey,
+				data: MockCustomNotificationTemplates,
+			},
+			{
+				key: notificationDispatchMethodsKey,
+				data: MockNotificationMethodsResponse,
+			},
+		],
+		permissions: mockFoundationReaderPermissions,
 	},
 };
 

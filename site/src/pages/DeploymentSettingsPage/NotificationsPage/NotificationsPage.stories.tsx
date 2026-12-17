@@ -10,6 +10,7 @@ import {
 	MockNotificationMethodsResponse,
 	MockSystemNotificationTemplates,
 } from "#/testHelpers/entities";
+import { MockFoundationNotificationTemplates } from "#/testHelpers/foundations";
 import { docs } from "#/utils/docs";
 import NotificationsPage from "./NotificationsPage";
 import { baseMeta } from "./storybookUtils";
@@ -97,5 +98,27 @@ export const Settings: Story = {
 		const canvas = within(canvasElement);
 		const settingsTab = await canvas.findByText("Settings");
 		await user.click(settingsTab);
+	},
+};
+
+export const WithoutFoundationsExperiment: Story = {
+	parameters: {
+		queries: [
+			{
+				key: systemNotificationTemplatesKey,
+				data: [
+					...MockSystemNotificationTemplates,
+					...MockFoundationNotificationTemplates,
+				],
+			},
+			{
+				key: customNotificationTemplatesKey,
+				data: MockCustomNotificationTemplates,
+			},
+			{
+				key: notificationDispatchMethodsKey,
+				data: MockNotificationMethodsResponse,
+			},
+		],
 	},
 };

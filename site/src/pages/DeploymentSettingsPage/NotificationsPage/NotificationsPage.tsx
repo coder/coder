@@ -5,6 +5,7 @@ import {
 	selectTemplatesByGroup,
 	systemNotificationTemplates,
 } from "#/api/queries/notifications";
+import type { Experiment } from "#/api/typesGenerated";
 import { Loader } from "#/components/Loader/Loader";
 import {
 	SettingsHeader,
@@ -20,8 +21,10 @@ import {
 } from "#/components/Tabs/Tabs";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useSearchParamsKey } from "#/hooks/useSearchParamsKey";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useDeploymentConfig } from "#/modules/management/DeploymentConfigProvider";
 import { castNotificationMethod } from "#/modules/notifications/utils";
+import { isFoundationsExperimentOn } from "#/modules/permissions/foundations";
 import { deploymentGroupHasParent } from "#/utils/deployOptions";
 import { docs } from "#/utils/docs";
 import { pageTitle } from "#/utils/page";
@@ -39,6 +42,7 @@ function isNotificationTab(
 
 const NotificationsPage: React.FC = () => {
 	const { permissions } = useAuthenticated();
+	const { experiments } = useDashboard();
 	const { deploymentConfig } = useDeploymentConfig();
 	const canEditDeploymentConfig = permissions.editDeploymentConfig;
 	const [systemTemplatesByGroup, customTemplatesByGroup, dispatchMethods] =
@@ -69,10 +73,12 @@ const NotificationsPage: React.FC = () => {
 		customTemplatesByGroup.data !== undefined &&
 		dispatchMethods.data !== undefined;
 	// Combine system and custom notification templates
-	const allTemplatesByGroup = {
-		...systemTemplatesByGroup.data,
-		...customTemplatesByGroup.data,
-	};
+	const allTemplatesByGroup = Object.fromEntries(
+		Object.entries({
+			...systemTemplatesByGroup.data,
+			...customTemplatesByGroup.data,
+		}).filter(([group]) => isNotificationGroupListed(group, experiments)),
+	);
 	return (
 		<>
 			<title>{pageTitle("Notifications settings")}</title>
@@ -127,3 +133,12 @@ const NotificationsPage: React.FC = () => {
 };
 
 export default NotificationsPage;
+
+function isNotificationGroupListed(
+	group: string,
+	experiments: readonly Experiment[],
+): boolean {
+	return (
+		group !== "Foundation Events" || isFoundationsExperimentOn(experiments)
+	);
+}

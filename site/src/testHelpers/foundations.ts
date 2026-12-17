@@ -431,6 +431,37 @@ export const MockFoundationApplyLogs: TypesGen.ProvisionerJobLog[] = [
 	},
 ];
 
+/** The notification templates of the Foundation Events group. */
+export const MockFoundationNotificationTemplates: TypesGen.NotificationTemplate[] =
+	[
+		{
+			id: "test-foundation-build-failed",
+			name: "Foundation Build Failed",
+			title_template:
+				'Foundation "{{.Labels.foundation}}" {{.Labels.action}} failed',
+			body_template:
+				"Hi {{.UserName}},\n\nThe {{.Labels.action}} of foundation **{{.Labels.foundation}}** failed.",
+			actions: "[]",
+			group: "Foundation Events",
+			method: "",
+			kind: "system",
+			enabled_by_default: true,
+		},
+		{
+			id: "test-foundation-build-lost-provisioner",
+			name: "Foundation Build Lost Provisioner",
+			title_template:
+				'Foundation "{{.Labels.foundation}}" {{.Labels.action}} lost its provisioner',
+			body_template:
+				"Hi {{.UserName}},\n\nThe {{.Labels.action}} of foundation **{{.Labels.foundation}}** lost its provisioner.",
+			actions: "[]",
+			group: "Foundation Events",
+			method: "",
+			kind: "system",
+			enabled_by_default: true,
+		},
+	];
+
 /** Plan #22 of the latest version, running on a provisioner. */
 export const MockFoundationRunningPlanBuild: TypesGen.FoundationBuild = {
 	...MockFoundationPlanBuild,
