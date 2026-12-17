@@ -79,8 +79,8 @@ func newDaemonWithProgress(
 		job := newDaemonJob(t, db, daemon, windowStart.Add(-10*time.Minute), sql.NullTime{})
 		// Acquisition sets updated_at to started_at, so refresh it as the
 		// provisioner does while the build runs.
-		err := db.UpdateProvisionerJobByID(t.Context(), database.UpdateProvisionerJobByIDParams{
-			ID: job.ID, UpdatedAt: now.Add(-time.Minute),
+		_, err := db.UpdateProvisionerJobHeartbeat(t.Context(), database.UpdateProvisionerJobHeartbeatParams{
+			ID: job.ID, WorkerID: daemon.ID, UpdatedAt: now.Add(-time.Minute),
 		})
 		require.NoError(t, err)
 	case noProgress:
