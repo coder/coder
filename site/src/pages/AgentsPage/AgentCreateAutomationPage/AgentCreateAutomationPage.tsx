@@ -313,13 +313,21 @@ const AgentCreateAutomationPage: React.FC = () => {
 	);
 };
 
-const AutomationSetupSection: React.FC<{
+type AutomationSetupSectionProps = {
 	form: FormikProps<CreateAutomationFormValues>;
 	organizations: readonly Organization[];
 	resources: ReturnType<typeof useAutomationResources>;
 	isPending: boolean;
 	submitError: ApiErrorResponse | undefined;
-}> = ({ form, organizations, resources, isPending, submitError }) => {
+};
+
+const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
+	form,
+	organizations,
+	resources,
+	isPending,
+	submitError,
+}) => {
 	const navigate = useNavigate();
 	const {
 		modelsQuery,
@@ -394,12 +402,19 @@ const AutomationSetupSection: React.FC<{
 	);
 };
 
-const AutomationLeaveDialog: React.FC<{
+type AutomationLeaveDialogProps = {
 	isPending: boolean;
 	isDirty: boolean;
 	isCreated: boolean;
 	successRef: React.RefObject<HTMLElement | null>;
-}> = ({ isPending, isDirty, isCreated, successRef }) => {
+};
+
+const AutomationLeaveDialog: React.FC<AutomationLeaveDialogProps> = ({
+	isPending,
+	isDirty,
+	isCreated,
+	successRef,
+}) => {
 	const leaveTriggerRef = useRef<HTMLElement | null>(null);
 	const leavePrompt = useUnsavedChangesPrompt(
 		isPending || (!isCreated && isDirty),
