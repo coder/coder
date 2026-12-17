@@ -11,6 +11,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/cli/cliui"
+	"github.com/coder/coder/v2/scripts/releaser/ledger"
 	"github.com/coder/pretty"
 	"github.com/coder/serpent"
 )
@@ -284,11 +285,7 @@ func readESRVersions(repoRoot string) (map[string]bool, error) {
 		return nil, xerrors.Errorf("reading %s: %w", esrVersionsFile, err)
 	}
 	versions := make(map[string]bool)
-	for _, line := range strings.Split(string(content), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
+	for _, line := range ledger.ParseESRLines(string(content)) {
 		versions[line] = true
 	}
 	return versions, nil
