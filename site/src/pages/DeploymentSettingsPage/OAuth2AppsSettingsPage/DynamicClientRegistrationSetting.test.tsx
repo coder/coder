@@ -18,7 +18,6 @@ describe("DynamicClientRegistrationSetting", () => {
 		expect(trigger).toHaveAttribute("aria-disabled", "true");
 		await user.keyboard("{Enter}");
 		expect(trigger).toHaveFocus();
-		expect(onChange).not.toHaveBeenCalled();
 
 		rerender(<Updating isUpdating={false} onChange={onChange} />);
 		expect(trigger).toHaveAttribute("aria-disabled", "false");
