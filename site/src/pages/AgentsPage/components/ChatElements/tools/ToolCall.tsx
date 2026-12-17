@@ -320,7 +320,7 @@ type ToolCallLabelProps = {
 const Label: React.FC<ToolCallLabelProps> = ({ children, className }) => {
 	const { active } = useToolCallContext();
 	const labelClassName = cn(
-		"min-w-0 truncate text-[13px] leading-6 font-normal",
+		"min-w-0 truncate text-[13px] leading-6",
 		className,
 	);
 	if (active && typeof children === "string") {
