@@ -409,6 +409,12 @@ export const mcpServerOAuth2ConnectPath = (organization: string, id: string) =>
 	`${mcpServerConfigPath(organization, id)}/oauth2/connect`;
 const mcpServerOAuth2DisconnectPath = (id: string) =>
 	`/api/v2/mcp/servers/${encodePathSegment(id)}/oauth2/disconnect`;
+const foundationsPath = (organization: string) =>
+	`/api/experimental/organizations/${encodePathSegment(organization)}/foundations`;
+const foundationPath = (organization: string, foundation: string) =>
+	`${foundationsPath(organization)}/${encodePathSegment(foundation)}`;
+const templateFoundationPath = (templateId: string) =>
+	`/api/experimental/templates/${encodePathSegment(templateId)}/foundation`;
 
 // Headers for chat file upload endpoints that stream the raw File as
 // the request body. The filename travels in Content-Disposition using
@@ -4545,13 +4551,209 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	getFoundations = async (
+		organization: string,
+	): Promise<TypesGen.Foundation[]> => {
+		const response = await this.axios.get<TypesGen.Foundation[]>(
+			foundationsPath(organization),
+		);
+		return response.data;
+	};
+
+	createFoundation = async (
+		organization: string,
+		req: TypesGen.CreateFoundationRequest,
+	): Promise<TypesGen.Foundation> => {
+		const response = await this.axios.post<TypesGen.Foundation>(
+			foundationsPath(organization),
+			req,
+		);
+		return response.data;
+	};
+
+	getFoundation = async (
+		organization: string,
+		foundation: string,
+	): Promise<TypesGen.Foundation> => {
+		const response = await this.axios.get<TypesGen.Foundation>(
+			foundationPath(organization, foundation),
+		);
+		return response.data;
+	};
+
+	updateFoundation = async (
+		organization: string,
+		foundation: string,
+		req: TypesGen.UpdateFoundationRequest,
+	): Promise<TypesGen.Foundation> => {
+		const response = await this.axios.patch<TypesGen.Foundation>(
+			foundationPath(organization, foundation),
+			req,
+		);
+		return response.data;
+	};
+
+	deleteFoundation = async (
+		organization: string,
+		foundation: string,
+		options?: TypesGen.DeleteFoundationOptions,
+	): Promise<void> => {
+		await this.axios.delete(
+			getURLWithSearchParams(foundationPath(organization, foundation), options),
+		);
+	};
+
+	getFoundationVersions = async (
+		organization: string,
+		foundation: string,
+		pagination: TypesGen.Pagination,
+	): Promise<TypesGen.FoundationVersion[]> => {
+		const response = await this.axios.get<TypesGen.FoundationVersion[]>(
+			getURLWithSearchParams(
+				`${foundationPath(organization, foundation)}/versions`,
+				pagination,
+			),
+		);
+		return response.data;
+	};
+
+	createFoundationVersion = async (
+		organization: string,
+		foundation: string,
+		req: TypesGen.CreateFoundationVersionRequest,
+	): Promise<TypesGen.FoundationVersion> => {
+		const response = await this.axios.post<TypesGen.FoundationVersion>(
+			`${foundationPath(organization, foundation)}/versions`,
+			req,
+		);
+		return response.data;
+	};
+
+	/**
+	 * @param version Can be the version's ID or name
+	 */
+	getFoundationVersion = async (
+		organization: string,
+		foundation: string,
+		version: string,
+	): Promise<TypesGen.FoundationVersion> => {
+		const response = await this.axios.get<TypesGen.FoundationVersion>(
+			`${foundationPath(organization, foundation)}/versions/${encodePathSegment(version)}`,
+		);
+		return response.data;
+	};
+
+	createFoundationPlan = async (
+		organization: string,
+		foundation: string,
+		req: TypesGen.CreateFoundationPlanRequest,
+	): Promise<TypesGen.FoundationBuild> => {
+		const response = await this.axios.post<TypesGen.FoundationBuild>(
+			`${foundationPath(organization, foundation)}/plan`,
+			req,
+		);
+		return response.data;
+	};
+
+	createFoundationApply = async (
+		organization: string,
+		foundation: string,
+		req: TypesGen.CreateFoundationApplyRequest,
+	): Promise<TypesGen.FoundationBuild> => {
+		const response = await this.axios.post<TypesGen.FoundationBuild>(
+			`${foundationPath(organization, foundation)}/apply`,
+			req,
+		);
+		return response.data;
+	};
+
+	createFoundationDestroy = async (
+		organization: string,
+		foundation: string,
+		req: TypesGen.CreateFoundationDestroyRequest,
+	): Promise<TypesGen.FoundationBuild> => {
+		const response = await this.axios.post<TypesGen.FoundationBuild>(
+			`${foundationPath(organization, foundation)}/destroy`,
+			req,
+		);
+		return response.data;
+	};
+
+	getFoundationBuilds = async (
+		organization: string,
+		foundation: string,
+		pagination: TypesGen.Pagination,
+	): Promise<TypesGen.FoundationBuild[]> => {
+		const response = await this.axios.get<TypesGen.FoundationBuild[]>(
+			getURLWithSearchParams(
+				`${foundationPath(organization, foundation)}/builds`,
+				pagination,
+			),
+		);
+		return response.data;
+	};
+
+	/**
+	 * @param build Can be the build's ID or number
+	 */
+	getFoundationBuild = async (
+		organization: string,
+		foundation: string,
+		build: string,
+	): Promise<TypesGen.FoundationBuild> => {
+		const response = await this.axios.get<TypesGen.FoundationBuild>(
+			`${foundationPath(organization, foundation)}/builds/${encodePathSegment(build)}`,
+		);
+		return response.data;
+	};
+
+	/**
+	 * @param build Can be the build's ID or number
+	 */
+	watchFoundationBuildLogs = (
+		organization: string,
+		foundation: string,
+		build: string,
+		{ after }: { after: number },
+	): OneWayWebSocket<TypesGen.ProvisionerJobLog> => {
+		return new OneWayWebSocket<TypesGen.ProvisionerJobLog>({
+			apiRoute: `${foundationPath(organization, foundation)}/builds/${encodePathSegment(build)}/logs`,
+			searchParams: { follow: "true", after: after.toString() },
+		});
+	};
+
 	cancelFoundationBuild = async (
 		organizationId: string,
 		foundationId: string,
 		buildId: string,
+		options?: TypesGen.CancelFoundationBuildOptions,
 	): Promise<TypesGen.Response> => {
 		const response = await this.axios.patch<TypesGen.Response>(
-			`/api/experimental/organizations/${encodePathSegment(organizationId)}/foundations/${encodePathSegment(foundationId)}/builds/${encodePathSegment(buildId)}/cancel`,
+			getURLWithSearchParams(
+				`${foundationPath(organizationId, foundationId)}/builds/${encodePathSegment(buildId)}/cancel`,
+				options,
+			),
+		);
+		return response.data;
+	};
+
+	updateTemplateFoundation = async (
+		templateId: string,
+		req: TypesGen.UpdateTemplateFoundationRequest,
+	): Promise<TypesGen.Template> => {
+		const response = await this.axios.put<TypesGen.Template>(
+			templateFoundationPath(templateId),
+			req,
+		);
+		return response.data;
+	};
+
+	deleteTemplateFoundation = async (
+		templateId: string,
+		options?: TypesGen.DeleteTemplateFoundationOptions,
+	): Promise<TypesGen.Template> => {
+		const response = await this.axios.delete<TypesGen.Template>(
+			getURLWithSearchParams(templateFoundationPath(templateId), options),
 		);
 		return response.data;
 	};

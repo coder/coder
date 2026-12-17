@@ -241,6 +241,107 @@ describe("api.ts", () => {
 		});
 	});
 
+	describe("foundation requests", () => {
+		const foundationPath =
+			"/api/experimental/organizations/acme/foundations/shared-services";
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it("deletes a foundation with orphan and force", async () => {
+			const del = vi
+				.spyOn(axiosInstance, "delete")
+				.mockResolvedValueOnce({ data: undefined });
+
+			await API.experimental.deleteFoundation("acme", "shared-services", {
+				orphan: true,
+				force: true,
+			});
+
+			expect(del).toHaveBeenCalledWith(
+				`${foundationPath}?orphan=true&force=true`,
+			);
+		});
+
+		it("cancels a foundation build with force", async () => {
+			const patch = vi
+				.spyOn(axiosInstance, "patch")
+				.mockResolvedValueOnce({ data: { message: "Canceled." } });
+
+			await API.experimental.cancelFoundationBuild(
+				"acme",
+				"shared-services",
+				"14",
+				{ force: true },
+			);
+
+			expect(patch).toHaveBeenCalledWith(
+				`${foundationPath}/builds/14/cancel?force=true`,
+			);
+		});
+
+		it("detaches a template from its foundation with force", async () => {
+			const del = vi
+				.spyOn(axiosInstance, "delete")
+				.mockResolvedValueOnce({ data: MockTemplate });
+
+			await API.experimental.deleteTemplateFoundation(MockTemplate.id, {
+				force: true,
+			});
+
+			expect(del).toHaveBeenCalledWith(
+				`/api/experimental/templates/${MockTemplate.id}/foundation?force=true`,
+			);
+		});
+
+		it.each([
+			[
+				"versions",
+				() =>
+					API.experimental.getFoundationVersions("acme", "shared-services", {
+						limit: 25,
+						offset: 50,
+					}),
+			],
+			[
+				"builds",
+				() =>
+					API.experimental.getFoundationBuilds("acme", "shared-services", {
+						limit: 25,
+						offset: 50,
+					}),
+			],
+		])("pages the foundation's %s", async (path, request) => {
+			const get = vi
+				.spyOn(axiosInstance, "get")
+				.mockResolvedValueOnce({ data: [] });
+
+			await request();
+
+			expect(get).toHaveBeenCalledWith(
+				`${foundationPath}/${path}?limit=25&offset=50`,
+			);
+		});
+
+		it("follows a foundation build's logs after the given log", () => {
+			const socket = API.experimental.watchFoundationBuildLogs(
+				"acme",
+				"shared-services",
+				"14",
+				{ after: 42 },
+			);
+			const url = new URL(socket.url);
+			socket.close();
+
+			expect(url.pathname).toBe(`${foundationPath}/builds/14/logs`);
+			expect(Object.fromEntries(url.searchParams)).toEqual({
+				follow: "true",
+				after: "42",
+			});
+		});
+	});
+
 	describe("getURLWithSearchParams - workspaces", () => {
 		it.each<[string, TypesGen.WorkspaceFilter | undefined, string]>([
 			["/api/v2/workspaces", undefined, "/api/v2/workspaces"],
