@@ -709,12 +709,13 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const userNeighborsByKey = new Map<
 			string,
 			{ prevKey?: string; nextKey?: string }
-		>(
-			userRowKeys.map((key, index) => [
-				key,
-				{ prevKey: userRowKeys[index - 1], nextKey: userRowKeys[index + 1] },
-			]),
-		);
+		>();
+		for (let i = 0; i < userRowKeys.length; i++) {
+			userNeighborsByKey.set(userRowKeys[i], {
+				prevKey: i > 0 ? userRowKeys[i - 1] : undefined,
+				nextKey: i < userRowKeys.length - 1 ? userRowKeys[i + 1] : undefined,
+			});
+		}
 		const renderSlice = (
 			slice: RowSlice,
 			{ inWorkingBlock }: { inWorkingBlock: boolean },
