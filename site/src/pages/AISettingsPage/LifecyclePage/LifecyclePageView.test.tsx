@@ -4,16 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as stories from "./LifecyclePageView.stories";
 
-const {
-	Default,
-	InvalidAutostopMaxDisablesSave,
-	InvalidRetentionMinDisablesSave,
-} = composeStories(stories);
+const { Default } = composeStories(stories);
 
 describe("LifecyclePageView", () => {
 	it.each([
 		{
-			Story: InvalidRetentionMinDisablesSave,
 			label: "Conversation retention period in days",
 			invalid: "0",
 			valid: "1",
@@ -56,7 +51,6 @@ describe("LifecyclePageView", () => {
 			request: { debug_retention_days: 3650 },
 		},
 		{
-			Story: InvalidAutostopMaxDisablesSave,
 			label: "Autostop fallback",
 			invalid: "721",
 			valid: "720",
@@ -65,22 +59,26 @@ describe("LifecyclePageView", () => {
 		},
 	])(
 		"rejects $invalid for $label and saves $valid",
-		async ({ Story = Default, label, invalid, valid, save, request }) => {
+		async ({ label, invalid, valid, save, request }) => {
 			const user = userEvent.setup();
 			const onSave = vi.fn();
-			render(<Story {...{ [save]: onSave }} />);
+			render(<Default {...{ [save]: onSave }} />);
 			const input = screen.getByLabelText(label);
 			await user.clear(input);
 			await user.type(input, invalid);
 			await user.tab();
 			const button = screen.getByRole("button", { name: "Save" });
 			await waitFor(() => expect(button).toBeDisabled());
+			expect(input).toHaveAttribute("aria-invalid", "true");
 			await user.click(button);
 			expect(onSave).not.toHaveBeenCalled();
 
 			await user.clear(input);
 			await user.type(input, valid);
 			await user.tab();
+			await waitFor(() =>
+				expect(input).not.toHaveAttribute("aria-invalid", "true"),
+			);
 			await user.click(screen.getByRole("button", { name: "Save" }));
 			await waitFor(() =>
 				expect(onSave).toHaveBeenCalledWith(request, expect.anything()),
