@@ -67,7 +67,7 @@ SET
 	-- Evaluated against the locked wb row so concurrent deadline/max_deadline
 	-- writes cannot race with a stale CTE snapshot.
 	deadline = LEAST(NOW() + l.ttl_interval, NULLIF(wb.max_deadline, '0001-01-01 00:00:00+00')),
-	deadline_reason = (@deadline_reason::workspace_build_deadline_writer_reason)::text::workspace_build_deadline_reason,
+	deadline_reason = @deadline_reason::workspace_build_deadline_reason,
 	deadline_changed_at = NOW(),
 	deadline_changed_by = NULL,
 	deadline_sources = @deadline_sources

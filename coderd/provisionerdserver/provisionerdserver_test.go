@@ -1624,7 +1624,7 @@ func TestFailJob(t *testing.T) {
 		})
 		require.NoError(t, err)
 		err = db.InsertWorkspaceBuild(ctx, database.InsertWorkspaceBuildParams{
-			DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonBuild,
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			ID:                buildID,
 			WorkspaceID:       workspace.ID,
 			InitiatorID:       workspace.OwnerID,

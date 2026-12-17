@@ -5377,11 +5377,9 @@ func AllWorkspaceAppStatusStateValues() []WorkspaceAppStatusState {
 	}
 }
 
-// Why a build deadline last changed. Only the column default and the invalidation trigger write unknown.
 type WorkspaceBuildDeadlineReason string
 
 const (
-	WorkspaceBuildDeadlineReasonUnknown          WorkspaceBuildDeadlineReason = "unknown"
 	WorkspaceBuildDeadlineReasonBuild            WorkspaceBuildDeadlineReason = "build"
 	WorkspaceBuildDeadlineReasonActivity         WorkspaceBuildDeadlineReason = "activity"
 	WorkspaceBuildDeadlineReasonUserChanged      WorkspaceBuildDeadlineReason = "user_changed"
@@ -5426,8 +5424,7 @@ func (ns NullWorkspaceBuildDeadlineReason) Value() (driver.Value, error) {
 
 func (e WorkspaceBuildDeadlineReason) Valid() bool {
 	switch e {
-	case WorkspaceBuildDeadlineReasonUnknown,
-		WorkspaceBuildDeadlineReasonBuild,
+	case WorkspaceBuildDeadlineReasonBuild,
 		WorkspaceBuildDeadlineReasonActivity,
 		WorkspaceBuildDeadlineReasonUserChanged,
 		WorkspaceBuildDeadlineReasonAutostopDisabled,
@@ -5439,80 +5436,11 @@ func (e WorkspaceBuildDeadlineReason) Valid() bool {
 
 func AllWorkspaceBuildDeadlineReasonValues() []WorkspaceBuildDeadlineReason {
 	return []WorkspaceBuildDeadlineReason{
-		WorkspaceBuildDeadlineReasonUnknown,
 		WorkspaceBuildDeadlineReasonBuild,
 		WorkspaceBuildDeadlineReasonActivity,
 		WorkspaceBuildDeadlineReasonUserChanged,
 		WorkspaceBuildDeadlineReasonAutostopDisabled,
 		WorkspaceBuildDeadlineReasonTemplateSchedule,
-	}
-}
-
-// The deadline reasons that queries can write. Keep equal to workspace_build_deadline_reason without unknown.
-type WorkspaceBuildDeadlineWriterReason string
-
-const (
-	WorkspaceBuildDeadlineWriterReasonBuild            WorkspaceBuildDeadlineWriterReason = "build"
-	WorkspaceBuildDeadlineWriterReasonActivity         WorkspaceBuildDeadlineWriterReason = "activity"
-	WorkspaceBuildDeadlineWriterReasonUserChanged      WorkspaceBuildDeadlineWriterReason = "user_changed"
-	WorkspaceBuildDeadlineWriterReasonAutostopDisabled WorkspaceBuildDeadlineWriterReason = "autostop_disabled"
-	WorkspaceBuildDeadlineWriterReasonTemplateSchedule WorkspaceBuildDeadlineWriterReason = "template_schedule"
-)
-
-func (e *WorkspaceBuildDeadlineWriterReason) Scan(src interface{}) error {
-	switch s := src.(type) {
-	case []byte:
-		*e = WorkspaceBuildDeadlineWriterReason(s)
-	case string:
-		*e = WorkspaceBuildDeadlineWriterReason(s)
-	default:
-		return fmt.Errorf("unsupported scan type for WorkspaceBuildDeadlineWriterReason: %T", src)
-	}
-	return nil
-}
-
-type NullWorkspaceBuildDeadlineWriterReason struct {
-	WorkspaceBuildDeadlineWriterReason WorkspaceBuildDeadlineWriterReason `json:"workspace_build_deadline_writer_reason"`
-	Valid                              bool                               `json:"valid"` // Valid is true if WorkspaceBuildDeadlineWriterReason is not NULL
-}
-
-// Scan implements the Scanner interface.
-func (ns *NullWorkspaceBuildDeadlineWriterReason) Scan(value interface{}) error {
-	if value == nil {
-		ns.WorkspaceBuildDeadlineWriterReason, ns.Valid = "", false
-		return nil
-	}
-	ns.Valid = true
-	return ns.WorkspaceBuildDeadlineWriterReason.Scan(value)
-}
-
-// Value implements the driver Valuer interface.
-func (ns NullWorkspaceBuildDeadlineWriterReason) Value() (driver.Value, error) {
-	if !ns.Valid {
-		return nil, nil
-	}
-	return string(ns.WorkspaceBuildDeadlineWriterReason), nil
-}
-
-func (e WorkspaceBuildDeadlineWriterReason) Valid() bool {
-	switch e {
-	case WorkspaceBuildDeadlineWriterReasonBuild,
-		WorkspaceBuildDeadlineWriterReasonActivity,
-		WorkspaceBuildDeadlineWriterReasonUserChanged,
-		WorkspaceBuildDeadlineWriterReasonAutostopDisabled,
-		WorkspaceBuildDeadlineWriterReasonTemplateSchedule:
-		return true
-	}
-	return false
-}
-
-func AllWorkspaceBuildDeadlineWriterReasonValues() []WorkspaceBuildDeadlineWriterReason {
-	return []WorkspaceBuildDeadlineWriterReason{
-		WorkspaceBuildDeadlineWriterReasonBuild,
-		WorkspaceBuildDeadlineWriterReasonActivity,
-		WorkspaceBuildDeadlineWriterReasonUserChanged,
-		WorkspaceBuildDeadlineWriterReasonAutostopDisabled,
-		WorkspaceBuildDeadlineWriterReasonTemplateSchedule,
 	}
 }
 
@@ -7873,32 +7801,32 @@ type WorkspaceAppStatus struct {
 
 // Joins build initiator and deadline actor presentation.
 type WorkspaceBuild struct {
-	ID                         uuid.UUID                     `db:"id" json:"id"`
-	CreatedAt                  time.Time                     `db:"created_at" json:"created_at"`
-	UpdatedAt                  time.Time                     `db:"updated_at" json:"updated_at"`
-	WorkspaceID                uuid.UUID                     `db:"workspace_id" json:"workspace_id"`
-	TemplateVersionID          uuid.UUID                     `db:"template_version_id" json:"template_version_id"`
-	BuildNumber                int32                         `db:"build_number" json:"build_number"`
-	Transition                 WorkspaceTransition           `db:"transition" json:"transition"`
-	InitiatorID                uuid.UUID                     `db:"initiator_id" json:"initiator_id"`
-	JobID                      uuid.UUID                     `db:"job_id" json:"job_id"`
-	Deadline                   time.Time                     `db:"deadline" json:"deadline"`
-	Reason                     BuildReason                   `db:"reason" json:"reason"`
-	DailyCost                  int32                         `db:"daily_cost" json:"daily_cost"`
-	MaxDeadline                time.Time                     `db:"max_deadline" json:"max_deadline"`
-	TemplateVersionPresetID    uuid.NullUUID                 `db:"template_version_preset_id" json:"template_version_preset_id"`
-	HasExternalAgent           sql.NullBool                  `db:"has_external_agent" json:"has_external_agent"`
-	NotifiedAutostopDeadline   time.Time                     `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
-	DeadlineReason             WorkspaceBuildDeadlineReason  `db:"deadline_reason" json:"deadline_reason"`
-	DeadlineChangedAt          sql.NullTime                  `db:"deadline_changed_at" json:"deadline_changed_at"`
-	DeadlineChangedBy          uuid.NullUUID                 `db:"deadline_changed_by" json:"deadline_changed_by"`
-	DeadlineSources            WorkspaceBuildDeadlineSources `db:"deadline_sources" json:"deadline_sources"`
-	InitiatorByAvatarUrl       string                        `db:"initiator_by_avatar_url" json:"initiator_by_avatar_url"`
-	InitiatorByUsername        string                        `db:"initiator_by_username" json:"initiator_by_username"`
-	InitiatorByName            string                        `db:"initiator_by_name" json:"initiator_by_name"`
-	DeadlineChangedByAvatarUrl string                        `db:"deadline_changed_by_avatar_url" json:"deadline_changed_by_avatar_url"`
-	DeadlineChangedByUsername  string                        `db:"deadline_changed_by_username" json:"deadline_changed_by_username"`
-	DeadlineChangedByName      string                        `db:"deadline_changed_by_name" json:"deadline_changed_by_name"`
+	ID                         uuid.UUID                        `db:"id" json:"id"`
+	CreatedAt                  time.Time                        `db:"created_at" json:"created_at"`
+	UpdatedAt                  time.Time                        `db:"updated_at" json:"updated_at"`
+	WorkspaceID                uuid.UUID                        `db:"workspace_id" json:"workspace_id"`
+	TemplateVersionID          uuid.UUID                        `db:"template_version_id" json:"template_version_id"`
+	BuildNumber                int32                            `db:"build_number" json:"build_number"`
+	Transition                 WorkspaceTransition              `db:"transition" json:"transition"`
+	InitiatorID                uuid.UUID                        `db:"initiator_id" json:"initiator_id"`
+	JobID                      uuid.UUID                        `db:"job_id" json:"job_id"`
+	Deadline                   time.Time                        `db:"deadline" json:"deadline"`
+	Reason                     BuildReason                      `db:"reason" json:"reason"`
+	DailyCost                  int32                            `db:"daily_cost" json:"daily_cost"`
+	MaxDeadline                time.Time                        `db:"max_deadline" json:"max_deadline"`
+	TemplateVersionPresetID    uuid.NullUUID                    `db:"template_version_preset_id" json:"template_version_preset_id"`
+	HasExternalAgent           sql.NullBool                     `db:"has_external_agent" json:"has_external_agent"`
+	NotifiedAutostopDeadline   time.Time                        `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
+	DeadlineReason             NullWorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
+	DeadlineChangedAt          sql.NullTime                     `db:"deadline_changed_at" json:"deadline_changed_at"`
+	DeadlineChangedBy          uuid.NullUUID                    `db:"deadline_changed_by" json:"deadline_changed_by"`
+	DeadlineSources            WorkspaceBuildDeadlineSources    `db:"deadline_sources" json:"deadline_sources"`
+	InitiatorByAvatarUrl       string                           `db:"initiator_by_avatar_url" json:"initiator_by_avatar_url"`
+	InitiatorByUsername        string                           `db:"initiator_by_username" json:"initiator_by_username"`
+	InitiatorByName            string                           `db:"initiator_by_name" json:"initiator_by_name"`
+	DeadlineChangedByAvatarUrl string                           `db:"deadline_changed_by_avatar_url" json:"deadline_changed_by_avatar_url"`
+	DeadlineChangedByUsername  string                           `db:"deadline_changed_by_username" json:"deadline_changed_by_username"`
+	DeadlineChangedByName      string                           `db:"deadline_changed_by_name" json:"deadline_changed_by_name"`
 }
 
 // Tracks durable follow-up workspace build operations, such as server-side restart, where one child build is created after a parent build completes successfully.
@@ -7953,8 +7881,8 @@ type WorkspaceBuildTable struct {
 	HasExternalAgent        sql.NullBool        `db:"has_external_agent" json:"has_external_agent"`
 	// The autostop deadline value that an autostop reminder notification was last sent for. Used for idempotence: when it equals the build deadline the reminder has already been sent, and it re-arms automatically when the deadline changes.
 	NotifiedAutostopDeadline time.Time `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
-	// Why deadline last changed. unknown means Coder has no record of the cause.
-	DeadlineReason WorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
+	// Why deadline last changed. NULL if the cause is unknown.
+	DeadlineReason NullWorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
 	// When deadline last changed. NULL only for unknown changes without a known time.
 	DeadlineChangedAt sql.NullTime `db:"deadline_changed_at" json:"deadline_changed_at"`
 	// User who caused the last deadline change, when known.

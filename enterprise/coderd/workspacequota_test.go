@@ -967,7 +967,7 @@ func TestWorkspaceSerialization(t *testing.T) {
 		bumpDeadline := func() {
 			err := db.InTx(func(db database.Store) error {
 				err := db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-					DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+					DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 					Deadline:       dbtime.Now(),
 					MaxDeadline:    dbtime.Now(),
 					UpdatedAt:      dbtime.Now(),
@@ -1034,7 +1034,7 @@ func TestWorkspaceSerialization(t *testing.T) {
 		bumpDeadline := func() {
 			err := db.InTx(func(db database.Store) error {
 				err := db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-					DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+					DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 					Deadline:       dbtime.Now(),
 					MaxDeadline:    dbtime.Now(),
 					UpdatedAt:      dbtime.Now(),
@@ -1101,7 +1101,7 @@ func TestWorkspaceSerialization(t *testing.T) {
 		one.GetAllowance(ctx, t)
 
 		err := db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
-			DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonActivity,
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonActivity,
 			NextAutostart:  time.Now(),
 			WorkspaceID:    myWorkspace.Workspace.ID,
 		})

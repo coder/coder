@@ -1429,7 +1429,7 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 					UpdatedAt:      s.timeNow(),
 					Deadline:       deadline,
 					MaxDeadline:    maxDeadline,
-					DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+					DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 					// The query derives the actor of a build change.
 					DeadlineChangedBy: uuid.NullUUID{},
 				})
@@ -2293,7 +2293,7 @@ func (s *server) completeWorkspaceBuildJob(ctx context.Context, job database.Pro
 			Deadline:       deadline,
 			MaxDeadline:    maxDeadline,
 			UpdatedAt:      now,
-			DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 			// The query derives the actor of a build change.
 			DeadlineChangedBy: uuid.NullUUID{},
 		})

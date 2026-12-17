@@ -1540,7 +1540,7 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 					Deadline:          build.MaxDeadline,
 					MaxDeadline:       build.MaxDeadline,
 					UpdatedAt:         dbtime.Time(now),
-					DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonAutostopDisabled,
+					DeadlineReason:    database.WorkspaceBuildDeadlineReasonAutostopDisabled,
 					DeadlineChangedBy: uuid.NullUUID{UUID: apiKey.UserID, Valid: true},
 				}); err != nil {
 					return xerrors.Errorf("update workspace build deadline: %w", err)
@@ -1836,7 +1836,7 @@ func (api *API) putExtendWorkspace(rw http.ResponseWriter, r *http.Request) {
 			UpdatedAt:         dbtime.Time(now),
 			Deadline:          newDeadline,
 			MaxDeadline:       build.MaxDeadline,
-			DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonUserChanged,
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonUserChanged,
 			DeadlineChangedBy: uuid.NullUUID{UUID: apiKey.UserID, Valid: true},
 		}); err != nil {
 			code = http.StatusInternalServerError

@@ -1,5 +1,3 @@
-DROP TRIGGER invalidate_workspace_build_deadline_change ON workspace_builds;
-DROP FUNCTION invalidate_workspace_build_deadline_change();
 DROP FUNCTION workspace_build_deadline_build_actor(uuid, build_reason);
 
 DROP VIEW workspace_build_with_user;
@@ -35,5 +33,4 @@ ALTER TABLE workspace_builds
 	DROP COLUMN deadline_changed_by,
 	DROP COLUMN deadline_sources;
 
-DROP TYPE workspace_build_deadline_writer_reason;
 DROP TYPE workspace_build_deadline_reason;

@@ -268,18 +268,32 @@ func (s *WorkspaceBuildDeadlineSources) Scan(src interface{}) error {
 	return xerrors.Errorf("unexpected deadline sources type %T", src)
 }
 
-// Value rejects invalid sources as a backstop. Writers remove invalid sources
-// before the write so that the deadline still changes.
+// Value validates every source before deduplicating so a malformed duplicate
+// cannot escape validation.
 func (s WorkspaceBuildDeadlineSources) Value() (driver.Value, error) {
 	for _, source := range s {
 		if err := source.Validate(); err != nil {
 			return nil, err
 		}
 	}
-	if s == nil {
-		s = WorkspaceBuildDeadlineSources{}
+	if len(s) == 0 {
+		return []byte("[]"), nil
 	}
-	return json.Marshal(s)
+	if len(s) == 1 {
+		return json.Marshal(s)
+	}
+	seen := make(map[WorkspaceBuildDeadlineSource]bool, len(s))
+	unique := make(WorkspaceBuildDeadlineSources, 0, len(s))
+	for _, source := range s {
+		// Ignore the display name so we count a renamed app only once.
+		key := source
+		key.DisplayName = ""
+		if !seen[key] {
+			seen[key] = true
+			unique = append(unique, source)
+		}
+	}
+	return json.Marshal(unique)
 }
 
 type WorkspaceACL map[string]WorkspaceACLEntry

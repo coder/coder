@@ -158,7 +158,7 @@ func TestUpdateStats(t *testing.T) {
 
 		// We expect an activity bump because ConnectionCount > 0.
 		dbM.EXPECT().ActivityBumpWorkspace(gomock.Any(), database.ActivityBumpWorkspaceParams{
-			DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+			DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
 			DeadlineSources: legacySessionSources,
 			WorkspaceID:     workspace.ID,
 			NextAutostart:   time.Time{}.UTC(),
@@ -385,7 +385,7 @@ func TestUpdateStats(t *testing.T) {
 		// We expect an activity bump because ConnectionCount > 0. However, the
 		// next autostart time will be set on the bump.
 		dbM.EXPECT().ActivityBumpWorkspace(gomock.Any(), database.ActivityBumpWorkspaceParams{
-			DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+			DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
 			DeadlineSources: database.WorkspaceBuildDeadlineSources{{Type: codersdk.WorkspaceBuildDeadlineSourceTypeConnection, AgentID: agent.ID}},
 			WorkspaceID:     workspace.ID,
 			NextAutostart:   nextAutostart,
@@ -499,7 +499,7 @@ func TestUpdateStats(t *testing.T) {
 
 		// We expect an activity bump because ConnectionCount > 0.
 		dbM.EXPECT().ActivityBumpWorkspace(gomock.Any(), database.ActivityBumpWorkspaceParams{
-			DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+			DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
 			DeadlineSources: database.WorkspaceBuildDeadlineSources{{Type: codersdk.WorkspaceBuildDeadlineSourceTypeConnection, AgentID: agent.ID}},
 			WorkspaceID:     workspace.ID,
 			NextAutostart:   time.Time{}.UTC(),
@@ -637,7 +637,7 @@ func TestUpdateStats(t *testing.T) {
 
 		// We expect an activity bump because ConnectionCount > 0.
 		dbM.EXPECT().ActivityBumpWorkspace(gomock.Any(), database.ActivityBumpWorkspaceParams{
-			DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+			DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
 			DeadlineSources: legacySessionSources,
 			WorkspaceID:     workspace.ID,
 			NextAutostart:   time.Time{}.UTC(),

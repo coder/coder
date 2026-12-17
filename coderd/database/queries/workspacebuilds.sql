@@ -126,7 +126,7 @@ VALUES
 		@max_deadline,
 		@reason,
 		@template_version_preset_id,
-		(@deadline_reason::workspace_build_deadline_writer_reason)::text::workspace_build_deadline_reason,
+		@deadline_reason::workspace_build_deadline_reason,
 		@created_at,
 		workspace_build_deadline_build_actor(@initiator_id, @reason)
 	);
@@ -149,11 +149,11 @@ SET
 	deadline = @deadline::timestamptz,
 	max_deadline = @max_deadline::timestamptz,
 	updated_at = @updated_at::timestamptz,
-	deadline_reason = CASE WHEN workspace_builds.deadline IS DISTINCT FROM @deadline::timestamptz THEN (@deadline_reason::workspace_build_deadline_writer_reason)::text::workspace_build_deadline_reason ELSE workspace_builds.deadline_reason END,
+	deadline_reason = CASE WHEN workspace_builds.deadline IS DISTINCT FROM @deadline::timestamptz THEN @deadline_reason::workspace_build_deadline_reason ELSE workspace_builds.deadline_reason END,
 	deadline_changed_at = CASE WHEN workspace_builds.deadline IS DISTINCT FROM @deadline::timestamptz THEN @updated_at::timestamptz ELSE workspace_builds.deadline_changed_at END,
 	deadline_changed_by = CASE
 		WHEN workspace_builds.deadline IS NOT DISTINCT FROM @deadline::timestamptz THEN workspace_builds.deadline_changed_by
-		WHEN @deadline_reason::workspace_build_deadline_writer_reason = 'build' THEN workspace_build_deadline_build_actor(workspace_builds.initiator_id, workspace_builds.reason)
+		WHEN @deadline_reason::workspace_build_deadline_reason = 'build' THEN workspace_build_deadline_build_actor(workspace_builds.initiator_id, workspace_builds.reason)
 		ELSE sqlc.narg('deadline_changed_by')::uuid
 	END,
 	deadline_sources = CASE WHEN workspace_builds.deadline IS DISTINCT FROM @deadline::timestamptz THEN '[]'::jsonb ELSE workspace_builds.deadline_sources END

@@ -305,7 +305,7 @@ func TestWorkspaceAgentAppStatus(t *testing.T) {
 		}
 		mDB.EXPECT().GetLatestWorkspaceAppStatusByAppID(gomock.Any(), app.ID).Times(1).Return(appStatus, nil)
 		mDB.EXPECT().ActivityBumpWorkspace(gomock.Any(), database.ActivityBumpWorkspaceParams{
-			DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonActivity,
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonActivity,
 			DeadlineSources: database.WorkspaceBuildDeadlineSources{{
 				Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp,
 				AppID: app.ID, AgentID: agent.ID, DisplayName: "Claude Code",

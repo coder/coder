@@ -74,7 +74,7 @@ func TestWorkspaceActivityBump(t *testing.T) {
 		}
 
 		err := db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-			DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 			ID:             workspace.LatestBuild.ID,
 			UpdatedAt:      dbtime.Now(),
 			// Make the deadline really close so it needs to be bumped immediately.

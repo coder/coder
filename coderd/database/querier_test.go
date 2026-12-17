@@ -11563,7 +11563,7 @@ func TestWorkspaceBuildDeadlineConstraint(t *testing.T) {
 
 	for _, c := range cases {
 		err := db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-			DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 			ID:             workspaceBuild.ID,
 			Deadline:       c.deadline,
 			MaxDeadline:    c.maxDeadline,
@@ -11650,25 +11650,11 @@ func getDeadlineChange(ctx context.Context, t *testing.T, db database.Store, bui
 	return deadlineChange{
 		Deadline:    build.Deadline.UTC(),
 		MaxDeadline: build.MaxDeadline.UTC(),
-		Reason:      build.DeadlineReason,
+		Reason:      build.DeadlineReason.WorkspaceBuildDeadlineReason,
 		ChangedAt:   sql.NullTime{Time: build.DeadlineChangedAt.Time.UTC(), Valid: build.DeadlineChangedAt.Valid},
 		ChangedBy:   build.DeadlineChangedBy,
 		Sources:     build.DeadlineSources,
 	}
-}
-
-// Writers can only use the writer reasons, which must be every reason except
-// unknown. A reason added to one enum must be added to the other.
-func TestWorkspaceBuildDeadlineWriterReasons(t *testing.T) {
-	t.Parallel()
-
-	var want []database.WorkspaceBuildDeadlineWriterReason
-	for _, reason := range database.AllWorkspaceBuildDeadlineReasonValues() {
-		if reason != database.WorkspaceBuildDeadlineReasonUnknown {
-			want = append(want, database.WorkspaceBuildDeadlineWriterReason(reason))
-		}
-	}
-	require.Equal(t, want, database.AllWorkspaceBuildDeadlineWriterReasonValues())
 }
 
 func TestWorkspaceBuildDeadlineWritersRequireReason(t *testing.T) {
@@ -11684,9 +11670,9 @@ func TestWorkspaceBuildDeadlineWritersRequireReason(t *testing.T) {
 		Deadline:  before.Deadline.Add(time.Hour),
 		UpdatedAt: dbtime.Now(),
 	})
-	require.ErrorContains(t, err, "workspace_build_deadline_writer_reason")
+	require.ErrorContains(t, err, "workspace_build_deadline_reason")
 	err = db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{WorkspaceID: build.WorkspaceID})
-	require.ErrorContains(t, err, "workspace_build_deadline_writer_reason")
+	require.ErrorContains(t, err, "workspace_build_deadline_reason")
 	err = db.InsertWorkspaceBuild(ctx, database.InsertWorkspaceBuildParams{
 		ID:                uuid.New(),
 		WorkspaceID:       build.WorkspaceID,
@@ -11697,7 +11683,7 @@ func TestWorkspaceBuildDeadlineWritersRequireReason(t *testing.T) {
 		JobID:             build.JobID,
 		Reason:            database.BuildReasonInitiator,
 	})
-	require.ErrorContains(t, err, "workspace_build_deadline_writer_reason")
+	require.ErrorContains(t, err, "workspace_build_deadline_reason")
 	require.Equal(t, before, getDeadlineChange(ctx, t, db, build.ID))
 }
 
@@ -11744,7 +11730,7 @@ func TestWorkspaceBuildDeadlineBuildActor(t *testing.T) {
 				ID:                build.ID,
 				Deadline:          inserted.Deadline.Add(time.Hour),
 				UpdatedAt:         dbtime.Now(),
-				DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonBuild,
+				DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 				DeadlineChangedBy: uuid.NullUUID{UUID: other.ID, Valid: true},
 			}))
 			completed := getDeadlineChange(ctx, t, db, build.ID)
@@ -11763,7 +11749,7 @@ func TestWorkspaceBuildDeadlineChangeConstraints(t *testing.T) {
 	actor := uuid.NullUUID{UUID: dbgen.User(t, db, database.User{}).ID, Valid: true}
 	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
 	text := func(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
-	unknown, activity, userChanged := text("unknown"), text("activity"), text("user_changed")
+	activity, userChanged := text("activity"), text("user_changed")
 	noSources, chatSources := text(`[]`), text(`[{"type": "chat_heartbeat"}]`)
 
 	for _, tc := range []struct {
@@ -11775,20 +11761,19 @@ func TestWorkspaceBuildDeadlineChangeConstraints(t *testing.T) {
 		wantCheck   database.CheckConstraint
 		wantNotNull bool
 	}{
-		{name: "UnknownWithoutTime", reason: unknown, sources: noSources},
-		{name: "UnknownWithTime", reason: unknown, changedAt: now, sources: noSources},
+		{name: "UnknownWithoutTime", sources: noSources},
+		{name: "UnknownWithTime", changedAt: now, sources: noSources},
 		{name: "ActivityWithSources", reason: activity, changedAt: now, sources: chatSources},
 		{name: "ActivityWithoutSources", reason: activity, changedAt: now, sources: noSources},
 		{name: "UserChangeWithActor", reason: userChanged, changedAt: now, changedBy: actor, sources: noSources},
 		{name: "UserChangeWithoutActor", reason: userChanged, changedAt: now, sources: noSources},
 		{name: "ReasonWithoutTime", reason: userChanged, sources: noSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
-		{name: "UnknownWithActor", reason: unknown, changedAt: now, changedBy: actor, sources: noSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
-		{name: "UnknownWithSources", reason: unknown, changedAt: now, sources: chatSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
+		{name: "UnknownWithActor", changedAt: now, changedBy: actor, sources: noSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
+		{name: "UnknownWithSources", changedAt: now, sources: chatSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
 		{name: "SourcesWithoutActivity", reason: userChanged, changedAt: now, changedBy: actor, sources: chatSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
 		{name: "ObjectSources", reason: activity, changedAt: now, sources: text(`{}`), wantCheck: database.CheckWorkspaceBuildsDeadlineSourcesCheck},
 		{name: "JSONNullSources", reason: activity, changedAt: now, sources: text(`null`), wantCheck: database.CheckWorkspaceBuildsDeadlineSourcesCheck},
 		{name: "SQLNullSources", reason: activity, changedAt: now, wantNotNull: true},
-		{name: "SQLNullReason", changedAt: now, sources: noSources, wantNotNull: true},
 	} {
 		_, err := sqlDB.ExecContext(ctx, `UPDATE workspace_builds SET
 			deadline_reason = $2::workspace_build_deadline_reason,
@@ -11827,7 +11812,7 @@ func TestWorkspaceBuildDeadlineChangeSnapshot(t *testing.T) {
 	before := getDeadlineChange(ctx, t, db, build.ID)
 	err := db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
 		WorkspaceID:     build.WorkspaceID,
-		DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+		DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
 		DeadlineSources: database.WorkspaceBuildDeadlineSources{{Type: codersdk.WorkspaceBuildDeadlineSourceTypeConnection}},
 	})
 	require.ErrorContains(t, err, "connection source requires")
@@ -11836,7 +11821,7 @@ func TestWorkspaceBuildDeadlineChangeSnapshot(t *testing.T) {
 	// Valid activity bump stores reason, time, no actor, and sources.
 	require.NoError(t, db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
 		WorkspaceID:     build.WorkspaceID,
-		DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+		DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
 		DeadlineSources: sources,
 	}))
 	activity := getDeadlineChange(ctx, t, db, build.ID)
@@ -11851,7 +11836,7 @@ func TestWorkspaceBuildDeadlineChangeSnapshot(t *testing.T) {
 		Deadline:          activity.Deadline,
 		MaxDeadline:       maxDeadline,
 		UpdatedAt:         dbtime.Now(),
-		DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonUserChanged,
+		DeadlineReason:    database.WorkspaceBuildDeadlineReasonUserChanged,
 		DeadlineChangedBy: uuid.NullUUID{UUID: actor.ID, Valid: true},
 	}))
 	want := activity
@@ -11865,7 +11850,7 @@ func TestWorkspaceBuildDeadlineChangeSnapshot(t *testing.T) {
 		Deadline:          pinned,
 		MaxDeadline:       pinned,
 		UpdatedAt:         dbtime.Now(),
-		DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonUserChanged,
+		DeadlineReason:    database.WorkspaceBuildDeadlineReasonUserChanged,
 		DeadlineChangedBy: uuid.NullUUID{UUID: actor.ID, Valid: true},
 	}))
 	userChange := getDeadlineChange(ctx, t, db, build.ID)
@@ -11875,7 +11860,7 @@ func TestWorkspaceBuildDeadlineChangeSnapshot(t *testing.T) {
 
 	require.NoError(t, db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
 		WorkspaceID:     build.WorkspaceID,
-		DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+		DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
 		DeadlineSources: sources,
 	}))
 	require.Equal(t, userChange, getDeadlineChange(ctx, t, db, build.ID))
@@ -11887,104 +11872,6 @@ func TestWorkspaceBuildDeadlineChangeSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	userChange.ChangedBy = uuid.NullUUID{}
 	require.Equal(t, userChange, getDeadlineChange(ctx, t, db, build.ID))
-}
-
-func TestWorkspaceBuildDeadlineChangeInvalidation(t *testing.T) {
-	t.Parallel()
-
-	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-	fx := newDeadlineChangeFixture(t, db)
-	actor := dbgen.User(t, db, database.User{})
-	otherActor := dbgen.User(t, db, database.User{})
-	sources := database.WorkspaceBuildDeadlineSources{{Type: codersdk.WorkspaceBuildDeadlineSourceTypeConnection, AgentID: uuid.New()}}
-	const repeated = `, deadline_reason = deadline_reason, deadline_changed_at = deadline_changed_at,
-		deadline_changed_by = deadline_changed_by, deadline_sources = deadline_sources`
-	otherActorID := uuid.NullUUID{UUID: otherActor.ID, Valid: true}
-
-	for _, tc := range []struct {
-		name  string
-		start database.WorkspaceBuildDeadlineReason
-		set   string
-		// edit describes a writer that recorded a new snapshot. Without it,
-		// the write is from a previous server and records unknown.
-		edit func(*deadlineChange)
-	}{
-		{name: "LegacyWriteFromActivity", start: database.WorkspaceBuildDeadlineReasonActivity},
-		{name: "LegacyWriteFromUserChange", start: database.WorkspaceBuildDeadlineReasonUserChanged},
-		{name: "RepeatedMetadata", start: database.WorkspaceBuildDeadlineReasonActivity, set: repeated},
-		{name: "FreshChangedAt", start: database.WorkspaceBuildDeadlineReasonUserChanged, set: `, deadline_changed_at = deadline_changed_at + interval '1 second'`, edit: func(c *deadlineChange) {
-			c.ChangedAt.Time = c.ChangedAt.Time.Add(time.Second)
-		}},
-		{name: "FreshReason", start: database.WorkspaceBuildDeadlineReasonUserChanged, set: `, deadline_reason = 'autostop_disabled'`, edit: func(c *deadlineChange) {
-			c.Reason = database.WorkspaceBuildDeadlineReasonAutostopDisabled
-		}},
-		{name: "ActorChanged", start: database.WorkspaceBuildDeadlineReasonUserChanged, set: `, deadline_changed_by = $2`, edit: func(c *deadlineChange) {
-			c.ChangedBy = otherActorID
-		}},
-		{name: "ActorCleared", start: database.WorkspaceBuildDeadlineReasonUserChanged, set: `, deadline_changed_by = NULL`, edit: func(c *deadlineChange) {
-			c.ChangedBy = uuid.NullUUID{}
-		}},
-		{name: "ActorFromNull", start: database.WorkspaceBuildDeadlineReasonActivity, set: `, deadline_changed_by = $2`, edit: func(c *deadlineChange) {
-			c.ChangedBy = otherActorID
-		}},
-		{name: "FreshSources", start: database.WorkspaceBuildDeadlineReasonActivity, set: `, deadline_sources = '[{"type": "chat_heartbeat"}]'`, edit: func(c *deadlineChange) {
-			c.Sources = database.WorkspaceBuildDeadlineSources{{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatHeartbeat}}
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := testutil.Context(t, testutil.WaitLong)
-			// Each subtest gets its own workspace when starting from activity
-			// because ActivityBumpWorkspace targets the latest build per workspace.
-			var build database.WorkspaceBuild
-			switch tc.start {
-			case database.WorkspaceBuildDeadlineReasonActivity:
-				build = deadlineChangeBuild(t, db)
-				require.NoError(t, db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
-					WorkspaceID:     build.WorkspaceID,
-					DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
-					DeadlineSources: sources,
-				}))
-			case database.WorkspaceBuildDeadlineReasonUserChanged:
-				build = fx.build(t, db)
-				require.NoError(t, db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-					ID:                build.ID,
-					Deadline:          dbtime.Now().Add(2 * time.Hour),
-					UpdatedAt:         dbtime.Now(),
-					DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonUserChanged,
-					DeadlineChangedBy: uuid.NullUUID{UUID: actor.ID, Valid: true},
-				}))
-			}
-			start := getDeadlineChange(ctx, t, db, build.ID)
-			require.Equal(t, tc.start, start.Reason)
-
-			args := []any{build.ID}
-			if strings.Contains(tc.set, "$2") {
-				args = append(args, otherActor.ID)
-			}
-			//nolint:gosec // tc.set is a constant assignment list from this table.
-			_, err := sqlDB.ExecContext(ctx, `UPDATE workspace_builds SET deadline = deadline + interval '1 minute'`+tc.set+` WHERE id = $1`, args...)
-			require.NoError(t, err)
-			got := getDeadlineChange(ctx, t, db, build.ID)
-
-			want := start
-			if tc.edit != nil {
-				tc.edit(&want)
-			} else {
-				require.True(t, got.ChangedAt.Valid, "unknown change must record its time")
-				require.WithinDuration(t, time.Now(), got.ChangedAt.Time, testutil.WaitLong)
-				want = deadlineChange{
-					MaxDeadline: start.MaxDeadline,
-					Reason:      database.WorkspaceBuildDeadlineReasonUnknown,
-					ChangedAt:   got.ChangedAt,
-					Sources:     database.WorkspaceBuildDeadlineSources{},
-				}
-			}
-			want.Deadline = start.Deadline.Add(time.Minute)
-			require.Equal(t, want, got)
-		})
-	}
 }
 
 func TestWorkspaceBuildDeadlineChangeConcurrentWriters(t *testing.T) {
@@ -12037,7 +11924,7 @@ func TestWorkspaceBuildDeadlineChangeConcurrentWriters(t *testing.T) {
 						Deadline:          userChange.Deadline,
 						MaxDeadline:       userChange.MaxDeadline,
 						UpdatedAt:         changedAt,
-						DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonUserChanged,
+						DeadlineReason:    database.WorkspaceBuildDeadlineReasonUserChanged,
 						DeadlineChangedBy: userChange.ChangedBy,
 					})
 					if err != nil {
@@ -12057,7 +11944,7 @@ func TestWorkspaceBuildDeadlineChangeConcurrentWriters(t *testing.T) {
 			go func() {
 				bumpErr <- db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
 					WorkspaceID:     build.WorkspaceID,
-					DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+					DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
 					DeadlineSources: sources,
 				})
 			}()

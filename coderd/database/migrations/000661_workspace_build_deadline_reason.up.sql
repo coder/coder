@@ -1,38 +1,24 @@
 CREATE TYPE workspace_build_deadline_reason AS ENUM (
-	'unknown',
 	'build',
 	'activity',
 	'user_changed',
 	'autostop_disabled',
 	'template_schedule'
 );
-
-COMMENT ON TYPE workspace_build_deadline_reason IS 'Why a build deadline last changed. Only the column default and the invalidation trigger write unknown.';
-
--- Writers cast their reason through this type, so they cannot record unknown.
-CREATE TYPE workspace_build_deadline_writer_reason AS ENUM (
-	'build',
-	'activity',
-	'user_changed',
-	'autostop_disabled',
-	'template_schedule'
-);
-
-COMMENT ON TYPE workspace_build_deadline_writer_reason IS 'The deadline reasons that queries can write. Keep equal to workspace_build_deadline_reason without unknown.';
 
 ALTER TABLE workspace_builds
-	ADD COLUMN deadline_reason workspace_build_deadline_reason NOT NULL DEFAULT 'unknown',
+	ADD COLUMN deadline_reason workspace_build_deadline_reason,
 	ADD COLUMN deadline_changed_at timestamp with time zone,
 	ADD COLUMN deadline_changed_by uuid REFERENCES users(id) ON DELETE SET NULL,
 	ADD COLUMN deadline_sources jsonb NOT NULL DEFAULT '[]'::jsonb,
 	ADD CONSTRAINT workspace_builds_deadline_change_check CHECK (
-		(deadline_changed_at IS NOT NULL OR deadline_reason = 'unknown')
-		AND (deadline_reason != 'unknown' OR deadline_changed_by IS NULL)
-		AND (deadline_reason = 'activity' OR deadline_sources = '[]'::jsonb)
+		(deadline_changed_at IS NOT NULL OR deadline_reason IS NULL)
+		AND (deadline_reason IS NOT NULL OR deadline_changed_by IS NULL)
+		AND (deadline_reason IS NOT DISTINCT FROM 'activity' OR deadline_sources = '[]'::jsonb)
 	),
 	ADD CONSTRAINT workspace_builds_deadline_sources_check CHECK (jsonb_typeof(deadline_sources) = 'array');
 
-COMMENT ON COLUMN workspace_builds.deadline_reason IS 'Why deadline last changed. unknown means Coder has no record of the cause.';
+COMMENT ON COLUMN workspace_builds.deadline_reason IS 'Why deadline last changed. NULL if the cause is unknown.';
 COMMENT ON COLUMN workspace_builds.deadline_changed_at IS 'When deadline last changed. NULL only for unknown changes without a known time.';
 COMMENT ON COLUMN workspace_builds.deadline_changed_by IS 'User who caused the last deadline change, when known.';
 COMMENT ON COLUMN workspace_builds.deadline_sources IS 'Typed activity sources of the last deadline change. Empty unless deadline_reason is activity.';
@@ -46,28 +32,6 @@ CREATE FUNCTION workspace_build_deadline_build_actor(initiator_id uuid, build_re
 		AND initiator_id != 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid
 		AND build_reason IN ('initiator', 'dashboard', 'cli', 'ssh_connection', 'vscode_connection', 'jetbrains_connection');
 $$ LANGUAGE sql STABLE;
-
--- During rolling upgrades, older servers can still extend deadlines.
--- Clear stale attribution without blocking the extension.
-CREATE FUNCTION invalidate_workspace_build_deadline_change() RETURNS trigger AS $$
-BEGIN
-	IF NEW.deadline IS DISTINCT FROM OLD.deadline
-		AND NEW.deadline_reason IS NOT DISTINCT FROM OLD.deadline_reason
-		AND NEW.deadline_changed_at IS NOT DISTINCT FROM OLD.deadline_changed_at
-		AND NEW.deadline_changed_by IS NOT DISTINCT FROM OLD.deadline_changed_by
-		AND NEW.deadline_sources IS NOT DISTINCT FROM OLD.deadline_sources THEN
-		NEW.deadline_reason := 'unknown';
-		NEW.deadline_changed_at := NOW();
-		NEW.deadline_changed_by := NULL;
-		NEW.deadline_sources := '[]'::jsonb;
-	END IF;
-	RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER invalidate_workspace_build_deadline_change
-	BEFORE UPDATE OF deadline ON workspace_builds
-	FOR EACH ROW EXECUTE FUNCTION invalidate_workspace_build_deadline_change();
 
 DROP VIEW workspace_build_with_user;
 

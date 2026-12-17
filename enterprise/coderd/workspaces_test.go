@@ -3161,7 +3161,7 @@ func TestPrebuildActivityBump(t *testing.T) {
 
 	// Given: the claimed workspace has an expired Deadline
 	err = db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-		DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+		DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 		ID:             workspace.LatestBuild.ID,
 		Deadline:       deadline,
 		UpdatedAt:      clock.Now(),

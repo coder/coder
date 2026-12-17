@@ -76,7 +76,7 @@ SET
 	-- Evaluated against the locked wb row so concurrent deadline/max_deadline
 	-- writes cannot race with a stale CTE snapshot.
 	deadline = LEAST(NOW() + l.ttl_interval, NULLIF(wb.max_deadline, '0001-01-01 00:00:00+00')),
-	deadline_reason = ($1::workspace_build_deadline_writer_reason)::text::workspace_build_deadline_reason,
+	deadline_reason = $1::workspace_build_deadline_reason,
 	deadline_changed_at = NOW(),
 	deadline_changed_by = NULL,
 	deadline_sources = $2
@@ -92,10 +92,10 @@ AND wb.deadline - (l.ttl_interval * 0.95) < NOW()
 `
 
 type ActivityBumpWorkspaceParams struct {
-	DeadlineReason  WorkspaceBuildDeadlineWriterReason `db:"deadline_reason" json:"deadline_reason"`
-	DeadlineSources WorkspaceBuildDeadlineSources      `db:"deadline_sources" json:"deadline_sources"`
-	NextAutostart   time.Time                          `db:"next_autostart" json:"next_autostart"`
-	WorkspaceID     uuid.UUID                          `db:"workspace_id" json:"workspace_id"`
+	DeadlineReason  WorkspaceBuildDeadlineReason  `db:"deadline_reason" json:"deadline_reason"`
+	DeadlineSources WorkspaceBuildDeadlineSources `db:"deadline_sources" json:"deadline_sources"`
+	NextAutostart   time.Time                     `db:"next_autostart" json:"next_autostart"`
+	WorkspaceID     uuid.UUID                     `db:"workspace_id" json:"workspace_id"`
 }
 
 // Bumps the workspace deadline by the template's configured "activity_bump"
@@ -44453,28 +44453,28 @@ VALUES
 		$12,
 		$13,
 		$14,
-		($15::workspace_build_deadline_writer_reason)::text::workspace_build_deadline_reason,
+		$15::workspace_build_deadline_reason,
 		$2,
 		workspace_build_deadline_build_actor($8, $13)
 	)
 `
 
 type InsertWorkspaceBuildParams struct {
-	ID                      uuid.UUID                          `db:"id" json:"id"`
-	CreatedAt               time.Time                          `db:"created_at" json:"created_at"`
-	UpdatedAt               time.Time                          `db:"updated_at" json:"updated_at"`
-	WorkspaceID             uuid.UUID                          `db:"workspace_id" json:"workspace_id"`
-	TemplateVersionID       uuid.UUID                          `db:"template_version_id" json:"template_version_id"`
-	BuildNumber             int32                              `db:"build_number" json:"build_number"`
-	Transition              WorkspaceTransition                `db:"transition" json:"transition"`
-	InitiatorID             uuid.UUID                          `db:"initiator_id" json:"initiator_id"`
-	JobID                   uuid.UUID                          `db:"job_id" json:"job_id"`
-	ProvisionerState        []byte                             `db:"provisioner_state" json:"provisioner_state"`
-	Deadline                time.Time                          `db:"deadline" json:"deadline"`
-	MaxDeadline             time.Time                          `db:"max_deadline" json:"max_deadline"`
-	Reason                  BuildReason                        `db:"reason" json:"reason"`
-	TemplateVersionPresetID uuid.NullUUID                      `db:"template_version_preset_id" json:"template_version_preset_id"`
-	DeadlineReason          WorkspaceBuildDeadlineWriterReason `db:"deadline_reason" json:"deadline_reason"`
+	ID                      uuid.UUID                    `db:"id" json:"id"`
+	CreatedAt               time.Time                    `db:"created_at" json:"created_at"`
+	UpdatedAt               time.Time                    `db:"updated_at" json:"updated_at"`
+	WorkspaceID             uuid.UUID                    `db:"workspace_id" json:"workspace_id"`
+	TemplateVersionID       uuid.UUID                    `db:"template_version_id" json:"template_version_id"`
+	BuildNumber             int32                        `db:"build_number" json:"build_number"`
+	Transition              WorkspaceTransition          `db:"transition" json:"transition"`
+	InitiatorID             uuid.UUID                    `db:"initiator_id" json:"initiator_id"`
+	JobID                   uuid.UUID                    `db:"job_id" json:"job_id"`
+	ProvisionerState        []byte                       `db:"provisioner_state" json:"provisioner_state"`
+	Deadline                time.Time                    `db:"deadline" json:"deadline"`
+	MaxDeadline             time.Time                    `db:"max_deadline" json:"max_deadline"`
+	Reason                  BuildReason                  `db:"reason" json:"reason"`
+	TemplateVersionPresetID uuid.NullUUID                `db:"template_version_preset_id" json:"template_version_preset_id"`
+	DeadlineReason          WorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
 }
 
 // Records the initial deadline as a build change. The actor is derived from the
@@ -44526,11 +44526,11 @@ SET
 	deadline = $1::timestamptz,
 	max_deadline = $2::timestamptz,
 	updated_at = $3::timestamptz,
-	deadline_reason = CASE WHEN workspace_builds.deadline IS DISTINCT FROM $1::timestamptz THEN ($4::workspace_build_deadline_writer_reason)::text::workspace_build_deadline_reason ELSE workspace_builds.deadline_reason END,
+	deadline_reason = CASE WHEN workspace_builds.deadline IS DISTINCT FROM $1::timestamptz THEN $4::workspace_build_deadline_reason ELSE workspace_builds.deadline_reason END,
 	deadline_changed_at = CASE WHEN workspace_builds.deadline IS DISTINCT FROM $1::timestamptz THEN $3::timestamptz ELSE workspace_builds.deadline_changed_at END,
 	deadline_changed_by = CASE
 		WHEN workspace_builds.deadline IS NOT DISTINCT FROM $1::timestamptz THEN workspace_builds.deadline_changed_by
-		WHEN $4::workspace_build_deadline_writer_reason = 'build' THEN workspace_build_deadline_build_actor(workspace_builds.initiator_id, workspace_builds.reason)
+		WHEN $4::workspace_build_deadline_reason = 'build' THEN workspace_build_deadline_build_actor(workspace_builds.initiator_id, workspace_builds.reason)
 		ELSE $5::uuid
 	END,
 	deadline_sources = CASE WHEN workspace_builds.deadline IS DISTINCT FROM $1::timestamptz THEN '[]'::jsonb ELSE workspace_builds.deadline_sources END
@@ -44546,12 +44546,12 @@ WHERE
 `
 
 type UpdateWorkspaceBuildDeadlineByIDParams struct {
-	Deadline          time.Time                          `db:"deadline" json:"deadline"`
-	MaxDeadline       time.Time                          `db:"max_deadline" json:"max_deadline"`
-	UpdatedAt         time.Time                          `db:"updated_at" json:"updated_at"`
-	DeadlineReason    WorkspaceBuildDeadlineWriterReason `db:"deadline_reason" json:"deadline_reason"`
-	DeadlineChangedBy uuid.NullUUID                      `db:"deadline_changed_by" json:"deadline_changed_by"`
-	ID                uuid.UUID                          `db:"id" json:"id"`
+	Deadline          time.Time                    `db:"deadline" json:"deadline"`
+	MaxDeadline       time.Time                    `db:"max_deadline" json:"max_deadline"`
+	UpdatedAt         time.Time                    `db:"updated_at" json:"updated_at"`
+	DeadlineReason    WorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
+	DeadlineChangedBy uuid.NullUUID                `db:"deadline_changed_by" json:"deadline_changed_by"`
+	ID                uuid.UUID                    `db:"id" json:"id"`
 }
 
 // Records why the deadline changed only when it changes, so rewriting the same

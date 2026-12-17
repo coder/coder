@@ -3583,7 +3583,7 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		initialDeadline := dbJob.CompletedAt.Time.Add(deadline)
 		expectedMaxDeadline := dbJob.CompletedAt.Time.Add(maxDeadline)
 		err = db.UpdateWorkspaceBuildDeadlineByID(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceBuildDeadlineByIDParams{
-			DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 			ID:             build.ID,
 			Deadline:       initialDeadline,
 			MaxDeadline:    expectedMaxDeadline,
@@ -3606,7 +3606,7 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		require.WithinDuration(t, build.MaxDeadline.Time, expectedMaxDeadline, time.Second)
 		dbBuild, err = db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), build.ID)
 		require.NoError(t, err)
-		require.Equal(t, database.WorkspaceBuildDeadlineReasonAutostopDisabled, dbBuild.DeadlineReason)
+		require.Equal(t, database.WorkspaceBuildDeadlineReasonAutostopDisabled, dbBuild.DeadlineReason.WorkspaceBuildDeadlineReason)
 		require.Equal(t, uuid.NullUUID{UUID: user.UserID, Valid: true}, dbBuild.DeadlineChangedBy)
 	})
 
@@ -3704,7 +3704,7 @@ func TestWorkspaceExtend(t *testing.T) {
 	oldDeadline := workspace.LatestBuild.Deadline.Time
 	initial, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), workspace.LatestBuild.ID)
 	require.NoError(t, err)
-	require.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, initial.DeadlineReason)
+	require.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, initial.DeadlineReason.WorkspaceBuildDeadlineReason)
 	require.Equal(t, uuid.NullUUID{UUID: member.ID, Valid: true}, initial.DeadlineChangedBy)
 
 	// Updating the deadline should succeed
@@ -3720,7 +3720,7 @@ func TestWorkspaceExtend(t *testing.T) {
 	require.WithinDuration(t, newDeadline, updated.LatestBuild.Deadline.Time, time.Minute)
 	changed, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), updated.LatestBuild.ID)
 	require.NoError(t, err)
-	require.Equal(t, database.WorkspaceBuildDeadlineReasonUserChanged, changed.DeadlineReason)
+	require.Equal(t, database.WorkspaceBuildDeadlineReasonUserChanged, changed.DeadlineReason.WorkspaceBuildDeadlineReason)
 	require.Equal(t, uuid.NullUUID{UUID: user.UserID, Valid: true}, changed.DeadlineChangedBy)
 
 	require.NoError(t, otherAdminClient.PutExtendWorkspace(ctx, workspace.ID, req))

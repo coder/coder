@@ -282,7 +282,7 @@ func TestTemplateUpdateBuildDeadlines(t *testing.T) {
 			require.NotEmpty(t, buildProvisionerState, "provisioner state must not be empty")
 
 			err = db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-				DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+				DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 				ID:             buildResp.Build.ID,
 				UpdatedAt:      buildCompletedAt,
 				Deadline:       c.deadline,
@@ -340,7 +340,7 @@ func TestTemplateUpdateBuildDeadlines(t *testing.T) {
 			wantReason := wsBuild.DeadlineReason
 			wantChangedBy := wsBuild.DeadlineChangedBy
 			if !newBuild.Deadline.Equal(wsBuild.Deadline) {
-				wantReason = database.WorkspaceBuildDeadlineReasonTemplateSchedule
+				wantReason = database.NullWorkspaceBuildDeadlineReason{WorkspaceBuildDeadlineReason: database.WorkspaceBuildDeadlineReasonTemplateSchedule, Valid: true}
 				wantChangedBy = uuid.NullUUID{UUID: templateAdmin.ID, Valid: true}
 				if c.serviceActor {
 					wantChangedBy = uuid.NullUUID{}
@@ -545,7 +545,7 @@ func TestTemplateUpdateBuildDeadlinesSkip(t *testing.T) {
 		require.NotEmpty(t, wsBuildProvisionerState, "provisioner state must not be empty")
 
 		err = db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-			DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 			ID:             wsBuild.ID,
 			UpdatedAt:      buildTime,
 			Deadline:       originalMaxDeadline,

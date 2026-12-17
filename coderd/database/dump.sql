@@ -828,25 +828,12 @@ CREATE TYPE workspace_app_status_state AS ENUM (
 );
 
 CREATE TYPE workspace_build_deadline_reason AS ENUM (
-    'unknown',
     'build',
     'activity',
     'user_changed',
     'autostop_disabled',
     'template_schedule'
 );
-
-COMMENT ON TYPE workspace_build_deadline_reason IS 'Why a build deadline last changed. Only the column default and the invalidation trigger write unknown.';
-
-CREATE TYPE workspace_build_deadline_writer_reason AS ENUM (
-    'build',
-    'activity',
-    'user_changed',
-    'autostop_disabled',
-    'template_schedule'
-);
-
-COMMENT ON TYPE workspace_build_deadline_writer_reason IS 'The deadline reasons that queries can write. Keep equal to workspace_build_deadline_reason without unknown.';
 
 CREATE TYPE workspace_secret_source AS ENUM (
     'request',
@@ -1570,24 +1557,6 @@ BEGIN
                   CONSTRAINT = 'user_skill_user_deleted';
     END IF;
     RETURN NEW;
-END;
-$$;
-
-CREATE FUNCTION invalidate_workspace_build_deadline_change() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-	IF NEW.deadline IS DISTINCT FROM OLD.deadline
-		AND NEW.deadline_reason IS NOT DISTINCT FROM OLD.deadline_reason
-		AND NEW.deadline_changed_at IS NOT DISTINCT FROM OLD.deadline_changed_at
-		AND NEW.deadline_changed_by IS NOT DISTINCT FROM OLD.deadline_changed_by
-		AND NEW.deadline_sources IS NOT DISTINCT FROM OLD.deadline_sources THEN
-		NEW.deadline_reason := 'unknown';
-		NEW.deadline_changed_at := NOW();
-		NEW.deadline_changed_by := NULL;
-		NEW.deadline_sources := '[]'::jsonb;
-	END IF;
-	RETURN NEW;
 END;
 $$;
 
@@ -4736,18 +4705,18 @@ CREATE TABLE workspace_builds (
     template_version_preset_id uuid,
     has_external_agent boolean,
     notified_autostop_deadline timestamp with time zone DEFAULT '0001-01-01 00:00:00+00'::timestamp with time zone NOT NULL,
-    deadline_reason workspace_build_deadline_reason DEFAULT 'unknown'::workspace_build_deadline_reason NOT NULL,
+    deadline_reason workspace_build_deadline_reason,
     deadline_changed_at timestamp with time zone,
     deadline_changed_by uuid,
     deadline_sources jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT workspace_builds_deadline_below_max_deadline CHECK ((((deadline <> '0001-01-01 00:00:00+00'::timestamp with time zone) AND (deadline <= max_deadline)) OR (max_deadline = '0001-01-01 00:00:00+00'::timestamp with time zone))),
-    CONSTRAINT workspace_builds_deadline_change_check CHECK ((((deadline_changed_at IS NOT NULL) OR (deadline_reason = 'unknown'::workspace_build_deadline_reason)) AND ((deadline_reason <> 'unknown'::workspace_build_deadline_reason) OR (deadline_changed_by IS NULL)) AND ((deadline_reason = 'activity'::workspace_build_deadline_reason) OR (deadline_sources = '[]'::jsonb)))),
+    CONSTRAINT workspace_builds_deadline_change_check CHECK ((((deadline_changed_at IS NOT NULL) OR (deadline_reason IS NULL)) AND ((deadline_reason IS NOT NULL) OR (deadline_changed_by IS NULL)) AND ((NOT (deadline_reason IS DISTINCT FROM 'activity'::workspace_build_deadline_reason)) OR (deadline_sources = '[]'::jsonb)))),
     CONSTRAINT workspace_builds_deadline_sources_check CHECK ((jsonb_typeof(deadline_sources) = 'array'::text))
 );
 
 COMMENT ON COLUMN workspace_builds.notified_autostop_deadline IS 'The autostop deadline value that an autostop reminder notification was last sent for. Used for idempotence: when it equals the build deadline the reminder has already been sent, and it re-arms automatically when the deadline changes.';
 
-COMMENT ON COLUMN workspace_builds.deadline_reason IS 'Why deadline last changed. unknown means Coder has no record of the cause.';
+COMMENT ON COLUMN workspace_builds.deadline_reason IS 'Why deadline last changed. NULL if the cause is unknown.';
 
 COMMENT ON COLUMN workspace_builds.deadline_changed_at IS 'When deadline last changed. NULL only for unknown changes without a known time.';
 
@@ -5990,8 +5959,6 @@ CREATE OR REPLACE VIEW provisioner_job_stats AS
   GROUP BY pj.id, wb.workspace_id;
 
 CREATE TRIGGER inhibit_enqueue_if_disabled BEFORE INSERT ON notification_messages FOR EACH ROW EXECUTE FUNCTION inhibit_enqueue_if_disabled();
-
-CREATE TRIGGER invalidate_workspace_build_deadline_change BEFORE UPDATE OF deadline ON workspace_builds FOR EACH ROW EXECUTE FUNCTION invalidate_workspace_build_deadline_change();
 
 CREATE TRIGGER protect_deleting_organizations BEFORE UPDATE ON organizations FOR EACH ROW WHEN (((new.deleted = true) AND (old.deleted = false))) EXECUTE FUNCTION protect_deleting_organizations();
 

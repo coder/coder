@@ -444,7 +444,7 @@ func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuild(ctx context.Conte
 		UpdatedAt:         s.now(),
 		Deadline:          autostop.Deadline,
 		MaxDeadline:       autostop.MaxDeadline,
-		DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonTemplateSchedule,
+		DeadlineReason:    database.WorkspaceBuildDeadlineReasonTemplateSchedule,
 		DeadlineChangedBy: changedBy,
 	})
 	if err != nil {

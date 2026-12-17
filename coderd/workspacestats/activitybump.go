@@ -58,40 +58,15 @@ const (
 // each morning when it autostarts.
 //
 // sources describe the activity and are recorded when the bump changes the
-// deadline. Invalid sources are logged and dropped so the bump still happens.
+// deadline. An invalid source fails the entire bump.
 func ActivityBumpWorkspace(ctx context.Context, log slog.Logger, db database.Store, workspaceID uuid.UUID, nextAutostart time.Time, reason ActivityBumpReason, sources ...database.WorkspaceBuildDeadlineSource) {
 	// We set a short timeout so if the app is under load, these
 	// low priority operations fail first.
 	ctx, cancel := context.WithTimeout(ctx, time.Second*15)
 	defer cancel()
-	unique := make(database.WorkspaceBuildDeadlineSources, 0, len(sources))
-	var seen map[database.WorkspaceBuildDeadlineSource]struct{}
-	for _, source := range sources {
-		if err := source.Validate(); err != nil {
-			log.Error(ctx, "dropped invalid deadline source", slog.Error(err),
-				slog.F("workspace_id", workspaceID),
-				slog.F("reason", reason),
-				slog.F("source", source),
-			)
-			continue
-		}
-		if len(sources) > 1 {
-			if seen == nil {
-				seen = make(map[database.WorkspaceBuildDeadlineSource]struct{}, len(sources))
-			}
-			// Ignore the display name so we count a renamed app only once.
-			identity := source
-			identity.DisplayName = ""
-			if _, ok := seen[identity]; ok {
-				continue
-			}
-			seen[identity] = struct{}{}
-		}
-		unique = append(unique, source)
-	}
 	err := db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
-		DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
-		DeadlineSources: unique,
+		DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
+		DeadlineSources: sources,
 		NextAutostart:   nextAutostart.UTC(),
 		WorkspaceID:     workspaceID,
 	})
@@ -101,7 +76,7 @@ func ActivityBumpWorkspace(ctx context.Context, log slog.Logger, db database.Sto
 			log.Error(ctx, "activity bump failed", slog.Error(err),
 				slog.F("workspace_id", workspaceID),
 				slog.F("reason", reason),
-				slog.F("sources", unique),
+				slog.F("sources", sources),
 			)
 		}
 		return
@@ -110,6 +85,6 @@ func ActivityBumpWorkspace(ctx context.Context, log slog.Logger, db database.Sto
 	log.Debug(ctx, "bumped deadline from activity",
 		slog.F("workspace_id", workspaceID),
 		slog.F("reason", reason),
-		slog.F("sources", unique),
+		slog.F("sources", sources),
 	)
 }

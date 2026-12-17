@@ -756,7 +756,7 @@ func TestWorkspaceAgentAppStatus_ActivityBump(t *testing.T) {
 			// threshold is met for activity bumping.
 			pastDeadline := dbtime.Now().Add(-30 * time.Minute)
 			err = db.UpdateWorkspaceBuildDeadlineByID(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceBuildDeadlineByIDParams{
-				DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+				DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 				ID:             r.Build.ID,
 				UpdatedAt:      dbtime.Now(),
 				Deadline:       pastDeadline,
@@ -777,7 +777,7 @@ func TestWorkspaceAgentAppStatus_ActivityBump(t *testing.T) {
 
 				// Reset deadline to past again to meet 5% threshold for next bump.
 				err = db.UpdateWorkspaceBuildDeadlineByID(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceBuildDeadlineByIDParams{
-					DeadlineReason: database.WorkspaceBuildDeadlineWriterReasonBuild,
+					DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
 					ID:             r.Build.ID,
 					UpdatedAt:      dbtime.Now(),
 					Deadline:       pastDeadline,

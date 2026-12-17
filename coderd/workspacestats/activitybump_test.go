@@ -8,12 +8,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/mock/gomock"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
-	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/workspacestats"
@@ -240,7 +238,7 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 					maxDeadline = now.Add(*tt.maxDeadlineOffset)
 				}
 				err := db.InsertWorkspaceBuild(ctx, database.InsertWorkspaceBuildParams{
-					DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonBuild,
+					DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 					ID:                buildID,
 					CreatedAt:         dbtime.Now(),
 					UpdatedAt:         dbtime.Now(),
@@ -284,13 +282,13 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 				if tt.expectedBump == 0 {
 					assert.Equal(t, bld.UpdatedAt.UTC(), updatedBuild.UpdatedAt.UTC(), "should not have bumped updated_at")
 					assert.Equal(t, bld.Deadline.UTC(), updatedBuild.Deadline.UTC(), "should not have bumped deadline")
-					assert.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, updatedBuild.DeadlineReason, "should have kept the build snapshot")
+					assert.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, updatedBuild.DeadlineReason.WorkspaceBuildDeadlineReason, "should have kept the build snapshot")
 					assert.Equal(t, bld.DeadlineChangedAt, updatedBuild.DeadlineChangedAt)
 					assert.Equal(t, database.WorkspaceBuildDeadlineSources{}, updatedBuild.DeadlineSources)
 					return
 				}
 				assert.NotEqual(t, bld.UpdatedAt.UTC(), updatedBuild.UpdatedAt.UTC(), "should have bumped updated_at")
-				assert.Equal(t, database.WorkspaceBuildDeadlineReasonActivity, updatedBuild.DeadlineReason)
+				assert.Equal(t, database.WorkspaceBuildDeadlineReasonActivity, updatedBuild.DeadlineReason.WorkspaceBuildDeadlineReason)
 				assert.Equal(t, database.WorkspaceBuildDeadlineSources{source}, updatedBuild.DeadlineSources)
 				assert.False(t, updatedBuild.DeadlineChangedBy.Valid)
 				assert.True(t, updatedBuild.DeadlineChangedAt.Valid)
@@ -327,13 +325,10 @@ func insertPrevWorkspaceBuild(t *testing.T, db database.Store, orgID, tvID, work
 	})
 }
 
-// ActivityBumpWorkspace deduplicates sources by identity (ignoring display
-// name) and logs and drops invalid sources while still executing the bump.
 func TestActivityBumpWorkspaceSources(t *testing.T) {
 	t.Parallel()
 
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
+	db, _ := dbtestutil.NewDB(t)
 	sink := testutil.NewFakeSink(t)
 	workspaceID, agent1, agent2 := uuid.New(), uuid.New(), uuid.New()
 	app1, app2 := uuid.New(), uuid.New()
@@ -349,22 +344,18 @@ func TestActivityBumpWorkspaceSources(t *testing.T) {
 	}
 	duplicateApp := want[5]
 	duplicateApp.DisplayName = "Changed label"
-	tunnel := database.WorkspaceBuildDeadlineSource{
-		Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodTunnel, AppName: "ssh", AgentID: agent1,
-	}
+	value, err := append(want, cursor, duplicateApp).Value()
+	require.NoError(t, err)
+	var got database.WorkspaceBuildDeadlineSources
+	require.NoError(t, got.Scan(value))
+	require.Equal(t, want, got)
 
-	db.EXPECT().ActivityBumpWorkspace(gomock.Any(), database.ActivityBumpWorkspaceParams{
-		DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
-		DeadlineSources: want,
-		NextAutostart:   time.Time{}.UTC(),
-		WorkspaceID:     workspaceID,
-	}).Return(nil)
-	in := append(database.WorkspaceBuildDeadlineSources{tunnel}, want...)
-	in = append(in, cursor, duplicateApp)
+	// An invalid duplicate must fail the bump, not disappear during deduplication.
+	duplicateApp.DisplayName = ""
 	workspacestats.ActivityBumpWorkspace(testutil.Context(t, testutil.WaitShort), slog.Make(sink), db, workspaceID, time.Time{},
-		workspacestats.ActivityBumpReasonWorkspaceStats, in...)
+		workspacestats.ActivityBumpReasonWorkspaceStats, want[5], duplicateApp)
 
 	errs := sink.Entries(func(e slog.SinkEntry) bool { return e.Level == slog.LevelError })
 	require.Len(t, errs, 1)
-	require.Equal(t, "dropped invalid deadline source", errs[0].Message)
+	require.Equal(t, "activity bump failed", errs[0].Message)
 }

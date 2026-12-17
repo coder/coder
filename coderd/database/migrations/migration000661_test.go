@@ -59,7 +59,7 @@ func TestMigration000661WorkspaceBuildDeadlineReason(t *testing.T) {
 
 	type snapshot struct {
 		Deadline  time.Time
-		Reason    string
+		Reason    sql.NullString
 		ChangedAt sql.NullTime
 		ChangedBy uuid.NullUUID
 		Sources   string
@@ -77,15 +77,13 @@ func TestMigration000661WorkspaceBuildDeadlineReason(t *testing.T) {
 	// deadline is unchanged.
 	got := get()
 	require.True(t, deadline.Equal(got.Deadline), "deadline changed from %s to %s", deadline, got.Deadline)
-	require.Equal(t, snapshot{Deadline: got.Deadline, Reason: "unknown", Sources: "[]"}, got)
+	require.Equal(t, snapshot{Deadline: got.Deadline, Sources: "[]"}, got)
 
 	// WHEN: A previous server changes the deadline without a snapshot.
 	_, err = sqlDB.ExecContext(ctx, `UPDATE workspace_builds SET deadline = deadline + interval '1 hour', updated_at = NOW() WHERE id = $1`, buildID)
 	require.NoError(t, err)
 
-	// THEN: The change is unknown, with the time of the change.
-	got = get()
-	require.True(t, got.ChangedAt.Valid, "unknown change must record its time")
-	require.WithinDuration(t, time.Now(), got.ChangedAt.Time, testutil.WaitLong)
-	require.Equal(t, snapshot{Deadline: got.Deadline, Reason: "unknown", ChangedAt: got.ChangedAt, Sources: "[]"}, got)
+	// THEN: The deadline changes without a recorded reason or time.
+	got.Deadline = got.Deadline.Add(time.Hour)
+	require.Equal(t, got, get())
 }
