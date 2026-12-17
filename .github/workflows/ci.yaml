@@ -705,10 +705,11 @@ jobs:
     # make sure to adjust NUM_PARALLEL_PACKAGES and NUM_PARALLEL_TESTS below
     # when changing runner sizes
     #
-    # Windows uses 8 vCPUs. About half of a Windows job is VM boot and
-    # serial setup that more cores do not speed up. 16 vCPUs cost twice as
-    # much per minute and finished uncached runs only about 30s sooner.
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-8' || matrix.os }}
+    # Windows uses 32 vCPUs for wall-clock time. About half of a Windows
+    # job is VM boot and serial setup that more cores do not speed up, so
+    # 32 vCPUs with -p 16 finished about 10s sooner than 16 vCPUs and 64
+    # vCPUs were no faster than 32.
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-32' || matrix.os }}
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
@@ -814,11 +815,11 @@ jobs:
         with:
           fastclone: "true"
           postgres-version: "16"
-          # Our Windows runners have 8 cores. These values date from the
-          # 16 core runners, where Postgres choked at 16x16=256 parallel
-          # tests and dbtestutil.NewDB sometimes took more than 10s. On 8
-          # cores, -p 4 or -parallel 8 measured no faster than 8x16.
-          test-parallelism-packages: "8"
+          # Our Windows runners have 32 cores. On 16 cores Postgres choked
+          # at 16x16=256 parallel tests and dbtestutil.NewDB sometimes took
+          # more than 10s. On 32 cores 16x16 passed every run and was about
+          # 10s faster than 8x16; -parallel 32 was no faster.
+          test-parallelism-packages: "16"
           test-parallelism-tests: "16"
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
