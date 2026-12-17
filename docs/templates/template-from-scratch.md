@@ -68,7 +68,7 @@ WORKDIR /home/${USER}
 
 ## 2. Set up template providers
 
-Edit the Terraform `main.tf` file to provision the workspace's resources.
+Go back to the `template-tour` directory with `cd ..`, then create a Terraform `main.tf` file there to provision the workspace's resources.
 
 Start by setting up the providers.
 At a minimum, we need the `coder` provider.
@@ -164,8 +164,9 @@ resource "coder_agent" "main" {
 }
 ```
 
-Because Docker is running on the same machine as the control plane, there is no need to authenticate `coder_agent`.
-But if your `coder_agent` is running on a remote host, your template will need [authentication credentials](../admin/external-auth.md).
+Because Docker runs on the same machine as the control plane, the Docker provider doesn't need credentials.
+If your workspaces run on a remote host or a cloud platform, the provider for that platform needs credentials.
+Refer to [Provider authentication](./extending-templates/provider-authentication.md).
 
 This template's agent also runs a startup script, sets environment variables, and provides metadata.
 
@@ -179,7 +180,7 @@ This template's agent also runs a startup script, sets environment variables, an
 
   - Sets environments variables for the workspace.
 
-    We use the data source from `coder_workspace` to set the environment variables based on the workspace's owner.
+    The `coder_workspace_owner` data source supplies the owner's name and email for these environment variables.
     This way, the owner can make git commits immediately without any manual configuration.
 
 - [`metadata`](./extending-templates/agent-metadata.md) blocks
@@ -240,7 +241,7 @@ We want our workspace's home directory to persist after the workspace is stopped
 We do this in 2 parts:
 
 - Our `docker_volume` resource uses the `lifecycle` block with the `ignore_changes = all` argument to prevent accidental deletions.
-- To prevent Terraform from destroying persistent Docker volumes in case of a workspace name change, we use an immutable parameter, like `data.coder_workspace.me.id`.
+- To prevent Terraform from destroying persistent Docker volumes when a workspace is renamed, the volume name uses `data.coder_workspace.me.id`, which never changes for the life of the workspace.
 
 Later, we use the Terraform [count](https://developer.hashicorp.com/terraform/language/meta-arguments/count) meta-argument to make sure that our Docker container is ephemeral.
 
@@ -386,8 +387,8 @@ You can upload the template through the CLI, or through the Coder dashboard:
      zip -r templates.zip main.tf build
      ```
 
-1. Select **Templates** from the top of the Coder dashboard, then **Create template**.
-1. Select **Upload template**:
+1. Select **Templates** from the top of the Coder dashboard, then **New template**.
+1. Select **Upload an existing template** in the template builder, or **Upload template** on the starter templates page:
 
    ![Upload your first template](../images/templates/upload-create-your-first-template.png)
 

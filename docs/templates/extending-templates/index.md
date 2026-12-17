@@ -40,7 +40,7 @@ This can be used to associate multiple containers or VMs with a workspace.
 ## Resource persistence
 
 The resources you define in a template can be _ephemeral_ or _persistent_.
-Persistent resources stay provisioned when workspaces are stopped, where as ephemeral resources are destroyed and recreated on restart.
+Persistent resources stay provisioned when workspaces are stopped, whereas ephemeral resources are destroyed and recreated on restart.
 All resources are destroyed when a workspace is deleted.
 
 You can read more about how resource behavior and workspace state in the [workspace lifecycle documentation](../../workspaces/how-workspaces-work.md).

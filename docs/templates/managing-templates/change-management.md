@@ -64,7 +64,7 @@ For GitHub Actions, see our [setup-coder](https://github.com/coder/setup-coder) 
 ```console
 # Install the Coder CLI
 curl -fsSL https://coder.com/install.sh | sh
-# curl -fsSL https://coder.com/install.sh | sh -s -- --version=0.x
+# To install a specific version: curl -fsSL https://coder.com/install.sh | sh -s -- --version=<version>
 
 # To create API tokens, use `coder tokens create`.
 # Without `--lifetime`, the token gets the maximum token lifetime for your role.

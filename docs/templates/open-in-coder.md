@@ -106,13 +106,28 @@ This can be used to pre-fill the git repo URL, disk size, image, and so on.
 
 ![Pre-filled parameters](../images/templates/pre-filled-parameters.png)
 
-### 5. Optional: disable specific parameter fields by including their names as
+### 5. Optional: disable specific parameter fields
 
-specified in your template in the `disable_params` search params list
+To stop users from changing a parameter, list the parameter names from your template in the `disable_params` search parameter:
 
 ```md
 [![Open in Coder](https://YOUR_ACCESS_URL/open-in-coder.svg)](https://YOUR_ACCESS_URL/templates/YOUR_TEMPLATE/workspace?disable_params=first_parameter,second_parameter)
 ```
+
+### URL parameters
+
+The workspace creation URL accepts these search parameters:
+
+| Parameter        | What it does                                                                                                                                 |
+|------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| `mode`           | `form` (default) shows the creation form. `auto` creates the workspace without the form, as described in [Security: consent dialog for automatic creation](#security-consent-dialog-for-automatic-creation). `duplicate` is the mode the dashboard uses to duplicate a workspace, and it ignores `preset`. |
+| `name`           | Pre-fills the workspace name.                                                                                                                |
+| `preset`         | Selects a [workspace preset](./extending-templates/parameters/workspace-presets.md) by name.                                                |
+| `version`        | Uses a specific template version ID instead of the active version.                                                                          |
+| `param.<name>`   | Pre-fills the value of the parameter `<name>`.                                                                                               |
+| `disable_params` | A comma-separated list of parameter names that users can't change.                                                                          |
+
+If the template requires an external authentication provider that the user hasn't connected, `mode=auto` falls back to the form and shows an error.
 
 ### Security: consent dialog for automatic creation
 
@@ -129,7 +144,3 @@ The workspace is only created if the user explicitly selects **Confirm and creat
 Selecting **Cancel** falls back to the standard creation form where all parameters can be reviewed manually.
 
 ![Consent dialog for automatic workspace creation](../images/templates/auto-create-consent-dialog.png)
-
-### Example: Kubernetes
-
-For a full example of the Open in Coder flow in Kubernetes, visit [this example template](https://github.com/bpmct/coder-templates/tree/main/kubernetes-open-in-coder).

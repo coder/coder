@@ -100,12 +100,12 @@ resource "coder_app" "code-server" {
 VS Code supports launching a local web client using the `code serve-web` command.
 To add VS Code web as a web IDE, you have two options.
 
-1. Install using the [vscode-web module](https://registry.coder.com/modules/vscode-web) from the coder registry.
+1. Install using the [vscode-web module](https://registry.coder.com/modules/coder/vscode-web) from the coder registry.
 
    ```tf
    module "vscode-web" {
-     source         = "registry.coder.com/modules/vscode-web/coder"
-     version        = "1.0.14"
+     source         = "registry.coder.com/coder/vscode-web/coder"
+     version        = "2.0.1"
      agent_id       = coder_agent.main.id
      accept_license = true
    }
@@ -137,7 +137,7 @@ To add VS Code web as a web IDE, you have two options.
    ```tf
    # VS Code Web
    resource "coder_app" "vscode-web" {
-     agent_id     = coder_agent.coder.id
+     agent_id     = coder_agent.main.id
      slug         = "vscode-web"
      display_name = "VS Code Web"
      icon         = "/icon/code.svg"
@@ -149,12 +149,12 @@ To add VS Code web as a web IDE, you have two options.
 
 ## Jupyter Notebook
 
-To use Jupyter Notebook in your workspace, you can install it by using the [Jupyter Notebook module](https://registry.coder.com/modules/jupyter-notebook) from the Coder registry:
+To use Jupyter Notebook in your workspace, you can install it by using the [Jupyter Notebook module](https://registry.coder.com/modules/coder/jupyter-notebook) from the Coder registry:
 
 ```tf
 module "jupyter-notebook" {
-  source   = "registry.coder.com/modules/jupyter-notebook/coder"
-  version  = "1.0.19"
+  source   = "registry.coder.com/coder/jupyter-notebook/coder"
+  version  = "1.3.0"
   agent_id = coder_agent.example.id
 }
 ```
@@ -196,12 +196,12 @@ resource "coder_app" "jupyter" {
 }
 ```
 
-Or Alternatively, you can use the JupyterLab module from the Coder registry:
+Alternatively, you can use the [JupyterLab module](https://registry.coder.com/modules/coder/jupyterlab) from the Coder registry:
 
 ```tf
 module "jupyter" {
-  source   = "registry.coder.com/modules/jupyter-lab/coder"
-  version  = "1.0.0"
+  source   = "registry.coder.com/coder/jupyterlab/coder"
+  version  = "1.3.2"
   agent_id = coder_agent.main.id
 }
 ```
@@ -248,8 +248,6 @@ resource "coder_app" "rstudio" {
 If you cannot enable a [wildcard subdomain](https://coder.com/docs/admin/setup#wildcard-access-url), you can configure the template to run RStudio on a path using an NGINX reverse proxy in the template.
 There is however [security risk](https://coder.com/docs/reference/cli/server#--dangerous-allow-path-app-sharing) running an app on a path and the template code is more complicated with coder value substitution to recreate the path structure.
 
-[This](https://github.com/sempie/coder-templates/tree/main/rstudio) is a community template example.
-
 ![RStudio in Coder](../../images/rstudio-port-forward.png)
 
 ## Airflow
@@ -284,16 +282,6 @@ resource "coder_app" "airflow" {
     interval  = 10
     threshold = 60
   }
-}
-```
-
-or use the [Airflow module](https://registry.coder.com/modules/apache-airflow) from the Coder registry:
-
-```tf
-module "airflow" {
-  source   = "registry.coder.com/modules/airflow/coder"
-  version  = "1.0.13"
-  agent_id = coder_agent.main.id
 }
 ```
 
@@ -337,12 +325,12 @@ resource "coder_app" "filebrowser" {
 }
 ```
 
-Or alternatively, you can use the [`filebrowser`](https://registry.coder.com/modules/filebrowser) module from the Coder registry:
+Or alternatively, you can use the [`filebrowser`](https://registry.coder.com/modules/coder/filebrowser) module from the Coder registry:
 
 ```tf
 module "filebrowser" {
-  source   = "registry.coder.com/modules/filebrowser/coder"
-  version  = "1.0.8"
+  source   = "registry.coder.com/coder/filebrowser/coder"
+  version  = "1.1.6"
   agent_id = coder_agent.main.id
 }
 ```
@@ -352,7 +340,7 @@ module "filebrowser" {
 ## Desktop IDE buttons
 
 Desktop IDEs built on VS Code connect to workspaces with the Coder extension.
-To give users a one-click button for one of them on the workspace page, add its module from the Coder registry: [Cursor](https://registry.coder.com/modules/cursor) for Grok Build, [devin-desktop](https://registry.coder.com/modules/coder/devin-desktop), or [Antigravity](https://registry.coder.com/modules/coder/antigravity).
+To give users a one-click button for one of them on the workspace page, add its module from the Coder registry: [Cursor](https://registry.coder.com/modules/coder/cursor) for Grok Build, [devin-desktop](https://registry.coder.com/modules/coder/devin-desktop), or [Antigravity](https://registry.coder.com/modules/coder/antigravity).
 
 For example, this module adds an Antigravity button that opens the `/home/coder/project` folder:
 
@@ -360,7 +348,7 @@ For example, this module adds an Antigravity button that opens the `/home/coder/
 module "antigravity" {
   count    = data.coder_workspace.me.start_count
   source   = "registry.coder.com/coder/antigravity/coder"
-  version  = "1.0.0"
+  version  = "1.0.3"
   agent_id = coder_agent.example.id
   folder   = "/home/coder/project"
 }

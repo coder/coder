@@ -46,14 +46,8 @@ As your Coder deployment grows, you can create more templates to meet the needs 
 - [Envbuilder](../admin/integrations/devcontainers/envbuilder/index.md): Alternative approach for environments without Docker access.
 - [Nix(OS)](../admin/integrations/nix.md): Define environments with Nix flakes, with or without NixOS.
 - [Template hardening](./extending-templates/resource-persistence.md#-bulletproofing): Configure your template to prevent certain resources from being destroyed (for example, user disks).
-- [Manage templates with Ci/Cd pipelines](./managing-templates/change-management.md): Learn how to source control your templates and use GitOps to make sure template changes are reviewed and tested.
+- [Manage templates with continuous integration and continuous delivery (CI/CD) pipelines](./managing-templates/change-management.md): Learn how to source control your templates and use GitOps to make sure template changes are reviewed and tested.
 - [Permissions and Policies](./template-permissions.md): Control who can access and modify your template.
 - [External Workspaces](./managing-templates/external-workspaces.md): Learn how to connect your existing infrastructure to Coder workspaces.
-
-> [!WARNING]
-> Envbuilder is in **maintenance mode** with no new features planned.
->
-> The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../admin/integrations/devcontainers/integration.md).
-> To find the best approach for your deployment, join the [Coder community](https://coder.com/community) to be guided towards the best approach.
 
 <children></children>

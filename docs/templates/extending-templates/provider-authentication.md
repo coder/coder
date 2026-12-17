@@ -8,12 +8,8 @@ description: Authenticate the Coder control plane to cloud provider APIs so it c
 > Assume every user has cleartext access to every template.
 
 The control plane's [provisioner](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/provisioner) process needs to authenticate with other provider APIs to provision workspaces.
-There are two approaches to do this:
-
-- Pass credentials to the provisioner as parameters.
-- Preferred: Run the control plane in an environment that is authenticated with the provider.
-
-We encourage the latter approach where supported:
+Run the control plane, or an [external provisioner](../../install/operate/provisioners/index.md), in an environment that is already authenticated with the provider.
+This approach has these advantages:
 
 - Simplifies the template.
 - Keeps provider credentials out of Coder's database, making it a less valuable target for attackers.

@@ -10,7 +10,7 @@ You can also manage the lifecycle of failed or inactive workspaces.
 
 ## Schedule
 
-Template [admins](../../admin/users/index.md) can define these default values:
+[Template Admins](../../admin/users/groups-roles.md#roles) can define these default values:
 
 - [**Default autostop**](../../workspaces/manage/schedule.md#autostop): How long a workspace runs without user activity before Coder automatically stops it.
 - [**Autostop requirement**](#autostop-requirement): Enforce mandatory workspace restarts to apply template updates regardless of user activity.
@@ -19,9 +19,14 @@ Template [admins](../../admin/users/index.md) can define these default values:
   The workspace will be considered inactive when no sessions are detected (VSCode, JetBrains, Terminal, or SSH).
   For details on what counts as activity, refer to [Activity detection](../../workspaces/manage/schedule.md#activity-detection).
 - **Dormancy**:
-  This allows automatic deletion of unused workspaces to reduce spend on idle resources.
+  Move inactive workspaces into a dormant state with a [dormancy threshold](#dormancy-threshold), and optionally delete dormant workspaces with [dormancy auto-deletion](#dormancy-auto-deletion).
+  These are two separate settings.
 
 ## Allow users scheduling
+
+> [!NOTE]
+> Changing the user scheduling settings is a Premium feature.
+> [Learn more](https://coder.com/pricing#compare-plans).
 
 For templates where a uniform autostop duration is not appropriate, admins can allow users to define their own autostart and autostop schedules.
 To help manage infrastructure costs, admins can restrict which days of the week workspaces start automatically.
@@ -68,7 +73,8 @@ Autostop requirement ignores any active connections, and guarantees that workspa
 Workspaces will apply the template autostop requirement on the given day in the user's timezone and specified quiet hours (see below).
 This makes sure that workspaces will not be stopped during work hours.
 
-The available options are "Days", which can be set to "Daily", "Saturday" or "Sunday", and "Weeks", which can be set to any number from 1 to 16.
+The available options are "Days", which can be set to "Off", "Daily", "Saturday" or "Sunday", and "Weeks", which can be set to any number from 1 to 16.
+"Off" means the template has no autostop requirement.
 
 "Days" governs which days of the week workspaces must stop.
 If you select "daily", workspaces must be automatically stopped every day at the start of the user's defined quiet hours.

@@ -50,8 +50,8 @@ If you are using our [jetbrains-gateway](https://registry.coder.com/modules/code
 ```tf
 module "jetbrains_gateway" {
   count          = data.coder_workspace.me.start_count
-  source         = "registry.coder.com/modules/jetbrains-gateway/coder"
-  version        = "1.0.29"
+  source         = "registry.coder.com/coder/jetbrains-gateway/coder"
+  version        = "1.2.6"
   agent_id       = coder_agent.main.id
   folder         = "/home/coder/example"
   jetbrains_ides = ["IU"]

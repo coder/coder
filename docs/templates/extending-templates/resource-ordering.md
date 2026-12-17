@@ -15,7 +15,7 @@ A missing `order` property defaults to 0. If two resources have the same `order`
 
 ### Coder parameters
 
-The `order` property of `coder_parameter` resource allows specifying the order of parameters in UI forms.
+The `order` property of the `coder_parameter` data source allows specifying the order of parameters in UI forms.
 In the below example, `project_id` will appear _before_ `account_id`:
 
 ```tf

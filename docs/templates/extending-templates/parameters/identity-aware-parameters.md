@@ -29,14 +29,13 @@ You can do this by setting `count` based on a user's group or role, referencing 
 
 locals {
   roles = [for r in data.coder_workspace_owner.me.rbac_roles: r.name]
-  is_admin = contains(data.coder_workspace_owner.me.groups, "admin")
-  has_admin_role = contains(local.roles, "owner")
+  is_admin = contains(local.roles, "owner")
 }
 
 data "coder_workspace_owner" "me" {}
 
 data "coder_parameter" "advanced_settings" {
-  # This parameter is only visible when the user is an administrator
+  # This parameter is only visible to users with the Owner role
   count = local.is_admin ? 1 : 0
 
   name         = "advanced_settings"

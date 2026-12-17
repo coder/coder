@@ -30,7 +30,7 @@ When supported, you can specify options using one or more `option` blocks in you
 
 ## Styling options
 
-The `coder_parameter` resource supports an additional `styling` attribute for special cosmetic changes that can be used to further customize the workspace creation form.
+The `coder_parameter` data source supports an additional `styling` attribute for special cosmetic changes that can be used to further customize the workspace creation form.
 
 This can be used for:
 

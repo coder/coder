@@ -22,6 +22,7 @@ While troubleshooting steps vary by resource, here are some general best practic
   - The Coder agent logs are typically stored in `/tmp/coder-agent.log`
   - The Coder agent startup script logs are typically stored in `/tmp/coder-startup-script.log`
   - The Coder agent shutdown script logs are typically stored in `/tmp/coder-shutdown-script.log`
+  - Logs for each `coder_script` resource are typically stored in `/tmp/coder-script-<log_source_id>.log`
 - This can also happen if the websockets are not being forwarded correctly when running Coder behind a reverse proxy.
   [Read our reverse-proxy docs](../admin/setup/index.md#tls--reverse-proxy)
 
@@ -78,7 +79,7 @@ Common causes for startup script errors:
 
 ### Debug the startup script
 
-The simplest way to debug the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) is to open the workspace in the Coder dashboard and select "Show startup log" (if not already visible).
+The simplest way to debug the [startup script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#startup_script-1) is to open the workspace in the Coder dashboard and select **Logs** on the agent (if the logs aren't already visible).
 This will show all the output from the script.
 Another option is to view the log file inside the workspace (usually `/tmp/coder-startup-script.log`).
 If the logs don't indicate what's going on or going wrong, you can increase verbosity by adding `set -x` to the top of the startup script (note that this will show all commands run and might output sensitive information).
@@ -112,7 +113,7 @@ Since we are manually checking the exit status here, we don't need `set -e` at t
 ## Slow workspace startup times
 
 If your workspaces are taking longer to start than expected, or longer than desired, you can diagnose which steps have the highest impact in the workspace build timings UI (available in v2.17 and beyond).
-Admins can can programmatically pull startup times for individual workspace builds using our [build timings API endpoint](../reference/api/builds.md#get-workspace-build-timings-by-id).
+Admins can programmatically pull startup times for individual workspace builds using our [build timings API endpoint](../reference/api/builds.md#get-workspace-build-timings-by-id).
 
 Refer to the [guide on optimizing workspace build times](./managing-templates/speed-up-templates.md) to optimize your templates based on this data.
 

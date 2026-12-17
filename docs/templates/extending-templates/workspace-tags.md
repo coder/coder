@@ -43,11 +43,11 @@ When the template is imported, Coder will then store the _raw_ Terraform express
 The next time a workspace is created from that template, Coder retrieves the stored raw values from the database and evaluates them using provided template variables and parameters.
 This is illustrated in the table below:
 
-| Value Type | Template Import                                    | Workspace Creation      |
-|------------|----------------------------------------------------|-------------------------|
-| Static     | `{"region": "us"}`                                 | `{"region": "us"}`      |
-| Variable   | `{"az": var.az}`                                   | `{"region": "us-east"}` |
-| Parameter  | `{"cluster": data.coder_parameter.cluster.value }` | `{"cluster": "dev"}`    |
+| Value Type | Template Import                                    | Workspace Creation   |
+|------------|----------------------------------------------------|----------------------|
+| Static     | `{"region": "us"}`                                 | `{"region": "us"}`   |
+| Variable   | `{"az": var.az}`                                   | `{"az": "us-east"}`  |
+| Parameter  | `{"cluster": data.coder_parameter.cluster.value }` | `{"cluster": "dev"}` |
 
 ## Constraints
 
@@ -63,6 +63,11 @@ Before releasing the template version with configurable workspace tags, make sur
 >
 > `coder_workspace_tags` are cumulative.
 > Jobs will only match provisioners that have all tags defined in both your template configuration and `coder_workspace_tags`.
+
+To set the provisioner tags of a template version, pass `--provisioner-tag` to `coder templates push`.
+If you don't pass any tags, `coder templates push` reuses the tags of the active template version.
+To clear all of them, pass `--provisioner-tag="-"`.
+For how provisioners match tags, refer to [External provisioners](../../install/operate/provisioners/index.md).
 
 ### Parameters types
 
