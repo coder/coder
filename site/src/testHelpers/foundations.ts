@@ -260,6 +260,15 @@ export const MockFoundationWithoutVersion: TypesGen.Foundation = {
 	latest_version_id: undefined,
 };
 
+/** Versions 26 to 2, a full first page of versions, newest first. */
+export const MockFoundationVersionsFirstPage: TypesGen.FoundationVersion[] =
+	Array.from({ length: 25 }, (_, index) => ({
+		...MockFoundationVersion,
+		id: `test-foundation-version-${26 - index}`,
+		version_number: 26 - index,
+		name: `version-${26 - index}`,
+	}));
+
 /** The text files of `MockFoundationVersion`. */
 export const MockFoundationFiles: TemplateVersionFiles = {
 	"main.tf": `locals {
