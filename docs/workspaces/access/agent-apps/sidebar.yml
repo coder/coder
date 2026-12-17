@@ -3,3 +3,9 @@ path: ./index.md
 children:
   - title: Claude Desktop
     path: ./claude-desktop.md
+  - title: ChatGPT desktop app (Codex)
+    path: ./codex.md
+  - title: Antigravity App
+    path: ./antigravity.md
+  - title: Xum
+    path: ./xum.md

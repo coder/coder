@@ -774,8 +774,23 @@
 							"children": [
 								{
 									"title": "Claude Desktop",
-									"description": "Let Claude Desktop access your Coder workspaces.",
+									"description": "Run Claude Code sessions from Claude Desktop in your Coder workspace over SSH.",
 									"path": "./workspaces/access/agent-apps/claude-desktop.md"
+								},
+								{
+									"title": "ChatGPT desktop app (Codex)",
+									"description": "Run Codex from the ChatGPT desktop app in your Coder workspace over SSH.",
+									"path": "./workspaces/access/agent-apps/codex.md"
+								},
+								{
+									"title": "Antigravity App",
+									"description": "Connect the Antigravity App to your Coder workspace over SSH.",
+									"path": "./workspaces/access/agent-apps/antigravity.md"
+								},
+								{
+									"title": "Xum",
+									"description": "Run Xum agents in Coder workspaces that Xum creates or that you already have.",
+									"path": "./workspaces/access/agent-apps/xum.md"
 								}
 							]
 						},
