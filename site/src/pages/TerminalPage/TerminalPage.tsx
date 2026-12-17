@@ -86,10 +86,12 @@ const TerminalPageHead: React.FC<TerminalPageHeadProps> = ({
 		.join("/");
 	const label = app?.display_name || "Terminal";
 	const defaultLabel = context ? `${label} (${context})` : label;
+	// An app's terminal keeps the app's name, so a PWA installed from it
+	// keeps a stable window name while the shell changes its title.
 	return (
 		<title>
 			{pageTitle(
-				shellTitle.trim() || defaultLabel,
+				app ? defaultLabel : shellTitle.trim() || defaultLabel,
 				`${workspace.owner_name}/${workspace.name}`,
 			)}
 		</title>

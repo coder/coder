@@ -521,6 +521,28 @@ describe("TerminalPage", () => {
 			);
 		});
 
+		it("keeps the app's name when the shell sets a title", async () => {
+			mockAgentApp({
+				slug: "my-app",
+				display_name: "My App",
+				command: "bash",
+			});
+			const ws = createWorkspaceTerminalWebSocket();
+			const { container } = await renderTerminal(
+				`/${MockUserOwner.username}/${MockWorkspace.name}/terminal?app=my-app`,
+			);
+			await ws.nextMessage();
+
+			// xterm parses output in order, so the title sequence has been
+			// handled once the text after it renders.
+			sendOutput(ws, "\x1b]0;alice@ws: ~/src\x07prompt$ ");
+			await expectTerminalText(container, "prompt$");
+
+			expect(document.title).toBe(
+				`My App - ${MockWorkspace.owner_name}/${MockWorkspace.name} - Coder`,
+			);
+		});
+
 		it("keeps the default title and icon for an app without a command", async () => {
 			mockAgentApp({
 				slug: "my-app",
