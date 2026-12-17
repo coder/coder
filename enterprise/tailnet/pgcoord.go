@@ -42,6 +42,13 @@ const (
 	CloseErrUnhealthy      = "coordinator unhealthy"
 )
 
+// mapperRetryInitial and mapperRetryMax bound the backoff a mapper uses to
+// resend peer updates that a full response queue rejected.
+const (
+	mapperRetryInitial = 50 * time.Millisecond
+	mapperRetryMax     = time.Second
+)
+
 func publishPeerUpdate(ctx context.Context, ps pubsub.Pubsub, logger slog.Logger, peerID uuid.UUID) {
 	if err := ps.Publish(eventPeerUpdate, []byte(peerID.String())); err != nil {
 		logger.Warn(ctx, "failed to publish peer update", slog.F("peer_id", peerID), slog.Error(err))
@@ -723,6 +730,14 @@ type mapper struct {
 
 	// called to filter mappings to healthy coordinators
 	heartbeats *heartbeats
+
+	clock quartz.Clock
+	// retry fires to resend updates the full response queue rejected. It is
+	// nil when no retry is scheduled.
+	retry *quartz.Timer
+	// retryDelay is the delay for the next scheduled retry. It is zero when
+	// every update has been queued.
+	retryDelay time.Duration
 }
 
 func newMapper(c *connIO, logger slog.Logger, h *heartbeats) *mapper {
@@ -737,6 +752,7 @@ func newMapper(c *connIO, logger slog.Logger, h *heartbeats) *mapper {
 		mappings:   make(chan []mapping),
 		heartbeats: h,
 		sent:       make(map[uuid.UUID]mapping),
+		clock:      h.clock,
 	}
 	go m.run()
 	return m
@@ -753,8 +769,13 @@ func (m *mapper) run() {
 			_ = m.c.Close()
 		}
 	}()
+	defer m.stopRetry()
 	for {
 		var best map[uuid.UUID]mapping
+		var retryC <-chan time.Time
+		if m.retry != nil {
+			retryC = m.retry.C
+		}
 		select {
 		case <-m.ctx.Done():
 			return
@@ -765,10 +786,15 @@ func (m *mapper) run() {
 		case <-m.update:
 			m.logger.Debug(m.ctx, "triggered update")
 			best = m.bestMappings(m.c.getLatestMapping())
+		case <-retryC:
+			m.retry = nil
+			m.logger.Debug(m.ctx, "retrying unqueued peer updates")
+			best = m.bestMappings(m.c.getLatestMapping())
 		}
 		update, peers := m.bestToUpdate(best)
 		if update == nil {
 			m.logger.Debug(m.ctx, "skipping nil node update")
+			m.stopRetry()
 			continue
 		}
 		m.enqueue(update, peers, best)
@@ -776,17 +802,29 @@ func (m *mapper) run() {
 }
 
 // Only commit changes for chunks the connection accepted. A full queue
-// must not suppress the same change when the next mapping arrives.
+// schedules a retry that recomputes the update from the latest mappings, so
+// rejected changes are resent even if no further mapping arrives.
 func (m *mapper) enqueue(update *proto.CoordinateResponse, peers []uuid.UUID, best map[uuid.UUID]mapping) {
 	for _, chunk := range update.Chunked() {
 		n := len(chunk.PeerUpdates)
 		if err := m.c.Enqueue(chunk); err != nil {
 			fields := []slog.Field{slog.Error(err), slog.F("unqueued_peer_updates", len(peers))}
-			if xerrors.Is(err, agpl.ErrWouldBlock) {
-				m.logger.Warn(m.ctx, "response queue full, deferring peer updates to the next mapping", fields...)
-			} else {
+			if !xerrors.Is(err, agpl.ErrWouldBlock) {
 				// Most usually, the peer has disconnected.
 				m.logger.Debug(m.ctx, "failed to enqueue chunk", fields...)
+				m.stopRetry()
+				return
+			}
+			// Warn once per full-queue episode; retries log at debug.
+			if m.retryDelay == 0 {
+				m.retryDelay = mapperRetryInitial
+				m.logger.Warn(m.ctx, "response queue full, retrying peer updates with backoff", fields...)
+			} else {
+				m.logger.Debug(m.ctx, "response queue still full", fields...)
+			}
+			if m.retry == nil {
+				m.retry = m.clock.NewTimer(m.retryDelay, "mapper", "retry")
+				m.retryDelay = min(2*m.retryDelay, mapperRetryMax)
 			}
 			return
 		}
@@ -799,6 +837,19 @@ func (m *mapper) enqueue(update *proto.CoordinateResponse, peers []uuid.UUID, be
 		}
 		peers = peers[n:]
 	}
+	if m.retryDelay != 0 {
+		m.logger.Info(m.ctx, "queued peer updates after response queue was full")
+	}
+	m.stopRetry()
+}
+
+// stopRetry cancels any scheduled retry and resets the backoff.
+func (m *mapper) stopRetry() {
+	if m.retry != nil {
+		m.retry.Stop()
+		m.retry = nil
+	}
+	m.retryDelay = 0
 }
 
 // bestMappings takes a set of mappings and resolves the best set of nodes.  We may get several mappings for a

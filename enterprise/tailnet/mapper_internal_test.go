@@ -10,6 +10,7 @@ import (
 	agpl "github.com/coder/coder/v2/tailnet"
 	"github.com/coder/coder/v2/tailnet/proto"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/quartz"
 )
 
 func TestMapperPanic(t *testing.T) {
@@ -143,7 +144,7 @@ func TestMapperResendsUnqueuedPeerUpdates(t *testing.T) {
 			c := newConnIO(ctx, ctx, logger, make(chan binding, 1), make(chan tunnel, 1), nil,
 				make(chan *proto.CoordinateRequest), responses, uuid.New(), t.Name(), agpl.SingleTailnetCoordinateeAuth{})
 			t.Cleanup(func() { require.NoError(t, c.Close()) })
-			m := newMapper(c, logger, &heartbeats{self: coordinatorID})
+			m := newMapper(c, logger, &heartbeats{self: coordinatorID, clock: quartz.NewMock(t)})
 
 			if tc.initial != nil {
 				require.NoError(t, agpl.SendCtx(ctx, m.mappings, tc.initial))
@@ -191,4 +192,60 @@ func TestMapperResendsUnqueuedPeerUpdates(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestMapperRetriesUnqueuedPeerUpdates checks that a peer update the peer's
+// full response queue rejects is resent once the queue drains, even when no
+// further mapping arrives, and that the retry stops once the update is queued.
+func TestMapperRetriesUnqueuedPeerUpdates(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+	logger := slogtest.Make(t, nil)
+	mClock := quartz.NewMock(t)
+	retryTrap := mClock.Trap().NewTimer("mapper", "retry")
+	defer retryTrap.Close()
+
+	const queueSize = 2
+	responses := make(chan *proto.CoordinateResponse, queueSize)
+	c := newConnIO(ctx, ctx, logger, make(chan binding, 1), make(chan tunnel, 1), nil,
+		make(chan *proto.CoordinateRequest), responses, uuid.New(), t.Name(), agpl.SingleTailnetCoordinateeAuth{})
+	t.Cleanup(func() { require.NoError(t, c.Close()) })
+	coordinatorID := uuid.New()
+	m := newMapper(c, logger, &heartbeats{self: coordinatorID, clock: mClock})
+
+	for range queueSize {
+		responses <- &proto.CoordinateResponse{}
+	}
+	peer := uuid.New()
+	require.NoError(t, agpl.SendCtx(ctx, m.mappings, []mapping{{
+		peer: peer, coordinator: coordinatorID,
+		node: &proto.Node{PreferredDerp: 1}, kind: proto.CoordinateResponse_PeerUpdate_NODE,
+	}}))
+
+	// The queue is still full when the first retry fires, so the mapper
+	// schedules another one that waits at least as long.
+	call := retryTrap.MustWait(ctx)
+	call.MustRelease(ctx)
+	first := call.Duration
+	require.Positive(t, first)
+	mClock.Advance(first).MustWait(ctx)
+	call = retryTrap.MustWait(ctx)
+	call.MustRelease(ctx)
+	require.GreaterOrEqual(t, call.Duration, first)
+
+	for range queueSize {
+		testutil.RequireReceive(ctx, t, responses)
+	}
+	mClock.Advance(call.Duration).MustWait(ctx)
+	update := testutil.RequireReceive(ctx, t, responses)
+	require.Len(t, update.PeerUpdates, 1)
+	require.Equal(t, peer[:], update.PeerUpdates[0].Id)
+	require.Equal(t, "new", update.PeerUpdates[0].Reason)
+
+	// Taking the next mapping means the mapper finished the retry. The
+	// mapping changes nothing, so no response or retry follows.
+	require.NoError(t, agpl.SendCtx(ctx, m.mappings, m.c.getLatestMapping()))
+	_, pending := mClock.Peek()
+	require.False(t, pending, "no retry pending after the update is queued")
+	require.Empty(t, responses)
 }
