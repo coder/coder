@@ -83,14 +83,9 @@ When token usage exceeds a threshold, the agent generates a compressed summary a
 Earlier messages remain in the database and are still visible to users, but are excluded from the model's context window.
 This happens transparently and keeps long-running sessions productive.
 
-If you own the chat, you can compact its context when the agent is idle or in an error state.
-Manual compaction requires at least one agent reply after the last compaction or context reset.
-In the chat composer, open the context usage indicator and select **Compact now**.
-Your draft and attachments stay in the composer unsent.
-You can also send the built-in `/compact` command on its own.
-
-Manual compaction clears any existing chat error and ignores the token threshold, even when automatic compaction is off.
-The chat labels the summary **Summarized (manual)**.
+You can also trigger a compaction on demand by sending `/compact` while the agent is idle or in an error state, which clears the error.
+Manual compaction runs the same summarization regardless of current token usage and is labeled as manual in the conversation.
+You can also select **Compact now** in the context usage popover without sending or clearing your draft or attachments.
 
 To start over without a summary, send `/clear` while the agent is idle or in an error state.
 The transcript stays visible, but the next message runs with a fresh context, as if the conversation were new.
