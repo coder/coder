@@ -534,31 +534,31 @@ func waitForBuild(
 	ticker := time.NewTicker(buildPollInterval)
 	defer ticker.Stop()
 
+	build, err := db.GetWorkspaceBuildByID(buildCtx, buildID)
+	if err != nil {
+		return xerrors.Errorf("get build: %w", err)
+	}
+
+	// Subscribe before reading status so completion can't fall between
+	// the first read and the subscription. Only the database decides success.
 	completed := make(chan struct{}, 1)
-	for first := true; ; first = false {
-		build, err := db.GetWorkspaceBuildByID(buildCtx, buildID)
-		if err != nil {
-			return xerrors.Errorf("get build: %w", err)
-		}
-
-		// Subscribe before reading status so completion can't fall between
-		// the first read and the subscription. Only the database decides success.
-		if first && ps != nil {
-			unsubscribe, err := ps.Subscribe(provisionersdk.ProvisionerJobLogsNotifyChannel(build.JobID), func(_ context.Context, data []byte) {
-				var msg provisionersdk.ProvisionerJobLogsNotifyMessage
-				if json.Unmarshal(data, &msg) != nil || !msg.EndOfLogs {
-					return
-				}
-				select {
-				case completed <- struct{}{}:
-				default:
-				}
-			})
-			if err == nil {
-				defer unsubscribe()
+	if ps != nil {
+		unsubscribe, err := ps.Subscribe(provisionersdk.ProvisionerJobLogsNotifyChannel(build.JobID), func(_ context.Context, data []byte) {
+			var msg provisionersdk.ProvisionerJobLogsNotifyMessage
+			if json.Unmarshal(data, &msg) != nil || !msg.EndOfLogs {
+				return
 			}
+			select {
+			case completed <- struct{}{}:
+			default:
+			}
+		})
+		if err == nil {
+			defer unsubscribe()
 		}
+	}
 
+	for {
 		job, err := db.GetProvisionerJobByID(buildCtx, build.JobID)
 		if err != nil {
 			return xerrors.Errorf("get provisioner job: %w", err)
@@ -595,6 +595,10 @@ func waitForBuild(
 			)
 		case <-completed:
 		case <-ticker.C:
+		}
+		build, err = db.GetWorkspaceBuildByID(buildCtx, buildID)
+		if err != nil {
+			return xerrors.Errorf("get build: %w", err)
 		}
 	}
 }
