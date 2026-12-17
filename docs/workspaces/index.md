@@ -20,26 +20,32 @@ Refer to [Templates](../templates/index.md) or [Administration](../admin/index.m
 
 ## Choose how to connect
 
-| Tool                                    | Runs where                      | Needs                                     | Page                                                         |
-|-----------------------------------------|---------------------------------|-------------------------------------------|--------------------------------------------------------------|
-| VS Code and VS Code-based editors       | Desktop app                     | The Coder extension                       | [VS Code-based editors](./access/ides/vscode-based/index.md) |
-| JetBrains IDEs                          | Desktop app                     | JetBrains Toolbox with the Coder provider | [JetBrains IDEs](./access/ides/jetbrains/index.md)           |
-| SSH clients and terminal editors        | Your terminal                   | The Coder CLI                             | [SSH](./access/ssh.md)                                       |
-| Web terminal                            | Browser                         | Nothing to install                        | [Web terminal](./access/web-terminal.md)                     |
-| code-server and other web-based editors | Browser                         | An app that your template adds            | [Web-based editors](./access/ides/web/index.md)              |
-| Remote desktop                          | Desktop client or browser       | A desktop that your template adds         | [Remote desktops](./access/remote-desktops.md)               |
-| Coder Desktop                           | Desktop app (macOS and Windows) | Coder Desktop                             | [Coder Desktop](./access/desktop/index.md)                   |
+<div class="cards">
+
+- [VS Code-based editors](./access/ides/vscode-based/index.md): Connect VS Code and editors built on it with the Coder extension.
+- [JetBrains IDEs](./access/ides/jetbrains/index.md): Connect IntelliJ IDEA, GoLand, PyCharm, and more through JetBrains Toolbox.
+- [SSH](./access/ssh.md): Open a shell from your terminal or any SSH client with the Coder CLI.
+- [Web terminal](./access/web-terminal.md): Open a shell in your browser, with nothing to install.
+- [Web-based editors](./access/ides/web/index.md): Open code-server and other editors that your template adds in your browser.
+- [Remote desktop](./access/remote-desktops.md): Open a graphical desktop that your template adds, from a desktop client or your browser.
+- [Coder Desktop](./access/desktop/index.md): Give every workspace a hostname on your macOS or Windows computer.
+
+</div>
 
 For every option, including Zed, Emacs, and agent apps such as Claude Desktop, refer to [Connect to a workspace](./access/index.md).
 
 ## Common tasks
 
-- [Change your workspace schedule](./manage/schedule.md)
-- [Update to a new template version](./manage/update.md)
-- [Forward a port](./access/port-forwarding.md)
-- [Use CLI tools such as Claude Code and the GitHub CLI](./cli-tools/index.md)
-- [Share a workspace](./share.md)
-- [Use dev containers](./devcontainers/index.md)
+<div class="cards">
+
+- [Change your workspace schedule](./manage/schedule.md): Set when your workspace starts and stops.
+- [Update to a new template version](./manage/update.md): Pick up the changes your template administrator publishes.
+- [Forward a port](./access/port-forwarding.md): Open web apps and services that run in your workspace.
+- [Use CLI tools](./cli-tools/index.md): Set up Claude Code, the GitHub CLI, and other tools in your workspace.
+- [Share a workspace](./share.md): Give teammates access to your workspace.
+- [Use dev containers](./devcontainers/index.md): Run dev containers inside your workspace.
+
+</div>
 
 ## Something's wrong?
 

@@ -33,7 +33,7 @@ For other port forwarding methods (CLI, dashboard, SSH), refer to [Ports and por
 
 <div class="tabs">
 
-### macOS
+#### macOS
 
 Use `ping6` in your terminal to verify the connection to your workspace:
 
@@ -41,7 +41,7 @@ Use `ping6` in your terminal to verify the connection to your workspace:
    ping6 -c 5 your-workspace.coder
    ```
 
-### Windows
+#### Windows
 
 Use `ping` in a Command Prompt or PowerShell terminal to verify the connection to your workspace:
 
@@ -109,7 +109,7 @@ Even though the browser displays a warning about an insecure connection without 
 
 <div class="tabs">
 
-### Chrome
+#### Chrome
 
 1. Open Chrome and visit `chrome://flags/#unsafely-treat-insecure-origin-as-secure`.
 
@@ -130,7 +130,7 @@ Even though the browser displays a warning about an insecure connection without 
 
 1. Web apps on the configured hostnames and ports now work in a secure context.
 
-### Firefox
+#### Firefox
 
 1. Open Firefox and visit `about:config`.
 

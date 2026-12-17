@@ -70,7 +70,7 @@ Editor-specific fixes live on each editor's page:
 - [JetBrains IDEs](./access/ides/jetbrains/index.md)
 - [Coder Desktop](./access/desktop/index.md)
 - [Web terminal](./access/web-terminal.md)
-- [Dev containers](./devcontainers/troubleshooting-dev-containers.md)
+- [Dev containers](./devcontainers/troubleshoot.md)
 
 ## The workspace stopped when you didn't expect it to
 
@@ -115,4 +115,4 @@ For what it contains, refer to [Generate a support bundle](../support/support-bu
 ## Learn more
 
 - [How workspaces work](./how-workspaces-work.md)
-- [Troubleshooting dev containers](./devcontainers/troubleshooting-dev-containers.md)
+- [Troubleshoot dev containers](./devcontainers/troubleshoot.md)

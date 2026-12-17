@@ -716,9 +716,29 @@
 											"path": "./workspaces/access/ides/web/code-server.md"
 										},
 										{
+											"title": "VS Code Web",
+											"description": "Open VS Code Web, the browser version of VS Code that Microsoft provides, from your Coder workspace.",
+											"path": "./workspaces/access/ides/web/vscode-web.md"
+										},
+										{
 											"title": "Jupyter",
 											"description": "Open Jupyter Notebook or JupyterLab from your Coder workspace in the browser.",
 											"path": "./workspaces/access/ides/web/jupyter.md"
+										},
+										{
+											"title": "RStudio",
+											"description": "Open RStudio Server from your Coder workspace to write and run R code in the browser.",
+											"path": "./workspaces/access/ides/web/rstudio.md"
+										},
+										{
+											"title": "Airflow",
+											"description": "Open the Apache Airflow web interface from your Coder workspace to build and monitor data pipelines.",
+											"path": "./workspaces/access/ides/web/airflow.md"
+										},
+										{
+											"title": "File Browser",
+											"description": "Upload, download, and view files in your Coder workspace from the browser with File Browser.",
+											"path": "./workspaces/access/ides/web/file-browser.md"
 										}
 									]
 								},
@@ -827,19 +847,19 @@
 					"icon_path": "./images/icons/container.svg",
 					"children": [
 						{
-							"title": "Work with dev containers",
+							"title": "Use dev containers",
 							"description": "Access and work inside dev containers in your Coder workspace over SSH, your IDE, or the web terminal.",
-							"path": "./workspaces/devcontainers/working-with-dev-containers.md"
+							"path": "./workspaces/devcontainers/use.md"
 						},
 						{
-							"title": "Customizing dev containers",
+							"title": "Customize dev containers",
 							"description": "Configure custom agent names, apps, and display options in devcontainer.json.",
-							"path": "./workspaces/devcontainers/customizing-dev-containers.md"
+							"path": "./workspaces/devcontainers/customize.md"
 						},
 						{
-							"title": "Troubleshooting dev containers",
+							"title": "Troubleshoot dev containers",
 							"description": "Diagnose and resolve common issues with dev containers in your Coder workspace.",
-							"path": "./workspaces/devcontainers/troubleshooting-dev-containers.md"
+							"path": "./workspaces/devcontainers/troubleshoot.md"
 						}
 					]
 				},

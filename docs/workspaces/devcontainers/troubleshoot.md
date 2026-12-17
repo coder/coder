@@ -1,5 +1,5 @@
 ---
-title: Troubleshooting dev containers
+title: Troubleshoot dev containers
 description: Diagnose and resolve common issues with dev containers in your Coder workspace.
 ---
 

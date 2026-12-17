@@ -43,6 +43,8 @@ Use the Coder CLI to log in and configure SSH, then connect to your workspace wi
 
    </div>
 
+   For more ways to install the CLI, refer to [Install the CLI](../ssh.md#install-the-cli).
+
    For more ways to install the CLI, refer to [Install Coder](../../../install/index.md).
 
 1. Log in to your Coder deployment and authenticate when prompted:

@@ -38,7 +38,7 @@ The command asks you to type the current name to confirm.
 To skip the prompt, add `--yes`.
 Refer to the [`coder rename` reference](../../reference/cli/rename.md).
 
-### API
+### REST API
 
 Send `PATCH /api/v2/workspaces/{workspace}` with `{"name": "<new-name>"}`.
 Refer to [Update workspace metadata by ID](../../reference/api/workspaces.md#update-workspace-metadata-by-id).
@@ -74,7 +74,7 @@ Add `-y` to skip the confirmation prompt.
 To delete another user's workspace, if you have permission, use `coder delete <username>/<workspace>`.
 Refer to the [`coder delete` reference](../../reference/cli/delete.md).
 
-### API
+### REST API
 
 Send `POST /api/v2/workspaces/{workspace}/builds` with `"transition": "delete"`.
 Refer to [Create workspace build](../../reference/api/builds.md#create-workspace-build).
@@ -108,7 +108,7 @@ Select it before you select **Delete**.
 coder delete <workspace> --orphan
 ```
 
-### API
+### REST API
 
 Send `POST /api/v2/workspaces/{workspace}/builds` with `"transition": "delete"` and `"orphan": true`.
 

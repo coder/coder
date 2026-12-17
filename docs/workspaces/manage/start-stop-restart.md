@@ -47,7 +47,7 @@ Useful flags:
 
 Refer to the [`coder start` reference](../../reference/cli/start.md).
 
-### API
+### REST API
 
 Send `POST /api/v2/workspaces/{workspace}/builds` with `"transition": "start"`:
 
@@ -90,7 +90,7 @@ coder stop <workspace>
 Add `-y` to skip the confirmation prompt.
 Refer to the [`coder stop` reference](../../reference/cli/stop.md).
 
-### API
+### REST API
 
 Send `POST /api/v2/workspaces/{workspace}/builds` with `"transition": "stop"`.
 Refer to [Create workspace build](../../reference/api/builds.md#create-workspace-build).
@@ -123,7 +123,7 @@ coder restart <workspace>
 Add `-y` to skip the confirmation prompt.
 Refer to the [`coder restart` reference](../../reference/cli/restart.md).
 
-### API
+### REST API
 
 Send `POST /api/v2/workspaces/{workspace}/builds` with `"transition": "stop"` and an `on_success` build with `"transition": "start"`.
 Coder starts the workspace after the stop build succeeds.
@@ -143,12 +143,67 @@ Refer to [Create workspace build](../../reference/api/builds.md#create-workspace
 ## Set build options for one start
 
 Some templates define build options, also called ephemeral parameters, that apply to a single build, such as a flag that rebuilds a cache.
-To review them in the dashboard, select the arrow next to **Start** or **Restart...** in the workspace topbar.
+Coder doesn't keep build option values from one build to the next.
+Set them each time you start, restart, or update the workspace.
 
-With the CLI, set them with `--build-option name=value`, or add `--build-options` to be prompted for each one:
+<div class="tabs">
+
+### Dashboard
+
+1. Open the workspace page.
+1. In the workspace topbar, select the arrow next to **Start** or **Restart...**.
+   The list shows the template's build options.
+1. Select **Go to workspace parameters**.
+1. Set the build options.
+1. Select **Update and start**, or **Update and restart** for a running workspace.
+1. If you restart, select **Restart** in the **Restart your workspace?** dialog.
+
+If the template has no build options, the list says **This template has no ephemeral build options.**
+
+### CLI
+
+Set a build option with `--ephemeral-parameter name=value`:
 
 ```sh
-coder restart <workspace> --build-options
+coder start <workspace> --ephemeral-parameter force_rebuild=true
 ```
+
+To be prompted for each build option, add `--prompt-ephemeral-parameters`:
+
+```sh
+coder restart <workspace> --prompt-ephemeral-parameters
+```
+
+`coder update` accepts the same flags.
+The older `--build-option` and `--build-options` flags still work, but they're deprecated.
+Refer to the [`coder start` reference](../../reference/cli/start.md#--ephemeral-parameter).
+
+### REST API
+
+Send `POST /api/v2/workspaces/{workspace}/builds` with `"transition": "start"` and the build options in `rich_parameter_values`:
+
+```sh
+curl -X POST "$CODER_URL/api/v2/workspaces/<workspace-id>/builds" \
+  -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"transition": "start", "rich_parameter_values": [{"name": "force_rebuild", "value": "true"}]}'
+```
+
+Parameters that you leave out keep their values from the previous build.
+Build options that you leave out use the template's default.
+
+To restart with build options, send a `stop` build with an `on_success` start build, and put the values in both:
+
+```sh
+curl -X POST "$CODER_URL/api/v2/workspaces/<workspace-id>/builds" \
+  -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"transition": "stop", "rich_parameter_values": [{"name": "force_rebuild", "value": "true"}], "on_success": {"transition": "start", "rich_parameter_values": [{"name": "force_rebuild", "value": "true"}]}}'
+```
+
+Without a `template_version_id` in `on_success`, the start build uses the template's active version.
+Refer to [Create workspace build](../../reference/api/builds.md#create-workspace-build).
+
+</div>
 
 To learn how templates define build options, refer to [Ephemeral parameters](../../templates/extending-templates/parameters/index.md#ephemeral-parameters).

@@ -177,8 +177,6 @@ The extensions can be from Coder's public marketplace, Eclipse Open VSX's public
 
 <a id="adding-extensions-to-custom-images"></a>
 
-<a id="adding-extensions-to-custom-images"></a>
-
 ### Add extensions to custom images
 
 A template administrator can build extensions into your workspace image so that they're installed when the workspace starts.

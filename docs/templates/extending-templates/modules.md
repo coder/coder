@@ -117,28 +117,21 @@ Each developer can store their own token as a user secret, with no template chan
 
 To delegate work to an agent that runs in the Coder control plane instead of in the workspace, use [Coder Agents](../../coder-agents/index.md).
 
-### Share a Claude subscription token
+<a id="share-a-claude-subscription-token"></a>
 
-To give every user of a template the same Claude subscription, pass a token to the [Claude Code module](https://registry.coder.com/modules/coder/claude-code) with its `claude_code_oauth_token` input.
-The module sets `CLAUDE_CODE_OAUTH_TOKEN` in every workspace that the template creates.
-A user secret with the same environment variable name overrides the template's value, so developers can still use their own token.
+### Authenticate Claude Code for every user
 
-```tf
-variable "claude_code_oauth_token" {
-  type      = string
-  sensitive = true
-}
+A Claude subscription token belongs to one person.
+Anthropic's [terms](https://code.claude.com/docs/en/legal-and-compliance) don't allow sharing account credentials, so don't set one subscription token for every user of a template.
+Each developer can store their own token as a [user secret](../../workspaces/cli-tools/claude-code.md#use-a-long-lived-token).
 
-module "claude-code" {
-  source                  = "registry.coder.com/coder/claude-code/coder"
-  version                 = "~> 5.2"
-  agent_id                = coder_agent.main.id
-  claude_code_oauth_token = var.claude_code_oauth_token
-}
-```
+To give every user access with your organization's credentials, set one of these inputs on the [Claude Code module](https://registry.coder.com/modules/coder/claude-code):
 
-Set only one authentication input on the module.
-The module rejects `claude_code_oauth_token` together with `enable_ai_gateway` or `api_key_helper`.
+- `enable_ai_gateway`: Route Claude Code through [AI Gateway](../../ai-governance/connect/clients/claude-code.md).
+- `anthropic_api_key` or `api_key_helper`: Use an API key from your organization's Claude Console account.
+- `use_bedrock`, `use_vertex`, or `use_foundry`: Use your cloud provider's credentials.
+
+For the options that Anthropic supports for teams, refer to [Set up team authentication](https://code.claude.com/docs/en/authentication#set-up-team-authentication).
 
 ### Install the Claude Code workspace status plugin
 

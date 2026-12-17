@@ -1670,6 +1670,30 @@
     "destination": "workspaces/access/desktop/connect-sync"
   },
   {
+    "source": "workspaces/devcontainers/working-with-dev-containers",
+    "destination": "workspaces/devcontainers/use"
+  },
+  {
+    "source": "user-guides/devcontainers/working-with-dev-containers",
+    "destination": "workspaces/devcontainers/use"
+  },
+  {
+    "source": "workspaces/devcontainers/customizing-dev-containers",
+    "destination": "workspaces/devcontainers/customize"
+  },
+  {
+    "source": "user-guides/devcontainers/customizing-dev-containers",
+    "destination": "workspaces/devcontainers/customize"
+  },
+  {
+    "source": "workspaces/devcontainers/troubleshooting-dev-containers",
+    "destination": "workspaces/devcontainers/troubleshoot"
+  },
+  {
+    "source": "user-guides/devcontainers/troubleshooting-dev-containers",
+    "destination": "workspaces/devcontainers/troubleshoot"
+  },
+  {
     "source": "workspaces/workspace-scheduling",
     "destination": "workspaces/manage/schedule"
   },
@@ -1783,11 +1807,11 @@
   },
   {
     "source": "workspaces/workspace-access/filebrowser",
-    "destination": "workspaces/access/ides/web#file-browser"
+    "destination": "workspaces/access/ides/web/file-browser"
   },
   {
     "source": "user-guides/workspace-access/filebrowser",
-    "destination": "workspaces/access/ides/web#file-browser"
+    "destination": "workspaces/access/ides/web/file-browser"
   },
   {
     "source": "workspaces/cloning-git-repositories",

@@ -36,3 +36,8 @@ The pages in this section cover each task in the life of a workspace, from the d
 - [Workspace page tour](./page-tour.md): Reference for the controls, banners, settings, and panels on a workspace page in the Coder dashboard.
 
 </div>
+
+## Learn more
+
+- [Find the workspace logs](../troubleshoot.md#find-the-workspace-logs)
+- [How workspaces work](../how-workspaces-work.md): Workspace statuses, what persists when a workspace restarts, and build times.

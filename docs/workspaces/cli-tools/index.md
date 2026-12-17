@@ -15,11 +15,41 @@ In most templates, your home directory is a persistent volume and everything els
 Coder doesn't show a persistence indicator, so check your workspace:
 
 - Read the template description, which often says what persists.
-- In the workspace, run `df -h` or `findmnt`.
-  A separately mounted volume, such as `/home/coder`, survives a restart.
-  Files on the root filesystem, often an `overlay` mount, don't.
 - On the workspace page, open the **Resources** panel and select a resource.
   Templates can label volumes with [resource metadata](../../templates/extending-templates/resource-metadata.md), such as the directory that a volume holds.
+- In the workspace, list the mounted volumes:
+
+<div class="tabs">
+
+### Linux
+
+```sh
+findmnt
+```
+
+You can also run `df -h`.
+A separately mounted volume, such as `/home/coder`, survives a restart.
+Files on the root filesystem, often an `overlay` mount, don't.
+
+### Windows
+
+```ps1
+Get-Volume
+```
+
+A drive that your template attaches as a separate disk survives a restart.
+Whether the system drive, usually `C:`, survives depends on your template.
+
+### macOS
+
+```sh
+df -h
+```
+
+A separately mounted volume survives a restart.
+Whether the startup disk survives depends on your template.
+
+</div>
 
 When you restart from the dashboard, the confirmation dialog warns that restarting stops all running processes and will **delete non-persistent data**.
 

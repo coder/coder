@@ -91,7 +91,7 @@ coder favorite <workspace>
 coder unfavorite <workspace>
 ```
 
-### API
+### REST API
 
 Send `PUT /api/v2/workspaces/{workspace}/favorite` to add a favorite, or `DELETE` to the same path to remove it.
 Refer to [Favorite workspace by ID](../../reference/api/workspaces.md#favorite-workspace-by-id).

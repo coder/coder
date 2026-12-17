@@ -3,5 +3,13 @@ path: ./index.md
 children:
   - title: code-server
     path: ./code-server.md
+  - title: VS Code Web
+    path: ./vscode-web.md
   - title: Jupyter
     path: ./jupyter.md
+  - title: RStudio
+    path: ./rstudio.md
+  - title: Airflow
+    path: ./airflow.md
+  - title: File Browser
+    path: ./file-browser.md

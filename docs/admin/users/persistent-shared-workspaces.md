@@ -52,6 +52,11 @@ coder users create \
   --service-account
 ```
 
+Service accounts have no email address and can't sign in to the Coder dashboard.
+If the template sets the commit identity from the workspace owner, commits show the service account's name with an empty email address.
+To give the workspace access to repositories, run `coder publickey` as the service account, then add the key to a dedicated machine account on your Git provider.
+Grant that account only the repository access that the shared work needs.
+
 Git in the workspace uses the service account's identity and credentials for every shared user.
 To set up repository access and let users commit as themselves, refer to [Git identity and credentials](../../workspaces/share.md#git-identity-and-credentials).
 

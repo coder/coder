@@ -46,7 +46,7 @@ coder show <workspace-name>
 
 For the flags that skip the prompts, refer to [`coder create` flags](#coder-create-flags).
 
-### API
+### REST API
 
 Send a `POST` request to `/api/v2/users/{user}/workspaces`, or to `/api/v2/organizations/{organization}/members/{user}/workspaces` to choose the organization.
 Use `me` as `{user}` to create a workspace for yourself.

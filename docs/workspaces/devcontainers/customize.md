@@ -1,5 +1,5 @@
 ---
-title: Customizing dev containers
+title: Customize dev containers
 description: Configure custom agent names, apps, and display options in devcontainer.json.
 ---
 
@@ -287,5 +287,5 @@ Coder creates `FEATURE_CODE_SERVER_OPTION_PORT=9090`, which you can reference in
 
 ## Next steps
 
-- [Working with dev containers](./working-with-dev-containers.md): SSH, IDE integration, and port forwarding
-- [Troubleshooting dev containers](./troubleshooting-dev-containers.md): Diagnose common issues
+- [Use dev containers](./use.md): SSH, IDE integration, and port forwarding
+- [Troubleshoot dev containers](./troubleshoot.md): Diagnose common issues

@@ -62,7 +62,7 @@ Template permissions still apply, so if a template requires the active version, 
 
 Refer to the [`coder update` reference](../../reference/cli/update.md).
 
-### API
+### REST API
 
 1. Get the template's active version from the `template_active_version_id` field of `GET /api/v2/workspaces/{workspace}`.
 1. Send `POST /api/v2/workspaces/{workspace}/builds` with `"transition": "start"` and that version as `template_version_id`.
@@ -110,7 +110,7 @@ coder autoupdate <workspace> always
 To turn automatic updates off, run `coder autoupdate <workspace> never`.
 To turn them on when you create a workspace, use `coder create --automatic-updates always`.
 
-### API
+### REST API
 
 Send `PUT /api/v2/workspaces/{workspace}/autoupdates` with `{"automatic_updates": "always"}` or `{"automatic_updates": "never"}`.
 Refer to [Update workspace automatic updates by ID](../../reference/api/workspaces.md#update-workspace-automatic-updates-by-id).
@@ -150,6 +150,35 @@ To set a value without prompts, restart with `--parameter`:
 ```sh
 coder restart <workspace-name> --parameter "region=us-east"
 ```
+
+### REST API
+
+Send `POST /api/v2/workspaces/{workspace}/builds` with `"transition": "start"` and the new values in `rich_parameter_values`:
+
+```sh
+curl -X POST "$CODER_URL/api/v2/workspaces/<workspace-id>/builds" \
+  -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"transition": "start", "rich_parameter_values": [{"name": "region", "value": "us-east"}]}'
+```
+
+Parameters that you leave out keep their current values.
+Omit `template_version_id` to keep the workspace on its current template version.
+If the template requires the active version and the workspace is outdated, set `template_version_id` to the `template_active_version_id` field of `GET /api/v2/workspaces/{workspace}`.
+
+If the workspace is running, stop it first.
+To stop and start in one request, send a `stop` build with an `on_success` start build that holds the new values:
+
+```sh
+curl -X POST "$CODER_URL/api/v2/workspaces/<workspace-id>/builds" \
+  -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"transition": "stop", "on_success": {"transition": "start", "rich_parameter_values": [{"name": "region", "value": "us-east"}]}}'
+```
+
+Without a `template_version_id` in `on_success`, the start build uses the template's active version, so it also updates an outdated workspace.
+Only users who can update the template can set `template_version_id` in `on_success`.
+Refer to [Create workspace build](../../reference/api/builds.md#create-workspace-build).
 
 </div>
 

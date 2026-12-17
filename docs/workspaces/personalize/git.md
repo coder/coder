@@ -52,16 +52,18 @@ Coder creates an SSH key pair for your account.
 The workspace agent sets `GIT_SSH_COMMAND` so that Git over SSH offers this key.
 Keys that you add to `~/.ssh` in the workspace take precedence over the Coder key.
 
+### Add your public key to your Git host
+
 To use the Coder key, copy its public key:
 
 <div class="tabs">
 
-### Dashboard
+#### Dashboard
 
 1. Select your avatar, then select **Account** > **SSH keys**.
 1. Copy the public key.
 
-### CLI
+#### CLI
 
 On a machine where you are signed in to the Coder CLI with `coder login`, run:
 
@@ -69,14 +71,60 @@ On a machine where you are signed in to the Coder CLI with `coder login`, run:
 coder publickey
 ```
 
+#### REST API
+
+Send `GET /api/v2/users/me/gitsshkey`.
+The `public_key` field holds the key:
+
+```sh
+curl "$CODER_URL/api/v2/users/me/gitsshkey" \
+  -H "Coder-Session-Token: $CODER_SESSION_TOKEN"
+```
+
+Refer to [Get user Git SSH key](../../reference/api/users.md#get-user-git-ssh-key).
+
 </div>
 
 Then add the key to your Git host account, for example in [GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account) or [GitLab](https://docs.gitlab.com/user/ssh/#add-an-ssh-key-to-your-gitlab-account).
 
 If an SSH Git command fails to authenticate, Coder prints your public key and the GitHub and GitLab pages where you can add it.
 
-To replace the key, select **Regenerate** on the **SSH keys** page, or run `coder publickey --reset`.
-After you regenerate it, update the key on your Git hosts and rebuild your existing workspaces.
+### Regenerate your SSH key
+
+To replace the key, regenerate it:
+
+<div class="tabs">
+
+#### Dashboard
+
+1. Select your avatar, then select **Account** > **SSH keys**.
+1. Select **Regenerate...**.
+1. In the **Regenerate SSH key?** dialog, select **Confirm**.
+
+#### CLI
+
+```sh
+coder publickey --reset
+```
+
+Add `-y` to skip the confirmation prompt.
+
+#### REST API
+
+Send `PUT /api/v2/users/me/gitsshkey`.
+The response holds the new public key in `public_key`:
+
+```sh
+curl -X PUT "$CODER_URL/api/v2/users/me/gitsshkey" \
+  -H "Coder-Session-Token: $CODER_SESSION_TOKEN"
+```
+
+Refer to [Regenerate user SSH key](../../reference/api/users.md#regenerate-user-ssh-key).
+
+</div>
+
+After you regenerate the key, replace the old key on each Git host where you added it.
+You don't need to rebuild your workspaces: Git over SSH fetches the current key from Coder each time it connects.
 
 ## Use Git in tmux, scripts, and coding agents
 

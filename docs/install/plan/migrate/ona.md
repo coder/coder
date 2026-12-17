@@ -236,12 +236,12 @@ Before you test, check each `devcontainer.json` and its scripts for these Ona-sp
 Ona runs tasks and services from `.ona/config.yaml`.
 Coder has no equivalent file, so move each entry to the dev container lifecycle commands or to the template.
 
-| Ona trigger             | When Ona runs it                                 | Coder equivalent                                                                                                                                      |
-|-------------------------|--------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `prebuild`              | During prebuilds only                            | `onCreateCommand` or `updateContentCommand` in `devcontainer.json`                                                                                    |
-| `postDevcontainerStart` | After the dev container first starts or rebuilds | `postCreateCommand` in `devcontainer.json`                                                                                                            |
-| `postEnvironmentStart`  | Every time the environment starts                | `postStartCommand` in `devcontainer.json`, or a `coder_script` with `run_on_start = true`                                                             |
-| `manual`                | On demand from the UI or CLI                     | A `coder_app` with a `command`, or a [custom app](../../../workspaces/devcontainers/customizing-dev-containers.md#custom-apps) in `devcontainer.json` |
+| Ona trigger             | When Ona runs it                                 | Coder equivalent                                                                                                                     |
+|-------------------------|--------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
+| `prebuild`              | During prebuilds only                            | `onCreateCommand` or `updateContentCommand` in `devcontainer.json`                                                                   |
+| `postDevcontainerStart` | After the dev container first starts or rebuilds | `postCreateCommand` in `devcontainer.json`                                                                                           |
+| `postEnvironmentStart`  | Every time the environment starts                | `postStartCommand` in `devcontainer.json`, or a `coder_script` with `run_on_start = true`                                            |
+| `manual`                | On demand from the UI or CLI                     | A `coder_app` with a `command`, or a [custom app](../../../workspaces/devcontainers/customize.md#custom-apps) in `devcontainer.json` |
 
 Ona services are long-running processes, such as databases and development servers.
 In Coder, start them with a `coder_script` and expose their ports with a `coder_app`:
@@ -255,7 +255,7 @@ resource "coder_script" "postgres" {
 }
 ```
 
-If the service runs inside a dev container, define it as a [custom app](../../../workspaces/devcontainers/customizing-dev-containers.md#custom-apps) with a health check in `devcontainer.json` instead.
+If the service runs inside a dev container, define it as a [custom app](../../../workspaces/devcontainers/customize.md#custom-apps) with a health check in `devcontainer.json` instead.
 
 ## Speed up workspace startup
 

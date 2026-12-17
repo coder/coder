@@ -1,5 +1,5 @@
 ---
-title: Work with Dev Containers
+title: Use dev containers
 description: Access and work inside dev containers in your Coder workspace over SSH, your IDE, or the web terminal.
 ---
 

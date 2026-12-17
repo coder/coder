@@ -73,26 +73,6 @@ For complex initialization with multiple dependent scripts, refer to [Workspace 
 Once these steps complete, your workspace is in the `running` status.
 You can [connect to it](./access/index.md), [stop it](./manage/start-stop-restart.md) when you're away, or [delete it](./manage/rename-or-delete.md) once it's no longer in use.
 
-<a id="stopping-workspaces"></a>
-
-## Stop workspaces
-
-To stop a workspace, or to learn when Coder stops one for you, refer to [Stop a workspace](./manage/start-stop-restart.md#stop-a-workspace).
-
-<a id="deleting-workspaces"></a>
-
-## Delete workspaces
-
-To delete a workspace, refer to [Delete a workspace](./manage/rename-or-delete.md#delete-a-workspace).
-
-### Orphan resources
-
-To delete a broken workspace without destroying its resources, refer to [Delete a workspace without its resources](./manage/rename-or-delete.md#delete-a-workspace-without-its-resources).
-
-## Broken workspace states
-
-To fix a workspace whose build failed or whose agent is unhealthy, refer to [Troubleshoot workspaces](./troubleshoot.md).
-
 ## Workspace build times
 
 After a successful build, the workspace page shows a **Build timeline**, a timing breakdown of the workspace startup process.
@@ -102,10 +82,21 @@ These include any [`coder_script`](https://registry.terraform.io/providers/coder
 ![Workspace build timings UI](../images/admin/templates/troubleshooting/workspace-build-timings-ui.png)
 
 If your workspace takes a long time to start, share the timeline with your template administrator.
-To learn how administrators shorten build times, refer to [Speed up your workspaces](../templates/managing-templates/speed-up-templates.md).
+To learn how administrators shorten build times, refer to [Speed up template builds](../templates/managing-templates/speed-up-templates.md).
+
+<a id="stopping-workspaces"></a>
+<a id="stop-workspaces"></a>
+<a id="deleting-workspaces"></a>
+<a id="delete-workspaces"></a>
+<a id="orphan-resources"></a>
+<a id="broken-workspace-states"></a>
 
 ## Learn more
 
 - [Create a workspace](./manage/create.md)
 - [Connect to a workspace](./access/index.md)
 - [Workspace schedules](./manage/schedule.md)
+- [Stop a workspace](./manage/start-stop-restart.md#stop-a-workspace)
+- [Delete a workspace](./manage/rename-or-delete.md#delete-a-workspace)
+- [Delete a workspace without its resources](./manage/rename-or-delete.md#delete-a-workspace-without-its-resources)
+- [Troubleshoot workspaces](./troubleshoot.md), for failed builds and unhealthy agents

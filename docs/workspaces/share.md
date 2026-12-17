@@ -130,6 +130,7 @@ This restriction applies even when the user has been granted access through work
 Subdomain-based apps run in an isolated browser security context, so Coder lets other users open them.
 If a shared user sees a 404 page on an app, ask your platform team to serve the app on a subdomain.
 That takes a [wildcard access URL](../admin/networking/wildcard-access-url.md) on the deployment and `subdomain = true` on the app in the template.
+For template examples that set `subdomain`, refer to [Web IDEs in templates](../templates/extending-templates/web-ides.md).
 
 ### Policies
 

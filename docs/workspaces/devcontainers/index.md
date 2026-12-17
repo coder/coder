@@ -92,7 +92,7 @@ You can connect via:
 - **SSH** using `coder ssh <workspace>.<agent>`
 - **VS Code** using the "Open in VS Code Desktop" button
 
-See [Working with dev containers](./working-with-dev-containers.md) for detailed connection instructions.
+For detailed connection instructions, refer to [Use dev containers](./use.md).
 
 ## How it works
 
@@ -115,7 +115,7 @@ Each dev container gets its own agent name, derived from the workspace folder pa
 For example, a dev container with workspace folder `/home/coder/my-app` will have an agent named `my-app`.
 
 Agent names are sanitized to contain only lowercase alphanumeric characters and hyphens.
-You can also set a [custom agent name](./customizing-dev-containers.md#custom-agent-name) in your `devcontainer.json`.
+You can also set a [custom agent name](./customize.md#custom-agent-name) in your `devcontainer.json`.
 
 ## Limitations
 
@@ -128,8 +128,8 @@ You can also set a [custom agent name](./customizing-dev-containers.md#custom-ag
 
 ## Next steps
 
-- [Working with dev containers](./working-with-dev-containers.md): SSH, IDE integration, and port forwarding
-- [Customizing dev containers](./customizing-dev-containers.md): Custom agent names, apps, and display options
-- [Troubleshooting dev containers](./troubleshooting-dev-containers.md): Diagnose common issues
+- [Use dev containers](./use.md): SSH, IDE integration, and port forwarding
+- [Customize dev containers](./customize.md): Custom agent names, apps, and display options
+- [Troubleshoot dev containers](./troubleshoot.md): Diagnose common issues
 - [Dev Container specification](https://containers.dev/): Advanced configuration options
 - [Dev Container features](https://containers.dev/features): Enhance your environment with pre-built tools

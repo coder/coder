@@ -31,4 +31,4 @@ The key differences between code-server and VS Code Web are:
 | User settings            | Stored on remote disk                                                       | Stored in browser                                                 |
 | Web views                | Self-contained                                                              | Uses Microsoft CDN                                                |
 
-For more information about code-server, refer to the [code-server frequently asked questions (FAQ)](https://coder.com/docs/code-server/FAQ).
+For more information about code-server, visit the [code-server frequently asked questions (FAQ)](https://coder.com/docs/code-server/FAQ).
