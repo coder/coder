@@ -98,94 +98,6 @@ const CollapsibleSection: React.FC<{
 	);
 };
 
-const AdvancedSection: React.FC<{
-	form: FormikContextType<ModelFormValues>;
-	provider: ProviderState["provider"];
-	fieldErrors: ModelConfigFormBuildResult["fieldErrors"];
-	disabled: boolean;
-	isEditing: boolean;
-	initialModel: TypesGen.ChatModel | undefined;
-	compressionThresholdField: FormHelpers;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-}> = ({
-	form,
-	provider,
-	fieldErrors,
-	disabled,
-	isEditing,
-	initialModel,
-	compressionThresholdField,
-	open,
-	onOpenChange,
-}) => {
-	return (
-		<CollapsibleSection
-			title="Advanced"
-			description="Low-level parameters like temperature and penalties. Rarely need changing."
-			open={open}
-			onOpenChange={onOpenChange}
-			className="border-t"
-			contentClassName="grid grid-cols-2 gap-3 pt-3 pl-6 sm:grid-cols-3"
-		>
-			<GeneralModelConfigFields
-				provider={provider}
-				form={form}
-				fieldErrors={fieldErrors}
-				disabled={disabled}
-				selectableReasoningEfforts={
-					isEditing ? (initialModel?.reasoning_efforts ?? []) : undefined
-				}
-			/>
-			<div className="flex min-w-0 flex-col gap-1.5">
-				<Label
-					htmlFor={compressionThresholdField.id}
-					className="flex items-center gap-1 leading-6 text-content-primary"
-				>
-					Compression threshold
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<InfoIcon className="size-3 text-content-secondary" />
-						</TooltipTrigger>
-						<TooltipContent side="top" className="max-w-60">
-							Percentage at which context is compressed.
-						</TooltipContent>
-					</Tooltip>
-				</Label>
-				<InputGroup
-					className={cn(
-						unitInputGroupClassName,
-						compressionThresholdField.error && "border-border-destructive",
-					)}
-				>
-					<InputGroupInput
-						id={compressionThresholdField.id}
-						name={compressionThresholdField.name}
-						className={disabledControlClassName}
-						placeholder="70"
-						value={compressionThresholdField.value}
-						onChange={compressionThresholdField.onChange}
-						onBlur={compressionThresholdField.onBlur}
-						disabled={disabled}
-						aria-invalid={compressionThresholdField.error}
-					/>
-					<InputGroupAddon
-						align="inline-end"
-						className={unitInputAddonClassName}
-					>
-						<span className={unitSuffixClassName}>%</span>
-					</InputGroupAddon>
-				</InputGroup>
-				{compressionThresholdField.error && (
-					<p className="m-0 text-xs text-content-destructive">
-						{compressionThresholdField.helperText}
-					</p>
-				)}
-			</div>
-		</CollapsibleSection>
-	);
-};
-
 export const ModelFormFields: React.FC<{
 	form: FormikContextType<ModelFormValues>;
 	mode: "add" | "edit" | "duplicate";
@@ -195,7 +107,7 @@ export const ModelFormFields: React.FC<{
 	selectedProviderType: string;
 	onProviderChange: (providerKey: string) => void;
 	isDuplicating: boolean;
-	isEditing: boolean;
+	editingModel: TypesGen.ChatModel | undefined;
 	isSaving: boolean;
 	isReadOnly: boolean;
 	canSubmit: boolean;
@@ -221,7 +133,7 @@ export const ModelFormFields: React.FC<{
 	selectedProviderType,
 	onProviderChange,
 	isDuplicating,
-	isEditing,
+	editingModel,
 	isSaving,
 	isReadOnly,
 	canSubmit,
@@ -245,6 +157,7 @@ export const ModelFormFields: React.FC<{
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
+	const isEditing = Boolean(editingModel);
 	const selectableOrganizations = isEditing
 		? accessibleOrganizations
 		: creatableModelOrganizations(
@@ -448,17 +361,68 @@ export const ModelFormFields: React.FC<{
 						</CollapsibleSection>
 					)}
 
-					<AdvancedSection
-						form={form}
-						provider={selectedProviderState.provider}
-						fieldErrors={modelConfigFormBuildResult.fieldErrors}
-						disabled={isSaving || isReadOnly}
-						isEditing={isEditing}
-						initialModel={initialModel}
-						compressionThresholdField={compressionThresholdField}
+					<CollapsibleSection
+						title="Advanced"
+						description="Low-level parameters like temperature and penalties. Rarely need changing."
 						open={showAdvanced}
 						onOpenChange={setShowAdvanced}
-					/>
+						className="border-t"
+						contentClassName="grid grid-cols-2 gap-3 pt-3 pl-6 sm:grid-cols-3"
+					>
+						<GeneralModelConfigFields
+							provider={selectedProviderState.provider}
+							form={form}
+							fieldErrors={modelConfigFormBuildResult.fieldErrors}
+							disabled={isSaving || isReadOnly}
+							savedModel={editingModel}
+						/>
+						<div className="flex min-w-0 flex-col gap-1.5">
+							<Label
+								htmlFor={compressionThresholdField.id}
+								className="flex items-center gap-1 leading-6 text-content-primary"
+							>
+								Compression threshold
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<InfoIcon className="size-3 text-content-secondary" />
+									</TooltipTrigger>
+									<TooltipContent side="top" className="max-w-60">
+										Percentage at which context is compressed.
+									</TooltipContent>
+								</Tooltip>
+							</Label>
+							<InputGroup
+								className={cn(
+									unitInputGroupClassName,
+									compressionThresholdField.error &&
+										"border-border-destructive",
+								)}
+							>
+								<InputGroupInput
+									id={compressionThresholdField.id}
+									name={compressionThresholdField.name}
+									className={disabledControlClassName}
+									placeholder="70"
+									value={compressionThresholdField.value}
+									onChange={compressionThresholdField.onChange}
+									onBlur={compressionThresholdField.onBlur}
+									disabled={isSaving || isReadOnly}
+									aria-invalid={compressionThresholdField.error}
+								/>
+								<InputGroupAddon
+									align="inline-end"
+									className={unitInputAddonClassName}
+								>
+									<span className={unitSuffixClassName}>%</span>
+								</InputGroupAddon>
+							</InputGroup>
+							{compressionThresholdField.error && (
+								<p className="m-0 text-xs text-content-destructive">
+									{compressionThresholdField.helperText}
+								</p>
+							)}
+						</div>
+					</CollapsibleSection>
 				</div>
 
 				<div className="flex items-center justify-end gap-3">

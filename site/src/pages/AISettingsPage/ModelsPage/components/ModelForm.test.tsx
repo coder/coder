@@ -19,7 +19,7 @@ import {
 import { ModelForm } from "./ModelForm";
 
 const renderForm = (
-	models: Pick<
+	modelProps: Pick<
 		React.ComponentProps<typeof ModelForm>,
 		"editingModel" | "duplicateSourceModel"
 	>,
@@ -46,7 +46,7 @@ const renderForm = (
 							}}
 						>
 							<ModelForm
-								{...models}
+								{...modelProps}
 								providerStates={[
 									MockOpenAIProviderState,
 									MockAnthropicProviderState,
@@ -189,30 +189,30 @@ describe("ModelForm", () => {
 	it.each([
 		{
 			name: "the levels users can select for the saved model",
-			models: { editingModel: mockGPT5WithSelectableEfforts },
+			modelProps: { editingModel: mockGPT5WithSelectableEfforts },
 			description:
-				"With the saved settings, users can select these reasoning efforts: None, Minimal, Low, Medium, High.",
+				"Reasoning efforts users can select with the saved settings: None, Minimal, Low, Medium, High.",
 		},
 		{
 			name: "that users can't select a level for the saved model",
-			models: { editingModel: mockGPT5 },
+			modelProps: { editingModel: mockGPT5 },
 			description:
 				"With the saved settings, users can't select a reasoning effort.",
 		},
 		{
 			name: "nothing for a copy that is not saved yet",
-			models: { duplicateSourceModel: mockGPT5WithSelectableEfforts },
+			modelProps: { duplicateSourceModel: mockGPT5WithSelectableEfforts },
 			description: "",
 		},
 		{
 			name: "nothing for a new model",
-			models: {},
+			modelProps: {},
 			description: "",
 		},
 	])(
 		"describes the accepted reasoning efforts field with $name",
-		async ({ models, description }) => {
-			renderForm(models);
+		async ({ modelProps, description }) => {
+			renderForm(modelProps);
 			const user = userEvent.setup();
 
 			await user.click(screen.getByRole("button", { name: /advanced/i }));

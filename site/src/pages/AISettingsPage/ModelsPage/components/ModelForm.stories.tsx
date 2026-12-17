@@ -647,7 +647,7 @@ export const AcceptedReasoningEffortsHiddenWhileReasoningOff: Story = {
 	},
 };
 
-export const SavedReasoningEfforts: Story = {
+export const SelectableReasoningEfforts: Story = {
 	args: {
 		editingModel: mockGPT5WithSelectableEfforts,
 	},
