@@ -1033,6 +1033,13 @@ jobs:
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '8' || '4' }}
           skip-packages: "./coderd"
+          # Test binaries linked while an earlier package still builds wait in
+          # GOTMPDIR. At 16 packages at a time it peaked at 12 GB of the
+          # default 16 GB when a change rebuilt half the packages, and #33030
+          # saw over 20 GB with ./coderd in this job and nothing in the build
+          # cache. The runner has at least 247 GB of memory, and a tmpfs only
+          # uses the memory its files take.
+          gotmpdir-size: 64g
           race-detection: "true"
           gotestsum-json-file: default
 
