@@ -17,7 +17,6 @@ import {
 	MockBedrockProviderState,
 	MockModelAIProviders,
 	MockOpenAIProviderState,
-	mockAIModelGPT5,
 	mockBedrockClaude,
 	mockClaude,
 	mockDisabledModel,

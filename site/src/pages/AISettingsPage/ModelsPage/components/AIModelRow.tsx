@@ -3,7 +3,6 @@ import type {
 	AIModelProvider,
 	Organization,
 } from "#/api/typesGenerated";
-import { Badge } from "#/components/Badge/Badge";
 import { TableCell, TableRow } from "#/components/Table/Table";
 import {
 	ModelCellPlaceholder,
@@ -32,12 +31,14 @@ const unavailableReason = (provider: AIModelProvider): string | null => {
 	return null;
 };
 
-/** A row of the admin models table, showing one AI Governance model. */
+/**
+ * A row of the admin models table, showing one AI Governance model. The list
+ * returns only active models, because retiring models is deferred.
+ */
 export const AIModelRow: React.FC<AIModelRowProps> = ({
 	model,
 	organization,
 }) => {
-	const muted = model.state !== "active";
 	const providerLabel = model.provider.display_name || model.provider.name;
 	// The AI Gateway column reads an organization price as AI Gateway being
 	// configured. Removing an organization price records a row with every
@@ -51,14 +52,7 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 			<ModelNameCell
 				displayName={model.display_name || model.model}
 				providerType={model.provider.type}
-				muted={muted}
-				badges={
-					model.state === "retired" && (
-						<Badge variant="default" className="shrink-0">
-							Retired
-						</Badge>
-					)
-				}
+				muted={false}
 				unavailableReason={unavailableReason(model.provider)}
 			/>
 			{organization && <OrganizationCell organization={organization} />}
@@ -68,20 +62,20 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 						{providerLabel} (deleted)
 					</ModelCellPlaceholder>
 				) : (
-					<ModelCellText muted={muted} title={providerLabel}>
+					<ModelCellText muted={false} title={providerLabel}>
 						{providerLabel}
 					</ModelCellText>
 				)}
 			</TableCell>
 			<TableCell>
 				{hasOrganizationPrice ? (
-					<ModelCellText muted={muted}>Configured</ModelCellText>
+					<ModelCellText muted={false}>Configured</ModelCellText>
 				) : (
 					<ModelCellPlaceholder>Not configured</ModelCellPlaceholder>
 				)}
 			</TableCell>
 			<TableCell>
-				<ModelCellText muted={muted} className="tabular-nums">
+				<ModelCellText muted={false} className="tabular-nums">
 					{model.coder_agents_configurations.length}
 				</ModelCellText>
 			</TableCell>

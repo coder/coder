@@ -290,13 +290,6 @@ export const mockAIModelProviderDisabled: AIModel = {
 	},
 };
 
-export const mockAIModelRetired: AIModel = {
-	...mockAIModelGPT5,
-	id: "ai-model-retired",
-	display_name: "GPT-5 (Retired)",
-	state: "retired",
-};
-
 export const mockAIModelNoGateway: AIModel = {
 	...mockAIModelGPT5,
 	id: "ai-model-no-gateway",

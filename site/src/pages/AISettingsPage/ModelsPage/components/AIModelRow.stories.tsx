@@ -8,7 +8,6 @@ import {
 	mockAIModelPriceRemoved,
 	mockAIModelProviderDeleted,
 	mockAIModelProviderDisabled,
-	mockAIModelRetired,
 	mockAIModelTwoAgentConfigs,
 } from "../testFixtures";
 import { AIModelRow } from "./AIModelRow";
@@ -32,10 +31,6 @@ export default meta;
 type Story = StoryObj<typeof AIModelRow>;
 
 export const Default: Story = {};
-
-export const Retired: Story = {
-	args: { model: mockAIModelRetired },
-};
 
 export const ProviderDeleted: Story = {
 	args: { model: mockAIModelProviderDeleted },
