@@ -27,6 +27,7 @@ This guide provides best practices for upgrading Coder, along with troubleshooti
 ### Preview the pending migrations
 
 Run [`coder server migration-preflight-check`](../../../reference/cli/server/migration-preflight-check.md) with the binary of the version you're upgrading to.
+The command needs an external PostgreSQL database and doesn't support the built-in one.
 Use the same `--postgres-url` and `--postgres-auth` values as `coder server`:
 
 ```sh

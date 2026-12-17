@@ -40,9 +40,12 @@ func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 				logger = logger.Leveled(slog.LevelDebug)
 			}
 
+			dbURL, err := escapePostgresURLUserInfo(pgURL)
+			if err != nil {
+				return xerrors.Errorf("escaping postgres URL: %w", err)
+			}
 			sqlDriver := "postgres"
 			if codersdk.PostgresAuth(pgAuth) == codersdk.PostgresAuthAWSIAMRDS {
-				var err error
 				sqlDriver, err = awsiamrds.Register(ctx, sqlDriver)
 				if err != nil {
 					return xerrors.Errorf("register aws rds iam auth: %w", err)
@@ -51,7 +54,7 @@ func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 
 			// Not ConnectToPostgres: it takes the migration lock and fails
 			// when migrations are pending.
-			sqlDB, err := openPostgres(ctx, logger, sqlDriver, pgURL)
+			sqlDB, err := openPostgres(ctx, logger, sqlDriver, dbURL)
 			if err != nil {
 				return xerrors.Errorf("connect to postgres: %w", err)
 			}
