@@ -72,7 +72,7 @@ describe("WorkingBlockDisclosure", () => {
 		try {
 			render(
 				<ControlledDisclosure
-					block={{ ...MockWorkingBlock, isLive: true, endedAt: undefined }}
+					block={{ ...MockWorkingBlock, state: "working", endedAt: undefined }}
 				/>,
 			);
 			screen.getByRole("button", { name: "Working for 12s" });

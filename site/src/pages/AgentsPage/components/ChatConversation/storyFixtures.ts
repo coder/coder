@@ -282,7 +282,7 @@ export const MockWorkingBlock: WorkingBlock = {
 	startedAt: FIXTURE_NOW - 12_000,
 	endedAt: FIXTURE_NOW,
 	stepCount: 2,
-	isLive: false,
+	state: "complete",
 	isPartial: false,
 };
 

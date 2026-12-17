@@ -28,6 +28,13 @@ export type RowSlice = {
 	key: string;
 };
 
+/**
+ * What a block is doing. Only the newest block of a running turn is live: it
+ * is working on steps until the live stream's text follows it, and then it is
+ * replying. Every other block is complete.
+ */
+type WorkingBlockState = "working" | "replying" | "complete";
+
 export type WorkingBlock = {
 	/** Follows the newest row, so prepending older history never changes it. */
 	key: string;
@@ -61,7 +68,7 @@ export type WorkingBlock = {
 	 * model call), plus the live stream once its output joins the block.
 	 */
 	stepCount: number;
-	isLive: boolean;
+	state: WorkingBlockState;
 	/** Unloaded older history may hold earlier rows of this block. */
 	isPartial: boolean;
 	/** Epoch ms. */
@@ -561,6 +568,25 @@ const getRowPieces = (
 };
 
 /**
+ * The state of a block that a row closes: a persisted row completes it, and
+ * the live row leaves it replying only once the live row has output, as a
+ * status row is not a reply.
+ */
+const getClosedState = (
+	row: TimelineRow,
+	{ liveBlocks, liveTools }: GroupWorkingBlocksOptions,
+): WorkingBlockState => {
+	if (row.type === "message") {
+		return "complete";
+	}
+	return splitRowPieces(liveBlocks, liveTools).pieces.some(
+		(piece) => piece.kind === "output",
+	)
+		? "replying"
+		: "working";
+};
+
+/**
  * Part timestamps are the only reliable clock: message created_at is shared
  * across an insert batch, so it marks when a step was persisted, not when its
  * work started.
@@ -609,8 +635,8 @@ type Draft = {
 	ordinal: number;
 	containsLiveRow: boolean;
 	containsNarration: boolean;
-	/** Type of the row whose text, or non-folding content, closed the block. */
-	closedByRowType?: TimelineRow["type"];
+	/** The block's state while it is the newest of a running turn. */
+	state: WorkingBlockState;
 	isPartial: boolean;
 };
 
@@ -652,7 +678,7 @@ export const groupWorkingBlocks = (
 	let ordinal = 0;
 	const closeAnyBlock = (row: TimelineRow) => {
 		if (open) {
-			open.closedByRowType = row.type;
+			open.state = getClosedState(row, options);
 			open = undefined;
 		}
 		pendingText = [];
@@ -674,6 +700,7 @@ export const groupWorkingBlocks = (
 				ordinal,
 				containsLiveRow: false,
 				containsNarration: false,
+				state: "working",
 				isPartial: mayContinueOlderBlock,
 			};
 			ordinal += 1;
@@ -943,7 +970,7 @@ export const groupWorkingBlocks = (
 			draft.containsNarration ||
 			(draft.containsLiveRow &&
 				options.isTurnActive &&
-				draft.closedByRowType === undefined) ||
+				draft.state === "working") ||
 			options.keptBlockKeys?.has(getLiveKey(draft)),
 	);
 
@@ -966,16 +993,18 @@ export const groupWorkingBlocks = (
 		const throughKey = lastWork
 			? sliceKey(lastWork.rowIndex, lastWork.workOrdinal)
 			: rows[last.rowIndex].key;
-		// A persisted row closing a block completes it even while the chat
-		// still runs; text still streaming does not.
-		const isLive =
-			options.isWorking &&
-			draftIndex === blockDrafts.length - 1 &&
-			draft.closedByRowType !== "message";
+		const state =
+			options.isWorking && draftIndex === blockDrafts.length - 1
+				? draft.state
+				: "complete";
 		const liveKey = getLiveKey(draft);
+		const [startedAt, lastAt] =
+			draft.times.length > 0
+				? [Math.min(...draft.times), Math.max(...draft.times)]
+				: [];
 
 		const block: WorkingBlock = {
-			key: isLive ? liveKey : `working:through:${throughKey}`,
+			key: state === "complete" ? `working:through:${throughKey}` : liveKey,
 			liveKey,
 			turnKey: isRowEnded(last.rowIndex)
 				? `working:turn:${throughKey}`
@@ -995,13 +1024,10 @@ export const groupWorkingBlocks = (
 				({ rowIndex }) => rowIndex === liveRowIndex,
 			)?.workOrdinals[0],
 			stepCount: draft.steps.size,
-			isLive,
+			state,
 			isPartial: draft.isPartial,
-			startedAt: draft.times.length > 0 ? Math.min(...draft.times) : undefined,
-			endedAt:
-				isLive || draft.times.length === 0
-					? undefined
-					: Math.max(...draft.times),
+			startedAt,
+			endedAt: state === "complete" ? lastAt : undefined,
 		};
 
 		for (const { rowIndex, start, end } of draft.slices) {

@@ -168,9 +168,11 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 	onExpandedChange,
 	children,
 }) => {
+	const isLive = block.state !== "complete";
+
 	return (
 		<ToolCall.Root
-			status={block.isLive ? "running" : "completed"}
+			status={isLive ? "running" : "completed"}
 			hasContent
 			expanded={expanded}
 			onExpandedChange={onExpandedChange}
@@ -180,7 +182,7 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 				<ToolCall.LeadingIcon>
 					<ListTreeIcon className="size-4 shrink-0 stroke-[1.5] text-current" />
 				</ToolCall.LeadingIcon>
-				{block.isLive ? (
+				{isLive ? (
 					<LiveLabel block={block} />
 				) : (
 					<ToolCall.Label>{getCompletedWorkingLabel(block)}</ToolCall.Label>
