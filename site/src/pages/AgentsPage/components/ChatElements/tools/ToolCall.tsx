@@ -320,7 +320,7 @@ type ToolCallLabelProps = {
 const Label: React.FC<ToolCallLabelProps> = ({ children, className }) => {
 	const { active } = useToolCallContext();
 	const labelClassName = cn(
-		"min-w-0 truncate text-[13px] leading-6",
+		"min-w-0 truncate text-[13px] leading-6 font-normal",
 		className,
 	);
 	if (active && typeof children === "string") {
@@ -457,7 +457,9 @@ const Line: React.FC<ToolCallLineProps> = ({
 		{duration ? (
 			<span className="flex min-w-0 items-baseline">
 				<Label>{label}</Label>
-				<span className="ml-1 shrink-0 text-content-secondary">{duration}</span>
+				<span className="ml-1 shrink-0 text-xs leading-5 font-normal text-content-secondary">
+					{duration}
+				</span>
 			</span>
 		) : (
 			<Label>{label}</Label>
