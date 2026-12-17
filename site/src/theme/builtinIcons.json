@@ -534,6 +534,11 @@
 		"sources": ["/icon/pytorch.svg"]
 	},
 	{
+		"name": "rc-pade",
+		"description": "rc-pade logo",
+		"sources": ["/icon/rc-pade.svg"]
+	},
+	{
 		"name": "Remote Desktop",
 		"description": "Remote Desktop icon",
 		"sources": ["/icon/rdp.svg"]
