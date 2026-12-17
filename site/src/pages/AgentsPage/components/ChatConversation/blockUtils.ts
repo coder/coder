@@ -105,7 +105,11 @@ export const groupSequentialReadFileBlocks = (
 		if (block.type === "tool") {
 			const tool = toolByID.get(block.id);
 			if (tool?.name === "read_file") {
-				reads = reads ? [...reads, tool] : [tool];
+				if (reads) {
+					reads.push(tool);
+				} else {
+					reads = [tool];
+				}
 				continue;
 			}
 		}
