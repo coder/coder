@@ -15,6 +15,7 @@ import { createDeferred, type Deferred } from "#/testHelpers/deferred";
 import {
 	MockDefaultOrganization,
 	MockOrganizationPermissions,
+	MockSecondTemplate,
 	MockTemplate,
 	MockUserOwner,
 	mockApiError,
@@ -64,19 +65,12 @@ type ToggleDeferreds = {
 	retry: Deferred<Template | null>;
 };
 
-const mockSecondTemplate: Template = {
-	...MockTemplate,
-	id: "second-template",
-	name: "second-template",
-	display_name: "Second Template",
-};
-
 export const ConcurrentToggles: Story = {
 	parameters: {
 		queries: [
 			{
 				key: getTemplatesQueryKey({ q: "" }),
-				data: [MockTemplate, mockSecondTemplate],
+				data: [MockTemplate, MockSecondTemplate],
 			},
 			{
 				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
@@ -92,7 +86,7 @@ export const ConcurrentToggles: Story = {
 			second: createDeferred<Template | null>(),
 			retry: createDeferred<Template | null>(),
 		};
-		refetchedTemplates = [MockTemplate, mockSecondTemplate];
+		refetchedTemplates = [MockTemplate, MockSecondTemplate];
 		let mutationCall = 0;
 		spyOn(API, "updateTemplateMeta").mockImplementation(() => {
 			mutationCall += 1;
@@ -115,7 +109,7 @@ export const ConcurrentToggles: Story = {
 			return Promise.resolve(
 				query === "Second"
 					? refetchedTemplates.filter(
-							(template) => template.id === mockSecondTemplate.id,
+							(template) => template.id === MockSecondTemplate.id,
 						)
 					: refetchedTemplates,
 			);
@@ -144,18 +138,18 @@ export const ConcurrentToggles: Story = {
 		});
 		expect(API.updateTemplateMeta).toHaveBeenNthCalledWith(
 			2,
-			mockSecondTemplate.id,
+			MockSecondTemplate.id,
 			{ agents_allowed: false },
 		);
 
 		refetchedTemplates = [
 			MockTemplate,
-			{ ...mockSecondTemplate, agents_allowed: false },
+			{ ...MockSecondTemplate, agents_allowed: false },
 		];
 		deferreds.first.reject(
 			mockApiError({ message: "Template access is locked." }),
 		);
-		deferreds.second.resolve({ ...mockSecondTemplate, agents_allowed: false });
+		deferreds.second.resolve({ ...MockSecondTemplate, agents_allowed: false });
 
 		const errorToast = await body.findByText(
 			"Test Template in My Organization: Template access is locked.",
@@ -191,7 +185,7 @@ export const ConcurrentToggles: Story = {
 
 		refetchedTemplates = [
 			{ ...MockTemplate, agents_allowed: false },
-			{ ...mockSecondTemplate, agents_allowed: false },
+			{ ...MockSecondTemplate, agents_allowed: false },
 		];
 		deferreds.retry.resolve({ ...MockTemplate, agents_allowed: false });
 		await waitFor(() => expect(retrySwitch).toBeEnabled());
