@@ -72,47 +72,48 @@ export const appendResponseText = (
 
 type ToolGroupRenderBlock = {
 	type: "tool-group";
-	ids: string[];
+	tools: readonly [MergedTool, ...MergedTool[]];
 };
 
 type TimelineRenderBlock = RenderBlock | ToolGroupRenderBlock;
 
+/**
+ * Folds runs of two or more consecutive resolved `read_file` blocks into one
+ * group that carries their tools. A lone read stays a tool block.
+ */
 export const groupSequentialReadFileBlocks = (
 	blocks: readonly RenderBlock[],
 	tools: readonly MergedTool[],
 ): TimelineRenderBlock[] => {
 	const toolByID = new Map(tools.map((tool) => [tool.id, tool]));
 	const grouped: TimelineRenderBlock[] = [];
-	let currentReadFileIDs: string[] = [];
+	let reads: [MergedTool, ...MergedTool[]] | undefined;
 
-	const flushReadFileIDs = () => {
-		if (currentReadFileIDs.length === 0) {
+	const flushReads = () => {
+		if (!reads) {
 			return;
 		}
-		if (currentReadFileIDs.length === 1) {
-			grouped.push({ type: "tool", id: currentReadFileIDs[0] });
-		} else {
-			grouped.push({
-				type: "tool-group",
-				ids: currentReadFileIDs,
-			});
-		}
-		currentReadFileIDs = [];
+		grouped.push(
+			reads.length === 1
+				? { type: "tool", id: reads[0].id }
+				: { type: "tool-group", tools: reads },
+		);
+		reads = undefined;
 	};
 
 	for (const block of blocks) {
 		if (block.type === "tool") {
 			const tool = toolByID.get(block.id);
 			if (tool?.name === "read_file") {
-				currentReadFileIDs.push(block.id);
+				reads = reads ? [...reads, tool] : [tool];
 				continue;
 			}
 		}
 
-		flushReadFileIDs();
+		flushReads();
 		grouped.push(block);
 	}
 
-	flushReadFileIDs();
+	flushReads();
 	return grouped;
 };

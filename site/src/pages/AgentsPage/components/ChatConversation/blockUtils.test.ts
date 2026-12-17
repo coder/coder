@@ -135,7 +135,7 @@ describe("groupSequentialReadFileBlocks", () => {
 		expect(result).toEqual([
 			{
 				type: "tool-group",
-				ids: ["read-1", "read-2"],
+				tools: [tools[0], tools[1]],
 			},
 		]);
 	});

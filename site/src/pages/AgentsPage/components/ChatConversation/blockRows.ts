@@ -63,13 +63,13 @@ export const prepareBlockRows = (
 			case "file":
 				pushContent({ type: block.type, block });
 				break;
-			case "tool-group": {
-				const [first, ...rest] = block.ids.flatMap(
-					(id) => toolByID.get(id) ?? [],
-				);
-				rows.push({ type: "reads", key: first.id, tools: [first, ...rest] });
+			case "tool-group":
+				rows.push({
+					type: "reads",
+					key: block.tools[0].id,
+					tools: block.tools,
+				});
 				break;
-			}
 			case "tool": {
 				const tool = toolByID.get(block.id);
 				if (tool) {
