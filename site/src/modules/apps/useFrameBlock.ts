@@ -8,14 +8,14 @@ import { parseURL } from "#/utils/uri";
 export type FrameBlock = {
 	src: string;
 	origin: string;
-	/** True when only Coder's own policy blocked the frame. */
-	byCoderPolicy: boolean;
+	onlyByCoderPolicy: boolean;
 };
 
 /**
  * Returns the block when the page's CSP blocked a frame that loads `src`.
  * The page's CSP does not change until the page reloads, so a block stays
- * until `src` changes.
+ * until `src` changes. Firefox does not report enough to tell which frame a
+ * policy blocked, so the hook returns no block there.
  */
 export const useFrameBlock = (
 	src: string | undefined,
@@ -45,6 +45,13 @@ export const useFrameBlock = (
 			) {
 				return;
 			}
+			// In Firefox, frame content can cause a report that names another
+			// frame's URL (the URL before a blocked redirect). Firefox names no
+			// script, so this drops its reports. Chromium's script name can be
+			// forged, but its blocked URL is always the one the policy refused.
+			if (parseURL(event.sourceFile)?.origin !== location.origin) {
+				return;
+			}
 			// Coder's CSP always has this report-uri. A policy that a reverse
 			// proxy adds does not.
 			const byCoderPolicy = event.originalPolicy.includes(
@@ -55,8 +62,8 @@ export const useFrameBlock = (
 			setBlock((prev) => ({
 				src,
 				origin: url.origin,
-				byCoderPolicy:
-					byCoderPolicy && (prev?.src !== src || prev.byCoderPolicy),
+				onlyByCoderPolicy:
+					byCoderPolicy && (prev?.src !== src || prev.onlyByCoderPolicy),
 			}));
 		};
 		document.addEventListener("securitypolicyviolation", onViolation);

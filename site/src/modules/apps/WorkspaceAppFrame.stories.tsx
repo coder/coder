@@ -60,6 +60,7 @@ function reportFrameBlock(originalPolicy: string) {
 			disposition: "enforce",
 			blockedURI: new URL(blockedAppSrc).origin,
 			originalPolicy,
+			sourceFile: location.href,
 		}),
 	);
 }

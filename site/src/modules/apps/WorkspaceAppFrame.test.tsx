@@ -7,12 +7,12 @@ import { WorkspaceIframe } from "./WorkspaceAppFrame";
 type Violation = Partial<
 	Pick<
 		SecurityPolicyViolationEvent,
-		"effectiveDirective" | "disposition" | "blockedURI"
+		"effectiveDirective" | "disposition" | "blockedURI" | "sourceFile"
 	>
 >;
 
 const appSrc =
-	"https://code-server--main--workspace--alice.apps.example.com:8443/";
+	"https://code-server--main--workspace--alice.apps.example.com:8443/?folder=/home/coder";
 const pathAppSrc = "/@alice/workspace.main/apps/code-server/";
 
 // jsdom has no SecurityPolicyViolationEvent constructor.
@@ -22,6 +22,7 @@ function reportViolation(violation: Violation) {
 		disposition: "enforce",
 		blockedURI: new URL(appSrc).origin,
 		originalPolicy: "frame-src 'self'; report-uri /api/v2/csp/reports",
+		sourceFile: `${location.origin}/assets/index.js`,
 		...violation,
 	});
 	act(() => {
@@ -72,6 +73,18 @@ describe("WorkspaceIframe", () => {
 			name: "keeps the frame when the policy blocks another directive",
 			src: appSrc,
 			violation: { effectiveDirective: "img-src" },
+			keepsFrame: true,
+		},
+		{
+			name: "keeps the frame when the report names no script",
+			src: appSrc,
+			violation: { sourceFile: "" },
+			keepsFrame: true,
+		},
+		{
+			name: "keeps the frame when the report names a script of another origin",
+			src: appSrc,
+			violation: { sourceFile: `${new URL(appSrc).origin}/main.js` },
 			keepsFrame: true,
 		},
 	];

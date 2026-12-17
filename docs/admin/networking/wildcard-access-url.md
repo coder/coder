@@ -169,6 +169,7 @@ The browser keeps the policy that it got when the page loaded.
 After you add a workspace proxy, users must reload the dashboard to load apps from that proxy.
 
 When a policy on the dashboard page blocks the origin of the app, the right panel tells the user why and shows an **Open app in new tab** button.
+In Firefox, the right panel shows an empty frame instead, because Firefox doesn't report enough about the block for the dashboard to identify the frame.
 The block doesn't apply to a new tab, because `frame-src` applies only to frames.
 
 ## Template Configuration

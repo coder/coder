@@ -36,7 +36,7 @@ export const ProxyPolicyAdmin: Story = {
 			src: "https://code-server--main--workspace--alice.apps.example.com:8443/",
 			origin:
 				"https://code-server--main--workspace--alice.apps.example.com:8443",
-			byCoderPolicy: false,
+			onlyByCoderPolicy: false,
 		},
 	},
 	parameters: {

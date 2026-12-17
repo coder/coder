@@ -68,7 +68,7 @@ const CSPBlockedContent: React.FC<CSPBlockedProps> = ({
 				/>
 			</div>
 			<div className="flex flex-wrap justify-center gap-2">
-				{block.byCoderPolicy && (
+				{block.onlyByCoderPolicy && (
 					<Button size="sm" onClick={() => location.reload()}>
 						<RotateCwIcon />
 						Reload page
@@ -76,13 +76,12 @@ const CSPBlockedContent: React.FC<CSPBlockedProps> = ({
 				)}
 				<Button
 					size="sm"
-					variant={block.byCoderPolicy ? "outline" : "default"}
+					variant={block.onlyByCoderPolicy ? "outline" : "default"}
 					asChild
 				>
 					<a href={block.src} target="_blank" rel="noreferrer">
 						<ExternalLinkIcon />
 						Open app in new tab
-						<NewTabLabel />
 					</a>
 				</Button>
 				<Button size="sm" variant="outline" asChild>
@@ -111,12 +110,11 @@ const CSPBlockedMessage: React.FC<CSPBlockedProps> = ({
 		<InlineCode className="wrap-anywhere">{block.origin}</InlineCode>
 	);
 
-	if (block.byCoderPolicy) {
+	if (block.onlyByCoderPolicy) {
 		return (
 			<>
-				Coder's security policy blocked {origin} or a page that it redirects to.
-				Reload the page to get the current policy. If the app is still blocked,
-				open it in a new tab.
+				Coder's security policy blocked {origin}. Reload the page to get the
+				current policy. If the app is still blocked, open it in a new tab.
 			</>
 		);
 	}
@@ -125,9 +123,8 @@ const CSPBlockedMessage: React.FC<CSPBlockedProps> = ({
 			<>
 				A Content-Security-Policy header that Coder did not send blocks {origin}
 				. A reverse proxy, load balancer or ingress in front of Coder probably
-				adds it. Remove that header, or change it so that{" "}
-				<InlineCode>frame-src</InlineCode> allows every host that serves
-				workspace apps. The docs list these hosts.
+				adds it. The docs list the hosts that its{" "}
+				<InlineCode>frame-src</InlineCode> directive must allow.
 			</>
 		);
 	}
