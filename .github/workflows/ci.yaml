@@ -42,7 +42,7 @@ jobs:
       go: ${{ steps.filter.outputs.go }}
       site: ${{ steps.filter.outputs.site }}
       k8s: ${{ steps.filter.outputs.k8s }}
-      ci: ${{ steps.filter.outputs.ci }}
+      ci: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ci }}
       db: ${{ steps.filter.outputs.db }}
       gomod: ${{ steps.filter.outputs.gomod }}
       offlinedocs-only: ${{ steps.filter.outputs.offlinedocs_count == steps.filter.outputs.all_count }}
