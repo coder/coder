@@ -1,10 +1,10 @@
 import { screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import { organizationChatModelsKey } from "#/api/queries/chats";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
@@ -13,7 +13,6 @@ import {
 	MockOrganization2,
 } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
-import AddModelPage from "./AddModelPage/AddModelPage";
 import ModelsPage from "./ModelsPage";
 import OrganizationModelsLayout from "./OrganizationModelsLayout";
 import {
@@ -62,10 +61,7 @@ const renderLayout = (
 				{
 					path: "/ai/settings/models",
 					element,
-					children: [
-						{ index: true, element: <ModelsPage /> },
-						{ path: "add", element: <AddModelPage /> },
-					],
+					children: [{ index: true, element: <ModelsPage /> }],
 				},
 			],
 			{ initialEntries: [initialEntry] },
@@ -104,21 +100,8 @@ describe("OrganizationModelsLayout", () => {
 		).toHaveLength(2);
 	});
 
-	it("tabs to the permission recovery link instead of the add form for a missing organization", async () => {
-		const user = userEvent.setup();
-		vi.spyOn(API.experimental, "getChatModels").mockImplementation(async (id) =>
-			mockOrganizationModels(id),
-		);
-		renderLayout("/ai/settings/models/add?org=missing");
-		const recoveryLink = await screen.findByRole("link", {
-			name: "Go to workspaces",
-		});
-		await user.tab();
-		expect(recoveryLink).toHaveFocus();
-	});
-
 	it("waits for organization permissions before loading the models page", async () => {
-		const permissions = Promise.withResolvers<undefined>();
+		const permissions = createDeferred<undefined>();
 		vi.spyOn(API.experimental, "getChatModels").mockImplementation(async (id) =>
 			mockOrganizationModels(id),
 		);

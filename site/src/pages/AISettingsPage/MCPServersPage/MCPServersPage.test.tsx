@@ -1,4 +1,3 @@
-import { composeStories } from "@storybook/react-vite";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
@@ -16,18 +15,9 @@ import {
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import AddMCPServerPage from "./AddMCPServerPage/AddMCPServerPage";
 import MCPServersPage from "./MCPServersPage";
-import * as stories from "./MCPServersPage.stories";
 import { orgSearchParam } from "./organizationParam";
 import { MockCoderMCPServer, MockGitHubMCPServer } from "./testFixtures";
 import UpdateMCPServerPage from "./UpdateMCPServerPage/UpdateMCPServerPage";
-
-const {
-	ListUsesDefaultOrganization,
-	OrgAdminCanViewMCPServers,
-	ListSwitchesOrganization,
-	OrgAdminCanAddMCPServer,
-	AddDeniedDeepLinkedOrganization,
-} = composeStories(stories);
 
 const mockAuthState = vi.hoisted(
 	(): {
@@ -68,13 +58,9 @@ const mcpPermissions =
 const renderMCPServersRoutes = (
 	initialEntry: string,
 	{
-		list = <MCPServersPage />,
-		add = <AddMCPServerPage />,
 		permissions = { editDeploymentConfig: true },
 		organizations = [MockDefaultOrganization, MockOrganization2],
 	}: {
-		list?: React.ReactElement;
-		add?: React.ReactElement;
 		permissions?: Partial<Permissions>;
 		organizations?: readonly TypesGen.Organization[];
 	} = {},
@@ -83,8 +69,8 @@ const renderMCPServersRoutes = (
 	mockAuthState.organizations = organizations;
 	const router = createMemoryRouter(
 		[
-			{ path: "/ai/settings/mcp-servers", element: list },
-			{ path: "/ai/settings/mcp-servers/add", element: add },
+			{ path: "/ai/settings/mcp-servers", element: <MCPServersPage /> },
+			{ path: "/ai/settings/mcp-servers/add", element: <AddMCPServerPage /> },
 			{
 				path: "/ai/settings/mcp-servers/:serverId",
 				element: <UpdateMCPServerPage />,
@@ -105,7 +91,6 @@ describe("MCPServersPage", () => {
 			.spyOn(API.experimental, "getMCPServerConfigs")
 			.mockResolvedValue([MockCoderMCPServer]);
 		renderMCPServersRoutes("/ai/settings/mcp-servers", {
-			list: <ListUsesDefaultOrganization />,
 			organizations: [MockDefaultOrganization],
 		});
 		await waitFor(() => {
@@ -124,7 +109,6 @@ describe("MCPServersPage", () => {
 		]);
 		const user = userEvent.setup();
 		const { router } = renderMCPServersRoutes("/ai/settings/mcp-servers", {
-			list: <OrgAdminCanViewMCPServers />,
 			permissions: { viewAnyMCPServerConfigs: true },
 			organizations: [MockDefaultOrganization],
 		});
@@ -184,17 +168,17 @@ describe("MCPServersPage", () => {
 			screen.getByRole("combobox", { name: /authentication method/i }),
 		);
 		await screen.findByRole("listbox");
-		expect(
-			screen.queryByRole("option", { name: "User OIDC identity" }),
-		).toBeNull();
-		await user.keyboard("{Escape}");
+		await user.keyboard("User OIDC{Enter}");
 		await user.type(screen.getByLabelText(/display name/i), " v2");
 		await user.click(screen.getByRole("button", { name: "Update server" }));
 		await waitFor(() =>
 			expect(updateServer).toHaveBeenCalledWith(
 				MockOrganization2.id,
 				MockOrganization2MCPServer.id,
-				expect.objectContaining({ display_name: "GitHub v2" }),
+				expect.objectContaining({
+					display_name: "GitHub v2",
+					auth_type: "none",
+				}),
 			),
 		);
 	});
@@ -236,7 +220,6 @@ describe("MCPServersPage", () => {
 		]);
 		const user = userEvent.setup();
 		renderMCPServersRoutes("/ai/settings/mcp-servers", {
-			list: <ListUsesDefaultOrganization />,
 			organizations: [MockDefaultOrganization],
 		});
 
@@ -270,9 +253,7 @@ describe("MCPServersPage", () => {
 					: [MockCoderMCPServer],
 			);
 		const user = userEvent.setup();
-		const { router } = renderMCPServersRoutes("/ai/settings/mcp-servers", {
-			list: <ListSwitchesOrganization />,
-		});
+		const { router } = renderMCPServersRoutes("/ai/settings/mcp-servers");
 
 		await user.type(
 			screen.getByRole("searchbox", { name: "Search servers" }),
@@ -421,7 +402,6 @@ describe("MCPServersPage", () => {
 			);
 		const user = userEvent.setup();
 		renderMCPServersRoutes("/ai/settings/mcp-servers/add", {
-			add: <OrgAdminCanAddMCPServer />,
 			organizations: [MockDefaultOrganization],
 			permissions: {
 				viewAnyMCPServerConfigs: true,
@@ -483,7 +463,6 @@ describe("MCPServersPage", () => {
 		const { router } = renderMCPServersRoutes(
 			`/ai/settings/mcp-servers/add?${orgSearchParam}=${MockOrganization2.name}`,
 			{
-				add: <AddDeniedDeepLinkedOrganization />,
 				permissions: {
 					viewAnyMCPServerConfigs: true,
 					createAnyMCPServerConfig: true,
