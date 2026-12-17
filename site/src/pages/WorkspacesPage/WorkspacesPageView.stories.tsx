@@ -671,6 +671,60 @@ export const BuiltinAppsFromSubAgent: Story = {
 	},
 };
 
+// A user app that several agents share is labeled with its agent's name.
+export const SharedAppNameAcrossAgents: Story = {
+	args: {
+		workspaces: [
+			{
+				...MockWorkspace,
+				name: "shared-app-name-across-agents",
+				latest_build: {
+					...MockWorkspace.latest_build,
+					resources: [
+						{
+							...MockWorkspace.latest_build.resources[0],
+							agents: [
+								{
+									...MockWorkspaceAgent,
+									display_apps: [],
+									apps: [
+										{
+											...MockWorkspaceApp,
+											id: "parent-code-server",
+											display_name: "code-server",
+											icon: "/icon/code.svg",
+											health: "healthy",
+										},
+									],
+								},
+								{
+									...MockWorkspaceSubAgent,
+									display_apps: [],
+									apps: [
+										{
+											...MockWorkspaceApp,
+											id: "sub-agent-code-server",
+											display_name: "code-server",
+											icon: "/icon/code.svg",
+											health: "healthy",
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			},
+		],
+		count: allWorkspaces.length,
+	},
+	play: async ({ canvasElement }) => {
+		const name = `Open code-server (${MockWorkspaceSubAgent.name})`;
+		within(canvasElement).getByRole("link", { name }).focus();
+		await screen.findByRole("tooltip", { name });
+	},
+};
+
 // An external app with an unparsable URL must not crash the table. Its icon
 // renders as a non-navigating button with an explanatory label instead of a
 // broken link.

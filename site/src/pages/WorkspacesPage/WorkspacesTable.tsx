@@ -25,6 +25,7 @@ import {
 	stopWorkspace,
 } from "#/api/queries/workspaces";
 import type {
+	DisplayApp,
 	Template,
 	Workspace,
 	WorkspaceAgent,
@@ -719,36 +720,60 @@ const PrimaryAction: React.FC<PrimaryActionProps> = ({
 // The total number of apps that can be displayed in the workspace row
 const WORKSPACE_APPS_SLOTS = 4;
 
-// Built-in apps are not deduplicated across agents, so a built-in app that
-// several agents contribute is labeled with its agent's name.
-const builtinAppLabel = (
-	label: string,
-	agent: WorkspaceAgent,
-	isSharedAcrossAgents: boolean,
-) => (isSharedAcrossAgents ? `${label} (${agent.name})` : label);
+// Helpers have no shortcut. Excluding them, rather than listing the shortcut
+// types, makes a new display app fail to compile until it gets a name and a
+// display order.
+type BuiltinShortcutType = Exclude<
+	DisplayApp,
+	"port_forwarding_helper" | "ssh_helper"
+>;
 
-type WorkspaceAppsProps = {
-	workspace: Workspace;
+const BUILTIN_SHORTCUT_NAMES: Record<BuiltinShortcutType, string> = {
+	vscode: "VSCode",
+	vscode_insiders: "VSCode Insiders",
+	web_terminal: "terminal",
 };
 
-const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
-	// Includes sub-agents such as devcontainers. The API's agent and app order
-	// decides which shortcuts claim the slots.
+const SHORTCUT_DISPLAY_ORDER: Record<WorkspaceShortcut["type"], number> = {
+	vscode: 0,
+	vscode_insiders: 1,
+	app: 2,
+	web_terminal: 3,
+};
+
+type WorkspaceShortcut = { agent: WorkspaceAgent; name: string } & (
+	| { type: BuiltinShortcutType }
+	| { type: "app"; app: WorkspaceApp }
+);
+
+/**
+ * Sub-agents such as devcontainers contribute too, and the API's agent and app
+ * order decides which shortcuts claim the slots. A name that several shortcuts
+ * share is suffixed with its agent's name.
+ */
+const getWorkspaceShortcuts = (workspace: Workspace): WorkspaceShortcut[] => {
 	const agents = workspace.latest_build.resources
 		.filter((r) => !r.hide)
 		.flatMap((r) => r.agents ?? []);
 
-	const builtinApps = agents
+	const builtins = agents
 		.flatMap((agent) =>
 			agent.display_apps
 				.filter(
-					(type) => type !== "port_forwarding_helper" && type !== "ssh_helper",
+					(type): type is BuiltinShortcutType =>
+						type !== "port_forwarding_helper" && type !== "ssh_helper",
 				)
-				.map((type) => ({ type, agent })),
+				.map(
+					(type): WorkspaceShortcut => ({
+						type,
+						agent,
+						name: BUILTIN_SHORTCUT_NAMES[type],
+					}),
+				),
 		)
 		.slice(0, WORKSPACE_APPS_SLOTS);
 
-	const userApps = agents
+	const apps = agents
 		.flatMap((agent) =>
 			agent.apps
 				.filter(
@@ -756,83 +781,85 @@ const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 						(app.health === "healthy" || app.health === "disabled") &&
 						!app.hidden,
 				)
-				.map((app) => ({ app, agent })),
+				.map(
+					(app): WorkspaceShortcut => ({
+						type: "app",
+						app,
+						agent,
+						name: app.display_name ?? app.slug,
+					}),
+				),
 		)
-		.slice(0, WORKSPACE_APPS_SLOTS - builtinApps.length);
+		.slice(0, WORKSPACE_APPS_SLOTS - builtins.length);
 
-	const vscodeApps = builtinApps.filter((b) => b.type === "vscode");
-	const vscodeInsidersApps = builtinApps.filter(
-		(b) => b.type === "vscode_insiders",
+	const shortcuts = [...builtins, ...apps].sort(
+		(a, b) => SHORTCUT_DISPLAY_ORDER[a.type] - SHORTCUT_DISPLAY_ORDER[b.type],
 	);
-	const terminalApps = builtinApps.filter((b) => b.type === "web_terminal");
 
-	const buttons: React.ReactNode[] = [];
-
-	for (const { agent } of vscodeApps) {
-		buttons.push(
-			<VSCodeIconLink
-				key={`vscode-${agent.id}`}
-				variant="vscode"
-				label={builtinAppLabel("Open VSCode", agent, vscodeApps.length > 1)}
-				owner={workspace.owner_name}
-				workspace={workspace.name}
-				agent={agent.name}
-				folder={agent.expanded_directory}
-			/>,
-		);
+	const nameCounts = new Map<string, number>();
+	for (const { name } of shortcuts) {
+		nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
 	}
+	return shortcuts.map((shortcut) =>
+		(nameCounts.get(shortcut.name) ?? 0) > 1
+			? { ...shortcut, name: `${shortcut.name} (${shortcut.agent.name})` }
+			: shortcut,
+	);
+};
 
-	for (const { agent } of vscodeInsidersApps) {
-		buttons.push(
-			<VSCodeIconLink
-				key={`vscode-insiders-${agent.id}`}
-				variant="vscode-insiders"
-				label={builtinAppLabel(
-					"Open VSCode Insiders",
-					agent,
-					vscodeInsidersApps.length > 1,
-				)}
-				owner={workspace.owner_name}
-				workspace={workspace.name}
-				agent={agent.name}
-				folder={agent.expanded_directory}
-			/>,
-		);
-	}
+type WorkspaceAppsProps = {
+	workspace: Workspace;
+};
 
-	for (const { app, agent } of userApps) {
-		buttons.push(
-			<IconAppLink
-				key={app.id}
-				app={app}
-				workspace={workspace}
-				agent={agent}
-			/>,
-		);
-	}
-
-	for (const { agent } of terminalApps) {
-		const href = getTerminalHref({
-			username: workspace.owner_name,
-			workspace: workspace.name,
-			agent: agent.name,
-		});
-		buttons.push(
-			<BaseIconLink
-				key={`terminal-${agent.id}`}
-				href={href}
-				onClick={(e) => {
-					e.preventDefault();
-					openAppInNewWindow(href);
-				}}
-				label={builtinAppLabel("Open terminal", agent, terminalApps.length > 1)}
-			>
-				<SquareTerminalIcon className="size-7!" />
-			</BaseIconLink>,
-		);
-	}
-
-	return buttons;
+const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
+	return getWorkspaceShortcuts(workspace).map((shortcut) => {
+		const { agent, name } = shortcut;
+		switch (shortcut.type) {
+			case "vscode":
+			case "vscode_insiders":
+				return (
+					<VSCodeIconLink
+						key={`${shortcut.type}-${agent.id}`}
+						variant={shortcut.type === "vscode" ? "vscode" : "vscode-insiders"}
+						label={`Open ${name}`}
+						owner={workspace.owner_name}
+						workspace={workspace.name}
+						agent={agent.name}
+						folder={agent.expanded_directory}
+					/>
+				);
+			case "app":
+				return (
+					<IconAppLink
+						key={shortcut.app.id}
+						app={shortcut.app}
+						name={name}
+						workspace={workspace}
+						agent={agent}
+					/>
+				);
+			case "web_terminal": {
+				const href = getTerminalHref({
+					username: workspace.owner_name,
+					workspace: workspace.name,
+					agent: agent.name,
+				});
+				return (
+					<BaseIconLink
+						key={`terminal-${agent.id}`}
+						href={href}
+						onClick={(e) => {
+							e.preventDefault();
+							openAppInNewWindow(href);
+						}}
+						label={`Open ${name}`}
+					>
+						<SquareTerminalIcon className="size-7!" />
+					</BaseIconLink>
+				);
+			}
+		}
+	});
 };
 
 type WorkspaceAppStatusLinksProps = {
@@ -872,15 +899,23 @@ const WorkspaceAppStatusLinks: React.FC<WorkspaceAppStatusLinksProps> = ({
 
 type IconAppLinkProps = {
 	app: WorkspaceApp;
+	/** Overrides the app's display name, for example to make it unique. */
+	name?: string;
 	workspace: Workspace;
 	agent: WorkspaceAgent;
 };
 
-const IconAppLink: React.FC<IconAppLinkProps> = ({ app, workspace, agent }) => {
+const IconAppLink: React.FC<IconAppLinkProps> = ({
+	app,
+	name: nameOverride,
+	workspace,
+	agent,
+}) => {
 	const link = useAppLink(app, {
 		workspace,
 		agent,
 	});
+	const name = nameOverride ?? link.label;
 
 	// Render a non-navigating icon with an explanatory tooltip instead of a
 	// broken link.
@@ -891,8 +926,8 @@ const IconAppLink: React.FC<IconAppLinkProps> = ({ app, workspace, agent }) => {
 				key={app.id}
 				label={
 					hasInvalidUrl
-						? `${link.label} has an invalid URL`
-						: `${link.label} has an untrusted URL`
+						? `${name} has an invalid URL`
+						: `${name} has an untrusted URL`
 				}
 				onClick={() => {}}
 			>
@@ -911,7 +946,7 @@ const IconAppLink: React.FC<IconAppLinkProps> = ({ app, workspace, agent }) => {
 	return (
 		<BaseIconLink
 			key={app.id}
-			label={`Open ${link.label}`}
+			label={`Open ${name}`}
 			href={link.href}
 			onClick={link.onClick}
 		>
