@@ -1,4 +1,3 @@
-import { MessageScroller } from "@shadcn/react/message-scroller";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import {
 	expect,
@@ -10,12 +9,18 @@ import {
 	waitFor,
 	within,
 } from "storybook/test";
+import { defaultUrlTransform } from "streamdown";
+import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import { MockChatFileMetadata } from "#/testHelpers/chatEntities";
+import { MockUserPreferenceSettings } from "#/testHelpers/entities";
+import { MockPngBase64 } from "#/testHelpers/files";
+import { MessageScroller } from "#/vendor/message-scroller";
 import { getChatFileURL } from "../../utils/chatAttachments";
 import { ChatMessageScroller } from "../ChatMessageScroller";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { parseMessagesWithMergedTools } from "./messageParsing";
+import { buildLiveStatus } from "./storyFixtures";
 import type { ParsedMessageEntry } from "./types";
 
 // The timeline renders scroller items, so every story needs the scroller
@@ -32,7 +37,6 @@ const withMessageScroller: Decorator = (Story, { parameters }) => {
 				<ChatMessageScroller
 					hasMoreMessages={false}
 					isFetchingMoreMessages={false}
-					isHydratingMessages={false}
 					hasFetchMoreError={false}
 					hasTranscriptRows={true}
 					onFetchMoreMessages={async () => {}}
@@ -43,10 +47,6 @@ const withMessageScroller: Decorator = (Story, { parameters }) => {
 		</div>
 	);
 };
-
-// 1×1 solid coral (#FF6B6B) PNG encoded as base64.
-const TEST_PNG_B64 =
-	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4n539HwAHFwLVF8kc1wAAAABJRU5ErkJggg==";
 
 const buildMessages = (messages: TypesGen.ChatMessage[]) =>
 	parseMessagesWithMergedTools(messages);
@@ -244,6 +244,17 @@ const buildInlineAttachmentPart = (
 	data: string,
 ): TypesGen.ChatFilePart => buildFilePart({ media_type: mediaType, data });
 
+const mockWorkspaceFileReferencePart: TypesGen.ChatWorkspaceFileReferencePart =
+	{
+		type: "workspace-file-reference",
+		workspace_file_path:
+			"/home/coder/.coder/chats/story-chat/files/dataset.zip",
+		workspace_file_name: "dataset.zip",
+		workspace_file_size: 4096,
+		workspace_file_media_type: "application/zip",
+		workspace_file_workspace_id: "ws-1",
+	};
+
 const buildUserMessage = ({
 	id = 1,
 	text,
@@ -329,6 +340,7 @@ const buildParsedReadFileEntry = ({
 				},
 			],
 			blocks: [{ type: "tool", id: toolId }],
+			partBlockIndices: [0],
 			sources: [],
 			hookNotices: [],
 		},
@@ -431,13 +443,28 @@ const defaultArgs: Omit<
 	"parsedMessages"
 > = {
 	organizationId: "organization-id",
+	urlTransform: defaultUrlTransform,
+	mcpServers: [],
+	streamTools: [],
+	liveStatus: buildLiveStatus(),
+	subagentStatusOverrides: new Map(),
 	subagentTitles: new Map(),
+	subagentVariants: new Map(),
+	isChatCompleted: true,
+	showDesktopPreviews: false,
+	hasActiveStream: false,
+	isAwaitingFirstStreamChunk: false,
+	chatStatus: null,
+	hasMoreMessages: false,
 };
 
 const meta: Meta<typeof ConversationTimeline> = {
 	title: "pages/AgentsPage/ChatConversation/ConversationTimeline",
 	component: ConversationTimeline,
 	decorators: [withMessageScroller],
+	parameters: {
+		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
+	},
 	beforeEach: () => {
 		attachmentFetchCounts = new Map();
 		mockAttachmentFetch();
@@ -602,7 +629,7 @@ export const FindToolsSearchResult: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const summary = canvas.getByRole("button", {
-			name: "Searched tools: github issues, pull requests, name:github__list_issues -> 2 matched",
+			name: "Matched 2 tools: github__list_issues, github__list_pull_requests",
 		});
 		await userEvent.click(summary);
 	},
@@ -781,6 +808,40 @@ export const UserMessageBubbleAlignment: Story = {
 	},
 };
 
+/** User messages render Markdown, with chips inline even inside emphasis. */
+export const UserMessageWithMarkdown: Story = {
+	args: buildStoryArgs({
+		...baseMessage,
+		id: 1,
+		role: "user",
+		content: [
+			buildTextPart("Why does `make test` fail in **"),
+			{
+				type: "file-reference",
+				file_name: "site/src/components/Button.tsx",
+				start_line: 42,
+				end_line: 42,
+				content: "export const Button = ...",
+			},
+			buildTextPart(
+				[
+					"**?",
+					"Steps so far:",
+					"- reran it",
+					"- cleared the cache",
+					"",
+					"```go",
+					"func main() {",
+					'\tfmt.Println("hello")',
+					"}",
+					"```",
+					"Thanks!",
+				].join("\n"),
+			),
+		],
+	}),
+};
+
 /** Regression guard: a single image attachment must not be duplicated. */
 export const UserMessageWithSingleImage: Story = {
 	args: {
@@ -795,7 +856,7 @@ export const UserMessageWithSingleImage: Story = {
 					{
 						type: "file",
 						media_type: "image/png",
-						data: TEST_PNG_B64,
+						data: MockPngBase64,
 					},
 				],
 			},
@@ -828,17 +889,17 @@ export const UserMessageWithMultipleImages: Story = {
 					{
 						type: "file",
 						media_type: "image/png",
-						data: TEST_PNG_B64,
+						data: MockPngBase64,
 					},
 					{
 						type: "file",
 						media_type: "image/jpeg",
-						data: TEST_PNG_B64,
+						data: MockPngBase64,
 					},
 					{
 						type: "file",
 						media_type: "image/webp",
-						data: TEST_PNG_B64,
+						data: MockPngBase64,
 					},
 				],
 			},
@@ -883,8 +944,6 @@ export const UserMessageWithExpiredImage: Story = {
 			name: "Image expired",
 		});
 
-		// The tooltip names the attachment cap and describes retention
-		// generically so the copy survives any operator-chosen window.
 		await hoverAttachmentTile(expiredTile);
 	},
 };
@@ -1163,8 +1222,6 @@ export const UserMessageWithExpiredTextAttachment: Story = {
 			name: "Attachment expired",
 		});
 
-		// The tooltip names the attachment cap and describes retention
-		// generically so the copy survives any operator-chosen window.
 		await hoverAttachmentTile(expiredTile);
 	},
 };
@@ -1264,11 +1321,25 @@ export const UserMessageWithMixedAttachments: Story = {
 		buildUserMessage({
 			text: "Here is a screenshot and some context",
 			files: [
-				buildInlineAttachmentPart("image/png", TEST_PNG_B64),
+				buildInlineAttachmentPart("image/png", MockPngBase64),
 				buildTextAttachmentPart("storybook-test-text"),
 			],
 		}),
 	),
+};
+
+/** Visual regression: files without text sit as far from the edge as text. */
+export const UserMessageWithFilesOnly: Story = {
+	args: buildStoryArgs({
+		...baseMessage,
+		id: 1,
+		role: "user",
+		content: [
+			buildInlineAttachmentPart("image/png", MockPngBase64),
+			buildTextAttachmentPart("storybook-test-text"),
+			mockWorkspaceFileReferencePart,
+		],
+	}),
 };
 
 /** Text-only messages must not produce spurious image thumbnails. */
@@ -1300,7 +1371,7 @@ export const AssistantMessageWithImage: Story = {
 					{
 						type: "file",
 						media_type: "image/png",
-						data: TEST_PNG_B64,
+						data: MockPngBase64,
 						name: "generated-image.png",
 					},
 				],
@@ -1313,24 +1384,29 @@ export const AssistantMessageWithImage: Story = {
 		expect(images).toHaveLength(1);
 		expect(images[0]).toHaveAttribute(
 			"src",
-			`data:image/png;base64,${TEST_PNG_B64}`,
+			`data:image/png;base64,${MockPngBase64}`,
 		);
-		expect(
-			canvas.queryByRole("link", { name: "Download generated-image.png" }),
-		).not.toBeInTheDocument();
 		expect(
 			canvas.queryByRole("button", { name: "Copy message" }),
 		).not.toBeInTheDocument();
-		const viewButton = canvas.getByRole("button", {
-			name: "View generated-image.png",
-		});
-		viewButton.focus();
-		expect(viewButton).toHaveFocus();
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("link", { name: "Download generated-image.png" }),
-			).toBeVisible();
-		});
+	},
+};
+
+// Focus on View shows the Download link.
+export const AssistantMessageWithImageViewFocused: Story = {
+	args: AssistantMessageWithImage.args,
+	play: ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "View generated-image.png" }).focus();
+	},
+};
+
+// The hidden link stays in the tab order, so Shift+Tab from the end of the
+// page reaches it.
+export const AssistantMessageWithImageDownloadFocused: Story = {
+	args: AssistantMessageWithImage.args,
+	play: async () => {
+		await userEvent.tab({ shift: true });
 	},
 };
 
@@ -1410,7 +1486,7 @@ export const UserMessageWithImagesAndFileRefs: Story = {
 					{
 						type: "file",
 						media_type: "image/png",
-						data: TEST_PNG_B64,
+						data: MockPngBase64,
 					},
 					{
 						type: "file-reference",
@@ -1455,6 +1531,54 @@ export const UserMessageWithInlineFileRef: Story = {
 						type: "text",
 						text: "Sure, I'll update that component.",
 					},
+				],
+			},
+		]),
+	},
+};
+
+export const UserMessageWithSkillChips: Story = {
+	args: {
+		...defaultArgs,
+		parsedMessages: buildMessages([
+			{
+				...baseMessage,
+				id: 1,
+				role: "user",
+				content: [
+					{ type: "text", text: "Use " },
+					{
+						type: "skill-invocation",
+						skill_source: "project",
+						skill_name: "triage",
+					},
+					{ type: "text", text: " on the flaky test." },
+				],
+			},
+			{
+				...baseMessage,
+				id: 2,
+				role: "user",
+				content: [
+					{
+						type: "skill-invocation",
+						skill_source: "personal",
+						skill_name: "release-notes",
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 3,
+				role: "user",
+				content: [
+					{ type: "text", text: "# Run " },
+					{
+						type: "skill-invocation",
+						skill_source: "project",
+						skill_name: "triage",
+					},
+					{ type: "text", text: " first" },
 				],
 			},
 		]),
@@ -1621,7 +1745,6 @@ export const UserMessageJumpArrows: Story = {
 	},
 };
 
-/** Copy + edit actions appear below user messages on hover. */
 export const UserMessageCopyButton: Story = {
 	args: {
 		...defaultArgs,
@@ -1655,13 +1778,9 @@ export const UserMessageCopyButton: Story = {
 		expect(editButton).toBeInTheDocument();
 
 		// Behavioral: clicking edit fires onEditUserMessage with the
-		// correct message ID and text.
+		// message ID.
 		await userEvent.click(editButton);
-		expect(args.onEditUserMessage).toHaveBeenCalledWith(
-			1,
-			"Can you fix this bug?",
-			undefined,
-		);
+		expect(args.onEditUserMessage).toHaveBeenCalledWith(1);
 
 		// Behavioral: clicking copy writes the raw markdown to the
 		// clipboard.
@@ -1685,7 +1804,6 @@ export const UserMessageCopyButton: Story = {
 	},
 };
 
-/** Copy button is present on assistant messages on hover. */
 export const AssistantMessageCopyButton: Story = {
 	args: {
 		...defaultArgs,
@@ -1708,17 +1826,6 @@ export const AssistantMessageCopyButton: Story = {
 				],
 			},
 		]),
-	},
-	play: async ({ canvasElement }) => {
-		// Force the hover-reveal toolbar visible.
-		for (const el of canvasElement.querySelectorAll("[class]")) {
-			if (
-				el instanceof HTMLElement &&
-				el.className.includes("group-hover/msg:opacity-100")
-			) {
-				el.style.opacity = "1";
-			}
-		}
 	},
 };
 
@@ -1770,68 +1877,7 @@ export const AskUserQuestionSubmittedAnswer: Story = {
 	},
 };
 
-/** Copy button calls clipboard API with the raw markdown text. */
-export const CopyButtonWritesToClipboard: Story = {
-	args: {
-		...defaultArgs,
-		parsedMessages: buildMessages([
-			{
-				...baseMessage,
-				id: 1,
-				role: "user",
-				content: [{ type: "text", text: "What is the answer?" }],
-			},
-			{
-				...baseMessage,
-				id: 2,
-				role: "assistant",
-				content: [{ type: "text", text: "Here is the **answer**." }],
-			},
-		]),
-	},
-	play: async ({ canvasElement }) => {
-		const originalClipboard = navigator.clipboard;
-		const writeText = fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", {
-			value: { writeText },
-			writable: true,
-			configurable: true,
-		});
-
-		try {
-			const canvas = within(canvasElement);
-			// Force the hover-reveal toolbar visible.
-			for (const el of canvasElement.querySelectorAll("[class]")) {
-				if (
-					el instanceof HTMLElement &&
-					el.className.includes("group-hover/msg:opacity-100")
-				) {
-					el.style.opacity = "1";
-				}
-			}
-			// Find the assistant's copy button (last message-actions).
-			const actions = canvas.getAllByTestId("message-actions");
-			const assistantActions = actions[actions.length - 1];
-			const copyBtn = within(assistantActions).getByRole("button", {
-				name: "Copy message",
-			});
-			await userEvent.click(copyBtn);
-			expect(writeText).toHaveBeenCalledWith("Here is the **answer**.");
-		} finally {
-			Object.defineProperty(navigator, "clipboard", {
-				value: originalClipboard,
-				writable: true,
-				configurable: true,
-			});
-		}
-	},
-};
-
-/**
- * Regression: sources-only assistant messages must have consistent
- * bottom spacing before the next user bubble. A spacer div fills the
- * gap that would normally come from the hidden action bar.
- */
+/** Citations remain accessible even when the assistant sends no answer text. */
 export const SourcesOnlyAssistantSpacing: Story = {
 	args: {
 		...defaultArgs,
@@ -1867,18 +1913,83 @@ export const SourcesOnlyAssistantSpacing: Story = {
 			},
 		]),
 	},
+};
+
+/**
+ * A provider-executed OpenAI web search lists its found pages, tagged with
+ * the call ID, in its own row. The untagged citation goes to the answer's
+ * source row.
+ */
+export const ProviderWebSearchWithCitations: Story = {
+	args: {
+		...defaultArgs,
+		parsedMessages: buildMessages([
+			{
+				...baseMessage,
+				id: 1,
+				role: "user",
+				content: [{ type: "text", text: "What is new in Coder?" }],
+			},
+			{
+				...baseMessage,
+				id: 2,
+				role: "assistant",
+				content: [
+					{
+						type: "tool-call",
+						tool_call_id: "ws_1",
+						tool_name: "web_search",
+						args: {
+							type: "search",
+							queries: JSON.stringify(["coder release notes"]),
+						},
+						provider_executed: true,
+					},
+					{
+						type: "source",
+						tool_call_id: "ws_1",
+						url: "https://coder.com/changelog",
+					},
+					{
+						type: "source",
+						tool_call_id: "ws_1",
+						url: "https://github.com/coder/coder/releases",
+					},
+					{
+						type: "source",
+						tool_call_id: "ws_1",
+						url: "https://coder.com/blog",
+					},
+					{
+						type: "tool-result",
+						tool_call_id: "ws_1",
+						tool_name: "web_search",
+						provider_executed: true,
+						result: {},
+					},
+					{ type: "text", text: "The latest release adds Coder Agents." },
+					{
+						type: "source",
+						url: "https://coder.com/changelog",
+						title: "Coder changelog",
+					},
+				],
+			},
+		]),
+	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			canvas.getByRole("button", { name: /searched 2 results/i }),
+			canvas.getByRole("button", { name: /searched for coder release notes/i }),
 		);
+		await userEvent.click(canvas.getByRole("button", { name: "Sources (1)" }));
 	},
 };
 
 /**
- * Regression: action bar must appear on the last *visible* assistant
- * message even when invisible assistant messages (provider-executed
- * tool-result-only) follow it before the next user turn.
+ * Regression: the visible assistant message keeps its action bar when
+ * invisible assistant messages (provider-executed tool-result-only) follow it
+ * before the next user turn.
  */
 export const AssistantActionBarAfterHiddenMessages: Story = {
 	args: {
@@ -1918,18 +2029,6 @@ export const AssistantActionBarAfterHiddenMessages: Story = {
 				content: [{ type: "text", text: "Thanks!" }],
 			},
 		]),
-	},
-	play: async ({ canvasElement }) => {
-		// Force the hover-reveal action bars visible using stable test IDs.
-		// The invisible provider-executed tool-result message (id=3)
-		// must not prevent the assistant (id=2) from showing its bar.
-		for (const el of canvasElement.querySelectorAll(
-			'[data-testid="message-actions"]',
-		)) {
-			if (el instanceof HTMLElement) {
-				el.style.opacity = "1";
-			}
-		}
 	},
 };
 
@@ -1996,6 +2095,7 @@ export const ToolDisplayModesFromPreferences: Story = {
 						{ type: "tool", id: "execute-tool" },
 						{ type: "tool", id: "edit-tool" },
 					],
+					partBlockIndices: [],
 					sources: [],
 					hookNotices: [],
 				},
@@ -2098,8 +2198,48 @@ export const ThinkingBlockAlwaysCollapsed: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByText("Thinking"));
-		await canvas.findByText(/Let me think about this step by step/);
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: /Let me think about this step by step/,
+			}),
+		);
+		await canvas.findByText(/Let me think about this step by step/, {
+			selector: "p",
+		});
+	},
+};
+
+export const ThinkingBlockLongPreview: Story = {
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: {
+					...MockUserPreferenceSettings,
+					thinking_display_mode: "always_collapsed",
+				},
+			},
+		],
+	},
+	args: {
+		...defaultArgs,
+		parsedMessages: buildMessages([
+			{
+				...baseMessage,
+				id: 1,
+				role: "assistant",
+				content: [
+					{
+						type: "reasoning",
+						text: "This pattern looks like stacked merges through a merge queue or Graphite-style tool, where commits land in order once each parent branch is merged.",
+					},
+					{
+						type: "text",
+						text: "Here is the answer.",
+					},
+				],
+			},
+		]),
 	},
 };
 
@@ -2388,6 +2528,147 @@ export const ThinkingBlockWithShellTools: Story = {
 						tool_call_id: "tool-2",
 						tool_name: "process_output",
 						result: { output: "Spacing looks stable." },
+					},
+				],
+			},
+		]),
+	},
+};
+
+export const UserMessageWithWorkspaceFileReference: Story = {
+	args: {
+		...defaultArgs,
+		parsedMessages: buildMessages([
+			{
+				...baseMessage,
+				id: 1,
+				role: "user",
+				content: [
+					{ type: "text", text: "Unzip this in my workspace" },
+					mockWorkspaceFileReferencePart,
+				],
+			},
+		]),
+	},
+};
+
+export const RichConversationReadability: Story = {
+	args: {
+		...defaultArgs,
+		parsedMessages: buildMessages([
+			{
+				...baseMessage,
+				id: 1,
+				role: "user",
+				content: [
+					buildTextPart("Can you inspect "),
+					{
+						type: "file-reference",
+						file_name:
+							"site/src/pages/AgentsPage/components/ChatElements/Response.tsx",
+						start_line: 65,
+						end_line: 82,
+						content: "const markdownRootClassName = ...",
+					},
+					buildTextPart(
+						" and explain why the chat prose feels so cramped right now? Please break down the spacing issues and propose concrete fixes.",
+					),
+				],
+			},
+			{
+				...baseMessage,
+				id: 2,
+				role: "assistant",
+				content: [
+					{
+						type: "reasoning",
+						text: "I will check Response.tsx and Message.tsx to measure the computed line-height, block gaps, and heading margins in the chat transcript.",
+					},
+					{
+						type: "tool-call",
+						tool_call_id: "read-response",
+						tool_name: "read_file",
+						args: {
+							path: "site/src/pages/AgentsPage/components/ChatElements/Response.tsx",
+						},
+					},
+					{
+						type: "tool-call",
+						tool_call_id: "read-message",
+						tool_name: "read_file",
+						args: {
+							path: "site/src/pages/AgentsPage/components/ChatElements/Message.tsx",
+						},
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 3,
+				role: "tool",
+				content: [
+					{
+						type: "tool-result",
+						tool_call_id: "read-response",
+						tool_name: "read_file",
+						result: { content: "const markdownRootClassName = ..." },
+					},
+					{
+						type: "tool-result",
+						tool_call_id: "read-message",
+						tool_name: "read_file",
+						result: { content: "export const MessageContent = ..." },
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 4,
+				role: "assistant",
+				content: [
+					{
+						type: "text",
+						text: [
+							"## Why the transcript feels cramped",
+							"",
+							"Three layout rules stack together to compress long answers into a dense block. First, body prose runs at `13px` with `leading-relaxed` (`21.1px`), which leaves very little air between wrapped lines across the `max-w-3xl` column.",
+							"",
+							"Second, `space-y-3` on the Streamdown container sets a uniform `12px` top margin on every sibling element, overriding every heading's `mt-*` class and zeroing out its bottom margin. That makes headings sit just as close to the section above them as to the paragraph below.",
+							"",
+							"### Recommended changes",
+							"",
+							"- Increase chat prose line-height to `leading-6` so wrapped lines are easy to scan without losing your place.",
+							"- Replace `space-y-3` with sibling spacing that preserves generous top margins on headings (`h1` through `h6`) and tighter bottom margins so headings stay visually attached to their content.",
+							"- Give paragraphs, lists, blockquotes, and code fences clear breathing room while keeping tool-call rows and code blocks compact.",
+							"",
+							"```tsx",
+							"// Use standard Tailwind scale token for chat prose leading",
+							'className="text-[13px] leading-6 text-content-primary"',
+							"```",
+							"",
+							"> Compact secondary views such as reasoning disclosures and advisor panels keep their own tighter leading.",
+						].join("\n"),
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 5,
+				role: "user",
+				content: [
+					buildTextPart(
+						"That makes total sense. Let's apply those typography adjustments and verify both dark and light themes.",
+					),
+				],
+			},
+			{
+				...baseMessage,
+				id: 6,
+				role: "assistant",
+				content: [
+					{
+						type: "text",
+						text: "Done. I updated the Markdown rhythm, heading hierarchy, and user bubble alignment, then verified the before and after renders across both themes.",
 					},
 				],
 			},

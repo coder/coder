@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import { Badge } from "#/components/Badge/Badge";
 import {
 	Tooltip,
@@ -7,11 +6,11 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { isUUID } from "#/utils/uuid";
 
-interface OrganizationPillsProps {
+type OrganizationPillsProps = {
 	organizations: readonly string[];
-}
+};
 
-export const OrganizationPills: FC<OrganizationPillsProps> = ({
+export const OrganizationPills: React.FC<OrganizationPillsProps> = ({
 	organizations,
 }) => {
 	const orgs = organizations.map((org) => ({
@@ -20,7 +19,7 @@ export const OrganizationPills: FC<OrganizationPillsProps> = ({
 	}));
 
 	return (
-		<div className="flex flex-row gap-2">
+		<div className="flex gap-2">
 			{orgs.length > 0 ? (
 				<Badge
 					variant={orgs[0].isUUID ? "destructive" : "default"}
@@ -37,11 +36,11 @@ export const OrganizationPills: FC<OrganizationPillsProps> = ({
 	);
 };
 
-interface OverflowPillProps {
+type OverflowPillProps = {
 	organizations: { name: string; isUUID: boolean }[];
-}
+};
 
-const OverflowPillList: FC<OverflowPillProps> = ({ organizations }) => {
+const OverflowPillList: React.FC<OverflowPillProps> = ({ organizations }) => {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -51,7 +50,7 @@ const OverflowPillList: FC<OverflowPillProps> = ({ organizations }) => {
 			</TooltipTrigger>
 
 			<TooltipContent className="px-4 py-3 border-surface-quaternary">
-				<ul className="flex flex-col gap-2 list-none my-0 pl-0">
+				<ul className="flex flex-col gap-2 my-0 pl-0">
 					{organizations.map((organization) => (
 						<li key={organization.name}>
 							<Badge

@@ -1,4 +1,4 @@
-import { type FC, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useMutation, useQuery } from "react-query";
 import { Navigate } from "react-router";
 import { buildInfo } from "#/api/queries/buildInfo";
@@ -10,7 +10,7 @@ import { pageTitle } from "#/utils/page";
 import { sendDeploymentEvent } from "#/utils/telemetry";
 import { SetupPageView } from "./SetupPageView";
 
-export const SetupPage: FC = () => {
+export const SetupPage: React.FC = () => {
 	const {
 		isLoading,
 		signIn,
@@ -23,7 +23,6 @@ export const SetupPage: FC = () => {
 	const setupIsComplete = !isConfiguringTheFirstUser;
 	const { metadata } = useEmbeddedMetadata();
 	const buildInfoQuery = useQuery(buildInfo(metadata["build-info"]));
-	const [setupRequired, setSetupRequired] = useState(false);
 
 	useEffect(() => {
 		if (!buildInfoQuery.data) {
@@ -40,20 +39,12 @@ export const SetupPage: FC = () => {
 
 	// If the user is logged in, navigate to the app
 	if (isSignedIn) {
-		return setupRequired ? (
-			<Navigate to="/templates/new/builder" replace />
-		) : (
-			<Navigate to="/" state={{ isRedirect: true }} replace />
-		);
+		return <Navigate to="/" state={{ isRedirect: true }} replace />;
 	}
 
 	// If we've already completed setup, navigate to the login page
 	if (setupIsComplete) {
 		return <Navigate to="/login" state={{ isRedirect: true }} replace />;
-	}
-
-	if (!setupRequired) {
-		setSetupRequired(true);
 	}
 
 	return (
@@ -65,7 +56,11 @@ export const SetupPage: FC = () => {
 				error={createFirstUserMutation.error}
 				onSubmit={async (firstUser) => {
 					await createFirstUserMutation.mutateAsync(firstUser);
-					await signIn(firstUser.email, firstUser.password);
+					await signIn(
+						firstUser.email,
+						firstUser.password,
+						"/templates/new/builder",
+					);
 				}}
 			/>
 		</>

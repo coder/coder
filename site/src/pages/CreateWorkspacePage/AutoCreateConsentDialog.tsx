@@ -1,5 +1,4 @@
 import { TriangleAlertIcon } from "lucide-react";
-import type { FC } from "react";
 import { Button } from "#/components/Button/Button";
 import {
 	Dialog,
@@ -11,21 +10,17 @@ import {
 } from "#/components/Dialog/Dialog";
 import type { AutofillBuildParameter } from "#/utils/richParameters";
 
-interface AutoCreateConsentDialogProps {
+type AutoCreateConsentDialogProps = {
 	open: boolean;
 	autofillParameters: AutofillBuildParameter[];
 	presetName?: string;
 	onConfirm: () => void;
 	onDeny: () => void;
-}
+};
 
-export const AutoCreateConsentDialog: FC<AutoCreateConsentDialogProps> = ({
-	open,
-	autofillParameters,
-	presetName,
-	onConfirm,
-	onDeny,
-}) => {
+export const AutoCreateConsentDialog: React.FC<
+	AutoCreateConsentDialogProps
+> = ({ open, autofillParameters, presetName, onConfirm, onDeny }) => {
 	return (
 		<Dialog open={open}>
 			<DialogContent
@@ -35,8 +30,8 @@ export const AutoCreateConsentDialog: FC<AutoCreateConsentDialogProps> = ({
 			>
 				<DialogHeader>
 					<DialogTitle>
-						<TriangleAlertIcon className="size-icon-lg text-content-warning inline-block align-text-bottom mr-2" />
-						Warning: Automatic Workspace Creation
+						<TriangleAlertIcon className="size-icon-lg text-border-warning inline-block align-text-bottom mr-2" />
+						Warning: Automatic workspace creation
 					</DialogTitle>
 					<DialogDescription>
 						A link is attempting to automatically create a workspace using the
@@ -74,7 +69,7 @@ export const AutoCreateConsentDialog: FC<AutoCreateConsentDialogProps> = ({
 						Cancel
 					</Button>
 					<Button variant="default" onClick={onConfirm}>
-						Confirm and Create
+						Confirm and create
 					</Button>
 				</DialogFooter>
 			</DialogContent>

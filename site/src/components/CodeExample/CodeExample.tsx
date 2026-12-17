@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import { Button } from "#/components/Button/Button";
 import {
 	Tooltip,
@@ -9,7 +9,7 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { CopyButton } from "../CopyButton/CopyButton";
 
-interface CodeExampleProps {
+type CodeExampleProps = {
 	code: string;
 	/** Defaulting to true to be on the safe side; you should have to opt out of the secure option, not remember to opt in */
 	secret?: boolean;
@@ -20,12 +20,12 @@ interface CodeExampleProps {
 	/** Show a button to reveal the redacted parts of the code */
 	showRevealButton?: boolean;
 	className?: string;
-}
+};
 
 /**
  * Component to show single-line code examples, with a copy button
  */
-export const CodeExample: FC<CodeExampleProps> = ({
+export const CodeExample: React.FC<CodeExampleProps> = ({
 	code,
 	className,
 	secret = true,
@@ -55,7 +55,7 @@ export const CodeExample: FC<CodeExampleProps> = ({
 			className={cn(
 				"cursor-pointer flex flex-row items-center",
 				"text-content-primary font-mono text-sm",
-				"rounded-lg p-2 leading-normal border border-solid",
+				"rounded-lg p-2 leading-normal border",
 				"hover:bg-surface-secondary",
 				className,
 			)}
@@ -109,5 +109,5 @@ export const CodeExample: FC<CodeExampleProps> = ({
 };
 
 function obfuscateText(text: string): string {
-	return new Array(text.length).fill("*").join("");
+	return "*".repeat(text.length);
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/pty"
+	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/coder/v2/testutil/expecter"
 	"github.com/coder/serpent"
 )
@@ -25,7 +26,7 @@ func New(t *testing.T, opts ...pty.Option) *PTY {
 		PTY:      ptty,
 	}
 	// Ensure pty is cleaned up at the end of test.
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = r.Close()
 	})
 	return r
@@ -38,7 +39,7 @@ func Start(t *testing.T, cmd *pty.Cmd, opts ...pty.StartOption) (*PTYCmd, pty.Pr
 
 	ptty, ps, err := pty.Start(cmd, opts...)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = ps.Kill()
 		_ = ps.Wait()
 	})
@@ -49,7 +50,7 @@ func Start(t *testing.T, cmd *pty.Cmd, opts ...pty.StartOption) (*PTYCmd, pty.Pr
 		PTYCmd:   ptty,
 		t:        t,
 	}
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = r.Close()
 	})
 	return r, ps
@@ -107,15 +108,6 @@ func (p *PTY) WriteLine(str string) {
 	p.Logf("stdin: %q", str+string(newline))
 	_, err := p.Input().Write(append([]byte(str), newline...))
 	require.NoError(p.t, err, "write line failed")
-}
-
-// Named sets the PTY name in the logs. Defaults to "cmd". Make sure you set this before anything starts writing to the
-// pty, or it may not be named consistently. E.g.
-//
-// p := New(t).Named("myCmd")
-func (p *PTY) Named(name string) *PTY {
-	p.Rename(name)
-	return p
 }
 
 type PTYCmd struct {

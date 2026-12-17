@@ -10,6 +10,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -24,18 +25,30 @@ func (api *API) shouldBlockNonBrowserConnections(rw http.ResponseWriter) bool {
 }
 
 // @Summary Get workspace external agent credentials
+// @Description Returns the agent token and a shell command that installs and starts the workspace agent on a machine outside Coder, for a workspace whose latest build has an external agent.
+// @Description Treat the response as a secret, because the token lets the holder act as the workspace agent.
+// @Description Requires permission to SSH to the workspace.
+// @Description Requires a Premium license.
 // @ID get-workspace-external-agent-credentials
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param agent path string true "Agent name"
+// @Param agent path string true "Name of the external workspace agent, as it appears in the latest workspace build."
 // @Success 200 {object} codersdk.ExternalAgentCredentials
 // @Router /api/v2/workspaces/{workspace}/external-agent/{agent}/credentials [get]
 func (api *API) workspaceExternalAgentCredentials(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	workspace := httpmw.WorkspaceParam(r)
 	agentName := chi.URLParam(r, "agent")
+
+	// The agent token lets the holder act as the workspace agent, so
+	// require the same permission as connecting to the workspace rather
+	// than read access alone.
+	if !api.Authorize(r, policy.ActionSSH, workspace) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
 
 	build, err := api.Database.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspace.ID)
 	if err != nil {

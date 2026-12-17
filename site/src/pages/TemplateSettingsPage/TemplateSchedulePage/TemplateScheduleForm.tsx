@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { type FormikTouched, useFormik } from "formik";
-import { type FC, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Template, UpdateTemplateMeta } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
@@ -61,7 +61,7 @@ const FAILURE_CLEANUP_DEFAULT = 7 * MS_DAY_CONVERSION;
 const INACTIVITY_CLEANUP_DEFAULT = 180 * MS_DAY_CONVERSION;
 const DORMANT_AUTODELETION_DEFAULT = 30 * MS_DAY_CONVERSION;
 
-interface TemplateScheduleFormProps {
+type TemplateScheduleFormProps = {
 	template: Template;
 	onSubmit: (data: UpdateTemplateMeta) => void;
 	onCancel: () => void;
@@ -70,9 +70,9 @@ interface TemplateScheduleFormProps {
 	allowAdvancedScheduling: boolean;
 	// Helpful to show field errors on Storybook
 	initialTouched?: FormikTouched<UpdateTemplateMeta>;
-}
+};
 
-export const TemplateScheduleForm: FC<TemplateScheduleFormProps> = ({
+export const TemplateScheduleForm: React.FC<TemplateScheduleFormProps> = ({
 	template,
 	onSubmit,
 	onCancel,
@@ -228,11 +228,9 @@ export const TemplateScheduleForm: FC<TemplateScheduleFormProps> = ({
 			? form.values.autostop_requirement_weeks
 			: 1;
 
-		// on submit, convert from hours => ms
+		// Send explicit zero values to disable settings; omitted fields are preserved.
 		onSubmit({
-			default_ttl_ms: form.values.default_ttl_ms
-				? form.values.default_ttl_ms * MS_HOUR_CONVERSION
-				: undefined,
+			default_ttl_ms: (form.values.default_ttl_ms ?? 0) * MS_HOUR_CONVERSION,
 			// Activity bump has no effect without a scheduled stop time, so
 			// discard any stale value when there is no default TTL AND users
 			// cannot customize autostop on their workspaces.
@@ -240,7 +238,7 @@ export const TemplateScheduleForm: FC<TemplateScheduleFormProps> = ({
 				(form.values.default_ttl_ms || form.values.allow_user_autostop) &&
 				form.values.activity_bump_ms
 					? form.values.activity_bump_ms * MS_HOUR_CONVERSION
-					: undefined,
+					: 0,
 			// 0 disables the reminder, so always send an explicit value.
 			time_til_autostop_notify_ms: form.values.time_til_autostop_notify_ms
 				? form.values.time_til_autostop_notify_ms * MS_HOUR_CONVERSION
@@ -477,9 +475,9 @@ export const TemplateScheduleForm: FC<TemplateScheduleFormProps> = ({
 							<StackLabel>
 								Allow users to customize autostop duration for workspaces.
 								<StackLabelHelperText>
-									By default, workspaces will inherit the Autostop timer from
+									By default, workspaces will inherit the autostop timer from
 									this template. Enabling this option allows users to set custom
-									Autostop timers on their workspaces or turn off the timer.
+									autostop timers on their workspaces or turn off the timer.
 								</StackLabelHelperText>
 							</StackLabel>
 						</Label>
@@ -545,7 +543,7 @@ export const TemplateScheduleForm: FC<TemplateScheduleFormProps> = ({
 									onCheckedChange={handleToggleInactivityCleanup}
 								/>
 								<Label htmlFor="dormancyThreshold">
-									<StackLabel>Enable Dormancy Threshold</StackLabel>
+									<StackLabel>Enable dormancy threshold</StackLabel>
 								</Label>
 							</div>
 
@@ -574,7 +572,7 @@ export const TemplateScheduleForm: FC<TemplateScheduleFormProps> = ({
 								/>
 								<Label htmlFor="dormancyAutoDeletion">
 									<StackLabel>
-										Enable Dormancy Auto-Deletion
+										Enable dormancy auto-deletion
 										<StackLabelHelperText>
 											When enabled, Coder will permanently delete dormant
 											workspaces after a period of time.{" "}
@@ -613,7 +611,7 @@ export const TemplateScheduleForm: FC<TemplateScheduleFormProps> = ({
 								/>
 								<Label htmlFor="failureCleanupEnabled">
 									<StackLabel>
-										Enable Failure Cleanup
+										Enable failure cleanup
 										<StackLabelHelperText>
 											When enabled, Coder will attempt to stop workspaces that
 											are in a failed state after a period of time.
@@ -666,7 +664,7 @@ export const TemplateScheduleForm: FC<TemplateScheduleFormProps> = ({
 					onClose={() => {
 						setIsScheduleDialogOpen(false);
 					}}
-					title="Workspace Scheduling"
+					title="Workspace scheduling"
 					updateDormantWorkspaces={(update: boolean) =>
 						form.setFieldValue("update_workspace_dormant_at", update)
 					}

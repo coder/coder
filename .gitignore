@@ -11,6 +11,8 @@ gotests_stats.json
 gotests.json
 node_modules/
 vendor/
+!site/src/vendor/
+!site/src/vendor/**
 yarn-error.log
 
 # Vale (prose linter) pulls package contents into docs/.style/styles/ on
@@ -57,6 +59,12 @@ build/
 dist/
 out/
 
+# Local state for scripts/harbor-coder (coderd binary, logs, credentials, jobs)
+.harbor-coder/
+/jobs/
+scripts/harbor-coder/**/__pycache__/
+scripts/harbor-coder/*.egg-info/
+
 # Bundle analysis
 site/stats/
 
@@ -65,6 +73,7 @@ site/stats/
 *.tfplan
 *.lock.hcl
 !provisioner/terraform/testdata/resources/.terraform.lock.hcl
+!scripts/harbor-coder/template/.terraform.lock.hcl
 .terraform/
 !coderd/testdata/parameters/modules/.terraform/
 !provisioner/terraform/testdata/modules-source-caching/.terraform/
@@ -131,4 +140,6 @@ docs/plans/
 docs/.audit/
 
 /release-action
+# Output of `go build ./scripts/releaser/` from the repo root.
+/releaser
 test-timings.tsv

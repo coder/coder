@@ -63,7 +63,7 @@
 
         mise = pkgs.stdenvNoCC.mkDerivation rec {
           pname = "mise";
-          version = "2026.5.12";
+          version = "2026.10.25";
           target = {
             x86_64-linux = "linux-x64";
             aarch64-linux = "linux-arm64";
@@ -73,10 +73,10 @@
           src = pkgs.fetchurl {
             url = "https://github.com/jdx/mise/releases/download/v${version}/mise-v${version}-${target}";
             hash = {
-              x86_64-linux = "sha256-ojiXKjFi1xC4WyjDJDculspOS0hsgf54aVAA2fvHfEg=";
-              aarch64-linux = "sha256-/S1SJ6itCx41nHBSeoNFqa2nIHf43LtVk3FlPD2VRk8=";
-              x86_64-darwin = "sha256-3lfo3IK72ICmnJvIruBrncxXgYSz5c+G/O+AY11qkLQ=";
-              aarch64-darwin = "sha256-53cHBUD/4iz4srn4iu2ItGHQiH2UDE8cGpc1lGPN5uE=";
+              x86_64-linux = "sha256-XTYuzFeNx8FGZ5uEHdqUnWRyy/hv9WNdt6/cobaz/Yc=";
+              aarch64-linux = "sha256-uwnoixMWTKkGkaXMBCcm0HnwuiarVVJzRMsXPC6DyZg=";
+              x86_64-darwin = "sha256-4G6z8DEd7b9llS7CwCRzmISGU7MC5qrZnXNxrZujMwE=";
+              aarch64-darwin = "sha256-ij7wB2WwCSeBl6umJ6wA1unGP2rrBNT0ss/g5Z3cL9Y=";
             }.${system};
           };
           dontUnpack = true;
@@ -149,9 +149,11 @@
           else
             throw "protobuf 23.4 is not defined for ${system}";
 
-        # Custom sqlc build from coder/sqlc fork to fix ambiguous column bug, see:
+        # Custom sqlc build from the coder/sqlc fork: upstream sqlc v1.31.1
+        # plus CTE scope tracking, which fixes false "column reference is
+        # ambiguous" errors for subqueries inside CTEs. See:
         # - https://github.com/coder/sqlc/pull/1
-        # - https://github.com/sqlc-dev/sqlc/pull/4159
+        # - https://github.com/sqlc-dev/sqlc/pull/4159 (upstream)
         #
         # To update hashes:
         # 1. Run: `nix --extra-experimental-features 'nix-command flakes' build .#devShells.x86_64-linux.default`
@@ -161,63 +163,47 @@
         # 5. Update the vendorHash
         sqlc-custom = unstablePkgs.buildGo126Module {
           pname = "sqlc";
-          version = "coder-fork-337309bfb9524f38466a5090e310040fc7af0203";
+          version = "coder-fork-fb627c9c93f089ff1888f6799ca348986b2818e0";
 
           src = pkgs.fetchFromGitHub {
             owner = "coder";
             repo = "sqlc";
-            rev = "337309bfb9524f38466a5090e310040fc7af0203";
-            sha256 = "sha256-i8hZaaMlNJyW0hUWYcuNqUcwRdQU747055OknZsJ9Es=";
+            rev = "fb627c9c93f089ff1888f6799ca348986b2818e0";
+            sha256 = "sha256-50KkO+tqHMrMUUivwPcoyLtBmkewY7Vf0VLRSQJVgGA=";
           };
 
           subPackages = [ "cmd/sqlc" ];
           vendorHash = "sha256-4Cb15MhKyhRvYVKfMqBwuC3WBBIJE6AinJt02+TSMVY=";
         };
 
-        paralleltestctx = unstablePkgs.buildGo126Module {
-          pname = "paralleltestctx";
-          version = "0.0.2";
-
-          src = pkgs.fetchFromGitHub {
-            owner = "coder";
-            repo = "paralleltestctx";
-            rev = "v0.0.2";
-            sha256 = "sha256-qFQ4LZR2IwqscypD0URSZKXTlhUcz/axDb8NTH5CxLw=";
-          };
-
-          subPackages = [ "cmd/paralleltestctx" ];
-          vendorHash = "sha256-OuQWmZmofdJKq1hvk43RPkILQwAuFzqhmB22Xf6Z3lA=";
-        };
-
-        # Pin to provisioner/terraform/testdata/version.txt for deterministic
-        # `make gen` across platforms.
+        # Keep this pin aligned with mise.toml when updating Terraform.
         terraform_1_15_5 =
           let
             releases = {
               x86_64-linux = {
                 platform = "linux_amd64";
-                hash = "sha256-cCshNq9nKMj/A3+EPdLbzit62IeGtzgdHXKu+iUPYBw=";
+                hash = "sha256-wCDaPiuearFIQRkDS/5CM6orFmn8EOJFXt3tAgzNBRA=";
               };
               aarch64-linux = {
                 platform = "linux_arm64";
-                hash = "sha256-Bue0jegmFGxtkzG6NbE9oSMy2Dkr4w0d1reJukcT//A=";
+                hash = "sha256-93bHm/2KucLd7zaiosJ7i0T5zQq1b35s4eOeWISphds=";
               };
               aarch64-darwin = {
                 platform = "darwin_arm64";
-                hash = "sha256-ARN2YFEABbkYu6ghVIZvvqxDkxY9gnfCq+hh37WELDw=";
+                hash = "sha256-HsgYaU9JBaAW802vEx6m6KBY0cj7Ax7KO2OhnR8i0YQ=";
               };
               x86_64-darwin = {
                 platform = "darwin_amd64";
-                hash = "sha256-NofQfANLPn3u1bByzYris0g1vLE5uuw/xPX9U02r9e0=";
+                hash = "sha256-9dxBX/k2iwhW88l8kBkb9HFfn5z8vW6cmSZRXNH58sQ=";
               };
             };
             target = releases.${system} or null;
           in
           if target != null then
-            pkgs.runCommand "terraform-1.15.5" {
+            pkgs.runCommand "terraform-1.17.3" {
               nativeBuildInputs = [ pkgs.unzip ];
               src = pkgs.fetchurl {
-                url = "https://releases.hashicorp.com/terraform/1.15.5/terraform_1.15.5_${target.platform}.zip";
+                url = "https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_${target.platform}.zip";
                 hash = target.hash;
               };
             } ''
@@ -254,12 +240,37 @@
           tags = [ "postgres" ];
         });
 
+        googleChrome =
+          if pkgs.stdenv.isLinux then
+            pkgs.google-chrome.overrideAttrs (
+              finalAttrs: oldAttrs: {
+                version = "155.0.8059.84";
+                src = pkgs.fetchurl {
+                  url = "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/google-chrome-stable_${finalAttrs.version}-1_amd64.deb";
+                  hash = "sha256-j70q5pzffumLdRPDOWp7Xgb5dPhiX91ZDfMJHdDD6d4=";
+                };
+                # Chrome no longer ships standalone ANGLE libraries.
+                installPhase =
+                  builtins.replaceStrings
+                    [
+                      ''
+                        # Make sure that libGL and libvulkan are found by ANGLE libGLESv2.so
+                        patchelf --set-rpath $rpath $out/share/google/$appname/lib*GL*
+                      ''
+                    ]
+                    [ "" ]
+                    oldAttrs.installPhase;
+              }
+            )
+          else
+            pkgs.google-chrome;
+
         # The minimal set of packages to build Coder.
         devShellPackages =
           with pkgs;
           [
             # google-chrome is not available on aarch64 linux
-            (lib.optionalDrvAttr (!stdenv.isLinux || !stdenv.isAarch64) google-chrome)
+            (lib.optionalDrvAttr (!stdenv.isLinux || !stdenv.isAarch64) googleChrome)
             # strace is not available on OSX
             (lib.optionalDrvAttr (!pkgs.stdenv.isDarwin) strace)
             bat
@@ -305,7 +316,6 @@
             nodejs
             openssh
             openssl
-            paralleltestctx
             pango
             pixman
             pkg-config
@@ -314,6 +324,7 @@
             proto_gen_go_1_30
             protobuf_23_4
             ripgrep
+            rsync
             shellcheck
             (pinnedPkgs.shfmt)
             # sqlc

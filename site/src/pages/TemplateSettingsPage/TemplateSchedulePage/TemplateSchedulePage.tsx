@@ -1,21 +1,21 @@
-import type { FC } from "react";
 import { useMutation, useQueryClient } from "react-query";
 import { useNavigate, useParams } from "react-router";
-import { toast } from "sonner";
 import { API } from "#/api/api";
 import { templateByNameKey } from "#/api/queries/templates";
 import type { UpdateTemplateMeta } from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
+import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { pageTitle } from "#/utils/page";
 import { useTemplateSettings } from "../TemplateSettingsLayout";
 import { TemplateSchedulePageView } from "./TemplateSchedulePageView";
 
-const TemplateSchedulePage: FC = () => {
+const TemplateSchedulePage: React.FC = () => {
 	const getLink = useLinks();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const { template } = useTemplateSettings();
+	const { template, permissions } = useTemplateSettings();
 	const { entitlements } = useDashboard();
 	const { organization: organizationName = "default", template: templateName } =
 		useParams() as { organization?: string; template: string };
@@ -43,7 +43,7 @@ const TemplateSchedulePage: FC = () => {
 	});
 
 	return (
-		<>
+		<RequirePermission isFeatureVisible={permissions.canUpdateTemplate}>
 			<title>{pageTitle(template.name, "Schedule")}</title>
 
 			<TemplateSchedulePageView
@@ -56,7 +56,7 @@ const TemplateSchedulePage: FC = () => {
 				}}
 				onSubmit={updateTemplate}
 			/>
-		</>
+		</RequirePermission>
 	);
 };
 

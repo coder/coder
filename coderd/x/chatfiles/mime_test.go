@@ -302,6 +302,12 @@ func TestIsCompatibleUploadMediaType(t *testing.T) {
 			want:     true,
 		},
 		{
+			name:     "TextPlainRefinesToSVG",
+			declared: "text/plain",
+			stored:   "image/svg+xml",
+			want:     true,
+		},
+		{
 			name:     "TextPlainDoesNotRefineToPNG",
 			declared: "text/plain",
 			stored:   "image/png",
@@ -332,9 +338,41 @@ func TestIsAllowedPromptInputMediaType(t *testing.T) {
 	require.True(t, chatfiles.IsAllowedPromptInputMediaType("application/json"))
 	require.True(t, chatfiles.IsAllowedPromptInputMediaType("application/pdf"))
 	require.True(t, chatfiles.IsAllowedPromptInputMediaType("image/png"))
-	require.False(t, chatfiles.IsAllowedPromptInputMediaType("image/svg+xml"))
+	require.True(t, chatfiles.IsAllowedPromptInputMediaType("image/svg+xml"))
 	require.False(t, chatfiles.IsAllowedPromptInputMediaType("image/avif"))
 	require.False(t, chatfiles.IsAllowedPromptInputMediaType("application/zip"))
+}
+
+func TestParseBaseMediaType(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{name: "plain", input: "text/csv", want: "text/csv"},
+		{name: "parameters_lowercased", input: "Text/Plain; charset=utf-8", want: "text/plain"},
+		{name: "no_subtype", input: "garbage", wantErr: true},
+		{name: "invalid_parameter", input: "text/plain; bogus", wantErr: true},
+		{name: "control_in_quoted_parameter", input: "text/plain; charset=\"\x01\"", wantErr: true},
+		{name: "nul", input: "text/plain\x00", wantErr: true},
+		{name: "too_long", input: "text/plain; x=" + strings.Repeat("a", chatfiles.MaxMediaTypeBytes), wantErr: true},
+		{name: "empty", input: "", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := chatfiles.ParseBaseMediaType(tt.input)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestIsInlineRenderableStoredMediaType(t *testing.T) {
@@ -346,6 +384,22 @@ func TestIsInlineRenderableStoredMediaType(t *testing.T) {
 	require.False(t, chatfiles.IsInlineRenderableStoredMediaType("application/pdf"))
 	require.False(t, chatfiles.IsInlineRenderableStoredMediaType("image/svg+xml"))
 	require.False(t, chatfiles.IsInlineRenderableStoredMediaType("application/zip"))
+}
+
+func TestIsTextAttachmentMediaType(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, chatfiles.IsTextAttachmentMediaType("image/svg+xml"))
+	require.False(t, chatfiles.IsTextAttachmentMediaType("image/png"))
+	require.False(t, chatfiles.IsTextAttachmentMediaType("application/pdf"))
+}
+
+func TestIsRasterImageMediaType(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, chatfiles.IsRasterImageMediaType("image/png"))
+	require.True(t, chatfiles.IsRasterImageMediaType("image/bmp"))
+	require.False(t, chatfiles.IsRasterImageMediaType("image/svg+xml"))
 }
 
 func TestHasSVGRootElement(t *testing.T) {

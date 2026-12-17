@@ -1,14 +1,11 @@
 import { cn } from "cn";
-import {
-	type ReactNode,
-	type PointerEvent as ReactPointerEvent,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { PanelRightIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router";
 import type { AgentsPageOutletContext } from "../../AgentsPageLayout";
 import { AGENTS_MAIN_PANEL_MIN_WIDTH } from "../ChatsSidebar/sidebarWidth";
+import { useEmbedContext } from "../EmbedContext";
+import { TopBarActionButton } from "../TopBarActionButton";
 
 export const RIGHT_PANEL_OPEN_KEY = "agents.right-panel-open";
 export const RIGHT_PANEL_WIDTH_KEY = "agents.right-panel-width";
@@ -52,13 +49,66 @@ function loadPersistedWidth(): number {
 		return DEFAULT_WIDTH;
 	}
 	const parsed = Number.parseInt(stored, 10);
-	if (Number.isNaN(parsed) || parsed < MIN_WIDTH || parsed > getMaxWidth()) {
+	if (Number.isNaN(parsed) || parsed < MIN_WIDTH) {
 		return DEFAULT_WIDTH;
 	}
 	return parsed;
 }
 
-interface RightPanelProps {
+type RightPanelToggleProps = {
+	isOpen: boolean;
+	onToggle: () => void;
+	/**
+	 * Shared by the toggle in the chat top bar and the toggle in the panel,
+	 * which replace each other. Holds the pressed toggle when it had focus,
+	 * so the toggle that replaces it takes the focus over.
+	 */
+	focusHandoffRef?: React.RefObject<HTMLButtonElement | null>;
+};
+
+/**
+ * Shows and hides the right panel. The chat top bar renders it while the
+ * panel is closed and the panel's tab bar while it is open, at the same
+ * place on the screen. An embedded chat has none.
+ */
+export const RightPanelToggle: React.FC<RightPanelToggleProps> = ({
+	isOpen,
+	onToggle,
+	focusHandoffRef,
+}) => {
+	const { isEmbedded } = useEmbedContext();
+	if (isEmbedded) {
+		return null;
+	}
+	return (
+		<TopBarActionButton
+			ref={(button) => {
+				const pressed = focusHandoffRef?.current;
+				if (focusHandoffRef && button && pressed && pressed !== button) {
+					focusHandoffRef.current = null;
+					button.focus();
+				}
+			}}
+			onClick={(event) => {
+				if (focusHandoffRef) {
+					focusHandoffRef.current =
+						event.currentTarget === document.activeElement
+							? event.currentTarget
+							: null;
+				}
+				onToggle();
+			}}
+			aria-label="Toggle panel"
+			aria-expanded={isOpen}
+		>
+			<PanelRightIcon />
+		</TopBarActionButton>
+	);
+};
+
+type RightPanelProps = {
+	contentRef?: React.Ref<HTMLDivElement>;
+	onFocusCapture?: React.FocusEventHandler<HTMLDivElement>;
 	isOpen: boolean;
 	isExpanded: boolean;
 	onToggleExpanded: () => void;
@@ -67,8 +117,8 @@ interface RightPanelProps {
 	 * null when the drag ends so the parent falls back to the
 	 * committed isExpanded prop. */
 	onVisualExpandedChange?: (visualExpanded: boolean | null) => void;
-	children: ReactNode;
-}
+	children: React.ReactNode;
+};
 
 /**
  * Encapsulates all drag/resize logic for the right panel:
@@ -111,7 +161,7 @@ function useResizableDrag({
 	>(null);
 	const snapRef = useRef<"normal" | "expanded" | "closed" | null>(null);
 
-	const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+	const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
 		if (isDragging.current || e.button !== 0 || !e.isPrimary) {
 			return;
 		}
@@ -127,7 +177,7 @@ function useResizableDrag({
 		e.currentTarget.setPointerCapture(e.pointerId);
 	};
 
-	const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+	const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
 		if (!isDragging.current || e.pointerId !== activePointerId.current) {
 			return;
 		}
@@ -175,7 +225,7 @@ function useResizableDrag({
 	// release also fires lostpointercapture, which the isDragging guard
 	// turns into a no-op.
 	const finishDrag = (
-		e: ReactPointerEvent<HTMLDivElement>,
+		e: React.PointerEvent<HTMLDivElement>,
 		{ commit }: { commit: boolean },
 	) => {
 		if (!isDragging.current || e.pointerId !== activePointerId.current) {
@@ -210,11 +260,11 @@ function useResizableDrag({
 		}
 	};
 
-	const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+	const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
 		finishDrag(e, { commit: true });
 	};
 
-	const handlePointerAbort = (e: ReactPointerEvent<HTMLDivElement>) => {
+	const handlePointerAbort = (e: React.PointerEvent<HTMLDivElement>) => {
 		finishDrag(e, { commit: false });
 	};
 
@@ -238,6 +288,8 @@ function useResizableDrag({
 }
 
 export const RightPanel = ({
+	contentRef,
+	onFocusCapture,
 	isOpen,
 	isExpanded,
 	onToggleExpanded,
@@ -249,27 +301,6 @@ export const RightPanel = ({
 		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
 	const [width, setWidth] = useState(loadPersistedWidth);
 	const panelRef = useRef<HTMLDivElement>(null);
-
-	// Clamp width when the viewport or parent panel shrinks so the
-	// persisted width matches the rendered side-by-side panel width.
-	useEffect(() => {
-		const handleResize = () => {
-			setWidth((prev) =>
-				Math.min(prev, getSideBySideMaxWidth(panelRef.current)),
-			);
-		};
-		handleResize();
-		const parent = panelRef.current?.parentElement;
-		const resizeObserver = new ResizeObserver(handleResize);
-		if (parent) {
-			resizeObserver.observe(parent);
-		}
-		window.addEventListener("resize", handleResize);
-		return () => {
-			resizeObserver.disconnect();
-			window.removeEventListener("resize", handleResize);
-		};
-	}, []);
 
 	const handleSnapCommit = (snap: "normal" | "expanded" | "closed") => {
 		if (snap === "expanded" && !isExpanded) {
@@ -367,16 +398,12 @@ export const RightPanel = ({
 		<div
 			ref={panelRef}
 			data-testid="agents-right-panel"
-			style={
-				visualOpen && !visualExpanded
-					? { "--panel-width": `${width}px` }
-					: undefined
-			}
+			style={{ "--panel-width": `${width}px` }}
 			className={cn(
 				visualExpanded
 					? "absolute inset-0 z-30 flex flex-col"
 					: visualOpen
-						? "fixed inset-0 z-30 flex flex-col bg-surface-primary lg:relative lg:inset-auto lg:z-auto lg:h-full lg:min-h-0 lg:min-w-0 lg:overflow-hidden lg:border-0 lg:border-l lg:border-solid lg:border-border-default lg:w-[min(var(--panel-width),max(0px,calc(100%-var(--agents-chat-panel-min-width,0px))))] lg:max-w-[70vw]"
+						? "fixed inset-0 z-30 flex flex-col bg-surface-primary lg:relative lg:inset-auto lg:z-auto lg:h-full lg:min-h-0 lg:min-w-0 lg:overflow-hidden lg:border-l lg:w-[min(var(--panel-width),max(0px,calc(100%-var(--agents-chat-panel-min-width,0px))))] lg:max-w-[70vw]"
 						: "relative min-h-0 min-w-0 hidden",
 			)}
 		>
@@ -393,7 +420,13 @@ export const RightPanel = ({
 					visualExpanded && "-left-1",
 				)}
 			/>
-			<div className="flex min-h-0 flex-1 flex-col">{children}</div>
+			<div
+				ref={contentRef}
+				onFocusCapture={onFocusCapture}
+				className="flex min-h-0 flex-1 flex-col"
+			>
+				{children}
+			</div>
 		</div>
 	);
 };

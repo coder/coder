@@ -1,5 +1,4 @@
 import { BanIcon, CheckIcon, ChevronRightIcon } from "lucide-react";
-import type { FC, ReactNode } from "react";
 import type {
 	AgentFirewallLog,
 	AIBridgeSessionNetworkCallSummary,
@@ -14,7 +13,7 @@ import { CopyButton } from "#/components/CopyButton/CopyButton";
 import { formatDateTime } from "#/utils/time";
 import { HighlightText } from "./HighlightText";
 
-interface NetworkCallsTableProps {
+type NetworkCallsTableProps = {
 	/**
 	 * Reports the whole session's network call totals. The total can exceed the
 	 * number of rows in `calls`, which is capped server-side.
@@ -29,9 +28,9 @@ interface NetworkCallsTableProps {
 	 * bolds the matched substring in each row.
 	 */
 	search?: { loaded: number; query: string };
-}
+};
 
-export const NetworkCallsTable: FC<NetworkCallsTableProps> = ({
+export const NetworkCallsTable: React.FC<NetworkCallsTableProps> = ({
 	summary,
 	calls,
 	search,
@@ -42,7 +41,7 @@ export const NetworkCallsTable: FC<NetworkCallsTableProps> = ({
 		: summary.blocked;
 
 	return (
-		<Collapsible defaultOpen className="border border-solid rounded-md">
+		<Collapsible defaultOpen className="border rounded-md">
 			<div className="flex items-center justify-between gap-2 px-2 py-1">
 				<CollapsibleTrigger asChild>
 					<button
@@ -63,8 +62,11 @@ export const NetworkCallsTable: FC<NetworkCallsTableProps> = ({
 					</button>
 				</CollapsibleTrigger>
 				{blocked > 0 && (
-					<Badge svgSize="xs" className="gap-1 text-content-warning">
-						<BanIcon className="flex-shrink-0" />
+					<Badge
+						svgSize="xs"
+						className="gap-1 text-content-warning [&_svg]:text-border-warning"
+					>
+						<BanIcon className="shrink-0" />
 						<span className="sr-only">
 							{search ? "Blocked matches: " : "Blocked network calls: "}
 						</span>
@@ -73,7 +75,7 @@ export const NetworkCallsTable: FC<NetworkCallsTableProps> = ({
 				)}
 			</div>
 
-			<CollapsibleContent className="border-0 border-t border-solid">
+			<CollapsibleContent className="border-t">
 				<NetworkCallsList
 					calls={calls}
 					search={search}
@@ -84,7 +86,7 @@ export const NetworkCallsTable: FC<NetworkCallsTableProps> = ({
 	);
 };
 
-const NetworkCallsList: FC<{
+const NetworkCallsList: React.FC<{
 	calls: readonly AgentFirewallLog[];
 	search?: { loaded: number; query: string };
 	sessionTotal: number;
@@ -106,7 +108,7 @@ const NetworkCallsList: FC<{
 					</p>
 				)}
 				{search && isTruncated && (
-					<p className="m-0 px-4 py-2 text-xs font-normal text-content-secondary border-0 border-t border-solid">
+					<p className="m-0 px-4 py-2 text-xs font-normal text-content-secondary border-t">
 						{`0 matches within the first ${search.loaded.toLocaleString(
 							"en-US",
 						)} of ${sessionTotal.toLocaleString("en-US")} network calls.`}
@@ -128,7 +130,7 @@ const NetworkCallsList: FC<{
 				))}
 			</ul>
 			{isTruncated && (
-				<p className="m-0 px-4 py-2 text-xs font-normal text-content-secondary border-0 border-t border-solid">
+				<p className="m-0 px-4 py-2 text-xs font-normal text-content-secondary border-t">
 					{search
 						? `${matches.toLocaleString("en-US")} ${
 								matches === 1 ? "match" : "matches"
@@ -144,17 +146,17 @@ const NetworkCallsList: FC<{
 	);
 };
 
-interface NetworkCallRowProps {
+type NetworkCallRowProps = {
 	call: AgentFirewallLog;
 	/** The active query, used to bold the matched substring in the URL. */
 	query: string;
-}
+};
 
-const NetworkCallRow: FC<NetworkCallRowProps> = ({ call, query }) => {
+const NetworkCallRow: React.FC<NetworkCallRowProps> = ({ call, query }) => {
 	const timestamp = formatDateTime(new Date(call.created_at));
 
 	return (
-		<li className="border-0 border-t border-solid first:border-t-0">
+		<li className="border-t first:border-t-0">
 			<Collapsible>
 				<CollapsibleTrigger asChild>
 					<button
@@ -225,7 +227,7 @@ const NetworkCallRow: FC<NetworkCallRowProps> = ({ call, query }) => {
 	);
 };
 
-const NetworkCallStatusBadge: FC<{ allowed: boolean }> = ({ allowed }) =>
+const NetworkCallStatusBadge: React.FC<{ allowed: boolean }> = ({ allowed }) =>
 	allowed ? (
 		<Badge size="sm" svgSize="xs" className="shrink-0 gap-1">
 			<CheckIcon className="shrink-0" />
@@ -235,19 +237,19 @@ const NetworkCallStatusBadge: FC<{ allowed: boolean }> = ({ allowed }) =>
 		<Badge
 			size="sm"
 			svgSize="xs"
-			className="shrink-0 gap-1 text-content-warning"
+			className="shrink-0 gap-1 text-content-warning [&_svg]:text-border-warning"
 		>
 			<BanIcon className="shrink-0" />
 			Blocked
 		</Badge>
 	);
 
-interface NetworkCallDetailRowProps {
+type NetworkCallDetailRowProps = {
 	label: string;
-	children: ReactNode;
-}
+	children: React.ReactNode;
+};
 
-const NetworkCallDetailRow: FC<NetworkCallDetailRowProps> = ({
+const NetworkCallDetailRow: React.FC<NetworkCallDetailRowProps> = ({
 	label,
 	children,
 }) => (

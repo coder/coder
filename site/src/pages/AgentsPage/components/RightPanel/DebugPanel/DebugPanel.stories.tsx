@@ -1,10 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { toast } from "sonner";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import type { Mock } from "vitest";
 import { API } from "#/api/api";
 import { chatDebugRunKey, chatDebugRunsKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
+import { TabPanelStateContext } from "../../ChatsSidebar/tabs/SidebarTabView";
 import { DebugPanel } from "./DebugPanel";
 import { CHAT_ID, MockRun, MockStep } from "./debugFixtures";
 
@@ -422,6 +423,34 @@ const longPayloadRunDetail: TypesGen.ChatDebugRun = {
 	],
 };
 
+// Unbreakable tokens (URLs, base64, minified JSON) must wrap inside the
+// panel instead of widening the transcript past the clipped panel edge.
+const UNBREAKABLE_TOKEN = `https://example.com/${"segment/".repeat(60)}`;
+
+const unbreakableRunDetail: TypesGen.ChatDebugRun = {
+	...MockRun,
+	id: "run-unbreakable",
+	summary: { first_message: "Fetch the long URL" },
+	steps: [
+		{
+			...MockStep,
+			id: "step-unbreakable-1",
+			run_id: "run-unbreakable",
+			normalized_request: buildNormalizedPayloadFixture({
+				model: "gpt-4",
+				messages: JSON.stringify([
+					{ role: "system", content: "x".repeat(400) },
+					{ role: "user", content: UNBREAKABLE_TOKEN },
+				]),
+			}),
+			normalized_response: buildNormalizedPayloadFixture({
+				content: UNBREAKABLE_TOKEN,
+				finish_reason: "stop",
+			}),
+		},
+	],
+};
+
 const getAllRunDetails = () => [
 	successfulRunDetail,
 	richRunDetail,
@@ -470,7 +499,6 @@ const meta: Meta<typeof DebugPanel> = {
 	component: DebugPanel,
 	args: {
 		chatId: CHAT_ID,
-		isVisible: true,
 	},
 	beforeEach: (ctx) => {
 		const real = Date.now;
@@ -537,9 +565,15 @@ export const Empty: Story = {
 };
 
 export const Disabled: Story = {
-	args: {
-		isVisible: false,
-	},
+	decorators: [
+		(Story) => (
+			<TabPanelStateContext
+				value={{ isActive: false, isPanelOpen: true, isExpanded: false }}
+			>
+				<Story />
+			</TabPanelStateContext>
+		),
+	],
 };
 
 export const ErrorState: Story = {
@@ -777,7 +811,7 @@ export const SingleStepSuccessfulRun: Story = {
 		// Expand the run and open the first step before inspecting nested
 		// content.
 		const runTrigger = await canvas.findByRole("button", {
-			name: /Chat Turn/i,
+			name: /Chat turn/i,
 		});
 		await user.click(runTrigger);
 		await expandStep(canvas, user);
@@ -1025,7 +1059,7 @@ export const ExportSingleRun: Story = {
 		const canvas = within(canvasElement);
 		const user = userEvent.setup();
 
-		await user.click(await canvas.findByRole("button", { name: /Chat Turn/i }));
+		await user.click(await canvas.findByRole("button", { name: /Chat turn/i }));
 		await user.click(
 			await canvas.findByRole("button", { name: "Export this run" }),
 		);
@@ -1057,7 +1091,7 @@ export const ExportSingleRunDownloadError: Story = {
 		const canvas = within(canvasElement);
 		const user = userEvent.setup();
 
-		await user.click(await canvas.findByRole("button", { name: /Chat Turn/i }));
+		await user.click(await canvas.findByRole("button", { name: /Chat turn/i }));
 		const errorSpy = spyOn(toast, "error");
 		await user.click(
 			await canvas.findByRole("button", { name: "Export this run" }),
@@ -1100,7 +1134,7 @@ export const MultiStepRunWithRetries: Story = {
 		const canvas = within(canvasElement);
 		const user = userEvent.setup();
 
-		await user.click(await canvas.findByRole("button", { name: /Chat Turn/i }));
+		await user.click(await canvas.findByRole("button", { name: /Chat turn/i }));
 		await expandStep(canvas, user);
 
 		await user.click(await canvas.findByRole("button", { name: /Attempt 1/i }));
@@ -1145,7 +1179,7 @@ export const ErrorStateWithRedactedHeaders: Story = {
 		const canvas = within(canvasElement);
 		const user = userEvent.setup();
 
-		await user.click(await canvas.findByRole("button", { name: /Chat Turn/i }));
+		await user.click(await canvas.findByRole("button", { name: /Chat turn/i }));
 		await expandStep(canvas, user);
 
 		// Expand the request body to reveal the redacted headers.
@@ -1248,11 +1282,41 @@ export const LongRawPayloads: Story = {
 		const canvas = within(canvasElement);
 		const user = userEvent.setup();
 
-		await user.click(await canvas.findByRole("button", { name: /Chat Turn/i }));
+		await user.click(await canvas.findByRole("button", { name: /Chat turn/i }));
 		await expandStep(canvas, user);
 
 		await user.click(await canvas.findByText("Request body"));
 		await canvas.findByText(/request_24/i);
+	},
+};
+
+export const UnbreakableContent: Story = {
+	parameters: {
+		queries: [
+			{
+				key: chatDebugRunsKey(CHAT_ID),
+				data: [
+					buildRunSummary({
+						id: unbreakableRunDetail.id,
+						summary: unbreakableRunDetail.summary,
+					}),
+				],
+			},
+			{
+				key: chatDebugRunKey(CHAT_ID, unbreakableRunDetail.id),
+				data: unbreakableRunDetail,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const user = userEvent.setup();
+
+		await user.click(
+			await canvas.findByRole("button", { name: /Fetch the long URL/i }),
+		);
+		await expandStep(canvas, user);
+		await canvas.findAllByText(UNBREAKABLE_TOKEN);
 	},
 };
 
@@ -1375,9 +1439,9 @@ export const InProgressRun: Story = {
 
 const longToolResultPayload = JSON.stringify({
 	value: 4,
-	explanation:
-		"Explained via calculator tool. ".repeat(24) +
-		"The debug panel should clamp this payload until expanded.",
+	explanation: `${"Explained via calculator tool. ".repeat(
+		24,
+	)}The debug panel should clamp this payload until expanded.`,
 	steps: ["parse expression", "compute result", "return integer"],
 });
 

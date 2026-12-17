@@ -1,26 +1,76 @@
-import type { ReactNode } from "react";
 import {
 	FILTER_TOKEN_RE,
 	needsQuotes,
 	parseFilterTokens,
 } from "#/components/Filter/filterQuery";
-import type { FilterOption } from "./types";
+import {
+	categoryChipKeys,
+	type FilterCategory,
+	type FilterOption,
+} from "./types";
 
 export const chipToken = (key: string, value: string) => `${key}:${value}`;
 
+/** Token an option commits under `key`: its explicit token, or `key:value`. */
+export const optionToken = (
+	key: string,
+	option: Pick<FilterOption, "token" | "value">,
+) => option.token ?? chipToken(key, option.value);
+
+type ChipDisplaySource = Pick<
+	FilterCategory,
+	"key" | "chipKeys" | "scopeToggle"
+>;
+
+/**
+ * Key and value to display for a chip token. Tokens owned by a multi-key
+ * category (`outdated:true` under Attributes) display under the category key
+ * (`attribute:outdated`). A token under the category's `scopeToggle.widenedKey`
+ * keeps its value and displays under the category key (`user:bob` displays as
+ * `owner:bob`). The query string itself is unchanged.
+ */
+export const chipDisplay = (
+	token: string,
+	categories: readonly ChipDisplaySource[],
+): { key: string; value: string } => {
+	const separatorIndex = token.indexOf(":");
+	if (separatorIndex <= 0) {
+		return { key: "", value: token };
+	}
+	const key = token.slice(0, separatorIndex);
+	const value = token.slice(separatorIndex + 1);
+	const owner = categories.find(
+		(category) =>
+			category.key !== key.toLowerCase() &&
+			categoryChipKeys(category).includes(key.toLowerCase()),
+	);
+	if (owner?.scopeToggle?.widenedKey === key.toLowerCase()) {
+		return { key: owner.key, value };
+	}
+	if (owner) {
+		return { key: owner.key, value: key.toLowerCase() };
+	}
+	return { key, value };
+};
+
 // Collapses a stream of key/value pairs to one chip per key, keeping each key's
-// first-seen position and its last-seen value. Shared by `queryToChips` (pairs
-// from a query string) and `dedupeChips` (pairs from existing tokens).
+// first-seen position and its last-seen value. Keys in `multiValueKeys` keep
+// one chip per distinct value instead. Shared by `queryToChips` (pairs from a
+// query string) and `dedupeChips` (pairs from existing tokens).
 const dedupeInOrder = (
 	pairs: Iterable<{ key: string; value: string }>,
+	multiValueKeys: readonly string[],
 ): string[] => {
 	// Map keeps first-seen insertion order and updating a key does not move it,
 	// which is exactly "first-seen position, last-seen value".
 	const byKey = new Map<string, string>();
 	for (const { key, value } of pairs) {
-		byKey.set(key, value);
+		byKey.set(
+			multiValueKeys.includes(key) ? chipToken(key, value) : key,
+			chipToken(key, value),
+		);
 	}
-	return [...byKey].map(([key, value]) => chipToken(key, value));
+	return [...byKey.values()];
 };
 
 export const parseChipToken = (
@@ -46,11 +96,13 @@ export const parseChipToken = (
 /**
  * Chip tokens from a query string for known chip categories, in the order they
  * appear. One chip per category; if a category repeats, the last value wins but
- * the chip keeps its first-seen position.
+ * the chip keeps its first-seen position. Keys in `multiValueKeys` keep one chip
+ * per distinct value.
  */
 export const queryToChips = (
 	query: string,
 	chipKeys: readonly string[],
+	multiValueKeys: readonly string[] = [],
 ): string[] => {
 	const pairs: { key: string; value: string }[] = [];
 	for (const { key, value } of parseFilterTokens(query)) {
@@ -59,16 +111,18 @@ export const queryToChips = (
 			pairs.push({ key: normalizedKey, value });
 		}
 	}
-	return dedupeInOrder(pairs);
+	return dedupeInOrder(pairs, multiValueKeys);
 };
 
 /**
  * De-duplicates chip tokens by category, preserving the first-seen position of
- * each category and taking the last value provided for it.
+ * each category and taking the last value provided for it. Keys in
+ * `multiValueKeys` are de-duplicated by value instead.
  */
 export const dedupeChips = (
 	tokens: readonly string[],
 	chipKeys: readonly string[],
+	multiValueKeys: readonly string[] = [],
 ): string[] => {
 	const pairs: { key: string; value: string }[] = [];
 	for (const token of tokens) {
@@ -77,7 +131,7 @@ export const dedupeChips = (
 			pairs.push(parsed);
 		}
 	}
-	return dedupeInOrder(pairs);
+	return dedupeInOrder(pairs, multiValueKeys);
 };
 
 /**
@@ -109,8 +163,9 @@ export const composeFilterQuery = (
 	tokens: readonly string[],
 	chipKeys: readonly string[],
 	freeText: string,
+	multiValueKeys: readonly string[] = [],
 ): string => {
-	const parts = dedupeChips(tokens, chipKeys).map((token) => {
+	const parts = dedupeChips(tokens, chipKeys, multiValueKeys).map((token) => {
 		const separatorIndex = token.indexOf(":");
 		const key = token.slice(0, separatorIndex);
 		const value = token.slice(separatorIndex + 1);
@@ -128,18 +183,28 @@ type CategoryMatchSource = {
 	key: string;
 	label: string;
 	aliases?: readonly string[];
+	/** Token an option commits, or the applied chip it removes. */
+	optionTokenFor?: (option: FilterOption) => string;
 };
 
 export const parseTypedCategoryPrefix = (
 	raw: string,
 	categories: readonly CategoryMatchSource[],
-): { categoryKey: string; query: string; freeText: string } | null => {
+): {
+	categoryKey: string;
+	query: string;
+	freeText: string;
+	typedKey: string;
+} | null => {
 	const resolveCategory = (typedKey: string) =>
 		categories.find((entry) => {
 			if (entry.key === typedKey || entry.label.toLowerCase() === typedKey) {
 				return true;
 			}
-			return entry.aliases?.some((alias) => alias.toLowerCase() === typedKey);
+			return (
+				entry.aliases?.some((alias) => alias.toLowerCase() === typedKey) ??
+				false
+			);
 		});
 
 	// Scan every `key:` fragment and keep the last one that resolves to a
@@ -149,6 +214,7 @@ export const parseTypedCategoryPrefix = (
 	// `[\w-]+` keeps hyphenated keys consistent with the rest of this module.
 	let chosen: {
 		category: CategoryMatchSource;
+		typedKey: string;
 		index: number;
 		end: number;
 	} | null = null;
@@ -160,7 +226,7 @@ export const parseTypedCategoryPrefix = (
 		const category = resolveCategory(typedKey);
 		if (category) {
 			const index = match.index ?? 0;
-			chosen = { category, index, end: index + match[0].length };
+			chosen = { category, typedKey, index, end: index + match[0].length };
 		}
 	}
 	if (!chosen) {
@@ -169,6 +235,7 @@ export const parseTypedCategoryPrefix = (
 
 	return {
 		categoryKey: chosen.category.key,
+		typedKey: chosen.typedKey,
 		query: raw.slice(chosen.end),
 		freeText: raw.slice(0, chosen.index).trim(),
 	};
@@ -205,9 +272,30 @@ type CategoryValueSuggestion = {
 	option: {
 		label: string;
 		value: string;
-		startIcon?: ReactNode;
+		startIcon?: React.ReactNode;
 	};
+	selected: boolean;
 	token: string;
+};
+
+// `normalized` is trimmed and lowercased.
+const optionMatches = (
+	option: Pick<FilterOption, "label" | "value">,
+	normalized: string,
+) =>
+	option.label.toLowerCase().includes(normalized) ||
+	option.value.toLowerCase().includes(normalized);
+
+/** Options whose label or value contains `text`, ignoring case. */
+export const filterOptionsByText = (
+	options: readonly FilterOption[],
+	text: string,
+): readonly FilterOption[] => {
+	const normalized = text.trim().toLowerCase();
+	if (normalized.length === 0) {
+		return options;
+	}
+	return options.filter((option) => optionMatches(option, normalized));
 };
 
 const DEFAULT_SUGGESTIONS_PER_CATEGORY = 5;
@@ -243,15 +331,10 @@ export const collectValueSuggestions = (
 				break;
 			}
 
-			const token = option.token ?? chipToken(category.key, option.value);
-			if (selected.has(token)) {
-				continue;
-			}
+			const token =
+				category.optionTokenFor?.(option) ?? optionToken(category.key, option);
 
-			if (
-				!option.label.toLowerCase().includes(normalized) &&
-				!option.value.toLowerCase().includes(normalized)
-			) {
+			if (!optionMatches(option, normalized)) {
 				continue;
 			}
 
@@ -259,6 +342,7 @@ export const collectValueSuggestions = (
 				categoryKey: category.key,
 				categoryLabel: category.label,
 				option,
+				selected: selected.has(token),
 				token,
 			});
 			taken += 1;

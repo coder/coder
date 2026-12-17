@@ -18,7 +18,10 @@ curl -X GET http://coder-server:8080/api/v2/ai-gateway/clients \
 
 `GET /api/v2/ai-gateway/clients`
 
-Alias: also available at /api/v2/aibridge/clients for backward compatibility.
+Returns the clients recorded in the completed AI Gateway interceptions you can read, in alphabetical order, with `Unknown` for interceptions that have no client.
+Requires permission to read AI Gateway interceptions.
+Requires a Premium license.
+Also available at `GET /api/v2/aibridge/clients` for backward compatibility.
 
 ### Example responses
 
@@ -53,7 +56,17 @@ curl -X GET http://coder-server:8080/api/v2/ai-gateway/models \
 
 `GET /api/v2/ai-gateway/models`
 
-Alias: also available at /api/v2/aibridge/models for backward compatibility.
+Returns the models recorded in the completed AI Gateway interceptions you can read, in alphabetical order.
+Requires permission to read AI Gateway interceptions.
+Requires a Premium license.
+Also available at `GET /api/v2/aibridge/models` for backward compatibility.
+
+### Parameters
+
+| Name    | In    | Type   | Required | Description                                                                                                                                  |
+|---------|-------|--------|----------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| `q`     | query | string | false    | Search query in the format `key:value`. Available keys are: model. A bare term searches by model. The match is a case-insensitive substring. |
+| `model` | query | string | false    | Literal model identifier substring, matched case-insensitively. Cannot be combined with q.                                                   |
 
 ### Example responses
 
@@ -88,16 +101,20 @@ curl -X GET http://coder-server:8080/api/v2/ai-gateway/sessions \
 
 `GET /api/v2/ai-gateway/sessions`
 
-Alias: also available at /api/v2/aibridge/sessions for backward compatibility.
+Returns AI Gateway sessions, most recently active first, where each session groups the interceptions that share the session ID their client sets.
+Returns only the sessions you can read.
+Requires permission to read AI Gateway interceptions.
+Requires a Premium license.
+Also available at `GET /api/v2/aibridge/sessions` for backward compatibility.
 
 ### Parameters
 
-| Name               | In    | Type    | Required | Description                                                                                                                                               |
-|--------------------|-------|---------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `q`                | query | string  | false    | Search query in the format `key:value`. Available keys are: initiator, provider, provider_name, model, client, session_id, started_after, started_before. |
-| `limit`            | query | integer | false    | Page limit                                                                                                                                                |
-| `after_session_id` | query | string  | false    | Cursor pagination after session ID (cannot be used with offset)                                                                                           |
-| `offset`           | query | integer | false    | Offset pagination (cannot be used with after_session_id)                                                                                                  |
+| Name               | In    | Type    | Required | Description                                                                                                                                                             |
+|--------------------|-------|---------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `q`                | query | string  | false    | Search query in the format `key:value`. Available keys are: initiator, provider, provider_name, model, client, session_id, organization, started_after, started_before. |
+| `limit`            | query | integer | false    | Maximum number of sessions to return. The default is `100` and the maximum is `1000`.                                                                                   |
+| `after_session_id` | query | string  | false    | Cursor pagination after session ID (cannot be used with offset)                                                                                                         |
+| `offset`           | query | integer | false    | Offset pagination (cannot be used with after_session_id)                                                                                                                |
 
 ### Example responses
 
@@ -130,6 +147,17 @@ Alias: also available at /api/v2/aibridge/sessions for backward compatibility.
         "blocked": 0,
         "total": 0
       },
+      "organizations": [
+        {
+          "display_name": "string",
+          "icon": "string",
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "name": "string",
+          "sources": [
+            "workspace"
+          ]
+        }
+      ],
       "providers": [
         "string"
       ],
@@ -167,7 +195,11 @@ curl -X GET http://coder-server:8080/api/v2/ai-gateway/sessions/{session_id} \
 
 `GET /api/v2/ai-gateway/sessions/{session_id}`
 
-Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward compatibility.
+Returns one AI Gateway session with a page of its threads, including the agentic actions and model thinking in each thread.
+Returns `404` if the session doesn't exist or you can't read it.
+Requires permission to read AI Gateway interceptions.
+Requires a Premium license.
+Also available at `GET /api/v2/aibridge/sessions/{session_id}` for backward compatibility.
 
 ### Parameters
 
@@ -225,6 +257,17 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
       "domain": "string"
     }
   ],
+  "organizations": [
+    {
+      "display_name": "string",
+      "icon": "string",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "sources": [
+        "workspace"
+      ]
+    }
+  ],
   "page_ended_at": "2019-08-24T14:15:22Z",
   "page_started_at": "2019-08-24T14:15:22Z",
   "providers": [
@@ -237,7 +280,26 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
       "agent_firewall_session_id": "3735294f-18b1-4e7a-a269-99c30f0b30e7",
       "agentic_actions": [
         {
+          "attribution": {
+            "property1": "string",
+            "property2": "string"
+          },
+          "interception_id": "34d9b688-63ad-46f4-88b5-665c1e7f7824",
           "model": "string",
+          "organization": {
+            "display_name": "string",
+            "icon": "string",
+            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+            "name": "string",
+            "source": "workspace"
+          },
+          "priced_model": {
+            "cache_read_price": 0,
+            "cache_write_price": 0,
+            "input_price": 0,
+            "model": "string",
+            "output_price": 0
+          },
           "thinking": [
             {
               "text": "string"
@@ -246,6 +308,8 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
           "token_usage": {
             "cache_read_input_tokens": 0,
             "cache_write_input_tokens": 0,
+            "cost_micros": 0,
+            "has_unpriced_usage": true,
             "input_tokens": 0,
             "metadata": {
               "property1": null,
@@ -271,6 +335,10 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
           ]
         }
       ],
+      "attribution": {
+        "property1": "string",
+        "property2": "string"
+      },
       "credential_hint": "string",
       "credential_kind": "string",
       "ended_at": "2019-08-24T14:15:22Z",
@@ -278,12 +346,28 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
       "error_type": "string",
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
       "model": "string",
+      "organization": {
+        "display_name": "string",
+        "icon": "string",
+        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "name": "string",
+        "source": "workspace"
+      },
+      "priced_model": {
+        "cache_read_price": 0,
+        "cache_write_price": 0,
+        "input_price": 0,
+        "model": "string",
+        "output_price": 0
+      },
       "prompt": "string",
       "provider": "string",
       "started_at": "2019-08-24T14:15:22Z",
       "token_usage": {
         "cache_read_input_tokens": 0,
         "cache_write_input_tokens": 0,
+        "cost_micros": 0,
+        "has_unpriced_usage": true,
         "input_tokens": 0,
         "metadata": {
           "property1": null,
@@ -296,6 +380,8 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
   "token_usage_summary": {
     "cache_read_input_tokens": 0,
     "cache_write_input_tokens": 0,
+    "cost_micros": 0,
+    "has_unpriced_usage": true,
     "input_tokens": 0,
     "metadata": {
       "property1": null,

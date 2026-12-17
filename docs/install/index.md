@@ -1,80 +1,35 @@
 ---
 title: Install Coder in your infrastructure
+description: Plan, prepare, install, validate, and operate a Coder deployment in your own infrastructure.
+icon_path: ./images/icons/download.svg
 ---
 
-A single CLI (`coder`) is used for both the Coder server and the client.
+This section is for a Coder deployment administrator who installs and runs the Coder control plane on infrastructure they control, including networks with no internet access.
 
-We support two release channels: mainline and stable - read the
-[Releases](./releases/index.md) page to learn more about which best suits your team.
+## Install the control plane
 
-There are several ways to install Coder. Follow the steps on this page for a
-minimal installation of Coder, or for a step-by-step guide on how to install and
-configure your first Coder deployment, follow the
-[quickstart guide](../get-started/index.md).
+<div class="cards">
 
-> [!TIP]
-> If you're installing Coder for the first time, the [Quickstart](../get-started/index.md) guides you through installing Coder and launching your first workspace.
-
-## Local/Individual Installs
-
-This install guide is meant for **individual developers, small teams, and/or open source community members** setting up Coder locally or on a single server. It covers the light weight install for Linux, macOS, and Windows.
-
-<div class="tabs">
-
-## Linux/macOS
-
-Our install script is the fastest way to install Coder on Linux/macOS:
-
-```sh
-curl -L https://coder.com/install.sh | sh
-```
-
-Refer to [GitHub releases](https://github.com/coder/coder/releases) for
-alternate installation methods (e.g. standalone binaries, system packages).
-
-## Windows
-
-If you plan to use the built-in PostgreSQL database, ensure that the
-[Visual C++ Runtime](https://learn.microsoft.com/en-US/cpp/windows/latest-supported-vc-redist#latest-microsoft-visual-c-redistributable-version)
-is installed.
-
-Use [GitHub releases](https://github.com/coder/coder/releases) to download the
-Windows installer (`.msi`) or standalone binary (`.exe`).
-
-![Windows setup wizard](../images/install/windows-installer.png)
-
-Alternatively, you can use the
-[`winget`](https://learn.microsoft.com/en-us/windows/package-manager/winget/#use-winget)
-package manager to install Coder:
-
-```ps1
-winget install Coder.Coder
-```
+- [Installation requirements](./server/requirements.md): Check the CPU, memory, database, platform versions, and network access the control plane needs.
+- [Single-machine quickstart](../get-started/index.md): Install Coder on a single machine or virtual machine, then create a template and launch your first workspace.
+- [Install on Kubernetes](./server/kubernetes/index.md): The recommended platform for production, installed with the Helm chart on a managed cloud cluster, an on-premises cluster, or K3s.
+- [Air-gapped K3s quickstart](./server/kubernetes/k3s-air-gapped.md): Install Coder on one K3s node with no internet access, from staging the artifacts to a running workspace.
+- [Cloud providers](./server/cloud/index.md): Deploy on a cloud provider from the marketplace, with one-click listings on AWS and Google Cloud and a virtual machine guide for Azure.
+- [All installation methods](./server/index.md): Compare every supported platform, from Kubernetes, Rancher, and OpenShift to Docker, Linux hosts, and cloud virtual machines.
 
 </div>
 
-## Hosted/Enterprise Installs
+## Run Coder in production
 
-This install guide is meant for **IT Administrators, DevOps, and Platform Teams** deploying Coder for an organization. It covers production-grade, multi-user installs on Kubernetes and other hosted platforms.
+<div class="cards">
 
-<div>
+- [Production deployment in five phases](./production-deployment.md): Plan, prepare, install, validate, and operate a deployment that other people depend on.
+- [Reference architectures](./plan/sizing/index.md): Size the control plane, database, and workspace nodes for 600 to 20,000 concurrent workspaces.
+- [Air-gapped deployments](./prepare/airgap.md): Find what Coder and your templates download from the internet, and how to provide each download in a network with no internet access.
+- [Use an external database](./server/external-database.md): Create a PostgreSQL role and database for the control plane, connect Coder to it, and use a custom schema if you need one.
+- [High availability](../admin/networking/high-availability.md): Run more than one control plane replica for horizontal scale and failover.
+- [Security best practices](../admin/security/security-best-practices.md): Harden the control plane, database, provisioners, and workspaces, and audit the settings that weaken defaults.
+
+</div>
 
 <children></children>
-
-</div>
-
-## Starting the Coder Server
-
-To start the Coder server:
-
-```sh
-coder server
-```
-
-![Coder install](../images/screenshots/welcome-create-admin-user.png)
-
-To log in to an existing Coder deployment:
-
-```sh
-coder login https://coder.example.com
-```

@@ -1,7 +1,6 @@
 import { cn } from "cn";
-import type { FC, HTMLAttributes, ReactNode } from "react";
 
-export const Stats: FC<HTMLAttributes<HTMLDivElement>> = ({
+export const Stats: React.FC<React.ComponentProps<"div">> = ({
 	children,
 	className,
 	...attrs
@@ -9,7 +8,7 @@ export const Stats: FC<HTMLAttributes<HTMLDivElement>> = ({
 	return (
 		<div
 			className={cn(
-				"p-4 rounded-[8px] block flex-wrap items-center m-0 text-content-secondary border border-solid border-border text-sm leading-relaxed font-normal md:py-0 md:flex",
+				"p-4 rounded-[8px] block flex-wrap items-center m-0 text-content-secondary border text-sm leading-relaxed font-normal md:py-0 md:flex",
 				className,
 			)}
 			{...attrs}
@@ -19,12 +18,12 @@ export const Stats: FC<HTMLAttributes<HTMLDivElement>> = ({
 	);
 };
 
-interface StatsItemProps extends HTMLAttributes<HTMLDivElement> {
+type StatsItemProps = React.ComponentProps<"div"> & {
 	label: string;
-	value: ReactNode;
-}
+	value: React.ReactNode;
+};
 
-export const StatsItem: FC<StatsItemProps> = ({
+export const StatsItem: React.FC<StatsItemProps> = ({
 	label,
 	value,
 	className,

@@ -1,21 +1,21 @@
 import { cn } from "cn";
 import { MoonIcon, SunIcon } from "lucide-react";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import { Badge } from "#/components/Badge/Badge";
 import type { ConcreteThemeName } from "#/theme";
 import { ThemePreview } from "./ThemePreview";
 import { ThemeSwatch } from "./ThemeSwatch";
 import { SYNC_MODE_THEMES, THEME_COPY } from "./themeCopy";
 
-interface SyncModeSectionProps {
+type SyncModeSectionProps = {
 	light: ConcreteThemeName;
 	dark: ConcreteThemeName;
 	activeScheme: "dark" | "light"; // The OS color scheme currently in effect
 	namePrefix?: string;
 	onSelect: (scheme: "light" | "dark", theme: ConcreteThemeName) => void;
-}
+};
 
-export const SyncModeSection: FC<SyncModeSectionProps> = ({
+export const SyncModeSection: React.FC<SyncModeSectionProps> = ({
 	light,
 	dark,
 	activeScheme,
@@ -44,15 +44,15 @@ export const SyncModeSection: FC<SyncModeSectionProps> = ({
 	);
 };
 
-interface SyncCardProps {
+type SyncCardProps = {
 	scheme: "light" | "dark";
 	selected: ConcreteThemeName;
 	active: boolean;
 	name: string;
 	onSelect: (theme: ConcreteThemeName) => void;
-}
+};
 
-const SyncCard: FC<SyncCardProps> = ({
+const SyncCard: React.FC<SyncCardProps> = ({
 	scheme,
 	selected,
 	active,
@@ -73,7 +73,7 @@ const SyncCard: FC<SyncCardProps> = ({
 	return (
 		<div
 			className={cn(
-				"flex flex-col gap-4 rounded-md border border-solid border-border p-4",
+				"flex flex-col gap-4 rounded-md border p-4",
 				active && "ring-2 ring-content-link",
 			)}
 		>
@@ -94,7 +94,7 @@ const SyncCard: FC<SyncCardProps> = ({
 				size="lg"
 				label={THEME_COPY[displayedTheme].title}
 			/>
-			<fieldset className="m-0 min-w-0 border-0 p-0">
+			<fieldset className="min-w-0">
 				<legend className="sr-only">{`${title} options`}</legend>
 				<div className="flex flex-wrap items-center gap-3">
 					{SYNC_MODE_THEMES.map((theme) => (

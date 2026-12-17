@@ -14,6 +14,12 @@ export const RBACResourceActions: Partial<
 		read: "read AI Gateway keys",
 		update: "update an AI Gateway key",
 	},
+	ai_model_config: {
+		create: "create an AI Governance model",
+		delete: "delete an AI Governance model",
+		read: "read AI Governance models and their configuration",
+		update: "update an AI Governance model and its configuration",
+	},
 	ai_model_price: {
 		read: "read AI model prices",
 		update: "update AI model prices",
@@ -21,7 +27,8 @@ export const RBACResourceActions: Partial<
 	ai_provider: {
 		create: "create an AI provider",
 		delete: "delete an AI provider",
-		read: "read AI provider configuration",
+		read: "read AI provider metadata, never the configuration",
+		read_secret: "read AI provider configuration and keys",
 		update: "update an AI provider",
 	},
 	ai_seat: {
@@ -37,7 +44,7 @@ export const RBACResourceActions: Partial<
 		create: "create an api key",
 		delete: "delete an api key",
 		read: "read api key details (secrets are not stored)",
-		update: "update an api key, eg expires",
+		update: "update an api key, for example its expiry",
 	},
 	assign_org_role: {
 		assign: "assign org scoped roles",
@@ -73,12 +80,31 @@ export const RBACResourceActions: Partial<
 		share: "share a chat with other users or groups",
 		update: "update chat title or settings",
 	},
+	chat_automation: {
+		create: "create a new chat automation",
+		delete: "delete a chat automation",
+		read: "read chat automations",
+		run: "run a chat automation now",
+		update: "update, enable or disable a chat automation",
+	},
 	chat_model_config: {
 		create: "create a new chat model config",
 		delete: "delete a chat model config",
 		read: "read chat model configs",
 		share: "share a chat model config with other users or groups",
 		update: "update a chat model config",
+	},
+	chat_project: {
+		create: "create a new chat project",
+		delete: "delete a chat project",
+		read: "read chat projects",
+		share: "share a chat project with other users or groups",
+		update: "update a chat project",
+	},
+	chat_project_memory: {
+		create: "create a chat project memory",
+		delete: "delete a chat project memory",
+		read: "read chat project memories",
 	},
 	connection_log: {
 		read: "read connection logs",
@@ -90,12 +116,16 @@ export const RBACResourceActions: Partial<
 		read: "read crypto keys",
 		update: "update crypto keys",
 	},
+	database_migration_attempt: {
+		read: "read database migration attempts",
+		update: "upsert database migration attempts",
+	},
 	debug_info: {
 		read: "access to debug routes",
 	},
 	deployment_config: {
 		read: "read deployment config",
-		update: "updating health information",
+		update: "update deployment config",
 	},
 	deployment_stats: {
 		read: "read deployment stats",
@@ -177,6 +207,13 @@ export const RBACResourceActions: Partial<
 		read: "read member",
 		update: "update an organization member",
 	},
+	organization_skill: {
+		create: "create an organization skill",
+		delete: "delete an organization skill",
+		read: "read organization skill metadata and content",
+		share: "share an organization skill with other users or groups",
+		update: "update an organization skill",
+	},
 	prebuilt_workspace: {
 		delete: "delete prebuilt workspace",
 		update: "update prebuilt workspace settings",
@@ -254,8 +291,8 @@ export const RBACResourceActions: Partial<
 		read: "read workspace data to view on the UI",
 		share: "share a workspace with other users or groups",
 		ssh: "ssh into a given workspace",
-		start: "allows starting a workspace",
-		stop: "allows stopping a workspace",
+		start: "start a workspace",
+		stop: "stop a workspace",
 		update: "edit workspace settings (scheduling, permissions, parameters)",
 		update_agent: "update an existing workspace agent",
 	},
@@ -282,8 +319,8 @@ export const RBACResourceActions: Partial<
 		read: "read workspace data to view on the UI",
 		share: "share a workspace with other users or groups",
 		ssh: "ssh into a given workspace",
-		start: "allows starting a workspace",
-		stop: "allows stopping a workspace",
+		start: "start a workspace",
+		stop: "stop a workspace",
 		update: "edit workspace settings (scheduling, permissions, parameters)",
 		update_agent: "update an existing workspace agent",
 	},
@@ -292,5 +329,12 @@ export const RBACResourceActions: Partial<
 		delete: "delete a workspace proxy",
 		read: "read and use a workspace proxy",
 		update: "update a workspace proxy",
+	},
+	workspace_secret: {
+		create: "set a workspace secret on a workspace build",
+		read: "read workspace secret metadata, never the value",
+		read_secret:
+			"read decrypted workspace secret values, granted only to the workspace secret manager actor",
+		update: "clear or re-encrypt workspace secret values",
 	},
 };

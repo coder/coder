@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import {
 	type ProvisionerKeyDaemons,
 	ProvisionerKeyIDBuiltIn,
@@ -34,15 +33,15 @@ const HIDDEN_PROVISIONER_KEYS = [
 	ProvisionerKeyIDPSK,
 ];
 
-interface OrganizationProvisionerKeysPageViewProps {
+type OrganizationProvisionerKeysPageViewProps = {
 	showPaywall: boolean | undefined;
 	provisionerKeyDaemons: ProvisionerKeyDaemons[] | undefined;
 	error: unknown;
 	permissions: Permissions;
 	onRetry: () => void;
-}
+};
 
-export const OrganizationProvisionerKeysPageView: FC<
+export const OrganizationProvisionerKeysPageView: React.FC<
 	OrganizationProvisionerKeysPageViewProps
 > = ({ showPaywall, provisionerKeyDaemons, error, permissions, onRetry }) => {
 	const filteredProvisionerKeyDaemons = provisionerKeyDaemons?.filter(
@@ -52,7 +51,7 @@ export const OrganizationProvisionerKeysPageView: FC<
 	return (
 		<section className="w-full max-w-(--breakpoint-2xl) pb-10">
 			<SettingsHeader>
-				<SettingsHeaderTitle>Provisioner Keys</SettingsHeaderTitle>
+				<SettingsHeaderTitle>Provisioner keys</SettingsHeaderTitle>
 				<SettingsHeaderDescription>
 					Manage provisioner keys used to authenticate provisioner instances.{" "}
 					<SettingsHeaderDocsLink href={docs("/admin/provisioners")} />
@@ -78,7 +77,7 @@ export const OrganizationProvisionerKeysPageView: FC<
 						<TableRow>
 							<TableHead>Name</TableHead>
 							<TableHead>Tags</TableHead>
-							<TableHead>Active Provisioners</TableHead>
+							<TableHead>Active provisioners</TableHead>
 							<TableHead>Created</TableHead>
 						</TableRow>
 					</TableHeader>

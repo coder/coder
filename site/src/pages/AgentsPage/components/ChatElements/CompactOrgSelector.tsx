@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import type { Organization } from "#/api/typesGenerated";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Avatar } from "#/components/Avatar/Avatar";
@@ -18,17 +18,17 @@ import {
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
 
-interface CompactOrgSelectorProps {
+type CompactOrgSelectorProps = {
 	value: Organization | null;
-	onChange?: (organization: Organization) => void;
+	onChange: (organization: Organization) => void;
 	options: readonly Organization[];
 	disabled?: boolean;
 	className?: string;
 	dropdownSide?: "top" | "bottom" | "left" | "right";
 	dropdownAlign?: "start" | "center" | "end";
-}
+};
 
-export const CompactOrgSelector: FC<CompactOrgSelectorProps> = ({
+export const CompactOrgSelector: React.FC<CompactOrgSelectorProps> = ({
 	value,
 	onChange,
 	options,
@@ -62,10 +62,9 @@ export const CompactOrgSelector: FC<CompactOrgSelectorProps> = ({
 					{value ? (
 						<>
 							<Avatar
-								size="sm"
+								size="xs"
 								src={value.icon}
 								fallback={value.display_name || value.name}
-								className="size-3.5! border-0"
 							/>
 							<span className="truncate">
 								{value.display_name || value.name}
@@ -85,7 +84,7 @@ export const CompactOrgSelector: FC<CompactOrgSelectorProps> = ({
 				align={dropdownAlign}
 				className="mobile-full-width-dropdown mobile-full-width-dropdown-bottom w-64 p-0"
 			>
-				<Command loop>
+				<Command loop label="Find organization">
 					<CommandInput placeholder="Find organization…" className="text-xs" />
 					<CommandList>
 						<CommandEmpty className="text-xs">
@@ -97,8 +96,9 @@ export const CompactOrgSelector: FC<CompactOrgSelectorProps> = ({
 									className="text-xs font-normal"
 									key={org.id}
 									value={`${org.display_name} ${org.name}`}
+									aria-selected={value?.id === org.id}
 									onSelect={() => {
-										onChange?.(org);
+										onChange(org);
 										setOpen(false);
 									}}
 								>
@@ -108,10 +108,9 @@ export const CompactOrgSelector: FC<CompactOrgSelectorProps> = ({
 										// the option's accessible name once they render, making
 										// name queries and screen-reader output timing-dependent.
 										aria-hidden
-										size="sm"
+										size="xs"
 										src={org.icon}
 										fallback={org.display_name || org.name}
-										className="size-3.5! border-0"
 									/>
 									<span className="truncate">
 										{org.display_name || org.name}

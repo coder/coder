@@ -8,7 +8,7 @@ import {
 	ShareIcon,
 	XIcon,
 } from "lucide-react";
-import { type FC, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useMutation } from "react-query";
 import * as Yup from "yup";
 import {
@@ -39,6 +39,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
+import { SearchField } from "#/components/SearchField/SearchField";
 import {
 	Select,
 	SelectContent,
@@ -62,14 +63,14 @@ import {
 	saveWorkspaceListeningPortsProtocol,
 } from "#/utils/portForward";
 
-interface PortForwardButtonProps {
+type PortForwardButtonProps = {
 	host: string;
 	workspace: Workspace;
 	agent: WorkspaceAgent;
 	template: Template;
-}
+};
 
-export const PortForwardButton: FC<PortForwardButtonProps> = ({
+export const PortForwardButton: React.FC<PortForwardButtonProps> = ({
 	host,
 	workspace,
 	template,
@@ -88,7 +89,7 @@ export const PortForwardButton: FC<PortForwardButtonProps> = ({
 			<PopoverTrigger asChild>
 				<Button disabled={!listeningPorts} size="sm" variant="subtle">
 					<Spinner loading={!listeningPorts}>
-						<span className="text-xs font-medium h-5 min-w-5 px-1 rounded-full flex items-center justify-center bg-surface-tertiary">
+						<span className="text-xs h-5 min-w-5 px-1 rounded-full flex items-center justify-center bg-surface-tertiary">
 							{listeningPorts?.length}
 						</span>
 					</Spinner>
@@ -98,7 +99,7 @@ export const PortForwardButton: FC<PortForwardButtonProps> = ({
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="p-0 w-[404px] mt-1 text-content-secondary bg-surface-secondary border-surface-quaternary"
+				className="p-0 w-101 mt-1 text-content-secondary bg-surface-secondary border-surface-quaternary"
 			>
 				<PortForwardPopoverView
 					host={host}
@@ -124,13 +125,26 @@ type OpenPortFormValues = {
 	share_level: WorkspaceAgentPortShareLevel;
 };
 
+// Port range accepted by coderd for port shares and forwards.
+const MIN_PORT = 9;
+const MAX_PORT = 65535;
+
+// Number() rejects trailing text such as "8080abc" that parseInt would accept,
+// keeping the Connect button in step with the list filter.
+const parsePort = (value: string): number | undefined => {
+	const port = Number(value);
+	return Number.isInteger(port) && port >= MIN_PORT && port <= MAX_PORT
+		? port
+		: undefined;
+};
+
 const openPortSchema = () =>
 	Yup.object({
-		port: Yup.number().required().min(9).max(65535),
+		port: Yup.number().required().min(MIN_PORT).max(MAX_PORT),
 		share_level: Yup.string().required().oneOf(WorkspaceAgentPortShareLevels),
 	});
 
-interface PortForwardPopoverViewProps {
+type PortForwardPopoverViewProps = {
 	host: string;
 	workspace: Workspace;
 	agent: WorkspaceAgent;
@@ -139,7 +153,7 @@ interface PortForwardPopoverViewProps {
 	listeningPorts: readonly WorkspaceAgentListeningPort[];
 	portSharingControlsEnabled: boolean;
 	refetchSharedPorts: () => void;
-}
+};
 
 const isPortShareProtocol = (
 	value: string,
@@ -154,7 +168,27 @@ const isPortShareLevel = (
 const isListeningPortProtocol = (value: string): value is "http" | "https" =>
 	value === "http" || value === "https";
 
-export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
+type ShareLevelOptionsProps = {
+	canShareAuthenticated: boolean;
+	canSharePublic: boolean;
+};
+
+const ShareLevelOptions: React.FC<ShareLevelOptionsProps> = ({
+	canShareAuthenticated,
+	canSharePublic,
+}) => (
+	<>
+		<SelectItem value="organization">Organization</SelectItem>
+		<SelectItem value="authenticated" disabled={!canShareAuthenticated}>
+			Authenticated
+		</SelectItem>
+		<SelectItem value="public" disabled={!canSharePublic}>
+			Public
+		</SelectItem>
+	</>
+);
+
+export const PortForwardPopoverView: React.FC<PortForwardPopoverViewProps> = ({
 	host,
 	workspace,
 	agent,
@@ -167,8 +201,14 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 	const [listeningPortProtocol, setListeningPortProtocol] = useState(
 		getWorkspaceListeningPortsProtocol(workspace.id),
 	);
+	const [portQuery, setPortQuery] = useState("");
+	const listeningPortsTitleId = useId();
+	const sharedPortsTitleId = useId();
+	const listeningPortProtocolFieldId = useId();
+	const portQueryFieldId = useId();
 	const protocolFieldId = useId();
 	const shareLevelFieldId = useId();
+	const shareLevelRestrictionId = useId();
 
 	const upsertSharedPortMutation = useMutation({
 		...upsertWorkspacePortShare(workspace.id),
@@ -213,9 +253,13 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 
 	// usePortsData already filters shared ports down to this agent, so only
 	// hide listening ports that are also shared.
-	const filteredListeningPorts = listeningPorts.filter((port) =>
+	const unsharedListeningPorts = listeningPorts.filter((port) =>
 		sharedPorts.every((sharedPort) => sharedPort.port !== port.port),
 	);
+	const filteredListeningPorts = unsharedListeningPorts.filter((port) =>
+		port.port.toString().includes(portQuery),
+	);
+	const typedPort = parsePort(portQuery);
 	// only disable the form if shared port controls are entitled and the template doesn't allow sharing ports
 	const canSharePorts = !(
 		portSharingControlsEnabled && template.max_port_share_level === "owner"
@@ -226,57 +270,58 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 		canSharePorts &&
 		(template.max_port_share_level === "authenticated" || canSharePortsPublic);
 
+	let shareLevelRestriction: string | undefined;
+	if (!canSharePortsAuthenticated) {
+		shareLevelRestriction =
+			"This workspace template does not allow sharing ports outside of its organization.";
+	} else if (!canSharePortsPublic) {
+		shareLevelRestriction =
+			"This workspace template does not allow sharing ports publicly.";
+	}
+	const shareLevelDescribedBy = shareLevelRestriction
+		? shareLevelRestrictionId
+		: undefined;
+
 	const defaultShareLevel =
 		template.max_port_share_level === "organization"
 			? "organization"
 			: "authenticated";
 
-	const renderShareLevelOptions = () => (
-		<>
-			<SelectItem value="organization">Organization</SelectItem>
-			{canSharePortsAuthenticated ? (
-				<SelectItem value="authenticated">Authenticated</SelectItem>
-			) : (
-				<SelectItem
-					value="authenticated"
-					disabled
-					title="This workspace template does not allow sharing ports outside of its organization."
-				>
-					Authenticated
-				</SelectItem>
-			)}
-			{canSharePortsPublic ? (
-				<SelectItem value="public">Public</SelectItem>
-			) : (
-				<SelectItem
-					value="public"
-					disabled
-					title="This workspace template does not allow sharing ports publicly."
-				>
-					Public
-				</SelectItem>
-			)}
-		</>
-	);
+	let emptyListMessage: string | undefined;
+	if (unsharedListeningPorts.length === 0) {
+		emptyListMessage = "No open ports were detected.";
+	} else if (filteredListeningPorts.length === 0) {
+		emptyListMessage =
+			typedPort !== undefined
+				? `No listening port matches "${portQuery}". Connect to it anyway if it is not detected yet.`
+				: `No listening port matches "${portQuery}". Enter a port from ${MIN_PORT} to ${MAX_PORT} to connect.`;
+	}
 
 	return (
 		<>
-			<div className="max-h-80 overflow-y-auto">
-				<div className="flex flex-col p-5">
-					<div className="flex flex-row justify-between items-start">
-						<HelpPopoverTitle>Listening Ports</HelpPopoverTitle>
-						<HelpPopoverLink
-							href={docs("/admin/networking/port-forwarding#dashboard")}
-						>
-							Learn more
-						</HelpPopoverLink>
-					</div>
-					<div className="flex flex-col gap-1">
-						<HelpPopoverText>
-							The listening ports are exclusively accessible to you. Selecting
-							HTTP/S will change the protocol for all listening ports.
-						</HelpPopoverText>
-						<div className="flex flex-row gap-2 pb-2">
+			<div className="flex flex-col p-5">
+				<div className="flex justify-between items-start">
+					<HelpPopoverTitle id={listeningPortsTitleId}>
+						Listening ports
+					</HelpPopoverTitle>
+					<HelpPopoverLink
+						href={docs("/admin/networking/port-forwarding#dashboard")}
+					>
+						Learn more
+					</HelpPopoverLink>
+				</div>
+				<div className="flex flex-col gap-1">
+					<HelpPopoverText>
+						The listening ports are exclusively accessible to you. Selecting
+						HTTP/S will change the protocol for all listening ports.
+					</HelpPopoverText>
+					<div
+						role="group"
+						aria-labelledby={listeningPortsTitleId}
+						className="mt-2 flex items-end gap-2 pb-2"
+					>
+						<div className="flex flex-col gap-2">
+							<Label htmlFor={listeningPortProtocolFieldId}>Protocol</Label>
 							<Select
 								value={listeningPortProtocol}
 								onValueChange={(value) => {
@@ -288,8 +333,8 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 								}}
 							>
 								<SelectTrigger
-									aria-label="Listening port protocol"
-									className="h-[34px] min-w-[100px] mt-2 w-auto"
+									id={listeningPortProtocolFieldId}
+									className="h-9 min-w-25 w-auto"
 								>
 									<SelectValue />
 								</SelectTrigger>
@@ -298,118 +343,111 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 									<SelectItem value="https">HTTPS</SelectItem>
 								</SelectContent>
 							</Select>
-							<form
-								className="mt-2 flex w-full items-center rounded border border-solid border-border focus-within:border-content-link"
-								onSubmit={(e) => {
-									e.preventDefault();
-									const formData = new FormData(e.currentTarget);
-									const port = Number(formData.get("portNumber"));
-									const url = portForwardURL(
+						</div>
+						<form
+							className="flex flex-1 items-end gap-2"
+							onSubmit={(event) => {
+								event.preventDefault();
+								if (typedPort === undefined) {
+									return;
+								}
+								window.open(
+									portForwardURL(
 										host,
-										port,
+										typedPort,
 										agent.name,
 										workspace.name,
 										workspace.owner_name,
 										listeningPortProtocol,
-									);
-									window.open(url, "_blank");
-								}}
-							>
-								<input
-									aria-label="Port number"
-									name="portNumber"
-									type="number"
-									placeholder="Connect to port..."
-									min={9}
-									max={65535}
-									required
-									className="block h-[34px] w-full border-0 bg-transparent px-3 text-sm text-content-primary outline-hidden [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+									),
+									"_blank",
+								);
+							}}
+						>
+							<div className="flex flex-1 flex-col gap-2">
+								<Label htmlFor={portQueryFieldId}>Port</Label>
+								<SearchField
+									id={portQueryFieldId}
+									className="h-9 [&_input]:h-9"
+									value={portQuery}
+									onChange={(query) => setPortQuery(query.trim())}
+									placeholder="Filter ports..."
 								/>
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<Button type="submit" size="icon" variant="subtle">
-											<ExternalLinkIcon />
-											<span className="sr-only">Connect to port</span>
-										</Button>
-									</TooltipTrigger>
-									<TooltipContent disablePortal>Connect to port</TooltipContent>
-								</Tooltip>
-							</form>
-						</div>
-					</div>
-					{filteredListeningPorts.length === 0 && (
-						<HelpPopoverText className="text-content-secondary pt-5 pb-2.5 text-center">
-							No open ports were detected.
-						</HelpPopoverText>
-					)}
-					{filteredListeningPorts.map((port) => {
-						const url = portForwardURL(
-							host,
-							port.port,
-							agent.name,
-							workspace.name,
-							workspace.owner_name,
-							listeningPortProtocol,
-						);
-						const label =
-							port.process_name !== "" ? port.process_name : port.port;
-						return (
-							<div
-								key={port.port}
-								className="flex flex-row items-center justify-between"
-							>
-								<div className="flex flex-row gap-3">
-									<a
-										className="flex min-w-20 items-center gap-2 py-2 text-sm font-medium text-content-primary no-underline hover:underline"
-										href={url}
-										target="_blank"
-										rel="noreferrer"
-									>
-										<RadioIcon className="size-icon-sm" />
-										{port.port}
-									</a>
-									<a
-										className="flex min-w-20 items-center gap-2 py-2 text-sm font-medium text-content-primary no-underline hover:underline"
-										href={url}
-										target="_blank"
-										rel="noreferrer"
-									>
-										{label}
-									</a>
-								</div>
-								<div className="flex flex-row gap-2 justify-end items-center">
-									{canSharePorts && (
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<Button
-													size="icon"
-													variant="subtle"
-													onClick={() => {
-														upsertSharedPortMutation.mutate({
-															agent_name: agent.name,
-															port: port.port,
-															protocol: listeningPortProtocol,
-															share_level: defaultShareLevel,
-														});
-													}}
-												>
-													<ShareIcon />
-													<span className="sr-only">Share</span>
-												</Button>
-											</TooltipTrigger>
-											<TooltipContent disablePortal>
-												Share this port
-											</TooltipContent>
-										</Tooltip>
-									)}
-								</div>
 							</div>
-						);
-					})}
+							<Button
+								type="submit"
+								size="sm"
+								variant="outline"
+								disabled={typedPort === undefined}
+							>
+								<ExternalLinkIcon />
+								Connect
+							</Button>
+						</form>
+					</div>
 				</div>
+				{emptyListMessage && (
+					<HelpPopoverText className="text-content-secondary pt-5 pb-2.5 text-center">
+						{emptyListMessage}
+					</HelpPopoverText>
+				)}
+				{filteredListeningPorts.map((port) => {
+					const url = portForwardURL(
+						host,
+						port.port,
+						agent.name,
+						workspace.name,
+						workspace.owner_name,
+						listeningPortProtocol,
+					);
+					return (
+						<div key={port.port} className="flex items-center justify-between">
+							<a
+								className="flex items-center gap-3 py-2 text-sm text-content-primary no-underline hover:underline"
+								href={url}
+								target="_blank"
+								rel="noreferrer"
+							>
+								<span className="flex min-w-20 items-center gap-2">
+									<RadioIcon className="size-icon-sm" />
+									{port.port}
+								</span>{" "}
+								{port.process_name}
+							</a>
+							<div className="flex gap-2 justify-end items-center">
+								{canSharePorts && (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<Button
+												size="icon"
+												variant="subtle"
+												onClick={() => {
+													upsertSharedPortMutation.mutate({
+														agent_name: agent.name,
+														port: port.port,
+														protocol: listeningPortProtocol,
+														share_level: defaultShareLevel,
+													});
+												}}
+											>
+												<ShareIcon />
+												<span className="sr-only">Share port {port.port}</span>
+											</Button>
+										</TooltipTrigger>
+										<TooltipContent disablePortal>
+											Share this port
+										</TooltipContent>
+									</Tooltip>
+								)}
+							</div>
+						</div>
+					);
+				})}
 			</div>
-			<div className="p-5 border-0 border-t border-solid border-border">
-				<HelpPopoverTitle>Shared Ports</HelpPopoverTitle>
+			<div className="p-5 border-t">
+				<HelpPopoverTitle id={sharedPortsTitleId}>
+					Shared ports
+				</HelpPopoverTitle>
 				<HelpPopoverText>
 					{canSharePorts
 						? "Ports can be shared with organization members, other Coder users, or with the public."
@@ -430,10 +468,10 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 							return (
 								<div
 									key={share.port}
-									className="flex flex-row justify-between items-center"
+									className="flex justify-between items-center"
 								>
 									<a
-										className="flex min-w-20 items-center gap-2 py-2 text-sm font-medium text-content-primary no-underline hover:underline"
+										className="flex min-w-20 items-center gap-2 py-2 text-sm text-content-primary no-underline hover:underline"
 										href={url}
 										target="_blank"
 										rel="noreferrer"
@@ -473,7 +511,7 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 										</SelectContent>
 									</Select>
 
-									<div className="flex flex-row justify-end">
+									<div className="flex justify-end">
 										<Select
 											value={share.share_level}
 											onValueChange={(value) => {
@@ -490,16 +528,22 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 										>
 											<SelectTrigger
 												aria-label={`Sharing level for port ${share.port}`}
+												aria-describedby={shareLevelDescribedBy}
 												className="h-8 min-w-35 w-auto border-0 shadow-none focus:ring-0"
 											>
 												<SelectValue />
 											</SelectTrigger>
-											<SelectContent>{renderShareLevelOptions()}</SelectContent>
+											<SelectContent>
+												<ShareLevelOptions
+													canShareAuthenticated={canSharePortsAuthenticated}
+													canSharePublic={canSharePortsPublic}
+												/>
+											</SelectContent>
 										</Select>
 										<Button
 											size="icon"
 											variant="subtle"
-											aria-label="Delete shared port"
+											aria-label={`Delete shared port ${share.port}`}
 											onClick={() => {
 												deleteSharedPortMutation.mutate({
 													agent_name: agent.name,
@@ -514,14 +558,18 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 							);
 						})}
 						<form onSubmit={form.handleSubmit}>
-							<div className="mt-4 flex flex-col gap-4 justify-end">
+							<div
+								role="group"
+								aria-labelledby={sharedPortsTitleId}
+								className="mt-4 flex flex-col gap-4 justify-end"
+							>
 								<FormField
 									field={getFieldHelpers("port")}
 									label="Port"
 									disabled={isSubmitting}
 									type="number"
-									min={9}
-									max={65535}
+									min={MIN_PORT}
+									max={MAX_PORT}
 								/>
 								<div className="flex flex-col gap-2">
 									<Label htmlFor={protocolFieldId}>Protocol</Label>
@@ -553,7 +601,7 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 									</Select>
 								</div>
 								<div className="flex flex-col gap-2">
-									<Label htmlFor={shareLevelFieldId}>Sharing Level</Label>
+									<Label htmlFor={shareLevelFieldId}>Sharing level</Label>
 									<Select
 										value={form.values.share_level}
 										onValueChange={(value) => {
@@ -566,7 +614,8 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 									>
 										<SelectTrigger
 											id={shareLevelFieldId}
-											aria-label="Sharing Level"
+											aria-label="Sharing level"
+											aria-describedby={shareLevelDescribedBy}
 											aria-invalid={shareLevelField.error}
 											className={
 												shareLevelField.error
@@ -576,12 +625,25 @@ export const PortForwardPopoverView: FC<PortForwardPopoverViewProps> = ({
 										>
 											<SelectValue />
 										</SelectTrigger>
-										<SelectContent>{renderShareLevelOptions()}</SelectContent>
+										<SelectContent>
+											<ShareLevelOptions
+												canShareAuthenticated={canSharePortsAuthenticated}
+												canSharePublic={canSharePortsPublic}
+											/>
+										</SelectContent>
 									</Select>
+									{shareLevelRestriction && (
+										<span
+											id={shareLevelRestrictionId}
+											className="text-xs text-content-secondary"
+										>
+											{shareLevelRestriction}
+										</span>
+									)}
 								</div>
 								<Button type="submit" disabled={!form.isValid || isSubmitting}>
 									<Spinner loading={isSubmitting} />
-									Share Port
+									Share port
 								</Button>
 							</div>
 						</form>

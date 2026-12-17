@@ -1,5 +1,4 @@
 import { CheckIcon, RedoIcon } from "lucide-react";
-import type { FC } from "react";
 import type { TemplateVersionExternalAuth } from "#/api/typesGenerated";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
@@ -11,7 +10,7 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 
-interface ExternalAuthButtonProps {
+type ExternalAuthButtonProps = {
 	auth: TemplateVersionExternalAuth;
 	displayRetry: boolean;
 	isLoading: boolean;
@@ -22,9 +21,9 @@ interface ExternalAuthButtonProps {
 	 * workspace for someone else should just be shown the status.
 	 */
 	canAuthenticate?: boolean;
-}
+};
 
-export const ExternalAuthButton: FC<ExternalAuthButtonProps> = ({
+export const ExternalAuthButton: React.FC<ExternalAuthButtonProps> = ({
 	auth,
 	displayRetry,
 	isLoading,
@@ -33,8 +32,8 @@ export const ExternalAuthButton: FC<ExternalAuthButtonProps> = ({
 	canAuthenticate = true,
 }) => {
 	return (
-		<div className="flex items-center gap-2 border border-border border-solid rounded-md p-3 justify-between">
-			<span className="flex flex-row items-center gap-2">
+		<div className="flex items-center gap-2 border rounded-md p-3 justify-between">
+			<span className="flex items-center gap-2">
 				{auth.display_icon && (
 					<ExternalImage
 						className="size-5"
@@ -50,7 +49,7 @@ export const ExternalAuthButton: FC<ExternalAuthButtonProps> = ({
 				)}
 			</span>
 
-			<span className="flex flex-row items-center gap-2">
+			<span className="flex items-center gap-2">
 				{auth.authenticated ? (
 					<>
 						<CheckIcon className="size-4 text-content-success" />

@@ -1,4 +1,4 @@
-import { type FC, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "react-query";
 import { richParameters } from "#/api/queries/templates";
 import type { TemplateVersionParameter, Workspace } from "#/api/typesGenerated";
@@ -19,13 +19,13 @@ import {
 } from "#/components/Popover/Popover";
 import { docs } from "#/utils/docs";
 
-interface BuildParametersPopoverProps {
+type BuildParametersPopoverProps = {
 	workspace: Workspace;
 	disabled?: boolean;
 	label: string;
-}
+};
 
-export const BuildParametersPopover: FC<BuildParametersPopoverProps> = ({
+export const BuildParametersPopover: React.FC<BuildParametersPopoverProps> = ({
 	workspace,
 	disabled,
 	label,
@@ -53,7 +53,7 @@ export const BuildParametersPopover: FC<BuildParametersPopoverProps> = ({
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="bg-surface-secondary border-surface-quaternary w-[304px]"
+				className="bg-surface-secondary border-surface-quaternary w-76"
 			>
 				<BuildParametersPopoverContent
 					workspace={workspace}
@@ -64,15 +64,14 @@ export const BuildParametersPopover: FC<BuildParametersPopoverProps> = ({
 	);
 };
 
-interface BuildParametersPopoverContentProps {
+type BuildParametersPopoverContentProps = {
 	workspace: Workspace;
 	ephemeralParameters: TemplateVersionParameter[] | undefined;
-}
+};
 
-const BuildParametersPopoverContent: FC<BuildParametersPopoverContentProps> = ({
-	workspace,
-	ephemeralParameters,
-}) => {
+const BuildParametersPopoverContent: React.FC<
+	BuildParametersPopoverContentProps
+> = ({ workspace, ephemeralParameters }) => {
 	if (!ephemeralParameters) {
 		return <Loader />;
 	}
@@ -80,14 +79,14 @@ const BuildParametersPopoverContent: FC<BuildParametersPopoverContentProps> = ({
 	if (ephemeralParameters.length === 0) {
 		return (
 			<div className="p-5 text-content-secondary">
-				<HelpPopoverTitle>Build Options</HelpPopoverTitle>
+				<HelpPopoverTitle>Build options</HelpPopoverTitle>
 				<HelpPopoverText>
 					This template has no ephemeral build options.
 				</HelpPopoverText>
 				<HelpPopoverLinksGroup>
 					<HelpPopoverLink
 						href={docs(
-							"/admin/templates/extending-templates/parameters#ephemeral-parameters",
+							"/templates/extending-templates/parameters#ephemeral-parameters",
 						)}
 					>
 						Read the docs
@@ -106,7 +105,7 @@ const BuildParametersPopoverContent: FC<BuildParametersPopoverContentProps> = ({
 			</p>
 
 			<div>
-				<ul className="list-none pl-3 space-y-2">
+				<ul className="pl-3 space-y-2">
 					{ephemeralParameters.map((param) => (
 						<li key={param.name}>
 							<p className="text-content-primary m-0 font-bold">

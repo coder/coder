@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import { ChevronLeftIcon, CodeIcon, HashIcon } from "lucide-react";
-import type { FC } from "react";
 import { Link, useOutletContext, useParams } from "react-router";
 import type {
 	DERPNodeReport,
@@ -34,13 +33,13 @@ import {
 	StatusIcon,
 } from "./Content";
 
-interface NodeCheckRow {
+type NodeCheckRow = {
 	label: string;
 	description: string;
 	value: boolean | null;
-}
+};
 
-const DERPRegionPage: FC = () => {
+const DERPRegionPage: React.FC = () => {
 	const healthStatus = useOutletContext<HealthcheckReport>();
 	const params = useParams() as { regionId: string };
 	const regionId = Number(params.regionId);
@@ -106,12 +105,12 @@ const DERPRegionPage: FC = () => {
 									{region.RegionCode}
 								</Pill>
 							</TooltipTrigger>
-							<TooltipContent side="bottom">Region Code</TooltipContent>
+							<TooltipContent side="bottom">Region code</TooltipContent>
 						</Tooltip>
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<BooleanPill value={region.EmbeddedRelay}>
-									Embedded Relay
+									Embedded relay
 								</BooleanPill>
 							</TooltipTrigger>
 							<TooltipContent side="bottom">
@@ -139,24 +138,24 @@ const DERPRegionPage: FC = () => {
 					);
 					const checks: NodeCheckRow[] = [
 						{
-							label: "Exchange Messages",
+							label: "Exchange messages",
 							description:
 								"Whether DERP clients can relay messages through this node.",
 							value: report.can_exchange_messages,
 						},
 						{
-							label: "Direct HTTP Upgrade",
+							label: "Direct HTTP upgrade",
 							description:
 								"Whether the connection used a direct HTTP upgrade instead of falling back to WebSocket. Fallback may indicate the DERP upgrade header is being blocked.",
 							value: !report.uses_websocket,
 						},
 						{
-							label: "STUN Enabled",
+							label: "STUN enabled",
 							description: "Whether STUN is enabled on this node.",
 							value: report.stun.Enabled,
 						},
 						{
-							label: "STUN Reachable",
+							label: "STUN reachable",
 							description:
 								"Whether this node responded to a STUN request successfully.",
 							value: report.stun.CanSTUN,
@@ -165,7 +164,7 @@ const DERPRegionPage: FC = () => {
 					return (
 						<section
 							key={node.HostName}
-							className="border border-solid border-border rounded-lg overflow-hidden text-sm"
+							className="border rounded-lg overflow-hidden text-sm"
 						>
 							<header className="p-6 flex justify-between items-center">
 								<div>
@@ -173,8 +172,8 @@ const DERPRegionPage: FC = () => {
 										{node.HostName}
 									</h4>
 									<div className="flex items-center gap-2 text-content-secondary text-xs leading-tight mt-2">
-										<span>DERP Port: {node.DERPPort ?? "None"}</span>
-										<span>STUN Port: {node.STUNPort ?? "None"}</span>
+										<span>DERP port: {node.DERPPort ?? "None"}</span>
+										<span>STUN port: {node.STUNPort ?? "None"}</span>
 									</div>
 								</div>
 
@@ -208,14 +207,11 @@ const DERPRegionPage: FC = () => {
 									))}
 								</TableBody>
 							</Table>
-							<Logs
-								lines={logs?.flat() ?? []}
-								className="border-0 border-t border-solid border-border"
-							/>
+							<Logs lines={logs?.flat() ?? []} className="border-t" />
 							{report.client_errs.length > 0 && (
 								<Logs
 									lines={report.client_errs.flat()}
-									className="border-0 border-t border-solid border-border bg-surface-destructive text-content-destructive"
+									className="border-t bg-surface-destructive text-content-destructive"
 								/>
 							)}
 						</section>
@@ -228,7 +224,7 @@ const DERPRegionPage: FC = () => {
 
 type StatusCircleProps = { background: string };
 
-const StatusCircle: FC<StatusCircleProps> = ({ background }) => {
+const StatusCircle: React.FC<StatusCircleProps> = ({ background }) => {
 	return (
 		<div className="flex items-center justify-center">
 			<div className={cn("size-2 rounded-full", background)} />

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -27,11 +28,14 @@ import (
 const insightsTimeLayout = time.RFC3339
 
 // @Summary Get deployment DAUs
+// @Description Returns the number of daily active users across the deployment for the last 60 days, one entry per day.
+// @Description Requires permission to read deployment configuration.
+// @Description Returns `404` when usage stats collection is turned off.
 // @ID get-deployment-daus
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Insights
-// @Param tz_offset query int true "Time-zone offset (e.g. -2)"
+// @Param tz_offset query int false "Offset from UTC in whole hours, such as `-2`, that sets where each day starts. The default, `0`, is UTC."
 // @Success 200 {object} codersdk.DAUsResponse
 // @Router /api/v2/insights/daus [get]
 func (api *API) deploymentDAUs(rw http.ResponseWriter, r *http.Request) {
@@ -98,13 +102,16 @@ func (api *API) returnDAUsInternal(rw http.ResponseWriter, r *http.Request, temp
 }
 
 // @Summary Get insights about user activity
+// @Description Returns how many seconds each user was active in workspaces between `start_time` and `end_time`, along with the templates that contributed.
+// @Description Requires permission to view insights for all templates, or, when you set `template_ids`, for each template you list.
+// @Description Returns `404` when usage stats collection is turned off.
 // @ID get-insights-about-user-activity
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Insights
-// @Param start_time query string true "Start time" format(date-time)
-// @Param end_time query string true "End time" format(date-time)
-// @Param template_ids query []string false "Template IDs" collectionFormat(csv)
+// @Param start_time query string true "Start of the report, as an RFC 3339 timestamp at 00:00:00 in its own time zone offset, such as `2026-10-01T00:00:00Z`. It can't be later than the end of the current hour." format(date-time)
+// @Param end_time query string true "End of the report, as an RFC 3339 timestamp that isn't before `start_time`. It must be at 00:00:00, or on the hour if it falls on the current day, and it can't be later than the end of the current hour." format(date-time)
+// @Param template_ids query []string false "Comma-separated list of template IDs to include. By default, the report covers all templates." collectionFormat(csv)
 // @Success 200 {object} codersdk.UserActivityInsightsResponse
 // @Router /api/v2/insights/user-activity [get]
 func (api *API) insightsUserActivity(rw http.ResponseWriter, r *http.Request) {
@@ -201,13 +208,16 @@ func (api *API) insightsUserActivity(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get insights about user latency
+// @Description Returns each user's workspace connection latency between `start_time` and `end_time`, as 50th and 95th percentile values in milliseconds.
+// @Description Requires permission to view insights for all templates, or, when you set `template_ids`, for each template you list.
+// @Description Returns `404` when usage stats collection is turned off.
 // @ID get-insights-about-user-latency
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Insights
-// @Param start_time query string true "Start time" format(date-time)
-// @Param end_time query string true "End time" format(date-time)
-// @Param template_ids query []string false "Template IDs" collectionFormat(csv)
+// @Param start_time query string true "Start of the report, as an RFC 3339 timestamp at 00:00:00 in its own time zone offset, such as `2026-10-01T00:00:00Z`. It can't be later than the end of the current hour." format(date-time)
+// @Param end_time query string true "End of the report, as an RFC 3339 timestamp that isn't before `start_time`. It must be at 00:00:00, or on the hour if it falls on the current day, and it can't be later than the end of the current hour." format(date-time)
+// @Param template_ids query []string false "Comma-separated list of template IDs to include. By default, the report covers all templates." collectionFormat(csv)
 // @Success 200 {object} codersdk.UserLatencyInsightsResponse
 // @Router /api/v2/insights/user-latency [get]
 func (api *API) insightsUserLatency(rw http.ResponseWriter, r *http.Request) {
@@ -294,12 +304,14 @@ func (api *API) insightsUserLatency(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get insights about user status counts
+// @Description Returns the number of users in each status on each of the last 60 days.
+// @Description Requires permission to read users.
 // @ID get-insights-about-user-status-counts
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Insights
-// @Param timezone query string false "IANA timezone name (e.g. America/St_Johns)"
-// @Param tz_offset query int false "Deprecated: Time-zone offset (e.g. -2). Use timezone instead."
+// @Param timezone query string false "IANA time zone name, such as `America/St_Johns`, that sets where each day starts. The default is `UTC`. Do not combine it with `tz_offset`."
+// @Param tz_offset query int false "Deprecated: Offset from UTC in whole hours, such as `-2`. Use `timezone` instead. Do not combine it with `timezone`."
 // @Success 200 {object} codersdk.GetUserStatusCountsResponse
 // @Router /api/v2/insights/user-status-counts [get]
 func (api *API) insightsUserStatusCounts(rw http.ResponseWriter, r *http.Request) {
@@ -387,14 +399,17 @@ func (api *API) insightsUserStatusCounts(rw http.ResponseWriter, r *http.Request
 }
 
 // @Summary Get insights about templates
+// @Description Returns usage insights for templates between `start_time` and `end_time`: active users, total usage time, app usage, and template parameter usage, plus active users for each `interval` when you set one.
+// @Description Requires permission to view insights for all templates, or, when you set `template_ids`, for each template you list.
+// @Description Returns `404` when usage stats collection is turned off.
 // @ID get-insights-about-templates
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Insights
-// @Param start_time query string true "Start time" format(date-time)
-// @Param end_time query string true "End time" format(date-time)
-// @Param interval query string true "Interval" enums(week,day)
-// @Param template_ids query []string false "Template IDs" collectionFormat(csv)
+// @Param start_time query string true "Start of the report, as an RFC 3339 timestamp at 00:00:00 in its own time zone offset, such as `2026-10-01T00:00:00Z`. It can't be later than the end of the current hour." format(date-time)
+// @Param end_time query string true "End of the report, as an RFC 3339 timestamp that isn't before `start_time`. It must be at 00:00:00, or on the hour if it falls on the current day, and it can't be later than the end of the current hour." format(date-time)
+// @Param interval query string false "Length of each period in `interval_reports`: `day` or `week`. With `week`, the last period must span at least 6 days. If you omit it, the response has no `interval_reports`." enums(week,day)
+// @Param template_ids query []string false "Comma-separated list of template IDs to include. By default, the report covers all templates." collectionFormat(csv)
 // @Success 200 {object} codersdk.TemplateInsightsResponse
 // @Router /api/v2/insights/templates [get]
 func (api *API) insightsTemplates(rw http.ResponseWriter, r *http.Request) {
@@ -436,7 +451,7 @@ func (api *API) insightsTemplates(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	var usage database.GetTemplateInsightsRow
-	var appUsage []database.GetTemplateAppInsightsRow
+	var templateAppUsage []database.GetTemplateAppInsightsRow
 	var dailyUsage []database.GetTemplateInsightsByIntervalRow
 	var parameterRows []database.GetTemplateParameterInsightsRow
 
@@ -468,9 +483,11 @@ func (api *API) insightsTemplates(rw http.ResponseWriter, r *http.Request) {
 
 		var err error
 		usage, err = api.Database.GetTemplateInsights(egCtx, database.GetTemplateInsightsParams{
-			StartTime:   startTime,
-			EndTime:     endTime,
-			TemplateIDs: templateIDs,
+			StartTime:           startTime,
+			EndTime:             endTime,
+			TemplateIDs:         templateIDs,
+			RegisteredAppNames:  slices.Sorted(maps.Keys(codersdk.SessionCountAppFamilies())),
+			MaxUnregisteredApps: codersdk.TemplateInsightsMaxUnregisteredApps,
 		})
 		if err != nil {
 			return xerrors.Errorf("get template insights: %w", err)
@@ -483,7 +500,7 @@ func (api *API) insightsTemplates(rw http.ResponseWriter, r *http.Request) {
 		}
 
 		var err error
-		appUsage, err = api.Database.GetTemplateAppInsights(egCtx, database.GetTemplateAppInsightsParams{
+		templateAppUsage, err = api.Database.GetTemplateAppInsights(egCtx, database.GetTemplateAppInsightsParams{
 			StartTime:   startTime,
 			EndTime:     endTime,
 			TemplateIDs: templateIDs,
@@ -540,13 +557,23 @@ func (api *API) insightsTemplates(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	if slices.Contains(sections, codersdk.TemplateInsightsSectionReport) {
+		appsUsage, err := convertTemplateInsightsApps(usage, templateAppUsage)
+		if err != nil {
+			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error converting template app insights.",
+				Detail:  err.Error(),
+			})
+			return
+		}
+
 		resp.Report = &codersdk.TemplateInsightsReport{
-			StartTime:       startTime,
-			EndTime:         endTime,
-			TemplateIDs:     usage.TemplateIDs,
-			ActiveUsers:     usage.ActiveUsers,
-			AppsUsage:       convertTemplateInsightsApps(usage, appUsage),
-			ParametersUsage: parametersUsage,
+			StartTime:         startTime,
+			EndTime:           endTime,
+			TemplateIDs:       usage.TemplateIDs,
+			ActiveUsers:       usage.ActiveUsers,
+			UsageTotalSeconds: usage.UsageTotalSeconds,
+			AppsUsage:         appsUsage,
+			ParametersUsage:   parametersUsage,
 		}
 	}
 
@@ -564,80 +591,53 @@ func (api *API) insightsTemplates(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, resp)
 }
 
-// convertTemplateInsightsApps builds the list of builtin apps and template apps
-// from the provided database rows, builtin apps are implicitly a part of all
-// templates.
-func convertTemplateInsightsApps(usage database.GetTemplateInsightsRow, appUsage []database.GetTemplateAppInsightsRow) []codersdk.TemplateAppUsage {
-	// Builtin apps.
-	apps := []codersdk.TemplateAppUsage{
-		{
-			TemplateIDs: usage.VscodeTemplateIds,
-			Type:        codersdk.TemplateAppsTypeBuiltin,
-			DisplayName: codersdk.TemplateBuiltinAppDisplayNameVSCode,
-			Slug:        "vscode",
-			Icon:        "/icon/code.svg",
-			Seconds:     usage.UsageVscodeSeconds,
-		},
-		{
-			TemplateIDs: usage.JetbrainsTemplateIds,
-			Type:        codersdk.TemplateAppsTypeBuiltin,
-			DisplayName: codersdk.TemplateBuiltinAppDisplayNameJetBrains,
-			Slug:        "jetbrains",
-			Icon:        "/icon/intellij.svg",
-			Seconds:     usage.UsageJetbrainsSeconds,
-		},
-		// TODO(mafredri): We could take Web Terminal usage from appUsage since
-		// that should be more accurate. The difference is that this reflects
-		// the rpty session as seen by the agent (can live past the connection),
-		// whereas appUsage reflects the lifetime of the client connection. The
-		// condition finding the corresponding app entry in appUsage is:
-		// !app.IsApp && app.AccessMethod == "terminal" && app.SlugOrPort == ""
-		{
-			TemplateIDs: usage.ReconnectingPtyTemplateIds,
-			Type:        codersdk.TemplateAppsTypeBuiltin,
-			DisplayName: codersdk.TemplateBuiltinAppDisplayNameWebTerminal,
-			Slug:        "reconnecting-pty",
-			Icon:        "/icon/terminal.svg",
-			Seconds:     usage.UsageReconnectingPtySeconds,
-		},
-		{
-			TemplateIDs: usage.SshTemplateIds,
-			Type:        codersdk.TemplateAppsTypeBuiltin,
-			DisplayName: codersdk.TemplateBuiltinAppDisplayNameSSH,
-			Slug:        "ssh",
-			Icon:        "/icon/terminal.svg",
-			Seconds:     usage.UsageSshSeconds,
-		},
-		{
-			TemplateIDs: usage.SftpTemplateIds,
-			Type:        codersdk.TemplateAppsTypeBuiltin,
-			DisplayName: codersdk.TemplateBuiltinAppDisplayNameSFTP,
-			Slug:        "sftp",
-			Icon:        "/icon/terminal.svg",
-			Seconds:     usage.UsageSftpSeconds,
-		},
+// convertTemplateInsightsApps lists each session app with usage, followed by
+// the template apps.
+func convertTemplateInsightsApps(usage database.GetTemplateInsightsRow, templateAppUsage []database.GetTemplateAppInsightsRow) ([]codersdk.TemplateAppUsage, error) {
+	sessionAppSeconds, err := codersdk.DecodeAppMap[int64](usage.SessionAppUsageSeconds)
+	if err != nil {
+		return nil, xerrors.Errorf("decode session app usage seconds: %w", err)
+	}
+	sessionAppTemplateIDs, err := codersdk.DecodeAppMap[[]uuid.UUID](usage.SessionAppTemplateIds)
+	if err != nil {
+		return nil, xerrors.Errorf("decode session app template ids: %w", err)
 	}
 
-	// Use a stable sort, similarly to how we would sort in the query, note that
-	// we don't sort in the query because order varies depending on the table
-	// collation.
-	//
-	// ORDER BY slug, display_name, icon
-	slices.SortFunc(appUsage, func(a, b database.GetTemplateAppInsightsRow) int {
-		if a.Slug != b.Slug {
-			return strings.Compare(a.Slug, b.Slug)
+	// TODO(mafredri): We could take Web Terminal usage from templateAppUsage since
+	// that should be more accurate. The difference is that this reflects
+	// the rpty session as seen by the agent (can live past the connection),
+	// whereas templateAppUsage reflects the lifetime of the client connection. The
+	// condition finding the corresponding app entry in templateAppUsage is:
+	// !app.IsApp && app.AccessMethod == "terminal" && app.SlugOrPort == ""
+	apps := make([]codersdk.TemplateAppUsage, 0, len(sessionAppSeconds)+len(templateAppUsage))
+	for _, appName := range slices.Sorted(maps.Keys(sessionAppSeconds)) {
+		displayName, icon, _ := codersdk.SessionAppPresentation(appName)
+		templateIDs := sessionAppTemplateIDs[appName]
+		if templateIDs == nil {
+			// Keep serializing an empty template list as [] instead of null.
+			templateIDs = []uuid.UUID{}
 		}
-		if a.DisplayName != b.DisplayName {
-			return strings.Compare(a.DisplayName, b.DisplayName)
-		}
-		return strings.Compare(a.Icon, b.Icon)
+		apps = append(apps, codersdk.TemplateAppUsage{
+			TemplateIDs:         templateIDs,
+			Method:              codersdk.SessionAppMethod(appName),
+			DisplayName:         displayName,
+			Slug:                appName,
+			Icon:                icon,
+			Seconds:             sessionAppSeconds[appName],
+			SecondsIsUpperBound: appName == codersdk.AppNameOverflow && usage.SessionFoldedAppCount > 0,
+		})
+	}
+
+	// Sort here to keep row order independent of the database collation.
+	slices.SortFunc(templateAppUsage, func(a, b database.GetTemplateAppInsightsRow) int {
+		return strings.Compare(a.Slug, b.Slug)
 	})
 
 	// Template apps.
-	for _, app := range appUsage {
+	for _, app := range templateAppUsage {
 		apps = append(apps, codersdk.TemplateAppUsage{
 			TemplateIDs: app.TemplateIDs,
-			Type:        codersdk.TemplateAppsTypeApp,
+			Method:      codersdk.ConnectionLogMethodWorkspaceApp,
 			DisplayName: app.DisplayName,
 			Slug:        app.Slug,
 			Icon:        app.Icon,
@@ -646,7 +646,7 @@ func convertTemplateInsightsApps(usage database.GetTemplateInsightsRow, appUsage
 		})
 	}
 
-	return apps
+	return apps, nil
 }
 
 // parseInsightsStartAndEndTime parses the start and end time query parameters

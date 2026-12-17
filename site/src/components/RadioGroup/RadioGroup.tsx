@@ -8,7 +8,7 @@ import { CircleIcon } from "lucide-react";
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 
 export const RadioGroup: React.FC<
-	React.ComponentPropsWithRef<typeof RadioGroupPrimitive.Root>
+	React.ComponentProps<typeof RadioGroupPrimitive.Root>
 > = ({ className, ...props }) => {
 	return (
 		<RadioGroupPrimitive.Root
@@ -19,22 +19,22 @@ export const RadioGroup: React.FC<
 };
 
 export const RadioGroupItem: React.FC<
-	React.ComponentPropsWithRef<typeof RadioGroupPrimitive.Item>
+	React.ComponentProps<typeof RadioGroupPrimitive.Item>
 > = ({ className, ...props }) => {
 	return (
 		<RadioGroupPrimitive.Item
 			className={cn(
-				`relative aspect-square size-4 rounded-full border border-solid border-border text-content-primary bg-surface-primary
-				focus:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link
-				focus-visible:ring-offset-4 focus-visible:ring-offset-surface-primary
-				disabled:cursor-not-allowed disabled:opacity-25 disabled:border-surface-invert-primary
-				hover:border-border-secondary data-[state=checked]:border-border-secondary`,
+				"relative aspect-square size-4 rounded-full border border-border-control text-content-primary bg-surface-primary",
+				"focus:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+				"focus-visible:ring-offset-4 focus-visible:ring-offset-surface-primary",
+				"disabled:cursor-not-allowed disabled:opacity-25 disabled:border-surface-invert-primary",
+				"hover:border-border-control-hover",
 				className,
 			)}
 			{...props}
 		>
 			<RadioGroupPrimitive.Indicator className="flex items-center justify-center">
-				<CircleIcon className="absolute h-2.5 w-2.5 fill-surface-invert-primary" />
+				<CircleIcon className="absolute size-2.5 fill-surface-invert-primary" />
 			</RadioGroupPrimitive.Indicator>
 		</RadioGroupPrimitive.Item>
 	);

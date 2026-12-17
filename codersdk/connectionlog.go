@@ -20,23 +20,27 @@ type ConnectionLog struct {
 	WorkspaceName          string              `json:"workspace_name"`
 	AgentName              string              `json:"agent_name"`
 	IP                     *netip.Addr         `json:"ip,omitempty"`
-	Type                   ConnectionType      `json:"type"`
+	// Deprecated: Use ConnectionMethod and AppName.
+	Type             string              `json:"type"`
+	ConnectionMethod ConnectionLogMethod `json:"connection_method"`
+	// The name of the connecting application, when known. The client reports it,
+	// so it is a normalized label and not a guarantee. Workspace app slugs and
+	// forwarded ports are reported in `web_info`.
+	AppName string `json:"app_name,omitempty"`
+	// The registry display name for `app_name`, or `app_name` itself when the app
+	// is unregistered.
+	AppDisplayName string `json:"app_display_name,omitempty"`
 
-	// WebInfo is only set when `type` is one of:
-	// - `ConnectionTypePortForwarding`
-	// - `ConnectionTypeWorkspaceApp`
-	// - `ConnectionTypeTunnel`
+	// Set for connections that coderd records.
 	WebInfo *ConnectionLogWebInfo `json:"web_info,omitempty"`
 
-	// SSHInfo is only set when `type` is one of:
-	// - `ConnectionTypeSSH`
-	// - `ConnectionTypeReconnectingPTY`
-	// - `ConnectionTypeVSCode`
-	// - `ConnectionTypeJetBrains`
+	// Set for connections that agents report.
 	SSHInfo *ConnectionLogSSHInfo `json:"ssh_info,omitempty"`
 }
 
-// ConnectionType is the type of connection that the agent is receiving.
+// ConnectionType is a connection method with SSH split by app family. It backs
+// the legacy `type` filter. Remove it when that filter and ConnectionLog.Type
+// are removed.
 type ConnectionType string
 
 const (
@@ -50,6 +54,17 @@ const (
 	// requests made by authenticated users.
 	ConnectionTypeTunnel ConnectionType = "tunnel"
 )
+
+func (t ConnectionType) Valid() bool {
+	switch t {
+	case ConnectionTypeSSH, ConnectionTypeVSCode, ConnectionTypeJetBrains,
+		ConnectionTypeReconnectingPTY, ConnectionTypeWorkspaceApp,
+		ConnectionTypePortForwarding, ConnectionTypeTunnel:
+		return true
+	default:
+		return false
+	}
+}
 
 // ConnectionLogStatus is the status of a connection log entry.
 // It's the argument to the `status` filter when fetching connection logs.
@@ -71,23 +86,25 @@ func (s ConnectionLogStatus) Valid() bool {
 
 type ConnectionLogWebInfo struct {
 	UserAgent string `json:"user_agent"`
-	// User is omitted if the connection event was unauthenticated.
+	// Omitted if the connection event was unauthenticated.
 	User       *User  `json:"user"`
 	SlugOrPort string `json:"slug_or_port"`
-	// StatusCode is the HTTP status code or tunnel authorization outcome.
+	// The HTTP status code or tunnel authorization outcome.
 	StatusCode int32 `json:"status_code"`
 }
 
 type ConnectionLogSSHInfo struct {
 	ConnectionID uuid.UUID `json:"connection_id" format:"uuid"`
-	// DisconnectTime is omitted if a disconnect event with the same connection ID
-	// has not yet been seen.
+	// Set by the client and isn't guaranteed to be unique.
+	ClientSessionID string `json:"client_session_id,omitempty"`
+	// Omitted if a disconnect event with the same connection ID has not yet been
+	// seen.
 	DisconnectTime *time.Time `json:"disconnect_time,omitempty" format:"date-time"`
-	// DisconnectReason is omitted if a disconnect event with the same connection ID
-	// has not yet been seen.
+	// Omitted if a disconnect event with the same connection ID has not yet been
+	// seen.
 	DisconnectReason string `json:"disconnect_reason,omitempty"`
-	// ExitCode is the exit code of the SSH session. It is omitted if a
-	// disconnect event with the same connection ID has not yet been seen.
+	// The exit code of the SSH session. It is omitted if a disconnect event with
+	// the same connection ID has not yet been seen.
 	ExitCode *int32 `json:"exit_code,omitempty"`
 }
 

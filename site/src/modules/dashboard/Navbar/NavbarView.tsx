@@ -1,5 +1,4 @@
 import { cn } from "cn";
-import type { FC } from "react";
 import { NavLink, useLocation } from "react-router";
 import { API } from "#/api/api";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -19,7 +18,7 @@ import { ProxyMenu } from "./ProxyMenu";
 import { SupportIcon } from "./SupportIcon";
 import { UserDropdown } from "./UserDropdown/UserDropdown";
 
-interface NavbarViewProps {
+type NavbarViewProps = {
 	user: TypesGen.User;
 	buildInfo?: TypesGen.BuildInfoResponse;
 	supportLinks: readonly TypesGen.LinkConfig[];
@@ -29,15 +28,15 @@ interface NavbarViewProps {
 	canCreateChat: boolean;
 	canViewLicenses: boolean;
 	proxyContextValue?: ProxyContextValue;
-}
+};
 
 const linkStyles = {
 	default:
-		"text-sm font-medium text-content-secondary no-underline block h-full px-2 flex items-center hover:text-content-primary transition-colors",
+		"text-sm font-medium text-content-secondary no-underline flex h-full px-2 items-center hover:text-content-primary transition-colors",
 	active: "text-content-primary",
 };
 
-export const NavbarView: FC<NavbarViewProps> = ({
+export const NavbarView: React.FC<NavbarViewProps> = ({
 	user,
 	buildInfo,
 	supportLinks,
@@ -53,7 +52,7 @@ export const NavbarView: FC<NavbarViewProps> = ({
 	return (
 		<div
 			className={cn(
-				"sticky top-0 bg-surface-primary z-40 border-0 border-b border-solid h-[72px] min-h-[72px] flex items-center leading-none px-6",
+				"sticky top-0 bg-surface-primary z-40 border-b h-18 min-h-18 flex items-center leading-none px-6",
 				prerelease &&
 					cn(
 						"[&:before]:content-[''] [&:before]:absolute [&:before]:left-0",
@@ -81,12 +80,12 @@ export const NavbarView: FC<NavbarViewProps> = ({
 					href={buildInfo.external_url}
 					target="_blank"
 					rel="noreferrer"
-					className="absolute top-0 left-1/2 -translate-x-1/2 no-underline z-10"
+					className="absolute top-0 left-1/2 -translate-x-1/2 -translate-0.5 no-underline z-10"
 				>
 					<Badge
 						variant={prerelease === "rc" ? "info" : "warning"}
 						size="sm"
-						className="font-mono rounded-t-none border-t-0"
+						className="font-mono rounded-t-none border border-t-0"
 					>
 						{buildInfo.version}
 					</Badge>
@@ -151,12 +150,12 @@ export const NavbarView: FC<NavbarViewProps> = ({
 	);
 };
 
-interface NavItemsProps {
+type NavItemsProps = {
 	className?: string;
 	canCreateChat: boolean;
-}
+};
 
-const NavItems: FC<NavItemsProps> = ({ className, canCreateChat }) => {
+const NavItems: React.FC<NavItemsProps> = ({ className, canCreateChat }) => {
 	const location = useLocation();
 
 	return (
@@ -198,14 +197,18 @@ function isNavbarLink(link: TypesGen.LinkConfig): boolean {
 	return link.location === "navbar";
 }
 
-interface SupportButtonProps {
+type SupportButtonProps = {
 	name: string;
 	target: string;
 	icon: string;
 	location?: string;
-}
+};
 
-const SupportButton: FC<SupportButtonProps> = ({ name, target, icon }) => {
+const SupportButton: React.FC<SupportButtonProps> = ({
+	name,
+	target,
+	icon,
+}) => {
 	return (
 		<Button asChild variant="outline">
 			<a

@@ -28,7 +28,8 @@ import (
 	"github.com/coder/coder/v2/coderd/render"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatcontent"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatproject"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/tailnet"
@@ -49,17 +50,14 @@ func APIAllowListTarget(entry rbac.AllowListElement) codersdk.APIAllowListTarget
 // write-only fields on Settings are stripped, so the result is safe
 // to echo back in API responses.
 func AIProvider(row database.AIProvider, keys []database.AIProviderKey) (codersdk.AIProvider, error) {
-	display := row.Name
-	if row.DisplayName.Valid && row.DisplayName.String != "" {
-		display = row.DisplayName.String
-	}
 	out := codersdk.AIProvider{
 		ID:          row.ID,
 		Type:        codersdk.AIProviderType(row.Type),
 		Name:        row.Name,
-		DisplayName: display,
+		DisplayName: AIProviderDisplayName(row.Name, row.DisplayName),
 		Icon:        row.Icon,
 		Enabled:     row.Enabled,
+		Deleted:     row.Deleted,
 		BaseURL:     row.BaseUrl,
 		APIKeys:     maskAIProviderKeys(keys),
 		CreatedAt:   row.CreatedAt,
@@ -71,6 +69,32 @@ func AIProvider(row database.AIProvider, keys []database.AIProviderKey) (codersd
 	}
 	out.Settings = redactAIProviderSettings(s)
 	return out, nil
+}
+
+// AIProviderFromSummary converts a summary row. The base URL, keys, and
+// settings stay empty.
+func AIProviderFromSummary(row database.AIProviderSummary) codersdk.AIProvider {
+	return codersdk.AIProvider{
+		ID:          row.ID,
+		Type:        codersdk.AIProviderType(row.Type),
+		Name:        row.Name,
+		DisplayName: AIProviderDisplayName(row.Name, row.DisplayName),
+		Icon:        row.Icon,
+		Enabled:     row.Enabled,
+		Deleted:     row.Deleted,
+		APIKeys:     []codersdk.AIProviderKey{},
+		CreatedAt:   row.CreatedAt,
+		UpdatedAt:   row.UpdatedAt,
+	}
+}
+
+// AIProviderDisplayName returns the provider's display name, or its name
+// when it has none.
+func AIProviderDisplayName(name string, displayName sql.NullString) string {
+	if displayName.Valid && displayName.String != "" {
+		return displayName.String
+	}
+	return name
 }
 
 // AIProviderSettings parses the on-disk JSON form back into a codersdk
@@ -354,12 +378,6 @@ func User(user database.User, organizationIDs []uuid.UUID) codersdk.User {
 	return convertedUser
 }
 
-func Users(users []database.User, organizationIDs map[uuid.UUID][]uuid.UUID) []codersdk.User {
-	return slice.List(users, func(user database.User) codersdk.User {
-		return User(user, organizationIDs[user.ID])
-	})
-}
-
 func Group(row database.GetGroupsRow, members []database.GroupMember, totalMemberCount int) codersdk.Group {
 	return codersdk.Group{
 		ID:                      row.Group.ID,
@@ -484,11 +502,19 @@ func TemplateVersionParameterOptionFromPreview(option *previewtypes.ParameterOpt
 }
 
 func OAuth2ProviderApp(accessURL *url.URL, dbApp database.OAuth2ProviderApp) codersdk.OAuth2ProviderApp {
+	uris := dbApp.RegisteredRedirectURIs()
 	return codersdk.OAuth2ProviderApp{
-		ID:          dbApp.ID,
-		Name:        dbApp.Name,
-		CallbackURL: dbApp.CallbackURL,
-		Icon:        dbApp.Icon,
+		ID:           dbApp.ID,
+		Name:         dbApp.Name,
+		RedirectURIs: uris,
+		CallbackURL:  uris[0],
+		Icon:         dbApp.Icon,
+		Scope:        rbac.CanonicalScopeList(dbApp.Scope.String),
+		ClientType:   codersdk.OAuth2ClientType(dbApp.ClientType),
+		// The column allows NULL, although every write path sets a value. A
+		// NULL reads as false, which keeps the client update guards closed but
+		// hides the scope narrowing warning for that app.
+		DynamicallyRegistered: dbApp.DynamicallyRegistered.Bool,
 		Endpoints: codersdk.OAuth2AppEndpoints{
 			Authorization: accessURL.ResolveReference(&url.URL{
 				Path: "/oauth2/authorize",
@@ -535,6 +561,32 @@ func WorkspaceAgentEnvironment(workspaceAgent database.WorkspaceAgent) (map[stri
 	return envs, nil
 }
 
+// RedactedEnvValue replaces non-empty environment variable values in API
+// responses. Template authors commonly pass credentials through coder_env, and
+// there is no way to tell which values are sensitive. It matches the marker
+// used by the support bundle and the agent debug manifest.
+const RedactedEnvValue = "***REDACTED***"
+
+// redactEnv returns a copy of envs with every non-empty value replaced by
+// RedactedEnvValue. Keys are preserved so users can see which variables are
+// set. Empty values carry no secret and are kept as is.
+func redactEnv(envs map[string]string) map[string]string {
+	if envs == nil {
+		return nil
+	}
+	redacted := make(map[string]string, len(envs))
+	for k, v := range envs {
+		if v != "" {
+			v = RedactedEnvValue
+		}
+		redacted[k] = v
+	}
+	return redacted
+}
+
+// WorkspaceAgent converts a database agent to its API representation.
+// Environment variable values are redacted with RedactedEnvValue; the agent
+// receives the real values through its manifest instead.
 func WorkspaceAgent(derpMap *tailcfg.DERPMap, coordinator tailnet.Coordinator,
 	dbAgent database.WorkspaceAgent, apps []codersdk.WorkspaceApp, scripts []codersdk.WorkspaceAgentScript, logSources []codersdk.WorkspaceAgentLogSource,
 	agentInactiveDisconnectTimeout time.Duration, agentFallbackTroubleshootingURL string,
@@ -580,7 +632,7 @@ func WorkspaceAgent(derpMap *tailcfg.DERPMap, coordinator tailnet.Coordinator,
 		LogSources:               logSources,
 		Version:                  dbAgent.Version,
 		APIVersion:               dbAgent.APIVersion,
-		EnvironmentVariables:     envs,
+		EnvironmentVariables:     redactEnv(envs),
 		Directory:                dbAgent.Directory,
 		ExpandedDirectory:        dbAgent.ExpandedDirectory,
 		Apps:                     apps,
@@ -766,7 +818,31 @@ func WorkspaceAgentLog(log database.WorkspaceAgentLog) codersdk.WorkspaceAgentLo
 	}
 }
 
-func WorkspaceAgentScript(dbScript database.GetWorkspaceAgentScriptsByAgentIDsRow) codersdk.WorkspaceAgentScript {
+// WorkspaceAgentScript converts a script row to the SDK type. It fails on a
+// dependencies column that cannot be decoded or that holds an entry the SDK
+// cannot represent, so a caller never receives a partial list. The write
+// path already rejects such rows, so one here means a bug or a manual edit
+// of the database.
+func WorkspaceAgentScript(dbScript database.GetWorkspaceAgentScriptsByAgentIDsRow) (codersdk.WorkspaceAgentScript, error) {
+	var dependencies []codersdk.WorkspaceAgentScriptDependency
+	if len(dbScript.Dependencies) > 0 {
+		if err := json.Unmarshal(dbScript.Dependencies, &dependencies); err != nil {
+			return codersdk.WorkspaceAgentScript{}, xerrors.Errorf("decode dependencies: %w", err)
+		}
+	}
+	if len(dependencies) == 0 {
+		// nil rather than an empty slice so omitempty leaves the key out.
+		dependencies = nil
+	}
+	for i, dependency := range dependencies {
+		if dependency.PrerequisiteResourceAddress == "" {
+			return codersdk.WorkspaceAgentScript{}, xerrors.Errorf("dependency %d has an empty prerequisite resource address", i)
+		}
+		if !dependency.Requirement.Valid() {
+			return codersdk.WorkspaceAgentScript{}, xerrors.Errorf("dependency %d has unsupported requirement %q", i, dependency.Requirement)
+		}
+	}
+
 	script := codersdk.WorkspaceAgentScript{
 		ID:               dbScript.ID,
 		LogPath:          dbScript.LogPath,
@@ -778,13 +854,15 @@ func WorkspaceAgentScript(dbScript database.GetWorkspaceAgentScriptsByAgentIDsRo
 		StartBlocksLogin: dbScript.StartBlocksLogin,
 		Timeout:          time.Duration(dbScript.TimeoutSeconds) * time.Second,
 		DisplayName:      dbScript.DisplayName,
+		ResourceAddress:  dbScript.ResourceAddress,
+		Dependencies:     dependencies,
 		ExitCode:         nullInt32Ptr(dbScript.ExitCode),
 	}
 	if dbScript.Status.Valid {
 		status := codersdk.WorkspaceAgentScriptStatus(dbScript.Status.WorkspaceAgentScriptTimingStatus)
 		script.Status = &status
 	}
-	return script
+	return script, nil
 }
 
 func ProvisionerDaemon(dbDaemon database.ProvisionerDaemon) codersdk.ProvisionerDaemon {
@@ -993,6 +1071,19 @@ func WorkspaceRoleActions(role codersdk.WorkspaceRole) []policy.Action {
 	return []policy.Action{}
 }
 
+// ChatProjectRoleActions returns the chat project actions a role grants.
+// Project read also grants instructions read and memory read and write;
+// update grants instructions write.
+func ChatProjectRoleActions(role codersdk.ChatProjectRole) []policy.Action {
+	switch role {
+	case codersdk.ChatProjectRoleAdmin:
+		return []policy.Action{policy.ActionRead, policy.ActionUpdate, policy.ActionShare}
+	case codersdk.ChatProjectRoleUse:
+		return []policy.Action{policy.ActionRead}
+	}
+	return []policy.Action{}
+}
+
 func ChatRoleActions(role codersdk.ChatRole) []policy.Action {
 	if role == codersdk.ChatRoleRead {
 		return []policy.Action{policy.ActionRead}
@@ -1000,20 +1091,16 @@ func ChatRoleActions(role codersdk.ChatRole) []policy.Action {
 	return []policy.Action{}
 }
 
-func ConnectionLogConnectionTypeFromAgentProtoConnectionType(typ agentproto.Connection_Type) (database.ConnectionType, error) {
-	switch typ {
-	case agentproto.Connection_SSH:
-		return database.ConnectionTypeSsh, nil
-	case agentproto.Connection_JETBRAINS:
-		return database.ConnectionTypeJetbrains, nil
-	case agentproto.Connection_VSCODE:
-		return database.ConnectionTypeVscode, nil
-	case agentproto.Connection_RECONNECTING_PTY:
-		return database.ConnectionTypeReconnectingPty, nil
-	default:
-		// Also Connection_TYPE_UNSPECIFIED, no mapping.
-		return "", xerrors.Errorf("unknown agent connection type %q", typ)
+// ConnectionLogType returns the deprecated ConnectionLog.Type. The legacy
+// type search filter mirrors it, so change both together.
+func ConnectionLogType(method database.ConnectionLogMethod, appNameOrPort string) string {
+	if method == database.ConnectionLogMethodSSH {
+		switch family := codersdk.AppNameFamily(appNameOrPort); family {
+		case codersdk.AppFamilyVSCode, codersdk.AppFamilyJetBrains:
+			return string(family)
+		}
 	}
+	return string(method)
 }
 
 func ConnectionLogStatusFromAgentProtoConnectionAction(action agentproto.Connection_Action) (database.ConnectionStatus, error) {
@@ -1109,6 +1196,11 @@ func PreviewParameterValidation(v *previewtypes.ParameterValidation) codersdk.Pr
 	}
 }
 
+// AIBridgeInterceptionOrganizationSource converts a database organization source to its SDK value.
+func AIBridgeInterceptionOrganizationSource(source database.AIBridgeInterceptionOrganizationSource) codersdk.AIBridgeInterceptionOrganizationSource {
+	return codersdk.AIBridgeInterceptionOrganizationSource(source)
+}
+
 func AIBridgeSession(row database.ListAIBridgeSessionsRow) codersdk.AIBridgeSession {
 	session := codersdk.AIBridgeSession{
 		ID: row.SessionID,
@@ -1118,12 +1210,13 @@ func AIBridgeSession(row database.ListAIBridgeSessionsRow) codersdk.AIBridgeSess
 			Name:      row.UserName,
 			AvatarURL: row.UserAvatarUrl,
 		}),
-		Providers:    row.Providers,
-		Models:       row.Models,
-		Metadata:     jsonOrEmptyMap(pqtype.NullRawMessage{RawMessage: row.Metadata, Valid: len(row.Metadata) > 0}),
-		StartedAt:    row.StartedAt,
-		Threads:      row.Threads,
-		LastActiveAt: row.LastActiveAt,
+		Providers:     row.Providers,
+		Organizations: aiBridgeSessionOrganizations(row.Organizations),
+		Models:        row.Models,
+		Metadata:      jsonOrEmptyMap(pqtype.NullRawMessage{RawMessage: row.Metadata, Valid: len(row.Metadata) > 0}),
+		StartedAt:     row.StartedAt,
+		Threads:       row.Threads,
+		LastActiveAt:  row.LastActiveAt,
 		TokenUsageSummary: codersdk.AIBridgeSessionTokenUsageSummary{
 			InputTokens:           row.InputTokens,
 			OutputTokens:          row.OutputTokens,
@@ -1203,10 +1296,12 @@ func AIBridgeSessionThreads(p AIBridgeSessionThreadsParams) codersdk.AIBridgeSes
 	// SQL query.
 	interceptionsByThread := make(map[uuid.UUID][]database.AIBridgeInterception, len(interceptions))
 	var threadIDs []uuid.UUID
+	orgsByInterception := make(map[uuid.UUID]*codersdk.AIBridgeInterceptionOrganization, len(interceptions))
 	for _, row := range interceptions {
 		if _, ok := interceptionsByThread[row.ThreadID]; !ok {
 			threadIDs = append(threadIDs, row.ThreadID)
 		}
+		orgsByInterception[row.AIBridgeInterception.ID] = aiBridgeInterceptionOrganization(row)
 		interceptionsByThread[row.ThreadID] = append(interceptionsByThread[row.ThreadID], row.AIBridgeInterception)
 	}
 
@@ -1215,7 +1310,7 @@ func AIBridgeSessionThreads(p AIBridgeSessionThreadsParams) codersdk.AIBridgeSes
 	var pageStartedAt, pageEndedAt *time.Time
 	for _, threadID := range threadIDs {
 		intcs := interceptionsByThread[threadID]
-		thread := buildAIBridgeThread(threadID, intcs, tokensByInterception, toolsByInterception, promptsByInterception, thoughtsByInterception)
+		thread := buildAIBridgeThread(threadID, intcs, tokensByInterception, toolsByInterception, promptsByInterception, thoughtsByInterception, orgsByInterception)
 		for _, intc := range intcs {
 			if pageStartedAt == nil || intc.StartedAt.Before(*pageStartedAt) {
 				t := intc.StartedAt
@@ -1244,6 +1339,7 @@ func AIBridgeSessionThreads(p AIBridgeSessionThreadsParams) codersdk.AIBridgeSes
 			AvatarURL: session.UserAvatarUrl,
 		}),
 		Providers:     session.Providers,
+		Organizations: aiBridgeSessionOrganizations(session.Organizations),
 		Models:        session.Models,
 		Metadata:      jsonOrEmptyMap(pqtype.NullRawMessage{RawMessage: session.Metadata, Valid: len(session.Metadata) > 0}),
 		StartedAt:     session.StartedAt,
@@ -1255,6 +1351,8 @@ func AIBridgeSessionThreads(p AIBridgeSessionThreadsParams) codersdk.AIBridgeSes
 			CacheReadInputTokens:  session.CacheReadInputTokens,
 			CacheWriteInputTokens: session.CacheWriteInputTokens,
 			Metadata:              sessionTokenMeta,
+			CostMicros:            session.CostMicros,
+			HasUnpricedUsage:      session.HasUnpricedUsage,
 		},
 		Threads: threads,
 	}
@@ -1323,6 +1421,7 @@ func buildAIBridgeThread(
 	toolsByInterception map[uuid.UUID][]database.AIBridgeToolUsage,
 	promptsByInterception map[uuid.UUID][]database.AIBridgeUserPrompt,
 	thoughtsByInterception map[uuid.UUID][]database.AIBridgeModelThought,
+	orgsByInterception map[uuid.UUID]*codersdk.AIBridgeInterceptionOrganization,
 ) codersdk.AIBridgeThread {
 	// Find the root interception (where id == threadID) to get the
 	// thread prompt and model.
@@ -1344,6 +1443,7 @@ func buildAIBridgeThread(
 	if rootIntc != nil {
 		thread.Model = rootIntc.Model
 		thread.Provider = rootIntc.Provider
+		thread.Organization = orgsByInterception[rootIntc.ID]
 		thread.CredentialKind = string(rootIntc.CredentialKind)
 		thread.CredentialHint = sanitizeCredentialHint(rootIntc.CredentialHint)
 		// Get first user prompt from root interception.
@@ -1386,13 +1486,13 @@ func buildAIBridgeThread(
 		}
 	}
 
-	// Build agentic actions grouped by interception. Each interception that
-	// has tool calls produces one action with all its tool calls, thinking
-	// blocks, and token usage.
+	// Build one action per interception. Child interceptions always produce
+	// an action, including when they have no tool calls. The root action is
+	// emitted only when the actual thread-root interception has tool calls.
 	var actions []codersdk.AIBridgeAgenticAction
 	for _, intc := range interceptions {
 		tools := toolsByInterception[intc.ID]
-		if len(tools) == 0 {
+		if intc.ID == threadID && len(tools) == 0 {
 			continue
 		}
 
@@ -1425,10 +1525,14 @@ func buildAIBridgeThread(
 		}
 
 		actions = append(actions, codersdk.AIBridgeAgenticAction{
-			Model:      intc.Model,
-			TokenUsage: actionTokenUsage,
-			Thinking:   thinking,
-			ToolCalls:  toolCalls,
+			InterceptionID: intc.ID,
+			Organization:   orgsByInterception[intc.ID],
+			Model:          intc.Model,
+			Attribution:    aiBridgeInterceptionAttribution(intc),
+			TokenUsage:     actionTokenUsage,
+			PricedModel:    aiBridgePricedModel(tokensByInterception[intc.ID]),
+			Thinking:       thinking,
+			ToolCalls:      toolCalls,
 		})
 	}
 
@@ -1439,24 +1543,56 @@ func buildAIBridgeThread(
 
 	thread.AgenticActions = actions
 
+	if rootIntc != nil && rootIntc.ID == threadID {
+		thread.Attribution = aiBridgeInterceptionAttribution(*rootIntc)
+	}
+
 	// Aggregate thread-level token usage.
 	var threadTokens []database.AIBridgeTokenUsage
 	for _, intc := range interceptions {
 		threadTokens = append(threadTokens, tokensByInterception[intc.ID]...)
 	}
 	thread.TokenUsage = aggregateTokenUsage(threadTokens)
+	// Root interception only, each agentic action carries its own priced model.
+	thread.PricedModel = aiBridgePricedModel(tokensByInterception[threadID])
 
 	return thread
 }
 
+// aiBridgePricedModel returns the model and prices from the first priced
+// token usage row, or nil when none of the rows were priced. Rows of one
+// interception share the same priced model, and only the prices can differ
+// if they changed mid-request.
+func aiBridgePricedModel(tokens []database.AIBridgeTokenUsage) *codersdk.AIBridgePricedModel {
+	for _, tu := range tokens {
+		if !tu.PricedModel.Valid {
+			continue
+		}
+		return &codersdk.AIBridgePricedModel{
+			Model:           tu.PricedModel.String,
+			InputPrice:      nullInt64Ptr(tu.InputPriceMicros),
+			OutputPrice:     nullInt64Ptr(tu.OutputPriceMicros),
+			CacheReadPrice:  nullInt64Ptr(tu.CacheReadPriceMicros),
+			CacheWritePrice: nullInt64Ptr(tu.CacheWritePriceMicros),
+		}
+	}
+	return nil
+}
+
 // aggregateTokenUsage sums token usage rows and aggregates metadata.
 func aggregateTokenUsage(tokens []database.AIBridgeTokenUsage) codersdk.AIBridgeSessionThreadsTokenUsage {
-	var inputTokens, outputTokens, cacheRead, cacheWrite int64
+	var inputTokens, outputTokens, cacheRead, cacheWrite, costMicros int64
+	var hasUnpriced bool
 	for _, tu := range tokens {
 		inputTokens += tu.InputTokens
 		outputTokens += tu.OutputTokens
 		cacheRead += tu.CacheReadInputTokens
 		cacheWrite += tu.CacheWriteInputTokens
+		if tu.CostMicros.Valid {
+			costMicros += tu.CostMicros.Int64
+		} else {
+			hasUnpriced = true
+		}
 	}
 	return codersdk.AIBridgeSessionThreadsTokenUsage{
 		InputTokens:           inputTokens,
@@ -1464,6 +1600,8 @@ func aggregateTokenUsage(tokens []database.AIBridgeTokenUsage) codersdk.AIBridge
 		CacheReadInputTokens:  cacheRead,
 		CacheWriteInputTokens: cacheWrite,
 		Metadata:              aggregateTokenMetadata(tokens),
+		CostMicros:            costMicros,
+		HasUnpricedUsage:      hasUnpriced,
 	}
 }
 
@@ -1551,6 +1689,102 @@ func OrganizationGroupAISpend(row database.GetOrganizationGroupsAISpendRow) code
 	return group
 }
 
+// OrganizationAISpendUsers groups the per-dimension rows of
+// ListOrganizationAISpendUsers into users, keeping the query's order. It
+// returns an error for a dimension it does not know.
+func OrganizationAISpendUsers(rows []database.ListOrganizationAISpendUsersRow) ([]codersdk.OrganizationAISpendUser, error) {
+	users := make([]codersdk.OrganizationAISpendUser, 0)
+	// userIndex maps a user to their position in users.
+	userIndex := make(map[uuid.UUID]int)
+	for _, row := range rows {
+		i, ok := userIndex[row.UserID]
+		if !ok {
+			i = len(users)
+			userIndex[row.UserID] = i
+			users = append(users, codersdk.OrganizationAISpendUser{
+				UserID:        row.UserID,
+				Username:      row.Username,
+				Name:          row.Name,
+				AvatarURL:     row.AvatarURL,
+				CostMicros:    row.CostMicros,
+				ProviderSpend: []codersdk.OrganizationAISpendProvider{},
+				ModelSpend:    []codersdk.OrganizationAISpendModel{},
+				ClientSpend:   []codersdk.OrganizationAISpendClient{},
+			})
+		}
+		switch row.Dimension {
+		case "provider":
+			displayName := row.ProviderDisplayName
+			if displayName == "" {
+				displayName = row.DimensionName
+			}
+			users[i].ProviderSpend = append(users[i].ProviderSpend, codersdk.OrganizationAISpendProvider{
+				Name:             row.DimensionName,
+				DisplayName:      displayName,
+				Icon:             row.ProviderIcon,
+				Type:             codersdk.AIProviderType(row.ProviderType),
+				CostMicros:       row.DimensionCostMicros,
+				HasUnpricedUsage: row.DimensionHasUnpricedUsage,
+			})
+		case "model":
+			users[i].ModelSpend = append(users[i].ModelSpend, codersdk.OrganizationAISpendModel{
+				Name:             row.DimensionName,
+				CostMicros:       row.DimensionCostMicros,
+				HasUnpricedUsage: row.DimensionHasUnpricedUsage,
+			})
+		case "client":
+			users[i].ClientSpend = append(users[i].ClientSpend, codersdk.OrganizationAISpendClient{
+				Name:             row.DimensionName,
+				CostMicros:       row.DimensionCostMicros,
+				HasUnpricedUsage: row.DimensionHasUnpricedUsage,
+			})
+		default:
+			return nil, xerrors.Errorf("unknown AI spend dimension %q", row.Dimension)
+		}
+	}
+	return users, nil
+}
+
+func OrganizationAISpendOverviewUsers(rows []database.ListOrganizationAISpendPerUserRow) []codersdk.OrganizationAISpendOverviewUser {
+	users := make([]codersdk.OrganizationAISpendOverviewUser, 0, len(rows))
+	// userIndex maps a user to their position in users, which keeps the
+	// query's user order.
+	userIndex := make(map[uuid.UUID]int, len(rows))
+	for _, row := range rows {
+		i, ok := userIndex[row.UserID]
+		if !ok {
+			i = len(users)
+			userIndex[row.UserID] = i
+			users = append(users, codersdk.OrganizationAISpendOverviewUser{
+				UserID:      row.UserID,
+				Username:    row.Username,
+				Name:        row.Name,
+				AvatarURL:   row.AvatarURL,
+				SpendMicros: row.SpendMicros,
+				Groups:      []codersdk.OrganizationAISpendOverviewGroup{},
+			})
+		}
+		users[i].Groups = append(users[i].Groups, codersdk.OrganizationAISpendOverviewGroup{
+			GroupID:          row.GroupID,
+			GroupName:        row.GroupName,
+			GroupDisplayName: row.GroupDisplayName,
+			SpendMicros:      row.GroupSpendMicros,
+		})
+	}
+	return users
+}
+
+func OrganizationAISpendOverviewIntervals(rows []database.GetOrganizationAISpendPerDayRow) []codersdk.OrganizationAISpendOverviewInterval {
+	return slice.List(rows, func(row database.GetOrganizationAISpendPerDayRow) codersdk.OrganizationAISpendOverviewInterval {
+		start := row.Day.UTC()
+		return codersdk.OrganizationAISpendOverviewInterval{
+			StartTime:   start,
+			EndTime:     start.AddDate(0, 0, 1),
+			SpendMicros: row.SpendMicros,
+		}
+	})
+}
+
 func GroupMemberAISpend(row database.GetGroupMembersAISpendRow, queriedGroupID uuid.UUID) codersdk.GroupMemberAISpend {
 	member := codersdk.GroupMemberAISpend{
 		UserID:           row.UserID,
@@ -1584,6 +1818,17 @@ func InvalidatedPresets(invalidatedPresets []database.UpdatePresetsLastInvalidat
 	return presets
 }
 
+// aiBridgeInterceptionAttribution builds attribution from the dedicated
+// interception columns. It returns nil when no workspace context is recorded.
+func aiBridgeInterceptionAttribution(intc database.AIBridgeInterception) codersdk.AIBridgeAttribution {
+	if !intc.WorkspaceID.Valid {
+		return nil
+	}
+	return codersdk.AIBridgeAttribution{
+		"workspace_id": intc.WorkspaceID.UUID.String(),
+	}
+}
+
 // sanitizeCredentialHint ensures the hint looks masked before exposing
 // it in the API. The aibridge library uses "..." as the masking
 // delimiter (e.g. "sk-a...efgh"), so we check for its presence. If
@@ -1601,6 +1846,39 @@ func sanitizeCredentialHint(hint string) string {
 		return "..."
 	}
 	return hint
+}
+
+// aiBridgeInterceptionOrganization returns the organization stored on a
+// thread row, or nil when the interception has none.
+func aiBridgeInterceptionOrganization(row database.ListAIBridgeSessionThreadsRow) *codersdk.AIBridgeInterceptionOrganization {
+	if !row.AIBridgeInterception.OrganizationID.Valid {
+		return nil
+	}
+	return &codersdk.AIBridgeInterceptionOrganization{
+		MinimalOrganization: codersdk.MinimalOrganization{
+			ID:          row.AIBridgeInterception.OrganizationID.UUID,
+			Name:        row.OrganizationName,
+			DisplayName: row.OrganizationDisplayName,
+			Icon:        row.OrganizationIcon,
+		},
+		Source: AIBridgeInterceptionOrganizationSource(row.AIBridgeInterception.OrganizationSource.AIBridgeInterceptionOrganizationSource),
+	}
+}
+
+// aiBridgeSessionOrganizations decodes the organizations JSON array built by
+// ListAIBridgeSessions. It never returns nil, so the API sends [] rather
+// than null.
+func aiBridgeSessionOrganizations(raw json.RawMessage) []codersdk.AIBridgeSessionOrganization {
+	var orgs []codersdk.AIBridgeSessionOrganization
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &orgs); err != nil {
+			return []codersdk.AIBridgeSessionOrganization{}
+		}
+	}
+	if orgs == nil {
+		orgs = []codersdk.AIBridgeSessionOrganization{}
+	}
+	return orgs
 }
 
 func jsonOrEmptyMap(rawMessage pqtype.NullRawMessage) map[string]any {
@@ -1627,12 +1905,14 @@ func ChatMessage(m database.ChatMessage) codersdk.ChatMessage {
 		createdBy = nil
 	}
 	msg := codersdk.ChatMessage{
-		ID:            m.ID,
-		ChatID:        m.ChatID,
-		CreatedBy:     createdBy,
-		ModelConfigID: modelConfigID,
-		CreatedAt:     m.CreatedAt,
-		Role:          codersdk.ChatMessageRole(m.Role),
+		ID:              m.ID,
+		ChatID:          m.ChatID,
+		CreatedBy:       createdBy,
+		ModelConfigID:   modelConfigID,
+		CreatedAt:       m.CreatedAt,
+		Role:            codersdk.ChatMessageRole(m.Role),
+		QueuedMessageID: nullInt64Ptr(m.QueuedMessageID),
+		AutomationID:    nullUUIDPtr(m.AutomationID),
 	}
 	if m.Content.Valid {
 		parts, err := chatMessageParts(m)
@@ -1685,19 +1965,26 @@ func ChatQueuedMessage(message database.ChatQueuedMessage) codersdk.ChatQueuedMe
 			RawMessage: message.Content,
 			Valid:      len(message.Content) > 0,
 		},
-		ContentVersion: chatprompt.CurrentContentVersion,
+		ContentVersion: chatcontent.CurrentContentVersion,
 	})
 	if err != nil {
 		parts = nil
 	}
 
-	return codersdk.ChatQueuedMessage{
+	queued := codersdk.ChatQueuedMessage{
 		ID:            message.ID,
 		ChatID:        message.ChatID,
 		ModelConfigID: nullUUIDPtr(message.ModelConfigID),
 		Content:       parts,
+		BusyBehavior:  codersdk.ChatBusyBehavior(message.BusyBehavior),
 		CreatedAt:     message.CreatedAt,
+		EditingSince:  nullTimePtr(message.EditingSince),
 	}
+	if message.ReasoningEffort.Valid {
+		effort := string(message.ReasoningEffort.ChatReasoningEffort)
+		queued.ReasoningEffort = &effort
+	}
+	return queued
 }
 
 // ChatQueuedMessages converts a slice of database queued messages
@@ -1711,7 +1998,7 @@ func ChatQueuedMessages(messages []database.ChatQueuedMessage) []codersdk.ChatQu
 }
 
 func chatMessageParts(m database.ChatMessage) ([]codersdk.ChatMessagePart, error) {
-	parts, err := chatprompt.ParseContent(m)
+	parts, err := chatcontent.ParseContent(m)
 	if err != nil {
 		return nil, err
 	}
@@ -1734,6 +2021,21 @@ func AIModelPrices(dbPrices []database.AIModelPrice) []codersdk.AIModelPrice {
 		out = append(out, AIModelPrice(dbPrice))
 	}
 	return out
+}
+
+func UnpricedAIModel(row database.GetUnpricedAIModelsRow) codersdk.UnpricedAIModel {
+	providerDisplayName := row.ProviderName
+	if row.ProviderDisplayName.Valid && row.ProviderDisplayName.String != "" {
+		providerDisplayName = row.ProviderDisplayName.String
+	}
+	return codersdk.UnpricedAIModel{
+		ProviderName:        row.ProviderName,
+		ProviderDisplayName: providerDisplayName,
+		ProviderIcon:        row.ProviderIcon,
+		ProviderType:        codersdk.AIProviderType(row.ProviderType),
+		Model:               row.Model,
+		TokenCount:          row.TokenCount,
+	}
 }
 
 func AIModelPrice(dbPrice database.AIModelPrice) codersdk.AIModelPrice {
@@ -1817,6 +2119,103 @@ func decodeChatLastError(raw pqtype.NullRawMessage) *codersdk.ChatError {
 	return &payload
 }
 
+// ChatProject converts a project with the caller's permissions on it.
+// templates must be the project's templates as the caller sees them, so the
+// response never identifies a template the caller cannot access.
+func ChatProject(project database.ChatProject, permissions codersdk.ChatProjectPermissions, templates chatproject.ProjectTemplates) codersdk.ChatProject {
+	converted := codersdk.ChatProject{
+		Permissions:         permissions,
+		ID:                  project.ID,
+		OrganizationID:      project.OrganizationID,
+		OwnerID:             project.OwnerID,
+		Name:                project.Name,
+		Description:         project.Description,
+		Icon:                project.Icon,
+		LimitTemplates:      project.LimitTemplates,
+		Templates:           make([]codersdk.ChatProjectTemplate, 0, len(templates.Templates)),
+		HiddenTemplateCount: templates.HiddenCount,
+		CreatedAt:           project.CreatedAt,
+		UpdatedAt:           project.UpdatedAt,
+	}
+	for _, template := range templates.Templates {
+		converted.Templates = append(converted.Templates, codersdk.ChatProjectTemplate{
+			ID:          template.ID,
+			Name:        template.Name,
+			DisplayName: template.DisplayName,
+			Icon:        template.Icon,
+		})
+	}
+	if templates.DefaultTemplateID.Valid {
+		converted.DefaultTemplate = &codersdk.ChatProjectDefaultTemplate{TemplateID: templates.DefaultTemplateID.UUID}
+		if templates.DefaultPresetID.Valid {
+			converted.DefaultTemplate.PresetID = &templates.DefaultPresetID.UUID
+		}
+		if len(templates.DefaultParameters) > 0 {
+			converted.DefaultTemplate.Parameters = templates.DefaultParameters
+		}
+	}
+	return converted
+}
+
+// ChatProjectSummary converts a project summary row.
+func ChatProjectSummary(row database.GetChatProjectSummariesByUserIDRow) codersdk.ChatProjectSummary {
+	return codersdk.ChatProjectSummary{
+		ProjectID:         row.ProjectID,
+		Pinned:            row.Pinned,
+		PinOrder:          row.PinOrder,
+		OwnChatCount:      row.OwnChatCount,
+		OwnUnreadCount:    row.OwnUnreadCount,
+		OwnRunning:        row.OwnRunning,
+		OwnNeedsAttention: row.OwnNeedsAttention,
+		LastActivityAt:    nullTimePtr(row.LastActivityAt),
+	}
+}
+
+// ChatProjectInstructions converts a project's stored instructions.
+func ChatProjectInstructions(row database.GetChatProjectInstructionsByProjectIDRow) codersdk.ChatProjectInstructions {
+	updatedAt := row.ChatProjectInstruction.UpdatedAt
+	instructions := codersdk.ChatProjectInstructions{
+		ProjectID:    row.ChatProjectInstruction.ProjectID,
+		Instructions: row.ChatProjectInstruction.Instructions,
+		UpdatedAt:    &updatedAt,
+	}
+	if row.ChatProjectInstruction.UpdatedBy.Valid && row.UpdatedByUsername.Valid {
+		instructions.UpdatedBy = &codersdk.MinimalUser{
+			ID:        row.ChatProjectInstruction.UpdatedBy.UUID,
+			Username:  row.UpdatedByUsername.String,
+			Name:      row.UpdatedByName.String,
+			AvatarURL: row.UpdatedByAvatarUrl.String,
+		}
+	}
+	return instructions
+}
+
+func ChatProjectMemory(row database.GetChatProjectMemoryByIDRow) codersdk.ChatProjectMemory {
+	return convertChatProjectMemory(row.ChatProjectMemory, row.CreatedByUsername)
+}
+
+func ChatProjectMemoryRows(rows []database.GetChatProjectMemoriesByProjectIDRow) []codersdk.ChatProjectMemory {
+	memories := make([]codersdk.ChatProjectMemory, len(rows))
+	for i, row := range rows {
+		memories[i] = convertChatProjectMemory(row.ChatProjectMemory, row.CreatedByUsername)
+	}
+	return memories
+}
+
+func convertChatProjectMemory(memory database.ChatProjectMemory, createdByUsername string) codersdk.ChatProjectMemory {
+	return codersdk.ChatProjectMemory{
+		ID:                memory.ID,
+		ProjectID:         memory.ProjectID,
+		OrganizationID:    memory.OrganizationID,
+		Name:              memory.Name,
+		Description:       memory.Description,
+		Body:              memory.Body,
+		CreatedBy:         memory.CreatedBy,
+		CreatedByUsername: createdByUsername,
+		CreatedAt:         memory.CreatedAt,
+	}
+}
+
 // Chat converts a database.Chat to a codersdk.Chat. It coalesces
 // nil slices and maps to empty values for JSON serialization and
 // derives RootChatID from the parent chain when not explicitly set.
@@ -1824,6 +2223,17 @@ func decodeChatLastError(raw pqtype.NullRawMessage) *codersdk.ChatError {
 // When files is non-empty the response includes file metadata;
 // pass nil to omit the files field (e.g. list endpoints).
 func Chat(c database.Chat, diffStatus *database.ChatDiffStatus, files []database.GetChatFileMetadataByChatIDRow) codersdk.Chat {
+	return ChatWithDiffStatuses(c, diffStatus, nil, files)
+}
+
+// ChatWithDiffStatuses converts a chat with its per-ref diff status
+// list. diffStatus is the primary shown in the diff_status field.
+func ChatWithDiffStatuses(
+	c database.Chat,
+	diffStatus *database.ChatDiffStatus,
+	diffStatuses []database.ChatDiffStatus,
+	files []database.GetChatFileMetadataByChatIDRow,
+) codersdk.Chat {
 	mcpServerIDs := c.MCPServerIDs
 	if mcpServerIDs == nil {
 		mcpServerIDs = []uuid.UUID{}
@@ -1841,6 +2251,8 @@ func Chat(c database.Chat, diffStatus *database.ChatDiffStatus, files []database
 		OwnerName:         c.OwnerName,
 		LastModelConfigID: c.LastModelConfigID,
 		Title:             c.Title,
+		TitleSource:       codersdk.ChatTitleSource(c.TitleSource),
+		TitleUpdatedAt:    c.TitleUpdatedAt,
 		Status:            codersdk.ChatStatus(c.Status),
 		Archived:          c.Archived,
 		Shared:            len(c.UserACL) > 0 || len(c.GroupACL) > 0,
@@ -1851,6 +2263,7 @@ func Chat(c database.Chat, diffStatus *database.ChatDiffStatus, files []database
 		Labels:            labels,
 		ClientType:        codersdk.ChatClientType(c.ClientType),
 		LastError:         lastError,
+		AutomationID:      nullUUIDPtr(c.AutomationID),
 	}
 	if c.LastTurnSummary.Valid {
 		chat.LastTurnSummary = &c.LastTurnSummary.String
@@ -1888,6 +2301,9 @@ func Chat(c database.Chat, diffStatus *database.ChatDiffStatus, files []database
 	if c.WorkspaceID.Valid {
 		chat.WorkspaceID = &c.WorkspaceID.UUID
 	}
+	if c.ProjectID.Valid {
+		chat.ProjectID = &c.ProjectID.UUID
+	}
 	if c.BuildID.Valid {
 		chat.BuildID = &c.BuildID.UUID
 	}
@@ -1897,6 +2313,12 @@ func Chat(c database.Chat, diffStatus *database.ChatDiffStatus, files []database
 	if diffStatus != nil {
 		convertedDiffStatus := ChatDiffStatus(c.ID, diffStatus)
 		chat.DiffStatus = &convertedDiffStatus
+	}
+	if len(diffStatuses) > 0 {
+		chat.DiffStatuses = make([]codersdk.ChatDiffStatus, 0, len(diffStatuses))
+		for i := range diffStatuses {
+			chat.DiffStatuses = append(chat.DiffStatuses, ChatDiffStatus(c.ID, &diffStatuses[i]))
+		}
 	}
 	if len(files) > 0 {
 		chat.Files = make([]codersdk.ChatFileMetadata, 0, len(files))
@@ -1983,6 +2405,35 @@ func nullRawJSONObject(raw pqtype.NullRawMessage) map[string]any {
 	return rawJSONObject(raw.RawMessage)
 }
 
+// InlineMCPServer converts a database.ChatMCPServer to its redacted
+// codersdk.InlineMCPServer view, which reports only whether headers are
+// set.
+func InlineMCPServer(row database.ChatMCPServer) (codersdk.InlineMCPServer, error) {
+	var headers map[string]string
+	if err := json.Unmarshal([]byte(row.Headers), &headers); err != nil {
+		return codersdk.InlineMCPServer{}, xerrors.Errorf("parse headers for chat MCP server %q: %w", row.Slug, err)
+	}
+	return codersdk.InlineMCPServer{
+		ID:                  row.ID,
+		Slug:                row.Slug,
+		URL:                 row.Url,
+		HasCustomHeaders:    len(headers) > 0,
+		ToolAllowList:       nonNilStrings(row.ToolAllowList),
+		ToolDenyList:        nonNilStrings(row.ToolDenyList),
+		AllowInSubagents:    row.AllowInSubagents,
+		ForwardCoderHeaders: row.ForwardCoderHeaders,
+		CreatedAt:           row.CreatedAt,
+		UpdatedAt:           row.UpdatedAt,
+	}, nil
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
 // ChatDebugRunSummary converts a database.ChatDebugRun to a
 // codersdk.ChatDebugRunSummary.
 func ChatDebugRunSummary(r database.ChatDebugRun) codersdk.ChatDebugRunSummary {
@@ -2056,13 +2507,13 @@ func ChatDebugRunDetail(r database.ChatDebugRun, steps []database.ChatDebugStep)
 // is non-nil, children without an entry receive an empty DiffStatus.
 func ChildChatRows(
 	children []database.GetChildChatsByParentIDsRow,
-	diffStatuses map[uuid.UUID]database.ChatDiffStatus,
+	diffStatuses map[uuid.UUID][]database.ChatDiffStatus,
 ) []codersdk.Chat {
 	result := make([]codersdk.Chat, len(children))
 	for i, row := range children {
-		diffStatus, ok := diffStatuses[row.Chat.ID]
+		statuses, ok := diffStatuses[row.Chat.ID]
 		if ok {
-			result[i] = Chat(row.Chat, &diffStatus, nil)
+			result[i] = ChatWithDiffStatuses(row.Chat, PrimaryChatDiffStatus(statuses), statuses, nil)
 		} else {
 			result[i] = Chat(row.Chat, nil, nil)
 			if diffStatuses != nil {
@@ -2081,7 +2532,7 @@ func ChildChatRows(
 func ChatRowsWithChildren(
 	roots []database.GetChatsRow,
 	children []database.GetChildChatsByParentIDsRow,
-	diffStatuses map[uuid.UUID]database.ChatDiffStatus,
+	diffStatuses map[uuid.UUID][]database.ChatDiffStatus,
 ) []codersdk.Chat {
 	// Group children by parent ID.
 	childrenByParent := make(map[uuid.UUID][]database.GetChildChatsByParentIDsRow, len(children))
@@ -2092,9 +2543,9 @@ func ChatRowsWithChildren(
 
 	result := make([]codersdk.Chat, len(roots))
 	for i, row := range roots {
-		diffStatus, ok := diffStatuses[row.Chat.ID]
+		statuses, ok := diffStatuses[row.Chat.ID]
 		if ok {
-			result[i] = Chat(row.Chat, &diffStatus, nil)
+			result[i] = ChatWithDiffStatuses(row.Chat, PrimaryChatDiffStatus(statuses), statuses, nil)
 		} else {
 			result[i] = Chat(row.Chat, nil, nil)
 			if diffStatuses != nil {
@@ -2124,6 +2575,14 @@ func ChatDiffStatus(chatID uuid.UUID, status *database.ChatDiffStatus) codersdk.
 	}
 
 	result.ChatID = status.ChatID
+	if status.GitRemoteOrigin != "" {
+		remoteOrigin := status.GitRemoteOrigin
+		result.RemoteOrigin = &remoteOrigin
+	}
+	if status.GitBranch != "" {
+		gitBranch := status.GitBranch
+		result.GitBranch = &gitBranch
+	}
 	if status.Url.Valid {
 		u := strings.TrimSpace(status.Url.String)
 		if u != "" {
@@ -2195,6 +2654,24 @@ func ChatDiffStatus(chatID uuid.UUID, status *database.ChatDiffStatus) codersdk.
 	return result
 }
 
+// PrimaryChatDiffStatus returns the row with the most recent git
+// report, or nil when statuses is empty. Only a git report sets
+// updated_at. Ties go to the lowest origin, then the lowest branch.
+func PrimaryChatDiffStatus(statuses []database.ChatDiffStatus) *database.ChatDiffStatus {
+	if len(statuses) == 0 {
+		return nil
+	}
+
+	primary := slices.MinFunc(statuses, func(a, b database.ChatDiffStatus) int {
+		return cmp.Or(
+			b.UpdatedAt.Compare(a.UpdatedAt),
+			cmp.Compare(a.GitRemoteOrigin, b.GitRemoteOrigin),
+			cmp.Compare(a.GitBranch, b.GitBranch),
+		)
+	})
+	return &primary
+}
+
 // UserSecret converts a database ListUserSecretsRow (metadata only,
 // no value) to an SDK UserSecret.
 func UserSecret(secret database.ListUserSecretsRow) codersdk.UserSecret {
@@ -2235,36 +2712,106 @@ func UserSecrets(secrets []database.ListUserSecretsRow) []codersdk.UserSecret {
 	return result
 }
 
-// UserSkill converts a database UserSkill to an SDK UserSkill.
-func UserSkill(skill database.UserSkill) codersdk.UserSkill {
-	return codersdk.UserSkill{
-		UserSkillMetadata: codersdk.UserSkillMetadata{
-			ID:          skill.ID,
-			Name:        skill.Name,
-			Description: skill.Description,
-			CreatedAt:   skill.CreatedAt,
-			UpdatedAt:   skill.UpdatedAt,
+// WorkspaceBuildSecret converts workspace secret metadata to an SDK
+// WorkspaceSecret. Build secrets have no description, cannot be disabled,
+// and are never updated, so Enabled is true and UpdatedAt is CreatedAt.
+func WorkspaceBuildSecret(secret database.GetWorkspaceSecretsHistoryRow) codersdk.WorkspaceSecret {
+	out := codersdk.WorkspaceSecret{
+		UserSecret: codersdk.UserSecret{
+			ID:        secret.ID,
+			Name:      secret.Name,
+			EnvName:   secret.EnvName,
+			FilePath:  secret.FilePath,
+			Enabled:   true,
+			CreatedAt: secret.CreatedAt,
+			UpdatedAt: secret.CreatedAt,
 		},
-		Content: skill.Content,
+		WorkspaceBuildID: secret.WorkspaceBuildID,
+		Ephemeral:        secret.Ephemeral,
+	}
+	if secret.ClearedAt.Valid {
+		out.ClearedAt = &secret.ClearedAt.Time
+	}
+	return out
+}
+
+// Skill converts a database Skill to an SDK Skill. The stored content is
+// the file as uploaded, so the returned content has its
+// disable-model-invocation key set to agree with ModelInvocable. Every client
+// then gets a file that other tools read the same way. Uploads are checked
+// so that the key can always be set. A skill stored before that check can
+// still fail it, and its content is returned as stored.
+func Skill(skill database.Skill) codersdk.Skill {
+	content, _ := codersdk.SkillContentWithModelInvocable(skill.Content, skill.ModelInvocable)
+	return codersdk.Skill{
+		SkillMetadata: codersdk.SkillMetadata{
+			ID:             skill.ID,
+			Name:           skill.Name,
+			DisplayName:    skill.DisplayName,
+			Description:    skill.Description,
+			Enabled:        skill.Enabled,
+			Action:         skill.Action,
+			ModelInvocable: skill.ModelInvocable,
+			CreatedAt:      skill.CreatedAt,
+			UpdatedAt:      skill.UpdatedAt,
+		},
+		Content: content,
 	}
 }
 
-// UserSkillMetadata converts database user skill metadata to an SDK UserSkillMetadata.
-func UserSkillMetadata(skill database.ListUserSkillMetadataByUserIDRow) codersdk.UserSkillMetadata {
-	return codersdk.UserSkillMetadata{
-		ID:          skill.ID,
-		Name:        skill.Name,
-		Description: skill.Description,
-		CreatedAt:   skill.CreatedAt,
-		UpdatedAt:   skill.UpdatedAt,
-	}
-}
-
-// UserSkillMetadataList converts database user skill metadata rows to SDK values.
-func UserSkillMetadataList(rows []database.ListUserSkillMetadataByUserIDRow) []codersdk.UserSkillMetadata {
-	metadata := make([]codersdk.UserSkillMetadata, 0, len(rows))
+// ProjectSkillMetadataList converts chat project skill metadata rows to SDK
+// values.
+func ProjectSkillMetadataList(rows []database.ListProjectSkillMetadataByProjectIDRow) []codersdk.SkillMetadata {
+	metadata := make([]codersdk.SkillMetadata, 0, len(rows))
 	for _, row := range rows {
-		metadata = append(metadata, UserSkillMetadata(row))
+		metadata = append(metadata, codersdk.SkillMetadata{
+			ID:             row.ID,
+			Name:           row.Name,
+			DisplayName:    row.DisplayName,
+			Description:    row.Description,
+			Enabled:        row.Enabled,
+			Action:         row.Action,
+			ModelInvocable: row.ModelInvocable,
+			CreatedAt:      row.CreatedAt,
+			UpdatedAt:      row.UpdatedAt,
+		})
+	}
+	return metadata
+}
+
+// OrganizationSkillMetadataList converts organization skill metadata rows to
+// SDK values.
+func OrganizationSkillMetadataList(rows []database.ListOrganizationSkillMetadataByOrganizationIDRow) []codersdk.SkillMetadata {
+	metadata := make([]codersdk.SkillMetadata, 0, len(rows))
+	for _, row := range rows {
+		metadata = append(metadata, codersdk.SkillMetadata{
+			ID:             row.ID,
+			Name:           row.Name,
+			Description:    row.Description,
+			Enabled:        row.Enabled,
+			Action:         row.Action,
+			ModelInvocable: row.ModelInvocable,
+			CreatedAt:      row.CreatedAt,
+			UpdatedAt:      row.UpdatedAt,
+		})
+	}
+	return metadata
+}
+
+// UserSkillMetadataList converts personal skill metadata rows to SDK values.
+func UserSkillMetadataList(rows []database.ListUserSkillMetadataByUserIDRow) []codersdk.SkillMetadata {
+	metadata := make([]codersdk.SkillMetadata, 0, len(rows))
+	for _, row := range rows {
+		metadata = append(metadata, codersdk.SkillMetadata{
+			ID:             row.ID,
+			Name:           row.Name,
+			Description:    row.Description,
+			Enabled:        row.Enabled,
+			Action:         row.Action,
+			ModelInvocable: row.ModelInvocable,
+			CreatedAt:      row.CreatedAt,
+			UpdatedAt:      row.UpdatedAt,
+		})
 	}
 	return metadata
 }

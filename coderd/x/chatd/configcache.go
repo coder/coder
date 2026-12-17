@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -19,7 +18,6 @@ import (
 )
 
 const (
-	chatConfigProvidersTTL     = 10 * time.Second
 	chatConfigUserPromptTTL    = 5 * time.Second
 	chatConfigAdvisorConfigTTL = 10 * time.Second
 	// Bound user-prompt cache cardinality so one-shot users do not
@@ -27,13 +25,7 @@ const (
 	chatConfigUserPromptEntryLimit = 64 * 1024
 )
 
-type cachedProviders struct {
-	providers []database.AIProvider
-	expiresAt time.Time
-}
-
 type advisorRuntimeConfig struct {
-	Enabled         bool  `json:"enabled"`
 	MaxUsesPerRun   int   `json:"max_uses_per_run"`
 	MaxOutputTokens int64 `json:"max_output_tokens"`
 }
@@ -57,11 +49,6 @@ type chatConfigCache struct {
 	ctx context.Context
 
 	mu sync.RWMutex
-
-	// Providers (singleton).
-	providers          *cachedProviders
-	providerGeneration uint64
-	providerFetches    singleflight.Group[string, []database.AIProvider]
 
 	// User custom prompts (keyed by user ID).
 	userPromptEpoch   uint64
@@ -105,84 +92,6 @@ func singleflightDoChan[K comparable, V any](
 	case res := <-ch:
 		return res.Val, res.Err
 	}
-}
-
-func (c *chatConfigCache) EnabledProviders(ctx context.Context) ([]database.AIProvider, error) {
-	if providers, ok := c.cachedProviders(); ok {
-		return providers, nil
-	}
-
-	generation := c.providersGeneration()
-	providers, err := singleflightDoChan(
-		ctx,
-		&c.providerFetches,
-		fmt.Sprintf("%d:providers", generation),
-		func() ([]database.AIProvider, error) {
-			if cached, ok := c.cachedProviders(); ok {
-				return cached, nil
-			}
-
-			fetched, err := c.db.GetAIProviders(c.ctx, database.GetAIProvidersParams{})
-			if err != nil {
-				return nil, err
-			}
-			c.storeProviders(generation, fetched)
-			return slices.Clone(fetched), nil
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return slices.Clone(providers), nil
-}
-
-func (c *chatConfigCache) cachedProviders() ([]database.AIProvider, bool) {
-	c.mu.RLock()
-	entry := c.providers
-	c.mu.RUnlock()
-	if entry == nil {
-		return nil, false
-	}
-	if c.clock.Now().Before(entry.expiresAt) {
-		return slices.Clone(entry.providers), true
-	}
-
-	c.mu.Lock()
-	if current := c.providers; current != nil && !c.clock.Now().Before(current.expiresAt) {
-		c.providers = nil
-	}
-	c.mu.Unlock()
-
-	return nil, false
-}
-
-func (c *chatConfigCache) providersGeneration() uint64 {
-	c.mu.RLock()
-	generation := c.providerGeneration
-	c.mu.RUnlock()
-	return generation
-}
-
-func (c *chatConfigCache) storeProviders(generation uint64, providers []database.AIProvider) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.providerGeneration != generation {
-		return
-	}
-
-	c.providers = &cachedProviders{
-		providers: slices.Clone(providers),
-		expiresAt: c.clock.Now().Add(chatConfigProvidersTTL),
-	}
-}
-
-func (c *chatConfigCache) InvalidateProviders() {
-	c.mu.Lock()
-	c.providers = nil
-	c.providerGeneration++
-	c.mu.Unlock()
 }
 
 func (c *chatConfigCache) UserPrompt(ctx context.Context, userID uuid.UUID) (string, error) {
@@ -250,11 +159,10 @@ func (c *chatConfigCache) InvalidateUserPrompt(userID uuid.UUID) {
 // InvalidateAdvisorConfig drops the cached advisor configuration so the
 // next AdvisorConfig call re-fetches from the database. Called from the
 // ChatConfigEvent subscriber after an admin writes
-// PUT /api/experimental/chats/config/advisor; without this the cache
-// could serve stale enabled/model/limits for up to
-// chatConfigAdvisorConfigTTL. Bumping the generation counter also
-// discards any in-flight fill started before the invalidation, so a
-// stale DB read cannot re-cache the pre-update value.
+// PUT /api/v2/chats/config/advisor; without this the cache could serve
+// stale limits for up to chatConfigAdvisorConfigTTL. Bumping the
+// generation counter also discards any in-flight fill started before the
+// invalidation, so a stale DB read cannot re-cache the pre-update value.
 func (c *chatConfigCache) InvalidateAdvisorConfig() {
 	c.mu.Lock()
 	c.advisorConfig = nil
@@ -265,8 +173,7 @@ func (c *chatConfigCache) InvalidateAdvisorConfig() {
 // AdvisorConfig returns the deployment-wide advisor configuration. The
 // underlying site-config row changes on the order of hours or days, so
 // this cache saves a per-turn DB round trip on chats that reference the
-// advisor. Parse errors and lookup errors are surfaced to the caller;
-// callers that prefer silent fallback handle that at the call site.
+// advisor. Parse errors and lookup errors are surfaced to the caller.
 func (c *chatConfigCache) AdvisorConfig(ctx context.Context) (advisorRuntimeConfig, error) {
 	if config, ok := c.cachedAdvisorConfig(); ok {
 		return config, nil

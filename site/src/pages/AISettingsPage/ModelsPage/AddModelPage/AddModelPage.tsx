@@ -1,9 +1,8 @@
-import type { FC } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useSearchParams } from "react-router";
-import { toast } from "sonner";
-import { getErrorMessage } from "#/api/errors";
+import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import { chatModels, createChatModel } from "#/api/queries/chats";
+import { toast } from "#/components/Toaster/toast";
 import {
 	canManageProviderModels,
 	deriveProviderStates,
@@ -18,7 +17,7 @@ import {
 } from "../organizationModels";
 import AddModelPageView from "./AddModelPageView";
 
-const AddModelPage: FC = () => {
+const AddModelPage: React.FC = () => {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const [searchParams] = useSearchParams();
@@ -41,7 +40,7 @@ const AddModelPage: FC = () => {
 	if (requestedOrganizationDenied) {
 		return (
 			<>
-				<title>{pageTitle("Add model", "AI Settings")}</title>
+				<title>{pageTitle("Add model", "AI settings")}</title>
 				<RequirePermission isFeatureVisible={false} />
 			</>
 		);
@@ -57,7 +56,7 @@ const AddModelPage: FC = () => {
 
 	return (
 		<>
-			<title>{pageTitle("Add model", "AI Settings")}</title>
+			<title>{pageTitle("Add model", "AI settings")}</title>
 
 			<RequirePermission
 				isFeatureVisible={permissions?.createChatModelConfigs ?? false}
@@ -89,7 +88,9 @@ const AddModelPage: FC = () => {
 							);
 							await navigate(organizationModelPath(organization, created.id));
 						} catch (error) {
-							toast.error(getErrorMessage(error, "Failed to add model."));
+							toast.error(getErrorMessage(error, "Failed to add model."), {
+								description: getErrorDetail(error),
+							});
 						}
 					}}
 				/>

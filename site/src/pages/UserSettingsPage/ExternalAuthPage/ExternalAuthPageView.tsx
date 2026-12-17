@@ -1,5 +1,5 @@
 import { EllipsisVerticalIcon, RefreshCcwIcon } from "lucide-react";
-import { type FC, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "react-query";
 import { externalAuthProvider } from "#/api/queries/externalAuth";
 import type {
@@ -43,7 +43,7 @@ type ExternalAuthPageViewProps = {
 	onValidateExternalAuth: (provider: string) => void;
 };
 
-export const ExternalAuthPageView: FC<ExternalAuthPageViewProps> = ({
+export const ExternalAuthPageView: React.FC<ExternalAuthPageViewProps> = ({
 	isLoading,
 	getAuthsError,
 	auths,
@@ -97,15 +97,15 @@ export const ExternalAuthPageView: FC<ExternalAuthPageViewProps> = ({
 	);
 };
 
-interface ExternalAuthRowProps {
+type ExternalAuthRowProps = {
 	app: ExternalAuthLinkProvider;
 	link?: ExternalAuthLink;
 	unlinked: number;
 	onUnlinkExternalAuth: () => void;
 	onValidateExternalAuth: () => void;
-}
+};
 
-const ExternalAuthRow: FC<ExternalAuthRowProps> = ({
+const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 	app,
 	unlinked,
 	link,
@@ -129,7 +129,7 @@ const ExternalAuthRow: FC<ExternalAuthRowProps> = ({
 	return (
 		<TableRow key={app.id}>
 			<TableCell>
-				<div className="flex flex-row items-center gap-2">
+				<div className="flex items-center gap-2">
 					<Avatar variant="icon" src={app.display_icon} fallback={name} />
 					<span className="font-semibold">{name}</span>
 					{/*
@@ -163,15 +163,18 @@ const ExternalAuthRow: FC<ExternalAuthRowProps> = ({
 					}}
 				>
 					<Spinner loading={externalAuthPollingState === "polling"} />
-					{authenticated ? "Authenticated" : "Click to Login"}
+					{authenticated ? "Authenticated" : "Click to login"}
 				</Button>
 			</TableCell>
 			<TableCell>
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<Button size="icon-lg" variant="subtle" aria-label="Open menu">
+						<Button
+							size="icon-lg"
+							variant="subtle"
+							aria-label={`Open menu for ${name}`}
+						>
 							<EllipsisVerticalIcon aria-hidden="true" />
-							<span className="sr-only">Open menu</span>
 						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end">
@@ -185,7 +188,7 @@ const ExternalAuthRow: FC<ExternalAuthRowProps> = ({
 								await refetch();
 							}}
 						>
-							Test Validate&hellip;
+							Test validate&hellip;
 						</DropdownMenuItem>
 						<DropdownMenuItem
 							className="text-content-destructive focus:text-content-destructive"

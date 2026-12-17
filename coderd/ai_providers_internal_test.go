@@ -87,3 +87,49 @@ func TestMergeAIProviderSettingsExternalID(t *testing.T) {
 	require.Equal(t, roleARN, merged.Bedrock.RoleARN)
 	require.Equal(t, "stored-value", merged.Bedrock.ExternalID)
 }
+
+// TestMergeAIProviderSettingsClaudePlatform verifies replacement and clearing
+// across settings variants.
+func TestMergeAIProviderSettingsClaudePlatform(t *testing.T) {
+	t.Parallel()
+
+	t.Run("RegularFieldsReplace", func(t *testing.T) {
+		t.Parallel()
+		existing := codersdk.AIProviderSettings{ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+			Region:      "us-east-1",
+			WorkspaceID: "stored-workspace",
+		}}
+		patch := codersdk.AIProviderSettings{ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+			Region:      "us-west-2",
+			WorkspaceID: "patched-workspace",
+		}}
+		merged := mergeAIProviderSettings(existing, patch)
+		require.NotNil(t, merged.ClaudePlatformAWS)
+		require.Equal(t, patch.ClaudePlatformAWS, merged.ClaudePlatformAWS)
+	})
+
+	t.Run("SwitchingVariantsReplaces", func(t *testing.T) {
+		t.Parallel()
+		existing := codersdk.AIProviderSettings{ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+			Region:      "us-east-1",
+			WorkspaceID: "stored-workspace",
+		}}
+		patch := codersdk.AIProviderSettings{Bedrock: &codersdk.AIProviderBedrockSettings{
+			Region:         "us-east-1",
+			Model:          "anthropic.claude-sonnet-4-5",
+			SmallFastModel: "anthropic.claude-haiku-4-5",
+		}}
+		merged := mergeAIProviderSettings(existing, patch)
+		require.Nil(t, merged.ClaudePlatformAWS)
+		require.Equal(t, patch.Bedrock, merged.Bedrock)
+	})
+
+	t.Run("EmptyPatchClears", func(t *testing.T) {
+		t.Parallel()
+		existing := codersdk.AIProviderSettings{ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+			Region:      "us-east-1",
+			WorkspaceID: "stored-workspace",
+		}}
+		require.True(t, mergeAIProviderSettings(existing, codersdk.AIProviderSettings{}).IsZero())
+	})
+}

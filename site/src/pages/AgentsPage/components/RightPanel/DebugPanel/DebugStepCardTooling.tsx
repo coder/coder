@@ -1,27 +1,26 @@
 import { cn } from "cn";
 import { WrenchIcon } from "lucide-react";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import { Badge } from "#/components/Badge/Badge";
+import { clampContent, exceedsClampThreshold } from "#/utils/text";
 import { CopyableCodeBlock, RoleBadge } from "./DebugPanelPrimitives";
 import {
-	clampContent,
-	exceedsClampThreshold,
 	MESSAGE_CONTENT_CLAMP_CHARS,
 	type MessagePart,
 } from "./debugPanelUtils";
 
-interface MessageRowProps {
+type MessageRowProps = {
 	msg: MessagePart;
 	clamp: boolean;
-}
+};
 
-interface ToolPayloadDisclosureProps {
+type ToolPayloadDisclosureProps = {
 	label: string;
 	code?: string;
 	copyLabel: string;
-}
+};
 
-export const ToolPayloadDisclosure: FC<ToolPayloadDisclosureProps> = ({
+export const ToolPayloadDisclosure: React.FC<ToolPayloadDisclosureProps> = ({
 	label,
 	code,
 	copyLabel,
@@ -32,7 +31,7 @@ export const ToolPayloadDisclosure: FC<ToolPayloadDisclosureProps> = ({
 
 	return (
 		<div className="mt-2 space-y-1">
-			<p className="text-2xs font-medium uppercase tracking-wide text-content-tertiary">
+			<p className="text-2xs font-medium uppercase tracking-wide text-content-secondary">
 				{label}
 			</p>
 			<CopyableCodeBlock code={code} label={copyLabel} className="max-h-56" />
@@ -40,7 +39,7 @@ export const ToolPayloadDisclosure: FC<ToolPayloadDisclosureProps> = ({
 	);
 };
 
-export const ToolBadge: FC<{ label: string }> = ({ label }) => {
+export const ToolBadge: React.FC<{ label: string }> = ({ label }) => {
 	return (
 		<Badge size="sm" variant="purple" className="max-w-full">
 			<WrenchIcon className="size-3 shrink-0" />
@@ -49,15 +48,15 @@ export const ToolBadge: FC<{ label: string }> = ({ label }) => {
 	);
 };
 
-interface ToolEventCardProps {
+type ToolEventCardProps = {
 	badgeLabel: string;
 	toolCallId?: string;
 	payloadLabel?: string;
 	payload?: string;
-	copyLabel?: string;
-}
+	copyLabel: string;
+};
 
-export const ToolEventCard: FC<ToolEventCardProps> = ({
+export const ToolEventCard: React.FC<ToolEventCardProps> = ({
 	badgeLabel,
 	toolCallId,
 	payloadLabel,
@@ -65,16 +64,16 @@ export const ToolEventCard: FC<ToolEventCardProps> = ({
 	copyLabel,
 }) => {
 	return (
-		<div className="rounded-md border border-solid border-border-default/40 bg-surface-secondary/10 p-2.5">
+		<div className="rounded-md border border-border/40 bg-surface-secondary/10 p-2.5">
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
 				<ToolBadge label={badgeLabel} />
 				{toolCallId ? (
-					<span className="min-w-0 truncate font-mono text-2xs text-content-tertiary">
+					<span className="min-w-0 truncate font-mono text-2xs text-content-secondary">
 						{toolCallId}
 					</span>
 				) : null}
 			</div>
-			{payloadLabel && payload && copyLabel ? (
+			{payloadLabel && payload ? (
 				<ToolPayloadDisclosure
 					label={payloadLabel}
 					code={payload}
@@ -85,7 +84,7 @@ export const ToolEventCard: FC<ToolEventCardProps> = ({
 	);
 };
 
-const TranscriptToolRow: FC<{ msg: MessagePart }> = ({ msg }) => {
+const TranscriptToolRow: React.FC<{ msg: MessagePart }> = ({ msg }) => {
 	const isToolCall = msg.kind === "tool-call";
 	const badgeLabel = msg.toolName ?? (isToolCall ? "Tool call" : "Tool result");
 	const payloadLabel = isToolCall ? "Arguments" : "Result";
@@ -107,7 +106,7 @@ const TranscriptToolRow: FC<{ msg: MessagePart }> = ({ msg }) => {
 	);
 };
 
-const TranscriptTextRow: FC<MessageRowProps> = ({ msg, clamp }) => {
+const TranscriptTextRow: React.FC<MessageRowProps> = ({ msg, clamp }) => {
 	const [expanded, setExpanded] = useState(false);
 	// Use the same code-point count as clampContent so the "see more"
 	// control never appears when the message is short enough that
@@ -124,12 +123,12 @@ const TranscriptTextRow: FC<MessageRowProps> = ({ msg, clamp }) => {
 			<div className="flex items-center gap-2">
 				<RoleBadge role={msg.role} />
 				{msg.toolName ? (
-					<span className="min-w-0 truncate font-mono text-2xs text-content-tertiary">
+					<span className="min-w-0 truncate font-mono text-2xs text-content-secondary">
 						{msg.toolName}
 					</span>
 				) : null}
 				{msg.toolCallId && !msg.toolName ? (
-					<span className="min-w-0 truncate font-mono text-2xs text-content-tertiary">
+					<span className="min-w-0 truncate font-mono text-2xs text-content-secondary">
 						{msg.toolCallId}
 					</span>
 				) : null}
@@ -138,7 +137,7 @@ const TranscriptTextRow: FC<MessageRowProps> = ({ msg, clamp }) => {
 				<>
 					<p
 						className={cn(
-							"whitespace-pre-wrap text-xs leading-5 text-content-primary",
+							"wrap-anywhere whitespace-pre-wrap text-xs leading-5 text-content-primary",
 							showClamped && "line-clamp-3",
 						)}
 					>
@@ -148,7 +147,7 @@ const TranscriptTextRow: FC<MessageRowProps> = ({ msg, clamp }) => {
 						<button
 							type="button"
 							onClick={() => setExpanded((prev) => !prev)}
-							className="border-0 bg-transparent p-0 text-2xs font-medium text-content-link transition-colors hover:underline"
+							className="bg-transparent p-0 text-2xs font-medium text-content-link transition-colors hover:underline"
 							aria-label={`See ${expanded ? "less" : "more"} of ${msg.role} message`}
 						>
 							{expanded ? "see less" : "see more"}
@@ -160,7 +159,7 @@ const TranscriptTextRow: FC<MessageRowProps> = ({ msg, clamp }) => {
 	);
 };
 
-export const MessageRow: FC<MessageRowProps> = ({ msg, clamp }) => {
+export const MessageRow: React.FC<MessageRowProps> = ({ msg, clamp }) => {
 	if (msg.kind === "tool-call" || msg.kind === "tool-result") {
 		return <TranscriptToolRow msg={msg} />;
 	}

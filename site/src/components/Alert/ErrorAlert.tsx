@@ -1,5 +1,4 @@
 import { isAxiosError } from "axios";
-import type { FC } from "react";
 import { getErrorDetail, getErrorMessage, getErrorStatus } from "#/api/errors";
 import { Link } from "../Link/Link";
 import { Alert, AlertDescription, type AlertProps, AlertTitle } from "./Alert";
@@ -11,7 +10,7 @@ type ErrorAlertProps = Readonly<
 	}
 >;
 
-export const ErrorAlert: FC<ErrorAlertProps> = ({
+export const ErrorAlert: React.FC<ErrorAlertProps> = ({
 	error,
 	showDebugDetail = true,
 	...alertProps
@@ -47,7 +46,7 @@ export const ErrorAlert: FC<ErrorAlertProps> = ({
 							<details className="max-w-full">
 								<summary>Response data</summary>
 								<div className="mt-2 max-w-full overflow-x-auto">
-									<pre className="m-0 w-max min-w-full">
+									<pre className="w-max min-w-full">
 										{JSON.stringify(error.response?.data, null, 2)}
 									</pre>
 								</div>
@@ -60,9 +59,9 @@ export const ErrorAlert: FC<ErrorAlertProps> = ({
 						 */}
 						{shouldDisplayStackTrace && (
 							<details className="max-w-full">
-								<summary>Stack Trace</summary>
+								<summary>Stack trace</summary>
 								<div className="mt-2 max-w-full overflow-x-auto">
-									<pre className="m-0 w-max min-w-full">{error.stack}</pre>
+									<pre className="w-max min-w-full">{error.stack}</pre>
 								</div>
 							</details>
 						)}

@@ -1,10 +1,8 @@
 import { cn } from "cn";
 import { useFormik } from "formik";
 import { ArrowLeftIcon } from "lucide-react";
-import type { FC } from "react";
 import { useMutation, useQueryClient } from "react-query";
 import { Link, useNavigate } from "react-router";
-import { toast } from "sonner";
 import * as Yup from "yup";
 import { isApiValidationError } from "#/api/errors";
 import { createOrganization } from "#/api/queries/organizations";
@@ -22,6 +20,7 @@ import {
 } from "#/components/SettingsHeader/SettingsHeader";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Textarea } from "#/components/Textarea/Textarea";
+import { toast } from "#/components/Toaster/toast";
 import { PremiumPaywall } from "#/modules/paywall/PremiumPaywall";
 import type { Permissions } from "#/modules/permissions";
 import { docs } from "#/utils/docs";
@@ -44,12 +43,12 @@ const validationSchema = Yup.object({
 	),
 });
 
-interface CreateOrganizationPageViewProps {
+type CreateOrganizationPageViewProps = {
 	isEntitled: boolean;
 	permissions: Permissions;
-}
+};
 
-export const CreateOrganizationPageView: FC<
+export const CreateOrganizationPageView: React.FC<
 	CreateOrganizationPageViewProps
 > = ({ isEntitled, permissions }) => {
 	const navigate = useNavigate();
@@ -97,7 +96,7 @@ export const CreateOrganizationPageView: FC<
 			<div className="flex flex-col gap-4 w-full mx-auto max-w-2xl">
 				<div className="flex flex-col">
 					<SettingsHeader>
-						<SettingsHeaderTitle>New Organization</SettingsHeaderTitle>
+						<SettingsHeaderTitle>New organization</SettingsHeaderTitle>
 						<SettingsHeaderDescription>
 							Isolate members, templates, and provisioners for a team or
 							project.{" "}
@@ -120,7 +119,7 @@ export const CreateOrganizationPageView: FC<
 							canViewPremium={permissions.viewAllLicenses}
 						/>
 					) : (
-						<div className="border border-solid p-6 rounded-lg">
+						<div className="border p-6 rounded-lg">
 							<form
 								onSubmit={form.handleSubmit}
 								aria-label="Organization settings form"

@@ -35,10 +35,9 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/rbac/rolestore"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatcontent"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/cryptorand"
-	"github.com/coder/coder/v2/provisionerd/proto"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -82,6 +81,93 @@ func AuditLog(t testing.TB, db database.Store, seed database.AuditLog) database.
 	return log
 }
 
+// ChatAutomation inserts a schedule automation. Without a target mode it
+// targets an existing chat. The organization and the owner must exist.
+func ChatAutomation(t testing.TB, db database.Store, seed database.ChatAutomation) database.ChatAutomation {
+	t.Helper()
+
+	automation, err := db.InsertChatAutomation(genCtx, database.InsertChatAutomationParams{
+		ID:                   uuid.NullUUID{UUID: seed.ID, Valid: seed.ID != uuid.Nil},
+		OrganizationID:       takeFirst(seed.OrganizationID, uuid.New()),
+		OwnerID:              takeFirst(seed.OwnerID, uuid.New()),
+		Name:                 takeFirst(seed.Name, testutil.GetRandomName(t)),
+		CreatedByChatID:      seed.CreatedByChatID,
+		Kind:                 takeFirst(seed.Kind, database.ChatAutomationKindSchedule),
+		Enabled:              seed.Enabled,
+		Prompt:               takeFirst(seed.Prompt, "Do the task."),
+		TargetMode:           takeFirst(seed.TargetMode, database.ChatAutomationTargetModeExistingChat),
+		TargetChatID:         seed.TargetChatID,
+		NewChatModelConfigID: seed.NewChatModelConfigID,
+		ProjectID:            seed.ProjectID,
+		ScheduleCron:         takeFirst(seed.ScheduleCron, sql.NullString{String: "0 9 * * *", Valid: true}),
+		ScheduleTimeZone:     takeFirst(seed.ScheduleTimeZone, sql.NullString{String: "UTC", Valid: true}),
+		ScheduleNextRunAt:    seed.ScheduleNextRunAt,
+	})
+	require.NoError(t, err, "insert chat automation")
+	return automation
+}
+
+func ChatProject(t testing.TB, db database.Store, seed database.ChatProject) database.ChatProject {
+	t.Helper()
+
+	project, err := db.InsertChatProject(genCtx, database.InsertChatProjectParams{
+		ID:             uuid.NullUUID{UUID: seed.ID, Valid: seed.ID != uuid.Nil},
+		OrganizationID: takeFirst(seed.OrganizationID, uuid.New()),
+		OwnerID:        takeFirst(seed.OwnerID, uuid.New()),
+		Name:           takeFirst(seed.Name, testutil.GetRandomName(t)),
+		Description:    seed.Description,
+		Icon:           seed.Icon,
+
+		LimitTemplates:                 seed.LimitTemplates,
+		DefaultTemplateID:              seed.DefaultTemplateID,
+		DefaultTemplateVersionPresetID: seed.DefaultTemplateVersionPresetID,
+		DefaultParameters:              pqtype.NullRawMessage{RawMessage: seed.DefaultParameters, Valid: len(seed.DefaultParameters) > 0},
+	})
+	require.NoError(t, err, "insert chat project")
+	return project
+}
+
+// ChatProjectPin pins a project for a user at the end of their list.
+func ChatProjectPin(t testing.TB, db database.Store, seed database.ChatProjectPin) {
+	t.Helper()
+
+	err := db.PinChatProject(genCtx, database.PinChatProjectParams{
+		UserID:    seed.UserID,
+		ProjectID: seed.ProjectID,
+	})
+	require.NoError(t, err, "pin chat project")
+}
+
+// ChatProjectTemplate attaches a template to a chat project.
+func ChatProjectTemplate(t testing.TB, db database.Store, seed database.ChatProjectTemplate) database.ChatProjectTemplate {
+	t.Helper()
+
+	attached, err := db.InsertChatProjectTemplates(genCtx, database.InsertChatProjectTemplatesParams{
+		ProjectID:   seed.ProjectID,
+		TemplateIDs: []uuid.UUID{seed.TemplateID},
+		CreatedBy:   takeFirst(seed.CreatedBy, uuid.New()),
+	})
+	require.NoError(t, err, "attach chat project template")
+	require.Len(t, attached, 1, "template was already attached or is outside the project's organization")
+	return attached[0]
+}
+
+func ChatProjectMemory(t testing.TB, db database.Store, seed database.ChatProjectMemory) database.ChatProjectMemory {
+	t.Helper()
+
+	memory, err := db.InsertChatProjectMemory(genCtx, database.InsertChatProjectMemoryParams{
+		ID:             uuid.NullUUID{UUID: seed.ID, Valid: seed.ID != uuid.Nil},
+		ProjectID:      takeFirst(seed.ProjectID, uuid.New()),
+		OrganizationID: takeFirst(seed.OrganizationID, uuid.New()),
+		Name:           takeFirst(seed.Name, testutil.GetRandomName(t)),
+		Description:    seed.Description,
+		Body:           seed.Body,
+		CreatedBy:      takeFirst(seed.CreatedBy, uuid.New()),
+	})
+	require.NoError(t, err, "insert chat project memory")
+	return memory
+}
+
 func Chat(t testing.TB, db database.Store, seed database.Chat) database.Chat {
 	t.Helper()
 
@@ -96,6 +182,7 @@ func Chat(t testing.TB, db database.Store, seed database.Chat) database.Chat {
 		ID:                uuid.NullUUID{UUID: seed.ID, Valid: seed.ID != uuid.Nil},
 		OrganizationID:    takeFirst(seed.OrganizationID, uuid.New()),
 		OwnerID:           takeFirst(seed.OwnerID, uuid.New()),
+		ProjectID:         seed.ProjectID,
 		WorkspaceID:       seed.WorkspaceID,
 		BuildID:           seed.BuildID,
 		AgentID:           seed.AgentID,
@@ -103,6 +190,7 @@ func Chat(t testing.TB, db database.Store, seed database.Chat) database.Chat {
 		RootChatID:        seed.RootChatID,
 		LastModelConfigID: takeFirst(seed.LastModelConfigID, uuid.New()),
 		Title:             takeFirst(seed.Title, testutil.GetRandomName(t)),
+		TitleSource:       database.NullChatTitleSource{ChatTitleSource: seed.TitleSource, Valid: seed.TitleSource != ""},
 		Mode:              seed.Mode,
 		PlanMode:          seed.PlanMode,
 		Status:            takeFirst(seed.Status, database.ChatStatusWaiting),
@@ -110,6 +198,7 @@ func Chat(t testing.TB, db database.Store, seed database.Chat) database.Chat {
 		Labels:            labels,
 		DynamicTools:      seed.DynamicTools,
 		ClientType:        takeFirst(seed.ClientType, database.ChatClientTypeUi),
+		AutomationID:      seed.AutomationID,
 	})
 	require.NoError(t, err, "insert chat")
 	return chat
@@ -131,7 +220,7 @@ func ChatMessage(t testing.TB, db database.Store, seed database.ChatMessage) dat
 		ReasoningEffort:     []string{string(seed.ReasoningEffort.ChatReasoningEffort)},
 		Role:                []database.ChatMessageRole{role},
 		Content:             []string{content},
-		ContentVersion:      []int16{takeFirst(seed.ContentVersion, chatprompt.CurrentContentVersion)},
+		ContentVersion:      []int16{takeFirst(seed.ContentVersion, chatcontent.CurrentContentVersion)},
 		Visibility:          []database.ChatMessageVisibility{takeFirst(seed.Visibility, database.ChatMessageVisibilityBoth)},
 		InputTokens:         []int64{seed.InputTokens.Int64},
 		OutputTokens:        []int64{seed.OutputTokens.Int64},
@@ -142,6 +231,9 @@ func ChatMessage(t testing.TB, db database.Store, seed database.ChatMessage) dat
 		ContextLimit:        []int64{seed.ContextLimit.Int64},
 		Compressed:          []bool{seed.Compressed},
 		RuntimeMs:           []int64{seed.RuntimeMs.Int64},
+		ProviderResponseID:  []string{seed.ProviderResponseID.String},
+		QueuedMessageID:     []int64{seed.QueuedMessageID.Int64},
+		AutomationID:        []uuid.UUID{seed.AutomationID.UUID},
 	})
 	require.NoError(t, err, "insert chat message")
 	require.Len(t, msgs, 1)
@@ -237,9 +329,10 @@ func AIProvider(t testing.TB, db database.Store, seed database.AIProvider, munge
 		Icon:        seed.Icon,
 		Enabled:     takeFirst(seed.Enabled, true),
 		// Use an unsupported scheme so leaked test provider calls fail immediately without retries.
-		BaseUrl:       takeFirst(seed.BaseUrl, "invalid://test.invalid/"),
-		Settings:      seed.Settings,
-		SettingsKeyID: seed.SettingsKeyID,
+		BaseUrl:             takeFirst(seed.BaseUrl, "invalid://test.invalid/"),
+		Settings:            seed.Settings,
+		SettingsKeyID:       seed.SettingsKeyID,
+		SupportsKeylessAuth: seed.SupportsKeylessAuth,
 	}
 	for _, fn := range munge {
 		fn(&params)
@@ -375,41 +468,77 @@ func MCPServerConfig(t testing.TB, db database.Store, seed database.MCPServerCon
 	}
 
 	cfg, err := db.InsertMCPServerConfig(genCtx, database.InsertMCPServerConfigParams{
-		ID:                      takeFirst(seed.ID, uuid.New()),
-		OrganizationID:          organizationID,
-		DisplayName:             takeFirst(seed.DisplayName, "Test MCP Server"),
-		Slug:                    takeFirst(seed.Slug, testutil.GetRandomName(t)),
-		Description:             seed.Description,
-		IconURL:                 seed.IconURL,
-		Transport:               takeFirst(seed.Transport, "streamable_http"),
-		Url:                     takeFirst(seed.Url, "https://mcp.example.com"),
-		AuthType:                takeFirst(seed.AuthType, "none"),
-		OAuth2ClientID:          seed.OAuth2ClientID,
-		OAuth2ClientSecret:      seed.OAuth2ClientSecret,
-		OAuth2ClientSecretKeyID: seed.OAuth2ClientSecretKeyID,
-		OAuth2AuthURL:           seed.OAuth2AuthURL,
-		OAuth2TokenURL:          seed.OAuth2TokenURL,
-		OAuth2RevocationURL:     seed.OAuth2RevocationURL,
-		OAuth2Scopes:            seed.OAuth2Scopes,
-		APIKeyHeader:            seed.APIKeyHeader,
-		APIKeyValue:             seed.APIKeyValue,
-		APIKeyValueKeyID:        seed.APIKeyValueKeyID,
-		CustomHeaders:           seed.CustomHeaders,
-		CustomHeadersKeyID:      seed.CustomHeadersKeyID,
-		ToolAllowList:           takeFirstSlice(seed.ToolAllowList, []string{}),
-		ToolDenyList:            takeFirstSlice(seed.ToolDenyList, []string{}),
-		Availability:            takeFirst(seed.Availability, "default_off"),
-		Enabled:                 takeFirst(seed.Enabled, true),
-		ModelIntent:             seed.ModelIntent,
-		AllowInPlanMode:         seed.AllowInPlanMode,
-		ForwardCoderHeaders:     seed.ForwardCoderHeaders,
-		GroupACL:                groupACL,
-		UserACL:                 userACL,
-		CreatedBy:               createdBy,
-		UpdatedBy:               updatedBy,
+		ID:                       takeFirst(seed.ID, uuid.New()),
+		OrganizationID:           organizationID,
+		DisplayName:              takeFirst(seed.DisplayName, "Test MCP Server"),
+		Slug:                     takeFirst(seed.Slug, testutil.GetRandomName(t)),
+		Description:              seed.Description,
+		IconURL:                  seed.IconURL,
+		Transport:                takeFirst(seed.Transport, "streamable_http"),
+		Url:                      takeFirst(seed.Url, "https://mcp.example.com"),
+		AuthType:                 takeFirst(seed.AuthType, "none"),
+		OAuth2ClientID:           seed.OAuth2ClientID,
+		OAuth2ClientSecret:       seed.OAuth2ClientSecret,
+		OAuth2ClientSecretKeyID:  seed.OAuth2ClientSecretKeyID,
+		OAuth2AuthURL:            seed.OAuth2AuthURL,
+		OAuth2TokenURL:           seed.OAuth2TokenURL,
+		OAuth2RevocationURL:      seed.OAuth2RevocationURL,
+		OAuth2Resource:           seed.OAuth2Resource,
+		OAuth2Scopes:             seed.OAuth2Scopes,
+		OAuth2ClientRegistration: takeFirst(seed.OAuth2ClientRegistration, "manual"),
+		APIKeyHeader:             seed.APIKeyHeader,
+		APIKeyValue:              seed.APIKeyValue,
+		APIKeyValueKeyID:         seed.APIKeyValueKeyID,
+		CustomHeaders:            seed.CustomHeaders,
+		CustomHeadersKeyID:       seed.CustomHeadersKeyID,
+		SigningSecret:            seed.SigningSecret,
+		SigningSecretKeyID:       seed.SigningSecretKeyID,
+		ToolAllowList:            takeFirstSlice(seed.ToolAllowList, []string{}),
+		ToolDenyList:             takeFirstSlice(seed.ToolDenyList, []string{}),
+		Availability:             takeFirst(seed.Availability, "default_off"),
+		Enabled:                  takeFirst(seed.Enabled, true),
+		ModelIntent:              seed.ModelIntent,
+		AllowInPlanMode:          seed.AllowInPlanMode,
+		ForwardCoderHeaders:      seed.ForwardCoderHeaders,
+		GroupACL:                 groupACL,
+		UserACL:                  userACL,
+		CreatedBy:                createdBy,
+		UpdatedBy:                updatedBy,
 	})
 	require.NoError(t, err, "insert MCP server config")
 	return cfg
+}
+
+func ChatMCPServer(t testing.TB, db database.Store, seed database.ChatMCPServer) database.ChatMCPServer {
+	t.Helper()
+
+	chatID := seed.ChatID
+	if chatID == uuid.Nil {
+		defaultOrg, err := db.GetDefaultOrganization(genCtx)
+		require.NoError(t, err, "get default organization")
+		owner := User(t, db, database.User{})
+		model := ChatModelConfig(t, db, database.ChatModelConfig{OrganizationID: defaultOrg.ID})
+		chatID = Chat(t, db, database.Chat{
+			OrganizationID:    defaultOrg.ID,
+			OwnerID:           owner.ID,
+			LastModelConfigID: model.ID,
+		}).ID
+	}
+
+	server, err := db.UpsertChatMCPServer(genCtx, database.UpsertChatMCPServerParams{
+		ID:                  takeFirst(seed.ID, uuid.New()),
+		ChatID:              chatID,
+		Slug:                takeFirst(seed.Slug, testutil.GetRandomName(t)),
+		Url:                 takeFirst(seed.Url, "https://mcp.example.com/mcp"),
+		Headers:             takeFirst(seed.Headers, "{}"),
+		HeadersKeyID:        seed.HeadersKeyID,
+		ToolAllowList:       takeFirstSlice(seed.ToolAllowList, []string{}),
+		ToolDenyList:        takeFirstSlice(seed.ToolDenyList, []string{}),
+		AllowInSubagents:    seed.AllowInSubagents,
+		ForwardCoderHeaders: seed.ForwardCoderHeaders,
+	})
+	require.NoError(t, err, "upsert chat MCP server")
+	return server
 }
 
 func ConnectionLog(t testing.TB, db database.Store, seed database.UpsertConnectionLogParams) database.ConnectionLog {
@@ -421,7 +550,7 @@ func ConnectionLog(t testing.TB, db database.Store, seed database.UpsertConnecti
 		WorkspaceID:      takeFirst(seed.WorkspaceID, uuid.New()),
 		WorkspaceName:    takeFirst(seed.WorkspaceName, testutil.GetRandomName(t)),
 		AgentName:        takeFirst(seed.AgentName, testutil.GetRandomName(t)),
-		Type:             takeFirst(seed.Type, database.ConnectionTypeSsh),
+		ConnectionMethod: takeFirst(seed.ConnectionMethod, database.ConnectionLogMethodSSH),
 		Code: sql.NullInt32{
 			Int32: takeFirst(seed.Code.Int32, 0),
 			Valid: takeFirst(seed.Code.Valid, false),
@@ -441,9 +570,9 @@ func ConnectionLog(t testing.TB, db database.Store, seed database.UpsertConnecti
 			UUID:  takeFirst(seed.UserID.UUID, uuid.Nil),
 			Valid: takeFirst(seed.UserID.Valid, false),
 		},
-		SlugOrPort: sql.NullString{
-			String: takeFirst(seed.SlugOrPort.String, ""),
-			Valid:  takeFirst(seed.SlugOrPort.Valid, false),
+		AppNameOrPort: sql.NullString{
+			String: takeFirst(seed.AppNameOrPort.String, ""),
+			Valid:  takeFirst(seed.AppNameOrPort.Valid, false),
 		},
 		ConnectionID: uuid.NullUUID{
 			UUID:  takeFirst(seed.ConnectionID.UUID, uuid.Nil),
@@ -453,7 +582,19 @@ func ConnectionLog(t testing.TB, db database.Store, seed database.UpsertConnecti
 			String: takeFirst(seed.DisconnectReason.String, ""),
 			Valid:  takeFirst(seed.DisconnectReason.Valid, false),
 		},
+		ClientSessionID: sql.NullString{
+			String: takeFirst(seed.ClientSessionID.String, ""),
+			Valid:  takeFirst(seed.ClientSessionID.Valid, false),
+		},
 		ConnectionStatus: takeFirst(seed.ConnectionStatus, database.ConnectionStatusConnected),
+		RxBytes: sql.NullInt64{
+			Int64: takeFirst(seed.RxBytes.Int64, 0),
+			Valid: takeFirst(seed.RxBytes.Valid, false),
+		},
+		TxBytes: sql.NullInt64{
+			Int64: takeFirst(seed.TxBytes.Int64, 0),
+			Valid: takeFirst(seed.TxBytes.Valid, false),
+		},
 	}
 
 	var disconnectTime sql.NullTime
@@ -469,16 +610,21 @@ func ConnectionLog(t testing.TB, db database.Store, seed database.UpsertConnecti
 		WorkspaceID:      []uuid.UUID{arg.WorkspaceID},
 		WorkspaceName:    []string{arg.WorkspaceName},
 		AgentName:        []string{arg.AgentName},
-		Type:             []database.ConnectionType{arg.Type},
+		ConnectionMethod: []database.ConnectionLogMethod{arg.ConnectionMethod},
 		Code:             []int32{arg.Code.Int32},
 		CodeValid:        []bool{arg.Code.Valid},
 		Ip:               []pqtype.Inet{arg.IP},
 		UserAgent:        []string{arg.UserAgent.String},
 		UserID:           []uuid.UUID{arg.UserID.UUID},
-		SlugOrPort:       []string{arg.SlugOrPort.String},
+		AppNameOrPort:    []string{arg.AppNameOrPort.String},
 		ConnectionID:     []uuid.UUID{arg.ConnectionID.UUID},
 		DisconnectReason: []string{arg.DisconnectReason.String},
 		DisconnectTime:   []time.Time{disconnectTime.Time},
+		ClientSessionID:  []string{arg.ClientSessionID.String},
+		RxBytes:          []int64{arg.RxBytes.Int64},
+		RxBytesValid:     []bool{arg.RxBytes.Valid},
+		TxBytes:          []int64{arg.TxBytes.Int64},
+		TxBytesValid:     []bool{arg.TxBytes.Valid},
 	})
 	require.NoError(t, err, "insert connection log")
 
@@ -597,6 +743,7 @@ func Template(t testing.TB, db database.Store, seed database.Template) database.
 		CorsBehavior:                 takeFirst(seed.CorsBehavior, database.CorsBehaviorSimple),
 		AgentsAllowed:                seed.AgentsAllowed,
 		AllowWorkspaceRenames:        seed.AllowWorkspaceRenames,
+		BrowserOnly:                  seed.BrowserOnly,
 	})
 	require.NoError(t, err, "insert template")
 
@@ -650,18 +797,6 @@ func APIKey(t testing.TB, db database.Store, seed database.APIKey, munge ...func
 	key, err = db.InsertAPIKey(genCtx, params)
 	require.NoError(t, err, "insert api key")
 	return key, fmt.Sprintf("%s-%s", key.ID, secret)
-}
-
-func WorkspaceAgentPortShare(t testing.TB, db database.Store, orig database.WorkspaceAgentPortShare) database.WorkspaceAgentPortShare {
-	ps, err := db.UpsertWorkspaceAgentPortShare(genCtx, database.UpsertWorkspaceAgentPortShareParams{
-		WorkspaceID: takeFirst(orig.WorkspaceID, uuid.New()),
-		AgentName:   takeFirst(orig.AgentName, testutil.GetRandomName(t)),
-		Port:        takeFirst(orig.Port, 8080),
-		ShareLevel:  takeFirst(orig.ShareLevel, database.AppSharingLevelPublic),
-		Protocol:    takeFirst(orig.Protocol, database.PortShareProtocolHttp),
-	})
-	require.NoError(t, err, "insert workspace agent")
-	return ps
 }
 
 func WorkspaceAgent(t testing.TB, db database.Store, orig database.WorkspaceAgent) database.WorkspaceAgent {
@@ -767,6 +902,12 @@ func WorkspaceSubAgent(t testing.TB, db database.Store, parentAgent database.Wor
 }
 
 func WorkspaceAgentScript(t testing.TB, db database.Store, orig database.WorkspaceAgentScript) database.WorkspaceAgentScript {
+	// Casting an empty string to jsonb is a Postgres error, not an empty
+	// list, so the default has to be written out.
+	dependencies := orig.Dependencies
+	if len(dependencies) == 0 {
+		dependencies = json.RawMessage(`[]`)
+	}
 	scripts, err := db.InsertWorkspaceAgentScripts(genCtx, database.InsertWorkspaceAgentScriptsParams{
 		WorkspaceAgentID: takeFirst(orig.WorkspaceAgentID, uuid.New()),
 		CreatedAt:        takeFirst(orig.CreatedAt, dbtime.Now()),
@@ -780,6 +921,8 @@ func WorkspaceAgentScript(t testing.TB, db database.Store, orig database.Workspa
 		TimeoutSeconds:   []int32{takeFirst(orig.TimeoutSeconds, 0)},
 		DisplayName:      []string{takeFirst(orig.DisplayName, "")},
 		ID:               []uuid.UUID{takeFirst(orig.ID, uuid.New())},
+		ResourceAddress:  []string{takeFirst(orig.ResourceAddress, "")},
+		Dependencies:     []string{string(dependencies)},
 	})
 	require.NoError(t, err, "insert workspace agent script")
 	require.NotEmpty(t, scripts, "insert workspace agent script returned no scripts")
@@ -830,20 +973,6 @@ func WorkspaceAgentScriptTiming(t testing.TB, db database.Store, orig database.W
 	panic("failed to insert workspace agent script timing")
 }
 
-func WorkspaceAgentDevcontainer(t testing.TB, db database.Store, orig database.WorkspaceAgentDevcontainer) database.WorkspaceAgentDevcontainer {
-	devcontainers, err := db.InsertWorkspaceAgentDevcontainers(genCtx, database.InsertWorkspaceAgentDevcontainersParams{
-		WorkspaceAgentID: takeFirst(orig.WorkspaceAgentID, uuid.New()),
-		CreatedAt:        takeFirst(orig.CreatedAt, dbtime.Now()),
-		ID:               []uuid.UUID{takeFirst(orig.ID, uuid.New())},
-		Name:             []string{takeFirst(orig.Name, testutil.GetRandomName(t))},
-		WorkspaceFolder:  []string{takeFirst(orig.WorkspaceFolder, "/workspace")},
-		ConfigPath:       []string{takeFirst(orig.ConfigPath, "")},
-		SubagentID:       []uuid.UUID{orig.SubagentID.UUID},
-	})
-	require.NoError(t, err, "insert workspace agent devcontainer")
-	return devcontainers[0]
-}
-
 func Workspace(t testing.TB, db database.Store, orig database.WorkspaceTable) database.WorkspaceTable {
 	t.Helper()
 
@@ -863,7 +992,7 @@ func Workspace(t testing.TB, db database.Store, orig database.WorkspaceTable) da
 		LastUsedAt:        takeFirst(orig.LastUsedAt, dbtime.Now()),
 		Name:              takeFirst(orig.Name, testutil.GetRandomName(t)),
 		AutostartSchedule: orig.AutostartSchedule,
-		Ttl:               orig.Ttl,
+		TTL:               orig.TTL,
 		AutomaticUpdates:  takeFirst(orig.AutomaticUpdates, database.AutomaticUpdatesNever),
 		NextStartAt:       orig.NextStartAt,
 	})
@@ -953,6 +1082,7 @@ func WorkspaceBuild(t testing.TB, db database.Store, orig database.WorkspaceBuil
 			Deadline:          takeFirst(orig.Deadline, dbtime.Now().Add(time.Hour)),
 			MaxDeadline:       takeFirst(orig.MaxDeadline, time.Time{}),
 			Reason:            takeFirst(orig.Reason, database.BuildReasonInitiator),
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			TemplateVersionPresetID: takeFirst(orig.TemplateVersionPresetID, uuid.NullUUID{
 				UUID:  uuid.UUID{},
 				Valid: false,
@@ -1118,6 +1248,28 @@ func Organization(t testing.TB, db database.Store, orig database.Organization) d
 	}
 
 	return org
+}
+
+// OrganizationSkill inserts a skill owned by seed.OrganizationID, which is
+// required. Inserted skills are enabled and model-invocable.
+func OrganizationSkill(t testing.TB, db database.Store, seed database.Skill) database.Skill {
+	t.Helper()
+
+	require.True(t, seed.OrganizationID.Valid, "organization skill requires an organization ID")
+	name := takeFirst(seed.Name, "skill-"+uuid.NewString())
+	description := takeFirst(seed.Description, "Organization skill fixture.")
+	skill, err := db.InsertOrganizationSkill(genCtx, database.InsertOrganizationSkillParams{
+		ID:             takeFirst(seed.ID, uuid.New()),
+		OrganizationID: seed.OrganizationID.UUID,
+		Name:           name,
+		Description:    description,
+		Content:        takeFirst(seed.Content, fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\nFixture instructions.\n", name, description)),
+		ModelInvocable: sql.NullBool{},
+		GroupACL:       seed.GroupACL,
+		UserACL:        seed.UserACL,
+	})
+	require.NoError(t, err, "insert organization skill")
+	return skill
 }
 
 func OrganizationMember(t testing.TB, db database.Store, orig database.OrganizationMember) database.OrganizationMember {
@@ -1446,21 +1598,6 @@ func WorkspaceAppStat(t testing.TB, db database.Store, orig database.WorkspaceAp
 	return scheme
 }
 
-func WorkspaceAppStatus(t testing.TB, db database.Store, orig database.WorkspaceAppStatus) database.WorkspaceAppStatus {
-	appStatus, err := db.InsertWorkspaceAppStatus(genCtx, database.InsertWorkspaceAppStatusParams{
-		ID:          takeFirst(orig.ID, uuid.New()),
-		CreatedAt:   takeFirst(orig.CreatedAt, dbtime.Now()),
-		WorkspaceID: takeFirst(orig.WorkspaceID, uuid.New()),
-		AgentID:     takeFirst(orig.AgentID, uuid.New()),
-		AppID:       takeFirst(orig.AppID, uuid.New()),
-		State:       takeFirst(orig.State, database.WorkspaceAppStatusStateWorking),
-		Message:     takeFirst(orig.Message, ""),
-		Uri:         takeFirst(orig.Uri, sql.NullString{}),
-	})
-	require.NoError(t, err, "insert workspace agent status")
-	return appStatus
-}
-
 func WorkspaceResource(t testing.TB, db database.Store, orig database.WorkspaceResource) database.WorkspaceResource {
 	resource, err := db.InsertWorkspaceResource(genCtx, database.InsertWorkspaceResourceParams{
 		ID:         takeFirst(orig.ID, uuid.New()),
@@ -1582,6 +1719,7 @@ func ExternalAuthLink(t testing.TB, db database.Store, orig database.ExternalAut
 		CreatedAt:              takeFirst(orig.CreatedAt, dbtime.Now()),
 		UpdatedAt:              takeFirst(orig.UpdatedAt, dbtime.Now()),
 		OAuthExtra:             *msg,
+		OAuthExtraKeyID:        takeFirst(orig.OAuthExtraKeyID, sql.NullString{}),
 	})
 
 	require.NoError(t, err, "insert external auth link")
@@ -1618,6 +1756,14 @@ func TemplateVersion(t testing.TB, db database.Store, orig database.TemplateVers
 				UpdatedAt:        dbtime.Now(),
 			}))
 		}
+		if orig.ScriptOrderDataSourceCount != 0 || orig.ScriptOrderRuleCount != 0 {
+			require.NoError(t, db.UpdateTemplateVersionScriptOrderUsageByJobID(genCtx, database.UpdateTemplateVersionScriptOrderUsageByJobIDParams{
+				JobID:                      jobID,
+				ScriptOrderDataSourceCount: orig.ScriptOrderDataSourceCount,
+				ScriptOrderRuleCount:       orig.ScriptOrderRuleCount,
+				UpdatedAt:                  dbtime.Now(),
+			}))
+		}
 
 		version, err = db.GetTemplateVersionByID(genCtx, versionID)
 		if err != nil {
@@ -1645,16 +1791,6 @@ func TemplateVersionVariable(t testing.TB, db database.Store, orig database.Temp
 	return version
 }
 
-func TemplateVersionWorkspaceTag(t testing.TB, db database.Store, orig database.TemplateVersionWorkspaceTag) database.TemplateVersionWorkspaceTag {
-	workspaceTag, err := db.InsertTemplateVersionWorkspaceTag(genCtx, database.InsertTemplateVersionWorkspaceTagParams{
-		TemplateVersionID: takeFirst(orig.TemplateVersionID, uuid.New()),
-		Key:               takeFirst(orig.Key, testutil.GetRandomName(t)),
-		Value:             takeFirst(orig.Value, testutil.GetRandomName(t)),
-	})
-	require.NoError(t, err, "insert template version workspace tag")
-	return workspaceTag
-}
-
 func TemplateVersionParameter(t testing.TB, db database.Store, orig database.TemplateVersionParameter) database.TemplateVersionParameter {
 	t.Helper()
 
@@ -1680,34 +1816,6 @@ func TemplateVersionParameter(t testing.TB, db database.Store, orig database.Tem
 	})
 	require.NoError(t, err, "insert template version parameter")
 	return version
-}
-
-func TemplateVersionTerraformValues(t testing.TB, db database.Store, orig database.TemplateVersionTerraformValue) database.TemplateVersionTerraformValue {
-	t.Helper()
-
-	jobID := uuid.New()
-	if orig.TemplateVersionID != uuid.Nil {
-		v, err := db.GetTemplateVersionByID(genCtx, orig.TemplateVersionID)
-		if err == nil {
-			jobID = v.JobID
-		}
-	}
-
-	params := database.InsertTemplateVersionTerraformValuesByJobIDParams{
-		JobID:               jobID,
-		CachedPlan:          takeFirstSlice(orig.CachedPlan, []byte("{}")),
-		CachedModuleFiles:   orig.CachedModuleFiles,
-		UpdatedAt:           takeFirst(orig.UpdatedAt, dbtime.Now()),
-		ProvisionerdVersion: takeFirst(orig.ProvisionerdVersion, proto.CurrentVersion.String()),
-	}
-
-	err := db.InsertTemplateVersionTerraformValuesByJobID(genCtx, params)
-	require.NoError(t, err, "insert template version parameter")
-
-	v, err := db.GetTemplateVersionTerraformValues(genCtx, orig.TemplateVersionID)
-	require.NoError(t, err, "get template version values")
-
-	return v
 }
 
 // WorkspaceAgentStat inserts a workspace agent stat row. Seed the
@@ -2036,6 +2144,27 @@ func UserSecret(t testing.TB, db database.Store, seed database.UserSecret, mutat
 	return userSecret
 }
 
+func WorkspaceSecret(t testing.TB, db database.Store, seed database.WorkspaceSecret) database.WorkspaceSecret {
+	value := seed.Value
+	if !value.Valid {
+		value = sql.NullString{String: "secret value", Valid: true}
+	}
+	secret, err := db.InsertWorkspaceSecret(genCtx, database.InsertWorkspaceSecretParams{
+		ID:               takeFirst(seed.ID, uuid.New()),
+		WorkspaceID:      takeFirst(seed.WorkspaceID, uuid.New()),
+		WorkspaceBuildID: takeFirst(seed.WorkspaceBuildID, uuid.New()),
+		Name:             takeFirst(seed.Name, "secret-name"),
+		Value:            value,
+		ValueKeyID:       seed.ValueKeyID,
+		EnvName:          takeFirst(seed.EnvName, "SECRET_ENV_NAME"),
+		FilePath:         seed.FilePath,
+		Ephemeral:        seed.Ephemeral,
+		Source:           takeFirst(seed.Source, database.WorkspaceSecretSourceRequest),
+	})
+	require.NoError(t, err, "failed to insert workspace secret")
+	return secret
+}
+
 func ClaimPrebuild(
 	t testing.TB,
 	db database.Store,
@@ -2079,6 +2208,9 @@ func AIBridgeInterception(t testing.TB, db database.Store, seed database.InsertA
 		CredentialHint:              takeFirst(seed.CredentialHint, ""),
 		AgentFirewallSessionID:      seed.AgentFirewallSessionID,
 		AgentFirewallSequenceNumber: seed.AgentFirewallSequenceNumber,
+		WorkspaceID:                 seed.WorkspaceID,
+		OrganizationID:              seed.OrganizationID,
+		OrganizationSource:          seed.OrganizationSource,
 	})
 	if endedAt != nil {
 		interception, err = db.UpdateAIBridgeInterceptionEnded(genCtx, database.UpdateAIBridgeInterceptionEndedParams{
@@ -2111,6 +2243,8 @@ func AIBridgeTokenUsage(t testing.TB, db database.Store, seed database.InsertAIB
 		CacheReadPriceMicros:  seed.CacheReadPriceMicros,
 		CacheWritePriceMicros: seed.CacheWritePriceMicros,
 		CostMicros:            seed.CostMicros,
+		ProviderModel:         seed.ProviderModel,
+		PricedModel:           seed.PricedModel,
 	})
 	require.NoError(t, err, "insert aibridge token usage")
 	return usage

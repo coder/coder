@@ -1,54 +1,73 @@
+import { cn } from "cn";
+import { InfoIcon } from "lucide-react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
+import { useQuery } from "react-query";
+import type { UrlTransform } from "streamdown";
+import { preferenceSettings } from "#/api/queries/users";
+import type * as TypesGen from "#/api/typesGenerated";
+import { AlertTitle } from "#/components/Alert/Alert";
 import {
 	MessageScroller,
 	useMessageScroller,
-} from "@shadcn/react/message-scroller";
-import { cn } from "cn";
-import {
-	ChevronLeftIcon,
-	ChevronRightIcon,
-	InfoIcon,
-	PencilIcon,
-} from "lucide-react";
-import { type FC, memo, type ReactNode, useState } from "react";
-import type { UrlTransform } from "streamdown";
-import type * as TypesGen from "#/api/typesGenerated";
-import { AlertTitle } from "#/components/Alert/Alert";
-import { Button } from "#/components/Button/Button";
-import { CopyButton } from "#/components/CopyButton/CopyButton";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
-
+	useMessageScrollerContext,
+} from "#/vendor/message-scroller";
 import { ConversationItem } from "../ChatElements/Conversation";
 import { Message, MessageContent } from "../ChatElements/Message";
 import { Response } from "../ChatElements/Response";
 import type { SubagentVariant } from "../ChatElements/tools/subagentDescriptor";
+import WebSearchSources from "../ChatElements/tools/WebSearchSources";
 import { ImageLightbox } from "../ImageLightbox";
+import { LightboxHost, useLightbox } from "../LightboxHost";
 import { TextPreviewDialog } from "../TextPreviewDialog";
+import { returnFocusTo } from "../useDialogFocusReturn";
 import { AssistantOutput } from "./AssistantOutput";
 import type { PreviewTextAttachment } from "./AttachmentBlocks";
+import { isActiveChatStatus, isPendingRowID } from "./chatStore";
 import { FileProbeProvider } from "./FileProbeContext";
+import { FoldFocusRestorer, foldFocusItems } from "./FoldFocusRestorer";
+import {
+	emptyLiveBlockKeys,
+	reconcileLiveBlockKeys,
+} from "./liveBlockItemKeys";
 import {
 	type LiveStatusModel,
 	shouldRenderLiveAssistant,
 } from "./liveStatusModel";
 import {
+	AssistantMessageActions,
+	MessageActionBar,
+	UserMessageActions,
+} from "./MessageActions";
+import {
 	buildDisplayMessages,
 	deriveEvictedFileIds,
 	deriveMessageDisplayState,
+	type MessageAttachment,
 } from "./messageHelpers";
-import { getEditableUserMessagePayload } from "./messageParsing";
-import { assignTimelineRows } from "./timelineRows";
+import { TurnAttachments } from "./TurnAttachments";
+import { assignTimelineRows, type TimelineMessageRow } from "./timelineRows";
 import type {
 	MergedTool,
 	ParsedMessageContent,
 	ParsedMessageEntry,
 	RenderBlock,
+	SourceLink,
 	StreamState,
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
+import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
+import {
+	getBlockSources,
+	getBlockTurnAttachments,
+	getExpansionKeys,
+	getSliceContent,
+	getTurnPillsByRow,
+	groupWorkingBlocks,
+	isAgentAttachmentOnlyRow,
+	type RowSlice,
+	type WorkingBlock,
+	wholeRowItem,
+} from "./workingBlockGrouping";
 
 const getChatMessageTextContent = (
 	content: readonly TypesGen.ChatMessagePart[] | undefined,
@@ -68,21 +87,23 @@ const getChatMessageTextContent = (
 };
 
 // Avoid announcing historical hook notices as live alerts.
-const TimelineNotice: FC<{ children?: ReactNode }> = ({ children }) => (
+const TimelineNotice: React.FC<{ children?: React.ReactNode }> = ({
+	children,
+}) => (
 	<div
 		role="note"
-		className="relative my-1 w-full rounded-lg border border-solid border-border-default bg-surface-secondary p-4 text-left"
+		className="relative my-1 w-full rounded-lg border bg-surface-secondary p-4 text-left"
 	>
-		<div className="flex min-w-0 flex-1 flex-row items-start gap-3 text-sm">
-			<InfoIcon className="size-icon-sm mt-[3px] text-highlight-sky" />
+		<div className="flex min-w-0 flex-1 items-start gap-3 text-sm">
+			<InfoIcon className="size-icon-sm mt-0.75 text-highlight-sky" />
 			<div className="min-w-0 flex-1">{children}</div>
 		</div>
 	</div>
 );
 
-const LifecycleHookNotice: FC<{
+const LifecycleHookNotice: React.FC<{
 	children: string;
-	urlTransform?: UrlTransform;
+	urlTransform: UrlTransform;
 }> = ({ children, urlTransform }) => (
 	<TimelineNotice>
 		<div className="flex flex-col gap-1">
@@ -93,10 +114,17 @@ const LifecycleHookNotice: FC<{
 );
 
 const ChatMessageItem = memo<{
-	organizationId: string | undefined;
+	organizationId: string;
 	renderKey: string;
 	// Durable messages and live assistant output share one rendering path.
 	message?: TypesGen.ChatMessage;
+	// A row that a working block splits renders as slices, each a half-open
+	// range of its pieces from splitRowPieces. Numbers rather than a range
+	// object keep the memo comparison stable while the stream regroups rows.
+	pieceStart?: number;
+	pieceEnd?: number;
+	inWorkingBlock: boolean;
+	hideAttachments: boolean;
 	parsed?: ParsedMessageContent;
 	liveStatus?: LiveStatusModel;
 	// Live blocks and tools are normalized at the live row callsite, so this
@@ -104,27 +132,19 @@ const ChatMessageItem = memo<{
 	liveBlocks?: readonly RenderBlock[];
 	liveTools?: readonly MergedTool[];
 	subagentStatusOverrides?: Map<string, TypesGen.ChatStatus>;
-	onEditUserMessage?: (
-		messageId: number,
-		text: string,
-		fileBlocks?: readonly TypesGen.ChatMessagePart[],
-	) => void;
+	onEditUserMessage?: (messageId: number) => void;
 	editingMessageId?: number | null;
 	isAfterEditingMessage?: boolean;
-	hideActions?: boolean;
+	turnAttachments?: readonly MessageAttachment[];
+	turnSources?: SourceLink[];
 	hasActiveStream?: boolean;
 	isAwaitingFirstStreamChunk?: boolean;
-
-	// The bottom spacer fakes the height of the hidden action bar so
-	// chain-end messages keep even spacing before the next bubble.
-	// The last transcript message has nothing after it, so the spacer
-	// would render as a dangling blank at the end of the chat.
 	isLastMessage?: boolean;
 	onImplementPlan?: () => Promise<void> | void;
-	urlTransform?: UrlTransform;
-	mcpServers?: readonly TypesGen.MCPServerConfig[];
-	subagentTitles?: Map<string, string>;
-	subagentVariants?: Map<string, SubagentVariant>;
+	urlTransform: UrlTransform;
+	mcpServers: readonly TypesGen.MCPServerConfig[];
+	subagentTitles: Map<string, string>;
+	subagentVariants: Map<string, SubagentVariant>;
 	showDesktopPreviews?: boolean;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
@@ -139,6 +159,10 @@ const ChatMessageItem = memo<{
 		organizationId,
 		renderKey,
 		message,
+		pieceStart,
+		pieceEnd,
+		inWorkingBlock,
+		hideAttachments,
 		parsed,
 		liveStatus,
 		liveBlocks = [],
@@ -147,7 +171,8 @@ const ChatMessageItem = memo<{
 		onEditUserMessage,
 		editingMessageId,
 		isAfterEditingMessage = false,
-		hideActions = false,
+		turnAttachments,
+		turnSources,
 		hasActiveStream = false,
 		isAwaitingFirstStreamChunk = false,
 		isLastMessage = false,
@@ -169,22 +194,73 @@ const ChatMessageItem = memo<{
 	}) => {
 		const isUser = message?.role === "user";
 		const messageId = message?.id;
-		const [previewImage, setPreviewImage] = useState<string | null>(null);
-		const [previewText, setPreviewText] =
-			useState<PreviewTextAttachment | null>(null);
+
+		const { openLightbox } = useLightbox();
+		const openImagePreview = (src: string, trigger: HTMLButtonElement) => {
+			const onCloseAutoFocus = returnFocusTo(trigger);
+			openLightbox((close) => (
+				<ImageLightbox
+					src={src}
+					onClose={close}
+					onCloseAutoFocus={onCloseAutoFocus}
+				/>
+			));
+		};
+
+		const openTextPreview = (
+			{ content, fileName, mediaType }: PreviewTextAttachment,
+			trigger: HTMLButtonElement,
+		) => {
+			const onCloseAutoFocus = returnFocusTo(trigger);
+			openLightbox((close) => (
+				<TextPreviewDialog
+					content={content}
+					fileName={fileName}
+					mediaType={mediaType}
+					onClose={close}
+					onCloseAutoFocus={onCloseAutoFocus}
+				/>
+			));
+		};
+
+		const { blocks, tools, endsRow, coversRow } = getSliceContent(
+			parsed?.blocks ?? liveBlocks,
+			parsed?.tools ?? liveTools,
+			{
+				pieceRange:
+					pieceStart === undefined || pieceEnd === undefined
+						? undefined
+						: { start: pieceStart, end: pieceEnd },
+				hideAttachments,
+			},
+		);
+
+		// The actions act on the whole message and live status trails the
+		// stream, so only the slice that ends the row shows them.
+		const hideSliceActions = inWorkingBlock || !endsRow;
+		const outputLiveStatus = endsRow ? liveStatus : undefined;
+		const sliceTurnAttachments = endsRow ? turnAttachments : undefined;
+
 		const displayState =
 			message && parsed
 				? deriveMessageDisplayState({
 						message,
 						parsed,
-						hideActions,
+						hideActions: hideSliceActions,
 						hasActiveStream,
 						isAwaitingFirstStreamChunk,
 					})
 				: undefined;
+
+		const copyText =
+			displayState?.hasCopyableContent && parsed && !hideSliceActions
+				? parsed.markdown
+				: undefined;
+
 		if (displayState?.shouldHide) {
 			return null;
 		}
+
 		if (message?.role === "system" && parsed) {
 			return (
 				<div
@@ -219,7 +295,7 @@ const ChatMessageItem = memo<{
 
 		return (
 			<div
-				data-testid={`chat-message-${renderKey}`}
+				data-testid={`chat-message-${renderKey}${inWorkingBlock && !coversRow ? "-work" : ""}`}
 				className={cn(
 					isAfterEditingMessage && "opacity-40 pointer-events-none",
 					"group/msg relative transition-opacity duration-200",
@@ -234,8 +310,9 @@ const ChatMessageItem = memo<{
 							isEditing={
 								messageId !== undefined && editingMessageId === messageId
 							}
-							onImageClick={setPreviewImage}
-							onTextFileClick={setPreviewText}
+							onImageClick={openImagePreview}
+							onTextFileClick={openTextPreview}
+							urlTransform={urlTransform}
 						/>
 					) : (
 						<Message className="w-full">
@@ -243,10 +320,10 @@ const ChatMessageItem = memo<{
 								<AssistantOutput
 									organizationId={organizationId}
 									keyPrefix={renderKey}
-									blocks={parsed?.blocks ?? liveBlocks}
-									tools={parsed?.tools ?? liveTools}
-									isStreaming={liveStatus?.phase === "streaming"}
-									liveStatus={liveStatus}
+									blocks={blocks}
+									tools={tools}
+									isStreaming={outputLiveStatus?.phase === "streaming"}
+									liveStatus={outputLiveStatus}
 									subagentStatusOverrides={subagentStatusOverrides}
 									subagentTitles={subagentTitles}
 									subagentVariants={subagentVariants}
@@ -261,8 +338,8 @@ const ChatMessageItem = memo<{
 									hasUserResponseAfterAskQuestion={
 										hasUserResponseAfterAskQuestion
 									}
-									onImageClick={setPreviewImage}
-									onTextFileClick={setPreviewText}
+									onImageClick={openImagePreview}
+									onTextFileClick={openTextPreview}
 									urlTransform={urlTransform}
 									mcpServers={mcpServers}
 								/>
@@ -278,118 +355,26 @@ const ChatMessageItem = memo<{
 						{notice}
 					</LifecycleHookNotice>
 				))}
-				{displayState &&
-					!hideActions &&
-					(displayState.hasCopyableContent ||
-						(isUser && onEditUserMessage)) && (
-						<div
-							className={cn(
-								"mt-0.5 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100",
-								isUser && "w-full justify-end",
-							)}
-							data-testid="message-actions"
-						>
-							{displayState.hasCopyableContent && parsed && (
-								<CopyButton
-									text={parsed.markdown}
-									label="Copy message"
-									className="size-6"
-									tooltipSide="bottom"
-								/>
-							)}
-							{isUser && messageId !== undefined && onEditUserMessage && (
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<Button
-											size="icon"
-											variant="subtle"
-											className="size-6"
-											aria-label="Edit message"
-											onClick={() => {
-												const { text, fileBlocks } =
-													getEditableUserMessagePayload(message);
-												onEditUserMessage(messageId, text, fileBlocks);
-											}}
-										>
-											<PencilIcon />
-											<span className="sr-only">Edit message</span>
-										</Button>
-									</TooltipTrigger>
-									<TooltipContent side="bottom">Edit message</TooltipContent>
-								</Tooltip>
-							)}
-							{isUser &&
-								onJumpToUserMessage &&
-								(prevUserMessageKey !== undefined ||
-									nextUserMessageKey !== undefined) && (
-									<>
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<Button
-													size="icon"
-													variant="subtle"
-													className="size-6"
-													aria-label="Jump to previous user message"
-													disabled={prevUserMessageKey === undefined}
-													onClick={() => {
-														if (prevUserMessageKey !== undefined) {
-															onJumpToUserMessage(prevUserMessageKey);
-														}
-													}}
-												>
-													<ChevronLeftIcon />
-													<span className="sr-only">
-														Jump to previous user message
-													</span>
-												</Button>
-											</TooltipTrigger>
-											<TooltipContent side="bottom">
-												Jump to previous user message
-											</TooltipContent>
-										</Tooltip>
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<Button
-													size="icon"
-													variant="subtle"
-													className="size-6"
-													aria-label="Jump to next user message"
-													disabled={nextUserMessageKey === undefined}
-													onClick={() => {
-														if (nextUserMessageKey !== undefined) {
-															onJumpToUserMessage(nextUserMessageKey);
-														}
-													}}
-												>
-													<ChevronRightIcon />
-													<span className="sr-only">
-														Jump to next user message
-													</span>
-												</Button>
-											</TooltipTrigger>
-											<TooltipContent side="bottom">
-												Jump to next user message
-											</TooltipContent>
-										</Tooltip>
-									</>
-								)}
-						</div>
-					)}
-				{displayState?.needsAssistantBottomSpacer && !isLastMessage && (
-					<div className="min-h-6" data-testid="assistant-bottom-spacer" />
-				)}
-				{previewImage && (
-					<ImageLightbox
-						src={previewImage}
-						onClose={() => setPreviewImage(null)}
+				{isUser ? (
+					<UserMessageActions
+						message={message}
+						copyText={copyText}
+						onEditUserMessage={
+							isPendingRowID(message.id) ? undefined : onEditUserMessage
+						}
+						prevUserMessageKey={prevUserMessageKey}
+						nextUserMessageKey={nextUserMessageKey}
+						onJumpToUserMessage={onJumpToUserMessage}
 					/>
-				)}
-				{previewText !== null && (
-					<TextPreviewDialog
-						content={previewText.content}
-						fileName={previewText.fileName}
-						mediaType={previewText.mediaType}
-						onClose={() => setPreviewText(null)}
+				) : (
+					<AssistantMessageActions
+						copyText={copyText}
+						turnAttachments={sliceTurnAttachments}
+						sources={hideSliceActions ? undefined : turnSources}
+						keepsSpacing={
+							Boolean(displayState?.needsAssistantBottomSpacer) &&
+							!isLastMessage
+						}
 					/>
 				)}
 			</div>
@@ -397,41 +382,80 @@ const ChatMessageItem = memo<{
 	},
 );
 
-interface ConversationTimelineProps {
-	organizationId: string | undefined;
+type ConversationTimelineProps = {
+	hasMoreMessages: boolean;
+	chatStatus: TypesGen.ChatStatus | null;
+	organizationId: string;
 	parsedMessages: readonly ParsedMessageEntry[];
 	chatFiles?: readonly TypesGen.ChatFileMetadata[];
-	initialActiveTurnMaxMessageId?: number;
 	streamState?: StreamState | null;
-	streamTools?: readonly MergedTool[];
-	liveStatus?: LiveStatusModel;
-	subagentStatusOverrides?: Map<string, TypesGen.ChatStatus>;
+	streamTools: readonly MergedTool[];
+	liveStatus: LiveStatusModel;
+	subagentStatusOverrides: Map<string, TypesGen.ChatStatus>;
 	subagentTitles: Map<string, string>;
-	subagentVariants?: Map<string, SubagentVariant>;
-	onEditUserMessage?: (
-		messageId: number,
-		text: string,
-		fileBlocks?: readonly TypesGen.ChatMessagePart[],
-	) => void;
+	subagentVariants: Map<string, SubagentVariant>;
+	onEditUserMessage?: (messageId: number) => void;
 	editingMessageId?: number | null;
 	onImplementPlan?: () => Promise<void> | void;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
-	isChatCompleted?: boolean;
-	urlTransform?: UrlTransform;
-	mcpServers?: readonly TypesGen.MCPServerConfig[];
-	showDesktopPreviews?: boolean;
-	hasActiveStream?: boolean;
-	isAwaitingFirstStreamChunk?: boolean;
+	isChatCompleted: boolean;
+	urlTransform: UrlTransform;
+	mcpServers: readonly TypesGen.MCPServerConfig[];
+	showDesktopPreviews: boolean;
+	hasActiveStream: boolean;
+	isAwaitingFirstStreamChunk: boolean;
+};
+
+const NO_MESSAGE_ID = -1;
+
+// The last prompt can pin on entry even if later steps already exist.
+// Keep the durable cutoff separate so paging, truncation and failed edits
+// cannot make an older prompt eligible. Pending IDs exceed all server IDs.
+function usePinnablePrompt(
+	prompt: TimelineMessageRow | undefined,
+	parsedMessages: readonly ParsedMessageEntry[],
+) {
+	const [latest, setLatest] = useState(() => ({
+		id:
+			parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
+				?.message.id ?? NO_MESSAGE_ID,
+		anchorId: prompt?.entry.message.id,
+	}));
+	const id = prompt?.entry.message.id ?? NO_MESSAGE_ID;
+	const pending = isPendingRowID(id);
+	if (!pending && id > latest.id) {
+		setLatest({ id, anchorId: id });
+	} else if (latest.anchorId !== undefined && id !== latest.anchorId) {
+		setLatest({ ...latest, anchorId: undefined });
+	}
+	return pending || id === latest.anchorId ? prompt : undefined;
+}
+
+function getPromptAnchor(
+	key: string,
+	prompt: TimelineMessageRow | undefined,
+	isChatActive: boolean,
+) {
+	if (key !== prompt?.key) {
+		return false;
+	}
+	if (isPendingRowID(prompt.entry.message.id)) {
+		return "pending";
+	}
+	// A prompt can precede the running status. A completed turn arriving all
+	// at once is history unless it confirms a pending send.
+	return prompt.isLastMessage || isChatActive ? "follow" : "replacement";
 }
 
 export const ConversationTimeline = memo<ConversationTimelineProps>(
 	({
+		hasMoreMessages,
+		chatStatus,
 		organizationId,
 		parsedMessages,
 		chatFiles,
-		initialActiveTurnMaxMessageId,
 		streamState,
-		streamTools = [],
+		streamTools,
 		liveStatus,
 		subagentStatusOverrides,
 		subagentTitles,
@@ -448,33 +472,102 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		isAwaitingFirstStreamChunk,
 	}) => {
 		const { scrollToMessage } = useMessageScroller();
+		const { handleResize } = useMessageScrollerContext();
+		const committedItemKeys = useRef<readonly string[]>([]);
+		const preferences = useQuery(preferenceSettings());
+		const [expandedBlocks, setExpandedBlocks] = useState<
+			ReadonlyMap<string, boolean>
+		>(new Map());
+		const [liveBlockKeys, setLiveBlockKeys] = useState(emptyLiveBlockKeys);
+		const [keptBlockKeys, setKeptBlockKeys] = useState<ReadonlySet<string>>(
+			new Set(),
+		);
+		const keepBlock = (liveKey: string) =>
+			setKeptBlockKeys((previous) =>
+				previous.has(liveKey) ? previous : new Set(previous).add(liveKey),
+			);
+
 		const jumpToUserMessage = (messageKey: string) => {
 			scrollToMessage(messageKey, { align: "start", behavior: "smooth" });
 		};
 
 		const displayMessages = buildDisplayMessages(parsedMessages);
 		const evictedFileIds = deriveEvictedFileIds(parsedMessages, chatFiles);
-		const renderRows = assignTimelineRows(
-			displayMessages,
-			Boolean(liveStatus && shouldRenderLiveAssistant(liveStatus)),
-		);
+		const hasLiveAssistant = shouldRenderLiveAssistant(liveStatus);
+		// The status can settle before the streamed answer persists, so the
+		// live row keeps the turn open.
+		const isChatActive = isActiveChatStatus(chatStatus) || hasLiveAssistant;
+		const renderRows = assignTimelineRows(displayMessages, hasLiveAssistant);
 
 		// A live turn only reveals its stream blocks once output has accumulated.
 		// Before that the callout and thinking indicator stand in for the turn.
 		const showsStreamOutput =
-			liveStatus !== undefined &&
-			(liveStatus.phase === "streaming" || liveStatus.hasAccumulatedOutput);
+			liveStatus.phase === "streaming" || liveStatus.hasAccumulatedOutput;
 		const liveBlocks = showsStreamOutput ? (streamState?.blocks ?? []) : [];
 		const liveTools = showsStreamOutput ? streamTools : [];
 
-		if (renderRows.length === 0) {
-			return null;
+		const collapseSteps = Boolean(preferences.data?.collapse_assistant_steps);
+		const {
+			attachmentsByRow: turnAttachmentsByRow,
+			sourcesByRow: turnSourcesByRow,
+		} = getTurnPillsByRow(renderRows, {
+			hidesAttachmentRows: collapseSteps,
+			isChatActive,
+			isCompacting: liveTools.some((tool) => tool.name === "chat_summarized"),
+		});
+
+		const layout = collapseSteps
+			? groupWorkingBlocks(renderRows, parsedMessages, {
+					hasMoreMessages,
+					// requires_action is the agent waiting on the user, not working.
+					isTurnActive:
+						chatStatus === "running" || chatStatus === "interrupting",
+					isTurnParked: chatStatus === "requires_action",
+					isWorking: chatStatus === "running",
+					isLiveRowCollapsible:
+						liveStatus.phase === "streaming" || liveStatus.phase === "starting",
+					liveBlocks,
+					liveTools,
+					streamState,
+					keptBlockKeys,
+				})
+			: { blocks: [], items: renderRows.map(wholeRowItem) };
+
+		const nextLiveBlockKeys = reconcileLiveBlockKeys(
+			layout.blocks,
+			streamState?.startedAt,
+			liveBlockKeys,
+		);
+		if (nextLiveBlockKeys !== liveBlockKeys) {
+			setLiveBlockKeys(nextLiveBlockKeys);
 		}
+
+		// Removing an item, as when a turn's blocks merge at its end, can shrink
+		// the timeline. The scroller's resize observers wait a frame, so the
+		// layout effect syncs before paint rather than painting a clamped scroll
+		// position. An append cannot shrink it, and while following the end,
+		// handleResize scrolls there, away from a newly sent prompt.
+		const itemKeys = layout.items.map((item) =>
+			item.type === "block"
+				? (nextLiveBlockKeys.itemKeys.get(item.block.key) ?? item.block.key)
+				: item.slice.key,
+		);
+		useLayoutEffect(() => {
+			const keys = new Set(itemKeys);
+			const removed = committedItemKeys.current.some((key) => !keys.has(key));
+			committedItemKeys.current = itemKeys;
+			if (removed) {
+				handleResize();
+			}
+		});
+
+		const getItemKey = (block: WorkingBlock) =>
+			nextLiveBlockKeys.itemKeys.get(block.key) ?? block.key;
 
 		// Build a set of message IDs that appear after the message
 		// currently being edited so they can be visually faded.
 		const afterEditingMessageIds = new Set<number>();
-		if (editingMessageId != null) {
+		if (typeof editingMessageId === "number") {
 			let found = false;
 			for (const entry of parsedMessages) {
 				if (entry.message.id === editingMessageId) {
@@ -491,23 +584,18 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		// prev/next arrow buttons that jump the transcript to the neighbouring
 		// user prompt. The row key doubles as the scroller's message ID.
 		const userRowKeys: string[] = [];
+		let latestPrompt: TimelineMessageRow | undefined;
 		for (const row of renderRows) {
 			if (row.type === "message" && row.entry.message.role === "user") {
 				userRowKeys.push(row.key);
+				latestPrompt = row;
 			}
 		}
-		// Only the latest user row anchors the scroller, and only while its turn
-		// is active. The scroller never marks initially rendered anchors as
-		// handled, and its fallback for mutations that are neither clean appends
-		// nor clean prepends jumps to the oldest unhandled anchor, so historical
-		// rows must not be anchors at all.
-		const hasLiveAssistant = Boolean(
-			liveStatus && shouldRenderLiveAssistant(liveStatus),
-		);
-		const anchorUserRowKey =
-			hasLiveAssistant || isAwaitingFirstStreamChunk
-				? userRowKeys[userRowKeys.length - 1]
-				: undefined;
+		const pinnablePrompt = usePinnablePrompt(latestPrompt, parsedMessages);
+		if (renderRows.length === 0) {
+			return null;
+		}
+
 		const userNeighborsByKey = new Map<
 			string,
 			{ prevKey?: string; nextKey?: string }
@@ -554,79 +642,189 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				? askUserQuestionResponseTextByToolId
 				: undefined;
 
+		const renderSlice = (
+			slice: RowSlice,
+			{ inWorkingBlock }: { inWorkingBlock: boolean },
+		) => {
+			const row = renderRows[slice.rowIndex];
+			const sliceProps = {
+				renderKey: slice.key,
+				pieceStart: slice.pieceRange?.start,
+				pieceEnd: slice.pieceRange?.end,
+				inWorkingBlock,
+				hideAttachments: collapseSteps && !inWorkingBlock,
+			};
+			if (row.type === "live") {
+				return (
+					<ChatMessageItem
+						key={slice.key}
+						{...sliceProps}
+						organizationId={organizationId}
+						liveStatus={liveStatus}
+						liveBlocks={liveBlocks}
+						liveTools={liveTools}
+						subagentStatusOverrides={
+							showsStreamOutput ? subagentStatusOverrides : undefined
+						}
+						subagentTitles={subagentTitles}
+						subagentVariants={subagentVariants}
+						urlTransform={urlTransform}
+						mcpServers={mcpServers}
+					/>
+				);
+			}
+
+			const { message, parsed } = row.entry;
+			const isUser = message.role === "user";
+			const neighbors = userNeighborsByKey.get(row.key);
+
+			return (
+				<ChatMessageItem
+					key={slice.key}
+					{...sliceProps}
+					organizationId={organizationId}
+					message={message}
+					parsed={parsed}
+					onEditUserMessage={isUser ? onEditUserMessage : undefined}
+					editingMessageId={editingMessageId}
+					onImplementPlan={onImplementPlan}
+					onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
+					isChatCompleted={isChatCompleted}
+					latestAskUserQuestionToolId={latestAskUserQuestionToolId}
+					askUserQuestionResponseTextByToolId={
+						historicalAskUserQuestionResponseTextByToolId
+					}
+					hasUserResponseAfterAskQuestion={hasUserResponseAfterAskQuestion}
+					urlTransform={urlTransform}
+					// A block's item dims and inerts its slices as a whole.
+					isAfterEditingMessage={
+						!inWorkingBlock && afterEditingMessageIds.has(message.id)
+					}
+					turnAttachments={
+						inWorkingBlock ? undefined : turnAttachmentsByRow.get(row.key)
+					}
+					turnSources={
+						inWorkingBlock ? undefined : turnSourcesByRow.get(row.key)
+					}
+					hasActiveStream={hasActiveStream}
+					isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
+					isLastMessage={row.isLastMessage}
+					mcpServers={mcpServers}
+					subagentTitles={subagentTitles}
+					subagentVariants={subagentVariants}
+					showDesktopPreviews={showDesktopPreviews}
+					prevUserMessageKey={neighbors?.prevKey}
+					nextUserMessageKey={neighbors?.nextKey}
+					onJumpToUserMessage={isUser ? jumpToUserMessage : undefined}
+				/>
+			);
+		};
+
 		return (
 			<FileProbeProvider evictedFileIds={evictedFileIds}>
-				{renderRows.map((row) => {
-					if (row.type === "live") {
-						// This row only exists when liveStatus is set.
+				<LightboxHost>
+					{layout.items.map((item) => {
+						if (item.type === "block") {
+							const { block } = item;
+							const itemKey = getItemKey(block);
+
+							const expansionKeys = getExpansionKeys(block, itemKey);
+							const expandedKey = expansionKeys.findLast((key) =>
+								expandedBlocks.has(key),
+							);
+							const expanded =
+								expandedKey !== undefined &&
+								expandedBlocks.get(expandedKey) === true;
+
+							const firstRow = renderRows[block.slices[0].rowIndex];
+							const isAfterEditingMessage =
+								firstRow.type === "message" &&
+								afterEditingMessageIds.has(firstRow.entry.message.id);
+
+							const blockAttachments = getBlockTurnAttachments(
+								block,
+								renderRows,
+								turnAttachmentsByRow,
+							);
+
+							const blockSources = getBlockSources(
+								block,
+								renderRows,
+								turnSourcesByRow,
+							);
+
+							return (
+								<MessageScroller.Item
+									key={itemKey}
+									messageId={itemKey}
+									className={cn(
+										isAfterEditingMessage && "opacity-40 pointer-events-none",
+										"transition-opacity duration-200",
+									)}
+									inert={isAfterEditingMessage ? true : undefined}
+									onFocus={() => keepBlock(block.liveKey)}
+								>
+									<WorkingBlockDisclosure
+										block={block}
+										expanded={expanded}
+										onExpandedChange={(value) => {
+											keepBlock(block.liveKey);
+											setExpandedBlocks((previous) => {
+												const next = new Map(previous);
+												for (const key of expansionKeys) {
+													next.set(key, value);
+												}
+												return next;
+											});
+										}}
+									>
+										{expanded &&
+											block.slices.map((slice) =>
+												renderSlice(slice, { inWorkingBlock: true }),
+											)}
+									</WorkingBlockDisclosure>
+									{(blockAttachments || blockSources.length > 0) && (
+										<MessageActionBar>
+											{blockAttachments && (
+												<TurnAttachments attachments={blockAttachments} />
+											)}
+											{blockSources.length > 0 && (
+												<WebSearchSources sources={blockSources} />
+											)}
+										</MessageActionBar>
+									)}
+								</MessageScroller.Item>
+							);
+						}
+
+						const { slice } = item;
+						const row = renderRows[slice.rowIndex];
+						if (collapseSteps && isAgentAttachmentOnlyRow(row)) {
+							return null;
+						}
 						return (
-							<MessageScroller.Item key={row.key} messageId={row.key}>
-								<ChatMessageItem
-									organizationId={organizationId}
-									renderKey={row.key}
-									liveStatus={liveStatus}
-									liveBlocks={liveBlocks}
-									liveTools={liveTools}
-									subagentStatusOverrides={
-										showsStreamOutput ? subagentStatusOverrides : undefined
-									}
-									subagentTitles={subagentTitles}
-									subagentVariants={subagentVariants}
-									urlTransform={urlTransform}
-									mcpServers={mcpServers}
-								/>
+							<MessageScroller.Item
+								key={slice.key}
+								messageId={slice.key}
+								pinOrder={
+									row.type === "message" && row.entry.message.role === "user"
+										? row.entry.message.id
+										: undefined
+								}
+								scrollAnchor={getPromptAnchor(
+									slice.key,
+									pinnablePrompt,
+									isChatActive,
+								)}
+							>
+								{renderSlice(slice, { inWorkingBlock: false })}
 							</MessageScroller.Item>
 						);
-					}
-					const { message, parsed } = row.entry;
-					const isUser = message.role === "user";
-					const suppressInitialAnchor =
-						initialActiveTurnMaxMessageId !== undefined &&
-						message.id <= initialActiveTurnMaxMessageId;
-					const neighbors = userNeighborsByKey.get(row.key);
-					const isAfterEditingMessage = afterEditingMessageIds.has(message.id);
-					return (
-						<MessageScroller.Item
-							key={row.key}
-							messageId={row.key}
-							scrollAnchor={
-								isUser && row.key === anchorUserRowKey && !suppressInitialAnchor
-							}
-						>
-							<ChatMessageItem
-								organizationId={organizationId}
-								renderKey={row.key}
-								message={message}
-								parsed={parsed}
-								onEditUserMessage={isUser ? onEditUserMessage : undefined}
-								editingMessageId={editingMessageId}
-								onImplementPlan={onImplementPlan}
-								onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
-								isChatCompleted={isChatCompleted}
-								latestAskUserQuestionToolId={latestAskUserQuestionToolId}
-								askUserQuestionResponseTextByToolId={
-									historicalAskUserQuestionResponseTextByToolId
-								}
-								hasUserResponseAfterAskQuestion={
-									hasUserResponseAfterAskQuestion
-								}
-								urlTransform={urlTransform}
-								isAfterEditingMessage={isAfterEditingMessage}
-								hideActions={!isUser && !row.isLastInAssistantChain}
-								hasActiveStream={Boolean(hasActiveStream)}
-								isAwaitingFirstStreamChunk={Boolean(isAwaitingFirstStreamChunk)}
-								isLastMessage={row.isLastMessage}
-								mcpServers={mcpServers}
-								subagentTitles={subagentTitles}
-								subagentVariants={subagentVariants}
-								showDesktopPreviews={showDesktopPreviews}
-								prevUserMessageKey={neighbors?.prevKey}
-								nextUserMessageKey={neighbors?.nextKey}
-								onJumpToUserMessage={isUser ? jumpToUserMessage : undefined}
-							/>
-						</MessageScroller.Item>
-					);
-				})}
+					})}
+					<FoldFocusRestorer
+						items={foldFocusItems(layout.items, renderRows, getItemKey)}
+					/>
+				</LightboxHost>
 			</FileProbeProvider>
 		);
 	},

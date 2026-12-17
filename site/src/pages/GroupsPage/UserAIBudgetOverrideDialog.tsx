@@ -1,14 +1,6 @@
 import { cn } from "cn";
-import {
-	type FC,
-	type ReactNode,
-	type SyntheticEvent,
-	useId,
-	useMemo,
-	useState,
-} from "react";
+import { useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { toast } from "sonner";
 import { getErrorDetail } from "#/api/errors";
 import { groupAIBudget, groupsForUser } from "#/api/queries/groups";
 import {
@@ -53,6 +45,7 @@ import {
 import { Label } from "#/components/Label/Label";
 import { Separator } from "#/components/Separator/Separator";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { toast } from "#/components/Toaster/toast";
 import { aiBudgetRangeError, maxAIBudgetDollars } from "#/modules/groups";
 import {
 	dollarsToMicros,
@@ -60,7 +53,7 @@ import {
 	microsToDollars,
 } from "#/utils/currency";
 
-interface UserAIBudgetOverrideDialogProps {
+type UserAIBudgetOverrideDialogProps = {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	user: ReducedUser;
@@ -68,9 +61,9 @@ interface UserAIBudgetOverrideDialogProps {
 	effectiveGroupId?: string | null;
 	// When false, the budget is shown without the controls to change it.
 	canUpdate: boolean;
-}
+};
 
-export const UserAIBudgetOverrideDialog: FC<
+export const UserAIBudgetOverrideDialog: React.FC<
 	UserAIBudgetOverrideDialogProps
 > = ({
 	open,
@@ -117,7 +110,7 @@ export const UserAIBudgetOverrideDialog: FC<
 		userGroups: userGroupsQuery.data ?? [],
 	};
 
-	let body: ReactNode;
+	let body: React.ReactNode;
 	if (loadError) {
 		body = <ErrorAlert error={loadError} />;
 	} else if (isLoading) {
@@ -153,10 +146,10 @@ export const UserAIBudgetOverrideDialog: FC<
 				}
 			}}
 		>
-			<DialogContent className="max-w-md gap-5 border-border-default bg-surface-primary p-8 text-content-primary">
+			<DialogContent className="max-w-md gap-5 bg-surface-primary p-8 text-content-primary">
 				<div className="flex items-start justify-between gap-4">
 					<DialogTitle className="font-semibold text-content-primary">
-						AI Budget
+						AI budget
 					</DialogTitle>
 					<AvatarData
 						avatar={
@@ -167,7 +160,7 @@ export const UserAIBudgetOverrideDialog: FC<
 							/>
 						}
 						title={user.username}
-						subtitle={user.is_service_account ? "Service Account" : user.email}
+						subtitle={user.is_service_account ? "Service account" : user.email}
 					/>
 				</div>
 
@@ -177,16 +170,16 @@ export const UserAIBudgetOverrideDialog: FC<
 	);
 };
 
-interface BudgetProps {
+type BudgetProps = {
 	user: ReducedUser;
 	currentGroup: Group;
 	override: UserAIBudgetOverride | null;
 	groupBudget: GroupAIBudget | null;
 	userGroups: readonly Group[];
-}
+};
 
 /** The member's effective limit as a sentence, to place inside a paragraph. */
-const BudgetSummary: FC<BudgetProps> = ({
+const BudgetSummary: React.FC<BudgetProps> = ({
 	user,
 	currentGroup,
 	override,
@@ -227,24 +220,24 @@ const BudgetSummary: FC<BudgetProps> = ({
  * updating both the user and the group it charges, so group admins can read a
  * member's budget without being able to change it.
  */
-const ReadOnlyBudget: FC<BudgetProps> = (props) => (
+const ReadOnlyBudget: React.FC<BudgetProps> = (props) => (
 	<p className="m-0 text-sm text-content-secondary">
 		<BudgetSummary {...props} /> To update this limit, contact a Coder
 		administrator.
 	</p>
 );
 
-interface OverrideFormProps extends BudgetProps {
+type OverrideFormProps = BudgetProps & {
 	// Group marked "(default)" in the picker; null marks none.
 	defaultGroupId: string | null;
 	isSubmitting: boolean;
 	onSave: (request: UpsertUserAIBudgetOverrideRequest) => Promise<unknown>;
 	onRemove: () => Promise<unknown>;
 	onClose: () => void;
-}
+};
 
 /** Mounted only after budget data loads, so state seeds from it without a sync effect. */
-const OverrideForm: FC<OverrideFormProps> = ({
+const OverrideForm: React.FC<OverrideFormProps> = ({
 	user,
 	currentGroup,
 	defaultGroupId,
@@ -303,7 +296,7 @@ const OverrideForm: FC<OverrideFormProps> = ({
 			? `${groupDisplayName(group)} (default)`
 			: groupDisplayName(group);
 
-	const handleSubmit = async (event: SyntheticEvent) => {
+	const handleSubmit = async (event: React.SyntheticEvent) => {
 		event.preventDefault();
 		if (!canSubmit) {
 			return;
@@ -358,7 +351,7 @@ const OverrideForm: FC<OverrideFormProps> = ({
 					className="mt-0 shrink-0"
 				/>
 				<div className="flex flex-col gap-1">
-					<span className="text-sm font-medium text-content-primary">
+					<span className="text-sm text-content-primary">
 						Override group budget
 					</span>
 					<span className="text-sm text-content-secondary">
@@ -440,6 +433,7 @@ const OverrideForm: FC<OverrideFormProps> = ({
 							<ComboboxContent
 								align="start"
 								className="w-(--radix-popover-trigger-width)"
+								label="Search groups"
 							>
 								<ComboboxInput placeholder="Search..." />
 								<ComboboxList>
@@ -481,7 +475,7 @@ const OverrideForm: FC<OverrideFormProps> = ({
 	);
 };
 
-const Bold: FC<{ children: ReactNode }> = ({ children }) => (
+const Bold: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 	<span className="font-medium text-content-primary">{children}</span>
 );
 

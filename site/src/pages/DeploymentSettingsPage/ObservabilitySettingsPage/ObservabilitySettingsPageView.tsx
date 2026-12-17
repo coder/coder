@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import type { SerpentOption } from "#/api/typesGenerated";
 import {
 	SettingsHeader,
@@ -17,7 +16,7 @@ type ObservabilitySettingsPageViewProps = {
 	canViewPremium: boolean;
 };
 
-export const ObservabilitySettingsPageView: FC<
+export const ObservabilitySettingsPageView: React.FC<
 	ObservabilitySettingsPageViewProps
 > = ({ options, featureAuditLogEnabled, canViewPremium }) => {
 	return (
@@ -29,7 +28,7 @@ export const ObservabilitySettingsPageView: FC<
 
 				<SettingsHeader>
 					<SettingsHeaderTitle hierarchy="secondary" level="h2">
-						Audit Logging
+						Audit logging
 					</SettingsHeaderTitle>
 					<SettingsHeaderDescription>
 						Allow auditors to monitor user operations in your deployment.{" "}
@@ -47,7 +46,7 @@ export const ObservabilitySettingsPageView: FC<
 				) : (
 					<PremiumPaywall
 						source="observability"
-						message="Audit Logging"
+						message="Audit logging"
 						description="Monitor user operations across your deployment."
 						features={[
 							"Track user actions across deployment",

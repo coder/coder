@@ -1,29 +1,31 @@
 import { cn } from "cn";
-import type { FC, FormEventHandler, ReactNode } from "react";
 import { Button } from "#/components/Button/Button";
+import { SettingsHeaderDocsLink } from "#/components/SettingsHeader/SettingsHeader";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Switch } from "#/components/Switch/Switch";
 import { TemporarySavedState } from "#/components/TemporarySavedState/TemporarySavedState";
 
-interface LifecycleSettingLayoutProps {
+type LifecycleSettingLayoutProps = {
 	title: string;
 	description: string;
+	docsHref?: string;
 	checked: boolean;
 	onCheckedChange: (checked: boolean) => void;
 	switchLabel: string;
 	disabled?: boolean;
-	children?: ReactNode;
-	error?: ReactNode;
+	children?: React.ReactNode;
+	error?: React.ReactNode;
 	showSave: boolean;
 	isSaving: boolean;
 	isSavedVisible: boolean;
 	saveDisabled: boolean;
-	onSubmit: FormEventHandler<HTMLFormElement>;
-}
+	onSubmit: React.FormEventHandler<HTMLFormElement>;
+};
 
-export const LifecycleSettingLayout: FC<LifecycleSettingLayoutProps> = ({
+export const LifecycleSettingLayout: React.FC<LifecycleSettingLayoutProps> = ({
 	title,
 	description,
+	docsHref,
 	checked,
 	onCheckedChange,
 	switchLabel,
@@ -45,12 +47,21 @@ export const LifecycleSettingLayout: FC<LifecycleSettingLayoutProps> = ({
 				disabled={disabled}
 				className="mt-0.5"
 			/>
-			<div className="flex max-w-[980px] flex-1 flex-col">
+			<div className="flex max-w-245 flex-1 flex-col">
 				<h3 className="m-0 text-sm font-normal leading-6 text-content-primary">
 					{title}
 				</h3>
 				<p className="mt-1 mb-0 text-sm font-normal leading-6 text-content-secondary">
 					{description}
+					{docsHref && (
+						<>
+							{" "}
+							<SettingsHeaderDocsLink
+								href={docsHref}
+								context={`about ${title.toLowerCase()}`}
+							/>
+						</>
+					)}
 				</p>
 				<div className="mt-4 flex flex-wrap items-start gap-3">
 					{children}
@@ -63,7 +74,7 @@ export const LifecycleSettingLayout: FC<LifecycleSettingLayoutProps> = ({
 									size="lg"
 									type="submit"
 									disabled={saveDisabled}
-									className="h-10 min-w-[88px]"
+									className="h-10 min-w-22"
 								>
 									{isSaving && <Spinner loading className="size-4" />}
 									Save
@@ -79,7 +90,7 @@ export const LifecycleSettingLayout: FC<LifecycleSettingLayoutProps> = ({
 	);
 };
 
-interface DaysFieldProps {
+type DaysFieldProps = {
 	name: string;
 	value: number;
 	onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
@@ -89,9 +100,9 @@ interface DaysFieldProps {
 	error?: boolean;
 	min: number;
 	max: number;
-}
+};
 
-export const DaysField: FC<DaysFieldProps> = ({
+export const DaysField: React.FC<DaysFieldProps> = ({
 	name,
 	value,
 	onChange,
@@ -105,7 +116,7 @@ export const DaysField: FC<DaysFieldProps> = ({
 	return (
 		<label
 			className={cn(
-				"grid h-10 w-24 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-border-default border-solid bg-transparent px-3 transition-colors",
+				"grid h-10 w-24 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border bg-transparent px-3 transition-colors focus-within:ring-2 focus-within:ring-content-link",
 				error && "border-border-destructive",
 				disabled && "opacity-50",
 			)}
@@ -123,9 +134,9 @@ export const DaysField: FC<DaysFieldProps> = ({
 				onBlur={onBlur}
 				aria-invalid={error}
 				disabled={disabled}
-				className="min-w-0 w-full border-none bg-transparent p-0 text-sm font-medium leading-6 text-content-placeholder outline-hidden disabled:cursor-not-allowed [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
+				className="min-w-0 w-full border-none bg-transparent p-0 text-sm leading-6 text-content-primary outline-hidden disabled:cursor-not-allowed [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
 			/>
-			<span className="shrink-0 text-xs font-normal leading-[18px] text-content-placeholder">
+			<span className="shrink-0 text-xs font-normal leading-4.5 text-content-secondary">
 				Days
 			</span>
 		</label>

@@ -33,13 +33,15 @@ import (
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/telemetry"
 	"github.com/coder/coder/v2/coderd/wsbuilder"
 	"github.com/coder/coder/v2/coderd/wspubsub"
-	"github.com/coder/coder/v2/coderd/wsrelated"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/wsrelated"
 )
 
 // @Summary Get workspace build
+// @Description Returns one workspace build, including its transition, status, template version, and resources.
 // @ID get-workspace-build
 // @Security CoderSessionToken
 // @Produce json
@@ -107,15 +109,17 @@ func (api *API) workspaceBuild(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get workspace builds by workspace ID
+// @Description Returns the builds of a workspace, newest build first.
+// @Description Use `since` to return only recent builds, and `limit` with `offset` to page through them.
 // @ID get-workspace-builds-by-workspace-id
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Builds
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param after_id query string false "After ID" format(uuid)
-// @Param limit query int false "Page limit"
-// @Param offset query int false "Page offset"
-// @Param since query string false "Since timestamp" format(date-time)
+// @Param after_id query string false "ID of a build. Returns only the builds with a higher build number than that build." format(uuid)
+// @Param limit query int false "Maximum number of results to return. The default, `0`, returns all results."
+// @Param offset query int false "Number of results to skip, for paging through results with `limit`."
+// @Param since query string false "Returns only builds created after this RFC 3339 timestamp." format(date-time)
 // @Success 200 {array} codersdk.WorkspaceBuild
 // @Router /api/v2/workspaces/{workspace}/builds [get]
 func (api *API) workspaceBuilds(rw http.ResponseWriter, r *http.Request) {
@@ -201,6 +205,7 @@ func (api *API) workspaceBuilds(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	apiBuilds, err := api.convertWorkspaceBuilds(
+		wsrelated.AllLatestBuild(),
 		workspaceBuilds,
 		[]database.Workspace{workspace},
 		data.jobs,
@@ -226,13 +231,15 @@ func (api *API) workspaceBuilds(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get workspace build by user, workspace name, and build number
+// @Description Returns one workspace build, found by the workspace's owner, the workspace name, and the build number.
+// @Description Use it when you know the workspace name but not its ID.
 // @ID get-workspace-build-by-user-workspace-name-and-build-number
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Builds
-// @Param user path string true "User ID, name, or me"
-// @Param workspacename path string true "Workspace name"
-// @Param buildnumber path string true "Build number" format(number)
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
+// @Param workspacename path string true "Name of the workspace, owned by `user`."
+// @Param buildnumber path string true "Number of the build within the workspace." format(number)
 // @Success 200 {object} codersdk.WorkspaceBuild
 // @Router /api/v2/users/{user}/workspace/{workspacename}/builds/{buildnumber} [get]
 func (api *API) workspaceBuildByBuildNumber(rw http.ResponseWriter, r *http.Request) {
@@ -322,13 +329,18 @@ func (api *API) workspaceBuildByBuildNumber(rw http.ResponseWriter, r *http.Requ
 // https://docs.microsoft.com/en-us/azure/virtual-machines/windows/instance-metadata-service?tabs=linux#tabgroup_14
 //
 // @Summary Create workspace build
+// @Description Starts, stops, or deletes a workspace by queuing a build with `transition` set to `start`, `stop`, or `delete`.
+// @Description Use it to change a workspace's state, or set `template_version_id` to move the workspace to another template version.
+// @Description A `start` build also clears the workspace's dormant status, and `orphan` is allowed only with `delete`.
+// @Description Requires permission to start, stop, or delete the workspace, and starting a dormant workspace requires permission to update it instead.
+// @Description Setting `state` or `orphan` also requires permission to update the template, and setting `log_level` returns `400` unless the deployment sets `--enable-terraform-debug-mode` and you have permission to read deployment configuration.
 // @ID create-workspace-build
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Builds
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.CreateWorkspaceBuildRequest true "Create workspace build request"
+// @Param request body codersdk.CreateWorkspaceBuildRequest true "Build to queue. `transition` is required."
 // @Success 201 {object} codersdk.WorkspaceBuild
 // @Router /api/v2/workspaces/{workspace}/builds [post]
 func (api *API) postWorkspaceBuilds(rw http.ResponseWriter, r *http.Request) {
@@ -384,6 +396,9 @@ func (api *API) postWorkspaceBuildsInternal(
 	if err := validateCreateWorkspaceBuildOnSuccess(createBuild); err != nil {
 		return codersdk.WorkspaceBuild{}, err
 	}
+	if err := api.validateWorkspaceSecretInputs(createBuild.Secrets); err != nil {
+		return codersdk.WorkspaceBuild{}, err
+	}
 
 	var childParameterValuesJSON json.RawMessage
 	if createBuild.OnSuccess != nil {
@@ -409,6 +424,7 @@ func (api *API) postWorkspaceBuildsInternal(
 	builder := wsbuilder.New(workspace, transition, *api.BuildUsageChecker.Load()).
 		Initiator(apiKey.UserID).
 		RichParameterValues(createBuild.RichParameterValues).
+		Secrets(createBuild.Secrets).
 		LogLevel(string(createBuild.LogLevel)).
 		DeploymentValues(api.Options.DeploymentValues).
 		Experiments(api.Experiments).
@@ -589,13 +605,11 @@ func (api *API) postWorkspaceBuildsInternal(
 				slog.F("workspace_build_id", workspaceBuild.ID),
 				slog.F("provisioner_job_id", provisionerJob.ID),
 			)
-			buildResourceInfo := audit.AdditionalFields{
-				WorkspaceName:  workspace.Name,
-				BuildNumber:    strconv.Itoa(int(workspaceBuild.BuildNumber)),
-				BuildReason:    workspaceBuild.Reason,
-				WorkspaceID:    workspace.ID,
-				WorkspaceOwner: workspace.OwnerName,
+			buildResourceInfo, err := audit.WorkspaceBuildFields(ctx, api.Database, workspace, *workspaceBuild)
+			if err != nil {
+				api.Logger.Error(ctx, "failed to list workspace build secrets for audit", slog.Error(err))
 			}
+			buildResourceInfo.WorkspaceOwner = workspace.OwnerName
 			briBytes, err := json.Marshal(buildResourceInfo)
 			if err != nil {
 				api.Logger.Error(ctx, "failed to marshal build resource info for audit", slog.Error(err))
@@ -773,7 +787,73 @@ func (api *API) notifyWorkspaceUpdated(
 	}
 }
 
+// @Summary Report a workspace build debug click
+// @ID report-a-workspace-build-debug-click
+// @Security CoderSessionToken
+// @Accept json
+// @Tags Builds
+// @Param workspacebuild path string true "Workspace build ID"
+// @Param request body codersdk.WorkspaceBuildDebugEventRequest true "Debug event"
+// @Success 204
+// @Router /api/v2/workspacebuilds/{workspacebuild}/debug-events [post]
+// @x-apidocgen {"skip": true}
+func (api *API) postWorkspaceBuildDebugEvent(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	apiKey := httpmw.APIKey(r)
+	workspaceBuild := httpmw.WorkspaceBuildParam(r)
+
+	if !api.Experiments.Enabled(codersdk.ExperimentEnableAIWorkspaceDebug) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+	if !api.Authorize(r, policy.ActionCreate, rbac.ResourceChat.WithOwner(apiKey.UserID.String()).AnyOrganization()) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	job, err := api.Database.GetProvisionerJobByID(ctx, workspaceBuild.JobID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching provisioner job.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	if job.JobStatus != database.ProvisionerJobStatusFailed {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Only failed workspace builds can be debugged.",
+		})
+		return
+	}
+
+	var req codersdk.WorkspaceBuildDebugEventRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+
+	api.Telemetry.Report(&telemetry.Snapshot{
+		WorkspaceBuildDebugEvents: []telemetry.WorkspaceBuildDebugEvent{
+			{
+				ID:               req.ID,
+				EventType:        telemetry.WorkspaceBuildDebugEventClick,
+				UserID:           apiKey.UserID,
+				WorkspaceID:      workspaceBuild.WorkspaceID,
+				WorkspaceBuildID: workspaceBuild.ID,
+				Transition:       string(workspaceBuild.Transition),
+				Reason:           string(workspaceBuild.Reason),
+				CreatedAt:        dbtime.Now(),
+			},
+		},
+	})
+
+	rw.WriteHeader(http.StatusNoContent)
+}
+
 // @Summary Cancel workspace build
+// @Description Cancels a workspace build that is still pending or running by marking its provisioner job as canceled.
+// @Description Returns `400` if the build's job already completed or was already canceled.
+// @Description Requires permission to update the workspace.
+// @Description You can cancel a build if the template allows users to cancel workspace jobs or if you have the Owner role.
 // @ID cancel-workspace-build
 // @Security CoderSessionToken
 // @Produce json
@@ -934,6 +1014,7 @@ func verifyUserCanCancelWorkspaceBuilds(ctx context.Context, store database.Stor
 }
 
 // @Summary Get build parameters for workspace build
+// @Description Returns the rich parameter names and values that a workspace build used.
 // @ID get-build-parameters-for-workspace-build
 // @Security CoderSessionToken
 // @Produce json
@@ -958,14 +1039,17 @@ func (api *API) workspaceBuildParameters(rw http.ResponseWriter, r *http.Request
 }
 
 // @Summary Get workspace build logs
+// @Description Returns the provisioner logs of a workspace build, oldest first.
+// @Description Set `follow` to upgrade the connection to a WebSocket that sends each log as a JSON `ProvisionerJobLog` message, first the existing logs and then new logs as they arrive, and closes when the build's job finishes.
+// @Description Without `follow`, the response is a JSON array of logs, or plain text when `format` is `text`.
 // @ID get-workspace-build-logs
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Builds
 // @Param workspacebuild path string true "Workspace build ID"
-// @Param before query int false "Before log id"
-// @Param after query int false "After log id"
-// @Param follow query bool false "Follow log stream"
+// @Param before query int false "Not used. The server ignores this parameter."
+// @Param after query int false "ID of the last log you already have. Returns only the logs with a higher ID."
+// @Param follow query bool false "When present, whatever its value, upgrades to a WebSocket that sends existing logs and then new logs until the job finishes."
 // @Param format query string false "Log output format. Accepted: 'json' (default), 'text' (plain text with RFC3339 timestamps and ANSI colors). Not supported with follow=true." Enums(json,text)
 // @Success 200 {array} codersdk.ProvisionerJobLog
 // @Router /api/v2/workspacebuilds/{workspacebuild}/logs [get]
@@ -985,6 +1069,8 @@ func (api *API) workspaceBuildLogs(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get provisioner state for workspace build
+// @Description Returns the provisioner state that the build saved, as raw JSON.
+// @Description Requires permission to update the workspace's template.
 // @ID get-provisioner-state-for-workspace-build
 // @Security CoderSessionToken
 // @Produce json
@@ -1016,12 +1102,15 @@ func (api *API) workspaceBuildState(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Update workspace build state
+// @Description Replaces the provisioner state that a build saved, without queuing a new build.
+// @Description Use it for state-only migrations.
+// @Description Requires permission to update the workspace's template.
 // @ID update-workspace-build-state
 // @Security CoderSessionToken
 // @Accept json
 // @Tags Builds
 // @Param workspacebuild path string true "Workspace build ID" format(uuid)
-// @Param request body codersdk.UpdateWorkspaceBuildStateRequest true "Request body"
+// @Param request body codersdk.UpdateWorkspaceBuildStateRequest true "New provisioner state for the build, in the `state` field."
 // @Success 204
 // @Router /api/v2/workspacebuilds/{workspacebuild}/state [put]
 func (api *API) workspaceBuildUpdateState(rw http.ResponseWriter, r *http.Request) {
@@ -1073,6 +1162,8 @@ func (api *API) workspaceBuildUpdateState(rw http.ResponseWriter, r *http.Reques
 }
 
 // @Summary Get workspace build timings by ID
+// @Description Returns how long each stage of a workspace build took.
+// @Description The response lists the provisioner stage timings, the workspace agent script timings, and the agent connection timings.
 // @ID get-workspace-build-timings-by-id
 // @Security CoderSessionToken
 // @Produce json
@@ -1391,6 +1482,7 @@ func newWorkspaceBuildIndex(
 }
 
 func (api *API) convertWorkspaceBuilds(
+	cfg wsrelated.LatestBuild,
 	workspaceBuilds []database.WorkspaceBuild,
 	workspaces []database.Workspace,
 	jobs []database.GetProvisionerJobsByIDsWithQueuePositionRow,
@@ -1432,7 +1524,7 @@ func (api *API) convertWorkspaceBuilds(
 	apiBuilds := []codersdk.WorkspaceBuild{}
 	for _, build := range workspaceBuilds {
 		job, exists := jobByID[build.JobID]
-		if !exists {
+		if !exists && cfg.Job != nil {
 			return nil, xerrors.New("build job not found")
 		}
 		workspace, exists := workspaceByID[build.WorkspaceID]
@@ -1440,7 +1532,7 @@ func (api *API) convertWorkspaceBuilds(
 			return nil, xerrors.New("workspace not found")
 		}
 		templateVersion, exists := templateVersionByID[build.TemplateVersionID]
-		if !exists {
+		if !exists && cfg.TemplateVersion {
 			return nil, xerrors.New("template version not found")
 		}
 
@@ -1468,9 +1560,9 @@ func (api *API) convertWorkspaceBuild(
 	index *workspaceBuildIndex,
 	templateVersion database.TemplateVersion,
 ) (codersdk.WorkspaceBuild, error) {
-	matchedProvisioners := db2sdk.MatchedProvisioners(index.daemonsByJobID[job.ProvisionerJob.ID], job.ProvisionerJob.CreatedAt, provisionerdserver.StaleInterval)
+	matchedProvisioners := db2sdk.MatchedProvisioners(index.daemonsByJobID[build.JobID], job.ProvisionerJob.CreatedAt, provisionerdserver.StaleInterval)
 
-	resources := index.resourcesByJobID[job.ProvisionerJob.ID]
+	resources := index.resourcesByJobID[build.JobID]
 	apiResources := make([]codersdk.WorkspaceResource, 0)
 	resourceAgentsMinOrder := map[uuid.UUID]int32{} // map[resource.ID]minOrder
 	for _, resource := range resources {
@@ -1486,8 +1578,12 @@ func (api *API) convertWorkspaceBuild(
 			scripts := index.scriptsByAgentID[agent.ID]
 			statuses := index.statusesByAgentID[agent.ID]
 			logSources := index.logSourcesByAgentID[agent.ID]
+			apiScripts, err := convertScripts(scripts)
+			if err != nil {
+				return codersdk.WorkspaceBuild{}, xerrors.Errorf("converting workspace agent scripts: %w", err)
+			}
 			apiAgent, err := db2sdk.WorkspaceAgent(
-				api.DERPMap(), *api.TailnetCoordinator.Load(), agent, db2sdk.Apps(apps, statuses, agent, workspace.OwnerUsername, workspace.WorkspaceTable()), convertScripts(scripts), convertLogSources(logSources), api.AgentInactiveDisconnectTimeout,
+				api.DERPMap(), *api.TailnetCoordinator.Load(), agent, db2sdk.Apps(apps, statuses, agent, workspace.OwnerUsername, workspace.WorkspaceTable()), apiScripts, convertLogSources(logSources), api.AgentInactiveDisconnectTimeout,
 				api.DeploymentValues.AgentFallbackTroubleshootingURL.String(),
 			)
 			if err != nil {
@@ -1641,7 +1737,7 @@ func (api *API) buildTimings(ctx context.Context, build database.WorkspaceBuild)
 			EndedAt:            t.EndedAt,
 			ExitCode:           t.ExitCode,
 			Stage:              codersdk.TimingStage(t.Stage),
-			Status:             string(t.Status),
+			Status:             codersdk.WorkspaceAgentScriptStatus(t.Status),
 			DisplayName:        t.DisplayName,
 			WorkspaceAgentID:   t.WorkspaceAgentID.String(),
 			WorkspaceAgentName: t.WorkspaceAgentName,

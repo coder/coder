@@ -1,25 +1,22 @@
 import { cn } from "cn";
 import { WrenchIcon } from "lucide-react";
-import type { FC, HTMLAttributes, PropsWithChildren } from "react";
 import { DisabledBadge, EnabledBadge } from "#/components/Badge/PresetBadges";
 
-export const OptionName: FC<PropsWithChildren> = ({ children }) => {
-	return (
-		<span className="block text-sm font-medium text-content-primary">
-			{children}
-		</span>
-	);
+export const OptionName: React.FC<React.PropsWithChildren> = ({ children }) => {
+	return <h3 className="m-0 text-sm text-content-primary">{children}</h3>;
 };
 
-export const OptionDescription: FC<PropsWithChildren> = ({ children }) => {
+export const OptionDescription: React.FC<React.PropsWithChildren> = ({
+	children,
+}) => {
 	return <span className="text-sm font-normal">{children}</span>;
 };
 
-interface OptionValueProps {
+type OptionValueProps = {
 	children?: boolean | number | string | string[] | Record<string, boolean>;
-}
+};
 
-export const OptionValue: FC<OptionValueProps> = (props) => {
+export const OptionValue: React.FC<OptionValueProps> = (props) => {
 	const { children: value } = props;
 	const optionClassName =
 		"text-sm font-mono wrap-anywhere select-all [&_ul]:p-4";
@@ -56,7 +53,7 @@ export const OptionValue: FC<OptionValueProps> = (props) => {
 
 	if (typeof value === "object" && !Array.isArray(value)) {
 		return (
-			<ul className="option-array list-none">
+			<ul className="option-array">
 				{Object.entries(value)
 					.sort((a, b) => a[0].localeCompare(b[0]))
 					.map(([option, isEnabled]) => (
@@ -99,10 +96,10 @@ export const OptionValue: FC<OptionValueProps> = (props) => {
 	);
 };
 
-type OptionConfigProps = HTMLAttributes<HTMLDivElement> & { isSource: boolean };
+type OptionConfigProps = React.ComponentProps<"div"> & { isSource: boolean };
 
 // OptionConfig takes a isSource bool to indicate if the Option is the source of the configured value.
-export const OptionConfig: FC<OptionConfigProps> = ({
+export const OptionConfig: React.FC<OptionConfigProps> = ({
 	isSource,
 	className,
 	...attrs
@@ -111,18 +108,20 @@ export const OptionConfig: FC<OptionConfigProps> = ({
 		<div
 			{...attrs}
 			className={cn(
-				"inline-flex items-center gap-1.5 rounded border border-solid p-1.5",
+				"inline-flex items-center gap-1.5 rounded border p-1.5",
 				"font-mono text-xs font-semibold leading-none",
 				"border-border-secondary bg-surface-secondary",
 				isSource &&
-					"border-content-link [&_[data-slot=option-config-flag]]:bg-content-link",
+					"border-highlight-sky **:data-[slot=option-config-flag]:bg-surface-sky **:data-[slot=option-config-flag]:text-highlight-sky",
 				className,
 			)}
 		/>
 	);
 };
 
-export const OptionConfigFlag: FC<HTMLAttributes<HTMLDivElement>> = (props) => {
+export const OptionConfigFlag: React.FC<React.ComponentProps<"div">> = (
+	props,
+) => {
 	return (
 		<div
 			{...props}

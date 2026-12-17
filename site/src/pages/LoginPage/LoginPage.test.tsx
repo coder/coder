@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { createMemoryRouter } from "react-router";
 import { MockUserOwner } from "#/testHelpers/entities";
+import { captureLocationHref } from "#/testHelpers/location";
 import {
 	render,
 	renderWithRouter,
@@ -12,10 +13,7 @@ import { server } from "#/testHelpers/server";
 import LoginPage from "./LoginPage";
 
 describe("LoginPage", () => {
-	// Capture original values before any test stubs take effect.
-	const origLocationOrigin = location.origin;
-	const origLocationHref = location.href;
-	const locationHrefSpy = vi.fn();
+	let locationHrefSpy: ReturnType<typeof captureLocationHref>;
 
 	beforeEach(() => {
 		server.use(
@@ -24,22 +22,7 @@ describe("LoginPage", () => {
 				return HttpResponse.json({ message: "no user here" }, { status: 401 });
 			}),
 		);
-		// Stub the location global so tests can intercept server-side redirects
-		// without actually navigating away.
-		vi.stubGlobal("location", {
-			origin: origLocationOrigin,
-			get href() {
-				return origLocationHref;
-			},
-			set href(url: string) {
-				locationHrefSpy(url);
-			},
-		});
-	});
-
-	afterEach(() => {
-		vi.unstubAllGlobals();
-		locationHrefSpy.mockReset();
+		locationHrefSpy = captureLocationHref();
 	});
 
 	it("shows an error message if SignIn fails", async () => {
@@ -55,20 +38,28 @@ describe("LoginPage", () => {
 		// When
 		render(<LoginPage />);
 		await waitForLoaderToBeRemoved();
+		// The live region exists before the error so screen readers announce it.
+		const [errorRegion] = screen.getAllByRole("alert");
+		expect(errorRegion).toBeEmptyDOMElement();
 		const email = screen.getByLabelText(/Email/);
 		const password = screen.getByLabelText(/Password/);
 		await userEvent.type(email, "test@coder.com");
 		await userEvent.type(password, "password");
 		// Click sign-in
-		const signInButton = await screen.findByText("Sign In");
+		const signInButton = await screen.findByText("Sign in");
 		fireEvent.click(signInButton);
 
 		// Then
-		const errorMessage = await screen.findByText(apiErrorMessage);
-		expect(errorMessage).toBeDefined();
+		await waitFor(() => expect(errorRegion).toHaveTextContent(apiErrorMessage));
 	});
 
-	it("associates email validation errors with the email input", async () => {
+	it("sets the document title", async () => {
+		render(<LoginPage />);
+		await waitForLoaderToBeRemoved();
+		expect(document.title).toBe("Sign in to Coder");
+	});
+
+	it("associates validation errors with their inputs", async () => {
 		// When
 		render(<LoginPage />);
 		await waitForLoaderToBeRemoved();
@@ -86,13 +77,16 @@ describe("LoginPage", () => {
 			"signin-password-error",
 		);
 
-		const signInButton = await screen.findByText("Sign In");
+		const alertsBeforeSubmit = screen.getAllByRole("alert");
+		const signInButton = await screen.findByText("Sign in");
 		fireEvent.click(signInButton);
 
 		// Then
 		const emailError = await screen.findByText(
 			"Please enter an email address.",
 		);
+		// Mounted before the error so screen readers announce it.
+		expect(alertsBeforeSubmit).toContain(emailError);
 		expect(emailInput).toHaveAttribute("aria-invalid", "true");
 		expect(emailInput).toHaveAttribute(
 			"aria-describedby",
@@ -105,12 +99,57 @@ describe("LoginPage", () => {
 			"Please enter an email address.",
 		);
 
-		expect(passwordInput).not.toHaveAttribute("aria-invalid", "true");
-		expect(passwordInput).not.toHaveAttribute(
-			"aria-describedby",
-			"signin-password-error",
+		expect(passwordInput).toHaveAttribute("aria-invalid", "true");
+		expect(passwordInput).toHaveAccessibleDescription(
+			"Please enter a password.",
 		);
-		expect(document.getElementById("signin-password-error")).toBeNull();
+	});
+
+	it("does not sign in without a password", async () => {
+		const loginRequest = vi.fn();
+		server.use(
+			http.post("/api/v2/users/login", () => {
+				loginRequest();
+				return HttpResponse.json({}, { status: 201 });
+			}),
+		);
+		render(<LoginPage />);
+		await waitForLoaderToBeRemoved();
+
+		await userEvent.type(screen.getByLabelText(/Email/), "test@example.com");
+		await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+		await waitFor(() =>
+			expect(screen.getByLabelText(/Password/)).toHaveAccessibleDescription(
+				"Please enter a password.",
+			),
+		);
+		expect(loginRequest).not.toHaveBeenCalled();
+	});
+
+	it("sends one login request when Sign in is clicked repeatedly", async () => {
+		const loginRequest = vi.fn();
+		server.use(
+			http.post("/api/v2/users/login", () => {
+				loginRequest();
+				return HttpResponse.json(
+					{ session_token: "test-session-token" },
+					{ status: 201 },
+				);
+			}),
+		);
+		render(<LoginPage />);
+		await waitForLoaderToBeRemoved();
+		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
+		await userEvent.type(screen.getByLabelText(/Password/), "password");
+		const signIn = screen.getByRole("button", { name: "Sign in" });
+		await userEvent.dblClick(signIn);
+		// The stubbed location never loads the destination.
+		await waitFor(() => expect(locationHrefSpy).toHaveBeenCalledWith("/"));
+
+		await userEvent.click(signIn);
+
+		expect(loginRequest).toHaveBeenCalledTimes(1);
 	});
 
 	it("redirects to the setup page if there is no first user", async () => {
@@ -143,8 +182,8 @@ describe("LoginPage", () => {
 		await screen.findByText("Setup");
 	});
 
-	it("navigates to the home page after successful password login", async () => {
-		// Given - user is NOT signed in
+	it("reloads to the home page after password login without checking authorization", async () => {
+		// Given - user is NOT signed in, and the page's CSRF token is stale
 		let loggedIn = false;
 		server.use(
 			http.get("/api/v2/users/me", () => {
@@ -161,6 +200,12 @@ describe("LoginPage", () => {
 				return HttpResponse.json({
 					session_token: "test-session-token",
 				});
+			}),
+			http.post("/api/v2/authcheck", () => {
+				return new HttpResponse(
+					"Something is wrong with your CSRF token. Please refresh the page. If this error persists, try clearing your cookies.",
+					{ status: 400 },
+				);
 			}),
 		);
 
@@ -185,11 +230,12 @@ describe("LoginPage", () => {
 
 		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
 		await userEvent.type(screen.getByLabelText(/Password/), "password");
-		fireEvent.click(await screen.findByText("Sign In"));
+		await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-		// Then - the component uses React Router navigation for standard
-		// redirects so the new session cookie is picked up by the next route.
-		await screen.findByText("Home");
+		// Then - the page reloads instead of navigating in-app, so nothing on
+		// this page uses the stale token.
+		await waitFor(() => expect(locationHrefSpy).toHaveBeenCalledWith("/"));
+		expect(screen.queryByText("Home")).not.toBeInTheDocument();
 	});
 
 	it("does not follow a protocol-relative redirect after password login (CDM-02-001)", async () => {
@@ -237,17 +283,15 @@ describe("LoginPage", () => {
 
 		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
 		await userEvent.type(screen.getByLabelText(/Password/), "password");
-		fireEvent.click(await screen.findByText("Sign In"));
+		fireEvent.click(await screen.findByText("Sign in"));
 
-		// Then - the malicious redirect must be replaced with the fallback
-		// path on both navigation paths (hard reload and SPA navigation).
+		// Then - the malicious redirect must be replaced with the fallback path.
 		await waitFor(() => {
 			expect(locationHrefSpy).toHaveBeenCalledWith("/");
 		});
 		expect(locationHrefSpy).not.toHaveBeenCalledWith(
 			expect.stringContaining("//cure53.de"),
 		);
-		await screen.findByText("Home");
 	});
 
 	it("redirects to /oauth2/authorize via server-side redirect when signed in", async () => {
@@ -330,7 +374,7 @@ describe("LoginPage", () => {
 
 		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
 		await userEvent.type(screen.getByLabelText(/Password/), "password");
-		fireEvent.click(await screen.findByText("Sign In"));
+		fireEvent.click(await screen.findByText("Sign in"));
 
 		// Then - the full redirect path (including query params) must be
 		// preserved for the OAuth2 authorization flow to complete.

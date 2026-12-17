@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fn, screen, userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockSession } from "#/testHelpers/entities";
 import { ListSessionsRow } from "./ListSessionsRow";
@@ -45,6 +45,29 @@ export const MultipleProviders: Story = {
 			...MockSession,
 			providers: ["anthropic", "openai", "copilot"],
 		},
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.hover(canvas.getByRole("button", { name: "3 providers" }));
+		await screen.findByRole("dialog");
+	},
+};
+
+export const ManyProvidersKeyboardScroll: Story = {
+	args: {
+		session: {
+			...MockSession,
+			providers: Array.from({ length: 40 }, (_, i) => `provider-${i + 1}`),
+		},
+	},
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "40 providers" }));
+		await userEvent.tab();
 	},
 };
 

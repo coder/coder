@@ -2,16 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	buildEditDiff,
 	buildWriteFileDiff,
-	COLLAPSED_REPORT_HEIGHT,
 	DIFFS_FONT_STYLE,
 	diffViewerCSS,
 	fileViewerCSS,
+	followLogEnd,
 	formatModelIntentLabel,
 	formatResultOutput,
 	formatShellDurationMs,
 	formatToolInput,
 	getDiffViewerOptions,
-	getFileContentForViewer,
 	getFileViewerOptions,
 	getFileViewerOptionsMinimal,
 	getFileViewerOptionsNoHeader,
@@ -23,9 +22,9 @@ import {
 	normalizeStatus,
 	parseArgs,
 	parseEditFilesArgs,
+	parseMediaToolResult,
 	parseServerEditDiffText,
 	parseServerEditResults,
-	sanitizeExecuteModelIntent,
 	stripNoNewline,
 	stripSvnIndexHeaders,
 	summarizeParsedCommands,
@@ -44,42 +43,6 @@ describe("formatModelIntentLabel", () => {
 		);
 		expect(formatModelIntentLabel(" a")).toBe("A");
 		expect(formatModelIntentLabel("Running tests")).toBe("Running tests");
-	});
-});
-
-describe("sanitizeExecuteModelIntent", () => {
-	it("strips redundant command and duration suffixes", () => {
-		expect(
-			sanitizeExecuteModelIntent("Running tests using npm for 5s", "npm test"),
-		).toBe("Running tests");
-		expect(
-			sanitizeExecuteModelIntent(
-				"checking status using git fetch origin",
-				"git fetch origin",
-			),
-		).toBe("Checking status");
-	});
-
-	it("strips trailing durations without command suffixes", () => {
-		expect(
-			sanitizeExecuteModelIntent("Running tests for 2.5s", "npm test"),
-		).toBe("Running tests");
-		expect(sanitizeExecuteModelIntent("for 5s", "npm test")).toBe("");
-	});
-
-	it("strips leading using only when it references the command", () => {
-		expect(
-			sanitizeExecuteModelIntent("using git fetch origin", "git fetch origin"),
-		).toBe("");
-		expect(
-			sanitizeExecuteModelIntent("Using environment variables", "npm test"),
-		).toBe("Using environment variables");
-	});
-
-	it("preserves using when it is not followed by a command reference", () => {
-		expect(
-			sanitizeExecuteModelIntent("Testing using mock data", "npm test"),
-		).toBe("Testing using mock data");
 	});
 });
 
@@ -173,12 +136,28 @@ describe("mapSubagentStatusToToolStatus", () => {
 		);
 	});
 
-	it("maps running statuses to running when fallback is not completed", () => {
+	it("maps running statuses to running when the call is running", () => {
 		expect(mapSubagentStatusToToolStatus("pending", "running")).toBe("running");
-		expect(mapSubagentStatusToToolStatus("running", "error")).toBe("running");
+		expect(mapSubagentStatusToToolStatus("running", "running")).toBe("running");
 		expect(mapSubagentStatusToToolStatus("awaiting", "running")).toBe(
 			"running",
 		);
+	});
+
+	it.each([
+		"",
+		"pending",
+		"running",
+		"awaiting",
+		"completed",
+		"reported",
+		"waiting",
+		"paused",
+		"terminated",
+		"error",
+		"unknown-status",
+	])("preserves a failed call with subagent status %s", (status) => {
+		expect(mapSubagentStatusToToolStatus(status, "error")).toBe("error");
 	});
 
 	it("preserves completed fallback even with running subagent status", () => {
@@ -190,10 +169,8 @@ describe("mapSubagentStatusToToolStatus", () => {
 		);
 	});
 
-	it("maps waiting to completed", () => {
-		expect(mapSubagentStatusToToolStatus("waiting", "running")).toBe(
-			"completed",
-		);
+	it.each(["waiting", "paused"])("maps %s to completed", (status) => {
+		expect(mapSubagentStatusToToolStatus(status, "running")).toBe("completed");
 	});
 
 	it("maps terminated to completed", () => {
@@ -317,6 +294,24 @@ describe("formatToolInput", () => {
 	});
 });
 
+describe("parseMediaToolResult", () => {
+	it("normalizes the MIME type to a lowercase base type", () => {
+		expect(
+			parseMediaToolResult({
+				data: "AAAA",
+				mime_type: "Image/PNG; charset=binary",
+				text: "shot",
+			}),
+		).toEqual({ data: "AAAA", mimeType: "image/png", text: "shot" });
+	});
+
+	it("rejects results without a string payload and MIME type", () => {
+		expect(parseMediaToolResult({ data: "AAAA" })).toBeNull();
+		expect(parseMediaToolResult({ output: "plain" })).toBeNull();
+		expect(parseMediaToolResult("text")).toBeNull();
+	});
+});
+
 describe("formatResultOutput", () => {
 	it("returns null for null and undefined", () => {
 		expect(formatResultOutput(null)).toBeNull();
@@ -413,78 +408,6 @@ describe("getFileViewerOptionsMinimal", () => {
 		expect(opts.disableFileHeader).toBe(true);
 		expect(opts.disableLineNumbers).toBe(true);
 		expect(opts.themeType).toBe("light");
-	});
-});
-
-describe("getFileContentForViewer", () => {
-	it("returns null for unsupported tool names", () => {
-		expect(getFileContentForViewer("write_file", {}, {})).toBeNull();
-		expect(getFileContentForViewer("search", {}, {})).toBeNull();
-	});
-
-	describe("execute tool", () => {
-		it("returns output with shell path and disabled header/line numbers", () => {
-			const result = getFileContentForViewer(
-				"execute",
-				{},
-				{ output: "ls -la" },
-			);
-			expect(result).toEqual({
-				path: "output.sh",
-				content: "ls -la",
-				disableHeader: true,
-				disableLineNumbers: true,
-			});
-		});
-
-		it("returns null when result is not a record", () => {
-			expect(getFileContentForViewer("execute", {}, "string")).toBeNull();
-		});
-
-		it("returns null when output is empty", () => {
-			expect(
-				getFileContentForViewer("execute", {}, { output: "  " }),
-			).toBeNull();
-		});
-	});
-
-	describe("read_file tool", () => {
-		it("returns path and content from args and result", () => {
-			const args = { path: "/src/main.ts" };
-			const result = { content: "const x = 1;" };
-			const out = getFileContentForViewer("read_file", args, result);
-			expect(out).toEqual({
-				path: "/src/main.ts",
-				content: "const x = 1;",
-			});
-		});
-
-		it("parses JSON string args", () => {
-			const args = JSON.stringify({ path: "/foo.ts" });
-			const result = { content: "hello" };
-			expect(getFileContentForViewer("read_file", args, result)).toEqual({
-				path: "/foo.ts",
-				content: "hello",
-			});
-		});
-
-		it("returns null when path is missing", () => {
-			expect(
-				getFileContentForViewer("read_file", {}, { content: "hello" }),
-			).toBeNull();
-		});
-
-		it("returns null when content is empty", () => {
-			expect(
-				getFileContentForViewer("read_file", { path: "/x" }, { content: "" }),
-			).toBeNull();
-		});
-
-		it("returns null when result is not a record", () => {
-			expect(
-				getFileContentForViewer("read_file", { path: "/x" }, "not record"),
-			).toBeNull();
-		});
 	});
 });
 
@@ -1035,10 +958,6 @@ describe("humanizeMCPToolName", () => {
 });
 
 describe("constants", () => {
-	it("COLLAPSED_REPORT_HEIGHT is 72", () => {
-		expect(COLLAPSED_REPORT_HEIGHT).toBe(72);
-	});
-
 	it("DIFFS_FONT_STYLE has expected CSS properties", () => {
 		expect(DIFFS_FONT_STYLE).toHaveProperty("--diffs-font-size", "11px");
 		expect(DIFFS_FONT_STYLE).toHaveProperty("--diffs-line-height", "1.5");
@@ -1247,5 +1166,20 @@ describe("summarizeParsedCommands", () => {
 
 	it("skips entries with no program", () => {
 		expect(summarizeParsedCommands([[""], ["git", "pull"]])).toBe("git pull");
+	});
+});
+
+// A 200px box whose lines were 300px tall before new lines made them 400px.
+describe("followLogEnd", () => {
+	it("follows new lines when the reader was at the end", () => {
+		const viewport = { scrollTop: 100, clientHeight: 200, scrollHeight: 400 };
+		expect(followLogEnd(viewport, 300)).toBe(400);
+		expect(viewport.scrollTop).toBe(400);
+	});
+
+	it("keeps the reader's place after they scroll up", () => {
+		const viewport = { scrollTop: 40, clientHeight: 200, scrollHeight: 400 };
+		expect(followLogEnd(viewport, 300)).toBe(400);
+		expect(viewport.scrollTop).toBe(40);
 	});
 });

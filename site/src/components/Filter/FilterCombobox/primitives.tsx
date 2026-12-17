@@ -2,22 +2,25 @@ import { Command as CommandPrimitive, useCommandState } from "cmdk";
 import { cn } from "cn";
 import { XIcon } from "lucide-react";
 import {
-	type ComponentPropsWithRef,
 	createContext,
-	type FC,
-	type ReactNode,
-	type RefObject,
 	useContext,
+	useImperativeHandle,
 	useRef,
 	useState,
 } from "react";
 import { Badge } from "#/components/Badge/Badge";
+import {
+	keyboardHighlightRingClassName,
+	useHighlightSource,
+} from "#/components/Command/useHighlightSource";
+import { menuMaxHeightClassName } from "#/components/DropdownMenu/menuClasses";
 import { InputGroup } from "#/components/InputGroup/InputGroup";
 import {
 	Popover,
 	PopoverAnchor,
 	PopoverContent,
 } from "#/components/Popover/Popover";
+import { passwordManagerIgnoreProps } from "#/utils/formUtils";
 
 // Primitive layer for `FilterCombobox`, built on cmdk (listbox, keyboard
 // navigation) and Radix Popover (positioning, dismissal). These are prefixed
@@ -26,8 +29,17 @@ import {
 // with `components/Command`; a future consolidation into a variant-driven
 // `Command*` layer could remove the duplication.
 
+const LIST_NAVIGATION_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End"]);
+// cmdk's Ctrl bindings for next (`n`, `j`) and previous (`p`, `k`).
+const LIST_NAVIGATION_CTRL_KEYS = new Set(["n", "j", "p", "k"]);
+
+/** Whether cmdk moves the highlighted row for this key press. */
+export const isListNavigationKey = (event: { key: string; ctrlKey: boolean }) =>
+	LIST_NAVIGATION_KEYS.has(event.key) ||
+	(event.ctrlKey && LIST_NAVIGATION_CTRL_KEYS.has(event.key));
+
 const FilterComboboxAnchorContext =
-	createContext<RefObject<HTMLDivElement | null> | null>(null);
+	createContext<React.RefObject<HTMLDivElement | null> | null>(null);
 
 type FilterComboboxStateValue = {
 	inputValue: string;
@@ -48,24 +60,47 @@ function useFilterComboboxState(): FilterComboboxStateValue {
 	return context;
 }
 
-// cmdk keeps a running count of the rows it renders; both the content wrapper
-// and the list drive a `data-empty` styling group from it so
-// `FilterComboboxEmpty` and empty-state padding can toggle via CSS.
-function useFilterComboboxIsEmpty(): boolean {
-	return (useCommandState((state) => state.filtered.count) ?? 0) === 0;
-}
+/** Imperative handle to `FilterComboboxRoot`'s highlighted row. */
+export type FilterComboboxHighlight = {
+	get: () => string;
+	set: (value: string) => void;
+};
 
 type FilterComboboxRootProps = {
 	open?: boolean;
+	/**
+	 * Whether cmdk highlights the first row on its own. When false, a row is
+	 * highlighted only by Up, Down, Home, End, cmdk's Ctrl+N/J/P/K, the pointer,
+	 * or `highlightRef`.
+	 */
+	autoHighlight?: boolean;
+	/**
+	 * A row cmdk never highlights on its own, even while `autoHighlight` is
+	 * on. Only the navigation keys, the pointer, or `highlightRef` do.
+	 */
+	navigationOnlyValue?: string;
 	/** Fired when Radix requests a close (escape / outside press). */
 	onDismiss?: () => void;
 	onRemoveValue?: (value: string) => void;
 	inputValue?: string;
 	onInputValueChange?: (value: string) => void;
-	onItemHighlighted?: (value: string | undefined) => void;
+	/**
+	 * The highlighted row lives here, so moving it re-renders only this root
+	 * and the rows whose highlight changes, not the caller's option lists.
+	 */
+	highlightRef?: React.Ref<FilterComboboxHighlight>;
+	/**
+	 * Called when cmdk moves the highlight, with the new value and the one it
+	 * replaced ("" when none). While `autoHighlight` is off, or for a
+	 * `navigationOnlyValue` row, a row cmdk highlights on its own is cleared
+	 * at once, and this is called with "" as the new value. Not called for
+	 * `highlightRef.set`.
+	 */
+	onHighlightedValueChange?: (value: string, previous: string) => void;
 	/** Accessible label for the input. cmdk wires it via `aria-labelledby`. */
 	label?: string;
-	children?: ReactNode;
+	className?: string;
+	children?: React.ReactNode;
 };
 
 /**
@@ -81,18 +116,37 @@ type FilterComboboxRootProps = {
  */
 export function FilterComboboxRoot({
 	open = false,
+	autoHighlight = true,
+	navigationOnlyValue,
 	onDismiss,
 	onRemoveValue,
 	inputValue = "",
 	onInputValueChange,
-	onItemHighlighted,
+	highlightRef,
+	onHighlightedValueChange,
 	label,
+	className,
 	children,
 }: FilterComboboxRootProps) {
 	const anchorRef = useRef<HTMLDivElement | null>(null);
-	// cmdk only reports highlight changes through `onValueChange` when its value
-	// is controlled, so track the highlighted row here and surface it to callers.
+	const highlightSource = useHighlightSource();
+	// cmdk only reports highlight changes when its value is controlled.
 	const [highlightedValue, setHighlightedValue] = useState("");
+	const highlightedValueRef = useRef("");
+	// Set by list navigation keys and pointer moves just before cmdk handles
+	// them, so only those highlight a row while `autoHighlight` is off.
+	const userNavigatingRef = useRef(false);
+	useImperativeHandle(
+		highlightRef,
+		() => ({
+			get: () => highlightedValueRef.current,
+			set: (value) => {
+				highlightedValueRef.current = value;
+				setHighlightedValue(value);
+			},
+		}),
+		[],
+	);
 
 	const state: FilterComboboxStateValue = {
 		inputValue,
@@ -107,11 +161,54 @@ export function FilterComboboxRoot({
 					shouldFilter={false}
 					loop
 					label={label}
-					className="flex w-full flex-col"
+					className={cn("flex w-full flex-col", className)}
 					value={highlightedValue}
-					onValueChange={(highlighted) => {
-						setHighlightedValue(highlighted);
-						onItemHighlighted?.(highlighted || undefined);
+					data-highlight-source={highlightSource.source}
+					onFocus={highlightSource.setToLastPageInput}
+					onKeyDown={(event) => {
+						// On Enter the cmdk root selects the highlighted row and cancels
+						// the focused button's click. A button takes Enter as a click
+						// instead; preventDefault makes the root skip the key.
+						if (
+							event.key === "Enter" &&
+							event.target instanceof HTMLButtonElement
+						) {
+							event.preventDefault();
+							event.target.click();
+						}
+					}}
+					onKeyDownCapture={(event) => {
+						userNavigatingRef.current = isListNavigationKey(event);
+					}}
+					onPointerMoveCapture={() => {
+						userNavigatingRef.current = true;
+					}}
+					// Runs after the row's own handler, so the flag covers only the
+					// highlight that pointer move causes.
+					onPointerMove={() => {
+						highlightSource.setToPointer();
+						userNavigatingRef.current = false;
+					}}
+					onValueChange={(value) => {
+						const navigating = userNavigatingRef.current;
+						userNavigatingRef.current = false;
+						const previous = highlightedValueRef.current;
+						if (
+							!navigating &&
+							(!autoHighlight || value === navigationOnlyValue)
+						) {
+							// cmdk has already stored the row it picked and only re-reads
+							// a controlled value when it changes. It trims the value, so
+							// switching between "" and " " resets it to nothing.
+							setHighlightedValue((current) => (current === "" ? " " : ""));
+							highlightedValueRef.current = "";
+							// Lets the caller re-highlight after the highlighted row unmounts.
+							onHighlightedValueChange?.("", previous);
+							return;
+						}
+						highlightedValueRef.current = value;
+						setHighlightedValue(value);
+						onHighlightedValueChange?.(value, previous);
 					}}
 				>
 					{/* No PopoverTrigger: opens are caller-driven via `open`; Radix only
@@ -133,23 +230,20 @@ export function FilterComboboxRoot({
 	);
 }
 
-type FilterComboboxContentProps = ComponentPropsWithRef<typeof PopoverContent>;
+type FilterComboboxContentProps = React.ComponentProps<typeof PopoverContent>;
 
-export const FilterComboboxContent: FC<FilterComboboxContentProps> = ({
+export const FilterComboboxContent: React.FC<FilterComboboxContentProps> = ({
 	className,
 	align = "start",
 	sideOffset = 6,
 	...props
 }) => {
 	const anchorRef = useContext(FilterComboboxAnchorContext);
-	const isEmpty = useFilterComboboxIsEmpty();
-
 	return (
 		<PopoverContent
 			disablePortal
 			align={align}
 			sideOffset={sideOffset}
-			data-empty={isEmpty ? "" : undefined}
 			onOpenAutoFocus={(event) => event.preventDefault()}
 			onInteractOutside={(event) => {
 				if (
@@ -160,7 +254,8 @@ export const FilterComboboxContent: FC<FilterComboboxContentProps> = ({
 				}
 			}}
 			className={cn(
-				"group/combobox-content flex w-(--radix-popover-trigger-width) max-h-[min(24rem,var(--radix-popper-available-height))] flex-col overflow-y-hidden p-0",
+				menuMaxHeightClassName,
+				"flex w-(--radix-popover-trigger-width) flex-col overflow-y-hidden p-0",
 				className,
 			)}
 			{...props}
@@ -168,20 +263,76 @@ export const FilterComboboxContent: FC<FilterComboboxContentProps> = ({
 	);
 };
 
-type FilterComboboxListProps = ComponentPropsWithRef<
+type FilterComboboxFlyoutRootProps = {
+	/** Fired when Escape is pressed while the flyout is shown. */
+	onDismiss: () => void;
+	/** The main menu, which the flyout is placed beside. */
+	children: React.ReactElement;
+};
+
+/**
+ * Anchors `FilterComboboxFlyoutContent` to the main menu. The flyout is a
+ * nested Radix layer, so it takes Escape from the popup and forwards it here.
+ */
+export const FilterComboboxFlyoutRoot: React.FC<
+	FilterComboboxFlyoutRootProps
+> = ({ onDismiss, children }) => {
+	return (
+		<Popover
+			open
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) {
+					onDismiss();
+				}
+			}}
+			modal={false}
+		>
+			<PopoverAnchor asChild>{children}</PopoverAnchor>
+		</Popover>
+	);
+};
+
+/**
+ * Side panel to the right of the main menu. Radix moves it to the left side
+ * when the right side has no room.
+ */
+export const FilterComboboxFlyoutContent: React.FC<
+	React.ComponentProps<typeof PopoverContent>
+> = ({ className, ...props }) => {
+	return (
+		<PopoverContent
+			disablePortal
+			side="right"
+			align="start"
+			sideOffset={4}
+			collisionPadding={0}
+			onOpenAutoFocus={(event) => event.preventDefault()}
+			onCloseAutoFocus={(event) => event.preventDefault()}
+			// Outside presses are left to the popup's layer, which unmounts this
+			// one. Focus returning to the input must not close the flyout.
+			onInteractOutside={(event) => event.preventDefault()}
+			className={cn(
+				"flex max-h-[min(20rem,var(--radix-popper-available-height))] w-max min-w-40 max-w-64 flex-col overflow-y-hidden p-2",
+				className,
+			)}
+			{...props}
+		/>
+	);
+};
+
+type FilterComboboxListProps = React.ComponentProps<
 	typeof CommandPrimitive.List
 >;
 
-export const FilterComboboxList: FC<FilterComboboxListProps> = ({
+export const FilterComboboxList: React.FC<FilterComboboxListProps> = ({
 	className,
 	...props
 }) => {
-	const isEmpty = useFilterComboboxIsEmpty();
-
 	return (
 		<CommandPrimitive.List
 			data-slot="combobox-list"
-			data-empty={isEmpty ? "" : undefined}
+			// Several filter values can be applied at once.
+			aria-multiselectable
 			className={cn(
 				"min-h-0 scroll-py-1 overflow-y-auto overscroll-contain p-1",
 				className,
@@ -191,24 +342,27 @@ export const FilterComboboxList: FC<FilterComboboxListProps> = ({
 	);
 };
 
-type FilterComboboxItemProps = ComponentPropsWithRef<
+type FilterComboboxItemProps = React.ComponentProps<
 	typeof CommandPrimitive.Item
 >;
 
 /**
- * A dropdown row. Rows are actions, not toggles: pass `onSelect` to run the
- * row's behavior (open a category, add a chip, navigate to a result). cmdk
- * calls `onSelect` on click and on Enter for the highlighted row.
+ * A dropdown row. cmdk calls `onSelect` on click and on Enter for the
+ * highlighted row. `aria-selected` reports whether the row's value is applied,
+ * since `aria-activedescendant` already conveys the highlight. A row that
+ * toggles a setting marks its state with `aria-checked` instead.
  */
-export const FilterComboboxItem: FC<FilterComboboxItemProps> = ({
+export const FilterComboboxItem: React.FC<FilterComboboxItemProps> = ({
 	className,
 	...props
 }) => {
 	return (
 		<CommandPrimitive.Item
 			data-slot="combobox-item"
+			aria-selected={false}
 			className={cn(
-				"relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-content-secondary outline-hidden data-[selected=true]:bg-surface-secondary data-[selected=true]:text-content-primary data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-icon-sm",
+				"relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm font-normal text-content-secondary outline-hidden data-[selected=true]:bg-surface-secondary data-[selected=true]:text-content-primary data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-icon-sm",
+				keyboardHighlightRingClassName,
 				className,
 			)}
 			{...props}
@@ -216,51 +370,35 @@ export const FilterComboboxItem: FC<FilterComboboxItemProps> = ({
 	);
 };
 
-type FilterComboboxGroupProps = ComponentPropsWithRef<
+type FilterComboboxGroupProps = React.ComponentProps<
 	typeof CommandPrimitive.Group
 >;
 
-export const FilterComboboxGroup: FC<FilterComboboxGroupProps> = ({
+export const FilterComboboxGroup: React.FC<FilterComboboxGroupProps> = ({
 	className,
 	...props
 }) => {
 	return (
 		<CommandPrimitive.Group
 			data-slot="combobox-group"
-			className={cn(className)}
+			className={cn("group/combobox-group", className)}
 			{...props}
 		/>
 	);
 };
 
-type FilterComboboxLabelProps = ComponentPropsWithRef<"div">;
+type FilterComboboxLabelProps = React.ComponentProps<"div">;
 
-export const FilterComboboxLabel: FC<FilterComboboxLabelProps> = ({
+export const FilterComboboxLabel: React.FC<FilterComboboxLabelProps> = ({
 	className,
 	...props
 }) => {
 	return (
 		<div
 			data-slot="combobox-label"
-			className={cn("px-2 py-1.5 text-xs text-content-secondary", className)}
-			{...props}
-		/>
-	);
-};
-
-type FilterComboboxEmptyProps = ComponentPropsWithRef<"div">;
-
-export const FilterComboboxEmpty: FC<FilterComboboxEmptyProps> = ({
-	className,
-	...props
-}) => {
-	// Visibility is driven by the `data-empty` group set on
-	// `FilterComboboxContent`.
-	return (
-		<div
-			data-slot="combobox-empty"
+			// The first header relies on the list's own padding for its top space.
 			className={cn(
-				"hidden w-full justify-center py-6 text-center text-sm text-content-secondary group-data-[empty]/combobox-content:flex",
+				"px-2 pt-4 pb-2 text-xs text-content-secondary group-first/combobox-group:pt-0",
 				className,
 			)}
 			{...props}
@@ -268,9 +406,9 @@ export const FilterComboboxEmpty: FC<FilterComboboxEmptyProps> = ({
 	);
 };
 
-type FilterComboboxStatusProps = ComponentPropsWithRef<"div">;
+type FilterComboboxStatusProps = React.ComponentProps<"div">;
 
-export const FilterComboboxStatus: FC<FilterComboboxStatusProps> = ({
+export const FilterComboboxStatus: React.FC<FilterComboboxStatusProps> = ({
 	className,
 	...props
 }) => {
@@ -285,12 +423,11 @@ export const FilterComboboxStatus: FC<FilterComboboxStatusProps> = ({
 	);
 };
 
-type FilterComboboxInputGroupProps = ComponentPropsWithRef<"div">;
+type FilterComboboxInputGroupProps = React.ComponentProps<"div">;
 
-export const FilterComboboxInputGroup: FC<FilterComboboxInputGroupProps> = ({
-	className,
-	...props
-}) => {
+export const FilterComboboxInputGroup: React.FC<
+	FilterComboboxInputGroupProps
+> = ({ className, ...props }) => {
 	const anchorRef = useContext(FilterComboboxAnchorContext);
 
 	return (
@@ -304,9 +441,9 @@ export const FilterComboboxInputGroup: FC<FilterComboboxInputGroupProps> = ({
 	);
 };
 
-type FilterComboboxChipsProps = ComponentPropsWithRef<"div">;
+type FilterComboboxChipsProps = React.ComponentProps<"div">;
 
-export const FilterComboboxChips: FC<FilterComboboxChipsProps> = ({
+export const FilterComboboxChips: React.FC<FilterComboboxChipsProps> = ({
 	className,
 	...props
 }) => {
@@ -314,7 +451,7 @@ export const FilterComboboxChips: FC<FilterComboboxChipsProps> = ({
 		<div
 			data-slot="combobox-chips"
 			className={cn(
-				"flex min-h-10 min-w-0 flex-1 flex-wrap content-center items-center gap-1 py-2 pr-2",
+				"flex min-h-9.5 min-w-0 flex-1 flex-wrap content-center items-center gap-1 py-1.25 pr-2",
 				className,
 			)}
 			{...props}
@@ -322,7 +459,7 @@ export const FilterComboboxChips: FC<FilterComboboxChipsProps> = ({
 	);
 };
 
-type FilterComboboxChipProps = ComponentPropsWithRef<typeof Badge> & {
+type FilterComboboxChipProps = React.ComponentProps<typeof Badge> & {
 	/**
 	 * Token passed to `onRemoveValue` when the chip is removed. Decoupled from
 	 * `children` so the chip can render richer content than a bare string.
@@ -332,14 +469,20 @@ type FilterComboboxChipProps = ComponentPropsWithRef<typeof Badge> & {
 	showRemove?: boolean;
 	/** Accessible name for the remove control. Defaults to `Remove ${value}`. */
 	removeLabel?: string;
+	/** Replaces the root's `onRemoveValue` for chips that are not query tokens. */
+	onRemove?: (event: React.MouseEvent<HTMLButtonElement>) => void;
 };
 
-export const FilterComboboxChip: FC<FilterComboboxChipProps> = ({
+/** Height shared by chips and controls that sit in the chip row. */
+export const chipRowItemHeightClassName = "h-7";
+
+export const FilterComboboxChip: React.FC<FilterComboboxChipProps> = ({
 	className,
 	children,
 	value,
 	showRemove = true,
 	removeLabel,
+	onRemove,
 	...props
 }) => {
 	const { onRemoveValue } = useFilterComboboxState();
@@ -356,7 +499,8 @@ export const FilterComboboxChip: FC<FilterComboboxChipProps> = ({
 			data-slot="combobox-chip"
 			svgSize="sm"
 			className={cn(
-				"font-medium text-content-secondary hover:text-content-primary",
+				"group/chip min-w-0 max-w-full pl-2 font-medium text-content-secondary hover:text-content-primary",
+				chipRowItemHeightClassName,
 				className,
 			)}
 			{...props}
@@ -368,12 +512,14 @@ export const FilterComboboxChip: FC<FilterComboboxChipProps> = ({
 					data-slot="combobox-chip-remove"
 					aria-label={resolvedRemoveLabel}
 					className={cn(
-						"inline-flex shrink-0 items-center justify-center rounded-sm border-0 bg-transparent p-0",
+						"inline-flex shrink-0 items-center justify-center rounded-sm bg-transparent p-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
 					)}
 					onMouseDown={(event) => event.preventDefault()}
 					onClick={(event) => {
 						event.stopPropagation();
-						if (removeValue) {
+						if (onRemove) {
+							onRemove(event);
+						} else if (removeValue) {
 							onRemoveValue?.(removeValue);
 						}
 					}}
@@ -385,28 +531,63 @@ export const FilterComboboxChip: FC<FilterComboboxChipProps> = ({
 	);
 };
 
-type FilterComboboxChipsInputProps = ComponentPropsWithRef<
+type FilterComboboxChipsInputProps = React.ComponentProps<
 	typeof CommandPrimitive.Input
 >;
 
-export const FilterComboboxChipsInput: FC<FilterComboboxChipsInputProps> = ({
-	className,
-	ref,
-	...props
-}) => {
+export const FilterComboboxChipsInput: React.FC<
+	FilterComboboxChipsInputProps
+> = ({ className, ref, ...props }) => {
 	const { inputValue, onInputValueChange } = useFilterComboboxState();
 
 	return (
 		<CommandPrimitive.Input
+			{...passwordManagerIgnoreProps}
+			asChild
 			ref={ref}
 			data-slot="combobox-chip-input"
 			value={inputValue}
 			onValueChange={(next) => onInputValueChange?.(next)}
+			// Content-sized so an empty input fits in the space after the last chip
+			// instead of forcing a new row; `size={1}` is the fallback intrinsic
+			// width. Height matches a chip so the box stays the same height with or
+			// without chips.
+			size={1}
 			className={cn(
-				"h-6 min-w-16 flex-1 border-0 bg-transparent p-0 text-sm font-medium text-content-primary outline-hidden placeholder:text-content-secondary",
+				chipRowItemHeightClassName,
+				"min-w-1 flex-auto field-sizing-content bg-transparent p-0 text-sm font-medium text-content-primary outline-hidden placeholder:text-content-secondary",
 				className,
 			)}
 			{...props}
+		>
+			<ChipsInputElement />
+		</CommandPrimitive.Input>
+	);
+};
+
+type ChipsInputElementProps = React.ComponentProps<"input">;
+
+/**
+ * Renders cmdk's input from the props `asChild` passes in. cmdk sets its ARIA
+ * props after the caller's, always marking the input expanded and pointing it
+ * at its list and highlighted row, even while neither is mounted.
+ */
+const ChipsInputElement: React.FC<ChipsInputElementProps> = ({
+	"aria-controls": ariaControls,
+	"aria-activedescendant": ariaActiveDescendant,
+	...props
+}) => {
+	// With filtering off, cmdk counts every mounted item, and items mount only
+	// in the open popup's lists.
+	const expanded = useCommandState((state) => state.filtered.count > 0);
+
+	return (
+		<input
+			{...props}
+			role="combobox"
+			aria-expanded={expanded}
+			aria-controls={expanded ? ariaControls : undefined}
+			aria-activedescendant={expanded ? ariaActiveDescendant : undefined}
 		/>
 	);
 };

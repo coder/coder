@@ -1,15 +1,14 @@
 import { cn } from "cn";
-import type { FC, ReactNode } from "react";
 import { Avatar } from "#/components/Avatar/Avatar";
 
 type AvatarCardProps = {
 	header: string;
 	imgUrl: string;
-	subtitle?: ReactNode;
+	subtitle?: React.ReactNode;
 	maxWidth?: number | "none";
 };
 
-export const AvatarCard: FC<AvatarCardProps> = ({
+export const AvatarCard: React.FC<AvatarCardProps> = ({
 	header,
 	imgUrl,
 	subtitle,
@@ -19,7 +18,7 @@ export const AvatarCard: FC<AvatarCardProps> = ({
 		<div
 			className={cn(
 				"flex flex-row flex-nowrap gap-4 items-center",
-				"border border-solid p-4 rounded-lg cursor-default",
+				"border p-4 rounded-lg cursor-default",
 			)}
 			style={{
 				maxWidth: maxWidth === "none" ? undefined : `${maxWidth}px`,

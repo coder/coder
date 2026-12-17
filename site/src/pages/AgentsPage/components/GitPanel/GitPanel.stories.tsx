@@ -1,11 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, spyOn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
+import { chatEntityKey } from "#/api/queries/chats";
 import type {
 	ChatDiffContents,
 	ChatDiffStatus,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
+import {
+	MockChat,
+	MockChatDiffExternalAuth,
+	MockChatDiffStatus,
+} from "#/testHelpers/chatEntities";
+import { MockUserMember, MockUserOwner } from "#/testHelpers/entities";
+import { withAuthProvider } from "#/testHelpers/storybook";
 import { generateLargeDiff } from "../DiffViewer/testHelpers";
 import { GitPanel } from "./GitPanel";
 
@@ -61,36 +69,34 @@ const makeRepo = (
 	...overrides,
 });
 
-const defaultDiffStatus: ChatDiffStatus = {
-	chat_id: "test-chat",
-	pull_request_title: "",
-	pull_request_draft: false,
-	changes_requested: false,
-	additions: 0,
-	deletions: 0,
-	changed_files: 0,
-};
-
-const defaultDiffContents: ChatDiffContents = {
+const mockDiffContents: ChatDiffContents = {
 	chat_id: "test-chat",
 };
 
-/** Reusable PR diff status with head/base branches. */
+// The default PR shown across GitPanel stories.
 const makePrStatus = (
 	overrides: Partial<ChatDiffStatus> = {},
 ): ChatDiffStatus => ({
-	...defaultDiffStatus,
+	...MockChatDiffStatus,
+	chat_id: "test-chat",
 	url: "https://github.com/coder/coder/pull/23020",
+	pr_number: 23020,
 	pull_request_title: "feat(agents): add MCP server configuration to agents",
 	pull_request_state: "open",
-	pull_request_draft: false,
 	base_branch: "main",
 	head_branch: "feat/add-mcp-config",
+	git_branch: "feat/add-mcp-config",
 	additions: 4037,
 	deletions: 7,
 	changed_files: 12,
 	...overrides,
 });
+
+// A chat that tracks one PR, which is then also the primary.
+const singlePrArgs = (overrides: Partial<ChatDiffStatus> = {}) => {
+	const status = makePrStatus(overrides);
+	return { remoteDiffStats: [status], primaryDiffStatus: status };
+};
 
 // ---------------------------------------------------------------------------
 // Meta
@@ -101,8 +107,10 @@ const meta: Meta<typeof GitPanel> = {
 	component: GitPanel,
 	args: {
 		onRefresh: fn().mockReturnValue(true),
-		onCommit: fn(),
 		repositories: new Map(),
+		everDirty: new Set(),
+		isGitStatusLoading: false,
+		chatInputRef: { current: null },
 	},
 	decorators: [
 		(Story) => (
@@ -113,7 +121,7 @@ const meta: Meta<typeof GitPanel> = {
 	],
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue(
-			defaultDiffContents,
+			mockDiffContents,
 		);
 	},
 };
@@ -128,15 +136,61 @@ type Story = StoryObj<typeof GitPanel>;
 /** PR is open with a title, head/base branches, and working changes. */
 export const PullRequestAndWorkingChanges: Story = {
 	args: {
-		prTab: { prNumber: 23020, chatId: "test-chat" },
-		remoteDiffStats: makePrStatus(),
+		chatId: "test-chat",
+		...singlePrArgs(),
 		repositories: new Map([["/home/coder/coder", makeRepo()]]),
 	},
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			...defaultDiffContents,
+			...mockDiffContents,
 			diff: sampleDiff,
 		});
+	},
+};
+
+const mockFirstPullRequest = makePrStatus({
+	pull_request_title: "feat: first change",
+	head_branch: "feat/first",
+	git_branch: "feat/first",
+	pr_number: 23020,
+});
+
+/**
+ * Two tracked PRs on different branches, switching between them via
+ * the view switcher.
+ */
+export const MultiplePullRequests: Story = {
+	args: {
+		chatId: "test-chat",
+		primaryDiffStatus: mockFirstPullRequest,
+		remoteDiffStats: [
+			mockFirstPullRequest,
+			makePrStatus({
+				pull_request_title: "fix: second change",
+				head_branch: "fix/second",
+				git_branch: "fix/second",
+				pr_number: 23021,
+				url: "https://github.com/coder/coder/pull/23021",
+				pull_request_state: "merged",
+				additions: 12,
+				deletions: 3,
+				changed_files: 2,
+			}),
+		],
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			...mockDiffContents,
+			diff: sampleDiff,
+		});
+	},
+	play: async ({ canvasElement }) => {
+		// Open the switcher and select the second PR so the screenshot
+		// shows the merged state. Behavior is asserted in Vitest.
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByTestId("git-panel-view-switcher"));
+		const menu = await within(document.body).findByRole("menu");
+		await userEvent.click(within(menu).getByText("PR #23021"));
 	},
 };
 
@@ -146,8 +200,8 @@ export const PullRequestAndWorkingChanges: Story = {
  */
 export const ViewSwitcherOpen: Story = {
 	args: {
-		prTab: { prNumber: 23020, chatId: "test-chat" },
-		remoteDiffStats: makePrStatus({
+		chatId: "test-chat",
+		...singlePrArgs({
 			pull_request_title: "feat: multi-repo workspace support",
 			head_branch: "feat/multi-repo",
 		}),
@@ -166,7 +220,7 @@ export const ViewSwitcherOpen: Story = {
 	},
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			...defaultDiffContents,
+			...mockDiffContents,
 			diff: sampleDiff,
 		});
 	},
@@ -175,13 +229,7 @@ export const ViewSwitcherOpen: Story = {
 		const switcher = canvas.getByTestId("git-panel-view-switcher");
 		await userEvent.click(switcher);
 
-		// The Radix menu portals to document.body, so query the full
-		// document instead of the story canvas.
-		const menu = await waitFor(() => {
-			const el = document.querySelector("[role='menu']");
-			if (!el) throw new Error("menu not found");
-			return el as HTMLElement;
-		});
+		const menu = await within(document.body).findByRole("menu");
 
 		// Selecting a menu item swaps the active view and the trigger
 		// identifier reflects the new selection.
@@ -193,8 +241,8 @@ export const ViewSwitcherOpen: Story = {
 /** Draft PR with head/base branches. */
 export const DraftPullRequest: Story = {
 	args: {
-		prTab: { prNumber: 22950, chatId: "test-chat" },
-		remoteDiffStats: makePrStatus({
+		chatId: "test-chat",
+		...singlePrArgs({
 			url: "https://github.com/coder/coder/pull/22950",
 			pull_request_title: "fix: resolve race condition in workspace builds",
 			pull_request_draft: true,
@@ -209,17 +257,79 @@ export const DraftPullRequest: Story = {
 	},
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			...defaultDiffContents,
+			...mockDiffContents,
 			diff: sampleDiff,
 		});
+	},
+};
+
+/** The owner's git provider token was revoked, so the diff cannot load. */
+export const ExternalAuthRequired: Story = {
+	args: {
+		chatId: MockChat.id,
+		...singlePrArgs(),
+	},
+	decorators: [withAuthProvider],
+	parameters: {
+		user: MockUserOwner,
+		queries: [{ key: chatEntityKey(MockChat.id), data: MockChat }],
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			...mockDiffContents,
+			external_auth_required: MockChatDiffExternalAuth,
+		});
+	},
+};
+
+/** A viewer who does not own the chat cannot log in for the owner. */
+export const ExternalAuthRequiredNotOwner: Story = {
+	...ExternalAuthRequired,
+	parameters: {
+		...ExternalAuthRequired.parameters,
+		user: MockUserMember,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByText(
+			"The chat owner must log in with GitHub before this diff can be shown.",
+		);
+		expect(
+			canvas.queryByRole("button", { name: "Log in with GitHub" }),
+		).not.toBeInTheDocument();
+	},
+};
+
+/** The diff refetch after login failed, so the error shows above the prompt. */
+export const ExternalAuthRequiredRefetchError: Story = {
+	...ExternalAuthRequired,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValueOnce({
+				...mockDiffContents,
+				external_auth_required: MockChatDiffExternalAuth,
+			})
+			.mockRejectedValue(new Error("Failed to get chat diff."));
+		spyOn(window, "open").mockReturnValue(null);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "Log in with GitHub" }),
+		);
+		window.dispatchEvent(new FocusEvent("focus"));
+		await canvas.findByText("Failed to get chat diff.");
+		expect(
+			canvas.getByRole("button", { name: "Log in with GitHub" }),
+		).toBeInTheDocument();
 	},
 };
 
 /** Merged PR. */
 export const MergedPullRequest: Story = {
 	args: {
-		prTab: { prNumber: 23000, chatId: "test-chat" },
-		remoteDiffStats: makePrStatus({
+		chatId: "test-chat",
+		...singlePrArgs({
 			url: "https://github.com/coder/coder/pull/23000",
 			pull_request_title: "chore: update dependencies to latest",
 			pull_request_state: "merged",
@@ -231,7 +341,7 @@ export const MergedPullRequest: Story = {
 	},
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			...defaultDiffContents,
+			...mockDiffContents,
 			diff: sampleDiff,
 		});
 	},
@@ -240,8 +350,8 @@ export const MergedPullRequest: Story = {
 /** Closed PR. */
 export const ClosedPullRequest: Story = {
 	args: {
-		prTab: { prNumber: 22800, chatId: "test-chat" },
-		remoteDiffStats: makePrStatus({
+		chatId: "test-chat",
+		...singlePrArgs({
 			url: "https://github.com/coder/coder/pull/22800",
 			pull_request_title: "feat: experimental websocket transport",
 			pull_request_state: "closed",
@@ -253,28 +363,75 @@ export const ClosedPullRequest: Story = {
 	},
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			...defaultDiffContents,
+			...mockDiffContents,
 			diff: sampleDiff,
 		});
 	},
 };
 
+const mockBranchOnly: ChatDiffStatus = {
+	...MockChatDiffStatus,
+	chat_id: "test-chat",
+	git_branch: "feat/branch-only",
+	head_branch: "feat/branch-only",
+	url: "https://github.com/coder/coder/tree/feat/branch-only",
+	pr_number: undefined,
+	pull_request_state: undefined,
+	pull_request_title: "",
+	additions: 42,
+	deletions: 7,
+	changed_files: 3,
+};
+
 /** Branch pushed but no PR opened yet. */
 export const BranchOnly: Story = {
 	args: {
-		remoteDiffStats: {
-			...defaultDiffStatus,
-			additions: 42,
-			deletions: 7,
-			changed_files: 3,
-		},
+		chatId: "test-chat",
+		remoteDiffStats: [mockBranchOnly],
+		primaryDiffStatus: mockBranchOnly,
 		repositories: new Map([["/home/coder/coder", makeRepo()]]),
+	},
+};
+
+/**
+ * A branch-only primary with an older PR: selecting the PR makes the
+ * title row follow the selection instead of the branch-only primary.
+ */
+export const BranchPrimarySelectedPr: Story = {
+	args: {
+		chatId: "test-chat",
+		primaryDiffStatus: mockBranchOnly,
+		remoteDiffStats: [
+			makePrStatus({
+				pull_request_title: "fix: second change",
+				head_branch: "fix/second",
+				git_branch: "fix/second",
+				pr_number: 23021,
+				url: "https://github.com/coder/coder/pull/23021",
+			}),
+			mockBranchOnly,
+		],
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			...mockDiffContents,
+			diff: sampleDiff,
+		});
+	},
+	play: async ({ canvasElement }) => {
+		// Open the switcher and select the older PR so the screenshot
+		// shows its title row. Behavior is asserted in Vitest.
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByTestId("git-panel-view-switcher"));
+		const menu = await within(document.body).findByRole("menu");
+		await userEvent.click(within(menu).getByText("PR #23021"));
 	},
 };
 
 /** Only local working changes, no remote/PR. */
 export const WorkingChangesOnly: Story = {
 	args: {
+		chatId: "test-chat",
 		repositories: new Map([["/home/coder/coder", makeRepo()]]),
 	},
 };
@@ -282,8 +439,8 @@ export const WorkingChangesOnly: Story = {
 /** Multiple repos with working changes. */
 export const MultipleRepos: Story = {
 	args: {
-		prTab: { prNumber: 23020, chatId: "test-chat" },
-		remoteDiffStats: makePrStatus({
+		chatId: "test-chat",
+		...singlePrArgs({
 			pull_request_title: "feat: multi-repo workspace support",
 			head_branch: "feat/multi-repo",
 			additions: 500,
@@ -305,22 +462,82 @@ export const MultipleRepos: Story = {
 	},
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			...defaultDiffContents,
+			...mockDiffContents,
 			diff: sampleDiff,
 		});
 	},
 };
 
-/** No remote changes, no working changes — empty state. */
+const mockSharedBranch: ChatDiffStatus = {
+	...MockChatDiffStatus,
+	git_branch: "feature/shared",
+	remote_origin: "https://github.com/coder/coder.git",
+	pull_request_state: undefined,
+	pull_request_title: "",
+	pr_number: undefined,
+	url: undefined,
+};
+
+/** Refs across two origins share a branch name; entries name their repository. */
+export const MultipleOrigins: Story = {
+	args: {
+		chatId: "test-chat",
+		primaryDiffStatus: mockSharedBranch,
+		remoteDiffStats: [
+			mockSharedBranch,
+			{
+				...MockChatDiffStatus,
+				git_branch: "feature/shared",
+				remote_origin: "https://github.com/coder/other-project.git",
+				pull_request_state: undefined,
+				pull_request_title: "",
+				pr_number: undefined,
+				url: undefined,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByTestId("git-panel-view-switcher"));
+		await within(document.body).findByRole("menu");
+	},
+};
+
+const mockOtherOriginPullRequest = makePrStatus({
+	remote_origin: "https://github.example.com/coder/other-project.git",
+	url: "https://github.example.com/coder/other-project/pull/23021",
+	pr_number: 23021,
+	head_branch: "feat/other-project",
+	git_branch: "feat/other-project",
+});
+
+/** Narrow panel: the switcher label truncates before View PR does. */
+export const NarrowPanelMultipleOrigins: Story = {
+	args: {
+		chatId: "test-chat",
+		primaryDiffStatus: mockOtherOriginPullRequest,
+		remoteDiffStats: [mockFirstPullRequest, mockOtherOriginPullRequest],
+	},
+	decorators: [
+		(Story) => (
+			<div className="h-full w-90">
+				<Story />
+			</div>
+		),
+	],
+};
+
+/** No remote changes and no working changes. */
 export const EmptyState: Story = {
 	args: {
-		prTab: { prNumber: 23020, chatId: "test-chat" },
+		chatId: "test-chat",
 	},
 };
 
 /** No repositories and no remote tab; Git controls should be disabled. */
 export const GitNotActive: Story = {
 	args: {
+		chatId: "test-chat",
 		repositories: new Map(),
 	},
 };
@@ -328,6 +545,7 @@ export const GitNotActive: Story = {
 /** Git watcher is loading its first repository update. */
 export const GitStatusLoading: Story = {
 	args: {
+		chatId: "test-chat",
 		repositories: new Map(),
 		isGitStatusLoading: true,
 	},
@@ -340,8 +558,8 @@ export const GitStatusLoading: Story = {
  */
 export const InlineCommentInput: Story = {
 	args: {
-		prTab: { prNumber: 23020, chatId: "test-chat" },
-		remoteDiffStats: makePrStatus(),
+		chatId: "test-chat",
+		...singlePrArgs(),
 	},
 	decorators: [
 		(Story) => (
@@ -352,7 +570,7 @@ export const InlineCommentInput: Story = {
 	],
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			...defaultDiffContents,
+			...mockDiffContents,
 			diff: sampleDiff,
 		});
 	},
@@ -373,6 +591,7 @@ export const InlineCommentInput: Story = {
 
 export const LargeDiff: Story = {
 	args: {
+		chatId: "test-chat",
 		repositories: new Map([
 			[
 				"/home/coder/large-project",
@@ -393,6 +612,7 @@ export const LargeDiff: Story = {
  */
 export const EverDirtyRepoGoneClean: Story = {
 	args: {
+		chatId: "test-chat",
 		repositories: new Map([
 			["/home/coder/coder", makeRepo({ unified_diff: "" })],
 		]),
@@ -407,6 +627,7 @@ export const EverDirtyRepoGoneClean: Story = {
  */
 export const CleanRepoFromStart: Story = {
 	args: {
+		chatId: "test-chat",
 		repositories: new Map([
 			["/home/coder/coder", makeRepo({ unified_diff: "" })],
 		]),

@@ -18,28 +18,39 @@ import (
 // AuditableResources map (below) as our documentation - generated in scripts/auditdocgen/main.go -
 // depends upon it.
 var AuditActionMap = map[string][]codersdk.AuditAction{
-	"GitSSHKey":                     {codersdk.AuditActionCreate},
-	"Template":                      {codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"TemplateVersion":               {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
-	"User":                          {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"Workspace":                     {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"WorkspaceBuild":                {codersdk.AuditActionStart, codersdk.AuditActionStop},
-	"Group":                         {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"APIKey":                        {codersdk.AuditActionLogin, codersdk.AuditActionLogout, codersdk.AuditActionRegister, codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"License":                       {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
-	"AISeatState":                   {codersdk.AuditActionCreate},
-	"AIProvider":                    {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"AIProviderKey":                 {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
-	"AIGatewayKey":                  {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
-	"AuditableGroupAIBudget":        {codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"AuditableUserAIBudgetOverride": {codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"Chat":                          {codersdk.AuditActionCreate, codersdk.AuditActionWrite}, // chats get 'archived' by users, not deleted.
-	"ChatModelConfig":               {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"MCPServerConfig":               {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"UserSecret":                    {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"UserSkill":                     {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"ChatInstructionSettings":       {codersdk.AuditActionWrite},
-	"ChatOperationalSettings":       {codersdk.AuditActionWrite},
+	"GitSSHKey":                        {codersdk.AuditActionCreate},
+	"Template":                         {codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"TemplateVersion":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
+	"User":                             {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"Workspace":                        {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"WorkspaceBuild":                   {codersdk.AuditActionStart, codersdk.AuditActionStop},
+	"Group":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"APIKey":                           {codersdk.AuditActionLogin, codersdk.AuditActionLogout, codersdk.AuditActionRegister, codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"License":                          {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
+	"AISeatState":                      {codersdk.AuditActionCreate},
+	"AIProvider":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AIProviderKey":                    {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
+	"AIGatewayKey":                     {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
+	"AuditableGroupAIBudget":           {codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AuditableUserAIBudgetOverride":    {codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"Chat":                             {codersdk.AuditActionCreate, codersdk.AuditActionWrite}, // chats get 'archived' by users, not deleted.
+	"ChatAutomation":                   {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete, codersdk.AuditActionStart},
+	"ChatProject":                      {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"ChatProjectMemory":                {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
+	"AuditableChatProjectInstructions": {codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AuditableChatProjectTemplates":    {codersdk.AuditActionWrite},
+	"ChatModelConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"ChatOrganizationModelOverride":    {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AuditableChatUserModelOverride":   {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
+	"MCPServerConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"UserSecret":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"Skill":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AuditableOrganizationSkill":       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AuditableChatProjectSkill":        {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"ChatInstructionSettings":          {codersdk.AuditActionWrite},
+	"ChatOperationalSettings":          {codersdk.AuditActionWrite},
+	"ChatOrganizationSystemPrompt":     {codersdk.AuditActionWrite},
+	"ExperimentRule":                   {codersdk.AuditActionWrite},
 }
 
 type Action string
@@ -136,25 +147,28 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"time_til_autostop_notify":          ActionTrack,
 		"agents_allowed":                    ActionTrack,
 		"allow_workspace_renames":           ActionTrack,
+		"browser_only":                      ActionTrack,
 	},
 	&database.TemplateVersion{}: {
-		"id":                      ActionTrack,
-		"template_id":             ActionTrack,
-		"organization_id":         ActionIgnore, // Never changes.
-		"created_at":              ActionIgnore, // Never changes, but is implicit and not helpful in a diff.
-		"updated_at":              ActionIgnore, // Changes, but is implicit and not helpful in a diff.
-		"name":                    ActionTrack,
-		"message":                 ActionIgnore, // Never changes after creation.
-		"readme":                  ActionTrack,
-		"job_id":                  ActionIgnore, // Not helpful in a diff because jobs aren't tracked in audit logs.
-		"created_by":              ActionTrack,
-		"external_auth_providers": ActionIgnore, // Not helpful because this can only change when new versions are added.
-		"created_by_avatar_url":   ActionIgnore,
-		"created_by_username":     ActionIgnore,
-		"created_by_name":         ActionIgnore,
-		"archived":                ActionTrack,
-		"source_example_id":       ActionIgnore, // Never changes.
-		"has_external_agent":      ActionIgnore, // Never changes.
+		"id":                             ActionTrack,
+		"template_id":                    ActionTrack,
+		"organization_id":                ActionIgnore, // Never changes.
+		"created_at":                     ActionIgnore, // Never changes, but is implicit and not helpful in a diff.
+		"updated_at":                     ActionIgnore, // Changes, but is implicit and not helpful in a diff.
+		"name":                           ActionTrack,
+		"message":                        ActionIgnore, // Never changes after creation.
+		"readme":                         ActionTrack,
+		"job_id":                         ActionIgnore, // Not helpful in a diff because jobs aren't tracked in audit logs.
+		"created_by":                     ActionTrack,
+		"external_auth_providers":        ActionIgnore, // Not helpful because this can only change when new versions are added.
+		"created_by_avatar_url":          ActionIgnore,
+		"created_by_username":            ActionIgnore,
+		"created_by_name":                ActionIgnore,
+		"archived":                       ActionTrack,
+		"source_example_id":              ActionIgnore, // Never changes.
+		"has_external_agent":             ActionIgnore, // Never changes.
+		"script_order_data_source_count": ActionIgnore, // Telemetry-only metadata.
+		"script_order_rule_count":        ActionIgnore, // Telemetry-only metadata.
 	},
 	&database.User{}: {
 		"id":                           ActionTrack,
@@ -199,25 +213,32 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"user_acl":           ActionTrack,
 	},
 	&database.WorkspaceBuild{}: {
-		"id":                         ActionIgnore,
-		"created_at":                 ActionIgnore,
-		"updated_at":                 ActionIgnore,
-		"workspace_id":               ActionIgnore,
-		"template_version_id":        ActionTrack,
-		"build_number":               ActionIgnore,
-		"transition":                 ActionIgnore,
-		"initiator_id":               ActionIgnore,
-		"job_id":                     ActionIgnore,
-		"deadline":                   ActionIgnore,
-		"reason":                     ActionIgnore,
-		"daily_cost":                 ActionIgnore,
-		"max_deadline":               ActionIgnore,
-		"initiator_by_avatar_url":    ActionIgnore,
-		"initiator_by_username":      ActionIgnore,
-		"initiator_by_name":          ActionIgnore,
-		"template_version_preset_id": ActionIgnore, // Never changes.
-		"has_external_agent":         ActionIgnore, // Never changes.
-		"notified_autostop_deadline": ActionIgnore, // Updated by the notification system, not by user action.
+		"id":                             ActionIgnore,
+		"created_at":                     ActionIgnore,
+		"updated_at":                     ActionIgnore,
+		"workspace_id":                   ActionIgnore,
+		"template_version_id":            ActionTrack,
+		"build_number":                   ActionIgnore,
+		"transition":                     ActionIgnore,
+		"initiator_id":                   ActionIgnore,
+		"job_id":                         ActionIgnore,
+		"deadline":                       ActionIgnore,
+		"reason":                         ActionIgnore,
+		"daily_cost":                     ActionIgnore,
+		"max_deadline":                   ActionIgnore,
+		"initiator_by_avatar_url":        ActionIgnore,
+		"initiator_by_username":          ActionIgnore,
+		"initiator_by_name":              ActionIgnore,
+		"template_version_preset_id":     ActionIgnore, // Never changes.
+		"has_external_agent":             ActionIgnore, // Never changes.
+		"notified_autostop_deadline":     ActionIgnore, // Updated by the notification system, not by user action.
+		"deadline_reason":                ActionIgnore,
+		"deadline_changed_at":            ActionIgnore,
+		"deadline_changed_by":            ActionIgnore,
+		"deadline_sources":               ActionIgnore,
+		"deadline_changed_by_avatar_url": ActionIgnore,
+		"deadline_changed_by_username":   ActionIgnore,
+		"deadline_changed_by_name":       ActionIgnore,
 	},
 	&database.AuditableGroup{}: {
 		"id":                      ActionTrack,
@@ -285,6 +306,12 @@ var auditableResourcesTypes = map[any]map[string]Action{
 	&database.OAuth2ProviderSettings{}: {
 		"id":                                  ActionIgnore,
 		"dynamic_client_registration_enabled": ActionTrack,
+	},
+	&database.ChatOrganizationSystemPrompt{}: {
+		"organization_id": ActionIgnore,
+		"system_prompt":   ActionTrack,
+		"created_at":      ActionIgnore,
+		"updated_at":      ActionIgnore,
 	},
 	&database.ChatInstructionSettings{}: {
 		"id":                                ActionIgnore,
@@ -370,6 +397,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"icon":                       ActionTrack,
 		"shareable_workspace_owners": ActionTrack,
 		"default_org_member_roles":   ActionTrack,
+		"members_can_disable_skills": ActionTrack,
 	},
 	&database.NotificationTemplate{}: {
 		"id":                 ActionIgnore,
@@ -411,18 +439,19 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"updated_at":   ActionIgnore,
 	},
 	&database.AIProvider{}: {
-		"id":              ActionTrack,
-		"type":            ActionTrack,
-		"name":            ActionTrack,
-		"display_name":    ActionTrack,
-		"icon":            ActionTrack,
-		"enabled":         ActionTrack,
-		"deleted":         ActionTrack,
-		"base_url":        ActionTrack,
-		"settings":        ActionSecret, // Encrypted JSON blob may contain provider secrets (e.g. Bedrock access key + secret).
-		"settings_key_id": ActionIgnore, // dbcrypt key reference, derivable.
-		"created_at":      ActionIgnore, // Implicit; not useful in a diff.
-		"updated_at":      ActionIgnore, // Changes; not useful in a diff.
+		"id":                    ActionTrack,
+		"type":                  ActionTrack,
+		"name":                  ActionTrack,
+		"display_name":          ActionTrack,
+		"icon":                  ActionTrack,
+		"enabled":               ActionTrack,
+		"deleted":               ActionTrack,
+		"base_url":              ActionTrack,
+		"settings":              ActionSecret, // Encrypted JSON blob may contain provider secrets (e.g. Bedrock access key + secret).
+		"settings_key_id":       ActionIgnore, // dbcrypt key reference, derivable.
+		"supports_keyless_auth": ActionTrack,
+		"created_at":            ActionIgnore, // Implicit; not useful in a diff.
+		"updated_at":            ActionIgnore, // Changes; not useful in a diff.
 	},
 	&database.AIProviderKey{}: {
 		"id":             ActionTrack,
@@ -446,10 +475,14 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"owner_username":              ActionIgnore,
 		"owner_name":                  ActionIgnore,
 		"organization_id":             ActionIgnore, // Never changes after creation.
+		"project_id":                  ActionTrack,
 		"workspace_id":                ActionTrack,
 		"build_id":                    ActionIgnore, // Internal lifecycle.
 		"agent_id":                    ActionIgnore, // Internal lifecycle.
 		"title":                       ActionSecret, // May contain sensitive content.
+		"title_source":                ActionTrack,
+		"title_updated_at":            ActionIgnore, // Ordering key for title events.
+		"automation_id":               ActionIgnore, // Never changes after creation.
 		"status":                      ActionIgnore, // Churns every message.
 		"worker_id":                   ActionIgnore, // Internal.
 		"started_at":                  ActionIgnore,
@@ -488,6 +521,87 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"runner_id":                   ActionIgnore, // Internal ownership identifier.
 		"requires_action_deadline_at": ActionIgnore, // Internal pending-action deadline.
 		"compaction_requested_at":     ActionIgnore, // Internal one-shot manual compaction signal.
+	},
+	&database.ChatAutomation{}: {
+		"id":                        ActionTrack,
+		"organization_id":           ActionTrack,
+		"owner_id":                  ActionTrack,
+		"name":                      ActionTrack,
+		"created_by_chat_id":        ActionTrack,
+		"kind":                      ActionTrack,
+		"enabled":                   ActionTrack,
+		"prompt":                    ActionSecret, // User-authored content, like chat titles.
+		"target_mode":               ActionTrack,
+		"target_chat_id":            ActionTrack,
+		"new_chat_model_config_id":  ActionTrack,
+		"project_id":                ActionTrack,
+		"schedule_cron":             ActionTrack,
+		"schedule_time_zone":        ActionTrack,
+		"schedule_next_run_at":      ActionIgnore, // Internal schedule cursor.
+		"last_run_at":               ActionIgnore, // Run outcome, not a configuration change.
+		"last_run_outcome":          ActionIgnore,
+		"last_run_reason":           ActionIgnore,
+		"last_run_chat_id":          ActionIgnore,
+		"last_run_unaccepted_count": ActionIgnore,
+		"created_at":                ActionIgnore,
+		"updated_at":                ActionIgnore,
+	},
+	&database.ChatProject{}: {
+		"id":                                 ActionTrack,
+		"organization_id":                    ActionTrack,
+		"owner_id":                           ActionTrack,
+		"name":                               ActionTrack,
+		"description":                        ActionTrack,
+		"icon":                               ActionTrack,
+		"created_at":                         ActionIgnore,
+		"updated_at":                         ActionIgnore,
+		"limit_templates":                    ActionTrack,
+		"default_template_id":                ActionTrack,
+		"default_template_version_preset_id": ActionTrack,
+		"default_parameters":                 ActionSecret, // Parameter values may contain credentials.
+		"user_acl":                           ActionTrack,
+		"group_acl":                          ActionTrack,
+	},
+	&database.ChatProjectMemory{}: {
+		"id":              ActionTrack,
+		"project_id":      ActionTrack,
+		"organization_id": ActionTrack,
+		"name":            ActionTrack,
+		"description":     ActionTrack,
+		"body":            ActionTrack,
+		"created_by":      ActionTrack,
+		"created_at":      ActionIgnore,
+	},
+	&database.AuditableChatProjectInstructions{}: {
+		"project_id":      ActionIgnore, // Conveyed by resource_id.
+		"organization_id": ActionIgnore, // Conveyed by the audit log's organization_id.
+		"project_name":    ActionIgnore, // Conveyed by resource_target.
+		"instructions":    ActionTrack,
+		"updated_by":      ActionIgnore, // The audit log records the acting user.
+		"created_at":      ActionIgnore,
+		"updated_at":      ActionIgnore,
+	},
+	&database.AuditableChatProjectTemplates{}: {
+		"project_id":   ActionIgnore, // Conveyed by resource_id.
+		"project_name": ActionIgnore, // Conveyed by resource_target.
+		"template_ids": ActionTrack,
+	},
+	&database.ChatOrganizationModelOverride{}: {
+		"id":               ActionIgnore,
+		"organization_id":  ActionIgnore,
+		"context":          ActionIgnore,
+		"model_config_id":  ActionTrack,
+		"reasoning_effort": ActionTrack,
+	},
+	&database.AuditableChatUserModelOverride{}: {
+		"username":         ActionIgnore,
+		"id":               ActionIgnore,
+		"user_id":          ActionIgnore,
+		"organization_id":  ActionIgnore,
+		"context":          ActionIgnore,
+		"mode":             ActionTrack,
+		"model_config_id":  ActionTrack,
+		"reasoning_effort": ActionTrack,
 	},
 	&database.ChatModelConfig{}: {
 		"id":                    ActionIgnore, // Conveyed by resource_id.
@@ -529,6 +643,8 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"api_key_value_key_id":        ActionIgnore, // dbcrypt bookkeeping.
 		"custom_headers":              ActionSecret, // May contain credentials
 		"custom_headers_key_id":       ActionIgnore, // dbcrypt bookkeeping.
+		"signing_secret":              ActionSecret,
+		"signing_secret_key_id":       ActionIgnore, // dbcrypt bookkeeping.
 		"tool_allow_list":             ActionTrack,
 		"tool_deny_list":              ActionTrack,
 		"availability":                ActionTrack,
@@ -543,16 +659,60 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"group_acl":                   ActionTrack,
 		"user_acl":                    ActionTrack,
 		"oauth2_revocation_url":       ActionTrack,
+		"oauth2_resource":             ActionTrack,
+		"oauth2_client_registration":  ActionTrack,
 		"organization_id":             ActionIgnore,
 	},
-	&database.UserSkill{}: {
-		"id":          ActionTrack,
-		"user_id":     ActionTrack,
-		"name":        ActionTrack,
-		"description": ActionTrack,
-		"content":     ActionTrack,
-		"created_at":  ActionIgnore,
-		"updated_at":  ActionIgnore,
+	&database.Skill{}: {
+		"id":              ActionTrack,
+		"user_id":         ActionTrack,
+		"organization_id": ActionTrack,
+		"project_id":      ActionTrack,
+		"name":            ActionTrack,
+		"description":     ActionTrack,
+		"content":         ActionTrack,
+		"enabled":         ActionTrack,
+		"action":          ActionTrack,
+		"model_invocable": ActionTrack,
+		"display_name":    ActionTrack,
+		"group_acl":       ActionTrack,
+		"user_acl":        ActionTrack,
+		"created_at":      ActionIgnore,
+		"updated_at":      ActionIgnore,
+	},
+	&database.AuditableOrganizationSkill{}: {
+		"id":              ActionTrack,
+		"user_id":         ActionTrack,
+		"organization_id": ActionTrack,
+		"project_id":      ActionTrack,
+		"name":            ActionTrack,
+		"description":     ActionTrack,
+		"content":         ActionTrack,
+		"enabled":         ActionTrack,
+		"action":          ActionTrack,
+		"model_invocable": ActionTrack,
+		"display_name":    ActionTrack,
+		"group_acl":       ActionTrack,
+		"user_acl":        ActionTrack,
+		"created_at":      ActionIgnore,
+		"updated_at":      ActionIgnore,
+	},
+	&database.AuditableChatProjectSkill{}: {
+		"id":              ActionTrack,
+		"user_id":         ActionTrack,
+		"organization_id": ActionTrack,
+		"project_id":      ActionTrack,
+		"name":            ActionTrack,
+		"description":     ActionTrack,
+		"content":         ActionTrack,
+		"enabled":         ActionTrack,
+		"action":          ActionTrack,
+		"model_invocable": ActionTrack,
+		"display_name":    ActionTrack,
+		"group_acl":       ActionTrack,
+		"user_acl":        ActionTrack,
+		"created_at":      ActionIgnore,
+		"updated_at":      ActionIgnore,
 	},
 	&database.ChatOperationalSettings{}: {
 		"id":                               ActionIgnore,
@@ -560,9 +720,17 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"chat_debug_retention_days":        ActionTrack,
 		"chat_auto_archive_days":           ActionTrack,
 		"workspace_ttl":                    ActionTrack,
-		"computer_use_provider":            ActionTrack,
 		"debug_logging_allow_users":        ActionTrack,
 		"personal_model_overrides_enabled": ActionTrack,
+		"advisor_max_uses_per_run":         ActionTrack,
+		"advisor_max_output_tokens":        ActionTrack,
+	},
+	&database.ExperimentRule{}: {
+		"id":         ActionIgnore, // Derived from the experiment name.
+		"experiment": ActionTrack,
+		"mode":       ActionTrack,
+		"condition":  ActionTrack,
+		"revision":   ActionTrack,
 	},
 	&database.UserSecret{}: {
 		"id":          ActionTrack,

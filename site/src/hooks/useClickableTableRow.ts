@@ -15,15 +15,15 @@
  */
 
 import { cn } from "cn";
-import type { HTMLAttributes, MouseEventHandler } from "react";
 import {
 	type ClickableAriaRole,
+	isFromPortal,
 	type UseClickableResult,
 	useClickable,
 } from "./useClickable";
 
 type TableRowClickHandlers = Pick<
-	HTMLAttributes<HTMLTableRowElement>,
+	React.ComponentProps<"tr">,
 	"onClick" | "onDoubleClick" | "onAuxClick"
 >;
 
@@ -33,14 +33,14 @@ type UseClickableTableRowResult<
 	TableRowClickHandlers & {
 		className: string;
 		hover: true;
-		onAuxClick: MouseEventHandler<HTMLTableRowElement>;
+		onAuxClick: React.MouseEventHandler<HTMLTableRowElement>;
 	};
 
 type UseClickableTableRowConfig<TRole extends ClickableAriaRole> =
 	TableRowClickHandlers & {
 		role?: TRole;
-		onClick: MouseEventHandler<HTMLTableRowElement>;
-		onMiddleClick?: MouseEventHandler<HTMLTableRowElement>;
+		onClick: React.MouseEventHandler<HTMLTableRowElement>;
+		onMiddleClick?: React.MouseEventHandler<HTMLTableRowElement>;
 	};
 
 export const useClickableTableRow = <
@@ -57,12 +57,23 @@ export const useClickableTableRow = <
 	return {
 		...clickableProps,
 		className: cn([
-			"cursor-pointer outline-none hover:outline-solid hover:outline-1 focus-visible:outline-solid focus-visible:outline-1 -outline-offset-1 outline-border-secondary",
+			"cursor-pointer outline-none hover:outline-solid hover:outline-1 -outline-offset-1 outline-border-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-content-link",
 			"first:rounded-t-md last:rounded-b-md",
 		]),
 		hover: true,
-		onDoubleClick,
+		onDoubleClick:
+			onDoubleClick &&
+			((event) => {
+				if (!isFromPortal(event)) {
+					onDoubleClick(event);
+				}
+			}),
 		onAuxClick: (event) => {
+			// A middle-click paste (Linux) into a portaled dialog's input would
+			// otherwise open the row's link in a new tab.
+			if (isFromPortal(event)) {
+				return;
+			}
 			// Regardless of which callback gets called, the hook won't stop the event
 			// from bubbling further up the DOM
 			const isMiddleMouseButton = event.button === 1;

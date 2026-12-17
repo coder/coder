@@ -8,14 +8,15 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/config"
+	"github.com/coder/coder/v2/aibridge/credential"
+	"github.com/coder/coder/v2/aibridge/extractors"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/recorder"
 )
 
 // DisabledStub is a Provider placeholder for a configured-but-disabled
-// provider. Only Name and Enabled return meaningful values; all other
-// methods return empty/nil so the stub never influences routing.
+// provider. It exposes no routes, interceptors, or upstream credentials.
 type DisabledStub struct {
 	name         string
 	providerType string
@@ -37,7 +38,13 @@ func (d *DisabledStub) RoutePrefix() string {
 func (*DisabledStub) BridgedRoutes() []string     { return nil }
 func (*DisabledStub) PassthroughRoutes() []string { return nil }
 func (*DisabledStub) AuthHeader() string          { return "" }
-func (*DisabledStub) KeyPool() *keypool.Pool      { return nil }
+
+// ResolveCredential returns ErrNoCredential for a disabled provider.
+func (*DisabledStub) ResolveCredential(*http.Request) (credential.Credential, error) {
+	return nil, ErrNoCredential
+}
+
+func (*DisabledStub) KeyPool() *keypool.Pool { return nil }
 func (*DisabledStub) KeyFailoverConfig(_ slog.Logger) keypool.KeyFailoverConfig {
 	return keypool.KeyFailoverConfig{}
 }
@@ -49,3 +56,6 @@ func (*DisabledStub) CreateInterceptor(_ http.ResponseWriter, _ *http.Request, _
 	//nolint:nilnil // disabled providers never reach the interceptor.
 	return nil, nil
 }
+
+// CreateExtractor returns nil. Disabled providers serve no routes.
+func (*DisabledStub) CreateExtractor(string, slog.Logger) extractors.Extractor { return nil }

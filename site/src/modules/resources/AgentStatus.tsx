@@ -1,21 +1,15 @@
 import { cn } from "cn";
 import { TriangleAlertIcon } from "lucide-react";
-import type { FC } from "react";
 import type {
 	WorkspaceAgent,
 	WorkspaceAgentDevcontainer,
 } from "#/api/typesGenerated";
-import {
-	HelpPopover,
-	HelpPopoverContent,
-	HelpPopoverText,
-	HelpPopoverTitle,
-	HelpPopoverTrigger,
-} from "#/components/HelpPopover/HelpPopover";
 import { Link } from "#/components/Link/Link";
 import {
 	Tooltip,
 	TooltipContent,
+	TooltipMessage,
+	TooltipTitle,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import {
@@ -36,20 +30,20 @@ const statusDotConnectingClassName =
 // connected:ready, connected:shutting_down, connected:shutdown_timeout,
 // connected:shutdown_error, connected:off.
 
-interface AgentWarningTooltipProps {
+type AgentWarningTooltipProps = {
 	ariaLabel: string;
 	title: string;
 	detail: string;
 	troubleshootingURL?: string;
 	variant?: "warning" | "error";
-}
+};
 
 /**
  * Shared tooltip for agent warning/error states. Renders an alert
  * icon with a help tooltip showing the title, detail, and an
  * optional troubleshooting link.
  */
-const AgentWarningTooltip: FC<AgentWarningTooltipProps> = ({
+const AgentWarningTooltip: React.FC<AgentWarningTooltipProps> = ({
 	ariaLabel,
 	title,
 	detail,
@@ -57,42 +51,43 @@ const AgentWarningTooltip: FC<AgentWarningTooltipProps> = ({
 	variant = "warning",
 }) => {
 	return (
-		<HelpPopover>
-			<HelpPopoverTrigger asChild role="status" aria-label={ariaLabel}>
+		<Tooltip interactive>
+			<TooltipTrigger aria-label={ariaLabel}>
 				<TriangleAlertIcon
 					className={cn(
 						"relative size-3.5",
 						variant === "warning"
-							? "text-content-warning"
+							? "text-border-warning"
 							: "text-content-destructive",
 					)}
 				/>
-			</HelpPopoverTrigger>
-			<HelpPopoverContent>
-				<HelpPopoverTitle>{title}</HelpPopoverTitle>
-				<HelpPopoverText>
+			</TooltipTrigger>
+			<TooltipContent className="max-w-[min(20rem,var(--radix-popper-available-width))]">
+				<TooltipTitle>{title}</TooltipTitle>
+				<TooltipMessage>
 					{detail}
 					{troubleshootingURL && (
 						<>
 							{" "}
 							<Link
+								size="sm"
 								target="_blank"
 								rel="noreferrer"
 								href={troubleshootingURL}
-								className="p-0 mt-2"
+								className="pl-0 mt-1"
 								showExternalIcon={false}
 							>
 								Troubleshoot
 							</Link>
 						</>
 					)}
-				</HelpPopoverText>
-			</HelpPopoverContent>
-		</HelpPopover>
+				</TooltipMessage>
+			</TooltipContent>
+		</Tooltip>
 	);
 };
 
-const ReadyLifecycle: FC = () => {
+const ReadyLifecycle: React.FC = () => {
 	return (
 		<div
 			role="status"
@@ -103,7 +98,7 @@ const ReadyLifecycle: FC = () => {
 	);
 };
 
-const StartingLifecycle: FC = () => {
+const StartingLifecycle: React.FC = () => {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -118,21 +113,21 @@ const StartingLifecycle: FC = () => {
 	);
 };
 
-interface AgentStatusProps {
+type AgentStatusProps = {
 	agent: WorkspaceAgent;
-}
+};
 
-interface SubAgentStatusProps {
+type SubAgentStatusProps = {
 	agent?: WorkspaceAgent;
-}
+};
 
-interface DevcontainerStatusProps {
+type DevcontainerStatusProps = {
 	devcontainer: WorkspaceAgentDevcontainer;
 	parentAgent: WorkspaceAgent;
 	agent?: WorkspaceAgent;
-}
+};
 
-const ShuttingDownLifecycle: FC = () => {
+const ShuttingDownLifecycle: React.FC = () => {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -147,7 +142,7 @@ const ShuttingDownLifecycle: FC = () => {
 	);
 };
 
-const ShutdownTimeoutLifecycle: FC<AgentStatusProps> = ({ agent }) => (
+const ShutdownTimeoutLifecycle: React.FC<AgentStatusProps> = ({ agent }) => (
 	<AgentWarningTooltip
 		ariaLabel="Shutdown script timeout"
 		title={agentScriptMessages.shutdown_timeout.title}
@@ -156,7 +151,7 @@ const ShutdownTimeoutLifecycle: FC<AgentStatusProps> = ({ agent }) => (
 	/>
 );
 
-const ShutdownErrorLifecycle: FC<AgentStatusProps> = ({ agent }) => (
+const ShutdownErrorLifecycle: React.FC<AgentStatusProps> = ({ agent }) => (
 	<AgentWarningTooltip
 		ariaLabel="Shutdown script failed"
 		title={agentScriptMessages.shutdown_error.title}
@@ -166,7 +161,7 @@ const ShutdownErrorLifecycle: FC<AgentStatusProps> = ({ agent }) => (
 	/>
 );
 
-const OffLifecycle: FC = () => {
+const OffLifecycle: React.FC = () => {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -181,7 +176,7 @@ const OffLifecycle: FC = () => {
 	);
 };
 
-const ConnectedStatus: FC<AgentStatusProps> = ({ agent }) => {
+const ConnectedStatus: React.FC<AgentStatusProps> = ({ agent }) => {
 	// This is to support legacy agents that do not support
 	// reporting the lifecycle_state field.
 	if (agent.scripts.length === 0) {
@@ -213,7 +208,7 @@ const ConnectedStatus: FC<AgentStatusProps> = ({ agent }) => {
 	return <StartingLifecycle />;
 };
 
-const DisconnectedStatus: FC = () => {
+const DisconnectedStatus: React.FC = () => {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -228,7 +223,7 @@ const DisconnectedStatus: FC = () => {
 	);
 };
 
-const ConnectingStatus: FC = () => {
+const ConnectingStatus: React.FC = () => {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -243,7 +238,7 @@ const ConnectingStatus: FC = () => {
 	);
 };
 
-const TimeoutStatus: FC<AgentStatusProps> = ({ agent }) => (
+const TimeoutStatus: React.FC<AgentStatusProps> = ({ agent }) => (
 	<AgentWarningTooltip
 		ariaLabel="Timeout"
 		title={agentConnectionMessages.timeout.title}
@@ -252,7 +247,7 @@ const TimeoutStatus: FC<AgentStatusProps> = ({ agent }) => (
 	/>
 );
 
-export const AgentStatus: FC<AgentStatusProps> = ({ agent }) => {
+export const AgentStatus: React.FC<AgentStatusProps> = ({ agent }) => {
 	if (agent.status === "connected") {
 		return <ConnectedStatus agent={agent} />;
 	}
@@ -265,7 +260,7 @@ export const AgentStatus: FC<AgentStatusProps> = ({ agent }) => {
 	return <ConnectingStatus />;
 };
 
-const SubAgentStatus: FC<SubAgentStatusProps> = ({ agent }) => {
+const SubAgentStatus: React.FC<SubAgentStatusProps> = ({ agent }) => {
 	if (!agent) {
 		return <DisconnectedStatus />;
 	}
@@ -281,7 +276,7 @@ const SubAgentStatus: FC<SubAgentStatusProps> = ({ agent }) => {
 	return <ConnectingStatus />;
 };
 
-const DevcontainerStartError: FC<AgentStatusProps> = ({ agent }) => (
+const DevcontainerStartError: React.FC<AgentStatusProps> = ({ agent }) => (
 	<AgentWarningTooltip
 		ariaLabel="Start error"
 		title="Error starting the devcontainer agent"
@@ -291,7 +286,7 @@ const DevcontainerStartError: FC<AgentStatusProps> = ({ agent }) => (
 	/>
 );
 
-export const DevcontainerStatus: FC<DevcontainerStatusProps> = ({
+export const DevcontainerStatus: React.FC<DevcontainerStatusProps> = ({
 	devcontainer,
 	parentAgent,
 	agent,

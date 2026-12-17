@@ -82,6 +82,14 @@ var testCases = []testCase{
 		expectedError: "",
 	},
 	{
+		name:          "network_policy",
+		expectedError: "",
+	},
+	{
+		name:          "network_policy_minimal",
+		expectedError: "",
+	},
+	{
 		name:          "extra_templates",
 		expectedError: "",
 	},
@@ -138,6 +146,10 @@ var testCases = []testCase{
 		expectedError: "",
 	},
 	{
+		name:          "deployment_strategy",
+		expectedError: "",
+	},
+	{
 		name:          "probes_custom",
 		expectedError: "",
 	},
@@ -163,6 +175,14 @@ var testCases = []testCase{
 	},
 	{
 		name:          "listenerset_redirect",
+		expectedError: "",
+	},
+	{
+		name:          "single_stack_ipv6",
+		expectedError: "",
+	},
+	{
+		name:          "image_digest",
 		expectedError: "",
 	},
 }

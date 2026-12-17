@@ -2,10 +2,8 @@ package chatd
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"sync"
-	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
@@ -24,6 +22,7 @@ type chatWorker struct {
 	started     bool
 	ctx         context.Context
 	cancel      context.CancelFunc
+	stopAcquire context.CancelFunc
 	manager     *runnerManager
 	unsubscribe func()
 	wakeCh      chan struct{}
@@ -78,26 +77,51 @@ func (w *chatWorker) Start(ctx context.Context) error {
 		return xerrors.Errorf("subscribe ownership hints: %w", err)
 	}
 
+	acquisitionCtx, stopAcquire := context.WithCancel(workerCtx)
+
 	w.started = true
 	w.ctx = workerCtx
 	w.cancel = cancel
+	w.stopAcquire = stopAcquire
 	w.manager = manager
 	w.unsubscribe = unsubscribe
 	w.wakeCh = wakeCh
 
 	manager.start()
-	w.wg.Go(func() {
-		w.acquisitionLoop(workerCtx, workerID, manager, wakeCh)
+	// Share one initial read instead of opening separate connections for
+	// acquisition, archival and automations on an empty deployment. Only
+	// the startup passes use this snapshot; subsequent wakes and ticks
+	// always check for work. On error, run all the usual startup passes.
+	startup := sync.OnceValue(func() database.GetChatWorkerStartupStateRow {
+		state, err := w.opts.Store.GetChatWorkerStartupState(workerCtx)
+		if workerCtx.Err() != nil {
+			return database.GetChatWorkerStartupStateRow{}
+		}
+		if err != nil {
+			return database.GetChatWorkerStartupStateRow{HasChats: true, HasAutomations: true}
+		}
+		return state
 	})
 	w.wg.Go(func() {
-		w.archiveLoop(workerCtx)
+		// Ownership hints received during the read are already queued.
+		if startup().HasChats {
+			wake(wakeCh)
+		}
+		w.acquisitionLoop(acquisitionCtx, workerID, manager, wakeCh)
 	})
+	w.wg.Go(func() {
+		w.archiveLoop(workerCtx, startup())
+	})
+	if w.server.automationsEnabled != nil {
+		w.wg.Go(func() {
+			w.automationLoop(workerCtx, startup())
+		})
+	}
 	if w.opts.CapacityMetrics != nil {
 		w.wg.Go(func() {
 			w.capacityMetricsLoop(workerCtx)
 		})
 	}
-	wake(wakeCh)
 	return nil
 }
 
@@ -111,23 +135,14 @@ func (w *chatWorker) Wake() {
 	}
 }
 
-// WaitIdle waits until the worker has no active or cleaning runners.
-func (w *chatWorker) WaitIdle(ctx context.Context) error {
-	for {
-		w.mu.Lock()
-		manager := w.manager
-		w.mu.Unlock()
-		if manager == nil || manager.idle() {
-			return nil
-		}
-		timer := w.opts.Clock.NewTimer(10*time.Millisecond, "chatworker", "wait-idle")
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		}
-		timer.Stop()
+// StopAcquisition stops the worker from acquiring more chats. The runners of
+// the chats it owns keep running until Close.
+func (w *chatWorker) StopAcquisition() {
+	w.mu.Lock()
+	stopAcquire := w.stopAcquire
+	w.mu.Unlock()
+	if stopAcquire != nil {
+		stopAcquire()
 	}
 }
 
@@ -143,6 +158,7 @@ func (w *chatWorker) Close() error {
 	manager := w.manager
 	w.started = false
 	w.cancel = nil
+	w.stopAcquire = nil
 	w.unsubscribe = nil
 	w.manager = nil
 	w.wakeCh = nil
@@ -206,11 +222,10 @@ func (w *chatWorker) acquireOnce(ctx context.Context, workerID uuid.UUID, manage
 		if acquired >= w.opts.AcquisitionBatchSize {
 			return
 		}
-		// Interrupting and requires-action chats bypass capacity so their runners
-		// can finish work or enforce the action deadline.
+		// Every runnable status needs admission, so a refusal applies to
+		// the rest of the pool's candidates in this batch.
 		isSubagent := row.ParentChatID.Valid
-		if row.Status == database.ChatStatusRunning &&
-			((isSubagent && subagentPoolRefused) || (!isSubagent && rootPoolRefused)) {
+		if (isSubagent && subagentPoolRefused) || (!isSubagent && rootPoolRefused) {
 			continue
 		}
 		candidateAcquired, err := w.acquireCandidateSafely(ctx, workerID, manager, row.ID)
@@ -261,20 +276,11 @@ func (w *chatWorker) acquireCandidate(
 	chatID uuid.UUID,
 ) (bool, error) {
 	runnerID := uuid.New()
+	var takenOver bool
 	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)
-	err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := store.GetChatByID(ctx, chatID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errSkipAcquire
-		}
-		if err != nil {
-			return xerrors.Errorf("load chat: %w", err)
-		}
-		queueCount, err := store.CountChatQueuedMessages(ctx, chatID)
-		if err != nil {
-			return xerrors.Errorf("count queue: %w", err)
-		}
-		if !chatstate.ClassifyExecutionState(chat, queueCount > 0, true).IsRunnable() || chat.Archived {
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat, state := snapshot.Chat, snapshot.State()
+		if !state.IsRunnable() || chat.Archived {
 			return errSkipAcquire
 		}
 		if chat.WorkerID.Valid && chat.RunnerID.Valid {
@@ -289,6 +295,7 @@ func (w *chatWorker) acquireCandidate(
 			if !stale {
 				return errSkipAcquire
 			}
+			takenOver = true
 		}
 		admitted, err := w.opts.AgentCapacityLimiter.Admit(ctx, store, chat)
 		if err != nil {
@@ -299,7 +306,19 @@ func (w *chatWorker) acquireCandidate(
 			// worker into an immediate retry of this unowned chat.
 			return errCapacityRefused
 		}
-		_, err = tx.Acquire(chatstate.AcquireInput{WorkerID: workerID, RunnerID: runnerID})
+		if takenOver {
+			// The lease was read before the admission lock, which heartbeat
+			// renewal also takes. A renewal that held the lock may have
+			// extended the lease since, so recheck it under the lock.
+			stillStale, err := w.leaseStaleUnderAdmissionLock(ctx, store, chat)
+			if err != nil {
+				return err
+			}
+			if !stillStale {
+				return errSkipAcquire
+			}
+		}
+		_, err = tx.Acquire(chatstate.AcquireInput{Snapshot: snapshot, WorkerID: workerID, RunnerID: runnerID})
 		return err
 	})
 	if errors.Is(err, errCapacityRefused) {
@@ -311,7 +330,7 @@ func (w *chatWorker) acquireCandidate(
 	if err != nil {
 		return false, err
 	}
-	if err := manager.Spawn(ctx, spawnRunnerRequest{ChatID: chatID, WorkerID: workerID, RunnerID: runnerID}); err != nil {
+	if err := manager.Spawn(ctx, spawnRunnerRequest{ChatID: chatID, WorkerID: workerID, RunnerID: runnerID, TakenOver: takenOver}); err != nil {
 		if errAbandon := w.abandonAcquiredChat(ctx, workerID, runnerID, chatID); errAbandon != nil {
 			return false, errors.Join(err, errAbandon)
 		}
@@ -320,22 +339,38 @@ func (w *chatWorker) acquireCandidate(
 	return true, nil
 }
 
+// leaseStaleUnderAdmissionLock rechecks a takeover candidate's lease while
+// holding the capacity admission lock. Admit already holds the lock when
+// capacity is capped; advisory locks are reentrant, so taking it again is
+// harmless and also covers uncapped deployments.
+func (w *chatWorker) leaseStaleUnderAdmissionLock(ctx context.Context, store database.Store, chat database.Chat) (bool, error) {
+	if err := store.SetTransactionLockTimeout(ctx, admissionLockTimeout.Milliseconds()); err != nil {
+		return false, xerrors.Errorf("set lock timeout: %w", err)
+	}
+	if err := store.AcquireLock(ctx, database.LockIDChatCapacityAdmission); err != nil {
+		return false, xerrors.Errorf("acquire capacity admission lock: %w", err)
+	}
+	stale, err := store.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{
+		ChatID:       chat.ID,
+		RunnerID:     chat.RunnerID.UUID,
+		StaleSeconds: w.opts.HeartbeatStaleSeconds,
+	})
+	if err != nil {
+		return false, xerrors.Errorf("recheck heartbeat stale: %w", err)
+	}
+	return stale, nil
+}
+
 func (w *chatWorker) abandonAcquiredChat(ctx context.Context, workerID uuid.UUID, runnerID uuid.UUID, chatID uuid.UUID) error {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownCleanupTimeout)
 	defer cancel()
 	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)
-	err := machine.Update(cleanupCtx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := store.GetChatByID(cleanupCtx, chatID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errSkipAcquire
-		}
-		if err != nil {
-			return xerrors.Errorf("load chat: %w", err)
-		}
+	_, err := machine.Update(cleanupCtx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat := snapshot.Chat
 		if !chat.WorkerID.Valid || chat.WorkerID.UUID != workerID || !chat.RunnerID.Valid || chat.RunnerID.UUID != runnerID {
 			return errSkipAcquire
 		}
-		_, err = tx.Abandon(chatstate.AbandonInput{})
+		_, err := tx.Abandon(chatstate.AbandonInput{Snapshot: snapshot})
 		return err
 	})
 	if errors.Is(err, errSkipAcquire) || errors.Is(err, chatstate.ErrChatNotFound) {

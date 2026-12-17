@@ -4,14 +4,9 @@ import type {
 	SelectedLineRange,
 } from "@pierre/diffs";
 import { ArrowUpIcon } from "lucide-react";
-import {
-	type FC,
-	type RefObject,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "#/components/Button/Button";
+import { Kbd } from "#/components/Kbd/Kbd";
 import {
 	annotationLineForBox,
 	annotationSideForBox,
@@ -61,7 +56,7 @@ export function extractDiffContent(
 							side === "additions"
 								? block.additionLineIndex + i
 								: block.deletionLineIndex + i;
-						if (lines[idx] != null) collected.push(lines[idx]);
+						if (lines[idx] !== undefined) collected.push(lines[idx]);
 					}
 					addLine++;
 					delLine++;
@@ -72,7 +67,7 @@ export function extractDiffContent(
 					for (let i = 0; i < block.deletions; i++) {
 						if (delLine >= startLine && delLine <= endLine) {
 							const line = lines[block.deletionLineIndex + i];
-							if (line != null) collected.push(line);
+							if (line !== undefined) collected.push(line);
 						}
 						delLine++;
 					}
@@ -87,7 +82,7 @@ export function extractDiffContent(
 					for (let i = 0; i < block.additions; i++) {
 						if (addLine >= startLine && addLine <= endLine) {
 							const line = lines[block.additionLineIndex + i];
-							if (line != null) collected.push(line);
+							if (line !== undefined) collected.push(line);
 						}
 						addLine++;
 					}
@@ -108,7 +103,7 @@ export function extractDiffContent(
  * line(s). Supports multiline via Shift+Enter. Enter submits,
  * Escape dismisses.
  */
-export const InlinePromptInput: FC<{
+export const InlinePromptInput: React.FC<{
 	onSubmit: (text: string) => void;
 	onCancel: () => void;
 }> = ({ onSubmit, onCancel }) => {
@@ -121,7 +116,7 @@ export const InlinePromptInput: FC<{
 
 	return (
 		<div className="px-2 py-1.5">
-			<div className="rounded-lg border border-border-default/80 bg-surface-secondary/45 p-1 shadow-xs has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-content-link/40">
+			<div className="rounded-lg border border-border/80 bg-surface-secondary/45 p-1 shadow-xs has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-content-link/40">
 				<textarea
 					ref={textareaRef}
 					className="w-full resize-none border-none bg-transparent px-3 py-2 font-sans text-sm leading-5 text-content-primary placeholder:text-content-secondary outline-hidden ring-0 focus:outline-hidden focus:ring-0"
@@ -145,7 +140,9 @@ export const InlinePromptInput: FC<{
 					}}
 				/>
 				<div className="flex items-end justify-between gap-2 pl-2.5 pr-1.5 pb-1.5">
-					<span className="text-xs text-content-secondary">Esc to cancel</span>
+					<span className="text-xs text-content-secondary">
+						<Kbd>Esc</Kbd> to cancel
+					</span>
 					<Button
 						size="icon"
 						variant="default"
@@ -174,11 +171,11 @@ export const InlinePromptInput: FC<{
 // CommentableDiffViewer
 // -------------------------------------------------------------------
 
-interface CommentableDiffViewerProps {
+type CommentableDiffViewerProps = {
 	/** Parsed file diffs to render. */
 	parsedFiles: readonly FileDiffMetadata[];
 	/** Whether the panel is in expanded mode. */
-	isExpanded?: boolean;
+	isExpanded: boolean;
 	/** Loading state. */
 	isLoading?: boolean;
 	/** Error state. */
@@ -188,19 +185,19 @@ interface CommentableDiffViewerProps {
 	/** Which diff rendering style to use. */
 	diffStyle: DiffStyle;
 	/** Ref to the chat message input for inserting comments. */
-	chatInputRef?: RefObject<ChatMessageInputRef | null>;
+	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 	/** Scroll to a specific file. */
 	scrollToFile?: string | null;
 	/** Called after scrollToFile has been processed. */
 	onScrollToFileComplete?: () => void;
-}
+};
 
 /**
  * Wraps `DiffViewer` with inline commenting support. Click a line
  * number or select a range to open a comment input that inserts a
  * file reference chip and text into the chat input.
  */
-export const CommentableDiffViewer: FC<CommentableDiffViewerProps> = ({
+export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 	parsedFiles,
 	chatInputRef,
 	...diffViewerProps
@@ -215,11 +212,18 @@ export const CommentableDiffViewer: FC<CommentableDiffViewerProps> = ({
 		range: SelectedLineRange;
 	} | null>(null);
 
-	const activeCommentBoxRef = useRef<CommentBoxState | null>(null);
+	// CodeView ignores same-version updates to existing items. Callers supply
+	// a new parsedFiles array when diff content changes.
+	const [version, setVersion] = useState(0);
+	const [prevParsedFiles, setPrevParsedFiles] = useState(parsedFiles);
+	if (prevParsedFiles !== parsedFiles) {
+		setPrevParsedFiles(parsedFiles);
+		setVersion((v) => v + 1);
+	}
 
 	const updateCommentBox = (box: CommentBoxState | null) => {
-		activeCommentBoxRef.current = box;
 		setActiveCommentBox(box);
+		setVersion((v) => v + 1);
 	};
 
 	// ---------------------------------------------------------------
@@ -291,28 +295,27 @@ export const CommentableDiffViewer: FC<CommentableDiffViewerProps> = ({
 	};
 
 	const handleSubmitComment = (text: string) => {
-		const box = activeCommentBoxRef.current;
-		if (!box) return;
-		const { startLine, endLine, side } = contentRangeForBox(box);
+		if (!activeCommentBox) return;
+		const { startLine, endLine, side } = contentRangeForBox(activeCommentBox);
 		const content = extractDiffContent(
 			parsedFiles,
-			box.fileName,
+			activeCommentBox.fileName,
 			startLine,
 			endLine,
 			side,
 		);
 		// Single imperative call: chip inserted atomically
 		// in one Lexical update. No rAF hack needed.
-		chatInputRef?.current?.addFileReference({
-			fileName: box.fileName,
+		chatInputRef.current?.addFileReference({
+			fileName: activeCommentBox.fileName,
 			startLine,
 			endLine,
 			content,
 		});
 		if (text.trim()) {
-			chatInputRef?.current?.insertText(text);
+			chatInputRef.current?.insertText(text);
 		}
-		chatInputRef?.current?.focus();
+		chatInputRef.current?.focus();
 		updateCommentBox(null);
 	};
 
@@ -335,6 +338,7 @@ export const CommentableDiffViewer: FC<CommentableDiffViewerProps> = ({
 		<DiffViewer
 			{...diffViewerProps}
 			parsedFiles={parsedFiles}
+			version={version}
 			onLineNumberClick={handleLineNumberClick}
 			onLineSelected={handleLineSelected}
 			onLineSelectionChange={handleLineSelectionChange}

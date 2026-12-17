@@ -5,9 +5,9 @@
 
 import { cn } from "cn";
 import { MoreHorizontalIcon } from "lucide-react";
-import { NavLink } from "react-router";
+import { Link, type LinkProps } from "react-router";
 
-type BreadcrumbProps = React.ComponentPropsWithRef<"nav"> & {
+type BreadcrumbProps = React.ComponentProps<"nav"> & {
 	separator?: React.ReactNode;
 };
 
@@ -15,14 +15,14 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({ ...props }) => {
 	return <nav aria-label="breadcrumb" {...props} />;
 };
 
-export const BreadcrumbList: React.FC<React.ComponentPropsWithRef<"ol">> = ({
+export const BreadcrumbList: React.FC<React.ComponentProps<"ol">> = ({
 	className,
 	...props
 }) => {
 	return (
 		<ol
 			className={cn(
-				"flex flex-wrap items-center text-sm pl-6 my-4 gap-1.5 wrap-break-word font-medium list-none sm:gap-2.5",
+				"flex flex-wrap items-center text-sm pl-6 my-4 gap-1.5 wrap-break-word font-medium sm:gap-2.5",
 				className,
 			)}
 			{...props}
@@ -30,7 +30,7 @@ export const BreadcrumbList: React.FC<React.ComponentPropsWithRef<"ol">> = ({
 	);
 };
 
-export const BreadcrumbItem: React.FC<React.ComponentPropsWithRef<"li">> = ({
+export const BreadcrumbItem: React.FC<React.ComponentProps<"li">> = ({
 	className,
 	...props
 }) => {
@@ -45,14 +45,16 @@ export const BreadcrumbItem: React.FC<React.ComponentPropsWithRef<"li">> = ({
 	);
 };
 
-type BreadcrumbLinkProps = React.ComponentProps<typeof NavLink>;
-
-export const BreadcrumbLink: React.FC<BreadcrumbLinkProps> = ({
+/**
+ * Link to an ancestor crumb. Never sets `aria-current`; use `BreadcrumbPage`
+ * for the current page.
+ */
+export const BreadcrumbLink: React.FC<LinkProps> = ({
 	className,
 	...props
 }) => {
 	return (
-		<NavLink
+		<Link
 			className={cn(
 				"text-content-secondary transition-colors hover:text-content-primary no-underline hover:underline",
 				className,
@@ -62,13 +64,16 @@ export const BreadcrumbLink: React.FC<BreadcrumbLinkProps> = ({
 	);
 };
 
-export const BreadcrumbPage: React.FC<React.ComponentPropsWithRef<"span">> = ({
+/**
+ * Non-link crumb label. Pass `aria-current="page"` only when it names the
+ * current page.
+ */
+export const BreadcrumbPage: React.FC<React.ComponentProps<"span">> = ({
 	className,
 	...props
 }) => {
 	return (
 		<span
-			aria-current="page"
 			className={cn(
 				"flex items-center gap-2 text-content-secondary",
 				className,
@@ -79,16 +84,13 @@ export const BreadcrumbPage: React.FC<React.ComponentPropsWithRef<"span">> = ({
 };
 
 export const BreadcrumbSeparator: React.FC<
-	Omit<React.ComponentPropsWithRef<"li">, "children">
+	Omit<React.ComponentProps<"li">, "children">
 > = ({ className, ...props }) => {
 	return (
 		<li
 			role="presentation"
 			aria-hidden="true"
-			className={cn(
-				"text-content-disabled [&>svg]:w-3.5 [&>svg]:h-3.5",
-				className,
-			)}
+			className={cn("text-content-secondary [&>svg]:size-3.5", className)}
 			{...props}
 		>
 			/
@@ -97,7 +99,7 @@ export const BreadcrumbSeparator: React.FC<
 };
 
 export const BreadcrumbEllipsis: React.FC<
-	Omit<React.ComponentPropsWithRef<"span">, "children">
+	Omit<React.ComponentProps<"span">, "children">
 > = ({ className, ...props }) => {
 	return (
 		<span

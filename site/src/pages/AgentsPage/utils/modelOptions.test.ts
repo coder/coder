@@ -24,8 +24,6 @@ import {
 	isUnsetModelRef,
 	NIL_UUID,
 	providerInfoByIDFromUserConfigs,
-	providerTypeByIDFromUserConfigs,
-	resolveCompactionThreshold,
 	resolveModelOptionId,
 	resolveModelSelector,
 } from "./modelOptions";
@@ -242,7 +240,7 @@ describe("getModelSelectorPlaceholder", () => {
 		]);
 
 		expect(getModelSelectorPlaceholder([], false, true, catalog)).toBe(
-			"Configure API Keys",
+			"Configure API keys",
 		);
 	});
 
@@ -256,7 +254,7 @@ describe("getModelSelectorPlaceholder", () => {
 		]);
 
 		expect(getModelSelectorPlaceholder([], false, true, catalog)).toBe(
-			"No Models Available",
+			"No models available",
 		);
 	});
 });
@@ -468,17 +466,20 @@ describe("getModelOptionsFromModels", () => {
 		]);
 	});
 
-	it("populates reasoning effort bounds from the model config", () => {
+	it("reads the selectable efforts and the default the server resolved", () => {
 		const models = [
 			createConfig({
 				id: "config-effort",
 				ai_provider_id: "prov-openai",
 				model: "gpt-5",
 				display_name: "GPT-5",
+				// The model accepts no level below low, so the server moved the
+				// configured default up to it.
 				model_config: {
-					reasoning_effort: { default: "medium", max: "xhigh" },
+					reasoning_effort: { default: "none", max: "xhigh" },
 				},
-				reasoning_efforts: ["minimal", "low", "medium", "high", "xhigh"],
+				reasoning_efforts: ["low", "medium", "high", "xhigh"],
+				default_reasoning_effort: "low",
 			}),
 			createConfig({
 				id: "config-no-effort",
@@ -517,8 +518,8 @@ describe("getModelOptionsFromModels", () => {
 				model: "gpt-5",
 				displayName: "GPT-5",
 				contextLimit: 0,
-				reasoningEffortDefault: "medium",
-				reasoningEfforts: ["minimal", "low", "medium", "high", "xhigh"],
+				reasoningEffortDefault: "low",
+				reasoningEfforts: ["low", "medium", "high", "xhigh"],
 			},
 		]);
 	});
@@ -1035,31 +1036,6 @@ describe("providerInfoByIDFromUserConfigs", () => {
 	});
 });
 
-describe("providerTypeByIDFromUserConfigs", () => {
-	it("maps UserChatProviderConfig.provider_id to its provider type", () => {
-		const map = providerTypeByIDFromUserConfigs([
-			{
-				provider_id: "prov-openai",
-				provider: "openai",
-				display_name: "OpenAI",
-				icon: "",
-				enabled: true,
-				has_user_api_key: false,
-				has_central_api_key_fallback: true,
-				byok_enabled: true,
-			},
-		]);
-
-		expect(map.get("prov-openai")).toBe("openai");
-		expect(map.size).toBe(1);
-	});
-
-	it("returns an empty map for nullish input", () => {
-		expect(providerTypeByIDFromUserConfigs(undefined).size).toBe(0);
-		expect(providerTypeByIDFromUserConfigs(null).size).toBe(0);
-	});
-});
-
 describe("getUnsupportedProviderNames", () => {
 	const unsupportedCopilot: OrganizationChatModelsResponse["unsupported_providers"] =
 		[
@@ -1171,42 +1147,5 @@ describe("resolveModelSelector", () => {
 				contextLimit: 128_000,
 			},
 		]);
-	});
-});
-
-describe("resolveCompactionThreshold", () => {
-	const models = [
-		createConfig({
-			id: "config-1",
-			ai_provider_id: "prov-openai",
-			model: "gpt-4o",
-			compression_threshold: 70,
-		}),
-	];
-
-	it("returns the user override when one is stored for the model", () => {
-		expect(
-			resolveCompactionThreshold(
-				"config-1",
-				[{ model_config_id: "config-1", threshold_percent: 60 }],
-				models,
-			),
-		).toBe(60);
-	});
-
-	it("returns the model threshold when no override is stored", () => {
-		expect(resolveCompactionThreshold("config-1", [], models)).toBe(70);
-	});
-
-	it("returns the threshold for a disabled historical model", () => {
-		const historicalModels = [{ ...models[0], enabled: false }];
-
-		expect(resolveCompactionThreshold("config-1", [], historicalModels)).toBe(
-			70,
-		);
-	});
-
-	it("returns undefined when the model is not in the catalog", () => {
-		expect(resolveCompactionThreshold("missing", [], models)).toBe(undefined);
 	});
 });

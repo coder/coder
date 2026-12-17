@@ -1,5 +1,4 @@
 import {
-	type FC,
 	useCallback,
 	useEffect,
 	useEffectEvent,
@@ -22,6 +21,7 @@ import type {
 	DynamicParametersRequest,
 	DynamicParametersResponse,
 	MinimalUser,
+	Preset,
 	Workspace,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -43,7 +43,9 @@ import {
 const createWorkspaceModes = ["form", "auto", "duplicate"] as const;
 export type CreateWorkspaceMode = (typeof createWorkspaceModes)[number];
 
-const CreateWorkspacePage: FC = () => {
+const emptyPresets: readonly Preset[] = [];
+
+const CreateWorkspacePage: React.FC = () => {
 	const { organization: organizationName = "default", template: templateName } =
 		useParams() as { organization?: string; template: string };
 	const { user: me } = useAuthenticated();
@@ -55,6 +57,9 @@ const CreateWorkspacePage: FC = () => {
 	// The current expected response ID.  Starts at -1 because the backend sends
 	// an initial message when the web socket is connected with -1.
 	const wsResponseId = useRef<number>(-1);
+	// True while the latest request sent on the web socket has not been
+	// answered yet.
+	const [isEvaluatingParameters, setIsEvaluatingParameters] = useState(false);
 	const ws = useRef<WebSocket | null>(null);
 	const [wsError, setWsError] = useState<Error | null>(null);
 	const [isConnecting, setIsConnecting] = useState(false);
@@ -113,7 +118,7 @@ const CreateWorkspacePage: FC = () => {
 
 	const effectivePresetName = mode === "duplicate" ? undefined : presetName;
 
-	const presets = templateVersionPresetsQuery.data ?? [];
+	const presets = templateVersionPresetsQuery.data ?? emptyPresets;
 
 	const urlPresetResult = useMemo(() => {
 		if (!effectivePresetName) return { preset: undefined, error: undefined };
@@ -182,6 +187,7 @@ const CreateWorkspacePage: FC = () => {
 		};
 		if (ws.current && ws.current.readyState === WebSocket.OPEN) {
 			wsResponseId.current = wsResponseId.current + 1;
+			setIsEvaluatingParameters(true);
 			ws.current.send(JSON.stringify(request));
 			return true;
 		}
@@ -234,6 +240,7 @@ const CreateWorkspacePage: FC = () => {
 				onMessage: (response: DynamicParametersResponse) => {
 					if (response.id >= wsResponseId.current) {
 						setLatestResponse(response);
+						setIsEvaluatingParameters(false);
 					}
 				},
 				onError: (error) => {
@@ -389,12 +396,13 @@ const CreateWorkspacePage: FC = () => {
 		}
 	}, [autoCreateReady]);
 
+	const { parameters } = latestResponse ?? {};
 	const sortedParams = useMemo(() => {
-		if (!latestResponse?.parameters) {
+		if (!parameters) {
 			return [];
 		}
-		return [...latestResponse.parameters].sort((a, b) => a.order - b.order);
-	}, [latestResponse?.parameters]);
+		return [...parameters].sort((a, b) => a.order - b.order);
+	}, [parameters]);
 
 	const isInitializing =
 		!latestResponse ||
@@ -471,6 +479,7 @@ const CreateWorkspacePage: FC = () => {
 						}
 						hasIgnoredUrlParams={hasIgnoredUrlParams}
 						creatingWorkspace={createWorkspaceMutation.isPending}
+						isEvaluatingParameters={isEvaluatingParameters}
 						sendMessage={sendMessage}
 						onCancel={() => {
 							navigate(-1);

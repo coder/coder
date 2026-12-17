@@ -1,7 +1,14 @@
 import { cn } from "cn";
-import { type FC, useState } from "react";
+import { useState } from "react";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
+import { useChatOverview } from "../hooks/useChatOverview";
+import {
+	ChatOverviewCardLoadingRows,
+	ChatOverviewCardShell,
+	chatOverviewCardPositionClassName,
+	chatOverviewReserveClassName,
+} from "./ChatOverviewCardShell";
 import { loadPersistedLeftSidebarWidth } from "./ChatsSidebar/sidebarWidth";
 import {
 	RIGHT_PANEL_OPEN_KEY,
@@ -30,7 +37,7 @@ function getRightPanelState(): { open: boolean; width: number } {
  * sidebar + empty main area layout so the user sees structure
  * immediately instead of a fullscreen spinner.
  */
-export const AgentsPageLayoutSkeleton: FC = () => {
+export const AgentsPageLayoutSkeleton: React.FC = () => {
 	const [leftSidebarWidth] = useState(() => loadPersistedLeftSidebarWidth());
 
 	return (
@@ -39,11 +46,11 @@ export const AgentsPageLayoutSkeleton: FC = () => {
 				style={{
 					"--agents-left-sidebar-width": `${leftSidebarWidth}px`,
 				}}
-				className="order-2 sm:order-0 flex-1 min-h-0 border-t border-border-default sm:flex-none sm:border-t-0 sm:h-full sm:w-(--agents-left-sidebar-width) sm:min-w-[240px] sm:max-w-[min(520px,50vw)] sm:min-h-0 sm:border-b-0"
+				className="order-2 sm:order-0 flex-1 min-h-0 border-t sm:flex-none sm:border-t-0 sm:h-full sm:w-(--agents-left-sidebar-width) sm:min-w-60 sm:max-w-[min(520px,50vw)] sm:min-h-0 sm:border-b-0"
 			>
-				<div className="relative flex size-full min-h-0 border-0 border-r border-solid overflow-hidden">
+				<div className="relative flex size-full min-h-0 border-r overflow-hidden">
 					<div className="absolute inset-0 flex flex-col">
-						<div className="hidden border-b border-border-default px-2 pb-3 pt-1.5 sm:block">
+						<div className="hidden border-b px-2 pb-3 pt-1.5 sm:block">
 							<div className="mb-2.5 flex items-center justify-between">
 								<Skeleton className="size-6 rounded" />
 								<div className="flex items-center gap-0.5 -mr-1.5">
@@ -86,7 +93,7 @@ export const AgentsPageLayoutSkeleton: FC = () => {
  * Skeleton placeholder for a chat conversation: two user message
  * bubbles interleaved with assistant response lines.
  */
-export const ChatConversationSkeleton: FC = () => (
+export const ChatConversationSkeleton: React.FC = () => (
 	<div className="flex flex-col gap-3">
 		{/* User message bubble (right-aligned) */}
 		<div className="flex w-full justify-end">
@@ -115,14 +122,18 @@ export const ChatConversationSkeleton: FC = () => (
 
 /**
  * Skeleton placeholder for the right sidebar panel: a tab bar and
- * a few content lines.
+ * a few content lines. `toggle` stands where the loaded panel shows its
+ * `RightPanelToggle`.
  */
-export const RightPanelSkeleton: FC = () => (
+export const RightPanelSkeleton: React.FC<{ toggle: React.ReactNode }> = ({
+	toggle,
+}) => (
 	<div className="flex h-full min-w-0 flex-col overflow-hidden bg-surface-primary">
 		{/* Skeleton tab bar */}
-		<div className="flex shrink-0 items-center gap-2 border-0 border-b border-solid border-border-default px-3 py-1">
+		<div className="flex shrink-0 items-center gap-2 border-b py-1 pr-4 pl-3">
 			<Skeleton className="h-6 w-12 rounded-md" />
 			<div className="flex-1" />
+			<div className="hidden lg:flex">{toggle}</div>
 		</div>
 		{/* Skeleton panel content */}
 		<div className="space-y-4 p-4">
@@ -133,18 +144,32 @@ export const RightPanelSkeleton: FC = () => (
 	</div>
 );
 
+export const ChatOverviewCardSkeleton: React.FC<{
+	ref?: React.Ref<HTMLElement>;
+	id?: string;
+}> = ({ ref, id }) => (
+	<ChatOverviewCardShell
+		ref={ref}
+		id={id}
+		isLoading
+		className={chatOverviewCardPositionClassName}
+	>
+		<ChatOverviewCardLoadingRows />
+	</ChatOverviewCardShell>
+);
+
 /**
  * Skeleton placeholder for the chat input area. Matches the layout of
  * the real AgentChatInput so the transition from Suspense fallback to
  * the loaded component doesn't cause a vertical layout shift.
  */
-const ChatInputSkeleton: FC<{ fullWidth: boolean }> = ({ fullWidth }) => (
-	<div className="shrink-0 overflow-y-auto px-4 scrollbar-gutter-stable scrollbar-thin">
+const ChatInputSkeleton: React.FC<{ fullWidth: boolean }> = ({ fullWidth }) => (
+	<div className="shrink-0 overflow-y-auto pl-4 pr-[calc(1rem+var(--chat-overview-reserve,0px))] scrollbar-gutter-stable scrollbar-thin">
 		<div
 			className={cn("mx-auto w-full pb-0 sm:pb-4", chatWidthClass(fullWidth))}
 		>
 			<div className="rounded-2xl bg-surface-secondary/45 p-1 shadow-xs">
-				<div className="min-h-[60px] sm:min-h-24 px-3 py-2" />
+				<div className="min-h-15 sm:min-h-24 px-3 py-2" />
 				<div className="flex items-center justify-between gap-2 px-2.5 pb-1.5">
 					<Skeleton className="h-6 w-24 rounded" />
 					<Skeleton className="size-7 rounded-full" />
@@ -154,31 +179,38 @@ const ChatInputSkeleton: FC<{ fullWidth: boolean }> = ({ fullWidth }) => (
 	</div>
 );
 
+const panelToggleSkeleton = <Skeleton className="size-8 rounded-md" />;
+
 /**
  * Skeleton shown while the AgentChatPage chunk is loading. Mimics a
  * top bar + chat conversation layout so the user sees navigable
  * structure during the brief Suspense fallback.
  */
-export const AgentChatPageSkeleton: FC = () => {
+export const AgentChatPageSkeleton: React.FC = () => {
 	const rightPanel = getRightPanelState();
 	const [chatFullWidth] = useChatFullWidth();
+	// Nothing here opens the card on request, so it shows only docked.
+	const { chatColumnRef, isOverviewCardDocked, isOverviewReserveNeeded } =
+		useChatOverview();
 
 	return (
-		<div
-			className={cn(
-				"relative flex h-full min-h-0 min-w-0 flex-1",
-				rightPanel.open && "flex-row",
-			)}
-		>
-			<div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
-				<div className="flex shrink-0 items-center gap-2 px-4 py-1.5">
+		<div className="relative flex h-full min-h-0 min-w-0 flex-1">
+			<div
+				ref={chatColumnRef}
+				className={cn(
+					"relative flex h-full min-h-0 min-w-0 flex-1 flex-col",
+					isOverviewReserveNeeded && chatOverviewReserveClassName,
+				)}
+			>
+				<div className="relative z-10 flex shrink-0 items-center gap-2 px-4 py-1">
 					<Skeleton className="size-7 rounded" />
 					<Skeleton className="h-4 w-32" />
 					<div className="flex-1" />
-					<Skeleton className="size-7 rounded" />
-					<Skeleton className="size-7 rounded" />
+					<Skeleton className="size-8 rounded-md" />
+					{!rightPanel.open && panelToggleSkeleton}
+					{isOverviewCardDocked && <ChatOverviewCardSkeleton />}
 				</div>
-				<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+				<div className="flex min-h-0 flex-1 flex-col overflow-hidden pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
 					<div className="px-4">
 						<div
 							className={cn(
@@ -197,9 +229,9 @@ export const AgentChatPageSkeleton: FC = () => {
 					style={{
 						"--panel-width": `${rightPanel.width}px`,
 					}}
-					className="relative flex h-full w-screen min-w-0 flex-col border-0 border-l border-solid border-border-default sm:w-(--panel-width) sm:min-w-[360px] sm:max-w-[70vw]"
+					className="relative flex h-full w-screen min-w-0 flex-col border-l sm:w-(--panel-width) sm:min-w-90 sm:max-w-[70vw]"
 				>
-					<RightPanelSkeleton />
+					<RightPanelSkeleton toggle={panelToggleSkeleton} />
 				</div>
 			)}
 		</div>

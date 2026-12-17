@@ -21,13 +21,10 @@ import (
 )
 
 const (
-	defaultAcquisitionInterval     = 30 * time.Second
 	defaultAcquisitionBatchSize    = int32(10)
 	defaultCapacityMetricsInterval = 30 * time.Second
 	defaultRunnerSyncInterval      = 15 * time.Second
-	defaultHeartbeatInterval       = 9 * time.Second
 	defaultHeartbeatCleanupEvery   = 30 * time.Second
-	defaultHeartbeatStaleSeconds   = int32(30)
 	// The archive cutoff is based on UTC start-of-day and only moves
 	// once per day, so hourly runs are more than enough to keep up
 	// while still catching chats that cross the threshold shortly
@@ -68,6 +65,8 @@ type chatWorkerTaskStartInput struct {
 	Status                   database.ChatStatus
 	RequiresActionDeadlineAt sql.NullTime
 	DebugTurn                *runnerDebugTurn
+	TurnSpan                 *runnerTurnSpan
+	TurnToken                turnToken
 	SessionStart             *sessionStartTracker
 	StopNudges               *stopNudgeTracker
 }
@@ -196,15 +195,22 @@ type chatWorkerOptions struct {
 	AgentCapacityLimiter AgentCapacityLimiter
 	CapacityMetrics      *capacityMetrics
 
-	AcquisitionInterval        time.Duration
-	CapacityMetricsInterval    time.Duration
-	AcquisitionBatchSize       int32
-	ArchiveInterval            time.Duration
-	ArchiveBatchSize           int32
-	RunnerSyncInterval         time.Duration
-	HeartbeatInterval          time.Duration
-	HeartbeatCleanupInterval   time.Duration
-	HeartbeatStaleSeconds      int32
+	AcquisitionInterval      time.Duration
+	CapacityMetricsInterval  time.Duration
+	AcquisitionBatchSize     int32
+	ArchiveInterval          time.Duration
+	ArchiveBatchSize         int32
+	RunnerSyncInterval       time.Duration
+	HeartbeatInterval        time.Duration
+	HeartbeatCleanupInterval time.Duration
+	HeartbeatStaleSeconds    int32
+	// HeartbeatRenewalTimeout bounds one heartbeat renewal tick. It must
+	// stay well below the stale threshold so a slow tick fails and
+	// retries instead of letting every lease go stale.
+	HeartbeatRenewalTimeout time.Duration
+	// HeartbeatLockTimeout bounds the renewal's wait for the capacity
+	// admission lock.
+	HeartbeatLockTimeout       time.Duration
 	StateChannelSize           int
 	RunnerManagerChannelSize   int
 	AcquisitionWakeChannelSize int
@@ -229,7 +235,7 @@ func (o chatWorkerOptions) withDefaults() (chatWorkerOptions, error) {
 		o.Clock = quartz.NewReal()
 	}
 	if o.AcquisitionInterval <= 0 {
-		o.AcquisitionInterval = defaultAcquisitionInterval
+		o.AcquisitionInterval = DefaultPendingChatAcquireInterval
 	}
 	if o.CapacityMetricsInterval <= 0 {
 		o.CapacityMetricsInterval = defaultCapacityMetricsInterval
@@ -250,13 +256,19 @@ func (o chatWorkerOptions) withDefaults() (chatWorkerOptions, error) {
 		o.RunnerSyncInterval = defaultRunnerSyncInterval
 	}
 	if o.HeartbeatInterval <= 0 {
-		o.HeartbeatInterval = defaultHeartbeatInterval
+		o.HeartbeatInterval = DefaultChatHeartbeatInterval
 	}
 	if o.HeartbeatCleanupInterval <= 0 {
 		o.HeartbeatCleanupInterval = defaultHeartbeatCleanupEvery
 	}
 	if o.HeartbeatStaleSeconds <= 0 {
-		o.HeartbeatStaleSeconds = defaultHeartbeatStaleSeconds
+		o.HeartbeatStaleSeconds = int32(DefaultInFlightChatStaleAfter / time.Second)
+	}
+	if o.HeartbeatRenewalTimeout <= 0 {
+		o.HeartbeatRenewalTimeout = time.Duration(o.HeartbeatStaleSeconds) * time.Second / 3
+	}
+	if o.HeartbeatLockTimeout <= 0 {
+		o.HeartbeatLockTimeout = o.HeartbeatRenewalTimeout / 2
 	}
 	if o.AgentCapacityLimiter == nil {
 		o.AgentCapacityLimiter = newAgentCapacityLimiter(nil, o.HeartbeatStaleSeconds)

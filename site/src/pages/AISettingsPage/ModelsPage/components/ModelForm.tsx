@@ -1,5 +1,5 @@
 import { useFormik } from "formik";
-import { type FC, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import * as Yup from "yup";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -51,7 +51,7 @@ const validationSchema = Yup.object({
 	isDefault: Yup.boolean(),
 });
 
-interface ModelFormProps {
+type ModelFormProps = {
 	editingModel?: TypesGen.ChatModel;
 	duplicateSourceModel?: TypesGen.ChatModel;
 	providerStates: readonly ProviderState[];
@@ -71,9 +71,9 @@ interface ModelFormProps {
 	onSetDefault?: () => void;
 	onDuplicate?: () => void;
 	onToggleEnabled?: (enabled: boolean) => void;
-}
+};
 
-export const ModelForm: FC<ModelFormProps> = ({
+export const ModelForm: React.FC<ModelFormProps> = ({
 	editingModel,
 	duplicateSourceModel,
 	providerStates,
@@ -155,7 +155,7 @@ export const ModelForm: FC<ModelFormProps> = ({
 
 			const replacingDefault =
 				values.isDefault &&
-				currentDefaultModel != null &&
+				currentDefaultModel !== undefined &&
 				currentDefaultModel.id !== editingModel?.id;
 			if (replacingDefault && !replaceDefaultConfirmedRef.current) {
 				setConfirmingReplaceDefault(true);
@@ -298,7 +298,7 @@ export const ModelForm: FC<ModelFormProps> = ({
 				<ModelFormBackLink />
 				<div className="flex flex-col gap-6 pt-6">
 					<SettingsHeaderTitle>Add model</SettingsHeaderTitle>
-					<div className="border border-solid p-6 rounded-lg">
+					<div className="border p-6 rounded-lg">
 						<div className="space-y-3">
 							<ModelFormProviderSelect
 								providerStates={providerStates}

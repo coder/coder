@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
@@ -24,11 +25,20 @@ import (
 	codertestutil "github.com/coder/coder/v2/testutil"
 )
 
+// gobreaker uses time.Now directly. Start the timeout after the tripping
+// response so open-state checks can run while the timeout elapses.
+func breakerExpiry(cfg *config.CircuitBreaker) <-chan time.Time {
+	return time.After(cfg.Timeout)
+}
+
 // Common response bodies for circuit breaker tests.
 const (
 	anthropicOverloadedError = `{"type":"error","error":{"type":"api_error","message":"Internal server error"}}`
 	openAIOverloadedError    = `{"error":{"message":"Service Unavailable.","type":"cf_service_unavailable","code":503}}`
 )
+
+// circuitBreakerActorID is a fixed actor distinct from defaultActorUUID.
+var circuitBreakerActorID = uuid.MustParse("8d0c2f43-6b7e-4a51-9c3d-2e5f1a7b9c04")
 
 func anthropicSuccessResponse(model string) string {
 	return fmt.Sprintf(`{"id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"Hello!"}],"model":%q,"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`, model)
@@ -136,7 +146,7 @@ func TestCircuitBreaker_FullRecoveryCycle(t *testing.T) {
 			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
 				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
 				withMetrics(m),
-				withActor("test-user-id", nil),
+				withActor(circuitBreakerActorID, ""),
 			)
 
 			doRequest := func() int {
@@ -157,6 +167,8 @@ func TestCircuitBreaker_FullRecoveryCycle(t *testing.T) {
 			//nolint:gosec // G115: test constant, no overflow risk
 			assert.Equal(t, int32(cbConfig.FailureThreshold), upstreamCalls.Load())
 
+			expiry := breakerExpiry(cbConfig)
+
 			// Phase 2: Verify circuit is open
 			// Request should be blocked by circuit breaker (no upstream call)
 			status := doRequest()
@@ -175,7 +187,7 @@ func TestCircuitBreaker_FullRecoveryCycle(t *testing.T) {
 			assert.Equal(t, 1.0, rejects, "CircuitBreakerRejects should be 1")
 
 			// Phase 3: Wait for timeout to transition to half-open
-			time.Sleep(cbConfig.Timeout + 10*time.Millisecond)
+			<-expiry
 
 			// Switch upstream to return success
 			shouldFail.Store(false)
@@ -293,7 +305,7 @@ func TestCircuitBreaker_HalfOpenFailure(t *testing.T) {
 			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
 				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
 				withMetrics(m),
-				withActor("test-user-id", nil),
+				withActor(circuitBreakerActorID, ""),
 			)
 
 			doRequest := func() int {
@@ -311,6 +323,8 @@ func TestCircuitBreaker_HalfOpenFailure(t *testing.T) {
 				assert.Equal(t, http.StatusServiceUnavailable, status)
 			}
 
+			expiry := breakerExpiry(cbConfig)
+
 			// Verify circuit is open
 			status := doRequest()
 			assert.Equal(t, http.StatusServiceUnavailable, status)
@@ -319,7 +333,7 @@ func TestCircuitBreaker_HalfOpenFailure(t *testing.T) {
 			assert.Equal(t, 1.0, trips, "CircuitBreakerTrips should be 1")
 
 			// Phase 2: Wait for half-open state
-			time.Sleep(cbConfig.Timeout + 10*time.Millisecond)
+			<-expiry
 
 			// Phase 3: Request in half-open state fails, circuit should re-open
 			upstreamCallsBefore := upstreamCalls.Load()
@@ -410,7 +424,9 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 			var shouldFail atomic.Bool
 			shouldFail.Store(true)
 
-			// Upstream is slow to ensure concurrent requests overlap in half-open state.
+			// Hold successful probes until all excess requests have been rejected.
+			probes := make(chan struct{})
+			release := sync.OnceFunc(func() { close(probes) })
 			mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				upstreamCalls.Add(1)
 				w.Header().Set("Content-Type", "application/json")
@@ -419,8 +435,7 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 					w.WriteHeader(http.StatusServiceUnavailable)
 					_, _ = w.Write([]byte(tc.errorBody))
 				} else {
-					// Slow response to ensure requests overlap
-					time.Sleep(100 * time.Millisecond)
+					<-probes
 					w.WriteHeader(http.StatusOK)
 					_, _ = w.Write([]byte(tc.successBody))
 				}
@@ -441,15 +456,17 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
 				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
 				withMetrics(m),
-				withActor("test-user-id", nil),
+				withActor(circuitBreakerActorID, ""),
 			)
 
 			doRequest := func() int {
 				resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, []byte(tc.requestBody), tc.headers)
-				require.NoError(t, err)
+				if !assert.NoError(t, err) {
+					return 0
+				}
 				_, err = io.ReadAll(resp.Body)
-				require.NoError(t, err)
-				require.NoError(t, resp.Body.Close())
+				assert.NoError(t, err)
+				assert.NoError(t, resp.Body.Close())
 				return resp.StatusCode
 			}
 
@@ -459,12 +476,14 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 				assert.Equal(t, http.StatusServiceUnavailable, status)
 			}
 
+			expiry := breakerExpiry(cbConfig)
+
 			// Verify circuit is open
 			status := doRequest()
 			assert.Equal(t, http.StatusServiceUnavailable, status)
 
 			// Phase 2: Wait for half-open state and switch upstream to success
-			time.Sleep(cbConfig.Timeout + 10*time.Millisecond)
+			<-expiry
 			shouldFail.Store(false)
 			upstreamCalls.Store(0)
 
@@ -473,36 +492,26 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 			var wg sync.WaitGroup
 			responses := make(chan int, totalRequests)
 
-			for i := 0; i < totalRequests; i++ {
+			defer wg.Wait()
+			defer release()
+			for range totalRequests {
 				wg.Go(func() {
-					status := doRequest()
-					responses <- status
+					responses <- doRequest()
 				})
 			}
 
-			wg.Wait()
-			close(responses)
-
-			// Count results
-			var successCount, rejectedCount int
-			for status := range responses {
-				switch status {
-				case http.StatusOK:
-					successCount++
-				case http.StatusServiceUnavailable:
-					rejectedCount++
-				}
+			waitCtx := codertestutil.Context(t, testutil.WaitLong)
+			for range totalRequests - maxRequests {
+				assert.Equal(t, http.StatusServiceUnavailable, codertestutil.RequireReceive(waitCtx, t, responses))
+			}
+			release()
+			for range maxRequests {
+				assert.Equal(t, http.StatusOK, codertestutil.RequireReceive(waitCtx, t, responses))
 			}
 
 			// Verify only MaxRequests reached upstream
 			assert.Equal(t, int32(maxRequests), upstreamCalls.Load(),
 				"Only MaxRequests (%d) should reach upstream in half-open state", maxRequests)
-
-			// Verify request counts
-			assert.Equal(t, maxRequests, successCount,
-				"Only %d requests should succeed (MaxRequests)", maxRequests)
-			assert.Equal(t, totalRequests-maxRequests, rejectedCount,
-				"%d requests should be rejected (ErrTooManyRequests)", totalRequests-maxRequests)
 
 			// Verify rejects metric increased
 			rejects := promtest.ToFloat64(m.CircuitBreakerRejects.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
@@ -549,7 +558,7 @@ func TestCircuitBreaker_PerModelIsolation(t *testing.T) {
 	cbConfig := &config.CircuitBreaker{
 		FailureThreshold: 2,
 		Interval:         time.Minute,
-		Timeout:          500 * time.Millisecond,
+		Timeout:          codertestutil.IntervalMedium,
 		MaxRequests:      1,
 	}
 	ctx := t.Context()
@@ -560,7 +569,7 @@ func TestCircuitBreaker_PerModelIsolation(t *testing.T) {
 			CircuitBreaker: cbConfig,
 		}, nil)),
 		withMetrics(m),
-		withActor("test-user-id", nil),
+		withActor(circuitBreakerActorID, ""),
 	)
 
 	doRequest := func(model string) int {
@@ -583,6 +592,8 @@ func TestCircuitBreaker_PerModelIsolation(t *testing.T) {
 	}
 	//nolint:gosec // G115: test constant, no overflow risk
 	assert.Equal(t, int32(cbConfig.FailureThreshold), sonnetCalls.Load())
+
+	expiry := breakerExpiry(cbConfig)
 
 	// Verify sonnet circuit is open
 	status := doRequest("claude-sonnet-4-20250514")
@@ -617,7 +628,7 @@ func TestCircuitBreaker_PerModelIsolation(t *testing.T) {
 	assert.Equal(t, 0.0, haikuState, "Haiku CircuitBreakerState should be 0 (closed)")
 
 	// Phase 3: Sonnet recovers after timeout
-	time.Sleep(cbConfig.Timeout + 10*time.Millisecond)
+	<-expiry
 	sonnetShouldFail.Store(false)
 
 	status = doRequest("claude-sonnet-4-20250514")

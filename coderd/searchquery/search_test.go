@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,16 +41,16 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "Owner/Name",
 			Query: "Foo/Bar",
 			Expected: database.GetWorkspacesParams{
-				OwnerUsername: "foo",
-				Name:          "bar",
+				OwnerUsernames: []string{"foo"},
+				Name:           "bar",
 			},
 		},
 		{
 			Name:  "Owner/NameWithSpaces",
 			Query: "     Foo/Bar     ",
 			Expected: database.GetWorkspacesParams{
-				OwnerUsername: "foo",
-				Name:          "bar",
+				OwnerUsernames: []string{"foo"},
+				Name:           "bar",
 			},
 		},
 		{
@@ -61,35 +64,73 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "Name+Param",
 			Query: "workspace-name TEMPLATE:docker",
 			Expected: database.GetWorkspacesParams{
-				Name:         "workspace-name",
-				TemplateName: "docker",
+				Name:          "workspace-name",
+				TemplateNames: []string{"docker"},
 			},
 		},
 		{
 			Name:  "OnlyParams",
 			Query: "name:workspace-name template:docker OWNER:Alice",
 			Expected: database.GetWorkspacesParams{
-				Name:          "workspace-name",
-				TemplateName:  "docker",
-				OwnerUsername: "alice",
+				Name:           "workspace-name",
+				TemplateNames:  []string{"docker"},
+				OwnerUsernames: []string{"alice"},
 			},
 		},
 		{
 			Name:  "QuotedParam",
 			Query: `name:workspace-name template:"docker template" owner:alice`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "workspace-name",
-				TemplateName:  "docker template",
-				OwnerUsername: "alice",
+				Name:           "workspace-name",
+				TemplateNames:  []string{"docker template"},
+				OwnerUsernames: []string{"alice"},
 			},
 		},
 		{
 			Name:  "QuotedKey",
 			Query: `"name":baz "template":foo "owner":bar`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "baz",
-				TemplateName:  "foo",
-				OwnerUsername: "bar",
+				Name:           "baz",
+				TemplateNames:  []string{"foo"},
+				OwnerUsernames: []string{"bar"},
+			},
+		},
+		{
+			Name:  "MultipleTemplates",
+			Query: "template:docker template:K8s",
+			Expected: database.GetWorkspacesParams{
+				TemplateNames: []string{"docker", "k8s"},
+			},
+		},
+		{
+			Name:  "MultipleValuesCSV",
+			Query: "template:docker,k8s status:running,stopped owner:alice,me",
+			Expected: database.GetWorkspacesParams{
+				TemplateNames:  []string{"docker", "k8s"},
+				Statuses:       []string{"running", "stopped"},
+				OwnerUsernames: []string{"alice", "me"},
+			},
+		},
+		{
+			Name:  "MultipleOwners",
+			Query: "owner:alice owner:Bob",
+			Expected: database.GetWorkspacesParams{
+				OwnerUsernames: []string{"alice", "bob"},
+			},
+		},
+		{
+			Name:  "OwnerShorthandWithOwner",
+			Query: "owner:bob alice/ws",
+			Expected: database.GetWorkspacesParams{
+				Name:           "ws",
+				OwnerUsernames: []string{"bob", "alice"},
+			},
+		},
+		{
+			Name:  "MultipleStatuses",
+			Query: "status:Running status:stopped",
+			Expected: database.GetWorkspacesParams{
+				Statuses: []string{"running", "stopped"},
 			},
 		},
 		{
@@ -118,8 +159,8 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "QuotedOwner/Name",
 			Query: `"foo"/"bar"`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "bar",
-				OwnerUsername: "foo",
+				Name:           "bar",
+				OwnerUsernames: []string{"foo"},
 			},
 		},
 		{
@@ -357,6 +398,32 @@ func TestSearchWorkspace(t *testing.T) {
 			},
 		},
 		{
+			Name:  "UserMe",
+			Query: `user:me`,
+			Setup: func(t *testing.T, db database.Store) {
+				dbgen.User(t, db, database.User{
+					ID: uuid.MustParse("3dd8b1b8-dff5-4b22-8ae9-c243ca136ecf"),
+				})
+			},
+			ActorID: uuid.MustParse("3dd8b1b8-dff5-4b22-8ae9-c243ca136ecf"),
+			Expected: database.GetWorkspacesParams{
+				UserID: uuid.MustParse("3dd8b1b8-dff5-4b22-8ae9-c243ca136ecf"),
+			},
+		},
+		{
+			Name:  "UserByName",
+			Query: `user:wibble`,
+			Setup: func(t *testing.T, db database.Store) {
+				dbgen.User(t, db, database.User{
+					ID:       uuid.MustParse("3dd8b1b8-dff5-4b22-8ae9-c243ca136ecf"),
+					Username: "wibble",
+				})
+			},
+			Expected: database.GetWorkspacesParams{
+				UserID: uuid.MustParse("3dd8b1b8-dff5-4b22-8ae9-c243ca136ecf"),
+			},
+		},
+		{
 			Name:  "SharedWithGroupDefaultOrg",
 			Query: "shared_with_group:wibble",
 			Setup: func(t *testing.T, db database.Store) {
@@ -453,6 +520,11 @@ func TestSearchWorkspace(t *testing.T) {
 			ExpectedErrorContains: "provided more than once",
 		},
 		{
+			Name:                  "InvalidStatusInList",
+			Query:                 `status:running,bogus`,
+			ExpectedErrorContains: `"bogus" is not a valid value`,
+		},
+		{
 			Name:                  "ExtraSlashes",
 			Query:                 `foo/bar/baz`,
 			ExpectedErrorContains: "can only contain 1 '/'",
@@ -489,11 +561,13 @@ func TestSearchWorkspace(t *testing.T) {
 		},
 	}
 
+	// Each case runs in its own rolled-back transaction, so rows created by
+	// Setup stay invisible to other cases.
+	sharedDB, _ := dbtestutil.NewDB(t)
 	for _, c := range testCases {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
-			// TODO: Replace this with the mock database.
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.StartRolledBackTx(t, sharedDB)
 			if c.Setup != nil {
 				c.Setup(t, db)
 			}
@@ -506,24 +580,9 @@ func TestSearchWorkspace(t *testing.T) {
 				}
 				assert.Contains(t, s.String(), c.ExpectedErrorContains)
 			} else {
-				if len(c.Expected.WorkspaceIds) == len(values.WorkspaceIds) {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.WorkspaceIds = values.WorkspaceIds
-				}
-				if len(c.Expected.HasParam) == len(values.HasParam) {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.HasParam = values.HasParam
-				}
-				if len(c.Expected.HasAgentStatuses) == len(values.HasAgentStatuses) {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.HasAgentStatuses = values.HasAgentStatuses
-				}
-				if len(c.Expected.IncludeAgentMetadata) == len(values.IncludeAgentMetadata) {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.IncludeAgentMetadata = values.IncludeAgentMetadata
-				}
 				assert.Len(t, errs, 0, "expected no error")
-				assert.Equal(t, c.Expected, values, "expected values")
+				// nil slice vs 0 len slice is equivalent for our purposes.
+				assert.Empty(t, cmp.Diff(c.Expected, values, cmpopts.EquateEmpty()), "expected values")
 			}
 		})
 	}
@@ -532,8 +591,7 @@ func TestSearchWorkspace(t *testing.T) {
 
 		query := ``
 		timeout := 1337 * time.Second
-		db, _ := dbtestutil.NewDB(t)
-		values, errs := searchquery.Workspaces(context.Background(), db, query, codersdk.Pagination{}, timeout, uuid.Nil)
+		values, errs := searchquery.Workspaces(context.Background(), sharedDB, query, codersdk.Pagination{}, timeout, uuid.Nil)
 		require.Empty(t, errs)
 		require.Equal(t, int64(timeout.Seconds()), values.AgentInactiveDisconnectTimeoutSeconds)
 	})
@@ -643,7 +701,7 @@ func TestSearchConnectionLogs(t *testing.T) {
 			OrganizationID:      orgID,
 			WorkspaceOwner:      "testowner",
 			WorkspaceOwnerEmail: "owner@example.com",
-			Type:                string(database.ConnectionTypePortForwarding),
+			ConnectionMethod:    string(database.ConnectionLogMethodPortForwarding),
 			Username:            "testuser",
 			UserEmail:           "test@example.com",
 			ConnectedAfter:      time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -654,6 +712,97 @@ func TestSearchConnectionLogs(t *testing.T) {
 		}
 
 		require.Equal(t, expected, values)
+	})
+
+	t.Run("ClientSessionID", func(t *testing.T) {
+		t.Parallel()
+		const sessionID = "0123456789abcdef0123456789abcdef"
+		values, count, errs := searchquery.ConnectionLogs(t.Context(), nil, "client_session_id:"+strings.ToUpper(sessionID), database.APIKey{})
+		require.Empty(t, errs)
+		require.Equal(t, sessionID, values.ClientSessionID)
+		require.Equal(t, sessionID, count.ClientSessionID)
+		for _, query := range []string{
+			"client_session_id:invalid",
+			"client_session_id:",
+		} {
+			_, _, errs := searchquery.ConnectionLogs(t.Context(), nil, query, database.APIKey{})
+			require.NotEmpty(t, errs, query)
+		}
+	})
+
+	// type: is the legacy filter. No query has an organization term, so no
+	// database is needed.
+	t.Run("Type", func(t *testing.T) {
+		t.Parallel()
+
+		parse := func(q string) database.GetConnectionLogsOffsetParams {
+			values, count, errs := searchquery.ConnectionLogs(context.Background(), nil, q, database.APIKey{})
+			require.Len(t, errs, 0, q)
+			require.Equal(t, values.ConnectionMethod, count.ConnectionMethod, q)
+			require.Equal(t, values.AppNames, count.AppNames, q)
+			require.Equal(t, values.ExcludedAppNames, count.ExcludedAppNames, q)
+			return values
+		}
+
+		// The families grow, so check membership rather than the list.
+		vscode := parse("type:vscode")
+		require.Equal(t, string(database.ConnectionLogMethodSSH), vscode.ConnectionMethod)
+		require.Contains(t, vscode.AppNames, "cursor")
+		require.NotContains(t, vscode.AppNames, "goland")
+		require.Empty(t, vscode.ExcludedAppNames)
+
+		jetbrains := parse("type:jetbrains")
+		require.Contains(t, jetbrains.AppNames, "goland")
+		require.NotContains(t, jetbrains.AppNames, "cursor")
+
+		// Plain SSH also matches absent and unregistered apps.
+		ssh := parse("type:ssh")
+		require.Equal(t, string(database.ConnectionLogMethodSSH), ssh.ConnectionMethod)
+		require.Empty(t, ssh.AppNames)
+		require.ElementsMatch(t, slices.Concat(vscode.AppNames, jetbrains.AppNames), ssh.ExcludedAppNames)
+
+		pty := parse("type:reconnecting_pty")
+		require.Equal(t, string(database.ConnectionLogMethodReconnectingPTY), pty.ConnectionMethod)
+		require.Empty(t, pty.AppNames)
+		require.Empty(t, pty.ExcludedAppNames)
+
+		// An app is not a type, and type cannot be combined with its replacements.
+		for _, q := range []string{"type:cursor", "type:unknown", "type:ssh method:ssh", "type:vscode app:cursor"} {
+			_, _, errs := searchquery.ConnectionLogs(context.Background(), nil, q, database.APIKey{})
+			require.Len(t, errs, 1, q)
+		}
+	})
+
+	t.Run("Method", func(t *testing.T) {
+		t.Parallel()
+
+		values, count, errs := searchquery.ConnectionLogs(context.Background(), nil, "method:reconnecting_pty", database.APIKey{})
+		require.Len(t, errs, 0)
+		require.Equal(t, string(database.ConnectionLogMethodReconnectingPTY), values.ConnectionMethod)
+		require.Equal(t, values.ConnectionMethod, count.ConnectionMethod)
+
+		// A legacy type is not a method.
+		for _, q := range []string{"method:vscode", "method:unknown"} {
+			_, _, errs = searchquery.ConnectionLogs(context.Background(), nil, q, database.APIKey{})
+			require.Len(t, errs, 1, q)
+		}
+	})
+
+	// app: matches the normalized name of the connecting application.
+	t.Run("App", func(t *testing.T) {
+		t.Parallel()
+
+		values, count, errs := searchquery.ConnectionLogs(context.Background(), nil, "app:Code-Server", database.APIKey{})
+		require.Len(t, errs, 0)
+		require.Equal(t, []string{"code_server"}, values.AppNames)
+		require.Equal(t, values.AppNames, count.AppNames)
+
+		// Repeated app terms match any of them.
+		values, count, errs = searchquery.ConnectionLogs(context.Background(), nil, "app:vscode app:Cursor app:cursor method:ssh", database.APIKey{})
+		require.Len(t, errs, 0)
+		require.Equal(t, []string{"cursor", "vscode"}, values.AppNames)
+		require.Equal(t, values.AppNames, count.AppNames)
+		require.Equal(t, string(database.ConnectionLogMethodSSH), values.ConnectionMethod)
 	})
 
 	t.Run("Me", func(t *testing.T) {
@@ -864,6 +1013,16 @@ func TestSearchUsers(t *testing.T) {
 				LoginType: []database.LoginType{},
 			},
 		},
+		{
+			Name:  "IncludeSystem",
+			Query: "include_system:true",
+			Expected: database.GetUsersParams{
+				IncludeSystem: true,
+				Status:        []database.UserStatus{},
+				RbacRole:      []string{},
+				LoginType:     []database.LoginType{},
+			},
+		},
 
 		// Failures
 		{
@@ -921,6 +1080,27 @@ func TestSearchTemplates(t *testing.T) {
 			Query: "foobar",
 			Expected: database.GetTemplatesWithFilterParams{
 				FuzzyDisplayName: "foobar",
+			},
+		},
+		{
+			Name:  "UseClassicParameterFlowTrue",
+			Query: "compatibility_mode:true",
+			Expected: database.GetTemplatesWithFilterParams{
+				UseClassicParameterFlow: sql.NullBool{Bool: true, Valid: true},
+			},
+		},
+		{
+			Name:  "UseClassicParameterFlowFalse",
+			Query: "compatibility_mode:false",
+			Expected: database.GetTemplatesWithFilterParams{
+				UseClassicParameterFlow: sql.NullBool{Bool: false, Valid: true},
+			},
+		},
+		{
+			Name:  "UseClassicParameterFlowMissing",
+			Query: "",
+			Expected: database.GetTemplatesWithFilterParams{
+				UseClassicParameterFlow: sql.NullBool{Bool: false, Valid: false},
 			},
 		},
 		{
@@ -1061,14 +1241,20 @@ func TestSearchChatsFrontendEmitted(t *testing.T) {
 		{name: "HasUnread", query: "has_unread:true"},
 		{name: "Archived", query: "archived:true"},
 		{name: "PRStatuses", query: "pr_status:open,merged"},
+		{name: "ChatStatuses", query: "status:error,running"},
+		{name: "ChatStatusesPaused", query: "status:waiting,paused"},
+		{name: "PRStatusNone", query: "pr_status:none"},
 		{name: "DiffURL", query: `diff_url:"https://github.com/coder/coder/pull/1"`},
 		{name: "FilterAndSearch", query: `has_unread:true search:"fix auth"`},
 		{name: "SidebarDefault", query: "archived:false"},
 		{name: "SidebarUnread", query: "archived:false has_unread:true"},
+		{name: "SidebarStatus", query: "archived:false status:requires_action,running,interrupting"},
+		{name: "SidebarUnreadStatus", query: "archived:false has_unread:true status:requires_action,running,interrupting"},
 		{
 			name:  "SidebarFiltered",
 			query: "archived:false pr_status:draft,closed source:created_by_me,shared_with_me",
 		},
+		{name: "SidebarNoPR", query: "archived:false pr_status:none"},
 	}
 
 	for _, testCase := range testCases {
@@ -1079,7 +1265,7 @@ func TestSearchChatsFrontendEmitted(t *testing.T) {
 		})
 	}
 
-	rejectedQueries := []string{"pr_status:banana", "has_unread:maybe"}
+	rejectedQueries := []string{"pr_status:banana", "has_unread:maybe", "status:working"}
 	for _, query := range rejectedQueries {
 		t.Run("Rejects"+query, func(t *testing.T) {
 			t.Parallel()
@@ -1160,6 +1346,38 @@ func TestSearchChats(t *testing.T) {
 			ExpectedErrorContains: "has_unread",
 		},
 		{
+			Name:  "ChatStatusRunning",
+			Query: "status:running",
+			Expected: database.GetChatsParams{
+				Archived:     sql.NullBool{Bool: false, Valid: true},
+				OwnedOnly:    true,
+				ChatStatuses: []string{"running"},
+			},
+		},
+		{
+			Name:  "ChatStatusMultiple",
+			Query: "status:waiting,error",
+			Expected: database.GetChatsParams{
+				Archived:     sql.NullBool{Bool: false, Valid: true},
+				OwnedOnly:    true,
+				ChatStatuses: []string{"waiting", "error"},
+			},
+		},
+		{
+			Name:  "ChatStatusPaused",
+			Query: "status:waiting,paused",
+			Expected: database.GetChatsParams{
+				Archived:     sql.NullBool{Bool: false, Valid: true},
+				OwnedOnly:    true,
+				ChatStatuses: []string{"waiting", "paused"},
+			},
+		},
+		{
+			Name:                  "ChatStatusInvalid",
+			Query:                 "status:working",
+			ExpectedErrorContains: "status",
+		},
+		{
 			Name:  "PRStatusDraft",
 			Query: "pr_status:draft",
 			Expected: database.GetChatsParams{
@@ -1193,6 +1411,24 @@ func TestSearchChats(t *testing.T) {
 				Archived:            sql.NullBool{Bool: false, Valid: true},
 				OwnedOnly:           true,
 				PullRequestStatuses: []string{"closed"},
+			},
+		},
+		{
+			Name:  "PRStatusNone",
+			Query: "pr_status:none",
+			Expected: database.GetChatsParams{
+				Archived:            sql.NullBool{Bool: false, Valid: true},
+				OwnedOnly:           true,
+				PullRequestStatuses: []string{"none"},
+			},
+		},
+		{
+			Name:  "PRStatusNoneAndOpen",
+			Query: "pr_status:none,open",
+			Expected: database.GetChatsParams{
+				Archived:            sql.NullBool{Bool: false, Valid: true},
+				OwnedOnly:           true,
+				PullRequestStatuses: []string{"none", "open"},
 			},
 		},
 		{
@@ -1656,4 +1892,27 @@ func TestSearchGroups(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAIBridgeSessions(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	page := codersdk.Pagination{Limit: 25}
+
+	filter, errs := searchquery.AIBridgeSessions(context.Background(), db, `provider_name:acme-openai`, page, uuid.Nil, "")
+	require.Empty(t, errs)
+	require.Equal(t, "acme-openai", filter.ProviderName)
+
+	// organization accepts a name or an ID, like the workspaces and
+	// templates search.
+	org := dbgen.Organization(t, db, database.Organization{Name: "acme-org"})
+
+	filter, errs = searchquery.AIBridgeSessions(context.Background(), db, `organization:acme-org`, page, uuid.Nil, "")
+	require.Empty(t, errs)
+	require.Equal(t, org.ID, filter.OrganizationID)
+
+	filter, errs = searchquery.AIBridgeSessions(context.Background(), db, "organization:"+org.ID.String(), page, uuid.Nil, "")
+	require.Empty(t, errs)
+	require.Equal(t, org.ID, filter.OrganizationID)
 }

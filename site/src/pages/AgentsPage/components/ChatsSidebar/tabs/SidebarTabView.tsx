@@ -5,12 +5,13 @@ import {
 	ChevronRightIcon,
 	MaximizeIcon,
 	MinimizeIcon,
-	PanelLeftIcon,
 	XIcon,
 } from "lucide-react";
 import {
-	type FC,
-	type ReactNode,
+	Children,
+	createContext,
+	isValidElement,
+	useContext,
 	useEffect,
 	useEffectEvent,
 	useId,
@@ -20,23 +21,120 @@ import {
 import { useOutletContext } from "react-router";
 import { Button } from "#/components/Button/Button";
 import type { AgentsPageOutletContext } from "../../../AgentsPageLayout";
+import { LeftSidebarToggle } from "../LeftSidebarToggle";
+import { getEffectiveTabId } from "./getEffectiveTabId";
 
-/** A single tab definition for the sidebar panel. */
-export interface SidebarTab {
+type SidebarTabProps = {
 	id: string;
 	/** Label shown in the tab button. */
 	label: string;
 	/** Optional icon shown before the label. */
-	icon?: ReactNode;
-	badge?: ReactNode;
-	/** The content to render when this tab is active. */
-	content: ReactNode;
-	onClose?: () => void;
-}
+	icon?: React.ReactNode;
+	badge?: React.ReactNode;
+	/**
+	 * Called when the tab closes. `nextActiveTabId` is the neighbouring tab to
+	 * select when the closed tab was the active one.
+	 */
+	onClose?: (nextActiveTabId: string | undefined) => void;
+	/** The panel. It stays mounted while the tab is inactive. */
+	children: React.ReactNode;
+};
 
-interface SidebarTabViewProps {
-	/** The tabs to display. */
-	tabs: SidebarTab[];
+type TabPanelState = {
+	isActive: boolean;
+	/** Whether the right panel is open, regardless of the active tab. */
+	isPanelOpen: boolean;
+	isExpanded: boolean;
+};
+
+/**
+ * Outside a `SidebarTabView` a panel renders as the only, visible tab, which
+ * keeps panels usable on their own in tests and stories.
+ */
+export const TabPanelStateContext = createContext<TabPanelState>({
+	isActive: true,
+	isPanelOpen: true,
+	isExpanded: false,
+});
+
+export const useTabPanelState = () => {
+	return useContext(TabPanelStateContext);
+};
+
+type SidebarTabViewContextValue = {
+	effectiveTabId: string | null;
+	tabIdPrefix: string;
+	isPanelOpen: boolean;
+	isExpanded: boolean;
+	closeTab: (tabId: string) => string | undefined;
+};
+
+const SidebarTabViewContext = createContext<SidebarTabViewContextValue | null>(
+	null,
+);
+
+const useParentTabView = () => {
+	const view = useContext(SidebarTabViewContext);
+
+	if (!view) {
+		throw new Error("SidebarTab must be rendered inside a SidebarTabView.");
+	}
+
+	return view;
+};
+
+/**
+ * Returns the view's `closeTab`, which closes a tab the same way its close
+ * button does and returns the `nextActiveTabId` it passed to `onClose`.
+ */
+export const useCloseTab = () => useParentTabView().closeTab;
+
+/**
+ * One tab of a `SidebarTabView`. It must be a direct child of the view,
+ * which reads its props to build the tab bar.
+ */
+export const SidebarTab: React.FC<SidebarTabProps> = ({ id, children }) => {
+	const view = useParentTabView();
+
+	const isActive = view.effectiveTabId === id;
+
+	return (
+		<div
+			role="tabpanel"
+			aria-labelledby={`${view.tabIdPrefix}-tab-${id}`}
+			className={cn(
+				"min-h-0 flex-1",
+				// Keep inactive panels in the tree but invisible: a canvas xterm
+				// preserves painted pixels while hidden, so switching back is instant.
+				!isActive && "invisible absolute inset-0",
+			)}
+			inert={!isActive}
+		>
+			<TabPanelStateContext
+				value={{
+					isActive,
+					isPanelOpen: view.isPanelOpen,
+					isExpanded: view.isExpanded,
+				}}
+			>
+				{children}
+			</TabPanelStateContext>
+		</div>
+	);
+};
+
+type SidebarTabViewProps = {
+	/** `SidebarTab` elements, in display order. */
+	children: React.ReactNode;
+	/**
+	 * The stored tab selection. When that tab is not rendered, the first
+	 * tab is shown instead.
+	 */
+	activeTabId: string | null;
+	/** Called when the user switches tabs. */
+	onActiveTabChange: (tabId: string) => void;
+	/** Whether the right panel is open. Panels read it through `useTabPanelState`. */
+	isPanelOpen: boolean;
 	/** Whether the panel is in expanded/fullscreen mode. */
 	isExpanded: boolean;
 	/** Callback to toggle expanded state. */
@@ -45,20 +143,32 @@ interface SidebarTabViewProps {
 	chatTitle?: string;
 	/** Callback to close the panel (used on mobile). */
 	onClose?: () => void;
+	/** Rendered at the end of the tab bar on large screens. */
+	panelToggle?: React.ReactNode;
 	/**
-	 * The resolved tab ID to render as active (computed by the parent
-	 * with `getEffectiveTabId`). Keeping a single source of truth in the
-	 * parent prevents this component's highlight from drifting from
-	 * parent-side gating like `TerminalPanel.isVisible` or
-	 * `DebugPanel.isVisible`.
+	 * Renders the add-tab control. `closeTab` closes a tab the same way its
+	 * close button does, so a menu toggle selects the same neighbour.
 	 */
-	effectiveTabId: string | null;
-	/** Called when the user switches tabs. */
-	onActiveTabChange: (tabId: string) => void;
-	addTabControl?: ReactNode;
-}
+	addTabControl?: (closeTab: (tabId: string) => void) => React.ReactNode;
+	/** Each new value moves keyboard focus to the active tab. */
+	focusRequestId?: number;
+	/**
+	 * Called once focus moved for `focusRequestId`, so the owner can drop it
+	 * and a remounted view does not move focus again.
+	 */
+	onFocusRequestApplied?: (id: number) => void;
+};
 
 const TAB_SCROLL_AMOUNT = 120;
+
+// Native focus scrolling ignores scroll-padding and reveals only the focused
+// half of a closeable pill. Skip pointer focus: scrolling on mousedown moves
+// the pill under the pointer and drops the click.
+const scrollFocusedPillIntoView = (event: React.FocusEvent<HTMLDivElement>) => {
+	if (event.target.matches(":focus-visible")) {
+		event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}
+};
 
 function useTabScroll() {
 	const ref = useRef<HTMLDivElement>(null);
@@ -115,13 +225,13 @@ function useTabScroll() {
 	return { ref, canScrollLeft, canScrollRight, scrollLeft, scrollRight };
 }
 
-interface ScrollChevronButtonProps {
+type ScrollChevronButtonProps = {
 	direction: "left" | "right";
 	onClick: () => void;
 	ariaLabel: string;
-}
+};
 
-const ScrollChevronButton: FC<ScrollChevronButtonProps> = ({
+const ScrollChevronButton: React.FC<ScrollChevronButtonProps> = ({
 	direction,
 	onClick,
 	ariaLabel,
@@ -146,19 +256,35 @@ const ScrollChevronButton: FC<ScrollChevronButtonProps> = ({
 	);
 };
 
-export const SidebarTabView: FC<SidebarTabViewProps> = ({
-	tabs,
+export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
+	children,
+	activeTabId,
+	onActiveTabChange,
+	isPanelOpen,
 	isExpanded,
 	onToggleExpanded,
 	chatTitle,
 	onClose,
-	effectiveTabId,
-	onActiveTabChange,
+	panelToggle,
 	addTabControl,
+	focusRequestId,
+	onFocusRequestApplied,
 }) => {
+	const activeTabRef = useRef<HTMLButtonElement>(null);
+	const reportFocusRequestApplied = useEffectEvent((id: number) =>
+		onFocusRequestApplied?.(id),
+	);
+	useEffect(() => {
+		if (focusRequestId !== undefined) {
+			activeTabRef.current?.focus();
+			reportFocusRequestApplied(focusRequestId);
+		}
+	}, [focusRequestId]);
 	const { isSidebarCollapsed, onToggleSidebarCollapsed } =
 		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
+
 	const tabIdPrefix = useId();
+
 	const {
 		ref: tabScrollRef,
 		canScrollLeft,
@@ -167,17 +293,57 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 		scrollRight: scrollTabsRight,
 	} = useTabScroll();
 
-	const allPanels: { id: string; content: ReactNode }[] = tabs.map((t) => ({
-		id: t.id,
-		content: t.content,
-	}));
+	const tabs = Children.toArray(children).map((child) => {
+		if (!isValidElement<SidebarTabProps>(child) || child.type !== SidebarTab) {
+			throw new Error("SidebarTabView children must be SidebarTab elements.");
+		}
+
+		return child.props;
+	});
+
+	const tabIds = tabs.map((tab) => tab.id);
+
+	const effectiveTabId = getEffectiveTabId(tabIds, activeTabId);
+
+	const closeTab = (tabId: string) => {
+		const tab = tabs.find((candidate) => candidate.id === tabId);
+		if (!tab?.onClose) {
+			return undefined;
+		}
+
+		const remainingTabIds = tabIds.filter((id) => id !== tabId);
+
+		const closedTabIndex = tabIds.indexOf(tabId);
+		const nextActiveTabId =
+			effectiveTabId === tabId
+				? remainingTabIds[Math.min(closedTabIndex, remainingTabIds.length - 1)]
+				: undefined;
+
+		tab.onClose(nextActiveTabId);
+		return nextActiveTabId;
+	};
+
+	const panelActions = (
+		<div className="ml-auto hidden shrink-0 items-center gap-2 lg:flex">
+			<Button
+				variant="subtle"
+				size="icon"
+				onClick={onToggleExpanded}
+				aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
+				className="size-7 text-content-secondary hover:text-content-primary"
+			>
+				{isExpanded ? <MinimizeIcon /> : <MaximizeIcon />}
+			</Button>
+			{panelToggle}
+		</div>
+	);
 
 	if (tabs.length === 0) {
 		return (
 			<div className="flex h-full min-w-0 flex-col overflow-hidden bg-surface-primary">
 				<div
 					role="tablist"
-					className="flex shrink-0 items-center gap-2 border-0 border-b border-solid border-border-default px-4 py-1.5 lg:px-3 lg:py-1"
+					className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 lg:py-1 lg:pl-3"
 				>
 					{onClose && (
 						<Button
@@ -197,16 +363,8 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 							</span>
 						)}
 					</div>
-					{addTabControl}
-					<Button
-						variant="subtle"
-						size="icon"
-						onClick={onToggleExpanded}
-						aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
-						className="hidden size-7 shrink-0 text-content-secondary hover:text-content-primary lg:inline-flex"
-					>
-						{isExpanded ? <MinimizeIcon /> : <MaximizeIcon />}
-					</Button>
+					{addTabControl?.(closeTab)}
+					{panelActions}
 				</div>
 				<div className="flex flex-1 items-center justify-center p-6 text-center text-xs text-content-secondary">
 					No panels available.
@@ -219,7 +377,7 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 		<div className="flex h-full min-w-0 flex-col overflow-hidden bg-surface-primary">
 			<div
 				role="tablist"
-				className="relative flex shrink-0 items-center gap-2 border-0 border-b border-solid border-border-default px-4 py-1.5 lg:px-3 lg:py-1"
+				className="relative flex shrink-0 items-center gap-2 border-b px-4 py-1.5 lg:py-1 lg:pl-3"
 			>
 				{onClose && (
 					<Button
@@ -233,15 +391,11 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 					</Button>
 				)}
 				{isExpanded && isSidebarCollapsed && onToggleSidebarCollapsed && (
-					<Button
-						variant="subtle"
-						size="icon"
-						onClick={onToggleSidebarCollapsed}
-						aria-label="Expand sidebar"
-						className="mr-1 size-7 shrink-0"
-					>
-						<PanelLeftIcon />
-					</Button>
+					<LeftSidebarToggle
+						isOpen={false}
+						onToggle={onToggleSidebarCollapsed}
+						className="mx-1"
+					/>
 				)}
 				<div className="relative min-w-0 flex-1">
 					{canScrollLeft && (
@@ -253,14 +407,14 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 					)}
 					<div
 						ref={tabScrollRef}
-						className="flex w-full min-w-0 items-center gap-1 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden"
+						className="-m-0.5 flex w-[calc(100%+0.25rem)] min-w-0 items-center gap-1 overflow-x-auto p-0.5 scroll-px-9 scrollbar-none [&::-webkit-scrollbar]:hidden"
 					>
 						{tabs.map((tab) => {
 							const isActive = effectiveTabId === tab.id;
-							const onClose = tab.onClose;
-							const isCloseable = onClose !== undefined;
+							const isCloseable = tab.onClose !== undefined;
 							const tabButton = (
 								<Button
+									ref={isActive ? activeTabRef : undefined}
 									id={`${tabIdPrefix}-tab-${tab.id}`}
 									role="tab"
 									aria-selected={isActive}
@@ -272,7 +426,8 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 										isActive &&
 											"bg-surface-quaternary/25 text-content-primary hover:bg-surface-quaternary/50",
 										tab.badge && "pr-0",
-										isCloseable && "rounded-r-none border-r-0 pr-2.5",
+										isCloseable &&
+											"rounded-r-none border-r-0 pr-2.5 focus-visible:ring-inset",
 									)}
 								>
 									{tab.icon}
@@ -292,27 +447,36 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 
 							if (!isCloseable) {
 								return (
-									<div key={tab.id} className="flex shrink-0 items-center">
+									<div
+										key={tab.id}
+										className="flex shrink-0 items-center"
+										onFocus={scrollFocusedPillIntoView}
+									>
 										{tabButton}
 									</div>
 								);
 							}
 
 							return (
-								<div key={tab.id} className="flex shrink-0 items-center">
+								<div
+									key={tab.id}
+									className="flex shrink-0 items-center"
+									onFocus={scrollFocusedPillIntoView}
+								>
 									{tabButton}
 									<Button
 										variant="outline"
 										size="icon"
 										onClick={(event) => {
 											event.stopPropagation();
-											onClose();
+											closeTab(tab.id);
 										}}
 										aria-label={`Close ${tab.label} tab`}
 										className={cn(
 											"size-6 rounded-l-none rounded-r-md bg-surface-primary p-0 text-content-secondary hover:text-content-primary [&>svg]:size-3",
 											isActive &&
 												"bg-surface-quaternary/25 text-content-primary hover:bg-surface-quaternary/50",
+											"focus-visible:ring-inset",
 										)}
 									>
 										<XIcon />
@@ -320,7 +484,7 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 								</div>
 							);
 						})}
-						{addTabControl}
+						{addTabControl?.(closeTab)}
 					</div>
 					{canScrollRight && (
 						<ScrollChevronButton
@@ -337,36 +501,20 @@ export const SidebarTabView: FC<SidebarTabViewProps> = ({
 						</span>
 					</div>
 				)}
-				<Button
-					variant="subtle"
-					size="icon"
-					onClick={onToggleExpanded}
-					aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
-					className="hidden size-7 shrink-0 self-start text-content-secondary hover:text-content-primary lg:inline-flex"
-				>
-					{isExpanded ? <MinimizeIcon /> : <MaximizeIcon />}
-				</Button>
+				{panelActions}
 			</div>
 			<div className="relative flex min-h-0 flex-1 flex-col">
-				{allPanels.map((panel) => {
-					const isActive = effectiveTabId === panel.id;
-					return (
-						<div
-							key={panel.id}
-							role="tabpanel"
-							aria-labelledby={`${tabIdPrefix}-tab-${panel.id}`}
-							className={cn(
-								"min-h-0 flex-1",
-								// Keep inactive panels in the tree but invisible: a canvas xterm
-								// preserves painted pixels while hidden, so switching back is instant.
-								!isActive && "invisible absolute inset-0",
-							)}
-							inert={!isActive}
-						>
-							{panel.content}
-						</div>
-					);
-				})}
+				<SidebarTabViewContext
+					value={{
+						effectiveTabId,
+						tabIdPrefix,
+						isPanelOpen,
+						isExpanded,
+						closeTab,
+					}}
+				>
+					{children}
+				</SidebarTabViewContext>
 			</div>
 		</div>
 	);

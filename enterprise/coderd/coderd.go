@@ -38,6 +38,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/idpsync"
+	"github.com/coder/coder/v2/coderd/nats"
 	agplportsharing "github.com/coder/coder/v2/coderd/portsharing"
 	"github.com/coder/coder/v2/coderd/pproflabel"
 	agplprebuilds "github.com/coder/coder/v2/coderd/prebuilds"
@@ -46,7 +47,6 @@ import (
 	agplschedule "github.com/coder/coder/v2/coderd/schedule"
 	agplusage "github.com/coder/coder/v2/coderd/usage"
 	"github.com/coder/coder/v2/coderd/wsbuilder"
-	"github.com/coder/coder/v2/coderd/x/nats"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/aiseats"
 	"github.com/coder/coder/v2/enterprise/coderd/connectionlog"
@@ -74,6 +74,8 @@ import (
 // layer Enterprise functionality on top as much as possible.
 func New(ctx context.Context, options *Options) (_ *API, err error) {
 	if options.EntitlementsUpdateInterval == 0 {
+		// The postRefreshEntitlements doc comment and @Description in
+		// licenses.go state this interval.
 		options.EntitlementsUpdateInterval = 10 * time.Minute
 	}
 	if options.LicenseKeys == nil {
@@ -144,7 +146,7 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 	options.Database = cryptDB
 
 	if options.IDPSync == nil {
-		options.IDPSync = enidpsync.NewSync(options.Logger, options.RuntimeConfig, options.Entitlements, idpsync.FromDeploymentValues(options.DeploymentValues))
+		options.IDPSync = enidpsync.NewSync(options.Authorizer, options.Logger, options.RuntimeConfig, options.Entitlements, idpsync.FromDeploymentValues(options.DeploymentValues))
 	}
 
 	if options.ConnectionLogger == nil {
@@ -158,6 +160,11 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 	meshTLSConfig, err := replicasync.CreateDERPMeshTLSConfig(options.AccessURL.Hostname(), options.TLSCertificates)
 	if err != nil {
 		return nil, xerrors.Errorf("create DERP mesh TLS config: %w", err)
+	}
+
+	quotaMetrics, err := newQuotaCommitMetrics(options.PrometheusRegistry)
+	if err != nil {
+		return nil, xerrors.Errorf("register workspace quota metrics: %w", err)
 	}
 
 	var replicaManagerPtr atomic.Pointer[replicasync.Manager]
@@ -198,6 +205,9 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 		licenseMetricsCollector: &license.MetricsCollector{
 			Entitlements: options.Entitlements,
 		},
+		quotaLocks:   newQuotaLocks(),
+		quotaSlots:   newQuotaCommitSlots(quotaCommitSlotCount(options.DeploymentValues.PostgresConnMaxOpen.Value())),
+		quotaMetrics: quotaMetrics,
 	}
 	// This must happen before coderd initialization!
 	options.PostAuthAdditionalHeadersFunc = api.writeEntitlementWarningsHeader
@@ -339,6 +349,13 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 	})
 
 	api.AGPL.ExperimentalHandler.Group(func(r chi.Router) {
+		r.Route("/ai-gateway/retention", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+			)
+			r.Get("/", api.aiGatewayRetention)
+		})
 		r.Route("/ai/model-prices", func(r chi.Router) {
 			r.Use(
 				apiKeyMiddleware,
@@ -346,6 +363,24 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 			)
 			r.Get("/", api.listAIModelPrices)
 			r.Post("/", api.upsertAIModelPrices)
+		})
+		r.Route("/organizations/{organization}/ai/model-prices", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				httpmw.ExtractOrganizationParam(api.Database),
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+			)
+			r.Get("/unpriced", api.organizationUnpricedAIModels)
+		})
+		r.Route("/organizations/{organization}/ai/spend", func(r chi.Router) {
+			// AI cost controls are a paid feature (AI Governance).
+			r.Use(
+				apiKeyMiddleware,
+				httpmw.ExtractOrganizationParam(api.Database),
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+			)
+			r.Get("/", api.organizationAISpend)
+			r.Get("/users", api.organizationAISpendUsers)
 		})
 	})
 
@@ -509,6 +544,17 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 				httpmw.ExtractUserParam(api.Database),
 			)
 			r.Get("/organizations/{organization}/members/{user}/workspace-quota", api.workspaceQuota)
+		})
+
+		r.Group(func(r chi.Router) {
+			// AI cost controls are a paid feature (AI Governance).
+			r.Use(
+				apiKeyMiddleware,
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+				httpmw.ExtractOrganizationParam(api.Database),
+				httpmw.ExtractOrganizationMemberParam(api.Database),
+			)
+			r.Get("/organizations/{organization}/members/{user}/ai/spend", api.organizationMemberAISpendStatus)
 		})
 
 		r.Route("/organizations/{organization}/groups", func(r chi.Router) {
@@ -717,6 +763,7 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 			})
 			r.Route("/spend", func(r chi.Router) {
 				r.Get("/", api.userAISpendStatus)
+				r.Get("/organizations", api.userOrganizationsAISpendStatus)
 			})
 		})
 		r.Route("/prebuilds", func(r chi.Router) {
@@ -796,7 +843,8 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 	// the calls to the workspace proxies hang and this takes some time.
 	go api.forceWorkspaceProxyHealthUpdate(ctx)
 
-	// Use proxy health to return the healthy workspace proxy hostnames.
+	// Use proxy health to return the hostnames of every registered workspace
+	// proxy.
 	f := api.ProxyHealth.ProxyHosts
 	api.AGPL.WorkspaceProxyHostsFn.Store(&f)
 
@@ -913,6 +961,12 @@ type API struct {
 
 	aibridgeproxydHandler http.Handler
 	aiSeatTracker         *aiseats.SeatTracker
+
+	// quotaLocks, quotaSlots and quotaMetrics are shared by every quota
+	// committer, which is rebuilt when entitlements change.
+	quotaLocks   *quotaLocks
+	quotaSlots   *quotaCommitSlots
+	quotaMetrics *quotaCommitMetrics
 }
 
 // writeEntitlementWarningsHeader writes the entitlement warnings to the response header
@@ -1035,11 +1089,7 @@ func (api *API) updateEntitlements(ctx context.Context) error {
 
 		if initial, changed, enabled := featureChanged(codersdk.FeatureTemplateRBAC); shouldUpdate(initial, changed, enabled) {
 			if enabled {
-				committer := committer{
-					Log:      api.Logger.Named("quota_committer"),
-					Database: api.Database,
-				}
-				qcPtr := proto.QuotaCommitter(&committer)
+				qcPtr := proto.QuotaCommitter(api.newQuotaCommitter())
 				api.AGPL.QuotaCommitter.Store(&qcPtr)
 			} else {
 				api.AGPL.QuotaCommitter.Store(nil)
@@ -1402,8 +1452,11 @@ func derpMapper(logger slog.Logger, proxyHealth *proxyhealth.ProxyHealth) func(*
 }
 
 // @Summary Get entitlements
+// @Description Returns the features the deployment's licenses enable, with each feature's entitlement, whether it's enabled, its limit, and its current usage.
+// @Description It also returns license warnings and errors, whether the deployment has a license or a trial license, whether telemetry is required, and when the entitlements were last refreshed.
+// @Description The dashboard reads it to decide which features to turn on.
+// @Description Doesn't require a session token.
 // @ID get-entitlements
-// @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
 // @Success 200 {object} codersdk.Entitlements

@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type FC, type HTMLAttributes, Suspense } from "react";
+import { Suspense } from "react";
 import { Outlet } from "react-router";
 import { Loader } from "#/components/Loader/Loader";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -10,7 +10,7 @@ import { Navbar } from "./Navbar/Navbar";
 import { UpdateCheckNotice } from "./UpdateCheckNotice/UpdateCheckNotice";
 import { useUpdateCheck } from "./useUpdateCheck";
 
-export const DashboardLayout: FC = () => {
+export const DashboardLayout: React.FC = () => {
 	const { permissions } = useAuthenticated();
 	const updateCheck = useUpdateCheck(permissions.viewDeploymentConfig);
 	const canViewDeployment = Boolean(permissions.viewDeploymentConfig);
@@ -21,7 +21,6 @@ export const DashboardLayout: FC = () => {
 			<AnnouncementBanners />
 
 			<div className="flex flex-col min-h-screen justify-between">
-				{/* biome-ignore lint/a11y/useValidAnchor: Skip links use fragment anchors by design. */}
 				<a
 					href="#main-content"
 					onClick={(e) => {
@@ -63,7 +62,7 @@ export const DashboardLayout: FC = () => {
 	);
 };
 
-export const DashboardFullPage: FC<HTMLAttributes<HTMLDivElement>> = ({
+export const DashboardFullPage: React.FC<React.ComponentProps<"div">> = ({
 	children,
 	...attrs
 }) => {

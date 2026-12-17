@@ -3,12 +3,14 @@ package workspacesdk
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/baggage"
@@ -26,6 +28,17 @@ import (
 )
 
 var ErrSkipClose = xerrors.New("skip tailnet close")
+
+// ErrDialAbandoned is a cancel cause for a dial whose result the caller no
+// longer wants, such as a dial to an agent that a rebuild replaced. A dial
+// canceled with it is not counted as an unreachable agent.
+var ErrDialAbandoned = xerrors.New("dial abandoned")
+
+// ErrReadinessProbeTimeout is a timeout cause for one attempt in a loop that
+// waits for a starting agent to come online. The agent is expected to be
+// missing until it boots, so a dial that times out with it is not counted as
+// an unreachable agent.
+var ErrReadinessProbeTimeout = xerrors.New("agent readiness probe timed out")
 
 const (
 	AgentSSHPort             = tailnet.WorkspaceAgentSSHPort
@@ -288,9 +301,18 @@ func (c *Client) DialAgent(dialCtx context.Context, agentID uuid.UUID, options *
 	controller.ResumeTokenCtrl = tailnet.NewBasicResumeTokenController(options.Logger, clk)
 
 	ip := tailnet.TailscaleServicePrefix.RandomAddr()
-	var header http.Header
-	if headerTransport, ok := c.client.HTTPClient.Transport.(*codersdk.HeaderTransport); ok {
-		header = headerTransport.Header
+	var getHeaders func() http.Header
+	if headerTransport, ok := c.client.HTTPClient.Transport.(*codersdk.HeaderTransport); ok && headerTransport.Provider != nil {
+		getHeaders = func() http.Header {
+			refreshCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			headers, err := headerTransport.Provider.Headers(refreshCtx)
+			if err != nil {
+				options.Logger.Error(ctx, "get connection headers", slog.Error(err))
+				return nil
+			}
+			return headers
+		}
 	}
 	var telemetrySink tailnet.TelemetrySink
 	if options.EnableTelemetry {
@@ -303,7 +325,7 @@ func (c *Client) DialAgent(dialCtx context.Context, agentID uuid.UUID, options *
 	conn, err := tailnet.NewConn(&tailnet.Options{
 		Addresses:           []netip.Prefix{netip.PrefixFrom(ip, 128)},
 		DERPMap:             connInfo.DERPMap,
-		DERPHeader:          &header,
+		DERPGetHeaders:      getHeaders,
 		DERPTLSConfig:       c.client.DERPTLSConfig(),
 		DERPForceWebSockets: connInfo.DERPForceWebSockets,
 		Logger:              options.Logger,
@@ -318,6 +340,9 @@ func (c *Client) DialAgent(dialCtx context.Context, agentID uuid.UUID, options *
 	}
 	defer func() {
 		if err != nil {
+			// getHeaders may block on a refresh while holding the DERP lock.
+			// Cancel its context before Close waits for that lock.
+			cancel()
 			_ = conn.Close()
 		}
 	}()
@@ -448,7 +473,29 @@ func (c *Client) AgentReconnectingPTY(ctx context.Context, opts WorkspaceAgentRe
 		}
 		return nil, codersdk.ReadBodyAsError(res)
 	}
-	return websocket.NetConn(context.Background(), conn, websocket.MessageBinary), nil
+	return &reconnectingPTYConn{
+		Conn: websocket.NetConn(context.Background(), conn, websocket.MessageBinary),
+	}, nil
+}
+
+// ReconnectingPTYExitedCloseCode is the websocket close code coderd uses when
+// a reconnecting PTY session ends because its process exited, as opposed to
+// the connection dropping. The close reason holds the decimal exit code, or is
+// empty if the code is unknown. Clients should not reconnect to the session.
+const ReconnectingPTYExitedCloseCode websocket.StatusCode = 4000
+
+// reconnectingPTYConn reports a session whose process exited as io.EOF, the
+// same as a normal close.
+type reconnectingPTYConn struct {
+	net.Conn
+}
+
+func (c *reconnectingPTYConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if websocket.CloseStatus(err) == ReconnectingPTYExitedCloseCode {
+		return n, io.EOF
+	}
+	return n, err
 }
 
 func WithTestOnlyCoderContextResolver(ctx context.Context, r Resolver) context.Context {

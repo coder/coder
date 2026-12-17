@@ -2,6 +2,12 @@ name: "Test Go with PostgreSQL"
 description: "Run Go tests with PostgreSQL database"
 
 inputs:
+  # The patched server avoids copying the entire template for each test.
+  # Benchmarks, tradeoffs, and when to switch back to stock PostgreSQL:
+  # https://github.com/coder/coder/pull/33554
+  fastclone:
+    description: "Use the pinned disposable PostgreSQL build for integration tests"
+    default: "false"
   postgres-version:
     description: "PostgreSQL version to use"
     required: false
@@ -23,15 +29,29 @@ inputs:
     required: false
     default: ""
   test-packages:
-    description: "Packages to test (default: ./...)"
+    # go test starts packages in argument order and drops duplicates, so
+    # naming the three 100s+ packages ahead of ./... starts them at t=0
+    # instead of leaving them for the end of the run.
+    description: "Packages to test (default: heaviest first, then ./...)"
     required: false
-    default: "./..."
+    default: "./coderd ./enterprise/coderd ./cli ./..."
+  skip-packages:
+    # go test has no flag to leave packages out, so the test step expands
+    # test-packages with go list and drops these. go list keeps the order of
+    # test-packages, so the heaviest packages still start first.
+    description: "Packages to leave out of test-packages (for example, ones another job tests)"
+    required: false
+    default: ""
   run-regex:
     description: "Go test name regex passed via RUN"
     required: false
     default: ""
   test-shuffle:
     description: "Go test shuffle mode passed via TEST_SHUFFLE"
+    required: false
+    default: ""
+  test-timeout:
+    description: "Go test timeout passed via TEST_TIMEOUT (empty for the Makefile default)"
     required: false
     default: ""
   gotestsum-json-file:
@@ -63,19 +83,26 @@ runs:
           echo "GOTMPDIR=${GOTMPDIR}" >> "${GITHUB_ENV}"
         fi
         mkdir -p "${GOTMPDIR}"
-        sudo mount -t tmpfs -o size=8g tmpfs "${GOTMPDIR}"
+        sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
       shell: bash
-      run: ./.github/scripts/retry.sh -- go mod download
+      run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-    - name: Start PostgreSQL Docker container (Linux)
+    - name: Install pg-fastclone
+      if: inputs.fastclone == 'true'
+      shell: bash
+      env:
+        POSTGRES_VERSION: ${{ inputs.postgres-version }}
+      run: bash .github/scripts/install-fastclone.sh "$POSTGRES_VERSION"
+
+    - name: Start native PostgreSQL (Linux)
       if: runner.os == 'Linux'
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
-        TEST_POSTGRES_LOG_STATEMENT: none
-      run: make test-postgres-docker
+        PG_DISTRIBUTION: ${{ inputs.fastclone == 'true' && 'fastclone' || 'stock' }}
+      run: ./.github/scripts/start-postgres.sh "$POSTGRES_VERSION" "$PG_DISTRIBUTION"
 
     - name: Start I/O sampler (Linux)
       if: runner.os == 'Linux'
@@ -88,15 +115,71 @@ runs:
           echo $! > "${RUNNER_TEMP}/iostat.pid"
         fi
 
+    - name: Log runner details (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        sw_vers
+        sysctl hw.model hw.memsize hw.ncpu
+        uptime
+
+    - name: Start system sampler (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        # One line per second. A gap in these timestamps means the whole
+        # runner paused, not just the test process.
+        nohup bash -c 'while true; do
+          printf "%s load=%s swap=%s " "$(date -u +%FT%TZ)" "$(sysctl -n vm.loadavg)" "$(sysctl -n vm.swapusage)"
+          vm_stat | tail -n +2 | tr -d " " | paste -sd "," -
+          sleep 1
+        done' > "${RUNNER_TEMP}/vm_stat.log" 2>&1 &
+        echo $! > "${RUNNER_TEMP}/vm_stat.pid"
+        # top needs two samples to report CPU use. Keep only the second.
+        nohup bash -c 'while true; do
+          date -u +%FT%TZ
+          top -l 2 -n 10 -o mem -stats pid,command,cpu,mem | awk "/^Processes:/ { n++ } n == 2"
+          sleep 10
+        done' > "${RUNNER_TEMP}/top.log" 2>&1 &
+        echo $! > "${RUNNER_TEMP}/top.pid"
+
+    - name: Resolve PostgreSQL path (Windows)
+      id: postgres-path
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        EMBEDDED_PG_PATH: ${{ inputs.embedded-pg-path }}
+      run: |
+        $databasePath = $env:EMBEDDED_PG_PATH
+        if (-not $databasePath) {
+          $databasePath = Join-Path ([IO.Path]::GetTempPath()) 'coder-test-postgres'
+        }
+        "path=$databasePath" >> $env:GITHUB_OUTPUT
+
+    - name: Start pg-fastclone (Windows/macOS)
+      if: runner.os != 'Linux' && inputs.fastclone == 'true'
+      shell: bash
+      env:
+        EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
+      run: bash .github/scripts/start-fastclone-native.sh "$RUNNER_TEMP/fastclone" "$EMBEDDED_PG_PATH"
+
     - name: Setup Embedded Postgres (Windows/macOS)
-      if: runner.os != 'Linux'
+      if: runner.os != 'Linux' && inputs.fastclone != 'true'
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
-        EMBEDDED_PG_PATH: ${{ inputs.embedded-pg-path }}
+        EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
         EMBEDDED_PG_CACHE_DIR: ${{ inputs.embedded-pg-cache }}
       run: |
         go run scripts/embedded-pg/main.go -path "${EMBEDDED_PG_PATH}" -cache "${EMBEDDED_PG_CACHE_DIR}"
+
+    - name: Verify PostgreSQL diagnostics (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path }}
+      run: |
+        & ./.github/scripts/postgres-diagnostics.tests.ps1 -Native -NativeDatabasePath $env:EMBEDDED_PG_PATH -NativeOutputDirectory "$env:RUNNER_TEMP/postgres-diagnostics"
 
     - name: Run tests
       shell: bash
@@ -106,9 +189,18 @@ runs:
         TEST_COUNT: ${{ inputs.test-count }}
         RUN: ${{ inputs.run-regex }}
         TEST_SHUFFLE: ${{ inputs.test-shuffle }}
+        TEST_TIMEOUT: ${{ inputs.test-timeout }}
         TEST_PACKAGES: ${{ inputs.test-packages }}
+        SKIP_PACKAGES: ${{ inputs.skip-packages }}
         RACE_DETECTION: ${{ inputs.race-detection }}
         GOTESTSUM_JSONFILE_INPUT: ${{ inputs.gotestsum-json-file }}
+        EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
+        # This limit assumes make's -tags=testsmallbatch. See testutil.MemoryLimitEnv.
+        # macOS gets a lower limit: the runner has 17 GiB and cli.test peaks
+        # at about 3.5 GiB there, so 5120 MiB keeps a 1.4x margin while
+        # tripping before a runaway allocation reaches the compressor and
+        # swap. See coder/internal#1365.
+        CODER_TEST_MEMORY_LIMIT_MIB: ${{ runner.os == 'macOS' && '5120' || '6144' }}
         TS_DEBUG_DISCO: "true"
         TS_DEBUG_DERP: "true"
         LC_CTYPE: "en_US.UTF-8"
@@ -128,37 +220,82 @@ runs:
           fi
         fi
 
-        if [[ ${RACE_DETECTION} == true ]]; then
+        if [[ -n "${SKIP_PACKAGES}" ]]; then
+          # shellcheck disable=SC2086 # Both lists split on spaces.
+          TEST_PACKAGES=$(go list ${TEST_PACKAGES} | grep -vxF -f <(go list ${SKIP_PACKAGES}) | tr '\n' ' ')
+          export TEST_PACKAGES
+        fi
+
+        if [[ ${RUNNER_OS} == Windows ]]; then
+          target="test"
+          [[ ${RACE_DETECTION} == true ]] && target=test-race
+          export CODER_TEST_PSMODULEPATH_PRESENT="${PSModulePath+present}"
+          export CODER_TEST_PSMODULEPATH_PRESENT="${CODER_TEST_PSMODULEPATH_PRESENT:-absent}"
+          export CODER_TEST_PSMODULEPATH="${PSModulePath-}"
+          pwsh -NoProfile -File .github/scripts/test-with-postgres-diagnostics.ps1 \
+            -OutputDirectory "${RUNNER_TEMP}/postgres-diagnostics" \
+            -DatabasePath "${EMBEDDED_PG_PATH}" -Target "$target"
+        elif [[ ${RACE_DETECTION} == true ]]; then
           make test-race
         else
           make test
         fi
 
-    - name: Stop I/O sampler (Linux)
-      if: always() && runner.os == 'Linux'
+    # Keep per-test timings so slow tests can be found without Datadog. A
+    # green run keeps only the result events (about 1% of the file); a failed
+    # run keeps the whole file, test output included. A week covers the runs
+    # a CI tuning change compares against.
+    - name: Write gotestsum timings
+      if: success() && inputs.gotestsum-json-file != ''
+      shell: bash
+      env:
+        GOTESTSUM_JSONFILE: ${{ inputs.gotestsum-json-file == 'default' && format('{0}/go-test.json', runner.temp) || inputs.gotestsum-json-file }}
+      run: |
+        set -euo pipefail
+        # grep drops the output events first so jq parses about 2% of the
+        # lines. Test output is JSON-escaped, so it cannot match this pattern.
+        # grep exits 1 when nothing matches, which is not an error here.
+        { grep -E '"Action":"(pass|fail|skip)"' "${GOTESTSUM_JSONFILE}" || [[ $? -eq 1 ]]; } |
+          jq -c '{Package, Test, Action, Elapsed}' > "${RUNNER_TEMP}/go-test-timings.json"
+
+    - name: Upload gotestsum timings
+      if: success() && inputs.gotestsum-json-file != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: go-test-timings-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/go-test-timings.json
+        retention-days: 7
+
+    - name: Upload gotestsum JSON
+      if: always() && !success() && inputs.gotestsum-json-file != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: go-test-json-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        path: ${{ inputs.gotestsum-json-file == 'default' && format('{0}/go-test.json', runner.temp) || inputs.gotestsum-json-file }}
+        if-no-files-found: ignore
+        retention-days: 7
+
+    # Upload steps below use `always() && !success()` instead of
+    # `failure()` so they still run when the job timeout cancels the
+    # test step.
+    - name: Stop samplers
+      if: always() && runner.os != 'Windows'
       shell: bash
       run: |
-        for name in vmstat iostat; do
+        for name in vmstat iostat vm_stat top; do
           pidfile="${RUNNER_TEMP}/${name}.pid"
           [[ -f "${pidfile}" ]] && kill "$(cat "${pidfile}")" 2> /dev/null || true
         done
 
-    - name: Collect PostgreSQL logs (Linux)
-      if: failure() && runner.os == 'Linux'
-      shell: bash
-      env:
-        POSTGRES_VERSION: ${{ inputs.postgres-version }}
-      run: make test-postgres-docker-logs > postgres.log 2>&1
-
     - name: Upload PostgreSQL logs (Linux)
-      if: failure() && runner.os == 'Linux'
+      if: always() && !success() && runner.os == 'Linux'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: postgres-logs-${{ github.job }}
-        path: postgres.log
+        path: ${{ runner.temp }}/postgres.log
 
     - name: Upload I/O samples (Linux)
-      if: failure() && runner.os == 'Linux'
+      if: always() && !success() && runner.os == 'Linux'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: io-samples-${{ github.job }}
@@ -168,10 +305,39 @@ runs:
         if-no-files-found: ignore
         retention-days: 7
 
+    - name: Upload system samples (macOS)
+      if: always() && !success() && runner.os == 'macOS'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: system-samples-${{ github.job }}-${{ runner.os }}
+        path: |
+          ${{ runner.temp }}/vm_stat.log
+          ${{ runner.temp }}/top.log
+        if-no-files-found: ignore
+        retention-days: 7
+
+    - name: Upload heap profiles
+      if: always() && !success()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: heap-profiles-${{ github.job }}-${{ runner.os }}
+        path: ${{ runner.temp }}/heap-*.pprof
+        if-no-files-found: ignore
+        retention-days: 7
+
+    - name: Upload PostgreSQL diagnostics (Windows)
+      if: always() && runner.os == 'Windows' && !success()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: postgres-diagnostics-${{ github.job }}-${{ runner.os }}
+        path: ${{ runner.temp }}/postgres-diagnostics
+        if-no-files-found: ignore
+        retention-days: 7
+
     - name: Upload PostgreSQL logs (Windows/macOS)
-      if: failure() && runner.os != 'Linux'
+      if: always() && !success() && runner.os != 'Linux'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: postgres-logs-${{ github.job }}-${{ runner.os }}
-        path: ${{ inputs.embedded-pg-path }}/data/log
+        path: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}/data/log
         if-no-files-found: ignore

@@ -1,17 +1,14 @@
-import type { FC, ReactNode } from "react";
 import { Button } from "#/components/Button/Button";
 
 type NumberedPageButtonProps = {
 	pageNumber: number;
-	totalPages: number;
 	onClick?: () => void;
 	highlighted?: boolean;
 	disabled?: boolean;
 };
 
-export const NumberedPageButton: FC<NumberedPageButtonProps> = ({
+export const NumberedPageButton: React.FC<NumberedPageButtonProps> = ({
 	pageNumber,
-	totalPages,
 	onClick,
 	highlighted = false,
 	disabled = false,
@@ -19,7 +16,7 @@ export const NumberedPageButton: FC<NumberedPageButtonProps> = ({
 	return (
 		<BasePageButton
 			name="Page button"
-			aria-label={getNumberedButtonLabel(pageNumber, totalPages, highlighted)}
+			aria-label={`Page ${pageNumber}`}
 			onClick={onClick}
 			highlighted={highlighted}
 			disabled={disabled}
@@ -31,10 +28,10 @@ export const NumberedPageButton: FC<NumberedPageButtonProps> = ({
 
 type PlaceholderPageButtonProps = {
 	pagesOmitted: number;
-	children?: ReactNode;
+	children?: React.ReactNode;
 };
 
-export const PlaceholderPageButton: FC<PlaceholderPageButtonProps> = ({
+export const PlaceholderPageButton: React.FC<PlaceholderPageButtonProps> = ({
 	pagesOmitted,
 	children = <>&hellip;</>,
 }) => {
@@ -50,7 +47,7 @@ export const PlaceholderPageButton: FC<PlaceholderPageButtonProps> = ({
 };
 
 type BasePageButtonProps = {
-	children?: ReactNode;
+	children?: React.ReactNode;
 	onClick?: () => void;
 	name: string;
 	"aria-label": string;
@@ -58,7 +55,7 @@ type BasePageButtonProps = {
 	disabled?: boolean;
 };
 
-const BasePageButton: FC<BasePageButtonProps> = ({
+const BasePageButton: React.FC<BasePageButtonProps> = ({
 	children,
 	onClick,
 	name,
@@ -71,6 +68,7 @@ const BasePageButton: FC<BasePageButtonProps> = ({
 			variant={highlighted ? "default" : "outline"}
 			size="icon"
 			aria-label={ariaLabel}
+			aria-current={highlighted ? "page" : undefined}
 			name={name}
 			disabled={disabled}
 			onClick={onClick}
@@ -80,23 +78,3 @@ const BasePageButton: FC<BasePageButtonProps> = ({
 		</Button>
 	);
 };
-
-function getNumberedButtonLabel(
-	page: number,
-	totalPages: number,
-	highlighted: boolean,
-): string {
-	if (highlighted) {
-		return "Current Page";
-	}
-
-	if (page === 1) {
-		return "First Page";
-	}
-
-	if (page === totalPages) {
-		return "Last Page";
-	}
-
-	return `Page ${page}`;
-}

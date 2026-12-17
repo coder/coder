@@ -1,6 +1,7 @@
+import { useCommandState } from "cmdk";
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
-import { type FC, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Organization } from "#/api/typesGenerated";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Avatar } from "#/components/Avatar/Avatar";
@@ -19,8 +20,16 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 
-type OrganizationAutocompleteProps = {
+type OrganizationAutocompleteProps = Pick<
+	React.ComponentProps<"button">,
+	"aria-invalid" | "aria-describedby" | "autoFocus"
+> & {
 	value: Organization | null;
 	onChange: (organization: Organization | null) => void;
 	options: readonly Organization[];
@@ -30,6 +39,11 @@ type OrganizationAutocompleteProps = {
 	labelOrganizations?: readonly Organization[];
 	id?: string;
 	ariaLabel?: string;
+	/**
+	 * Visible label shown before the value. Unless ariaLabel is set, it also
+	 * names the trigger "Label: value", or "Label" when nothing is selected.
+	 */
+	label?: string;
 	required?: boolean;
 	disabled?: boolean;
 	/**
@@ -57,20 +71,26 @@ export const getOrganizationLabel = (
 	return displayName;
 };
 
-export const OrganizationAutocomplete: FC<OrganizationAutocompleteProps> = ({
+export const OrganizationAutocomplete: React.FC<
+	OrganizationAutocompleteProps
+> = ({
 	value,
 	onChange,
 	options,
 	labelOrganizations,
 	id,
 	ariaLabel,
+	label,
 	required,
 	disabled,
 	triggerClassName,
 	optionsTabbable = false,
+	...ariaProps
 }) => {
 	const [open, setOpen] = useState(false);
+	const contentId = useId();
 	const labelContext = labelOrganizations ?? options;
+	const valueLabel = value ? getOrganizationLabel(value, labelContext) : "";
 
 	// GetOrganizations has no ORDER BY, so the caller needs a stable order.
 	const sortedOptions = options.toSorted((a, b) => {
@@ -85,11 +105,17 @@ export const OrganizationAutocomplete: FC<OrganizationAutocompleteProps> = ({
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
 				<Button
+					{...ariaProps}
 					id={id}
-					aria-label={ariaLabel}
+					role="combobox"
+					aria-label={
+						ariaLabel ??
+						(label && valueLabel ? `${label}: ${valueLabel}` : label)
+					}
 					variant="outline"
 					disabled={disabled}
 					aria-expanded={open}
+					aria-controls={contentId}
 					aria-required={required}
 					data-testid="organization-autocomplete"
 					className={cn(
@@ -97,6 +123,9 @@ export const OrganizationAutocomplete: FC<OrganizationAutocompleteProps> = ({
 						triggerClassName,
 					)}
 				>
+					{label && (
+						<span className="shrink-0 text-content-secondary">{label}:</span>
+					)}
 					{value ? (
 						<>
 							<Avatar
@@ -104,12 +133,10 @@ export const OrganizationAutocomplete: FC<OrganizationAutocompleteProps> = ({
 								src={value.icon}
 								fallback={value.display_name}
 							/>
-							<span className="truncate">
-								{getOrganizationLabel(value, labelContext)}
-							</span>
+							<span className="truncate">{valueLabel}</span>
 						</>
 					) : (
-						<span className="text-content-secondary">
+						<span className="truncate text-content-secondary">
 							Select an organization{required ? "…" : " (optional)"}
 						</span>
 					)}
@@ -117,42 +144,106 @@ export const OrganizationAutocomplete: FC<OrganizationAutocompleteProps> = ({
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent
+				id={contentId}
 				align="start"
 				className="w-(--radix-popover-trigger-width) p-0"
 			>
-				<Command loop>
+				<Command loop label="Find organization">
 					<CommandInput placeholder="Find organization…" />
 					<CommandList>
 						<CommandEmpty>No organizations found.</CommandEmpty>
 						<CommandGroup>
 							{sortedOptions.map((org) => (
-								<CommandItem
+								<OrganizationOption
 									key={org.id}
-									value={`${org.display_name} ${org.name}`}
+									organization={org}
+									label={getOrganizationLabel(org, labelContext)}
+									isSelected={value?.id === org.id}
 									onSelect={() => {
 										onChange(org);
 										setOpen(false);
 									}}
-									tabIndex={optionsTabbable ? 0 : undefined}
-								>
-									<Avatar
-										size="sm"
-										src={org.icon}
-										fallback={org.display_name}
-									/>
-									<span className="truncate">
-										{getOrganizationLabel(org, labelContext)}
-									</span>
-									{value?.id === org.id && (
-										<CheckIcon className="ml-auto size-icon-sm shrink-0" />
-									)}
-								</CommandItem>
+									tabbable={optionsTabbable}
+								/>
 							))}
 						</CommandGroup>
 					</CommandList>
 				</Command>
 			</PopoverContent>
 		</Popover>
+	);
+};
+
+type OrganizationOptionProps = {
+	organization: Organization;
+	label: string;
+	isSelected: boolean;
+	onSelect: () => void;
+	tabbable: boolean;
+};
+
+const OrganizationOption: React.FC<OrganizationOptionProps> = ({
+	organization,
+	label,
+	isSelected,
+	onSelect,
+	tabbable,
+}) => {
+	const value = `${organization.display_name} ${organization.name}`;
+	const isHighlighted = useCommandState((state) => state.value === value);
+	const labelRef = useRef<HTMLSpanElement>(null);
+	const [isTooltipOpen, setIsTooltipOpen] = useState(false);
+	const isLabelTruncated = () => {
+		const span = labelRef.current;
+		return span !== null && span.scrollWidth > span.clientWidth;
+	};
+
+	// The search input keeps focus unless options are tabbable, so the
+	// tooltip also follows the cmdk highlight from the arrow keys. The
+	// observer catches the popover settling to its final width.
+	useLayoutEffect(() => {
+		const span = labelRef.current;
+		if (!isHighlighted || span === null) {
+			setIsTooltipOpen(false);
+			return;
+		}
+		const updateTooltip = () =>
+			setIsTooltipOpen(span.scrollWidth > span.clientWidth);
+		updateTooltip();
+		const observer = new ResizeObserver(updateTooltip);
+		observer.observe(span);
+		return () => observer.disconnect();
+	}, [isHighlighted]);
+
+	return (
+		<Tooltip
+			open={isTooltipOpen}
+			// Hover and focus requests only open a truncated label. Escape reaches
+			// the tooltip before the popover, so the next Escape closes the popover.
+			onOpenChange={(open) => setIsTooltipOpen(open && isLabelTruncated())}
+		>
+			<TooltipTrigger asChild>
+				<CommandItem
+					value={value}
+					aria-selected={isSelected}
+					onSelect={onSelect}
+					tabIndex={tabbable ? 0 : undefined}
+				>
+					<Avatar
+						size="sm"
+						src={organization.icon}
+						fallback={organization.display_name}
+					/>
+					<span ref={labelRef} className="truncate">
+						{label}
+					</span>
+					{isSelected && (
+						<CheckIcon className="ml-auto size-icon-sm shrink-0 text-content-primary" />
+					)}
+				</CommandItem>
+			</TooltipTrigger>
+			<TooltipContent className="max-w-65">{label}</TooltipContent>
+		</Tooltip>
 	);
 };
 
@@ -163,7 +254,7 @@ type OrganizationValueProps = {
 	className?: string;
 };
 
-const OrganizationValue: FC<OrganizationValueProps> = ({
+const OrganizationValue: React.FC<OrganizationValueProps> = ({
 	organization,
 	labelOrganizations,
 	id,
@@ -179,7 +270,7 @@ const OrganizationValue: FC<OrganizationValueProps> = ({
 			role="group"
 			aria-label={`Organization ${label}`}
 			className={cn(
-				"flex h-10 items-center gap-2 rounded-md border border-solid border-border px-3 py-2 text-sm text-content-primary",
+				"flex h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm text-content-primary",
 				className,
 			)}
 		>
@@ -203,6 +294,11 @@ type OrganizationFieldProps = {
 	disabled?: boolean;
 	label?: string;
 	showLabel?: boolean;
+	/**
+	 * `above` renders a `<Label>` above the field. `inline` renders the label
+	 * inside the trigger as `Label: value`, for toolbar filters.
+	 */
+	labelPosition?: "above" | "inline";
 	showSingleOrganization?: boolean;
 	readOnly?: boolean;
 	triggerClassName?: string;
@@ -210,7 +306,7 @@ type OrganizationFieldProps = {
 	required?: boolean;
 };
 
-export const OrganizationField: FC<OrganizationFieldProps> = ({
+export const OrganizationField: React.FC<OrganizationFieldProps> = ({
 	id,
 	organization,
 	organizations,
@@ -220,6 +316,7 @@ export const OrganizationField: FC<OrganizationFieldProps> = ({
 	disabled,
 	label = "Organization",
 	showLabel = true,
+	labelPosition = "above",
 	showSingleOrganization = false,
 	readOnly = false,
 	triggerClassName,
@@ -246,7 +343,7 @@ export const OrganizationField: FC<OrganizationFieldProps> = ({
 
 	return (
 		<div className={cn("flex w-72 flex-col gap-1.5", className)}>
-			{showLabel && (
+			{showLabel && labelPosition === "above" && (
 				<Label
 					htmlFor={id}
 					className="flex items-center gap-1 leading-6 text-content-primary"
@@ -263,7 +360,13 @@ export const OrganizationField: FC<OrganizationFieldProps> = ({
 			) : (
 				<OrganizationAutocomplete
 					id={id}
-					ariaLabel={`${label} ${organizationLabel}`}
+					ariaLabel={
+						// Inline mode lets OrganizationAutocomplete name it "Label: value".
+						labelPosition === "inline"
+							? undefined
+							: `${label} ${organizationLabel}`
+					}
+					label={labelPosition === "inline" ? label : undefined}
 					value={organization}
 					onChange={(org) => {
 						if (org) {

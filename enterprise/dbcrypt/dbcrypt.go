@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/sqlc-dev/pqtype"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
@@ -193,6 +195,18 @@ func (db *dbCrypt) UpdateUserLink(ctx context.Context, params database.UpdateUse
 	return link, nil
 }
 
+// decryptExternalAuthLink decrypts the OAuth tokens and extra payload of a
+// link in place.
+func (db *dbCrypt) decryptExternalAuthLink(link *database.ExternalAuthLink) error {
+	if err := db.decryptField(&link.OAuthAccessToken, link.OAuthAccessTokenKeyID); err != nil {
+		return err
+	}
+	if err := db.decryptField(&link.OAuthRefreshToken, link.OAuthRefreshTokenKeyID); err != nil {
+		return err
+	}
+	return db.decryptExtra(&link.OAuthExtra, link.OAuthExtraKeyID)
+}
+
 func (db *dbCrypt) InsertExternalAuthLink(ctx context.Context, params database.InsertExternalAuthLinkParams) (database.ExternalAuthLink, error) {
 	if err := db.encryptField(&params.OAuthAccessToken, &params.OAuthAccessTokenKeyID); err != nil {
 		return database.ExternalAuthLink{}, err
@@ -200,14 +214,14 @@ func (db *dbCrypt) InsertExternalAuthLink(ctx context.Context, params database.I
 	if err := db.encryptField(&params.OAuthRefreshToken, &params.OAuthRefreshTokenKeyID); err != nil {
 		return database.ExternalAuthLink{}, err
 	}
+	if err := db.encryptExtra(&params.OAuthExtra, &params.OAuthExtraKeyID); err != nil {
+		return database.ExternalAuthLink{}, err
+	}
 	link, err := db.Store.InsertExternalAuthLink(ctx, params)
 	if err != nil {
 		return database.ExternalAuthLink{}, err
 	}
-	if err := db.decryptField(&link.OAuthAccessToken, link.OAuthAccessTokenKeyID); err != nil {
-		return database.ExternalAuthLink{}, err
-	}
-	if err := db.decryptField(&link.OAuthRefreshToken, link.OAuthRefreshTokenKeyID); err != nil {
+	if err := db.decryptExternalAuthLink(&link); err != nil {
 		return database.ExternalAuthLink{}, err
 	}
 	return link, nil
@@ -218,10 +232,7 @@ func (db *dbCrypt) GetExternalAuthLink(ctx context.Context, params database.GetE
 	if err != nil {
 		return database.ExternalAuthLink{}, err
 	}
-	if err := db.decryptField(&link.OAuthAccessToken, link.OAuthAccessTokenKeyID); err != nil {
-		return database.ExternalAuthLink{}, err
-	}
-	if err := db.decryptField(&link.OAuthRefreshToken, link.OAuthRefreshTokenKeyID); err != nil {
+	if err := db.decryptExternalAuthLink(&link); err != nil {
 		return database.ExternalAuthLink{}, err
 	}
 	return link, nil
@@ -233,10 +244,7 @@ func (db *dbCrypt) GetExternalAuthLinksByUserID(ctx context.Context, userID uuid
 		return nil, err
 	}
 	for idx := range links {
-		if err := db.decryptField(&links[idx].OAuthAccessToken, links[idx].OAuthAccessTokenKeyID); err != nil {
-			return nil, err
-		}
-		if err := db.decryptField(&links[idx].OAuthRefreshToken, links[idx].OAuthRefreshTokenKeyID); err != nil {
+		if err := db.decryptExternalAuthLink(&links[idx]); err != nil {
 			return nil, err
 		}
 	}
@@ -248,10 +256,7 @@ func (db *dbCrypt) AcquireExternalAuthLinkRefreshLease(ctx context.Context, para
 	if err != nil {
 		return database.ExternalAuthLink{}, err
 	}
-	if err := db.decryptField(&link.OAuthAccessToken, link.OAuthAccessTokenKeyID); err != nil {
-		return database.ExternalAuthLink{}, err
-	}
-	if err := db.decryptField(&link.OAuthRefreshToken, link.OAuthRefreshTokenKeyID); err != nil {
+	if err := db.decryptExternalAuthLink(&link); err != nil {
 		return database.ExternalAuthLink{}, err
 	}
 	return link, nil
@@ -264,14 +269,14 @@ func (db *dbCrypt) UpdateExternalAuthLink(ctx context.Context, params database.U
 	if err := db.encryptField(&params.OAuthRefreshToken, &params.OAuthRefreshTokenKeyID); err != nil {
 		return database.ExternalAuthLink{}, err
 	}
+	if err := db.encryptExtra(&params.OAuthExtra, &params.OAuthExtraKeyID); err != nil {
+		return database.ExternalAuthLink{}, err
+	}
 	link, err := db.Store.UpdateExternalAuthLink(ctx, params)
 	if err != nil {
 		return database.ExternalAuthLink{}, err
 	}
-	if err := db.decryptField(&link.OAuthAccessToken, link.OAuthAccessTokenKeyID); err != nil {
-		return database.ExternalAuthLink{}, err
-	}
-	if err := db.decryptField(&link.OAuthRefreshToken, link.OAuthRefreshTokenKeyID); err != nil {
+	if err := db.decryptExternalAuthLink(&link); err != nil {
 		return database.ExternalAuthLink{}, err
 	}
 	return link, nil
@@ -648,6 +653,44 @@ func (db *dbCrypt) UpdateEncryptedUserAIProviderKey(ctx context.Context, params 
 	return key, nil
 }
 
+func (db *dbCrypt) InsertChatAutomationWebhookSecret(ctx context.Context, params database.InsertChatAutomationWebhookSecretParams) error {
+	if err := db.encryptField(&params.Secret, &params.SecretKeyID); err != nil {
+		return err
+	}
+	return db.Store.InsertChatAutomationWebhookSecret(ctx, params)
+}
+
+func (db *dbCrypt) GetChatAutomationWebhookSecret(ctx context.Context, automationID uuid.UUID) (database.ChatAutomationWebhookSecret, error) {
+	secret, err := db.Store.GetChatAutomationWebhookSecret(ctx, automationID)
+	if err != nil {
+		return database.ChatAutomationWebhookSecret{}, err
+	}
+	if err := db.decryptField(&secret.Secret, secret.SecretKeyID); err != nil {
+		return database.ChatAutomationWebhookSecret{}, err
+	}
+	return secret, nil
+}
+
+func (db *dbCrypt) GetChatAutomationWebhookSecrets(ctx context.Context) ([]database.ChatAutomationWebhookSecret, error) {
+	secrets, err := db.Store.GetChatAutomationWebhookSecrets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range secrets {
+		if err := db.decryptField(&secrets[i].Secret, secrets[i].SecretKeyID); err != nil {
+			return nil, err
+		}
+	}
+	return secrets, nil
+}
+
+func (db *dbCrypt) UpdateEncryptedChatAutomationWebhookSecret(ctx context.Context, params database.UpdateEncryptedChatAutomationWebhookSecretParams) error {
+	if err := db.encryptField(&params.Secret, &params.SecretKeyID); err != nil {
+		return err
+	}
+	return db.Store.UpdateEncryptedChatAutomationWebhookSecret(ctx, params)
+}
+
 // decryptMCPServerConfig decrypts all encrypted fields on a
 // single MCPServerConfig in place.
 func (db *dbCrypt) decryptMCPServerConfig(cfg *database.MCPServerConfig) error {
@@ -657,7 +700,10 @@ func (db *dbCrypt) decryptMCPServerConfig(cfg *database.MCPServerConfig) error {
 	if err := db.decryptField(&cfg.APIKeyValue, cfg.APIKeyValueKeyID); err != nil {
 		return err
 	}
-	return db.decryptField(&cfg.CustomHeaders, cfg.CustomHeadersKeyID)
+	if err := db.decryptField(&cfg.CustomHeaders, cfg.CustomHeadersKeyID); err != nil {
+		return err
+	}
+	return db.decryptField(&cfg.SigningSecret, cfg.SigningSecretKeyID)
 }
 
 // decryptMCPServerUserToken decrypts all encrypted fields on a
@@ -832,6 +878,11 @@ func (db *dbCrypt) InsertMCPServerConfig(ctx context.Context, params database.In
 	} else if err := db.encryptField(&params.CustomHeaders, &params.CustomHeadersKeyID); err != nil {
 		return database.MCPServerConfig{}, err
 	}
+	if strings.TrimSpace(params.SigningSecret) == "" {
+		params.SigningSecretKeyID = sql.NullString{}
+	} else if err := db.encryptField(&params.SigningSecret, &params.SigningSecretKeyID); err != nil {
+		return database.MCPServerConfig{}, err
+	}
 
 	cfg, err := db.Store.InsertMCPServerConfig(ctx, params)
 	if err != nil {
@@ -857,6 +908,11 @@ func (db *dbCrypt) UpdateMCPServerConfig(ctx context.Context, params database.Up
 	if strings.TrimSpace(params.CustomHeaders) == "" {
 		params.CustomHeadersKeyID = sql.NullString{}
 	} else if err := db.encryptField(&params.CustomHeaders, &params.CustomHeadersKeyID); err != nil {
+		return database.MCPServerConfig{}, err
+	}
+	if strings.TrimSpace(params.SigningSecret) == "" {
+		params.SigningSecretKeyID = sql.NullString{}
+	} else if err := db.encryptField(&params.SigningSecret, &params.SigningSecretKeyID); err != nil {
 		return database.MCPServerConfig{}, err
 	}
 
@@ -912,6 +968,73 @@ func (db *dbCrypt) UpdateMCPServerUserTokenFromRefresh(ctx context.Context, para
 		return database.MCPServerUserToken{}, err
 	}
 	return tok, nil
+}
+
+// decryptChatMCPServer decrypts the headers of a single ChatMCPServer in
+// place.
+func (db *dbCrypt) decryptChatMCPServer(server *database.ChatMCPServer) error {
+	return db.decryptField(&server.Headers, server.HeadersKeyID)
+}
+
+// encryptChatMCPServerHeaders encrypts a headers JSON object in place. An
+// empty object is not a secret, so it is stored as plaintext "{}" with a NULL
+// key ID and stays out of key rotation.
+func (db *dbCrypt) encryptChatMCPServerHeaders(headers *string, keyID *sql.NullString) error {
+	trimmed := strings.TrimSpace(*headers)
+	if trimmed == "" || trimmed == "{}" {
+		*headers = "{}"
+		*keyID = sql.NullString{}
+		return nil
+	}
+	return db.encryptField(headers, keyID)
+}
+
+func (db *dbCrypt) GetChatMCPServersByChatID(ctx context.Context, chatID uuid.UUID) ([]database.ChatMCPServer, error) {
+	servers, err := db.Store.GetChatMCPServersByChatID(ctx, chatID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range servers {
+		if err := db.decryptChatMCPServer(&servers[i]); err != nil {
+			return nil, err
+		}
+	}
+	return servers, nil
+}
+
+func (db *dbCrypt) GetChatMCPServersByChatOwnerID(ctx context.Context, ownerID uuid.UUID) ([]database.ChatMCPServer, error) {
+	servers, err := db.Store.GetChatMCPServersByChatOwnerID(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range servers {
+		if err := db.decryptChatMCPServer(&servers[i]); err != nil {
+			return nil, err
+		}
+	}
+	return servers, nil
+}
+
+func (db *dbCrypt) UpsertChatMCPServer(ctx context.Context, params database.UpsertChatMCPServerParams) (database.ChatMCPServer, error) {
+	if err := db.encryptChatMCPServerHeaders(&params.Headers, &params.HeadersKeyID); err != nil {
+		return database.ChatMCPServer{}, err
+	}
+
+	server, err := db.Store.UpsertChatMCPServer(ctx, params)
+	if err != nil {
+		return database.ChatMCPServer{}, err
+	}
+	if err := db.decryptChatMCPServer(&server); err != nil {
+		return database.ChatMCPServer{}, err
+	}
+	return server, nil
+}
+
+func (db *dbCrypt) UpdateEncryptedChatMCPServerHeaders(ctx context.Context, params database.UpdateEncryptedChatMCPServerHeadersParams) error {
+	if err := db.encryptChatMCPServerHeaders(&params.Headers, &params.HeadersKeyID); err != nil {
+		return err
+	}
+	return db.Store.UpdateEncryptedChatMCPServerHeaders(ctx, params)
 }
 
 func (db *dbCrypt) CreateUserSecret(ctx context.Context, params database.CreateUserSecretParams) (database.UserSecret, error) {
@@ -975,6 +1098,65 @@ func (db *dbCrypt) UpdateUserSecretByUserIDAndName(ctx context.Context, arg data
 	}
 	if err := db.decryptField(&secret.Value, secret.ValueKeyID); err != nil {
 		return database.UserSecret{}, err
+	}
+	return secret, nil
+}
+
+func (db *dbCrypt) decryptWorkspaceSecrets(secrets []database.WorkspaceSecret) error {
+	for i := range secrets {
+		if err := db.decryptField(&secrets[i].Value.String, secrets[i].ValueKeyID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (db *dbCrypt) InsertWorkspaceSecret(ctx context.Context, params database.InsertWorkspaceSecretParams) (database.WorkspaceSecret, error) {
+	if err := db.encryptField(&params.Value.String, &params.ValueKeyID); err != nil {
+		return database.WorkspaceSecret{}, err
+	}
+	secret, err := db.Store.InsertWorkspaceSecret(ctx, params)
+	if err != nil {
+		return database.WorkspaceSecret{}, err
+	}
+	if err := db.decryptField(&secret.Value.String, secret.ValueKeyID); err != nil {
+		return database.WorkspaceSecret{}, err
+	}
+	return secret, nil
+}
+
+func (db *dbCrypt) ListActiveWorkspaceSecrets(ctx context.Context, workspaceBuildID uuid.UUID) ([]database.WorkspaceSecret, error) {
+	secrets, err := db.Store.ListActiveWorkspaceSecrets(ctx, workspaceBuildID)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.decryptWorkspaceSecrets(secrets); err != nil {
+		return nil, err
+	}
+	return secrets, nil
+}
+
+func (db *dbCrypt) GetWorkspaceSecrets(ctx context.Context, arg database.GetWorkspaceSecretsParams) ([]database.WorkspaceSecret, error) {
+	secrets, err := db.Store.GetWorkspaceSecrets(ctx, arg)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.decryptWorkspaceSecrets(secrets); err != nil {
+		return nil, err
+	}
+	return secrets, nil
+}
+
+func (db *dbCrypt) UpdateEncryptedWorkspaceSecretValue(ctx context.Context, params database.UpdateEncryptedWorkspaceSecretValueParams) (database.WorkspaceSecret, error) {
+	if err := db.encryptField(&params.Value.String, &params.ValueKeyID); err != nil {
+		return database.WorkspaceSecret{}, err
+	}
+	secret, err := db.Store.UpdateEncryptedWorkspaceSecretValue(ctx, params)
+	if err != nil {
+		return database.WorkspaceSecret{}, err
+	}
+	if err := db.decryptField(&secret.Value.String, secret.ValueKeyID); err != nil {
+		return database.WorkspaceSecret{}, err
 	}
 	return secret, nil
 }
@@ -1064,7 +1246,7 @@ func (db *dbCrypt) decryptField(field *string, digest sql.NullString) error {
 	if err != nil {
 		// If it's not valid base64, we should complain loudly.
 		return &DecryptFailedError{
-			Inner: xerrors.Errorf("malformed encrypted field %q: %w", *field, err),
+			Inner: xerrors.Errorf("malformed encrypted field: %w", err),
 		}
 	}
 	decrypted, err := key.Decrypt(data)
@@ -1072,6 +1254,68 @@ func (db *dbCrypt) decryptField(field *string, digest sql.NullString) error {
 		return &DecryptFailedError{Inner: err}
 	}
 	*field = string(decrypted)
+	return nil
+}
+
+// extraHasContent reports whether a jsonb payload is anything other than a
+// JSON null or an empty object.
+func extraHasContent(extra pqtype.NullRawMessage) bool {
+	if !extra.Valid || len(extra.RawMessage) == 0 {
+		return false
+	}
+	payload := string(extra.RawMessage)
+	return payload != "null" && payload != "{}"
+}
+
+// encryptExtra encrypts a jsonb payload in place. The ciphertext is stored as
+// a JSON-encoded string so the column keeps its jsonb type; the digest column
+// marks the value as encrypted. JSON nulls and empty objects are stored
+// as-is.
+func (db *dbCrypt) encryptExtra(extra *pqtype.NullRawMessage, digest *sql.NullString) error {
+	if db.ciphers == nil || db.primaryCipherDigest == "" {
+		return nil
+	}
+	if extra == nil || digest == nil {
+		return xerrors.Errorf("developer error: encryptExtra called with nil argument")
+	}
+	if !extraHasContent(*extra) {
+		return nil
+	}
+	payload := string(extra.RawMessage)
+	if err := db.encryptField(&payload, digest); err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return xerrors.Errorf("marshal encrypted extra: %w", err)
+	}
+	extra.RawMessage = encoded
+	return nil
+}
+
+// decryptExtra reverses encryptExtra. A NULL digest means the value was
+// stored in plaintext and is returned as-is.
+func (db *dbCrypt) decryptExtra(extra *pqtype.NullRawMessage, digest sql.NullString) error {
+	if extra == nil {
+		return xerrors.Errorf("developer error: decryptExtra called with nil extra")
+	}
+	if !digest.Valid || digest.String == "" {
+		// This field is not encrypted.
+		return nil
+	}
+	if !extra.Valid {
+		return nil
+	}
+	var payload string
+	if err := json.Unmarshal(extra.RawMessage, &payload); err != nil {
+		return &DecryptFailedError{
+			Inner: xerrors.Errorf("malformed encrypted extra: %w", err),
+		}
+	}
+	if err := db.decryptField(&payload, digest); err != nil {
+		return err
+	}
+	extra.RawMessage = json.RawMessage(payload)
 	return nil
 }
 

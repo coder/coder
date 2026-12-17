@@ -27,19 +27,21 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"storj.io/drpc"
+	"storj.io/drpc/drpcerr"
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogjson"
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
 	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	agplaiseats "github.com/coder/coder/v2/coderd/aiseats"
 	"github.com/coder/coder/v2/coderd/apikey"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
@@ -49,8 +51,10 @@ import (
 	codermcp "github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
+	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/testutil"
@@ -62,11 +66,29 @@ var requiredExperiments = []codersdk.Experiment{
 	codersdk.ExperimentMCPServerHTTP,
 }
 
+// testAccessURL is the access URL given to servers whose tests check OAuth2
+// token audiences.
+const testAccessURL = "https://coder.example.com"
+
+// oauth2Token returns an OAuth2 provider app token for apiKey with the given
+// audience. An empty audience means the token has none.
+func oauth2Token(apiKey database.APIKey, audience string) database.OAuth2ProviderAppToken {
+	return database.OAuth2ProviderAppToken{
+		ID:       uuid.New(),
+		APIKeyID: apiKey.ID,
+		Audience: sql.NullString{String: audience, Valid: audience != ""},
+	}
+}
+
 // TestAuthorization validates the authorization logic.
 // No other tests are explicitly defined in this package because aibridgedserver is
 // tested via integration tests in the aibridged package (see aibridged/aibridged_integration_test.go).
 func TestAuthorization(t *testing.T) {
 	t.Parallel()
+
+	// A valid request without a workspace resolves to the Everyone group of
+	// this organization.
+	everyoneOrgID := uuid.New()
 
 	cases := []struct {
 		name string
@@ -102,6 +124,27 @@ func TestAuthorization(t *testing.T) {
 			expectedErr: aibridgedserver.ErrInvalidKey,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				apiKey.HashedSecret = []byte("differentsecret")
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			// The secret is checked first: the OAuth2 token is never looked up.
+			name:        "invalid key secret on OAuth2 key",
+			expectedErr: aibridgedserver.ErrInvalidKey,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.HashedSecret = []byte("differentsecret")
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), gomock.Any()).Times(0)
+			},
+		},
+		{
+			// The secret is checked before the key's scopes.
+			name:        "invalid key secret on application connect key",
+			expectedErr: aibridgedserver.ErrInvalidKey,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.HashedSecret = []byte("differentsecret")
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 			},
 		},
@@ -154,6 +197,70 @@ func TestAuthorization(t *testing.T) {
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
+			// user:read_personal keys are accepted (documented setup).
+			name: "user:read_personal key",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserReadPersonal}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
+			name:        "application connect key",
+			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			// Matching is on the normalized URI, so case and a trailing slash
+			// don't matter.
+			name: "OAuth2 token for the deployment",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, "HTTPS://Coder.Example.com/"), nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
+			// Tokens without an audience are accepted, as on other routes.
+			name: "OAuth2 token without audience",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, ""), nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
+			name:        "OAuth2 token for another resource",
+			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, testAccessURL+"/api/experimental/mcp/http"), nil)
+			},
+		},
+		{
+			name:        "OAuth2 key without token",
+			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(database.OAuth2ProviderAppToken{}, sql.ErrNoRows)
 			},
 		},
 	}
@@ -216,7 +323,7 @@ func TestAuthorization(t *testing.T) {
 			srv, err := aibridgedserver.NewServer(t.Context(), aibridgedserver.Options{
 				Store:         db,
 				AISeatTracker: agplaiseats.Noop{},
-				AccessURL:     "/",
+				AccessURL:     testAccessURL,
 				GatewayCfg:    codersdk.AIBridgeConfig{},
 				Experiments:   requiredExperiments,
 				Logger:        logger,
@@ -229,11 +336,15 @@ func TestAuthorization(t *testing.T) {
 			if tc.expectedErr != nil {
 				require.Error(t, err)
 				require.ErrorIs(t, err, tc.expectedErr)
+				require.Zero(t, drpcerr.Code(err), "a rejection must not be marked internal")
 			} else {
 				expected := proto.IsAuthorizedResponse{
-					OwnerId:  user.ID.String(),
-					ApiKeyId: keyID,
-					Username: user.Username,
+					OwnerId:            user.ID.String(),
+					ApiKeyId:           keyID,
+					Username:           user.Username,
+					Email:              user.Email,
+					OrganizationId:     everyoneOrgID.String(),
+					OrganizationSource: string(database.AibridgeInterceptionOrganizationSourceEffectiveGroup),
 				}
 				require.NoError(t, err)
 				require.Equal(t, &expected, resp)
@@ -249,6 +360,10 @@ func TestAuthorization(t *testing.T) {
 func TestAuthorization_Delegated(t *testing.T) {
 	t.Parallel()
 
+	// A valid delegated request resolves to the Everyone group of this
+	// organization, as delegated requests carry no workspace.
+	everyoneOrgID := uuid.New()
+
 	cases := []struct {
 		name        string
 		mocksFn     func(db *dbmock.MockStore, apiKey database.APIKey, user database.User)
@@ -260,6 +375,7 @@ func TestAuthorization_Delegated(t *testing.T) {
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
 			},
 		},
 		{
@@ -294,6 +410,7 @@ func TestAuthorization_Delegated(t *testing.T) {
 				apiKey.HashedSecret = []byte("not-the-real-hash")
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
 			},
 		},
 		{
@@ -341,6 +458,25 @@ func TestAuthorization_Delegated(t *testing.T) {
 				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
 			},
 		},
+		{
+			// Delegated requests get the same key checks as direct ones.
+			name:        "application connect key",
+			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			name:        "OAuth2 token for another resource",
+			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, "https://other.example.com"), nil)
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -386,7 +522,7 @@ func TestAuthorization_Delegated(t *testing.T) {
 			srv, err := aibridgedserver.NewServer(t.Context(), aibridgedserver.Options{
 				Store:         db,
 				AISeatTracker: agplaiseats.Noop{},
-				AccessURL:     "/",
+				AccessURL:     testAccessURL,
 				GatewayCfg:    codersdk.AIBridgeConfig{},
 				Experiments:   requiredExperiments,
 				Logger:        logger,
@@ -404,14 +540,728 @@ func TestAuthorization_Delegated(t *testing.T) {
 			if tc.expectedErr != nil {
 				require.Error(t, err)
 				require.ErrorIs(t, err, tc.expectedErr)
+				require.Zero(t, drpcerr.Code(err), "a rejection must not be marked internal")
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, &proto.IsAuthorizedResponse{
-				OwnerId:  user.ID.String(),
-				ApiKeyId: keyID,
-				Username: user.Username,
+				OwnerId:            user.ID.String(),
+				ApiKeyId:           keyID,
+				Username:           user.Username,
+				Email:              user.Email,
+				OrganizationId:     everyoneOrgID.String(),
+				OrganizationSource: string(database.AibridgeInterceptionOrganizationSourceEffectiveGroup),
 			}, resp)
+		})
+	}
+}
+
+func TestAuthorization_WorkspaceAttribution(t *testing.T) {
+	t.Parallel()
+
+	// workspaceAttribution is lookup-free: it parses the workspace UUID from the
+	// strict server-minted token name and validates the embedded owner against
+	// key.UserID without touching the database. Only an attributed workspace
+	// is looked up, to resolve its organization.
+	tests := []struct {
+		name      string
+		configure func(key *database.APIKey, user database.User, workspaceID uuid.UUID)
+		wantErr   error
+		wantWsID  bool // expect resp.GetWorkspaceId() == workspaceID.String()
+	}{
+		{
+			name: "valid",
+			configure: func(key *database.APIKey, user database.User, workspaceID uuid.UUID) {
+				key.TokenName = fmt.Sprintf("%s_%s_session_token", user.ID, workspaceID)
+			},
+			wantWsID: true,
+		},
+		{
+			// LoginType == Token must never yield workspace attribution even when
+			// the token name matches the strict pattern.
+			name: "personal token spoof",
+			configure: func(key *database.APIKey, user database.User, workspaceID uuid.UUID) {
+				key.LoginType = database.LoginTypeToken
+				key.TokenName = fmt.Sprintf("%s_%s_session_token", user.ID, workspaceID)
+			},
+		},
+		{
+			// A token name that matches the suffix but not the strict UUID-pair
+			// prefix must not be attributed to any workspace.
+			name: "chatd lookalike",
+			configure: func(key *database.APIKey, user database.User, _ uuid.UUID) {
+				key.TokenName = fmt.Sprintf("chatd_%s_session_token", user.ID)
+			},
+		},
+		{
+			// An extra word between the UUIDs does not match the strict pattern.
+			name: "oauth lookalike",
+			configure: func(key *database.APIKey, user database.User, workspaceID uuid.UUID) {
+				key.TokenName = fmt.Sprintf("%s_%s_oauth_session_token", user.ID, workspaceID)
+			},
+		},
+		{
+			// The embedded owner UUID in the token name differs from key.UserID.
+			// Fail closed: return ErrWorkspaceAttribution.
+			name: "embedded owner mismatch",
+			configure: func(key *database.APIKey, _ database.User, workspaceID uuid.UUID) {
+				key.TokenName = fmt.Sprintf("%s_%s_session_token", uuid.New(), workspaceID)
+			},
+			wantErr: aibridgedserver.ErrWorkspaceAttribution,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := gomock.NewController(t)
+			db := dbmock.NewMockStore(ctrl)
+			now := dbtime.Now()
+			user := database.User{ID: uuid.New(), Username: "test", Status: database.UserStatusActive, LoginType: database.LoginTypePassword}
+			workspaceID := uuid.New()
+			keyID, err := cryptorand.String(10)
+			require.NoError(t, err)
+			secret, hashedSecret, err := apikey.GenerateSecret(22)
+			require.NoError(t, err)
+			key := database.APIKey{ID: keyID, UserID: user.ID, HashedSecret: hashedSecret, ExpiresAt: now.Add(time.Hour), LoginType: database.LoginTypePassword}
+			tt.configure(&key, user, workspaceID)
+
+			db.EXPECT().GetAPIKeyByID(gomock.Any(), key.ID).Return(key, nil)
+			db.EXPECT().GetUserByID(gomock.Any(), user.ID).Return(user, nil)
+			// Attributed requests resolve the workspace's organization.
+			// Unattributed requests make no workspace lookups and resolve the
+			// organization of the site-wide effective group instead.
+			orgID := uuid.New()
+			if tt.wantWsID {
+				db.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID, OrganizationID: orgID}, nil)
+				db.EXPECT().GetOrganizationsByUserID(gomock.Any(), gomock.Any()).Return([]database.Organization{{ID: orgID}}, nil)
+			} else if tt.wantErr == nil {
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, orgID)
+			}
+
+			srv, err := aibridgedserver.NewServer(t.Context(), aibridgedserver.Options{
+				Store: db, AISeatTracker: agplaiseats.Noop{}, AccessURL: "/",
+				GatewayCfg: codersdk.AIBridgeConfig{}, Experiments: requiredExperiments,
+				Logger: testutil.Logger(t), Clock: quartz.NewReal(),
+			})
+			require.NoError(t, err)
+
+			resp, err := srv.IsAuthorized(t.Context(), &proto.IsAuthorizedRequest{Key: key.ID + "-" + secret})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.Zero(t, drpcerr.Code(err), "a rejection must not be marked internal")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, orgID.String(), resp.GetOrganizationId())
+			if tt.wantWsID {
+				require.Equal(t, workspaceID.String(), resp.GetWorkspaceId())
+				require.Equal(t, string(database.AibridgeInterceptionOrganizationSourceWorkspace), resp.GetOrganizationSource())
+			} else {
+				require.Empty(t, resp.GetWorkspaceId())
+				require.Equal(t, string(database.AibridgeInterceptionOrganizationSourceEffectiveGroup), resp.GetOrganizationSource())
+			}
+		})
+	}
+}
+
+// TestAuthorization_InternalErrors verifies which IsAuthorized errors are
+// marked as internal. A failure of coderd, such as a database error, carries
+// proto.ErrCodeInternal so the gateway answers 500. A rejected request carries
+// no code, so the gateway answers 403.
+func TestAuthorization_InternalErrors(t *testing.T) {
+	t.Parallel()
+
+	errDB := xerrors.New("connection refused")
+
+	// identity is the request's API key and user, and the workspace or
+	// organization it names.
+	type identity struct {
+		key         database.APIKey
+		user        database.User
+		workspaceID uuid.UUID
+		orgID       uuid.UUID
+	}
+	// identityFound sets up a key and user that pass every check before
+	// organization resolution.
+	identityFound := func(db *dbmock.MockStore, id identity) {
+		db.EXPECT().GetAPIKeyByID(gomock.Any(), id.key.ID).Return(id.key, nil)
+		db.EXPECT().GetUserByID(gomock.Any(), id.user.ID).Return(id.user, nil)
+	}
+
+	tests := []struct {
+		name string
+		// workspace makes the key a workspace session token.
+		workspace bool
+		// delegated authenticates by key ID, naming an organization, as chatd
+		// does.
+		delegated    bool
+		configure    func(db *dbmock.MockStore, id identity)
+		wantErr      error
+		wantInternal bool
+	}{
+		{
+			name: "key lookup fails",
+			configure: func(db *dbmock.MockStore, id identity) {
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), id.key.ID).Return(database.APIKey{}, errDB)
+			},
+			wantErr:      errDB,
+			wantInternal: true,
+		},
+		{
+			name: "user lookup fails",
+			configure: func(db *dbmock.MockStore, id identity) {
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), id.key.ID).Return(id.key, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), id.user.ID).Return(database.User{}, errDB)
+			},
+			wantErr:      errDB,
+			wantInternal: true,
+		},
+		{
+			name: "OAuth2 token lookup fails",
+			configure: func(db *dbmock.MockStore, id identity) {
+				id.key.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), id.key.ID).Return(id.key, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), id.key.ID).Return(database.OAuth2ProviderAppToken{}, errDB)
+			},
+			wantErr:      errDB,
+			wantInternal: true,
+		},
+		{
+			name:      "workspace lookup fails",
+			workspace: true,
+			configure: func(db *dbmock.MockStore, id identity) {
+				identityFound(db, id)
+				db.EXPECT().GetWorkspaceByID(gomock.Any(), id.workspaceID).Return(database.Workspace{}, errDB)
+			},
+			wantErr:      errDB,
+			wantInternal: true,
+		},
+		{
+			name:      "workspace organization lookup fails",
+			workspace: true,
+			configure: func(db *dbmock.MockStore, id identity) {
+				identityFound(db, id)
+				db.EXPECT().GetWorkspaceByID(gomock.Any(), id.workspaceID).Return(database.Workspace{ID: id.workspaceID, OrganizationID: id.orgID}, nil)
+				db.EXPECT().GetOrganizationsByUserID(gomock.Any(), gomock.Any()).Return(nil, errDB)
+			},
+			wantErr:      errDB,
+			wantInternal: true,
+		},
+		{
+			name:      "delegated organization lookup fails",
+			delegated: true,
+			configure: func(db *dbmock.MockStore, id identity) {
+				identityFound(db, id)
+				db.EXPECT().GetOrganizationsByUserID(gomock.Any(), gomock.Any()).Return(nil, errDB)
+			},
+			wantErr:      errDB,
+			wantInternal: true,
+		},
+		{
+			name: "effective group lookup fails",
+			configure: func(db *dbmock.MockStore, id identity) {
+				identityFound(db, id)
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(id.user.ID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, errDB)
+			},
+			wantErr:      errDB,
+			wantInternal: true,
+		},
+		{
+			name: "unknown key",
+			configure: func(db *dbmock.MockStore, id identity) {
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), id.key.ID).Return(database.APIKey{}, sql.ErrNoRows)
+			},
+			wantErr: aibridgedserver.ErrUnknownKey,
+		},
+		{
+			name: "unknown user",
+			configure: func(db *dbmock.MockStore, id identity) {
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), id.key.ID).Return(id.key, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), id.user.ID).Return(database.User{}, sql.ErrNoRows)
+			},
+			wantErr: aibridgedserver.ErrUnknownUser,
+		},
+		{
+			name:      "unknown workspace",
+			workspace: true,
+			configure: func(db *dbmock.MockStore, id identity) {
+				identityFound(db, id)
+				db.EXPECT().GetWorkspaceByID(gomock.Any(), id.workspaceID).Return(database.Workspace{}, sql.ErrNoRows)
+			},
+			wantErr: aibridgedserver.ErrUnknownWorkspace,
+		},
+		{
+			name:      "user not a member of workspace organization",
+			workspace: true,
+			configure: func(db *dbmock.MockStore, id identity) {
+				identityFound(db, id)
+				db.EXPECT().GetWorkspaceByID(gomock.Any(), id.workspaceID).Return(database.Workspace{ID: id.workspaceID, OrganizationID: id.orgID}, nil)
+				db.EXPECT().GetOrganizationsByUserID(gomock.Any(), gomock.Any()).Return([]database.Organization{{ID: uuid.New()}}, nil)
+			},
+			wantErr: aibridgedserver.ErrUnknownOrganizationMember,
+		},
+		{
+			name:      "user not a member of delegated organization",
+			delegated: true,
+			configure: func(db *dbmock.MockStore, id identity) {
+				identityFound(db, id)
+				db.EXPECT().GetOrganizationsByUserID(gomock.Any(), gomock.Any()).Return([]database.Organization{{ID: uuid.New()}}, nil)
+			},
+			wantErr: aibridgedserver.ErrUnknownOrganizationMember,
+		},
+		{
+			name: "no organization",
+			configure: func(db *dbmock.MockStore, id identity) {
+				identityFound(db, id)
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(id.user.ID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(id.user.ID)).
+					Return(database.GetHighestGroupAIBudgetByUserRow{}, sql.ErrNoRows)
+				db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), siteWideFallbackParams(id.user.ID)).Return(uuid.Nil, sql.ErrNoRows)
+			},
+			wantErr: aibridgedserver.ErrNoOrganization,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := gomock.NewController(t)
+			db := dbmock.NewMockStore(ctrl)
+			id := identity{
+				user:        database.User{ID: uuid.New(), Username: "test", Status: database.UserStatusActive, LoginType: database.LoginTypePassword},
+				workspaceID: uuid.New(),
+				orgID:       uuid.New(),
+			}
+			keyID, err := cryptorand.String(10)
+			require.NoError(t, err)
+			secret, hashedSecret, err := apikey.GenerateSecret(22)
+			require.NoError(t, err)
+			id.key = database.APIKey{ID: keyID, UserID: id.user.ID, HashedSecret: hashedSecret, ExpiresAt: dbtime.Now().Add(time.Hour), LoginType: database.LoginTypePassword}
+			if tt.workspace {
+				id.key.TokenName = fmt.Sprintf("%s_%s_session_token", id.user.ID, id.workspaceID)
+			}
+			tt.configure(db, id)
+
+			srv, err := aibridgedserver.NewServer(t.Context(), aibridgedserver.Options{
+				Store: db, AISeatTracker: agplaiseats.Noop{}, AccessURL: "/",
+				GatewayCfg: codersdk.AIBridgeConfig{}, Experiments: requiredExperiments,
+				Logger: testutil.Logger(t), Clock: quartz.NewReal(),
+			})
+			require.NoError(t, err)
+
+			req := &proto.IsAuthorizedRequest{Key: id.key.ID + "-" + secret}
+			if tt.delegated {
+				req = &proto.IsAuthorizedRequest{KeyId: id.key.ID, DelegatedOrganizationId: id.orgID.String()}
+			}
+			resp, err := srv.IsAuthorized(t.Context(), req)
+			require.Nil(t, resp)
+			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantInternal {
+				require.Equal(t, proto.ErrCodeInternal, drpcerr.Code(err))
+			} else {
+				require.Zero(t, drpcerr.Code(err))
+			}
+		})
+	}
+}
+
+// TestAuthorization_WorkspaceOrgResolution verifies that requests made with a
+// workspace session token resolve to the workspace's organization, and are
+// rejected when the workspace or the user's membership in its organization no
+// longer exists. It runs against a real database behind dbauthz so the AI
+// Gateway subject's permissions are exercised.
+func TestAuthorization_WorkspaceOrgResolution(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// configure mutates state after the workspace and its session token
+		// exist. It returns the token to authorize with.
+		configure     func(t *testing.T, db database.Store, user database.User, org database.Organization, workspace database.WorkspaceTable) string
+		wantErr       error
+		wantWorkspace bool
+		wantSource    database.AIBridgeInterceptionOrganizationSource
+	}{
+		{
+			name: "workspace session token resolves workspace org",
+			configure: func(t *testing.T, db database.Store, user database.User, _ database.Organization, workspace database.WorkspaceTable) string {
+				_, token := dbgen.APIKey(t, db, database.APIKey{
+					UserID:    user.ID,
+					TokenName: provisionerdserver.WorkspaceSessionTokenName(user.ID, workspace.ID),
+				})
+				return token
+			},
+			wantWorkspace: true,
+			wantSource:    database.AibridgeInterceptionOrganizationSourceWorkspace,
+		},
+		{
+			// Tokens that are not workspace session tokens fall back to the
+			// organization of the site-wide effective group: here the Everyone
+			// group of the user's only organization.
+			name: "non-workspace token resolves effective group org",
+			configure: func(t *testing.T, db database.Store, user database.User, _ database.Organization, _ database.WorkspaceTable) string {
+				_, token := dbgen.APIKey(t, db, database.APIKey{UserID: user.ID})
+				return token
+			},
+			wantSource: database.AibridgeInterceptionOrganizationSourceEffectiveGroup,
+		},
+		{
+			name: "missing workspace",
+			configure: func(t *testing.T, db database.Store, user database.User, _ database.Organization, _ database.WorkspaceTable) string {
+				_, token := dbgen.APIKey(t, db, database.APIKey{
+					UserID:    user.ID,
+					TokenName: provisionerdserver.WorkspaceSessionTokenName(user.ID, uuid.New()),
+				})
+				return token
+			},
+			wantErr: aibridgedserver.ErrUnknownWorkspace,
+		},
+		{
+			name: "deleted workspace",
+			configure: func(t *testing.T, db database.Store, user database.User, _ database.Organization, workspace database.WorkspaceTable) string {
+				_, token := dbgen.APIKey(t, db, database.APIKey{
+					UserID:    user.ID,
+					TokenName: provisionerdserver.WorkspaceSessionTokenName(user.ID, workspace.ID),
+				})
+				require.NoError(t, db.UpdateWorkspaceDeletedByID(t.Context(), database.UpdateWorkspaceDeletedByIDParams{
+					ID:      workspace.ID,
+					Deleted: true,
+				}))
+				return token
+			},
+			wantErr: aibridgedserver.ErrUnknownWorkspace,
+		},
+		{
+			name: "user no longer a member of workspace org",
+			configure: func(t *testing.T, db database.Store, user database.User, org database.Organization, workspace database.WorkspaceTable) string {
+				_, token := dbgen.APIKey(t, db, database.APIKey{
+					UserID:    user.ID,
+					TokenName: provisionerdserver.WorkspaceSessionTokenName(user.ID, workspace.ID),
+				})
+				require.NoError(t, db.DeleteOrganizationMember(t.Context(), database.DeleteOrganizationMemberParams{
+					OrganizationID: org.ID,
+					UserID:         user.ID,
+				}))
+				return token
+			},
+			wantErr: aibridgedserver.ErrUnknownOrganizationMember,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			logger := testutil.Logger(t)
+
+			rawDB, _ := dbtestutil.NewDB(t)
+			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
+
+			org := dbgen.Organization(t, rawDB, database.Organization{})
+			user := dbgen.User(t, rawDB, database.User{})
+			dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
+			workspace := dbfake.WorkspaceBuild(t, rawDB, database.WorkspaceTable{
+				OrganizationID: org.ID,
+				OwnerID:        user.ID,
+			}).Do().Workspace
+			token := tt.configure(t, rawDB, user, org, workspace)
+
+			srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
+				Store:         authzDB,
+				AISeatTracker: agplaiseats.Noop{},
+				AccessURL:     "/",
+				GatewayCfg:    codersdk.AIBridgeConfig{},
+				Experiments:   requiredExperiments,
+				Logger:        logger,
+				Clock:         quartz.NewReal(),
+			})
+			require.NoError(t, err)
+
+			resp, err := srv.IsAuthorized(ctx, &proto.IsAuthorizedRequest{Key: token})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.Zero(t, drpcerr.Code(err), "a rejection must not be marked internal")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, user.ID.String(), resp.GetOwnerId())
+			require.Equal(t, org.ID.String(), resp.GetOrganizationId())
+			require.Equal(t, string(tt.wantSource), resp.GetOrganizationSource())
+			if tt.wantWorkspace {
+				require.Equal(t, workspace.ID.String(), resp.GetWorkspaceId())
+			} else {
+				require.Empty(t, resp.GetWorkspaceId())
+			}
+		})
+	}
+}
+
+// TestAuthorization_DelegatedOrgResolution verifies that a delegated chatd
+// request resolves to the chat's organization when the user is still a live
+// member of it, and that the delegated organization is rejected anywhere else.
+func TestAuthorization_DelegatedOrgResolution(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// configure mutates state after the user joins org. It returns the
+		// request to authorize with.
+		configure func(t *testing.T, db database.Store, org database.Organization, key database.APIKey, token string) *proto.IsAuthorizedRequest
+		wantErr   error
+	}{
+		{
+			name: "delegated request resolves chat org",
+			configure: func(_ *testing.T, _ database.Store, org database.Organization, key database.APIKey, _ string) *proto.IsAuthorizedRequest {
+				return &proto.IsAuthorizedRequest{KeyId: key.ID, DelegatedOrganizationId: org.ID.String()}
+			},
+		},
+		{
+			name: "user no longer a member of chat org",
+			configure: func(t *testing.T, db database.Store, org database.Organization, key database.APIKey, _ string) *proto.IsAuthorizedRequest {
+				require.NoError(t, db.DeleteOrganizationMember(t.Context(), database.DeleteOrganizationMemberParams{
+					OrganizationID: org.ID,
+					UserID:         key.UserID,
+				}))
+				return &proto.IsAuthorizedRequest{KeyId: key.ID, DelegatedOrganizationId: org.ID.String()}
+			},
+			wantErr: aibridgedserver.ErrUnknownOrganizationMember,
+		},
+		{
+			name: "deleted chat org",
+			configure: func(t *testing.T, db database.Store, org database.Organization, key database.APIKey, _ string) *proto.IsAuthorizedRequest {
+				require.NoError(t, db.UpdateOrganizationDeletedByID(t.Context(), database.UpdateOrganizationDeletedByIDParams{
+					ID:        org.ID,
+					UpdatedAt: dbtime.Now(),
+				}))
+				return &proto.IsAuthorizedRequest{KeyId: key.ID, DelegatedOrganizationId: org.ID.String()}
+			},
+			wantErr: aibridgedserver.ErrUnknownOrganizationMember,
+		},
+		{
+			// Only in-process delegated callers can set the delegated
+			// organization.
+			name: "delegated org with key",
+			configure: func(_ *testing.T, _ database.Store, org database.Organization, _ database.APIKey, token string) *proto.IsAuthorizedRequest {
+				return &proto.IsAuthorizedRequest{Key: token, DelegatedOrganizationId: org.ID.String()}
+			},
+			wantErr: aibridgedserver.ErrAmbiguousAuth,
+		},
+		{
+			name: "malformed delegated org",
+			configure: func(_ *testing.T, _ database.Store, _ database.Organization, key database.APIKey, _ string) *proto.IsAuthorizedRequest {
+				return &proto.IsAuthorizedRequest{KeyId: key.ID, DelegatedOrganizationId: "not-a-uuid"}
+			},
+			wantErr: aibridgedserver.ErrInvalidDelegatedOrganization,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			logger := testutil.Logger(t)
+
+			rawDB, _ := dbtestutil.NewDB(t)
+			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
+
+			org := dbgen.Organization(t, rawDB, database.Organization{})
+			user := dbgen.User(t, rawDB, database.User{})
+			dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
+			key, token := dbgen.APIKey(t, rawDB, database.APIKey{UserID: user.ID})
+			req := tt.configure(t, rawDB, org, key, token)
+
+			srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
+				Store:         authzDB,
+				AISeatTracker: agplaiseats.Noop{},
+				AccessURL:     "/",
+				GatewayCfg:    codersdk.AIBridgeConfig{},
+				Experiments:   requiredExperiments,
+				Logger:        logger,
+				Clock:         quartz.NewReal(),
+			})
+			require.NoError(t, err)
+
+			resp, err := srv.IsAuthorized(ctx, req)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.Zero(t, drpcerr.Code(err), "a rejection must not be marked internal")
+				require.Nil(t, resp)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, user.ID.String(), resp.GetOwnerId())
+			require.Equal(t, org.ID.String(), resp.GetOrganizationId())
+			require.Equal(t, string(database.AibridgeInterceptionOrganizationSourceChatd), resp.GetOrganizationSource())
+		})
+	}
+}
+
+// TestAuthorization_EffectiveGroupOrgResolution verifies that a request
+// without a workspace resolves to the organization of the user's site-wide
+// effective group, on both the direct and the delegated path. It runs against
+// a real database behind dbauthz so the AI Gateway subject's permissions are
+// exercised.
+func TestAuthorization_EffectiveGroupOrgResolution(t *testing.T) {
+	t.Parallel()
+
+	// fixture is the state each case starts from: a user who is a member of
+	// orgs A and C, with a budgeted group in A. Org B exists, but the user is
+	// not a member.
+	type fixture struct {
+		user             database.User
+		orgA, orgB, orgC database.Organization
+		groupA           database.Group
+	}
+
+	// removeAllMemberships removes the user from every organization they
+	// belong to, so no organization can resolve.
+	removeAllMemberships := func(ctx context.Context, t *testing.T, db database.Store, f fixture) uuid.UUID {
+		for _, org := range []database.Organization{f.orgA, f.orgC} {
+			require.NoError(t, db.DeleteOrganizationMember(ctx, database.DeleteOrganizationMemberParams{
+				OrganizationID: org.ID,
+				UserID:         f.user.ID,
+			}))
+		}
+		return uuid.Nil
+	}
+
+	tests := []struct {
+		name      string
+		delegated bool
+		// configure adjusts the fixture and returns the organization the
+		// request should resolve to, or uuid.Nil when the request must be
+		// rejected with ErrNoOrganization.
+		configure func(ctx context.Context, t *testing.T, db database.Store, f fixture) uuid.UUID
+	}{
+		{
+			name: "budgeted group",
+			configure: func(_ context.Context, _ *testing.T, _ database.Store, f fixture) uuid.UUID {
+				return f.orgA.ID
+			},
+		},
+		{
+			// An override wins over a group budget, even a higher one.
+			name: "override",
+			configure: func(ctx context.Context, t *testing.T, db database.Store, f fixture) uuid.UUID {
+				groupC := dbgen.Group(t, db, database.Group{OrganizationID: f.orgC.ID})
+				dbgen.GroupMember(t, db, database.GroupMemberTable{UserID: f.user.ID, GroupID: groupC.ID})
+				_, err := db.UpsertUserAIBudgetOverride(ctx, database.UpsertUserAIBudgetOverrideParams{
+					UserID:           f.user.ID,
+					GroupID:          groupC.ID,
+					SpendLimitMicros: 1,
+				})
+				require.NoError(t, err)
+				return f.orgC.ID
+			},
+		},
+		{
+			// With no budget anywhere, the Everyone group of the default org
+			// is preferred over earlier memberships.
+			name: "no budgets uses default org",
+			configure: func(ctx context.Context, t *testing.T, db database.Store, f fixture) uuid.UUID {
+				_, err := db.DeleteGroupAIBudget(ctx, f.groupA.ID)
+				require.NoError(t, err)
+				defaultOrg, err := db.GetDefaultOrganization(ctx)
+				require.NoError(t, err)
+				dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: defaultOrg.ID, UserID: f.user.ID})
+				return defaultOrg.ID
+			},
+		},
+		{
+			// A user in no live organization resolves no organization, so the
+			// request is rejected rather than falling back to site-wide budget
+			// and cost.
+			name:      "no membership",
+			configure: removeAllMemberships,
+		},
+		{
+			name:      "delegated no membership",
+			delegated: true,
+			configure: removeAllMemberships,
+		},
+		{
+			// Delegated requests carry no workspace, so they take the same
+			// site-wide step.
+			name:      "delegated",
+			delegated: true,
+			configure: func(_ context.Context, _ *testing.T, _ database.Store, f fixture) uuid.UUID {
+				return f.orgA.ID
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			logger := testutil.Logger(t)
+
+			rawDB, _ := dbtestutil.NewDB(t)
+			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
+
+			f := fixture{
+				user: dbgen.User(t, rawDB, database.User{}),
+				orgA: dbgen.Organization(t, rawDB, database.Organization{}),
+				orgB: dbgen.Organization(t, rawDB, database.Organization{}),
+				orgC: dbgen.Organization(t, rawDB, database.Organization{}),
+			}
+			for _, org := range []database.Organization{f.orgA, f.orgC} {
+				dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: f.user.ID})
+			}
+			f.groupA = dbgen.Group(t, rawDB, database.Group{OrganizationID: f.orgA.ID})
+			dbgen.GroupMember(t, rawDB, database.GroupMemberTable{UserID: f.user.ID, GroupID: f.groupA.ID})
+			_, err := rawDB.UpsertGroupAIBudget(ctx, database.UpsertGroupAIBudgetParams{
+				GroupID:          f.groupA.ID,
+				SpendLimitMicros: 1_000_000,
+			})
+			require.NoError(t, err)
+			// A budget in org B must never count, as the user is not a member.
+			groupB := dbgen.Group(t, rawDB, database.Group{OrganizationID: f.orgB.ID})
+			_, err = rawDB.UpsertGroupAIBudget(ctx, database.UpsertGroupAIBudgetParams{
+				GroupID:          groupB.ID,
+				SpendLimitMicros: 1_000_000_000,
+			})
+			require.NoError(t, err)
+
+			wantOrgID := tt.configure(ctx, t, rawDB, f)
+
+			key, token := dbgen.APIKey(t, rawDB, database.APIKey{UserID: f.user.ID})
+			req := &proto.IsAuthorizedRequest{Key: token}
+			if tt.delegated {
+				req = &proto.IsAuthorizedRequest{KeyId: key.ID}
+			}
+
+			srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
+				Store:         authzDB,
+				AISeatTracker: agplaiseats.Noop{},
+				AccessURL:     "/",
+				GatewayCfg:    codersdk.AIBridgeConfig{},
+				Experiments:   requiredExperiments,
+				Logger:        logger,
+				Clock:         quartz.NewReal(),
+			})
+			require.NoError(t, err)
+
+			resp, err := srv.IsAuthorized(ctx, req)
+			if wantOrgID == uuid.Nil {
+				require.ErrorIs(t, err, aibridgedserver.ErrNoOrganization)
+				require.Zero(t, drpcerr.Code(err), "a rejection must not be marked internal")
+				require.Nil(t, resp)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, f.user.ID.String(), resp.GetOwnerId())
+			require.Empty(t, resp.GetWorkspaceId())
+			require.Equal(t, wantOrgID.String(), resp.GetOrganizationId())
+			require.Equal(t, string(database.AibridgeInterceptionOrganizationSourceEffectiveGroup), resp.GetOrganizationSource())
 		})
 	}
 }
@@ -437,9 +1287,9 @@ func TestIsBudgetExceeded(t *testing.T) {
 			// No override and no group budget resolves: pass-through.
 			name: "no budget configured returns not exceeded",
 			setupMocks: func(db *dbmock.MockStore, userID uuid.UUID) (*proto.IsBudgetExceededResponse, uuid.UUID) {
-				db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), userID).
-					Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
-				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), userID).
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(userID)).
 					Return(database.GetHighestGroupAIBudgetByUserRow{}, sql.ErrNoRows)
 				return &proto.IsBudgetExceededResponse{
 					Exceeded:         false,
@@ -453,9 +1303,9 @@ func TestIsBudgetExceeded(t *testing.T) {
 			name: "under limit returns not exceeded",
 			setupMocks: func(db *dbmock.MockStore, userID uuid.UUID) (*proto.IsBudgetExceededResponse, uuid.UUID) {
 				groupID := uuid.New()
-				db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), userID).
-					Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
-				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), userID).
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(userID)).
 					Return(database.GetHighestGroupAIBudgetByUserRow{GroupID: groupID, SpendLimitMicros: 1_000}, nil)
 				db.EXPECT().GetUserAISpendSince(gomock.Any(), gomock.Any()).
 					Return(database.GetUserAISpendSinceRow{SpendMicros: 500}, nil)
@@ -471,9 +1321,9 @@ func TestIsBudgetExceeded(t *testing.T) {
 			name: "at limit returns exceeded",
 			setupMocks: func(db *dbmock.MockStore, userID uuid.UUID) (*proto.IsBudgetExceededResponse, uuid.UUID) {
 				groupID := uuid.New()
-				db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), userID).
-					Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
-				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), userID).
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(userID)).
 					Return(database.GetHighestGroupAIBudgetByUserRow{GroupID: groupID, SpendLimitMicros: 1_000}, nil)
 				db.EXPECT().GetUserAISpendSince(gomock.Any(), gomock.Any()).
 					Return(database.GetUserAISpendSinceRow{SpendMicros: 1_000}, nil)
@@ -490,9 +1340,9 @@ func TestIsBudgetExceeded(t *testing.T) {
 			name: "zero limit blocks all requests",
 			setupMocks: func(db *dbmock.MockStore, userID uuid.UUID) (*proto.IsBudgetExceededResponse, uuid.UUID) {
 				groupID := uuid.New()
-				db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), userID).
-					Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
-				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), userID).
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(userID)).
 					Return(database.GetHighestGroupAIBudgetByUserRow{GroupID: groupID, SpendLimitMicros: 0}, nil)
 				db.EXPECT().GetUserAISpendSince(gomock.Any(), gomock.Any()).
 					Return(database.GetUserAISpendSinceRow{SpendMicros: 0}, nil)
@@ -508,9 +1358,9 @@ func TestIsBudgetExceeded(t *testing.T) {
 			name: "over limit returns exceeded",
 			setupMocks: func(db *dbmock.MockStore, userID uuid.UUID) (*proto.IsBudgetExceededResponse, uuid.UUID) {
 				groupID := uuid.New()
-				db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), userID).
-					Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
-				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), userID).
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(userID)).
 					Return(database.GetHighestGroupAIBudgetByUserRow{GroupID: groupID, SpendLimitMicros: 1_000}, nil)
 				db.EXPECT().GetUserAISpendSince(gomock.Any(), gomock.Any()).
 					Return(database.GetUserAISpendSinceRow{SpendMicros: 1_500}, nil)
@@ -527,8 +1377,8 @@ func TestIsBudgetExceeded(t *testing.T) {
 			name: "user override wins over group budget",
 			setupMocks: func(db *dbmock.MockStore, userID uuid.UUID) (*proto.IsBudgetExceededResponse, uuid.UUID) {
 				overrideGroupID := uuid.New()
-				db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), userID).
-					Return(database.UserAIBudgetOverride{
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{
 						UserID:           userID,
 						GroupID:          overrideGroupID,
 						SpendLimitMicros: 500,
@@ -547,8 +1397,8 @@ func TestIsBudgetExceeded(t *testing.T) {
 			// Unexpected error from budget override lookup propagates.
 			name: "budget resolution error propagates",
 			setupMocks: func(db *dbmock.MockStore, userID uuid.UUID) (*proto.IsBudgetExceededResponse, uuid.UUID) {
-				db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), userID).
-					Return(database.UserAIBudgetOverride{}, sql.ErrConnDone)
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrConnDone)
 				return nil, uuid.Nil
 			},
 			wantErrContains:   "resolve effective AI budget",
@@ -558,9 +1408,9 @@ func TestIsBudgetExceeded(t *testing.T) {
 			// Error from spend aggregation propagates (fail-closed).
 			name: "spend aggregation error propagates",
 			setupMocks: func(db *dbmock.MockStore, userID uuid.UUID) (*proto.IsBudgetExceededResponse, uuid.UUID) {
-				db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), userID).
-					Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
-				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), userID).
+				db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+					Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+				db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(userID)).
 					Return(database.GetHighestGroupAIBudgetByUserRow{GroupID: uuid.New(), SpendLimitMicros: 1_000}, nil)
 				db.EXPECT().GetUserAISpendSince(gomock.Any(), gomock.Any()).
 					Return(database.GetUserAISpendSinceRow{}, sql.ErrConnDone)
@@ -654,7 +1504,7 @@ func TestIsBudgetExceeded_Enforcement(t *testing.T) {
 		logger := testutil.Logger(t)
 
 		rawDB, _ := dbtestutil.NewDB(t)
-		authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+		authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 		org := dbgen.Organization(t, rawDB, database.Organization{})
 		user := dbgen.User(t, rawDB, database.User{})
@@ -778,7 +1628,7 @@ func TestIsBudgetExceeded_Enforcement(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		logger := testutil.Logger(t)
 		rawDB, _ := dbtestutil.NewDB(t)
-		authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+		authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 		// An org member with no group budget and no override: spend is
 		// unlimited, so enforcement never blocks them.
@@ -811,6 +1661,61 @@ func TestIsBudgetExceeded_Enforcement(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, resp.GetExceeded())
 		require.Nil(t, resp.SpendLimitMicros)
+	})
+
+	t.Run("organization scopes the budget", func(t *testing.T) {
+		t.Parallel()
+
+		clock := quartz.NewMock(t)
+		clock.Set(time.Date(2026, time.March, 15, 0, 0, 0, 0, time.UTC))
+
+		// The user is over budget in org A's group and under budget in org
+		// B's group. A's group has the higher limit, so it also wins
+		// site-wide.
+		ctx, rawDB, srv, user, groupA := setup(t, clock)
+		_, err := rawDB.IncrementUserAIDailySpend(ctx, database.IncrementUserAIDailySpendParams{
+			UserID:           user.ID,
+			EffectiveGroupID: groupA.ID,
+			Day:              clock.Now(),
+			CostMicros:       1_500_000,
+		})
+		require.NoError(t, err)
+
+		const groupBLimitMicros = groupLimitMicros / 2
+		orgB := dbgen.Organization(t, rawDB, database.Organization{})
+		dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: orgB.ID, UserID: user.ID})
+		groupB := dbgen.Group(t, rawDB, database.Group{OrganizationID: orgB.ID})
+		dbgen.GroupMember(t, rawDB, database.GroupMemberTable{UserID: user.ID, GroupID: groupB.ID})
+		_, err = rawDB.UpsertGroupAIBudget(ctx, database.UpsertGroupAIBudgetParams{
+			GroupID:          groupB.ID,
+			SpendLimitMicros: groupBLimitMicros,
+		})
+		require.NoError(t, err)
+
+		for _, tc := range []struct {
+			name         string
+			orgID        string
+			wantExceeded bool
+			wantLimit    int64
+		}{
+			{name: "org B", orgID: orgB.ID.String(), wantExceeded: false, wantLimit: groupBLimitMicros},
+			{name: "org A", orgID: groupA.OrganizationID.String(), wantExceeded: true, wantLimit: groupLimitMicros},
+			{name: "site-wide", orgID: "", wantExceeded: true, wantLimit: groupLimitMicros},
+		} {
+			resp, err := srv.IsBudgetExceeded(ctx, &proto.IsBudgetExceededRequest{
+				UserId:         user.ID.String(),
+				OrganizationId: tc.orgID,
+			})
+			require.NoError(t, err, tc.name)
+			require.Equal(t, tc.wantExceeded, resp.GetExceeded(), tc.name)
+			require.Equal(t, tc.wantLimit, resp.GetSpendLimitMicros(), tc.name)
+		}
+
+		_, err = srv.IsBudgetExceeded(ctx, &proto.IsBudgetExceededRequest{
+			UserId:         user.ID.String(),
+			OrganizationId: "not-a-uuid",
+		})
+		require.ErrorContains(t, err, "invalid organization_id")
 	})
 }
 
@@ -1011,11 +1916,76 @@ func TestRecordInterception(t *testing.T) {
 		metadataJSON = `{"key":"value"}`
 	)
 
+	// organizationCase records an interception with the given raw organization
+	// attribution and expects the given values in the insert. Invalid pairs
+	// must be stored as NULL without failing the record.
+	organizationCase := func(name, rawOrgID, rawSource string, wantOrgID uuid.NullUUID, wantSource database.NullAIBridgeInterceptionOrganizationSource) testRecordMethodCase[*proto.RecordInterceptionRequest] {
+		return testRecordMethodCase[*proto.RecordInterceptionRequest]{
+			name: name,
+			request: &proto.RecordInterceptionRequest{
+				Id:                 uuid.NewString(),
+				ApiKeyId:           uuid.NewString(),
+				InitiatorId:        uuid.NewString(),
+				Provider:           "anthropic",
+				Model:              "claude-4-opus",
+				Metadata:           metadataProto,
+				StartedAt:          timestamppb.Now(),
+				OrganizationId:     rawOrgID,
+				OrganizationSource: rawSource,
+			},
+			setupMocks: func(t *testing.T, db *dbmock.MockStore, req *proto.RecordInterceptionRequest) {
+				interceptionID, err := uuid.Parse(req.GetId())
+				assert.NoError(t, err, "parse interception UUID")
+				initiatorID, err := uuid.Parse(req.GetInitiatorId())
+				assert.NoError(t, err, "parse interception initiator UUID")
+
+				db.EXPECT().InsertAIBridgeInterception(gomock.Any(), database.InsertAIBridgeInterceptionParams{
+					ID:                 interceptionID,
+					APIKeyID:           sql.NullString{String: req.ApiKeyId, Valid: true},
+					InitiatorID:        initiatorID,
+					Provider:           req.GetProvider(),
+					ProviderName:       req.GetProvider(),
+					Model:              req.GetModel(),
+					Metadata:           json.RawMessage(metadataJSON),
+					StartedAt:          req.StartedAt.AsTime().UTC(),
+					CredentialKind:     database.CredentialKindCentralized,
+					OrganizationID:     wantOrgID,
+					OrganizationSource: wantSource,
+				}).Return(database.AIBridgeInterception{
+					ID:                 interceptionID,
+					InitiatorID:        initiatorID,
+					OrganizationID:     wantOrgID,
+					OrganizationSource: wantSource,
+				}, nil)
+			},
+		}
+	}
+
+	orgID := uuid.New()
+	noOrgID := uuid.NullUUID{}
+	noSource := database.NullAIBridgeInterceptionOrganizationSource{}
+	sourceWorkspace := string(database.AibridgeInterceptionOrganizationSourceWorkspace)
+	var organizationCases []testRecordMethodCase[*proto.RecordInterceptionRequest]
+	for _, source := range database.AllAIBridgeInterceptionOrganizationSourceValues() {
+		organizationCases = append(organizationCases, organizationCase(
+			"organization attribution stored/"+string(source), orgID.String(), string(source),
+			uuid.NullUUID{UUID: orgID, Valid: true},
+			database.NullAIBridgeInterceptionOrganizationSource{AIBridgeInterceptionOrganizationSource: source, Valid: true},
+		))
+	}
+	organizationCases = append(organizationCases,
+		organizationCase("absent organization treated as null", "", "", noOrgID, noSource),
+		organizationCase("organization without source dropped", orgID.String(), "", noOrgID, noSource),
+		organizationCase("source without organization dropped", "", sourceWorkspace, noOrgID, noSource),
+		organizationCase("invalid organization ID dropped", "not-a-uuid", sourceWorkspace, noOrgID, noSource),
+		organizationCase("unknown organization source dropped", orgID.String(), "not-a-source", noOrgID, noSource),
+	)
+
 	testRecordMethod(t,
 		func(srv *aibridgedserver.Server, ctx context.Context, req *proto.RecordInterceptionRequest) (*proto.RecordInterceptionResponse, error) {
 			return srv.RecordInterception(ctx, req)
 		},
-		[]testRecordMethodCase[*proto.RecordInterceptionRequest]{
+		append([]testRecordMethodCase[*proto.RecordInterceptionRequest]{
 			{
 				name: "valid interception",
 				request: &proto.RecordInterceptionRequest{
@@ -1548,7 +2518,7 @@ func TestRecordInterception(t *testing.T) {
 					}, nil)
 				},
 			},
-		},
+		}, organizationCases...),
 	)
 }
 
@@ -1693,11 +2663,11 @@ func TestRecordTokenUsage(t *testing.T) {
 	// only provider resolution.
 	expectBudgetLookups := func(db *dbmock.MockStore, intc database.AIBridgeInterception) {
 		db.EXPECT().GetAIBridgeInterceptionByID(gomock.Any(), intc.ID).Return(intc, nil)
-		db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), intc.InitiatorID).
-			Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
-		db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), intc.InitiatorID).
+		db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(intc.InitiatorID)).
+			Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+		db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(intc.InitiatorID)).
 			Return(database.GetHighestGroupAIBudgetByUserRow{}, sql.ErrNoRows)
-		db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), intc.InitiatorID).Return(uuid.New(), nil)
+		db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), siteWideFallbackParams(intc.InitiatorID)).Return(uuid.New(), nil)
 	}
 
 	testRecordMethod(t,
@@ -1766,7 +2736,7 @@ func TestRecordTokenUsage(t *testing.T) {
 				// A priced model does not increment unpriced_token_usage_records_total.
 				assertMetrics: func(t *testing.T, reg *prometheus.Registry) {
 					require.Nil(t, promhelp.MetricValue(t, reg, "cost_control_unpriced_token_usage_records_total",
-						prometheus.Labels{"provider": "anthropic-eu", "provider_type": "anthropic", "model": "claude-sonnet-4-6"}))
+						prometheus.Labels{"provider": "anthropic-eu", "provider_type": "anthropic", "model": "claude-sonnet-4-6", "provider_model": ""}))
 				},
 			},
 			{
@@ -1784,7 +2754,7 @@ func TestRecordTokenUsage(t *testing.T) {
 
 					intc := newTestInterception(interceptionID)
 					overrideGroupID := uuid.New()
-					override := &database.UserAIBudgetOverride{
+					override := &database.GetUserAIBudgetOverrideWithOrganizationRow{
 						UserID:           intc.InitiatorID,
 						GroupID:          overrideGroupID,
 						SpendLimitMicros: 1_500_000_000,
@@ -1913,7 +2883,7 @@ func TestRecordTokenUsage(t *testing.T) {
 				// A missing price row increments unpriced_token_usage_records_total.
 				assertMetrics: func(t *testing.T, reg *prometheus.Registry) {
 					require.Equal(t, 1, promhelp.CounterValue(t, reg, "cost_control_unpriced_token_usage_records_total",
-						prometheus.Labels{"provider": "anthropic-eu", "provider_type": "anthropic", "model": "claude-sonnet-4-6"}))
+						prometheus.Labels{"provider": "anthropic-eu", "provider_type": "anthropic", "model": "claude-sonnet-4-6", "provider_model": ""}))
 				},
 			},
 			{
@@ -2162,7 +3132,7 @@ func TestRecordTokenUsage(t *testing.T) {
 				// A missing price row increments unpriced_token_usage_records_total.
 				assertMetrics: func(t *testing.T, reg *prometheus.Registry) {
 					require.Equal(t, 1, promhelp.CounterValue(t, reg, "cost_control_unpriced_token_usage_records_total",
-						prometheus.Labels{"provider": "anthropic-eu", "provider_type": "anthropic", "model": "claude-sonnet-4-6"}))
+						prometheus.Labels{"provider": "anthropic-eu", "provider_type": "anthropic", "model": "claude-sonnet-4-6", "provider_model": ""}))
 				},
 			},
 			{
@@ -2234,13 +3204,14 @@ func TestRecordTokenUsage(t *testing.T) {
 					intc.Model = "gpt-5-mini"
 					expectBudgetLookups(db, intc)
 
+					providerID := uuid.New()
 					db.EXPECT().GetAIProviderByName(gomock.Any(), intc.ProviderName).
-						Return(database.AIProvider{Name: intc.ProviderName, Type: database.AIProviderTypeAzure}, nil)
-					db.EXPECT().GetAIModelPriceByProviderModel(gomock.Any(), database.GetAIModelPriceByProviderModelParams{
-						Provider: string(database.AIProviderTypeAzure),
-						Model:    intc.Model,
-					}).Return(database.AIModelPrice{
-						Provider:   string(database.AIProviderTypeAzure),
+						Return(database.AIProvider{ID: providerID, Name: intc.ProviderName, Type: database.AIProviderTypeAzure}, nil)
+					db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), database.GetAIModelPriceForProviderParams{
+						ProviderType: string(database.AIProviderTypeAzure),
+						Model:        intc.Model,
+						ProviderID:   providerID,
+					}).Return(database.GetAIModelPriceForProviderRow{
 						Model:      intc.Model,
 						InputPrice: sql.NullInt64{Int64: 3_000_000, Valid: true},
 					}, nil)
@@ -2274,13 +3245,14 @@ func TestRecordTokenUsage(t *testing.T) {
 					intc.ProviderName = "bedrock-eu"
 					expectBudgetLookups(db, intc)
 
+					providerID := uuid.New()
 					db.EXPECT().GetAIProviderByName(gomock.Any(), intc.ProviderName).
-						Return(database.AIProvider{Name: intc.ProviderName, Type: database.AIProviderTypeBedrock}, nil)
-					db.EXPECT().GetAIModelPriceByProviderModel(gomock.Any(), database.GetAIModelPriceByProviderModelParams{
-						Provider: string(database.AIProviderTypeBedrock),
-						Model:    intc.Model,
-					}).Return(database.AIModelPrice{
-						Provider:   string(database.AIProviderTypeBedrock),
+						Return(database.AIProvider{ID: providerID, Name: intc.ProviderName, Type: database.AIProviderTypeBedrock}, nil)
+					db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), database.GetAIModelPriceForProviderParams{
+						ProviderType: string(database.AIProviderTypeBedrock),
+						Model:        intc.Model,
+						ProviderID:   providerID,
+					}).Return(database.GetAIModelPriceForProviderRow{
 						Model:      intc.Model,
 						InputPrice: sql.NullInt64{Int64: 3_000_000, Valid: true},
 					}, nil)
@@ -2314,7 +3286,7 @@ func TestRecordTokenUsage(t *testing.T) {
 					db.EXPECT().GetAIProviderByName(gomock.Any(), intc.ProviderName).
 						Return(database.AIProvider{}, sql.ErrNoRows)
 					// Without a provider there is nothing to key the price on.
-					db.EXPECT().GetAIModelPriceByProviderModel(gomock.Any(), gomock.Any()).Times(0)
+					db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), gomock.Any()).Times(0)
 
 					db.EXPECT().InTx(gomock.Any(), nil).DoAndReturn(
 						func(fn func(database.Store) error, _ *database.TxOptions) error { return fn(db) },
@@ -2328,7 +3300,7 @@ func TestRecordTokenUsage(t *testing.T) {
 				// The metric names the provider that failed to resolve.
 				assertMetrics: func(t *testing.T, reg *prometheus.Registry) {
 					require.Equal(t, 1, promhelp.CounterValue(t, reg, "cost_control_unpriced_token_usage_records_total",
-						prometheus.Labels{"provider": "anthropic-eu", "provider_type": "unknown", "model": "claude-sonnet-4-6"}))
+						prometheus.Labels{"provider": "anthropic-eu", "provider_type": "unknown", "model": "claude-sonnet-4-6", "provider_model": ""}))
 				},
 			},
 			{
@@ -2400,16 +3372,16 @@ func TestRecordTokenUsage(t *testing.T) {
 					// the record.
 					intc := newTestInterception(interceptionID)
 					db.EXPECT().GetAIBridgeInterceptionByID(gomock.Any(), interceptionID).Return(intc, nil)
-					db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), intc.InitiatorID).
-						Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
-					db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), intc.InitiatorID).
+					db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(intc.InitiatorID)).
+						Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+					db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(intc.InitiatorID)).
 						Return(database.GetHighestGroupAIBudgetByUserRow{}, sql.ErrNoRows)
-					db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), intc.InitiatorID).
+					db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), siteWideFallbackParams(intc.InitiatorID)).
 						Return(uuid.New(), nil)
 					db.EXPECT().GetAIProviderByName(gomock.Any(), intc.ProviderName).
 						Return(database.AIProvider{Name: intc.ProviderName, Type: database.AIProviderTypeAnthropic}, nil)
-					db.EXPECT().GetAIModelPriceByProviderModel(gomock.Any(), gomock.Any()).
-						Return(database.AIModelPrice{}, sql.ErrConnDone)
+					db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), gomock.Any()).
+						Return(database.GetAIModelPriceForProviderRow{}, sql.ErrConnDone)
 				},
 				expectedErr: "resolve token usage cost",
 			},
@@ -2482,7 +3454,7 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 	logger := testutil.Logger(t)
 
 	rawDB, _ := dbtestutil.NewDB(t)
-	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 	// Seed prerequisites via the raw (unauthorized) store. The user belongs to a
 	// group with a budget, so the effective group resolves to that group.
@@ -2517,11 +3489,28 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 		Type: database.AIProviderTypeAnthropic,
 	})
 
+	// The organization's price overrides the site-wide one, so reading it
+	// needs the organization-scoped price permission.
+	require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+		OrganizationID:  org.ID,
+		ProviderID:      aiProvider.ID,
+		Model:           model,
+		InputPrice:      sql.NullInt64{Int64: 5_000_000, Valid: true},
+		OutputPrice:     sql.NullInt64{Int64: 10_000_000, Valid: true},
+		CacheReadPrice:  sql.NullInt64{Int64: 500_000, Valid: true},
+		CacheWritePrice: sql.NullInt64{Int64: 2_000_000, Valid: true},
+	}), "set organization model price")
+
 	intc := dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
-		InitiatorID:  user.ID,
-		Provider:     provider,
-		ProviderName: aiProvider.Name,
-		Model:        model,
+		InitiatorID:    user.ID,
+		Provider:       provider,
+		ProviderName:   aiProvider.Name,
+		Model:          model,
+		OrganizationID: uuid.NullUUID{UUID: org.ID, Valid: true},
+		OrganizationSource: database.NullAIBridgeInterceptionOrganizationSource{
+			AIBridgeInterceptionOrganizationSource: database.AibridgeInterceptionOrganizationSourceWorkspace,
+			Valid:                                  true,
+		},
 	}, nil)
 
 	// Use fixed dates to keep the test deterministic.
@@ -2557,11 +3546,11 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 	tokenUsage := tokenUsages[0]
 
 	require.Equal(t, uuid.NullUUID{UUID: group.ID, Valid: true}, tokenUsage.EffectiveGroupID, "effective group")
-	require.Equal(t, sql.NullInt64{Int64: 3_000_000, Valid: true}, tokenUsage.InputPriceMicros, "input price")
-	require.Equal(t, sql.NullInt64{Int64: 6_000_000, Valid: true}, tokenUsage.OutputPriceMicros, "output price")
-	require.Equal(t, sql.NullInt64{Int64: 300_000, Valid: true}, tokenUsage.CacheReadPriceMicros, "cache read price")
-	require.Equal(t, sql.NullInt64{Int64: 4_000_000, Valid: true}, tokenUsage.CacheWritePriceMicros, "cache write price")
-	const wantCost int64 = 1555
+	require.Equal(t, sql.NullInt64{Int64: 5_000_000, Valid: true}, tokenUsage.InputPriceMicros, "input price")
+	require.Equal(t, sql.NullInt64{Int64: 10_000_000, Valid: true}, tokenUsage.OutputPriceMicros, "output price")
+	require.Equal(t, sql.NullInt64{Int64: 500_000, Valid: true}, tokenUsage.CacheReadPriceMicros, "cache read price")
+	require.Equal(t, sql.NullInt64{Int64: 2_000_000, Valid: true}, tokenUsage.CacheWritePriceMicros, "cache write price")
+	const wantCost int64 = 2545 // 500 + 2000 + 25 + 20
 	require.Equal(t, sql.NullInt64{Int64: wantCost, Valid: true}, tokenUsage.CostMicros, "cost")
 
 	// The daily spend row was incremented for (user, group, today) by the same cost.
@@ -2578,6 +3567,121 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 	require.Equal(t, wantCost, spend.SpendMicros, "spend micros")
 }
 
+// TestRecordTokenUsageUsesStoredOrganization verifies that cost resolves the
+// effective group inside the organization stored on the interception, and
+// never picks the site-wide winner from another organization. An interception
+// without an organization keeps site-wide resolution.
+func TestRecordTokenUsageUsesStoredOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	logger := testutil.Logger(t)
+
+	rawDB, _ := dbtestutil.NewDB(t)
+	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
+
+	// The user has a budgeted group in org A and in org B. A's limit is higher,
+	// so A's group wins site-wide.
+	user := dbgen.User(t, rawDB, database.User{})
+	budgetedGroup := func(limitMicros int64) database.Group {
+		org := dbgen.Organization(t, rawDB, database.Organization{})
+		dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
+		group := dbgen.Group(t, rawDB, database.Group{OrganizationID: org.ID})
+		dbgen.GroupMember(t, rawDB, database.GroupMemberTable{UserID: user.ID, GroupID: group.ID})
+		_, err := rawDB.UpsertGroupAIBudget(ctx, database.UpsertGroupAIBudgetParams{
+			GroupID:          group.ID,
+			SpendLimitMicros: limitMicros,
+		})
+		require.NoError(t, err)
+		return group
+	}
+	groupA := budgetedGroup(1_000_000_000)
+	groupB := budgetedGroup(1_000_000)
+
+	const provider, model = "anthropic", "claude-sonnet-4-6"
+	priceSeed, err := json.Marshal([]map[string]any{{
+		"provider":     provider,
+		"model":        model,
+		"input_price":  3_000_000,
+		"output_price": 6_000_000,
+	}})
+	require.NoError(t, err)
+	require.NoError(t, rawDB.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{Seed: priceSeed, Source: database.AIModelPriceSourceDefault}))
+	aiProvider := dbgen.AIProvider(t, rawDB, database.AIProvider{
+		Name: "anthropic-eu",
+		Type: database.AIProviderTypeAnthropic,
+	})
+
+	srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
+		Store:         authzDB,
+		AISeatTracker: agplaiseats.Noop{},
+		AccessURL:     "/",
+		GatewayCfg:    codersdk.AIBridgeConfig{},
+		Experiments:   requiredExperiments,
+		Logger:        logger,
+		Clock:         quartz.NewReal(),
+	})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name      string
+		orgID     uuid.NullUUID
+		wantGroup database.Group
+	}{
+		{
+			name:      "stored organization",
+			orgID:     uuid.NullUUID{UUID: groupB.OrganizationID, Valid: true},
+			wantGroup: groupB,
+		},
+		{
+			// Old interceptions and old gateways store no organization.
+			name:      "no stored organization",
+			wantGroup: groupA,
+		},
+	} {
+		intcParams := database.InsertAIBridgeInterceptionParams{
+			InitiatorID:    user.ID,
+			Provider:       provider,
+			ProviderName:   aiProvider.Name,
+			Model:          model,
+			OrganizationID: tc.orgID,
+		}
+		if tc.orgID.Valid {
+			intcParams.OrganizationSource = database.NullAIBridgeInterceptionOrganizationSource{
+				AIBridgeInterceptionOrganizationSource: database.AibridgeInterceptionOrganizationSourceWorkspace,
+				Valid:                                  true,
+			}
+		}
+		intc := dbgen.AIBridgeInterception(t, rawDB, intcParams, nil)
+
+		now := dbtime.Now()
+		_, err = srv.RecordTokenUsage(ctx, &proto.RecordTokenUsageRequest{
+			InterceptionId: intc.ID.String(),
+			MsgId:          "msg_" + tc.name,
+			InputTokens:    100,
+			OutputTokens:   200,
+			CreatedAt:      timestamppb.New(now),
+		})
+		require.NoError(t, err, tc.name)
+
+		tokenUsages, err := rawDB.GetAIBridgeTokenUsagesByInterceptionID(ctx, intc.ID)
+		require.NoError(t, err, tc.name)
+		require.Len(t, tokenUsages, 1, tc.name)
+		require.Equal(t, uuid.NullUUID{UUID: tc.wantGroup.ID, Valid: true}, tokenUsages[0].EffectiveGroupID, tc.name)
+		require.True(t, tokenUsages[0].CostMicros.Valid, tc.name)
+
+		// Each case charges a different group, so the group's spend is
+		// exactly this record's cost.
+		spend, err := rawDB.GetUserAISpendSince(ctx, database.GetUserAISpendSinceParams{
+			UserID:           user.ID,
+			EffectiveGroupID: tc.wantGroup.ID,
+			PeriodStart:      dbtime.StartOfDay(now),
+		})
+		require.NoError(t, err, tc.name)
+		require.Equal(t, tokenUsages[0].CostMicros.Int64, spend.SpendMicros, tc.name)
+	}
+}
+
 // TestBudgetNotificationAuthorized exercises the budget threshold notification
 // path end-to-end against a real database through the dbauthz layer as
 // subjectAibridged. This catches missing RBAC grants on the aibridged subject
@@ -2589,7 +3693,7 @@ func TestBudgetNotificationAuthorized(t *testing.T) {
 	logger := testutil.Logger(t)
 
 	rawDB, _ := dbtestutil.NewDB(t)
-	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 	// Seed prerequisites via the raw (unauthorized) store. The user belongs to a
 	// group with a budget, so the effective group resolves to that group.
@@ -2663,72 +3767,208 @@ func TestBudgetNotificationAuthorized(t *testing.T) {
 }
 
 // TestRecordTokenUsageModelPriceResolution covers which price an interception
-// snapshots when a model carries a price from the embedded book, a price set
-// through the API, or both.
+// snapshots when a model carries a price from the embedded book, a site-wide
+// price set through the API, a price of the interception's stored
+// organization, or several of them.
 func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 	t.Parallel()
 
-	const provider, model = "anthropic", "claude-sonnet-4-6"
+	const provider, model, providerModel = "anthropic", "requested-model", "provider-model"
 
-	priceSeed := func(input, output, cacheRead, cacheWrite int64) json.RawMessage {
-		seed, err := json.Marshal([]map[string]any{{
-			"provider":          provider,
-			"model":             model,
-			"input_price":       input,
-			"output_price":      output,
-			"cache_read_price":  cacheRead,
-			"cache_write_price": cacheWrite,
-		}})
+	type modelPrice struct {
+		model                                string
+		input, output, cacheRead, cacheWrite int64
+		cost                                 int64
+	}
+
+	var (
+		requestedDefault = modelPrice{model: model, input: 3_000_000, output: 6_000_000, cacheRead: 300_000, cacheWrite: 4_000_000, cost: 1555}         // 300 + 1200 + 15 + 40
+		requestedCustom  = modelPrice{model: model, input: 9_000_000, output: 12_000_000, cacheRead: 900_000, cacheWrite: 8_000_000, cost: 3425}        // 900 + 2400 + 45 + 80
+		providerDefault  = modelPrice{model: providerModel, input: 2_000_000, output: 4_000_000, cacheRead: 200_000, cacheWrite: 1_000_000, cost: 1020} // 200 + 800 + 10 + 10
+		providerCustom   = modelPrice{model: providerModel, input: 1_000_000, output: 2_000_000, cacheRead: 100_000, cacheWrite: 500_000, cost: 510}    // 100 + 400 + 5 + 5
+		requestedOrg     = modelPrice{model: model, input: 5_000_000, output: 10_000_000, cacheRead: 500_000, cacheWrite: 2_000_000, cost: 2545}        // 500 + 2000 + 25 + 20
+		providerOrg      = modelPrice{model: providerModel, input: 4_000_000, output: 7_000_000, cacheRead: 400_000, cacheWrite: 3_000_000, cost: 1850} // 400 + 1400 + 20 + 30
+	)
+
+	priceSeed := func(prices []modelPrice) json.RawMessage {
+		rows := make([]map[string]any, 0, len(prices))
+		for _, p := range prices {
+			rows = append(rows, map[string]any{
+				"provider":          provider,
+				"model":             p.model,
+				"input_price":       p.input,
+				"output_price":      p.output,
+				"cache_read_price":  p.cacheRead,
+				"cache_write_price": p.cacheWrite,
+			})
+		}
+		seed, err := json.Marshal(rows)
 		require.NoError(t, err)
 		return seed
 	}
 
 	tests := []struct {
-		name        string
-		defaultSeed json.RawMessage
-		customSeed  json.RawMessage
-		want        database.AIBridgeTokenUsage
+		name          string
+		providerModel string
+		defaultPrices []modelPrice
+		customPrices  []modelPrice
+		// storedOrg stores the organization on the interception. Without it
+		// the interception has a NULL organization, like old interceptions.
+		storedOrg bool
+		// orgPrices are live prices of the organization for the provider.
+		orgPrices []modelPrice
+		// deletedOrgPrices are organization prices that were soft-deleted.
+		deletedOrgPrices []modelPrice
+		want             *modelPrice
 	}{
 		{
-			name:        "DefaultOnly",
-			defaultSeed: priceSeed(3_000_000, 6_000_000, 300_000, 4_000_000),
-			want: database.AIBridgeTokenUsage{
-				InputPriceMicros:      sql.NullInt64{Int64: 3_000_000, Valid: true},
-				OutputPriceMicros:     sql.NullInt64{Int64: 6_000_000, Valid: true},
-				CacheReadPriceMicros:  sql.NullInt64{Int64: 300_000, Valid: true},
-				CacheWritePriceMicros: sql.NullInt64{Int64: 4_000_000, Valid: true},
-				// 100 input, 200 output, 50 cache read, and 10 cache write
-				// tokens, priced per million: 300 + 1200 + 15 + 40.
-				CostMicros: sql.NullInt64{Int64: 1555, Valid: true},
-			},
+			name:          "RequestedCustomOnly",
+			providerModel: providerModel,
+			customPrices:  []modelPrice{requestedCustom},
+			want:          &requestedCustom,
 		},
 		{
-			// A model the price book does not cover, priced through the API.
-			name:       "CustomOnly",
-			customSeed: priceSeed(2_000_000, 4_000_000, 200_000, 1_000_000),
-			want: database.AIBridgeTokenUsage{
-				InputPriceMicros:      sql.NullInt64{Int64: 2_000_000, Valid: true},
-				OutputPriceMicros:     sql.NullInt64{Int64: 4_000_000, Valid: true},
-				CacheReadPriceMicros:  sql.NullInt64{Int64: 200_000, Valid: true},
-				CacheWritePriceMicros: sql.NullInt64{Int64: 1_000_000, Valid: true},
-				// 100 input, 200 output, 50 cache read, and 10 cache write
-				// tokens, priced per million: 200 + 800 + 10 + 10.
-				CostMicros: sql.NullInt64{Int64: 1020, Valid: true},
-			},
+			name:          "RequestedDefaultOnly",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault},
+			want:          &requestedDefault,
 		},
 		{
-			name:        "CustomWinsOverDefault",
-			defaultSeed: priceSeed(3_000_000, 6_000_000, 300_000, 4_000_000),
-			customSeed:  priceSeed(9_000_000, 12_000_000, 900_000, 8_000_000),
-			want: database.AIBridgeTokenUsage{
-				InputPriceMicros:      sql.NullInt64{Int64: 9_000_000, Valid: true},
-				OutputPriceMicros:     sql.NullInt64{Int64: 12_000_000, Valid: true},
-				CacheReadPriceMicros:  sql.NullInt64{Int64: 900_000, Valid: true},
-				CacheWritePriceMicros: sql.NullInt64{Int64: 8_000_000, Valid: true},
-				// 100 input, 200 output, 50 cache read, and 10 cache write
-				// tokens, priced per million: 900 + 2400 + 45 + 80.
-				CostMicros: sql.NullInt64{Int64: 3425, Valid: true},
-			},
+			name:          "ProviderCustomOnly",
+			providerModel: providerModel,
+			customPrices:  []modelPrice{providerCustom},
+			want:          &providerCustom,
+		},
+		{
+			name:          "ProviderDefaultOnly",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{providerDefault},
+			want:          &providerDefault,
+		},
+		{
+			name:          "RequestedCustomWinsOverRequestedDefault",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault},
+			customPrices:  []modelPrice{requestedCustom},
+			want:          &requestedCustom,
+		},
+		{
+			name:          "RequestedCustomWinsOverProviderCustom",
+			providerModel: providerModel,
+			customPrices:  []modelPrice{requestedCustom, providerCustom},
+			want:          &requestedCustom,
+		},
+		{
+			name:          "RequestedCustomWinsOverProviderDefault",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{providerDefault},
+			customPrices:  []modelPrice{requestedCustom},
+			want:          &requestedCustom,
+		},
+		{
+			name:          "RequestedDefaultWinsOverProviderCustom",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault},
+			customPrices:  []modelPrice{providerCustom},
+			want:          &requestedDefault,
+		},
+		{
+			name:          "RequestedDefaultWinsOverProviderDefault",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault, providerDefault},
+			want:          &requestedDefault,
+		},
+		{
+			name:          "ProviderCustomWinsOverProviderDefault",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{providerDefault},
+			customPrices:  []modelPrice{providerCustom},
+			want:          &providerCustom,
+		},
+		{
+			name:          "Unpriced",
+			providerModel: providerModel,
+		},
+		{
+			name:          "ProviderModelNotReported",
+			defaultPrices: []modelPrice{requestedDefault},
+			want:          &requestedDefault,
+		},
+		{
+			name:          "NoStoredOrgIgnoresOrgPriceForCustom",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault},
+			customPrices:  []modelPrice{requestedCustom},
+			orgPrices:     []modelPrice{requestedOrg},
+			want:          &requestedCustom,
+		},
+		{
+			name:          "NoStoredOrgIgnoresOrgPriceForDefault",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault},
+			orgPrices:     []modelPrice{requestedOrg},
+			want:          &requestedDefault,
+		},
+		{
+			name:          "OrgPriceWinsOverCustomAndDefault",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault},
+			customPrices:  []modelPrice{requestedCustom},
+			storedOrg:     true,
+			orgPrices:     []modelPrice{requestedOrg},
+			want:          &requestedOrg,
+		},
+		{
+			name:          "AbsentOrgPriceFallsBackToCustom",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault},
+			customPrices:  []modelPrice{requestedCustom},
+			storedOrg:     true,
+			want:          &requestedCustom,
+		},
+		{
+			name:             "DeletedOrgPriceFallsBackToCustom",
+			providerModel:    providerModel,
+			defaultPrices:    []modelPrice{requestedDefault},
+			customPrices:     []modelPrice{requestedCustom},
+			storedOrg:        true,
+			deletedOrgPrices: []modelPrice{requestedOrg},
+			want:             &requestedCustom,
+		},
+		{
+			name:          "NoOrgOrCustomPriceFallsBackToDefault",
+			providerModel: providerModel,
+			defaultPrices: []modelPrice{requestedDefault},
+			storedOrg:     true,
+			want:          &requestedDefault,
+		},
+		{
+			name:          "StoredOrgUnpriced",
+			providerModel: providerModel,
+			storedOrg:     true,
+		},
+		{
+			name:          "ProviderOrgWinsOverProviderCustom",
+			providerModel: providerModel,
+			customPrices:  []modelPrice{providerCustom},
+			storedOrg:     true,
+			orgPrices:     []modelPrice{providerOrg},
+			want:          &providerOrg,
+		},
+		{
+			name:          "RequestedCustomWinsOverProviderOrg",
+			providerModel: providerModel,
+			customPrices:  []modelPrice{requestedCustom},
+			storedOrg:     true,
+			orgPrices:     []modelPrice{providerOrg},
+			want:          &requestedCustom,
+		},
+		{
+			name:          "RequestedOrgWinsOverProviderOrg",
+			providerModel: providerModel,
+			storedOrg:     true,
+			orgPrices:     []modelPrice{requestedOrg, providerOrg},
+			want:          &requestedOrg,
 		},
 	}
 
@@ -2739,21 +3979,21 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 			logger := testutil.Logger(t)
 
 			rawDB, _ := dbtestutil.NewDB(t)
-			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 			org := dbgen.Organization(t, rawDB, database.Organization{})
 			user := dbgen.User(t, rawDB, database.User{})
 			dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
 
-			if tt.defaultSeed != nil {
+			if len(tt.defaultPrices) > 0 {
 				require.NoError(t, rawDB.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{
-					Seed:   tt.defaultSeed,
+					Seed:   priceSeed(tt.defaultPrices),
 					Source: database.AIModelPriceSourceDefault,
 				}), "seed model prices")
 			}
-			if tt.customSeed != nil {
+			if len(tt.customPrices) > 0 {
 				require.NoError(t, rawDB.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{
-					Seed:   tt.customSeed,
+					Seed:   priceSeed(tt.customPrices),
 					Source: database.AIModelPriceSourceCustom,
 				}), "set custom model price")
 			}
@@ -2762,13 +4002,48 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 				Name: "anthropic-eu",
 				Type: database.AIProviderTypeAnthropic,
 			})
-			intc := dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
+
+			setOrgPrice := func(p modelPrice) {
+				require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+					OrganizationID:  org.ID,
+					ProviderID:      aiProvider.ID,
+					Model:           p.model,
+					InputPrice:      sql.NullInt64{Int64: p.input, Valid: true},
+					OutputPrice:     sql.NullInt64{Int64: p.output, Valid: true},
+					CacheReadPrice:  sql.NullInt64{Int64: p.cacheRead, Valid: true},
+					CacheWritePrice: sql.NullInt64{Int64: p.cacheWrite, Valid: true},
+				}), "set organization model price")
+			}
+			for _, p := range tt.deletedOrgPrices {
+				setOrgPrice(p)
+				deleted, err := rawDB.DeleteOrganizationAIProviderModelConfig(ctx, database.DeleteOrganizationAIProviderModelConfigParams{
+					OrganizationID: org.ID,
+					ProviderID:     aiProvider.ID,
+					Model:          p.model,
+				})
+				require.NoError(t, err, "delete organization model price")
+				require.EqualValues(t, 1, deleted, "deleted organization model prices")
+			}
+			for _, p := range tt.orgPrices {
+				setOrgPrice(p)
+			}
+
+			intcParams := database.InsertAIBridgeInterceptionParams{
 				InitiatorID:  user.ID,
 				Provider:     provider,
 				ProviderName: aiProvider.Name,
 				Model:        model,
-			}, nil)
+			}
+			if tt.storedOrg {
+				intcParams.OrganizationID = uuid.NullUUID{UUID: org.ID, Valid: true}
+				intcParams.OrganizationSource = database.NullAIBridgeInterceptionOrganizationSource{
+					AIBridgeInterceptionOrganizationSource: database.AibridgeInterceptionOrganizationSourceWorkspace,
+					Valid:                                  true,
+				}
+			}
+			intc := dbgen.AIBridgeInterception(t, rawDB, intcParams, nil)
 
+			reg := prometheus.NewRegistry()
 			srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
 				Store:         authzDB,
 				AISeatTracker: agplaiseats.Noop{},
@@ -2777,12 +4052,14 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 				Experiments:   requiredExperiments,
 				Logger:        logger,
 				Clock:         quartz.NewReal(),
+				Metrics:       aibridgedserver.NewMetrics(reg),
 			})
 			require.NoError(t, err)
 
 			_, err = srv.RecordTokenUsage(ctx, &proto.RecordTokenUsageRequest{
 				InterceptionId:        intc.ID.String(),
 				MsgId:                 "msg_price_resolution",
+				ProviderModel:         tt.providerModel,
 				InputTokens:           100,
 				OutputTokens:          200,
 				CacheReadInputTokens:  50,
@@ -2791,16 +4068,35 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 			})
 			require.NoError(t, err, "record token usage")
 
+			var want database.AIBridgeTokenUsage
+			if tt.want != nil {
+				want = database.AIBridgeTokenUsage{
+					PricedModel:           sql.NullString{String: tt.want.model, Valid: true},
+					InputPriceMicros:      sql.NullInt64{Int64: tt.want.input, Valid: true},
+					OutputPriceMicros:     sql.NullInt64{Int64: tt.want.output, Valid: true},
+					CacheReadPriceMicros:  sql.NullInt64{Int64: tt.want.cacheRead, Valid: true},
+					CacheWritePriceMicros: sql.NullInt64{Int64: tt.want.cacheWrite, Valid: true},
+					CostMicros:            sql.NullInt64{Int64: tt.want.cost, Valid: true},
+				}
+			}
+
 			tokenUsages, err := rawDB.GetAIBridgeTokenUsagesByInterceptionID(ctx, intc.ID)
 			require.NoError(t, err)
 			require.Len(t, tokenUsages, 1)
 
 			tokenUsage := tokenUsages[0]
-			require.Equal(t, tt.want.InputPriceMicros, tokenUsage.InputPriceMicros, "input price")
-			require.Equal(t, tt.want.OutputPriceMicros, tokenUsage.OutputPriceMicros, "output price")
-			require.Equal(t, tt.want.CacheReadPriceMicros, tokenUsage.CacheReadPriceMicros, "cache read price")
-			require.Equal(t, tt.want.CacheWritePriceMicros, tokenUsage.CacheWritePriceMicros, "cache write price")
-			require.Equal(t, tt.want.CostMicros, tokenUsage.CostMicros, "cost")
+			require.Equal(t, sql.NullString{String: tt.providerModel, Valid: tt.providerModel != ""}, tokenUsage.ProviderModel, "provider model")
+			require.Equal(t, want.PricedModel, tokenUsage.PricedModel, "priced model")
+			require.Equal(t, want.InputPriceMicros, tokenUsage.InputPriceMicros, "input price")
+			require.Equal(t, want.OutputPriceMicros, tokenUsage.OutputPriceMicros, "output price")
+			require.Equal(t, want.CacheReadPriceMicros, tokenUsage.CacheReadPriceMicros, "cache read price")
+			require.Equal(t, want.CacheWritePriceMicros, tokenUsage.CacheWritePriceMicros, "cache write price")
+			require.Equal(t, want.CostMicros, tokenUsage.CostMicros, "cost")
+
+			if tt.want == nil {
+				require.Equal(t, 1, promhelp.CounterValue(t, reg, "cost_control_unpriced_token_usage_records_total",
+					prometheus.Labels{"provider": aiProvider.Name, "provider_type": provider, "model": model, "provider_model": tt.providerModel}))
+			}
 		})
 	}
 }
@@ -2817,7 +4113,7 @@ func TestRecordTokenUsageProviderResolution(t *testing.T) {
 	logger := testutil.Logger(t)
 
 	rawDB, _ := dbtestutil.NewDB(t)
-	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 	user := dbgen.User(t, rawDB, database.User{})
 
@@ -3446,7 +4742,7 @@ func TestRecordTokenUsageBudgetAdminNotification(t *testing.T) {
 			// spend is attributed to the same effective group, so the group lookup and
 			// notifications are identical apart from the limit_source label.
 			if tc.useOverride {
-				override := &database.UserAIBudgetOverride{GroupID: groupID, SpendLimitMicros: spendLimit}
+				override := &database.GetUserAIBudgetOverrideWithOrganizationRow{GroupID: groupID, SpendLimitMicros: spendLimit}
 				expectTokenUsageCostLookups(db, intc, override, nil, nil, price)
 			} else {
 				group := &database.GetHighestGroupAIBudgetByUserRow{GroupID: groupID, SpendLimitMicros: spendLimit}
@@ -3526,6 +4822,32 @@ func newTestInterception(id uuid.UUID) database.AIBridgeInterception {
 	}
 }
 
+// siteWideOverrideParams, siteWideHighestParams and siteWideFallbackParams
+// build site-wide budget lookup params: the user ID and a null organization.
+func siteWideOverrideParams(userID uuid.UUID) database.GetUserAIBudgetOverrideWithOrganizationParams {
+	return database.GetUserAIBudgetOverrideWithOrganizationParams{UserID: userID, OrganizationID: uuid.NullUUID{}}
+}
+
+func siteWideHighestParams(userID uuid.UUID) database.GetHighestGroupAIBudgetByUserParams {
+	return database.GetHighestGroupAIBudgetByUserParams{UserID: userID, OrganizationID: uuid.NullUUID{}}
+}
+
+func siteWideFallbackParams(userID uuid.UUID) database.GetUserEveryoneFallbackGroupParams {
+	return database.GetUserEveryoneFallbackGroupParams{UserID: userID, OrganizationID: uuid.NullUUID{}}
+}
+
+// expectSiteWideEveryoneBudgetFallback mocks the site-wide effective group lookups
+// IsAuthorized makes for a request without a workspace: no override, no group
+// budget, and the Everyone group of orgID. The Everyone group's ID equals its
+// organization's ID.
+func expectSiteWideEveryoneBudgetFallback(db *dbmock.MockStore, userID, orgID uuid.UUID) {
+	db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(userID)).
+		Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
+	db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(userID)).
+		Return(database.GetHighestGroupAIBudgetByUserRow{}, sql.ErrNoRows)
+	db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), siteWideFallbackParams(userID)).Return(orgID, nil)
+}
+
 // expectTokenUsageCostLookups mocks the store lookups made by resolveTokenUsageCost
 // (budget resolution, provider resolution, and the price lookup). A nil override, group,
 // everyoneGroupID, or price makes that lookup return sql.ErrNoRows. Budget resolution
@@ -3536,7 +4858,7 @@ func newTestInterception(id uuid.UUID) database.AIBridgeInterception {
 func expectTokenUsageCostLookups(
 	db *dbmock.MockStore,
 	intc database.AIBridgeInterception,
-	override *database.UserAIBudgetOverride,
+	override *database.GetUserAIBudgetOverrideWithOrganizationRow,
 	group *database.GetHighestGroupAIBudgetByUserRow,
 	everyoneGroupID *uuid.UUID,
 	price *database.AIModelPrice,
@@ -3544,38 +4866,48 @@ func expectTokenUsageCostLookups(
 	db.EXPECT().GetAIBridgeInterceptionByID(gomock.Any(), intc.ID).Return(intc, nil)
 
 	if override != nil {
-		db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), intc.InitiatorID).Return(*override, nil)
+		db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(intc.InitiatorID)).Return(*override, nil)
 	} else {
-		db.EXPECT().GetUserAIBudgetOverride(gomock.Any(), intc.InitiatorID).
-			Return(database.UserAIBudgetOverride{}, sql.ErrNoRows)
+		db.EXPECT().GetUserAIBudgetOverrideWithOrganization(gomock.Any(), siteWideOverrideParams(intc.InitiatorID)).
+			Return(database.GetUserAIBudgetOverrideWithOrganizationRow{}, sql.ErrNoRows)
 		if group != nil {
-			db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), intc.InitiatorID).Return(*group, nil)
+			db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(intc.InitiatorID)).Return(*group, nil)
 		} else {
-			db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), intc.InitiatorID).
+			db.EXPECT().GetHighestGroupAIBudgetByUser(gomock.Any(), siteWideHighestParams(intc.InitiatorID)).
 				Return(database.GetHighestGroupAIBudgetByUserRow{}, sql.ErrNoRows)
 			if everyoneGroupID != nil {
-				db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), intc.InitiatorID).
+				db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), siteWideFallbackParams(intc.InitiatorID)).
 					Return(*everyoneGroupID, nil)
 			} else {
-				db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), intc.InitiatorID).
+				db.EXPECT().GetUserEveryoneFallbackGroup(gomock.Any(), siteWideFallbackParams(intc.InitiatorID)).
 					Return(uuid.Nil, sql.ErrNoRows)
 			}
 		}
 	}
 
+	providerID := uuid.New()
 	db.EXPECT().GetAIProviderByName(gomock.Any(), intc.ProviderName).Return(database.AIProvider{
+		ID:   providerID,
 		Name: intc.ProviderName,
 		Type: database.AIProviderType(intc.Provider),
 	}, nil)
 
 	if price != nil {
-		db.EXPECT().GetAIModelPriceByProviderModel(gomock.Any(), database.GetAIModelPriceByProviderModelParams{
-			Provider: intc.Provider,
-			Model:    intc.Model,
-		}).Return(*price, nil)
+		db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), database.GetAIModelPriceForProviderParams{
+			ProviderType:   intc.Provider,
+			Model:          intc.Model,
+			OrganizationID: intc.OrganizationID,
+			ProviderID:     providerID,
+		}).Return(database.GetAIModelPriceForProviderRow{
+			Model:           intc.Model,
+			InputPrice:      price.InputPrice,
+			OutputPrice:     price.OutputPrice,
+			CacheReadPrice:  price.CacheReadPrice,
+			CacheWritePrice: price.CacheWritePrice,
+		}, nil)
 	} else {
-		db.EXPECT().GetAIModelPriceByProviderModel(gomock.Any(), gomock.Any()).
-			Return(database.AIModelPrice{}, sql.ErrNoRows)
+		db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), gomock.Any()).
+			Return(database.GetAIModelPriceForProviderRow{}, sql.ErrNoRows)
 	}
 }
 
@@ -3964,6 +5296,7 @@ func TestStructuredLogging(t *testing.T) {
 
 	toolCallID := "my-tool-call"
 	sessionID := "some-session-id"
+	organizationID := uuid.UUID{5}
 
 	cases := []testCase{
 		{
@@ -3993,6 +5326,8 @@ func TestStructuredLogging(t *testing.T) {
 					StartedAt:             timestamppb.Now(),
 					CorrelatingToolCallId: new(toolCallID),
 					ClientSessionId:       new(sessionID),
+					OrganizationId:        organizationID.String(),
+					OrganizationSource:    string(database.AibridgeInterceptionOrganizationSourceEffectiveGroup),
 				})
 
 				return err
@@ -4007,6 +5342,8 @@ func TestStructuredLogging(t *testing.T) {
 				"thread_parent_id":         threadParentID.String(),
 				"thread_root_id":           threadRootID.String(),
 				"client_session_id":        sessionID,
+				"organization_id":          organizationID.String(),
+				"organization_source":      "effective_group",
 			},
 		},
 		{
@@ -4056,6 +5393,9 @@ func TestStructuredLogging(t *testing.T) {
 				"initiator_id":    initiatorID.String(),
 				"provider":        "anthropic",
 				"model":           "claude-4-opus",
+				// Organization fields are omitted when no organization was resolved.
+				"organization_id":     nil,
+				"organization_source": nil,
 			},
 		},
 		{
@@ -4233,8 +5573,8 @@ func TestStructuredLogging(t *testing.T) {
 				// No log expected (disabled or error case).
 				require.Empty(t, lines)
 			} else {
-				matchedLines := getLogLinesWithMessage(lines, aibridgedserver.InterceptionLogMarker)
-				require.GreaterOrEqual(t, len(matchedLines), 1, "expected at least 1 log line(s) with message %q", aibridgedserver.InterceptionLogMarker)
+				matchedLines := getLogLinesWithMessage(lines, recorder.InterceptionLogMarker)
+				require.GreaterOrEqual(t, len(matchedLines), 1, "expected at least 1 log line(s) with message %q", recorder.InterceptionLogMarker)
 
 				fields := matchedLines[0].Fields
 				for key, expected := range tc.expectedFields {
@@ -4474,6 +5814,23 @@ func TestGetAIProviders(t *testing.T) {
 		Settings: sql.NullString{String: string(bedrockSettings), Valid: true},
 	})
 
+	// Enabled Anthropic using Claude Platform for AWS in IAM mode. It has no
+	// keys: it authenticates by signing.
+	claudePlatformSettings, err := json.Marshal(codersdk.AIProviderSettings{
+		ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
+			Region:      "us-west-2",
+			WorkspaceID: "wrkspc_123",
+		},
+	})
+	require.NoError(t, err)
+	dbgen.AIProvider(t, db, database.AIProvider{
+		Type:     database.AIProviderTypeAnthropic,
+		Name:     "claude-platform",
+		Enabled:  true,
+		BaseUrl:  "https://aws-external-anthropic.us-west-2.api.aws/",
+		Settings: sql.NullString{String: string(claudePlatformSettings), Valid: true},
+	})
+
 	// Enabled Copilot, which is keyless (BYOK per request).
 	dbgen.AIProvider(t, db, database.AIProvider{
 		Type:    database.AIProviderTypeCopilot,
@@ -4519,7 +5876,7 @@ func TestGetAIProviders(t *testing.T) {
 	for _, p := range resp.GetProviders() {
 		byName[p.GetName()] = p
 	}
-	require.Len(t, byName, 4)
+	require.Len(t, byName, 5)
 	assert.NotContains(t, byName, "broken-settings", "provider with undecodable settings must be skipped")
 
 	gotOpenAI := byName["openai"]
@@ -4541,6 +5898,17 @@ func TestGetAIProviders(t *testing.T) {
 	assert.Equal(t, "secret", gotBedrock.GetBedrock().GetAccessKeySecret())
 	assert.Equal(t, "arn:aws:iam::123456789012:role/bedrock", gotBedrock.GetBedrock().GetRoleArn())
 
+	gotClaudePlatform := byName["claude-platform"]
+	require.NotNil(t, gotClaudePlatform)
+	assert.True(t, gotClaudePlatform.GetEnabled())
+	assert.Equal(t, string(database.AIProviderTypeAnthropic), gotClaudePlatform.GetType(),
+		"claude platform is an authentication method on anthropic, not a provider type")
+	assert.Nil(t, gotClaudePlatform.GetBedrock())
+	require.NotNil(t, gotClaudePlatform.GetClaudePlatformAws())
+	assert.Equal(t, "us-west-2", gotClaudePlatform.GetClaudePlatformAws().GetRegion())
+	assert.Equal(t, "wrkspc_123", gotClaudePlatform.GetClaudePlatformAws().GetWorkspaceId())
+	assert.Empty(t, gotClaudePlatform.GetKeys())
+
 	gotCopilot := byName["copilot"]
 	require.NotNil(t, gotCopilot)
 	assert.True(t, gotCopilot.GetEnabled())
@@ -4551,6 +5919,7 @@ func TestGetAIProviders(t *testing.T) {
 	assert.False(t, gotDisabled.GetEnabled())
 	assert.Empty(t, gotDisabled.GetKeys(), "keys must be withheld for disabled providers")
 	assert.Nil(t, gotDisabled.GetBedrock())
+	assert.Nil(t, gotDisabled.GetClaudePlatformAws())
 }
 
 // TestWatchAIProviders asserts that the WatchAIProviders handler emits an

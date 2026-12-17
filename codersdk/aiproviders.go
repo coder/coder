@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 )
+
+// MaxAIProviderAPIKeys is the maximum number of API keys per AI provider.
+const MaxAIProviderAPIKeys = 5
 
 // AIProviderNameRegex mirrors the CHECK constraint on ai_providers.name.
 // Provider names are lowercase alphanumeric with hyphen separators so
@@ -85,27 +89,86 @@ func IsAgentsUnsupportedProviderType(t AIProviderType) bool {
 // fields. The custom (Un)MarshalJSON implementations on this type
 // handle the routing automatically; callers should never marshal the
 // concrete settings struct directly.
+//
+// AIProviderTypeBedrock is a distinct provider type for historical reasons.
+// New Anthropic *authentication methods* do not get provider types: they are
+// settings variants on AIProviderTypeAnthropic, which is why
+// ClaudePlatformAWS has no matching AIProviderType.
 type AIProviderSettings struct {
-	// Bedrock, when set, indicates this provider authenticates against
-	// AWS Bedrock instead of api.anthropic.com. Only meaningful for
-	// AIProviderTypeAnthropic.
+	// When set, indicates this provider authenticates against AWS Bedrock instead
+	// of api.anthropic.com. Only valid for AIProviderTypeBedrock.
 	Bedrock *AIProviderBedrockSettings `json:"-"`
+	// When set, indicates this provider targets Anthropic's AWS-hosted Messages
+	// API. Only valid for AIProviderTypeAnthropic.
+	ClaudePlatformAWS *AIProviderClaudePlatformAWSSettings `json:"-"`
 }
 
 // IsZero reports whether the settings carry no type-specific data.
 func (s AIProviderSettings) IsZero() bool {
-	return s.Bedrock == nil
+	return s.Bedrock == nil && s.ClaudePlatformAWS == nil
 }
 
 // MarshalJSON emits the discriminated wire form. Empty settings encode
 // as JSON null so the column round-trips cleanly through SQL NULL.
+//
+// Exactly one variant may be set: a settings blob encodes a single
+// authentication method, and silently dropping the others would persist a
+// provider that authenticates differently from what the caller asked for.
 func (s AIProviderSettings) MarshalJSON() ([]byte, error) {
-	switch {
-	case s.Bedrock != nil:
-		return marshalSettings(*s.Bedrock)
-	default:
+	if err := s.validateSingleVariant(); err != nil {
+		return nil, err
+	}
+	v := s.variant()
+	if v == nil {
 		return []byte("null"), nil
 	}
+	return marshalSettings(v)
+}
+
+// KeylessAuth reports whether the settings let the provider authenticate
+// without an API key.
+func (s AIProviderSettings) KeylessAuth() bool {
+	v := s.variant()
+	return v != nil && v.keylessAuth()
+}
+
+func (s AIProviderSettings) variant() settingsTyped {
+	switch {
+	case s.Bedrock != nil:
+		return *s.Bedrock
+	case s.ClaudePlatformAWS != nil:
+		return *s.ClaudePlatformAWS
+	default:
+		return nil
+	}
+}
+
+// validateSingleVariant reports an error when more than one settings variant
+// is populated.
+func (s AIProviderSettings) validateSingleVariant() error {
+	var set []string
+	if s.Bedrock != nil {
+		set = append(set, AIProviderSettingsTypeBedrock)
+	}
+	if s.ClaudePlatformAWS != nil {
+		set = append(set, AIProviderSettingsTypeClaudePlatformAWS)
+	}
+	if len(set) > 1 {
+		return xerrors.Errorf("settings must carry exactly one authentication method, got %s", strings.Join(set, ", "))
+	}
+	return nil
+}
+
+// ValidateForType rejects settings that belong to another provider type.
+func (s AIProviderSettings) ValidateForType(providerType AIProviderType) []ValidationError {
+	v := s.variant()
+	if v == nil || v.providerType() == providerType {
+		return nil
+	}
+	return []ValidationError{{
+		Field:  "settings",
+		Detail: fmt.Sprintf("%s settings are only valid for type=%s", v.settingsType(), v.providerType()),
+	}}
 }
 
 // UnmarshalJSON inspects the _type discriminator and routes to the
@@ -137,6 +200,17 @@ func (s *AIProviderSettings) UnmarshalJSON(data []byte) error {
 		}
 		s.Bedrock = &b
 		return nil
+	case AIProviderSettingsTypeClaudePlatformAWS:
+		if header.Version != AIProviderClaudePlatformAWSSettingsVersion {
+			return xerrors.Errorf("unsupported %q settings version %d (expected %d)",
+				header.Type, header.Version, AIProviderClaudePlatformAWSSettingsVersion)
+		}
+		var c AIProviderClaudePlatformAWSSettings
+		if err := json.Unmarshal(data, &c); err != nil {
+			return xerrors.Errorf("decode claude platform settings: %w", err)
+		}
+		s.ClaudePlatformAWS = &c
+		return nil
 	default:
 		return xerrors.Errorf("unknown settings type %q", header.Type)
 	}
@@ -155,6 +229,8 @@ type aiProviderSettingsHeader struct {
 type settingsTyped interface {
 	settingsType() string
 	settingsVersion() int
+	keylessAuth() bool
+	providerType() AIProviderType
 }
 
 // marshalSettings encodes a concrete settings struct and merges the
@@ -197,13 +273,14 @@ type AIProvider struct {
 	DisplayName string             `json:"display_name"`
 	Icon        string             `json:"icon"`
 	Enabled     bool               `json:"enabled"`
+	Deleted     bool               `json:"deleted"`
 	BaseURL     string             `json:"base_url"`
 	APIKeys     []AIProviderKey    `json:"api_keys"`
 	Settings    AIProviderSettings `json:"settings"`
 	CreatedAt   time.Time          `json:"created_at" format:"date-time"`
 	UpdatedAt   time.Time          `json:"updated_at" format:"date-time"`
 
-	// Status carries runtime routing status; nil when empty.
+	// The runtime routing status, or nil when empty.
 	Status *AIProviderStatus `json:"status,omitempty"`
 }
 
@@ -264,14 +341,7 @@ func (req CreateAIProviderRequest) Validate() []ValidationError {
 	validations = append(validations, validateAIProviderName(req.Name)...)
 	validations = append(validations, validateRequiredAIProviderBaseURL(req.BaseURL)...)
 	validations = append(validations, validateAIProviderAPIKeys(req.APIKeys)...)
-	if req.Settings.Bedrock != nil &&
-		req.Type != AIProviderTypeAnthropic &&
-		req.Type != AIProviderTypeBedrock {
-		validations = append(validations, ValidationError{
-			Field:  "settings",
-			Detail: "bedrock settings are only valid for type=anthropic or type=bedrock",
-		})
-	}
+	validations = append(validations, req.Settings.ValidateForType(req.Type)...)
 	if req.Type == AIProviderTypeBedrock && (req.Settings.Bedrock == nil || !req.Settings.Bedrock.IsConfigured()) {
 		validations = append(validations, ValidationError{
 			Field:  "settings",
@@ -285,6 +355,7 @@ func (req CreateAIProviderRequest) Validate() []ValidationError {
 		})
 	}
 	if req.Settings.Bedrock != nil {
+		validations = append(validations, req.Settings.Bedrock.ValidateCredentials()...)
 		validations = append(validations, validateAIProviderRoleARN(req.Settings.Bedrock.RoleARN)...)
 		validations = append(validations, validateAIProviderBedrockProtocol(req.Settings.Bedrock.Protocol)...)
 		if req.Settings.Bedrock.ExternalID != "" {
@@ -301,6 +372,10 @@ func (req CreateAIProviderRequest) Validate() []ValidationError {
 			Field:  "api_keys",
 			Detail: "type=copilot does not accept api_keys",
 		})
+	}
+	validations = append(validations, validateAIProviderSettingsVariants(req.Settings)...)
+	if cp := req.Settings.ClaudePlatformAWS; cp != nil {
+		validations = append(validations, validateAIProviderClaudePlatformAWS(*cp)...)
 	}
 	return validations
 }
@@ -352,10 +427,48 @@ func (req UpdateAIProviderRequest) Validate() []ValidationError {
 	// omitted. Omitting any other field clears it, so the checks below apply
 	// to the patch exactly as they would to what gets stored.
 	if req.Settings != nil && req.Settings.Bedrock != nil {
+		if req.Settings.Bedrock.AccessKey != nil && req.Settings.Bedrock.AccessKeySecret != nil {
+			validations = append(validations, req.Settings.Bedrock.ValidateCredentials()...)
+		}
 		validations = append(validations, validateAIProviderRoleARN(req.Settings.Bedrock.RoleARN)...)
 		validations = append(validations, validateAIProviderBedrockProtocol(req.Settings.Bedrock.Protocol)...)
 		validations = append(validations, validateAIProviderBedrockMantleRegion(*req.Settings.Bedrock)...)
 		validations = append(validations, validateAIProviderBedrockModels(*req.Settings.Bedrock)...)
+	}
+	if req.Settings != nil {
+		validations = append(validations, validateAIProviderSettingsVariants(*req.Settings)...)
+		if cp := req.Settings.ClaudePlatformAWS; cp != nil {
+			validations = append(validations, validateAIProviderClaudePlatformAWS(*cp)...)
+		}
+	}
+	return validations
+}
+
+// validateAIProviderSettingsVariants rejects a settings blob carrying more than
+// one authentication method. MarshalJSON would otherwise pick the first arm and
+// silently drop the rest.
+func validateAIProviderSettingsVariants(settings AIProviderSettings) []ValidationError {
+	if err := settings.validateSingleVariant(); err != nil {
+		return []ValidationError{{Field: "settings", Detail: err.Error()}}
+	}
+	return nil
+}
+
+// validateAIProviderClaudePlatformAWS checks the shape of a Claude Platform for
+// AWS settings blob.
+func validateAIProviderClaudePlatformAWS(cp AIProviderClaudePlatformAWSSettings) []ValidationError {
+	var validations []ValidationError
+	if cp.Region == "" {
+		validations = append(validations, ValidationError{
+			Field:  "settings.region",
+			Detail: "region is required",
+		})
+	}
+	if cp.WorkspaceID == "" {
+		validations = append(validations, ValidationError{
+			Field:  "settings.workspace_id",
+			Detail: "workspace_id is required",
+		})
 	}
 	return validations
 }
@@ -475,14 +588,37 @@ func validateAIProviderBaseURL(raw string) []ValidationError {
 	return validations
 }
 
-// validateAIProviderAPIKeys checks that each supplied key is non-empty
-// and free of leading/trailing whitespace. An empty slice itself is
+func validateAIProviderKeyCount(count int) []ValidationError {
+	if count > MaxAIProviderAPIKeys {
+		return []ValidationError{{
+			Field:  "api_keys",
+			Detail: fmt.Sprintf("api_keys must contain at most %d keys", MaxAIProviderAPIKeys),
+		}}
+	}
+	return nil
+}
+
+// ValidateAIProviderKeyUniqueness checks whether key is already in seen.
+// The field argument is used for error formatting.
+func ValidateAIProviderKeyUniqueness(key, field string, seen map[string]int) []ValidationError {
+	if prev, ok := seen[key]; ok {
+		return []ValidationError{{
+			Field:  field,
+			Detail: fmt.Sprintf("duplicate key already provided at api_keys[%d]", prev),
+		}}
+	}
+	return nil
+}
+
+// validateAIProviderAPIKeys checks that at most five distinct keys are supplied,
+// each non-empty and free of leading/trailing whitespace. An empty slice is
 // permitted: on create it means "no keys yet"; on update it means
 // "clear all keys". Keys are stored verbatim; surrounding whitespace
 // would silently corrupt the credential, so callers must trim before
 // sending.
 func validateAIProviderAPIKeys(keys []string) []ValidationError {
-	var validations []ValidationError
+	validations := validateAIProviderKeyCount(len(keys))
+	seenKeys := make(map[string]int, len(keys))
 	for i, key := range keys {
 		switch {
 		case key == "":
@@ -496,17 +632,23 @@ func validateAIProviderAPIKeys(keys []string) []ValidationError {
 				Detail: "api_keys entries must not contain leading or trailing whitespace",
 			})
 		}
+		if duplicate := ValidateAIProviderKeyUniqueness(key, fmt.Sprintf("api_keys[%d]", i), seenKeys); len(duplicate) > 0 {
+			validations = append(validations, duplicate...)
+		} else {
+			seenKeys[key] = i
+		}
 	}
 	return validations
 }
 
 // validateAIProviderKeyMutations checks each entry has exactly one of
-// ID or APIKey set, that plaintexts are non-empty after trimming, and
-// that no ID is referenced twice in the same request. An empty slice
-// itself is permitted (it clears all keys).
+// ID or APIKey set, that plaintexts are non-empty without surrounding whitespace,
+// and that no ID or plaintext is repeated. At most five entries are permitted.
+// An empty slice is permitted (it clears all keys).
 func validateAIProviderKeyMutations(muts []AIProviderKeyMutation) []ValidationError {
-	var validations []ValidationError
+	validations := validateAIProviderKeyCount(len(muts))
 	seen := make(map[uuid.UUID]int, len(muts))
+	seenKeys := make(map[string]int, len(muts))
 	for i, m := range muts {
 		hasID := m.ID != nil
 		hasKey := m.APIKey != nil
@@ -527,6 +669,13 @@ func validateAIProviderKeyMutations(muts []AIProviderKeyMutation) []ValidationEr
 				Detail: "api_key must not contain leading or trailing whitespace",
 			})
 		}
+		if hasKey && !hasID {
+			if duplicate := ValidateAIProviderKeyUniqueness(*m.APIKey, fmt.Sprintf("api_keys[%d].api_key", i), seenKeys); len(duplicate) > 0 {
+				validations = append(validations, duplicate...)
+			} else {
+				seenKeys[*m.APIKey] = i
+			}
+		}
 		if hasID && !hasKey {
 			if prev, ok := seen[*m.ID]; ok {
 				validations = append(validations, ValidationError{
@@ -541,9 +690,14 @@ func validateAIProviderKeyMutations(muts []AIProviderKeyMutation) []ValidationEr
 	return validations
 }
 
-// AIProviders lists all (non-deleted) AI providers.
-func (c *Client) AIProviders(ctx context.Context) ([]AIProvider, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/ai/providers", nil)
+type AIProvidersFilter struct {
+	IncludeDeleted bool `json:"include_deleted,omitempty"`
+}
+
+// AIProviders lists providers, omitting configuration the caller cannot read.
+func (c *Client) AIProviders(ctx context.Context, filter AIProvidersFilter) ([]AIProvider, error) {
+	res, err := c.Request(ctx, http.MethodGet, "/api/v2/ai/providers", nil,
+		WithQueryParam("include_deleted", strconv.FormatBool(filter.IncludeDeleted)))
 	if err != nil {
 		return nil, err
 	}

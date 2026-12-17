@@ -1,5 +1,4 @@
 import type { StoryContext } from "@storybook/react-vite";
-import type { FC } from "react";
 import { useQueryClient } from "react-query";
 import { withDefaultFeatures } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
@@ -27,7 +26,7 @@ import {
 } from "./entities";
 
 export const withDashboardProvider = (
-	Story: FC,
+	Story: React.FC,
 	{ parameters }: StoryContext,
 ) => {
 	const {
@@ -76,8 +75,8 @@ export const withDashboardProvider = (
 	);
 };
 
-type MessageEvent = Record<"data", string>;
-type CallbackFn = (ev?: MessageEvent) => void;
+type MessageEvent = Record<"data", string | ArrayBuffer>;
+type CallbackFn = (ev?: MessageEvent | CloseEvent) => void;
 
 // parameters.webSocket accepts two formats:
 //
@@ -90,7 +89,12 @@ type CallbackFn = (ev?: MessageEvent) => void;
 //       "/api/v2/chats/": [{ event: "message", data: "..." }],
 //       "/api/experimental/workspaceagents/": [{ event: "message", data: "..." }],
 //     }
-export const withWebSocket = (Story: FC, { parameters }: StoryContext) => {
+//
+//   A close event may set `code` and `reason`, which default to 1000 and "".
+export const withWebSocket = (
+	Story: React.FC,
+	{ parameters }: StoryContext,
+) => {
 	const param = parameters.webSocket;
 
 	if (!param) {
@@ -140,9 +144,24 @@ export const withWebSocket = (Story: FC, { parameters }: StoryContext) => {
 					const callback = this.#listeners.get(entry.event);
 
 					if (callback) {
-						entry.event === "message"
-							? callback({ data: entry.data })
-							: callback();
+						if (entry.event === "message") {
+							// Fixtures describe text content, not frame types.
+							callback({
+								data:
+									this.binaryType === "arraybuffer"
+										? new TextEncoder().encode(entry.data).buffer
+										: entry.data,
+							});
+						} else if (entry.event === "close") {
+							callback(
+								new CloseEvent("close", {
+									code: entry.code ?? 1000,
+									reason: entry.reason ?? "",
+								}),
+							);
+						} else {
+							callback();
+						}
 					}
 				}
 			}, 0);
@@ -156,14 +175,14 @@ export const withWebSocket = (Story: FC, { parameters }: StoryContext) => {
 	return <Story />;
 };
 
-export const withDesktopViewport = (Story: FC) => (
+export const withDesktopViewport = (Story: React.FC) => (
 	<div style={{ width: 1200, height: 800 }}>
 		<Story />
 	</div>
 );
 
 export const withAuthProvider = function WithAuthProvider(
-	Story: FC,
+	Story: React.FC,
 	{ parameters }: StoryContext,
 ) {
 	if (!parameters.user) {
@@ -184,14 +203,14 @@ export const withAuthProvider = function WithAuthProvider(
 	);
 };
 
-export const withToaster = (Story: FC) => (
+export const withToaster = (Story: React.FC) => (
 	<>
 		<Story />
 		<Toaster />
 	</>
 );
 
-export const withOrganizationSettingsProvider = (Story: FC) => {
+export const withOrganizationSettingsProvider = (Story: React.FC) => {
 	return (
 		<OrganizationSettingsContext.Provider
 			value={{
@@ -213,7 +232,7 @@ export const withOrganizationSettingsProvider = (Story: FC) => {
 };
 
 export const withProxyProvider =
-	(value?: Partial<ProxyContextValue>) => (Story: FC) => {
+	(value?: Partial<ProxyContextValue>) => (Story: React.FC) => {
 		return (
 			<ProxyContext.Provider
 				value={{

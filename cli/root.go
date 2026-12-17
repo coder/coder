@@ -1,8 +1,7 @@
 package cli
 
 import (
-	"bufio"
-	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -15,12 +14,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"runtime/trace"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -35,6 +34,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"cdr.dev/slog/v3/sloggers/sloghuman"
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/cli/cliui"
 	"github.com/coder/coder/v2/cli/config"
@@ -78,6 +78,7 @@ const (
 	varAllowRedirects          = "allow-redirects"
 	varForceTty                = "force-tty"
 	varVerbose                 = "verbose"
+	varFlightRecorderSize      = "flight-recorder-size"
 	varDisableDirect           = "disable-direct-connections"
 	varDisableNetworkTelemetry = "disable-network-telemetry"
 	varUseKeyring              = "use-keyring"
@@ -157,7 +158,7 @@ func (r *RootCmd) CoreSubcommands() []*serpent.Command {
 		r.support(),
 		r.vpnDaemon(),
 		r.vscodeSSH(),
-		workspaceAgent(),
+		r.workspaceAgent(),
 	}
 }
 
@@ -165,6 +166,7 @@ func (r *RootCmd) CoreSubcommands() []*serpent.Command {
 func (r *RootCmd) AGPLExperimental() []*serpent.Command {
 	return []*serpent.Command{
 		r.scaletestCmd(),
+		r.apiCmd(),
 		r.errorExample(),
 		r.chatCommand(),
 		r.mcpCommand(),
@@ -172,6 +174,7 @@ func (r *RootCmd) AGPLExperimental() []*serpent.Command {
 		r.rptyCommand(),
 		r.syncCommand(),
 		r.updateUserEmail(),
+		r.experimentRulesCommand(),
 	}
 }
 
@@ -402,14 +405,13 @@ func (r *RootCmd) Command(subcommands []*serpent.Command) (*serpent.Command, err
 		}
 	})
 
-	// Add the PrintDeprecatedOptions and client session ID middleware to all
-	// commands. clientSessionIDMiddleware runs first so the resolved ID is on
-	// the invocation context for every downstream middleware and handler.
+	// clientSessionIDMiddleware runs first so the resolved ID is on the invocation
+	// context for every downstream middleware and handler.
 	cmd.Walk(func(cmd *serpent.Command) {
 		if cmd.Middleware == nil {
-			cmd.Middleware = serpent.Chain(clientSessionIDMiddleware(), PrintDeprecatedOptions())
+			cmd.Middleware = serpent.Chain(clientSessionIDMiddleware(), r.flightRecorderMiddleware(), PrintDeprecatedOptions(), WarnConflictingOptions())
 		} else {
-			cmd.Middleware = serpent.Chain(clientSessionIDMiddleware(), cmd.Middleware, PrintDeprecatedOptions())
+			cmd.Middleware = serpent.Chain(clientSessionIDMiddleware(), r.flightRecorderMiddleware(), cmd.Middleware, PrintDeprecatedOptions(), WarnConflictingOptions())
 		}
 	})
 
@@ -473,7 +475,7 @@ func (r *RootCmd) Command(subcommands []*serpent.Command) (*serpent.Command, err
 		{
 			Flag:        varHeaderCommand,
 			Env:         "CODER_HEADER_COMMAND",
-			Description: "An external command that outputs additional HTTP headers added to all requests. The command must output each header as `key=value` on its own line.",
+			Description: "An external command that outputs additional HTTP headers added to all requests. The command must output each header as `key=value` on its own line. If a header value is a JWT, it will be refreshed based on the value in its `exp` field.",
 			Value:       serpent.StringOf(&r.headerCommand),
 			Group:       globalGroup,
 		},
@@ -500,6 +502,15 @@ func (r *RootCmd) Command(subcommands []*serpent.Command) (*serpent.Command, err
 			Description:   "Enable verbose output.",
 			Value:         serpent.BoolOf(&r.verbose),
 			Group:         globalGroup,
+		},
+		{
+			Flag:    varFlightRecorderSize,
+			Env:     "CODER_FLIGHT_RECORDER_SIZE",
+			Default: strconv.Itoa(defaultCLIFlightRecorderSize),
+			Description: "Number of log entries below the current log level to keep " +
+				"in memory and emit on errors. Set to 0 to disable the flight recorder.",
+			Value: serpent.Int64Of(&r.flightRecorderSize),
+			Group: globalGroup,
 		},
 		{
 			Flag:        varDisableDirect,
@@ -540,9 +551,9 @@ func (r *RootCmd) Command(subcommands []*serpent.Command) (*serpent.Command, err
 			Flag: varUseKeyring,
 			Env:  envUseKeyring,
 			Description: "Store and retrieve session tokens using the operating system " +
-				"keyring. This flag is ignored and file-based storage is used when " +
-				"--global-config is set or keyring usage is not supported on the current " +
-				"platform. Set to false to force file-based storage on supported platforms.",
+				"keyring. File-based storage is used when keyring usage is not supported " +
+				"on the current platform, or when --global-config is set and this option " +
+				"is not. Set to false to force file-based storage on supported platforms.",
 			Default: "true",
 			Value:   serpent.BoolOf(&r.useKeyring),
 			Group:   globalGroup,
@@ -586,23 +597,23 @@ type RootCmd struct {
 	header        []string
 	headerCommand string
 
-	forceTTY      bool
-	noOpen        bool
-	verbose       bool
-	versionFlag   bool
-	disableDirect bool
-	debugHTTP     bool
+	forceTTY           bool
+	noOpen             bool
+	verbose            bool
+	flightRecorderSize int64
+	versionFlag        bool
+	disableDirect      bool
+	debugHTTP          bool
 
-	disableNetworkTelemetry    bool
-	noVersionCheck             bool
-	noFeatureWarning           bool
-	allowRedirects             bool
-	useKeyring                 bool
-	keyringServiceName         string
-	useKeyringWithGlobalConfig bool
+	disableNetworkTelemetry bool
+	noVersionCheck          bool
+	noFeatureWarning        bool
+	allowRedirects          bool
+	useKeyring              bool
+	keyringServiceName      string
 
 	// clock is used for time-dependent operations. Initialized to
-	// quartz.NewReal() in Command() if not set via SetClock.
+	// quartz.NewReal() in Command() if unset.
 	clock quartz.Clock
 
 	// TLS configuration for custom CA or client certificates.
@@ -610,12 +621,6 @@ type RootCmd struct {
 	tlsClientCertFile string
 	tlsClientKeyFile  string
 	tlsConfig         *tls.Config
-}
-
-// SetClock sets the clock used for time-dependent operations.
-// Must be called before Command() to take effect.
-func (r *RootCmd) SetClock(clk quartz.Clock) {
-	r.clock = clk
 }
 
 // ensureClientURL loads the client URL from the config file if it
@@ -731,7 +736,7 @@ func (r *RootCmd) InitClient(inv *serpent.Invocation) (*codersdk.Client, error) 
 		return nil, err
 	}
 	if r.token == "" {
-		tok, err := r.ensureTokenBackend().Read(r.clientURL)
+		tok, err := r.ensureTokenBackend(inv).Read(r.clientURL)
 		// Even if there isn't a token, we don't care.
 		// Some API routes can be unauthenticated.
 		if err != nil && !xerrors.Is(err, os.ErrNotExist) {
@@ -800,7 +805,7 @@ func (r *RootCmd) TryInitClient(inv *serpent.Invocation) (*codersdk.Client, erro
 		}
 	}
 	if r.token == "" {
-		tok, err := r.ensureTokenBackend().Read(r.clientURL)
+		tok, err := r.ensureTokenBackend(inv).Read(r.clientURL)
 		// Even if there isn't a token, we don't care.
 		// Some API routes can be unauthenticated.
 		if err != nil && !xerrors.Is(err, os.ErrNotExist) {
@@ -976,24 +981,19 @@ func (r *RootCmd) createUnauthenticatedClient(ctx context.Context, serverURL *ur
 // ensureTokenBackend returns the session token storage backend, creating it if necessary.
 // This must be called after flags are parsed so we can respect the value of the --use-keyring
 // flag.
-func (r *RootCmd) ensureTokenBackend() sessionstore.Backend {
-	if r.tokenBackend == nil {
-		// Checking for the --global-config directory being set is a bit wonky but necessary
-		// to allow extensions that invoke the CLI with this flag (e.g. VS code) to continue
-		// working without modification. In the future we should modify these extensions to
-		// either access the credential in the keyring (like Coder Desktop) or some other
-		// approach that doesn't rely on the session token being stored on disk.
-		assumeExtensionInUse := r.globalConfig != config.DefaultDir() && !r.useKeyringWithGlobalConfig
-		keyringSupported := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
-		if r.useKeyring && !assumeExtensionInUse && keyringSupported {
-			serviceName := sessionstore.DefaultServiceName
-			if r.keyringServiceName != "" {
-				serviceName = r.keyringServiceName
-			}
-			r.tokenBackend = sessionstore.NewKeyringWithService(serviceName)
-		} else {
-			r.tokenBackend = sessionstore.NewFile(r.createConfig)
-		}
+func (r *RootCmd) ensureTokenBackend(inv *serpent.Invocation) sessionstore.Backend {
+	if r.tokenBackend != nil {
+		return r.tokenBackend
+	}
+	keyringSupported := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	// Callers that pass --global-config without --use-keyring, such as older
+	// editor extensions, expect the session token in <global-config>/session.
+	_, envSet := inv.Environ.Lookup(envUseKeyring)
+	explicit := envSet || inv.ParsedFlags().Changed(varUseKeyring)
+	if keyringSupported && r.useKeyring && (explicit || r.globalConfig == config.DefaultDir()) {
+		r.tokenBackend = sessionstore.NewKeyringWithService(cmp.Or(r.keyringServiceName, sessionstore.DefaultServiceName))
+	} else {
+		r.tokenBackend = sessionstore.NewFile(r.createConfig)
 	}
 	return r.tokenBackend
 }
@@ -1003,13 +1003,6 @@ func (r *RootCmd) ensureTokenBackend() sessionstore.Backend {
 // genuine storage backend selection logic in ensureTokenBackend().
 func (r *RootCmd) WithKeyringServiceName(serviceName string) {
 	r.keyringServiceName = serviceName
-}
-
-// UseKeyringWithGlobalConfig enables the use of the keyring storage backend
-// when the --global-config directory is set. This is only intended as an override
-// for tests, which require specifying the global config directory for test isolation.
-func (r *RootCmd) UseKeyringWithGlobalConfig() {
-	r.useKeyringWithGlobalConfig = true
 }
 
 type AgentAuth struct {
@@ -1670,7 +1663,7 @@ func defaultUpgradeMessage(version string) string {
 	if runtime.GOOS == "windows" {
 		return fmt.Sprintf("download the server version from: https://github.com/coder/coder/releases/v%s", version)
 	}
-	return fmt.Sprintf("download the server version with: 'curl -L https://coder.com/install.sh | sh -s -- --version %s'", version)
+	return fmt.Sprintf("download the server version with: 'curl -fsSL https://coder.com/install.sh | sh -s -- --version %s'", version)
 }
 
 // serverVersionMessage returns a warning message if the server version
@@ -1764,7 +1757,7 @@ func wrapTransportWithTelemetryHeader(transport http.RoundTripper, inv *serpent.
 			// first goes out, hence the complexity with locking here.
 			var topts []telemetry.Option
 			for _, opt := range inv.Command.FullOptions() {
-				if opt.ValueSource == serpent.ValueSourceNone || opt.ValueSource == serpent.ValueSourceDefault {
+				if !userSetValueSource(opt.ValueSource) {
 					continue
 				}
 				topts = append(topts, telemetry.Option{
@@ -1823,6 +1816,42 @@ const clientSessionIDEnv = "CODER_TRACE_SESSION_ID"
 // long-running daemon commands (server, agent, provisionerd, and so on) never
 // carry a meaningless session ID in their logs, request baggage, or telemetry.
 const annotationClientSessionID = "client_session_id"
+
+// annotationFlightRecorder marks commands whose diagnostic logs should be kept
+// in memory by a flight recorder and emitted to stderr only when the command
+// returns an error. flightRecorderMiddleware installs the recorder for these
+// commands. Commands that manage their own logger destination (for example ssh,
+// which writes to a file to avoid corrupting its stdio stream) should not opt in.
+const annotationFlightRecorder = "flight_recorder"
+
+// flightRecorderMiddleware installs a stderr logger backed by a flight recorder
+// for commands that opt in with annotationFlightRecorder. Entries below the
+// display level (Info, or Debug under --verbose) are kept in a bounded in-memory
+// ring and emitted only when the command returns an error, so successful runs
+// stay quiet while the detail leading up to a failure is still available. The
+// recorder is shared with any logger derived from the invocation logger (such as
+// the codersdk client logger), so flushing here also emits their recorded
+// entries.
+func (r *RootCmd) flightRecorderMiddleware() serpent.MiddlewareFunc {
+	return func(next serpent.HandlerFunc) serpent.HandlerFunc {
+		return func(inv *serpent.Invocation) error {
+			if inv.IsCompletionMode() || inv.Command == nil ||
+				!inv.Command.Annotations.IsSet(annotationFlightRecorder) {
+				return next(inv)
+			}
+			logger := r.flightRecorder(inv.Logger, sloghuman.Sink(inv.Stderr), r.flightRecorderSize)
+			inv.Logger = logger
+			err := next(inv)
+			if err != nil {
+				// Replay the recorded diagnostic history to stderr. Flush does not
+				// add a duplicate error line; the returned error is rendered by the
+				// top-level formatter.
+				logger.Flush(inv.Context())
+			}
+			return err
+		}
+	}
+}
 
 type clientSessionIDContextKey struct{}
 
@@ -1915,47 +1944,44 @@ func (r roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return r(req)
 }
 
-// HeaderTransport creates a new transport that executes `--header-command`
-// if it is set to add headers for all outbound requests.
-func headerTransport(ctx context.Context, serverURL *url.URL, header []string, headerCommand string) (*codersdk.HeaderTransport, error) {
-	transport := &codersdk.HeaderTransport{
-		Transport: http.DefaultTransport,
-		Header:    http.Header{},
-	}
-	headers := header
-	if headerCommand != "" {
-		shell := "sh"
-		caller := "-c"
-		if runtime.GOOS == "windows" {
-			shell = "cmd.exe"
-			caller = "/c"
-		}
-		var outBuf bytes.Buffer
-		// #nosec
-		cmd := exec.CommandContext(ctx, shell, caller, headerCommand)
-		cmd.Env = append(os.Environ(), "CODER_URL="+serverURL.String())
-		cmd.Stdout = &outBuf
-		cmd.Stderr = io.Discard
-		err := cmd.Run()
-		if err != nil {
-			return nil, xerrors.Errorf("failed to run %v: %w", cmd.Args, err)
-		}
-		scanner := bufio.NewScanner(&outBuf)
-		for scanner.Scan() {
-			headers = append(headers, scanner.Text())
-		}
-		if err := scanner.Err(); err != nil {
-			return nil, xerrors.Errorf("scan %v: %w", cmd.Args, err)
+// WarnConflictingOptions warns to stderr for each check in
+// conflictingOptionChecks that finds explicitly set options in a combination
+// where one of them has no effect. The command still runs normally.
+func WarnConflictingOptions() serpent.MiddlewareFunc {
+	return func(next serpent.HandlerFunc) serpent.HandlerFunc {
+		return func(inv *serpent.Invocation) error {
+			for _, check := range conflictingOptionChecks {
+				if warning := check(inv); warning != "" {
+					cliui.Warn(inv.Stderr, warning)
+				}
+			}
+			return next(inv)
 		}
 	}
-	for _, header := range headers {
-		parts := strings.SplitN(header, "=", 2)
-		if len(parts) < 2 {
-			return nil, xerrors.Errorf("split header %q had less than two parts", header)
-		}
-		transport.Header.Add(parts[0], parts[1])
+}
+
+// conflictingOptionChecks are run by WarnConflictingOptions. Each check returns
+// a warning when it finds conflicting options, or an empty string otherwise.
+// Add new conflicting-option checks here.
+var conflictingOptionChecks = []func(inv *serpent.Invocation) string{
+	columnWithoutTableOutput,
+}
+
+// columnWithoutTableOutput reports --column/-c passed explicitly when the
+// resolved --output format is not "table", since --column only affects table
+// rendering.
+func columnWithoutTableOutput(inv *serpent.Invocation) string {
+	columnFlag := inv.ParsedFlags().Lookup("column")
+	if columnFlag == nil || !columnFlag.Changed {
+		return ""
 	}
-	return transport, nil
+
+	outputFlag := inv.ParsedFlags().Lookup("output")
+	if outputFlag == nil || outputFlag.Value.String() == "table" {
+		return ""
+	}
+
+	return "--column only applies to table output; add -o table to use it"
 }
 
 // PrintDeprecatedOptions loops through all command options, and
@@ -1970,7 +1996,7 @@ func PrintDeprecatedOptions() serpent.MiddlewareFunc {
 					continue
 				}
 
-				if opt.ValueSource == serpent.ValueSourceNone || opt.ValueSource == serpent.ValueSourceDefault {
+				if !userSetValueSource(opt.ValueSource) {
 					continue
 				}
 

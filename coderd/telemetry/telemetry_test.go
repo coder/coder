@@ -22,6 +22,7 @@ import (
 
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/boundaryusage"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
@@ -154,9 +155,12 @@ func TestTelemetry(t *testing.T) {
 
 		_ = dbgen.WorkspaceAgentStat(t, db, database.WorkspaceAgentStat{
 			ConnectionMedianLatencyMS: 1,
-			// Names from the same family, one of them an alias, so the fixed
-			// session count fields cover the app name folding.
-			SessionCounts: dbgen.SessionCounts(t, map[string]int64{"vscode": 1, "cursor": 2, "zed": 3}),
+			SessionCounts: dbgen.SessionCounts(t, map[string]int64{
+				"cursor":  2,
+				"vscode":  1,
+				"zed":     3,
+				"unknown": 4,
+			}),
 		})
 		_, err = db.InsertLicense(ctx, database.InsertLicenseParams{
 			UploadedAt: dbtime.Now(),
@@ -276,11 +280,24 @@ func TestTelemetry(t *testing.T) {
 		require.Len(t, snapshot.WorkspaceBuilds, 1)
 		require.Len(t, snapshot.WorkspaceResources, 1)
 		require.Len(t, snapshot.WorkspaceAgentStats, 1)
+		require.Equal(t, map[string]int64{
+			"cursor":  2,
+			"vscode":  1,
+			"zed":     3,
+			"unknown": 4,
+		}, snapshot.WorkspaceAgentStats[0].SessionCounts)
 		require.Equal(t, int64(3), snapshot.WorkspaceAgentStats[0].SessionCountVSCode)
 		require.Equal(t, int64(3), snapshot.WorkspaceAgentStats[0].SessionCountSSH)
 		require.Len(t, snapshot.WorkspaceProxies, 1)
 		require.Len(t, snapshot.WorkspaceModules, 1)
 		require.Len(t, snapshot.Organizations, 1)
+		// The test database was migrated from empty, which left one attempt.
+		require.Len(t, snapshot.DatabaseMigrationAttempts, 1)
+		attempt := snapshot.DatabaseMigrationAttempts[0]
+		require.NotNil(t, attempt.TransactionStatus)
+		require.Equal(t, "committed", *attempt.TransactionStatus)
+		require.Len(t, snapshot.DatabaseMigrationVersions, int(attempt.Applied))
+		require.Equal(t, attempt.ID, snapshot.DatabaseMigrationVersions[0].AttemptID)
 		telemetryItemKeys := slice.Convert(snapshot.TelemetryItems, func(item telemetry.TelemetryItem) string {
 			return item.Key
 		})
@@ -504,7 +521,7 @@ func TestTelemetry(t *testing.T) {
 		// 3. Org sync settings set in runtime config
 		org, err := db.GetDefaultOrganization(ctx)
 		require.NoError(t, err)
-		sync := idpsync.NewAGPLSync(testutil.Logger(t), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
+		sync := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
 		err = sync.UpdateOrganizationSyncSettings(ctx, db, idpsync.OrganizationSyncSettings{
 			Field: "organizations",
 			Mapping: map[string][]uuid.UUID{
@@ -565,6 +582,28 @@ func TestTelemetryInstallSource(t *testing.T) {
 	db, _ := dbtestutil.NewDB(t)
 	deployment, _ := collectSnapshot(ctx, t, db, nil)
 	require.Equal(t, "aws_marketplace", deployment.InstallSource)
+}
+
+// TestTelemetryExcludesExperimentRuleConditions guards against condition
+// text, which only the rules API may return, leaking into telemetry.
+func TestTelemetryExcludesExperimentRuleConditions(t *testing.T) {
+	t.Parallel()
+	db, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	sentinel := "telemetry-sentinel-" + uuid.NewString()
+	value, err := json.Marshal(map[string]any{"mode": "condition", "condition": fmt.Sprintf("user.email == %q", sentinel), "revision": 1})
+	require.NoError(t, err)
+	require.NoError(t, db.UpsertExperimentRule(ctx, database.UpsertExperimentRuleParams{
+		Experiment: string(codersdk.ExperimentExample),
+		Value:      string(value),
+	}))
+
+	deployment, snapshot := collectSnapshot(ctx, t, db, nil)
+	for _, report := range []any{deployment, snapshot} {
+		data, err := json.Marshal(report)
+		require.NoError(t, err)
+		require.NotContains(t, string(data), sentinel)
+	}
 }
 
 func TestTelemetryItem(t *testing.T) {
@@ -1164,7 +1203,10 @@ func TestChatsTelemetry(t *testing.T) {
 		ContextLimit:        sql.NullInt64{Int64: 200000, Valid: true},
 		RuntimeMs:           sql.NullInt64{Int64: 999999, Valid: true},
 	})
-	err = db.SoftDeleteChatMessageByID(ctx, poisonMsg.ID)
+	err = db.SoftDeleteChatMessagesAfterID(ctx, database.SoftDeleteChatMessagesAfterIDParams{
+		ChatID:  rootChat.ID,
+		AfterID: poisonMsg.ID - 1,
+	})
 	require.NoError(t, err)
 
 	_, snapshot := collectSnapshot(ctx, t, db, nil)
@@ -1651,6 +1693,230 @@ func TestUserSecretsTelemetry(t *testing.T) {
 	})
 }
 
+func TestTelemetryScriptOrderSummary(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	org, err := db.GetDefaultOrganization(ctx)
+	require.NoError(t, err)
+	user := dbgen.User(t, db, database.User{})
+	now := dbtime.Now()
+
+	// Seed all fixtures into one database, then verify the combined
+	// telemetry summary below.
+	for _, tt := range []struct {
+		name        string
+		jobType     database.ProvisionerJobType
+		dataSources int32
+		rules       int32
+		completed   bool
+		failed      bool
+		canceled    bool
+		inactive    bool
+		deleted     bool
+		unattached  bool
+	}{
+		// These three templates contribute to the summary totals.  A
+		// script-order declaration counts even without literal rules.
+		{name: "FirstTemplate", dataSources: 2, rules: 3, completed: true},
+		{name: "SecondTemplate", dataSources: 1, rules: 2, completed: true},
+		{name: "NoLiteralRules", dataSources: 1, completed: true},
+		// These must not contribute to the summary totals.
+		{name: "NoScriptOrder", completed: true},
+		{name: "InactiveVersion", dataSources: 9, rules: 9, completed: true, inactive: true},
+		{name: "DeletedTemplate", dataSources: 9, rules: 9, completed: true, deleted: true},
+		{name: "UnattachedVersion", dataSources: 9, rules: 9, completed: true, unattached: true},
+		{name: "FailedImport", dataSources: 9, rules: 9, completed: true, failed: true},
+		{name: "CanceledImport", dataSources: 9, rules: 9, completed: true, canceled: true},
+		{name: "IncompleteImport", dataSources: 9, rules: 9},
+		{name: "NonImportJob", jobType: database.ProvisionerJobTypeTemplateVersionDryRun, dataSources: 9, rules: 9, completed: true},
+	} {
+		job := database.ProvisionerJob{
+			Type:           database.ProvisionerJobTypeTemplateVersionImport,
+			OrganizationID: org.ID,
+			InitiatorID:    user.ID,
+		}
+		if tt.jobType != "" {
+			job.Type = tt.jobType
+		}
+		if tt.completed {
+			job.CompletedAt = sql.NullTime{Time: now, Valid: true}
+		}
+		if tt.failed {
+			job.Error = sql.NullString{String: "import failed", Valid: true}
+		}
+		if tt.canceled {
+			job.CanceledAt = sql.NullTime{Time: now, Valid: true}
+		}
+		job = dbgen.ProvisionerJob(t, db, nil, job)
+		var templateID uuid.NullUUID
+		if !tt.unattached {
+			template := dbgen.Template(t, db, database.Template{
+				OrganizationID: org.ID,
+				CreatedBy:      user.ID,
+			})
+			templateID = uuid.NullUUID{UUID: template.ID, Valid: true}
+			if tt.deleted {
+				err := db.UpdateTemplateDeletedByID(ctx, database.UpdateTemplateDeletedByIDParams{
+					ID:        template.ID,
+					Deleted:   true,
+					UpdatedAt: now,
+				})
+				require.NoError(t, err, tt.name)
+			}
+		}
+		// Active versions count regardless of when they were imported.
+		version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+			CreatedAt:                  now.Add(-24 * time.Hour),
+			CreatedBy:                  user.ID,
+			OrganizationID:             org.ID,
+			TemplateID:                 templateID,
+			JobID:                      job.ID,
+			ScriptOrderDataSourceCount: tt.dataSources,
+			ScriptOrderRuleCount:       tt.rules,
+		})
+		if tt.inactive {
+			// A newer version without script ordering replaces one that uses it.
+			activeJob := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+				Type:           database.ProvisionerJobTypeTemplateVersionImport,
+				OrganizationID: org.ID,
+				InitiatorID:    user.ID,
+				CompletedAt:    sql.NullTime{Time: now, Valid: true},
+			})
+			version = dbgen.TemplateVersion(t, db, database.TemplateVersion{
+				CreatedBy:      user.ID,
+				OrganizationID: org.ID,
+				TemplateID:     templateID,
+				JobID:          activeJob.ID,
+				// No script order counts.
+			})
+		}
+		if templateID.Valid {
+			err := db.UpdateTemplateActiveVersionByID(ctx, database.UpdateTemplateActiveVersionByIDParams{
+				ID:              templateID.UUID,
+				ActiveVersionID: version.ID,
+				UpdatedAt:       now,
+			})
+			require.NoError(t, err, tt.name)
+		}
+	}
+
+	_, snapshot := collectSnapshot(ctx, t, db, nil)
+
+	// Keep totals distinct so swapped telemetry fields fail this test.
+	require.Equal(t, &telemetry.ScriptOrderSummary{
+		TemplatesWithScriptOrder: 3,
+		DataSourceCount:          4,
+		RuleCount:                5,
+	}, snapshot.ScriptOrderSummary)
+	data, err := json.Marshal(snapshot.ScriptOrderSummary)
+	require.NoError(t, err)
+
+	// Verify the serialized telemetry contains only aggregate counts,
+	// with no identifiers or rule contents.
+	require.JSONEq(t, `{
+		"templates_with_script_order":3,"data_source_count":4,"rule_count":5
+	}`, string(data))
+
+	// Verify script-order counts are excluded from individual
+	// template-version telemetry records and reported only in the
+	// deployment-wide summary.
+	versionData, err := json.Marshal(telemetry.ConvertTemplateVersion(database.TemplateVersion{
+		ScriptOrderDataSourceCount: 1,
+		ScriptOrderRuleCount:       2,
+	}))
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(versionData, &fields))
+	require.NotContains(t, fields, "script_order_data_source_count")
+	require.NotContains(t, fields, "script_order_rule_count")
+}
+
+func TestTelemetryScriptOrderSummaryError(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+
+	// Boundary counters are reset during collection, so their snapshot
+	// must still be delivered when script-order collection fails.
+	tracker := boundaryusage.NewTracker()
+	tracker.Track(uuid.New(), uuid.New(), 10, 2)
+	require.NoError(t, tracker.FlushToDB(ctx, db, uuid.New()))
+
+	_, snapshot := collectSnapshot(ctx, t, &scriptOrderSummaryErrorStore{Store: db}, nil)
+	require.Nil(t, snapshot.ScriptOrderSummary)
+	require.NotNil(t, snapshot.BoundaryUsageSummary)
+	require.Equal(t, int64(1), snapshot.BoundaryUsageSummary.UniqueWorkspaces)
+	require.Equal(t, int64(1), snapshot.BoundaryUsageSummary.UniqueUsers)
+	require.Equal(t, int64(10), snapshot.BoundaryUsageSummary.AllowedRequests)
+	require.Equal(t, int64(2), snapshot.BoundaryUsageSummary.DeniedRequests)
+}
+
+type scriptOrderSummaryErrorStore struct {
+	database.Store
+}
+
+func (*scriptOrderSummaryErrorStore) GetScriptOrderTelemetrySummary(context.Context) (database.GetScriptOrderTelemetrySummaryRow, error) {
+	return database.GetScriptOrderTelemetrySummaryRow{}, sql.ErrConnDone
+}
+
+func TestTelemetryScriptOrderSummaryEmpty(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	_, snapshot := collectSnapshot(ctx, t, db, nil)
+
+	// Verify an empty deployment reports an explicit all-zero
+	// summary, rather than a missing summary.
+	require.Equal(t, &telemetry.ScriptOrderSummary{}, snapshot.ScriptOrderSummary)
+	data, err := json.Marshal(snapshot)
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &fields))
+	require.JSONEq(t, `{
+		"templates_with_script_order":0,"data_source_count":0,"rule_count":0
+	}`, string(fields["script_order_summary"]))
+}
+
+func TestTelemetryScriptOrderSummaryOneReplicaPerPeriod(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	const snapshotFrequency = 5 * time.Minute
+	clock := quartz.NewMock(t)
+	clock.Set(dbtime.Now().Truncate(snapshotFrequency))
+	deploymentID := uuid.NewString()
+	options := func(opts telemetry.Options) telemetry.Options {
+		opts.Clock = clock
+		opts.SnapshotFrequency = snapshotFrequency
+		opts.DeploymentID = deploymentID
+		return opts
+	}
+
+	// The elected replica reports zero counts too, so adoption can be cleared.
+	_, first := collectSnapshot(ctx, t, db, options)
+	require.Equal(t, &telemetry.ScriptOrderSummary{}, first.ScriptOrderSummary)
+
+	// Another replica later in the same period must not collect a summary.
+	clock.Advance(time.Second)
+	_, second := collectSnapshot(ctx, t, db, options)
+	require.Nil(t, second.ScriptOrderSummary)
+	data, err := json.Marshal(second)
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &fields))
+	require.Equal(t, "null", string(fields["script_order_summary"]))
+
+	// The previous period's lock must not prevent the next collection.
+	clock.Advance(snapshotFrequency - time.Second)
+	_, next := collectSnapshot(ctx, t, db, options)
+	require.Equal(t, &telemetry.ScriptOrderSummary{}, next.ScriptOrderSummary)
+}
+
 func TestCollectAgentsVirtualDesktop(t *testing.T) {
 	t.Parallel()
 
@@ -1661,23 +1927,57 @@ func TestCollectAgentsVirtualDesktop(t *testing.T) {
 		return payload
 	}
 
-	t.Run("Default", func(t *testing.T) {
+	expectOverrides := func(db *dbmock.MockStore, rows []database.GetChatOrganizationModelOverridesByContextRow, err error) {
+		db.EXPECT().GetChatOrganizationModelOverridesByContext(gomock.Any(), string(codersdk.ChatModelOverrideContextComputerUse)).Return(rows, err)
+	}
+
+	t.Run("NoOverrides", func(t *testing.T) {
 		t.Parallel()
 
 		db := dbmock.NewMockStore(gomock.NewController(t))
-		db.EXPECT().GetChatComputerUseProvider(gomock.Any()).Return("", nil)
+		expectOverrides(db, nil, nil)
 
 		payload := collect(t, telemetry.Options{Database: db, Logger: testutil.Logger(t)})
 		require.False(t, payload.Enabled)
-		require.EqualValues(t, codersdk.ChatComputerUseProviderAnthropic, payload.ComputerUse.Provider)
-		require.Equal(t, "default", payload.ComputerUse.ProviderSource)
+		require.NotNil(t, payload.ComputerUse.Overrides)
+		require.Empty(t, payload.ComputerUse.Overrides)
 	})
 
-	t.Run("Configured", func(t *testing.T) {
+	t.Run("Overrides", func(t *testing.T) {
 		t.Parallel()
 
+		available, inactive, unsupported := uuid.New(), uuid.New(), uuid.New()
+		bedrockClaude, bedrockNonClaude := uuid.New(), uuid.New()
 		db := dbmock.NewMockStore(gomock.NewController(t))
-		db.EXPECT().GetChatComputerUseProvider(gomock.Any()).Return("openai", nil)
+		expectOverrides(db, []database.GetChatOrganizationModelOverridesByContextRow{
+			{
+				OrganizationID: available,
+				ModelAvailable: true,
+				Model:          "claude-opus-5",
+				ProviderType:   string(database.AIProviderTypeAnthropic),
+			},
+			{OrganizationID: inactive, ModelAvailable: false},
+			// The model API can move a saved override's model to an AI
+			// provider type that computer use does not support.
+			{
+				OrganizationID: unsupported,
+				ModelAvailable: true,
+				Model:          "openai/gpt-test",
+				ProviderType:   string(database.AIProviderTypeOpenrouter),
+			},
+			{
+				OrganizationID: bedrockClaude,
+				ModelAvailable: true,
+				Model:          "us.anthropic.claude-opus-5-5",
+				ProviderType:   string(database.AIProviderTypeBedrock),
+			},
+			{
+				OrganizationID: bedrockNonClaude,
+				ModelAvailable: true,
+				Model:          "openai.gpt-5.4",
+				ProviderType:   string(database.AIProviderTypeBedrock),
+			},
+		}, nil)
 
 		payload := collect(t, telemetry.Options{
 			Database:    db,
@@ -1685,19 +1985,39 @@ func TestCollectAgentsVirtualDesktop(t *testing.T) {
 			Experiments: codersdk.Experiments{codersdk.ExperimentChatVirtualDesktop},
 		})
 		require.True(t, payload.Enabled)
-		require.Equal(t, "openai", payload.ComputerUse.Provider)
-		require.Equal(t, "configured", payload.ComputerUse.ProviderSource)
+		require.Equal(t, []telemetry.AgentsComputerUseOverrideTelemetry{
+			{OrganizationID: available.String(), Provider: string(database.AIProviderTypeAnthropic), Model: "claude-opus-5"},
+			{
+				OrganizationID: inactive.String(),
+				Provider:       telemetry.AgentsExperimentComputerUseOrgDefaultModel,
+				Model:          telemetry.AgentsExperimentComputerUseOrgDefaultModel,
+			},
+			{
+				OrganizationID: unsupported.String(),
+				Provider:       telemetry.AgentsExperimentComputerUseOrgDefaultModel,
+				Model:          telemetry.AgentsExperimentComputerUseOrgDefaultModel,
+			},
+			{
+				OrganizationID: bedrockClaude.String(),
+				Provider:       string(database.AIProviderTypeBedrock),
+				Model:          "us.anthropic.claude-opus-5-5",
+			},
+			{
+				OrganizationID: bedrockNonClaude.String(),
+				Provider:       telemetry.AgentsExperimentComputerUseOrgDefaultModel,
+				Model:          telemetry.AgentsExperimentComputerUseOrgDefaultModel,
+			},
+		}, payload.ComputerUse.Overrides)
 	})
 
 	t.Run("QueryError", func(t *testing.T) {
 		t.Parallel()
 
 		db := dbmock.NewMockStore(gomock.NewController(t))
-		db.EXPECT().GetChatComputerUseProvider(gomock.Any()).Return("", sql.ErrConnDone)
+		expectOverrides(db, nil, sql.ErrConnDone)
 
 		payload := collect(t, telemetry.Options{Database: db, Logger: testutil.Logger(t)})
-		require.Equal(t, telemetry.AgentsExperimentUnknown, payload.ComputerUse.Provider)
-		require.Equal(t, telemetry.AgentsExperimentUnknown, payload.ComputerUse.ProviderSource)
+		require.Nil(t, payload.ComputerUse.Overrides)
 	})
 }
 
@@ -1727,7 +2047,7 @@ func TestCollectAgentsAdvisor(t *testing.T) {
 		expectOverrides(db)
 
 		payload := collect(t, telemetry.Options{Database: db, Logger: testutil.Logger(t)})
-		require.False(t, payload.Enabled)
+		require.True(t, payload.Enabled)
 		require.Zero(t, payload.MaxUsesPerRun)
 		require.Zero(t, payload.MaxOutputTokens)
 		require.Empty(t, payload.Overrides)
@@ -1745,7 +2065,7 @@ func TestCollectAgentsAdvisor(t *testing.T) {
 			ProviderType:   string(database.AIProviderTypeOpenai),
 		})
 
-		payload := collect(t, telemetry.Options{Database: db, Logger: testutil.Logger(t), Experiments: codersdk.Experiments{codersdk.ExperimentChatAdvisor}})
+		payload := collect(t, telemetry.Options{Database: db, Logger: testutil.Logger(t)})
 		require.True(t, payload.Enabled)
 		require.Equal(t, 7, payload.MaxUsesPerRun)
 		require.Equal(t, int64(2048), payload.MaxOutputTokens)

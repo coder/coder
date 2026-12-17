@@ -7,6 +7,8 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/shared/constant"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+
+	"github.com/coder/coder/v2/aibridge/config"
 )
 
 func TestNewRequestPayload(t *testing.T) {
@@ -125,7 +127,13 @@ func TestRequestPayloadModel(t *testing.T) {
 			t.Parallel()
 
 			payload := mustMessagesPayload(t, testCase.requestBody)
-			require.Equal(t, testCase.expectedModel, payload.model())
+			require.Equal(t, testCase.expectedModel, payload.Model())
+			require.Equal(t, testCase.expectedModel, payload.InvocationModel(nil))
+			require.Equal(t, testCase.expectedModel, payload.InvocationModel(NewBedrockRuntime(config.AWSBedrock{
+				Protocol:       config.BedrockProtocolMantle,
+				Model:          "configured-primary",
+				SmallFastModel: "configured-small-fast",
+			}, nil)))
 		})
 	}
 }
@@ -249,7 +257,7 @@ func TestRequestPayloadLastUserPrompt(t *testing.T) {
 			t.Parallel()
 
 			payload := mustMessagesPayload(t, testCase.requestBody)
-			prompt, found, err := payload.lastUserPrompt()
+			prompt, found, err := payload.LastUserPrompt()
 			if testCase.expectError {
 				require.Error(t, err)
 				return
@@ -294,7 +302,7 @@ func TestRequestPayloadCorrelatingToolCallID(t *testing.T) {
 			t.Parallel()
 
 			payload := mustMessagesPayload(t, testCase.requestBody)
-			require.Equal(t, testCase.expectedToolUseID, payload.correlatingToolCallID())
+			require.Equal(t, testCase.expectedToolUseID, payload.CorrelatingToolCallID())
 		})
 	}
 }

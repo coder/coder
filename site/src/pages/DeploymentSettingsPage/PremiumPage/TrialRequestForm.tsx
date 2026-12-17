@@ -1,5 +1,5 @@
 import { useFormik } from "formik";
-import { type FC, useId } from "react";
+import { useId } from "react";
 import * as Yup from "yup";
 import { countries } from "#/api/countriesGenerated";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -54,13 +54,13 @@ const initialValues: TrialFormValues = {
 	acknowledged: false,
 };
 
-interface TrialRequestFormProps {
+type TrialRequestFormProps = {
 	onSubmit: (request: TypesGen.CreateTrialLicenseRequest) => void;
 	isSubmitting: boolean;
 	error?: unknown;
-}
+};
 
-export const TrialRequestForm: FC<TrialRequestFormProps> = ({
+export const TrialRequestForm: React.FC<TrialRequestFormProps> = ({
 	onSubmit,
 	isSubmitting,
 	error,
@@ -134,7 +134,7 @@ export const TrialRequestForm: FC<TrialRequestFormProps> = ({
 					/>
 					<FormField
 						label="Job title"
-						placeholder="Platform Engineer"
+						placeholder="Platform engineer"
 						required
 						field={getFieldHelpers("job_title", {
 							maxLength: MAX_JOB_TITLE_LENGTH,

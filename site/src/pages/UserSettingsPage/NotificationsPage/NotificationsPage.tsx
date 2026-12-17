@@ -1,7 +1,6 @@
-import { type FC, Fragment, useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { useMutation, useQueries, useQueryClient } from "react-query";
 import { useSearchParams } from "react-router";
-import { toast } from "sonner";
 import { getErrorDetail } from "#/api/errors";
 import {
 	customNotificationTemplates,
@@ -20,6 +19,7 @@ import {
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
 import { Switch } from "#/components/Switch/Switch";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -36,7 +36,7 @@ import {
 import type { Permissions } from "#/modules/permissions";
 import { pageTitle } from "#/utils/page";
 
-const NotificationsPage: FC = () => {
+const NotificationsPage: React.FC = () => {
 	const { user, permissions } = useAuthenticated();
 	const [
 		disabledPreferences,
@@ -88,7 +88,7 @@ const NotificationsPage: FC = () => {
 					description: getErrorDetail(error),
 				});
 			});
-	}, [searchParams.delete, disabledId, disableMutation]);
+	}, [searchParams, disabledId, disableMutation]);
 
 	const ready =
 		disabledPreferences.data &&
@@ -103,7 +103,7 @@ const NotificationsPage: FC = () => {
 
 	return (
 		<>
-			<title>{pageTitle("Notifications Settings")}</title>
+			<title>{pageTitle("Notifications", "Settings")}</title>
 
 			<SettingsHeader>
 				<SettingsHeaderTitle>Notifications</SettingsHeaderTitle>
@@ -125,11 +125,11 @@ const NotificationsPage: FC = () => {
 
 						return (
 							<article
-								className="border border-solid rounded-lg overflow-hidden"
+								className="border rounded-lg overflow-hidden"
 								key={group}
 							>
 								<div className="flex flex-col">
-									<header className="flex items-center justify-start gap-2 bg-surface-secondary border-0 border-b border-solid px-4 py-3">
+									<header className="flex items-center justify-start gap-2 bg-surface-secondary border-b px-4 py-3">
 										<div className="flex items-center gap-2">
 											<Switch
 												id={group}
@@ -162,7 +162,7 @@ const NotificationsPage: FC = () => {
 												}}
 											/>
 										</div>
-										<label htmlFor={group} className="font-medium text-sm">
+										<label htmlFor={group} className="text-sm">
 											{group}
 										</label>
 									</header>
@@ -180,7 +180,7 @@ const NotificationsPage: FC = () => {
 
 										return (
 											<Fragment key={tmpl.id}>
-												<div className="flex items-center justify-between gap-3 px-4 py-3 border-0 not-last:border-b border-solid">
+												<div className="flex items-center justify-between gap-3 px-4 py-3 not-last:border-b">
 													<div className="flex items-center gap-2">
 														<Switch
 															id={tmpl.id}
@@ -211,20 +211,20 @@ const NotificationsPage: FC = () => {
 																);
 															}}
 														/>
-														<label
-															htmlFor={tmpl.id}
-															className="font-medium text-sm"
-														>
+														<label htmlFor={tmpl.id} className="text-sm">
 															{tmpl.name}
 														</label>
 													</div>
 
 													<Tooltip>
 														<TooltipTrigger asChild>
-															<Icon
-																className="size-icon-sm text-content-secondary"
+															<button
+																type="button"
 																aria-label={label}
-															/>
+																className="m-0 flex items-center bg-transparent p-0 text-content-secondary rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+															>
+																<Icon className="size-icon-sm" />
+															</button>
 														</TooltipTrigger>
 														<TooltipContent side="bottom">
 															Delivery via {label}

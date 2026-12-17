@@ -1,10 +1,12 @@
 package chatstate
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +24,7 @@ import (
 type CreateChatInput struct {
 	OrganizationID    uuid.UUID
 	OwnerID           uuid.UUID
+	ProjectID         uuid.NullUUID
 	WorkspaceID       uuid.NullUUID
 	BuildID           uuid.NullUUID
 	AgentID           uuid.NullUUID
@@ -29,15 +32,32 @@ type CreateChatInput struct {
 	RootChatID        uuid.NullUUID
 	LastModelConfigID uuid.UUID
 	Title             string
-	Mode              database.NullChatMode
-	PlanMode          database.NullChatPlanMode
-	MCPServerIDs      []uuid.UUID
-	Labels            pqtype.NullRawMessage
-	DynamicTools      pqtype.NullRawMessage
-	ClientType        database.ChatClientType
-	InitialMessages   []Message
+	// TitleSource defaults to fallback.
+	TitleSource      database.ChatTitleSource
+	Mode             database.NullChatMode
+	PlanMode         database.NullChatPlanMode
+	MCPServerIDs     []uuid.UUID
+	InlineMCPServers []codersdk.InlineMCPServerRequest
+	Labels           pqtype.NullRawMessage
+	DynamicTools     pqtype.NullRawMessage
+	ClientType       database.ChatClientType
+	InitialMessages  []Message
 	// FileIDs are linked atomically with the initial messages.
 	FileIDs []uuid.UUID
+	// InitialStatus selects the chat's starting execution state:
+	// `running` (R0) when the initial history ends with a user turn
+	// the worker should process, or `waiting` (W) when the chat is
+	// created idle with no initial user message. Empty defaults to
+	// `running`.
+	InitialStatus database.ChatStatus
+	// MaxFileLinks is the maximum number of files linked to the chat. It
+	// must be positive when FileIDs is not empty.
+	MaxFileLinks int
+	// AutomationID is the chat automation whose run creates the chat.
+	AutomationID uuid.NullUUID
+	// BeforeInsert, when set, runs first in the creating transaction. An
+	// error rolls the transaction back and is returned as is.
+	BeforeInsert func(store database.Store) error
 }
 
 // CreateChatResult is the value returned by [CreateChat]. It carries
@@ -53,11 +73,16 @@ type CreateChatResult struct {
 //
 // Validation:
 //   - InitialMessages must be non-empty.
+//   - InitialStatus must be `waiting`, `running`, or empty (`running`).
+//   - When RootChatID is set, the root chat must exist and must not be
+//     archived; otherwise CreateChat returns [ErrChatNotFound] or
+//     [ErrChatFamilyArchived].
 //
 // After commit CreateChat publishes a `chat:update` message describing
-// the new chat snapshot. Because the new chat has no worker assigned,
+// the new chat snapshot. When the new chat is runnable (`running`),
 // CreateChat also publishes an ownership hint so workers can race to
-// acquire the runnable chat.
+// acquire it. A `waiting` chat is idle, so no ownership hint is
+// published until a later transition makes it runnable.
 func CreateChat(
 	ctx context.Context,
 	store database.Store,
@@ -101,14 +126,46 @@ func insertChat(
 			"initial messages must include at least one message",
 		)
 	}
+	initialStatus := cmp.Or(input.InitialStatus, database.ChatStatusRunning)
+	if initialStatus != database.ChatStatusWaiting && initialStatus != database.ChatStatusRunning {
+		return CreateChatResult{}, newTransitionError(
+			TransitionCreateChat, StateN,
+			"initial status must be waiting or running",
+		)
+	}
 	var result CreateChatResult
 	buffer := NewPublishBuffer(publisher)
 	defer buffer.Discard()
 	err := store.InTx(func(store database.Store) error {
+		if input.BeforeInsert != nil {
+			if err := input.BeforeInsert(store); err != nil {
+				return err
+			}
+		}
+		if input.RootChatID.Valid {
+			// Lock the family root before inserting the child so this
+			// transaction serializes with SetFamilyArchived, which also
+			// locks the root first and then writes the members. FOR
+			// SHARE conflicts with that FOR UPDATE lock and with the
+			// row lock of any plain UPDATE on the root, so the archived
+			// flag read here holds until commit. Concurrent child
+			// creations under the same root still run in parallel.
+			root, err := store.GetChatByIDForShare(ctx, input.RootChatID.UUID)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return ErrChatNotFound
+				}
+				return xerrors.Errorf("lock root chat: %w", err)
+			}
+			if root.Archived {
+				return ErrChatFamilyArchived
+			}
+		}
 		chat, err := store.InsertChat(ctx, database.InsertChatParams{
 			ID:                chatID,
 			OrganizationID:    input.OrganizationID,
 			OwnerID:           input.OwnerID,
+			ProjectID:         input.ProjectID,
 			WorkspaceID:       input.WorkspaceID,
 			BuildID:           input.BuildID,
 			AgentID:           input.AgentID,
@@ -116,13 +173,15 @@ func insertChat(
 			RootChatID:        input.RootChatID,
 			LastModelConfigID: input.LastModelConfigID,
 			Title:             input.Title,
+			TitleSource:       database.NullChatTitleSource{ChatTitleSource: input.TitleSource, Valid: input.TitleSource != ""},
 			Mode:              input.Mode,
 			PlanMode:          input.PlanMode,
-			Status:            database.ChatStatusRunning,
+			Status:            initialStatus,
 			MCPServerIDs:      input.MCPServerIDs,
 			Labels:            input.Labels,
 			DynamicTools:      input.DynamicTools,
 			ClientType:        input.ClientType,
+			AutomationID:      input.AutomationID,
 		})
 		if err != nil {
 			return xerrors.Errorf("insert chat: %w", err)
@@ -134,8 +193,13 @@ func insertChat(
 		if err != nil {
 			return xerrors.Errorf("insert initial messages: %w", err)
 		}
-		if err := LinkFiles(ctx, store, chat.ID, input.FileIDs); err != nil {
+		if err := LinkFiles(ctx, store, chat.ID, input.FileIDs, input.MaxFileLinks); err != nil {
 			return err
+		}
+		if len(input.InlineMCPServers) > 0 {
+			if err := ReplaceInlineMCPServers(ctx, store, chat.ID, input.InlineMCPServers); err != nil {
+				return err
+			}
 		}
 		refreshed, err := store.GetChatByID(ctx, chat.ID)
 		if err != nil {
@@ -151,7 +215,7 @@ func insertChat(
 		); err != nil {
 			return xerrors.Errorf("buffer chat update: %w", err)
 		}
-		if ClassifyExecutionState(refreshed, false, true).IsRunnable() {
+		if ClassifyExecutionState(refreshed, QueueState{}, true).IsRunnable() {
 			if err := buffer.Publish(
 				coderdpubsub.ChatStateOwnershipChannel,
 				buildChatOwnershipMessage(refreshed),
@@ -222,7 +286,7 @@ func (tx *Tx) insertMessages(messages []Message) ([]database.ChatMessage, error)
 // clearQueue deletes all queued messages on the chat and returns the
 // IDs that were deleted in queue order.
 func (tx *Tx) clearQueue() ([]int64, error) {
-	queued, err := tx.store.GetChatQueuedMessagesByPosition(tx.ctx, tx.chatID)
+	queued, err := tx.store.GetChatQueuedMessages(tx.ctx, tx.chatID)
 	if err != nil {
 		return nil, xerrors.Errorf("get queued for clear: %w", err)
 	}
@@ -239,29 +303,7 @@ func (tx *Tx) clearQueue() ([]int64, error) {
 	return ids, nil
 }
 
-// MaxQueueSize is the maximum number of queued user messages per chat.
-// Queue-appending transitions reject inserts that would exceed this
-// cap with a *MessageQueueFullError that wraps [ErrMessageQueueFull].
-const MaxQueueSize = 20
-
-// requireQueueCapacity rejects the call when the chat already has
-// MaxQueueSize queued messages. Queue-appending transitions invoke
-// this helper inside the transaction immediately before inserting a
-// new queued message so the check is atomic with the insert.
-func (tx *Tx) requireQueueCapacity() error {
-	count, err := tx.store.CountChatQueuedMessages(tx.ctx, tx.chatID)
-	if err != nil {
-		return xerrors.Errorf("count queued messages: %w", err)
-	}
-	if count >= MaxQueueSize {
-		return &MessageQueueFullError{Max: MaxQueueSize}
-	}
-	return nil
-}
-
-// insertQueuedMessage inserts a queued user message. created_by falls
-// back to chats.owner_id only when the message does not supply one.
-func (tx *Tx) insertQueuedMessage(ownerFallback uuid.UUID, m Message) (database.ChatQueuedMessage, error) {
+func (tx *Tx) insertQueuedMessage(ownerFallback uuid.UUID, m Message, busyBehavior database.ChatBusyBehavior) (database.ChatQueuedMessage, error) {
 	createdBy := ownerFallback
 	if m.CreatedBy.Valid {
 		createdBy = m.CreatedBy.UUID
@@ -270,16 +312,96 @@ func (tx *Tx) insertQueuedMessage(ownerFallback uuid.UUID, m Message) (database.
 	if !m.Content.Valid || len(rawContent) == 0 {
 		rawContent = json.RawMessage("null")
 	}
-	if err := tx.requireQueueCapacity(); err != nil {
-		return database.ChatQueuedMessage{}, err
-	}
 	return tx.store.InsertChatQueuedMessageWithCreator(tx.ctx, database.InsertChatQueuedMessageWithCreatorParams{
 		ChatID:          tx.chatID,
 		Content:         rawContent,
 		ModelConfigID:   m.ModelConfigID,
 		ReasoningEffort: m.ReasoningEffort,
 		CreatedBy:       createdBy,
+		BusyBehavior:    busyBehavior,
 	})
+}
+
+// steerLane returns the steer rows that the next delivery moves into
+// history. A steer row under edit holds the whole lane, so it returns
+// none while any steer row is under edit. queued must be in delivery
+// order, with all steer rows first.
+func steerLane(queued []database.ChatQueuedMessage) []database.ChatQueuedMessage {
+	n := 0
+	for n < len(queued) && queued[n].BusyBehavior == database.ChatBusyBehaviorSteer {
+		if queuePaused(queued[n]) {
+			return nil
+		}
+		n++
+	}
+	return queued[:n]
+}
+
+// nextDelivery returns the rows that the next delivery moves into
+// history: the steer lane when steer rows exist, otherwise the queue
+// head. It returns none when the queue is empty, a steer row is under
+// edit, or the queue head is under edit. queued must be in delivery
+// order.
+func nextDelivery(queued []database.ChatQueuedMessage) []database.ChatQueuedMessage {
+	if len(queued) == 0 {
+		return nil
+	}
+	if queued[0].BusyBehavior == database.ChatBusyBehaviorSteer {
+		return steerLane(queued)
+	}
+	if queuePaused(queued[0]) {
+		return nil
+	}
+	return queued[:1]
+}
+
+type queuedDelivery struct {
+	// inserted holds the messages inserted ahead of the delivered rows,
+	// then one message for each delivered row.
+	inserted []database.ChatMessage
+	// delivered is the tail of inserted that holds the delivered rows.
+	delivered []database.ChatMessage
+	// queuedAt is the enqueue time of the first delivered row, or zero.
+	queuedAt time.Time
+}
+
+func (tx *Tx) deliverQueuedRows(
+	chat database.Chat,
+	before []Message,
+	rows []database.ChatQueuedMessage,
+) (queuedDelivery, error) {
+	messages := make([]Message, 0, len(before)+len(rows))
+	messages = append(messages, before...)
+	for _, row := range rows {
+		m, err := tx.messageFromQueuedRow(chat, row)
+		if err != nil {
+			return queuedDelivery{}, xerrors.Errorf("resolve queued message %d: %w", row.ID, err)
+		}
+		messages = append(messages, m)
+	}
+	inserted, err := tx.insertMessages(messages)
+	if err != nil {
+		return queuedDelivery{}, xerrors.Errorf("insert delivered messages: %w", err)
+	}
+	if len(inserted) != len(messages) {
+		return queuedDelivery{}, xerrors.Errorf(
+			"insert delivered messages: expected %d rows, got %d",
+			len(messages), len(inserted),
+		)
+	}
+	for _, row := range rows {
+		if err := tx.deletePromotedQueuedMessage(row.ID); err != nil {
+			return queuedDelivery{}, xerrors.Errorf("delete delivered queued message: %w", err)
+		}
+	}
+	d := queuedDelivery{
+		inserted:  inserted,
+		delivered: inserted[len(inserted)-len(rows):],
+	}
+	if len(rows) > 0 {
+		d.queuedAt = rows[0].CreatedAt
+	}
+	return d, nil
 }
 
 func (tx *Tx) messageFromQueuedRow(chat database.Chat, queued database.ChatQueuedMessage) (Message, error) {
@@ -295,24 +417,56 @@ func (tx *Tx) messageFromQueuedRow(chat database.Chat, queued database.ChatQueue
 		ReasoningEffort: queued.ReasoningEffort,
 		CreatedBy:       uuid.NullUUID{UUID: queued.CreatedBy, Valid: true},
 		ContentVersion:  chatprompt.CurrentContentVersion,
+		QueuedMessageID: sql.NullInt64{Int64: queued.ID, Valid: true},
 	}, nil
 }
 
+// deletePromotedQueuedMessage deletes the queue row a promotion just
+// copied into history. The row was read under the chat row lock, so any
+// count other than one means the queue changed underneath the lock; the
+// error rolls back the promotion instead of leaving a duplicate or a
+// message linked to a row that was never removed.
+func (tx *Tx) deletePromotedQueuedMessage(id int64) error {
+	rows, err := tx.store.DeleteChatQueuedMessageReturningCount(tx.ctx, database.DeleteChatQueuedMessageReturningCountParams{
+		ID:     id,
+		ChatID: tx.chatID,
+	})
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return xerrors.Errorf("promoted queued message %d: deleted %d rows, want 1", id, rows)
+	}
+	return nil
+}
+
+// resolveQueuedMessageModelConfigID returns the first of the queued row's
+// model and the chat's last model that is enabled, has an enabled
+// provider, and belongs to the chat's organization, else the organization
+// default. A lookup error other than sql.ErrNoRows is returned without
+// trying the next candidate.
 func (tx *Tx) resolveQueuedMessageModelConfigID(
 	chat database.Chat,
 	queued database.ChatQueuedMessage,
 ) (uuid.NullUUID, error) {
 	//nolint:gocritic // Queue promotion needs daemon access to deployment model configuration.
 	ctx := dbauthz.AsChatd(tx.ctx)
-	if queued.ModelConfigID.Valid {
-		config, err := tx.store.GetEnabledChatModelConfigByID(ctx, queued.ModelConfigID.UUID)
+	candidates := []uuid.NullUUID{
+		queued.ModelConfigID,
+		{UUID: chat.LastModelConfigID, Valid: true},
+	}
+	for _, candidate := range candidates {
+		if !candidate.Valid {
+			continue
+		}
+		config, err := tx.store.GetEnabledChatModelConfigByID(ctx, candidate.UUID)
 		if err == nil && config.OrganizationID == chat.OrganizationID {
-			return queued.ModelConfigID, nil
+			return candidate, nil
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return uuid.NullUUID{}, xerrors.Errorf(
 				"get chat model config %s: %w",
-				queued.ModelConfigID.UUID,
+				candidate.UUID,
 				err,
 			)
 		}
@@ -332,6 +486,8 @@ func (tx *Tx) resolveQueuedMessageModelConfigID(
 
 // SetArchivedInput configures [Tx.SetArchived].
 type SetArchivedInput struct {
+	Snapshot *ChatSnapshot
+
 	Archived bool
 }
 
@@ -340,16 +496,17 @@ type SetArchivedResult struct{}
 
 // SetArchived sets or clears the chat's archived marker.
 func (tx *Tx) SetArchived(input SetArchivedInput) (SetArchivedResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionSetArchived)
+	chat, from, err := tx.requireFromAllowed(TransitionSetArchived, input.Snapshot)
 	if err != nil {
 		return SetArchivedResult{}, err
 	}
 	if input.Archived == chat.Archived {
-		// The matrix only allows SetArchived(true) from W/E0/E1 and
-		// SetArchived(false) from XW/XE0/XE1. A request whose Archived
-		// field already matches the chat's current archived flag is
-		// the wrong direction (or a no-op) and must be rejected so we
-		// do not silently roll the snapshot or publish a chat:update.
+		// The matrix only allows SetArchived(true) from W/E0/E1/E1P and
+		// SetArchived(false) from XW/XE0/XE1/XE1P. A request whose
+		// Archived field already matches the chat's current archived
+		// flag is the wrong direction (or a no-op) and must be rejected
+		// so we do not silently roll the snapshot or publish a
+		// chat:update.
 		return SetArchivedResult{}, newTransitionError(
 			TransitionSetArchived, from,
 			"SetArchived input matches the current archived flag",
@@ -369,33 +526,85 @@ func (tx *Tx) SetArchived(input SetArchivedInput) (SetArchivedResult, error) {
 	return SetArchivedResult{}, nil
 }
 
-// BusyBehavior controls how SendMessage behaves when the chat is
-// currently busy (R*/I*/A*). From idle/error states the two behaviors
-// are equivalent.
+// SetProjectInput configures [Tx.SetProject]. A NULL ProjectID removes
+// the chat from its project.
+type SetProjectInput struct {
+	Snapshot *ChatSnapshot
+
+	ProjectID uuid.NullUUID
+}
+
+// SetProjectResult is returned by [Tx.SetProject].
+type SetProjectResult struct {
+	// Chat is the row after the move.
+	Chat database.Chat
+}
+
+// SetProject sets or clears the chat's project. It runs only from W, E0,
+// E1, E1P and P, so no step of the chat runs during a move.
+func (tx *Tx) SetProject(input SetProjectInput) (SetProjectResult, error) {
+	chat, _, err := tx.requireFromAllowed(TransitionSetProject, input.Snapshot)
+	if err != nil {
+		return SetProjectResult{}, err
+	}
+	if input.ProjectID == chat.ProjectID {
+		return SetProjectResult{Chat: chat}, nil
+	}
+	if err := tx.store.UpdateChatProjectIDByID(tx.ctx, database.UpdateChatProjectIDByIDParams{
+		ID:        chat.ID,
+		ProjectID: input.ProjectID,
+	}); err != nil {
+		return SetProjectResult{}, xerrors.Errorf("update project: %w", err)
+	}
+	chat.ProjectID = input.ProjectID
+	return SetProjectResult{Chat: chat}, nil
+}
+
+// BusyBehavior selects the delivery lane for messages sent to a busy chat.
 type BusyBehavior string
 
 const (
-	BusyBehaviorQueue     BusyBehavior = "queue"
-	BusyBehaviorInterrupt BusyBehavior = "interrupt"
+	// BusyBehaviorQueue stores the message in the queue lane. It is
+	// delivered when a turn or an interruption ends and the steer lane
+	// is empty.
+	BusyBehaviorQueue BusyBehavior = "queue"
+	// BusyBehaviorSteer stores the message in the steer lane. It is
+	// delivered before the next assistant model call, or when a turn
+	// or an interruption ends.
+	BusyBehaviorSteer BusyBehavior = "steer"
 )
 
 // SendMessageInput configures [Tx.SendMessage].
 type SendMessageInput struct {
+	Snapshot *ChatSnapshot
+
 	Message      Message
 	BusyBehavior BusyBehavior
+	// MaxQueueSize is the maximum number of messages that can be queued
+	// in the chat. It must be positive when the send can make the queue
+	// longer.
+	MaxQueueSize int
+	// FileIDs are linked to the chat by [LinkFiles], which caps the
+	// chat at MaxFileLinks files.
+	FileIDs      []uuid.UUID
+	MaxFileLinks int
 }
 
 // SendMessageResult is returned by [Tx.SendMessage].
 type SendMessageResult struct {
 	InsertedMessages []database.ChatMessage
 	QueuedMessage    *database.ChatQueuedMessage
+	// PromotedQueuedAt is zero when no queued message was delivered.
+	PromotedQueuedAt time.Time
 }
 
-// SendMessage admits a new user message. Depending on input state and
-// BusyBehavior, the message lands directly in history, in the queue,
-// or replaces the queue head as part of a running-state promotion.
+// SendMessage inserts directly in idle states and queues by lane in busy
+// states. From E1, E1P, or P, it queues the message and resumes with the
+// steer lane, or the queue head if no steer messages exist, unless a
+// message under edit blocks the delivery. MaxQueueSize applies only to
+// sends that can make the queue longer.
 func (tx *Tx) SendMessage(input SendMessageInput) (SendMessageResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionSendMessage)
+	chat, from, err := tx.requireFromAllowed(TransitionSendMessage, input.Snapshot)
 	if err != nil {
 		return SendMessageResult{}, err
 	}
@@ -406,57 +615,83 @@ func (tx *Tx) SendMessage(input SendMessageInput) (SendMessageResult, error) {
 		)
 	}
 	switch input.BusyBehavior {
-	case BusyBehaviorQueue, BusyBehaviorInterrupt:
+	case BusyBehaviorQueue, BusyBehaviorSteer:
 		// ok
 	default:
-		// Reject unknown / empty BusyBehavior up front so an invalid
-		// value cannot fall through to the queue path on busy states
-		// or be silently ignored on idle states. The callers in chatd
-		// default empty to queue; chatstate is the lower-level API
-		// and refuses to guess.
+		// Callers must choose a lane explicitly, even when the chat is idle.
 		return SendMessageResult{}, newTransitionError(
 			TransitionSendMessage, from,
 			"invalid BusyBehavior",
 		)
 	}
+	queuedCount, err := tx.store.CountChatQueuedMessages(tx.ctx, tx.chatID)
+	if err != nil {
+		return SendMessageResult{}, xerrors.Errorf("count queued messages: %w", err)
+	}
+	queue, err := tx.queueState(input.Snapshot)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+	if err := sendMessageQueueCapacityError(from, queue, input.BusyBehavior, queuedCount, input.MaxQueueSize); err != nil {
+		return SendMessageResult{}, err
+	}
+	if err := LinkFiles(tx.ctx, tx.store, tx.chatID, input.FileIDs, input.MaxFileLinks); err != nil {
+		return SendMessageResult{}, err
+	}
 	switch from {
-	// Idle / empty-queue error: insert directly into history, clear
-	// last_error, leave queue alone.
 	case StateW, StateE0:
 		return tx.sendMessageDirect(chat, input)
 
-	// Error-with-queue: append to tail, promote previous head into
-	// history, clear last_error.
-	case StateE1:
+	// Error or paused: queue the message, deliver the steer lane or
+	// the queue head into history, clear last_error. A message under
+	// edit that holds the delivery keeps the status.
+	case StateE1, StateE1P, StateP:
 		return tx.sendMessageE1(chat, input)
 
-	// Running with no queue.
-	case StateR0:
-		if input.BusyBehavior == BusyBehaviorInterrupt {
-			return tx.sendMessageQueueAndSetStatus(chat, input, database.ChatStatusInterrupting, chat.LastError, chat.RequiresActionDeadlineAt)
-		}
-		return tx.sendMessageQueueAndSetStatus(chat, input, chat.Status, chat.LastError, chat.RequiresActionDeadlineAt)
-
-	// Running with queue.
-	case StateR1:
-		if input.BusyBehavior == BusyBehaviorInterrupt {
-			return tx.sendMessageQueueAndSetStatus(chat, input, database.ChatStatusInterrupting, chat.LastError, chat.RequiresActionDeadlineAt)
-		}
-		return tx.sendMessageQueueAndSetStatus(chat, input, chat.Status, chat.LastError, chat.RequiresActionDeadlineAt)
-
-	// Interrupting: queue regardless of busy behavior.
-	case StateI0, StateI1:
-		return tx.sendMessageQueueAndSetStatus(chat, input, chat.Status, chat.LastError, chat.RequiresActionDeadlineAt)
-
-	// Requires-action: queue keeps A*; interrupt cancels pending
-	// dynamic calls and resumes in running.
-	case StateA0, StateA1:
-		if input.BusyBehavior == BusyBehaviorInterrupt {
-			return tx.sendMessageInterruptRequiresAction(chat, input)
-		}
-		return tx.sendMessageQueueAndSetStatus(chat, input, chat.Status, chat.LastError, chat.RequiresActionDeadlineAt)
+	case StateR0, StateR1, StateR1P, StateI0, StateI1, StateI1P, StateA0, StateA1, StateA1P:
+		return tx.queueMessage(chat, input)
 	}
 	return SendMessageResult{}, newTransitionError(TransitionSendMessage, from, "unhandled state in SendMessage")
+}
+
+// sendMessageGrowsQueue reports whether SendMessage from the state can
+// make the queue longer. W and E0 insert the message into history. E1
+// queues the message, but it also delivers at least one queued message
+// in the same transaction. In E1P and P a message under edit holds the
+// queue. A queue send waits. A steer send waits only when a steer
+// message is under edit; when the queue head is under edit, the steer
+// lane holds only the new message, which is delivered at once.
+func sendMessageGrowsQueue(from ExecutionState, queue QueueState, busy BusyBehavior) bool {
+	switch from {
+	case StateW, StateE0, StateE1:
+		return false
+	case StateE1P, StateP:
+		return busy != BusyBehaviorSteer || queue.HeadSteer
+	default:
+		return true
+	}
+}
+
+// CheckSendMessageQueueCapacity returns a *MessageQueueFullError when
+// SendMessage from chat, with the given queue state, busy behavior, and
+// queuedCount queued messages, would add to a full queue.
+// [Tx.SendMessage] runs the same check under the row lock; callers
+// outside a transaction can call it first to reject a send early.
+func CheckSendMessageQueueCapacity(chat database.Chat, queue QueueState, busy BusyBehavior, queuedCount int64, maxQueueSize int) error {
+	return sendMessageQueueCapacityError(ClassifyExecutionState(chat, queue, true), queue, busy, queuedCount, maxQueueSize)
+}
+
+func sendMessageQueueCapacityError(from ExecutionState, queue QueueState, busy BusyBehavior, queuedCount int64, maxQueueSize int) error {
+	if !sendMessageGrowsQueue(from, queue, busy) {
+		return nil
+	}
+	if maxQueueSize <= 0 {
+		return xerrors.Errorf("max queue size must be positive, got %d", maxQueueSize)
+	}
+	if queuedCount >= int64(maxQueueSize) {
+		return &MessageQueueFullError{Max: int64(maxQueueSize)}
+	}
+	return nil
 }
 
 func (tx *Tx) sendMessageDirect(chat database.Chat, input SendMessageInput) (SendMessageResult, error) {
@@ -483,100 +718,79 @@ func (tx *Tx) sendMessageDirect(chat database.Chat, input SendMessageInput) (Sen
 	}, nil
 }
 
+// sendMessageE1 queues the message from E1, E1P, or P. A non-empty
+// next delivery moves into history and the chat runs with last_error
+// cleared. Otherwise a message under edit holds the delivery and the
+// chat keeps its status.
 func (tx *Tx) sendMessageE1(chat database.Chat, input SendMessageInput) (SendMessageResult, error) {
-	queued, err := tx.insertQueuedMessage(chat.OwnerID, input.Message)
+	queued, err := tx.insertQueuedMessage(chat.OwnerID, input.Message, database.ChatBusyBehavior(input.BusyBehavior))
 	if err != nil {
 		return SendMessageResult{}, xerrors.Errorf("insert queued: %w", err)
 	}
-	head, err := tx.store.GetChatQueuedMessageHead(tx.ctx, tx.chatID)
+	queue, err := tx.store.GetChatQueuedMessages(tx.ctx, tx.chatID)
 	if err != nil {
-		return SendMessageResult{}, xerrors.Errorf("get queue head: %w", err)
+		return SendMessageResult{}, xerrors.Errorf("get queued messages: %w", err)
 	}
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, "Tool execution interrupted by queued message promotion", false)
+	rows := nextDelivery(queue)
+	if len(rows) == 0 {
+		if err := tx.keepStatusAfterQueue(chat); err != nil {
+			return SendMessageResult{}, err
+		}
+		return SendMessageResult{QueuedMessage: &queued}, nil
+	}
+	_, d, err := tx.promoteQueuedRows(chat, rows)
 	if err != nil {
 		return SendMessageResult{}, err
 	}
-	promoted, err := tx.messageFromQueuedRow(chat, head)
-	if err != nil {
-		return SendMessageResult{}, xerrors.Errorf("resolve promoted queued head: %w", err)
+	result := SendMessageResult{
+		InsertedMessages: d.inserted,
+		PromotedQueuedAt: d.queuedAt,
 	}
-	inserted, err := tx.insertMessages(append(cancels, promoted))
-	if err != nil {
-		return SendMessageResult{}, xerrors.Errorf("insert promoted queued head: %w", err)
+	if !slices.ContainsFunc(d.delivered, func(m database.ChatMessage) bool {
+		return m.QueuedMessageID.Int64 == queued.ID
+	}) {
+		result.QueuedMessage = &queued
 	}
-	if _, err := tx.store.DeleteChatQueuedMessageReturningCount(tx.ctx, database.DeleteChatQueuedMessageReturningCountParams{
-		ID:     head.ID,
-		ChatID: tx.chatID,
-	}); err != nil {
-		return SendMessageResult{}, xerrors.Errorf("delete promoted queued head: %w", err)
-	}
-	if _, err := tx.applyExecutionState(executionStateUpdate{
-		Status:                   database.ChatStatusRunning,
-		Archived:                 false,
-		WorkerID:                 chat.WorkerID,
-		RunnerID:                 chat.RunnerID,
-		LastError:                pqtype.NullRawMessage{},
-		RequiresActionDeadlineAt: sql.NullTime{},
-	}); err != nil {
-		return SendMessageResult{}, xerrors.Errorf("set running: %w", err)
-	}
-	return SendMessageResult{
-		InsertedMessages: inserted,
-		QueuedMessage:    &queued,
-	}, nil
+	return result, nil
 }
 
-func (tx *Tx) sendMessageQueueAndSetStatus(
-	chat database.Chat,
-	input SendMessageInput,
-	status database.ChatStatus,
-	lastError pqtype.NullRawMessage,
-	deadline sql.NullTime,
-) (SendMessageResult, error) {
-	queued, err := tx.insertQueuedMessage(chat.OwnerID, input.Message)
+func (tx *Tx) queueMessage(chat database.Chat, input SendMessageInput) (SendMessageResult, error) {
+	queued, err := tx.insertQueuedMessage(chat.OwnerID, input.Message, database.ChatBusyBehavior(input.BusyBehavior))
 	if err != nil {
 		return SendMessageResult{}, xerrors.Errorf("insert queued: %w", err)
 	}
-	// Queueing does not start a new turn, so a pending manual
-	// compaction request stays live: the in-flight compaction
-	// commits first and the queued message is promoted afterwards.
-	if _, err := tx.applyExecutionState(executionStateUpdate{
-		Status:                   status,
-		Archived:                 false,
-		WorkerID:                 chat.WorkerID,
-		RunnerID:                 chat.RunnerID,
-		LastError:                lastError,
-		RequiresActionDeadlineAt: deadline,
-		CompactionRequestedAt:    chat.CompactionRequestedAt,
-	}); err != nil {
-		return SendMessageResult{}, xerrors.Errorf("update status: %w", err)
+	if err := tx.keepStatusAfterQueue(chat); err != nil {
+		return SendMessageResult{}, err
 	}
 	return SendMessageResult{
 		QueuedMessage: &queued,
 	}, nil
 }
 
-func (tx *Tx) sendMessageInterruptRequiresAction(chat database.Chat, input SendMessageInput) (SendMessageResult, error) {
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, "Tool execution interrupted by user message", true)
-	if err != nil {
-		return SendMessageResult{}, err
+// keepStatusAfterQueue writes the chat's execution state back unchanged
+// after a send queues a message.
+func (tx *Tx) keepStatusAfterQueue(chat database.Chat) error {
+	// Queueing does not start a new turn, so a pending manual
+	// compaction request stays live: the in-flight compaction
+	// commits first and the queued message is promoted afterwards.
+	if _, err := tx.applyExecutionState(executionStateUpdate{
+		Status:                   chat.Status,
+		Archived:                 false,
+		WorkerID:                 chat.WorkerID,
+		RunnerID:                 chat.RunnerID,
+		LastError:                chat.LastError,
+		RequiresActionDeadlineAt: chat.RequiresActionDeadlineAt,
+		CompactionRequestedAt:    chat.CompactionRequestedAt,
+	}); err != nil {
+		return xerrors.Errorf("update status: %w", err)
 	}
-	inserted, err := tx.insertMessages(cancels)
-	if err != nil {
-		return SendMessageResult{}, xerrors.Errorf("insert requires-action cancellations: %w", err)
-	}
-	result, err := tx.sendMessageQueueAndSetStatus(chat, input, database.ChatStatusRunning, chat.LastError, sql.NullTime{})
-	if err != nil {
-		return SendMessageResult{}, err
-	}
-	// Report the cancellation rows so API clients receive every
-	// user-visible message this send inserted.
-	result.InsertedMessages = inserted
-	return result, nil
+	return nil
 }
 
 // EditMessageInput configures [Tx.EditMessage].
 type EditMessageInput struct {
+	Snapshot *ChatSnapshot
+
 	MessageID int64
 	// SuffixMessages are inserted after the replacement message in the
 	// same transaction, so a later edit's suffix truncation cleans them
@@ -586,6 +800,10 @@ type EditMessageInput struct {
 	Content                 pqtype.NullRawMessage
 	ModelConfigIDOverride   uuid.NullUUID
 	ReasoningEffortOverride database.NullChatReasoningEffort
+	// FileIDs are linked to the chat by [LinkFiles], which caps the
+	// chat at MaxFileLinks files.
+	FileIDs      []uuid.UUID
+	MaxFileLinks int
 }
 
 // EditMessageResult is returned by [Tx.EditMessage].
@@ -600,7 +818,7 @@ type EditMessageResult struct {
 // EditMessage replaces an earlier user message and discards the
 // active-history suffix that followed it.
 func (tx *Tx) EditMessage(input EditMessageInput) (EditMessageResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionEditMessage)
+	chat, from, err := tx.requireFromAllowed(TransitionEditMessage, input.Snapshot)
 	if err != nil {
 		return EditMessageResult{}, err
 	}
@@ -624,6 +842,9 @@ func (tx *Tx) EditMessage(input EditMessageInput) (EditMessageResult, error) {
 			"only user messages can be edited",
 		)
 	}
+	if err := LinkFiles(tx.ctx, tx.store, tx.chatID, input.FileIDs, input.MaxFileLinks); err != nil {
+		return EditMessageResult{}, err
+	}
 
 	suffix, err := tx.store.GetChatMessagesByChatID(tx.ctx, database.GetChatMessagesByChatIDParams{
 		ChatID:  tx.chatID,
@@ -639,12 +860,9 @@ func (tx *Tx) EditMessage(input EditMessageInput) (EditMessageResult, error) {
 		}
 	}
 
-	if err := tx.store.SoftDeleteChatMessageByID(tx.ctx, target.ID); err != nil {
-		return EditMessageResult{}, xerrors.Errorf("soft-delete target: %w", err)
-	}
 	if err := tx.store.SoftDeleteChatMessagesAfterID(tx.ctx, database.SoftDeleteChatMessagesAfterIDParams{
 		ChatID:  tx.chatID,
-		AfterID: target.ID,
+		AfterID: target.ID - 1, // AfterID is exclusive; - 1 includes target.
 	}); err != nil {
 		return EditMessageResult{}, xerrors.Errorf("soft-delete suffix: %w", err)
 	}
@@ -711,10 +929,12 @@ func (tx *Tx) EditMessage(input EditMessageInput) (EditMessageResult, error) {
 	}, nil
 }
 
-// RequestCompactionInput is intentionally empty. The compaction turn
-// derives AI Gateway attribution from the owner's synthetic API key,
-// so the request carries no caller input.
-type RequestCompactionInput struct{}
+// RequestCompactionInput configures [Tx.RequestCompaction]. The
+// compaction turn derives AI Gateway attribution from the owner's
+// synthetic API key, so the request carries no caller input.
+type RequestCompactionInput struct {
+	Snapshot *ChatSnapshot
+}
 
 // RequestCompactionResult is returned by [Tx.RequestCompaction].
 type RequestCompactionResult struct {
@@ -731,8 +951,8 @@ type RequestCompactionResult struct {
 // change would grant: a full retry budget regardless of how the
 // previous turn spent its own, and message part episode keys that
 // cannot collide with episodes the failed turn's replica retains.
-func (tx *Tx) RequestCompaction(_ RequestCompactionInput) (RequestCompactionResult, error) {
-	_, _, err := tx.requireFromAllowed(TransitionRequestCompaction)
+func (tx *Tx) RequestCompaction(input RequestCompactionInput) (RequestCompactionResult, error) {
+	_, _, err := tx.requireFromAllowed(TransitionRequestCompaction, input.Snapshot)
 	if err != nil {
 		return RequestCompactionResult{}, err
 	}
@@ -760,6 +980,8 @@ func (tx *Tx) RequestCompaction(_ RequestCompactionInput) (RequestCompactionResu
 // the boundary rows built by chatd; chatstate requires a non-empty
 // batch so the insert trigger grants the fresh history epoch.
 type ClearContextInput struct {
+	Snapshot *ChatSnapshot
+
 	Messages []Message
 }
 
@@ -775,7 +997,7 @@ type ClearContextResult struct {
 // worker turn is needed; the message insert trigger advances
 // history_version and resets the retry budget.
 func (tx *Tx) ClearContext(input ClearContextInput) (ClearContextResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionClearContext)
+	chat, from, err := tx.requireFromAllowed(TransitionClearContext, input.Snapshot)
 	if err != nil {
 		return ClearContextResult{}, err
 	}
@@ -803,19 +1025,48 @@ func (tx *Tx) ClearContext(input ClearContextInput) (ClearContextResult, error) 
 	return ClearContextResult{Chat: updated, InsertedMessages: inserted}, nil
 }
 
+// requireQueuedMessageTransition is requireFromAllowed for a transition
+// on one queued message. When t is refused and the message does not
+// exist, it returns ErrQueuedMessageNotFound.
+func (tx *Tx) requireQueuedMessageTransition(t Transition, snapshot *ChatSnapshot, id int64) (database.Chat, ExecutionState, error) {
+	chat, from, err := tx.requireFromAllowed(t, snapshot)
+	if !errors.Is(err, ErrTransitionNotAllowed) {
+		return chat, from, err
+	}
+	_, lookupErr := tx.store.GetChatQueuedMessageByID(tx.ctx, database.GetChatQueuedMessageByIDParams{
+		ID:     id,
+		ChatID: tx.chatID,
+	})
+	if errors.Is(lookupErr, sql.ErrNoRows) {
+		return chat, from, ErrQueuedMessageNotFound
+	}
+	if lookupErr != nil {
+		return chat, from, xerrors.Errorf("get queued: %w", lookupErr)
+	}
+	return chat, from, err
+}
+
 // DeleteQueuedMessageInput configures [Tx.DeleteQueuedMessage].
 type DeleteQueuedMessageInput struct {
+	Snapshot *ChatSnapshot
+
 	QueuedMessageID int64
 }
 
 // DeleteQueuedMessageResult is returned by [Tx.DeleteQueuedMessage].
 type DeleteQueuedMessageResult struct {
 	DeletedQueuedMessage database.ChatQueuedMessage
+	// Chat is the updated chat when the transition left P, else nil.
+	Chat *database.Chat
+	// PromotedQueuedAt is zero when no queue head was promoted.
+	PromotedQueuedAt time.Time
 }
 
-// DeleteQueuedMessage removes a single queued user message.
+// DeleteQueuedMessage removes a single queued user message. From P it
+// leaves paused once the head is ready or the queue is empty (see
+// leavePaused).
 func (tx *Tx) DeleteQueuedMessage(input DeleteQueuedMessageInput) (DeleteQueuedMessageResult, error) {
-	_, _, err := tx.requireFromAllowed(TransitionDeleteQueuedMessage)
+	chat, from, err := tx.requireQueuedMessageTransition(TransitionDeleteQueuedMessage, input.Snapshot, input.QueuedMessageID)
 	if err != nil {
 		return DeleteQueuedMessageResult{}, err
 	}
@@ -839,134 +1090,344 @@ func (tx *Tx) DeleteQueuedMessage(input DeleteQueuedMessageInput) (DeleteQueuedM
 	if rows == 0 {
 		return DeleteQueuedMessageResult{}, ErrQueuedMessageNotFound
 	}
-	return DeleteQueuedMessageResult{
-		DeletedQueuedMessage: target,
-	}, nil
-}
-
-// PromoteQueuedMessageInput configures [Tx.PromoteQueuedMessage].
-type PromoteQueuedMessageInput struct {
-	QueuedMessageID int64
-}
-
-// PromoteQueuedMessageResult is returned by [Tx.PromoteQueuedMessage].
-type PromoteQueuedMessageResult struct {
-	QueuedMessage        database.ChatQueuedMessage
-	InsertedMessage      *database.ChatMessage
-	CancellationMessages []database.ChatMessage
-}
-
-// PromoteQueuedMessage promotes the target queued message to the
-// queue head; from E1/A1 it also pops it into active history.
-func (tx *Tx) PromoteQueuedMessage(input PromoteQueuedMessageInput) (PromoteQueuedMessageResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionPromoteQueuedMessage)
-	if err != nil {
-		return PromoteQueuedMessageResult{}, err
+	result := DeleteQueuedMessageResult{DeletedQueuedMessage: target}
+	if from == StateP {
+		result.Chat, result.PromotedQueuedAt, err = tx.leavePaused(chat)
+		if err != nil {
+			return DeleteQueuedMessageResult{}, err
+		}
 	}
-	target, err := tx.store.GetChatQueuedMessageByID(tx.ctx, database.GetChatQueuedMessageByIDParams{
+	return result, nil
+}
+
+// EditQueuedMessageInput configures [Tx.EditQueuedMessage]. Nil fields
+// leave the corresponding column untouched.
+type EditQueuedMessageInput struct {
+	Snapshot *ChatSnapshot
+
+	QueuedMessageID int64
+	// Content is the chatprompt.MarshalParts encoding of the message parts.
+	Content json.RawMessage
+	// ModelConfigIDOverride, ReasoningEffortOverride, and FileIDs apply
+	// only together with Content. FileIDs are linked to the chat by
+	// [LinkFiles], which caps the chat at MaxFileLinks files.
+	ModelConfigIDOverride   uuid.NullUUID
+	ReasoningEffortOverride database.NullChatReasoningEffort
+	FileIDs                 []uuid.UUID
+	MaxFileLinks            int
+	// Editing begins (true) or ends (false) the row's edit.
+	Editing *bool
+}
+
+// EditQueuedMessageResult is returned by [Tx.EditQueuedMessage].
+type EditQueuedMessageResult struct {
+	QueuedMessage database.ChatQueuedMessage
+	// Chat is the updated chat when the transition left P, else nil.
+	Chat *database.Chat
+	// PromotedQueuedAt is zero when no queue head was promoted.
+	PromotedQueuedAt time.Time
+}
+
+// EditQueuedMessage changes a queued row's content, edit marker, or
+// both. Beginning an edit on a row ends any other row's edit. From P,
+// ending the edit that holds the queue leaves paused (see leavePaused);
+// beginning an edit on a different row is refused with
+// [ErrPausedQueuedHeadUnderEdit].
+func (tx *Tx) EditQueuedMessage(input EditQueuedMessageInput) (EditQueuedMessageResult, error) {
+	chat, from, err := tx.requireQueuedMessageTransition(TransitionEditQueuedMessage, input.Snapshot, input.QueuedMessageID)
+	if err != nil {
+		return EditQueuedMessageResult{}, err
+	}
+	if input.Content == nil && input.Editing == nil {
+		return EditQueuedMessageResult{}, newTransitionError(
+			TransitionEditQueuedMessage, from,
+			"EditQueuedMessage requires content or editing",
+		)
+	}
+	row, err := tx.store.GetChatQueuedMessageByID(tx.ctx, database.GetChatQueuedMessageByIDParams{
 		ID:     input.QueuedMessageID,
 		ChatID: tx.chatID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return PromoteQueuedMessageResult{}, ErrQueuedMessageNotFound
+		return EditQueuedMessageResult{}, ErrQueuedMessageNotFound
 	}
 	if err != nil {
-		return PromoteQueuedMessageResult{}, xerrors.Errorf("get queued: %w", err)
+		return EditQueuedMessageResult{}, xerrors.Errorf("get queued: %w", err)
 	}
-	_, err = tx.store.ReorderChatQueuedMessageToHead(tx.ctx, database.ReorderChatQueuedMessageToHeadParams{
-		ID:     input.QueuedMessageID,
-		ChatID: tx.chatID,
+	if from == StateP && input.Editing != nil && *input.Editing && !row.EditingSince.Valid {
+		return EditQueuedMessageResult{}, ErrPausedQueuedHeadUnderEdit
+	}
+	var result EditQueuedMessageResult
+	if input.Content != nil {
+		modelConfig := row.ModelConfigID
+		if input.ModelConfigIDOverride.Valid {
+			modelConfig = input.ModelConfigIDOverride
+		}
+		reasoningEffort := row.ReasoningEffort
+		if input.ReasoningEffortOverride.Valid {
+			reasoningEffort = input.ReasoningEffortOverride
+		}
+		row, err = tx.store.UpdateChatQueuedMessageContent(tx.ctx, database.UpdateChatQueuedMessageContentParams{
+			ID:              row.ID,
+			ChatID:          tx.chatID,
+			Content:         input.Content,
+			ModelConfigID:   modelConfig,
+			ReasoningEffort: reasoningEffort,
+		})
+		if err != nil {
+			return EditQueuedMessageResult{}, xerrors.Errorf("update queued content: %w", err)
+		}
+		if err := LinkFiles(tx.ctx, tx.store, tx.chatID, input.FileIDs, input.MaxFileLinks); err != nil {
+			return EditQueuedMessageResult{}, err
+		}
+	}
+	if input.Editing != nil {
+		if *input.Editing && !row.EditingSince.Valid {
+			if err := tx.endOtherEdit(row.ID); err != nil {
+				return EditQueuedMessageResult{}, err
+			}
+		}
+		row, err = tx.store.UpdateChatQueuedMessageEditing(tx.ctx, database.UpdateChatQueuedMessageEditingParams{
+			ID:      row.ID,
+			ChatID:  tx.chatID,
+			Editing: *input.Editing,
+		})
+		if err != nil {
+			return EditQueuedMessageResult{}, xerrors.Errorf("update queued editing: %w", err)
+		}
+		if from == StateP && !*input.Editing {
+			result.Chat, result.PromotedQueuedAt, err = tx.leavePaused(chat)
+			if err != nil {
+				return EditQueuedMessageResult{}, err
+			}
+		}
+	}
+	result.QueuedMessage = row
+	return result, nil
+}
+
+// endOtherEdit clears editing_since on the chat's row under edit if it
+// is not exceptID.
+func (tx *Tx) endOtherEdit(exceptID int64) error {
+	queue, err := tx.store.GetChatQueuedMessages(tx.ctx, tx.chatID)
+	if err != nil {
+		return xerrors.Errorf("get queued messages: %w", err)
+	}
+	for _, other := range queue {
+		if !other.EditingSince.Valid || other.ID == exceptID {
+			continue
+		}
+		if _, err := tx.store.UpdateChatQueuedMessageEditing(tx.ctx, database.UpdateChatQueuedMessageEditingParams{
+			ID:      other.ID,
+			ChatID:  tx.chatID,
+			Editing: false,
+		}); err != nil {
+			return xerrors.Errorf("end other row's edit: %w", err)
+		}
+	}
+	return nil
+}
+
+// leavePaused runs advanceQueue for a chat in P. It returns the updated
+// chat, or nil when the chat stays in P, and the promoted head's queued
+// time, or zero when nothing was promoted.
+func (tx *Tx) leavePaused(chat database.Chat) (*database.Chat, time.Time, error) {
+	updated, d, err := tx.advanceQueue(chat)
+	if err != nil || updated.Status == chat.Status {
+		return nil, time.Time{}, err
+	}
+	return &updated, d.queuedAt, nil
+}
+
+// advanceQueue moves the chat on by its queue when a turn or an
+// interruption ends, or when P may resume: an empty queue sets W, a
+// held delivery sets P, and a non-empty next delivery is promoted and
+// the chat runs. A chat already in the resulting status is
+// not written.
+func (tx *Tx) advanceQueue(chat database.Chat) (database.Chat, queuedDelivery, error) {
+	queued, err := tx.store.GetChatQueuedMessages(tx.ctx, tx.chatID)
+	if err != nil {
+		return database.Chat{}, queuedDelivery{}, xerrors.Errorf("get queued messages: %w", err)
+	}
+	if rows := nextDelivery(queued); len(rows) > 0 {
+		return tx.promoteQueuedRows(chat, rows)
+	}
+	status := database.ChatStatusWaiting
+	if len(queued) > 0 {
+		status = database.ChatStatusPaused
+	}
+	if chat.Status == status {
+		return chat, queuedDelivery{}, nil
+	}
+	updated, err := tx.applyExecutionState(executionStateUpdate{
+		Status:                   status,
+		Archived:                 false,
+		WorkerID:                 chat.WorkerID,
+		RunnerID:                 chat.RunnerID,
+		LastError:                chat.LastError,
+		RequiresActionDeadlineAt: sql.NullTime{},
 	})
 	if err != nil {
-		return PromoteQueuedMessageResult{}, xerrors.Errorf("reorder queue: %w", err)
+		return database.Chat{}, queuedDelivery{}, xerrors.Errorf("set %s: %w", status, err)
 	}
+	return updated, queuedDelivery{}, nil
+}
 
-	// R1/I1: leave the target at the queue head and transition to
-	// status `interrupting` so the worker can drain the in-flight
-	// generation before promoting the queue head into active history.
-	// No history row is inserted here and no queue rows are deleted.
-	if from == StateR1 || from == StateI1 {
-		if _, err := tx.applyExecutionState(executionStateUpdate{
-			Status:                   database.ChatStatusInterrupting,
-			Archived:                 false,
-			WorkerID:                 chat.WorkerID,
-			RunnerID:                 chat.RunnerID,
-			LastError:                chat.LastError,
-			RequiresActionDeadlineAt: chat.RequiresActionDeadlineAt,
-		}); err != nil {
-			return PromoteQueuedMessageResult{}, xerrors.Errorf("set interrupting: %w", err)
-		}
-		return PromoteQueuedMessageResult{
-			QueuedMessage: target,
-		}, nil
-	}
-
-	// E1/A1: synthesize cancellations, pop the head, insert into
-	// history, set running. Both paths insert a queued user message
-	// into active history, so every outstanding tool call must be
-	// closed (not just dynamic ones) to keep the LLM history valid.
+// promoteQueuedRows pops rows out of the queue into active history and
+// sets the chat running with last_error cleared. Every outstanding tool
+// call, dynamic or not, is closed first so the LLM history stays valid.
+func (tx *Tx) promoteQueuedRows(chat database.Chat, rows []database.ChatQueuedMessage) (database.Chat, queuedDelivery, error) {
 	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, "Tool execution interrupted by queued message promotion", false)
 	if err != nil {
-		return PromoteQueuedMessageResult{}, err
+		return database.Chat{}, queuedDelivery{}, err
 	}
-	promotedMsg, err := tx.messageFromQueuedRow(chat, target)
+	d, err := tx.deliverQueuedRows(chat, cancels, rows)
 	if err != nil {
-		return PromoteQueuedMessageResult{}, xerrors.Errorf("resolve promoted queued message: %w", err)
+		return database.Chat{}, queuedDelivery{}, err
 	}
-	inserted, err := tx.insertMessages(append(cancels, promotedMsg))
-	if err != nil {
-		return PromoteQueuedMessageResult{}, xerrors.Errorf("insert promoted queued message: %w", err)
-	}
-	if len(inserted) != len(cancels)+1 {
-		return PromoteQueuedMessageResult{}, xerrors.Errorf(
-			"insert promoted queued message: expected %d rows, got %d",
-			len(cancels)+1, len(inserted),
-		)
-	}
-	if _, err := tx.store.DeleteChatQueuedMessageReturningCount(tx.ctx, database.DeleteChatQueuedMessageReturningCountParams{
-		ID:     target.ID,
-		ChatID: tx.chatID,
-	}); err != nil {
-		return PromoteQueuedMessageResult{}, xerrors.Errorf("delete promoted queued: %w", err)
-	}
-	if _, err := tx.applyExecutionState(executionStateUpdate{
+	updated, err := tx.applyExecutionState(executionStateUpdate{
 		Status:                   database.ChatStatusRunning,
 		Archived:                 false,
 		WorkerID:                 chat.WorkerID,
 		RunnerID:                 chat.RunnerID,
 		LastError:                pqtype.NullRawMessage{},
 		RequiresActionDeadlineAt: sql.NullTime{},
-	}); err != nil {
-		return PromoteQueuedMessageResult{}, xerrors.Errorf("set running: %w", err)
+	})
+	if err != nil {
+		return database.Chat{}, queuedDelivery{}, xerrors.Errorf("set running: %w", err)
 	}
-	cancellations := inserted[:len(inserted)-1]
-	insertedUserMsg := inserted[len(inserted)-1]
-	return PromoteQueuedMessageResult{
-		QueuedMessage:        target,
-		InsertedMessage:      &insertedUserMsg,
-		CancellationMessages: cancellations,
+	return updated, d, nil
+}
+
+// SteerQueuedMessageInput configures [Tx.SteerQueuedMessage].
+type SteerQueuedMessageInput struct {
+	Snapshot *ChatSnapshot
+
+	QueuedMessageID int64
+}
+
+// SteerQueuedMessageResult is returned by [Tx.SteerQueuedMessage].
+type SteerQueuedMessageResult struct {
+	// InsertedMessages holds the tool call cancellations and then the
+	// delivered steer rows. Only E1, E1P, and P deliver; every other
+	// state leaves it empty.
+	InsertedMessages []database.ChatMessage
+	// PromotedQueuedAt is zero when no queued message was delivered.
+	PromotedQueuedAt time.Time
+}
+
+// SteerQueuedMessage ends the target's edit, if any, then moves a queue
+// row behind existing steer rows, without reordering an existing steer
+// row. From E1, E1P, or P, a non-empty next delivery moves into history
+// and the chat runs with last_error cleared. Otherwise the chat keeps its
+// status.
+func (tx *Tx) SteerQueuedMessage(input SteerQueuedMessageInput) (SteerQueuedMessageResult, error) {
+	chat, from, err := tx.requireQueuedMessageTransition(TransitionSteerQueuedMessage, input.Snapshot, input.QueuedMessageID)
+	if err != nil {
+		return SteerQueuedMessageResult{}, err
+	}
+	target, err := tx.store.GetChatQueuedMessageByID(tx.ctx, database.GetChatQueuedMessageByIDParams{
+		ID:     input.QueuedMessageID,
+		ChatID: tx.chatID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return SteerQueuedMessageResult{}, ErrQueuedMessageNotFound
+	}
+	if err != nil {
+		return SteerQueuedMessageResult{}, xerrors.Errorf("get queued: %w", err)
+	}
+	if target.EditingSince.Valid {
+		if _, err := tx.store.UpdateChatQueuedMessageEditing(tx.ctx, database.UpdateChatQueuedMessageEditingParams{
+			ID:      target.ID,
+			ChatID:  tx.chatID,
+			Editing: false,
+		}); err != nil {
+			return SteerQueuedMessageResult{}, xerrors.Errorf("end queued edit: %w", err)
+		}
+	}
+	if target.BusyBehavior == database.ChatBusyBehaviorQueue {
+		if _, err := tx.store.SteerChatQueuedMessage(tx.ctx, database.SteerChatQueuedMessageParams{
+			ID:     target.ID,
+			ChatID: tx.chatID,
+		}); err != nil {
+			return SteerQueuedMessageResult{}, xerrors.Errorf("steer queued: %w", err)
+		}
+	}
+	if from != StateE1 && from != StateE1P && from != StateP {
+		return SteerQueuedMessageResult{}, nil
+	}
+	queue, err := tx.store.GetChatQueuedMessages(tx.ctx, tx.chatID)
+	if err != nil {
+		return SteerQueuedMessageResult{}, xerrors.Errorf("get queued messages: %w", err)
+	}
+	rows := nextDelivery(queue)
+	if len(rows) == 0 {
+		return SteerQueuedMessageResult{}, nil
+	}
+	_, d, err := tx.promoteQueuedRows(chat, rows)
+	if err != nil {
+		return SteerQueuedMessageResult{}, err
+	}
+	return SteerQueuedMessageResult{
+		InsertedMessages: d.inserted,
+		PromotedQueuedAt: d.queuedAt,
 	}, nil
 }
 
 // InterruptInput configures [Tx.Interrupt].
 type InterruptInput struct {
+	Snapshot *ChatSnapshot
+
 	Reason string
 }
 
 // InterruptResult is returned by [Tx.Interrupt].
 type InterruptResult struct {
+	// Interrupted is false when the chat had nothing to interrupt and
+	// the call left it unchanged.
+	Interrupted          bool
 	CancellationMessages []database.ChatMessage
+	// PromotedQueuedAt is zero when no queue head was promoted.
+	PromotedQueuedAt time.Time
+	// FinishedInterruption reports that the call also applied
+	// FinishInterruption because no worker owns the chat.
+	FinishedInterruption bool
 }
 
 // Interrupt requests interruption of an active or requires-action
-// chat.
+// chat. It also finishes the pending interruption of an unowned
+// interrupting chat. An idle or errored chat, or an interrupting chat
+// that its runner is already finishing, has nothing to interrupt, so
+// the call succeeds without changing it.
 func (tx *Tx) Interrupt(input InterruptInput) (InterruptResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionInterrupt)
+	chat, from, err := tx.requireFromAllowed(TransitionInterrupt, input.Snapshot)
 	if err != nil {
 		return InterruptResult{}, err
 	}
+	reason := input.Reason
+	if reason == "" {
+		reason = "Tool execution interrupted by user"
+	}
 	switch from {
-	case StateR0, StateR1:
+	case StateW, StateE0, StateE1, StateE1P, StateP:
+		return InterruptResult{}, nil
+	case StateI0, StateI1, StateI1P:
+		if chat.WorkerID.Valid {
+			return InterruptResult{}, nil
+		}
+		// An unowned interrupting chat has no runner, and a worker would
+		// need a capacity slot to finish it, so finish it here instead.
+		finished, err := tx.finishUnownedInterruption(chat, reason)
+		if err != nil {
+			return InterruptResult{}, err
+		}
+		return InterruptResult{
+			Interrupted:          true,
+			CancellationMessages: finished.cancellations,
+			PromotedQueuedAt:     finished.PromotedQueuedAt,
+			FinishedInterruption: true,
+		}, nil
+	case StateR0, StateR1, StateR1P:
 		if _, err := tx.applyExecutionState(executionStateUpdate{
 			Status:                   database.ChatStatusInterrupting,
 			Archived:                 false,
@@ -977,12 +1438,20 @@ func (tx *Tx) Interrupt(input InterruptInput) (InterruptResult, error) {
 		}); err != nil {
 			return InterruptResult{}, xerrors.Errorf("set interrupting: %w", err)
 		}
-		return InterruptResult{}, nil
-	case StateA0, StateA1:
-		reason := input.Reason
-		if reason == "" {
-			reason = "Tool execution interrupted by user"
+		if chat.WorkerID.Valid {
+			return InterruptResult{Interrupted: true}, nil
 		}
+		finished, err := tx.finishUnownedInterruption(chat, reason)
+		if err != nil {
+			return InterruptResult{}, err
+		}
+		return InterruptResult{
+			Interrupted:          true,
+			CancellationMessages: finished.cancellations,
+			PromotedQueuedAt:     finished.PromotedQueuedAt,
+			FinishedInterruption: true,
+		}, nil
+	case StateA0, StateA1, StateA1P:
 		cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, reason, true)
 		if err != nil {
 			return InterruptResult{}, err
@@ -1002,11 +1471,43 @@ func (tx *Tx) Interrupt(input InterruptInput) (InterruptResult, error) {
 			return InterruptResult{}, xerrors.Errorf("set running: %w", err)
 		}
 		return InterruptResult{
+			Interrupted:          true,
 			CancellationMessages: inserted,
 		}, nil
 	default:
 		return InterruptResult{}, newTransitionError(TransitionInterrupt, from, "unhandled state in Interrupt")
 	}
+}
+
+type unownedInterruption struct {
+	FinishInterruptionResult
+	cancellations []database.ChatMessage
+}
+
+// Finish inline so a full worker pool cannot block interruption cleanup.
+// The chat stays unowned; its next turn still needs capacity admission.
+func (tx *Tx) finishUnownedInterruption(chat database.Chat, reason string) (unownedInterruption, error) {
+	if chat.WorkerID.Valid {
+		return unownedInterruption{}, xerrors.New("finish unowned interruption: chat is owned")
+	}
+	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, reason, false)
+	if err != nil {
+		return unownedInterruption{}, err
+	}
+	finished, err := tx.FinishInterruption(FinishInterruptionInput{PartialMessages: cancels})
+	if err != nil {
+		return unownedInterruption{}, xerrors.Errorf("finish unowned interruption: %w", err)
+	}
+	if len(finished.InsertedMessages) < len(cancels) {
+		return unownedInterruption{}, xerrors.Errorf(
+			"finish unowned interruption: inserted %d messages, want at least %d",
+			len(finished.InsertedMessages), len(cancels),
+		)
+	}
+	return unownedInterruption{
+		FinishInterruptionResult: finished,
+		cancellations:            finished.InsertedMessages[:len(cancels)],
+	}, nil
 }
 
 // ToolResultInput is one submitted dynamic-tool result.
@@ -1018,6 +1519,8 @@ type ToolResultInput struct {
 
 // CompleteRequiresActionInput configures [Tx.CompleteRequiresAction].
 type CompleteRequiresActionInput struct {
+	Snapshot *ChatSnapshot
+
 	CreatedBy      uuid.UUID
 	ModelConfigID  uuid.UUID
 	Results        []ToolResultInput
@@ -1033,7 +1536,7 @@ type CompleteRequiresActionResult struct {
 // results that satisfy the chat's pending dynamic tool calls, then
 // returns the chat to running.
 func (tx *Tx) CompleteRequiresAction(input CompleteRequiresActionInput) (CompleteRequiresActionResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionCompleteRequiresAction)
+	chat, from, err := tx.requireFromAllowed(TransitionCompleteRequiresAction, input.Snapshot)
 	if err != nil {
 		return CompleteRequiresActionResult{}, err
 	}
@@ -1105,6 +1608,8 @@ func toolResultTransitionMessage(cause error) string {
 
 // AcquireInput configures [Tx.Acquire].
 type AcquireInput struct {
+	Snapshot *ChatSnapshot
+
 	WorkerID uuid.UUID
 	RunnerID uuid.UUID
 }
@@ -1122,7 +1627,7 @@ type AcquireResult struct{}
 // Callers that need to coordinate takeovers with the previous owner
 // must arrange that out-of-band before calling Acquire.
 func (tx *Tx) Acquire(input AcquireInput) (AcquireResult, error) {
-	chat, _, err := tx.loadState()
+	chat, _, err := tx.loadState(input.Snapshot)
 	if err != nil {
 		return AcquireResult{}, err
 	}
@@ -1149,10 +1654,12 @@ func (tx *Tx) Acquire(input AcquireInput) (AcquireResult, error) {
 	return AcquireResult{}, nil
 }
 
-// AbandonInput is intentionally empty. Ownership-fence checks belong
-// outside the transition in caller code that reads the locked row before
-// invoking Abandon.
-type AbandonInput struct{}
+// AbandonInput configures [Tx.Abandon]. Ownership-fence checks belong
+// outside the transition, in caller code that compares the snapshot's
+// worker_id and runner_id before invoking Abandon.
+type AbandonInput struct {
+	Snapshot *ChatSnapshot
+}
 
 // AbandonResult is returned by [Tx.Abandon].
 type AbandonResult struct{}
@@ -1160,10 +1667,10 @@ type AbandonResult struct{}
 // Abandon clears worker_id and runner_id from the locked chat row. It
 // rejects calls when the chat is not currently owned (worker_id IS NULL).
 // Callers that need to verify their own identity before abandoning should
-// read the locked row through the transactional store and compare values before
-// invoking Abandon.
-func (tx *Tx) Abandon(_ AbandonInput) (AbandonResult, error) {
-	chat, from, err := tx.loadState()
+// compare the snapshot's worker_id and runner_id, then pass the snapshot
+// in [AbandonInput].
+func (tx *Tx) Abandon(input AbandonInput) (AbandonResult, error) {
+	chat, from, err := tx.loadState(input.Snapshot)
 	if err != nil {
 		return AbandonResult{}, err
 	}
@@ -1184,8 +1691,10 @@ func (tx *Tx) Abandon(_ AbandonInput) (AbandonResult, error) {
 	return AbandonResult{}, nil
 }
 
-// RecordGenerationAttemptInput is intentionally empty.
-type RecordGenerationAttemptInput struct{}
+// RecordGenerationAttemptInput configures [Tx.RecordGenerationAttempt].
+type RecordGenerationAttemptInput struct {
+	Snapshot *ChatSnapshot
+}
 
 // RecordGenerationAttemptResult is returned by [Tx.RecordGenerationAttempt].
 type RecordGenerationAttemptResult struct {
@@ -1194,8 +1703,8 @@ type RecordGenerationAttemptResult struct {
 
 // RecordGenerationAttempt durably records that the worker is
 // attempting another generation under the current history version.
-func (tx *Tx) RecordGenerationAttempt(_ RecordGenerationAttemptInput) (RecordGenerationAttemptResult, error) {
-	_, _, err := tx.requireFromAllowed(TransitionRecordGenerationAttempt)
+func (tx *Tx) RecordGenerationAttempt(input RecordGenerationAttemptInput) (RecordGenerationAttemptResult, error) {
+	_, _, err := tx.requireFromAllowed(TransitionRecordGenerationAttempt, input.Snapshot)
 	if err != nil {
 		return RecordGenerationAttemptResult{}, err
 	}
@@ -1208,8 +1717,64 @@ func (tx *Tx) RecordGenerationAttempt(_ RecordGenerationAttemptInput) (RecordGen
 	}, nil
 }
 
+// DeliverSteerMessagesInput configures [Tx.DeliverSteerMessages].
+type DeliverSteerMessagesInput struct {
+	Snapshot *ChatSnapshot
+}
+
+// DeliverSteerMessagesResult is returned by [Tx.DeliverSteerMessages].
+type DeliverSteerMessagesResult struct {
+	// DeliveredMessages contains steer messages in position order.
+	DeliveredMessages []database.ChatMessage
+	// PromotedQueuedAt is the enqueue time of the first delivered
+	// message. It is zero when no message was delivered.
+	PromotedQueuedAt time.Time
+}
+
+// DeliverSteerMessages moves the steer lane into history in position
+// order at a step boundary of a running turn. A steer row under edit
+// holds the whole lane. Queue rows stay queued and the status does not
+// change.
+func (tx *Tx) DeliverSteerMessages(input DeliverSteerMessagesInput) (DeliverSteerMessagesResult, error) {
+	chat, from, err := tx.requireFromAllowed(TransitionDeliverSteerMessages, input.Snapshot)
+	if err != nil {
+		return DeliverSteerMessagesResult{}, err
+	}
+	if from == StateR0 {
+		return DeliverSteerMessagesResult{}, nil
+	}
+	queued, err := tx.store.GetChatQueuedMessages(tx.ctx, tx.chatID)
+	if err != nil {
+		return DeliverSteerMessagesResult{}, xerrors.Errorf("get queued messages: %w", err)
+	}
+	rows := steerLane(queued)
+	if len(rows) == 0 {
+		return DeliverSteerMessagesResult{}, nil
+	}
+	outstanding, err := outstandingToolCalls(tx.ctx, tx.store, chat, false)
+	if err != nil {
+		return DeliverSteerMessagesResult{}, err
+	}
+	if len(outstanding) > 0 {
+		return DeliverSteerMessagesResult{}, newTransitionError(
+			TransitionDeliverSteerMessages, from,
+			"outstanding tool calls block steer delivery",
+		)
+	}
+	d, err := tx.deliverQueuedRows(chat, nil, rows)
+	if err != nil {
+		return DeliverSteerMessagesResult{}, err
+	}
+	return DeliverSteerMessagesResult{
+		DeliveredMessages: d.delivered,
+		PromotedQueuedAt:  d.queuedAt,
+	}, nil
+}
+
 // RecordRetryStateInput configures [Tx.RecordRetryState].
 type RecordRetryStateInput struct {
+	Snapshot *ChatSnapshot
+
 	RetryState pqtype.NullRawMessage
 }
 
@@ -1221,7 +1786,7 @@ type RecordRetryStateResult struct {
 // RecordRetryState stores the client-visible retry payload for the
 // current generation attempt.
 func (tx *Tx) RecordRetryState(input RecordRetryStateInput) (RecordRetryStateResult, error) {
-	_, from, err := tx.requireFromAllowed(TransitionRecordRetryState)
+	_, from, err := tx.requireFromAllowed(TransitionRecordRetryState, input.Snapshot)
 	if err != nil {
 		return RecordRetryStateResult{}, err
 	}
@@ -1249,6 +1814,8 @@ func (tx *Tx) RecordRetryState(input RecordRetryStateInput) (RecordRetryStateRes
 
 // CommitStepInput configures [Tx.CommitStep].
 type CommitStepInput struct {
+	Snapshot *ChatSnapshot
+
 	Messages []Message
 	// ConsumeCompactionRequest clears the one-shot manual compaction
 	// marker atomically with the committed step. Compaction commits
@@ -1265,7 +1832,7 @@ type CommitStepResult struct {
 // CommitStep stores one durable message suffix while remaining
 // running.
 func (tx *Tx) CommitStep(input CommitStepInput) (CommitStepResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionCommitStep)
+	chat, from, err := tx.requireFromAllowed(TransitionCommitStep, input.Snapshot)
 	if err != nil {
 		return CommitStepResult{}, err
 	}
@@ -1302,8 +1869,10 @@ func (tx *Tx) CommitStep(input CommitStepInput) (CommitStepResult, error) {
 // the requires-action state expired.
 const requiresActionTimeout = 5 * time.Minute
 
-// EnterRequiresActionInput is intentionally empty.
-type EnterRequiresActionInput struct{}
+// EnterRequiresActionInput configures [Tx.EnterRequiresAction].
+type EnterRequiresActionInput struct {
+	Snapshot *ChatSnapshot
+}
 
 // EnterRequiresActionResult is returned by [Tx.EnterRequiresAction].
 type EnterRequiresActionResult struct {
@@ -1312,8 +1881,8 @@ type EnterRequiresActionResult struct {
 
 // EnterRequiresAction parks the chat in requires_action with a
 // database-time deadline of now() + requiresActionTimeout.
-func (tx *Tx) EnterRequiresAction(_ EnterRequiresActionInput) (EnterRequiresActionResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionEnterRequiresAction)
+func (tx *Tx) EnterRequiresAction(input EnterRequiresActionInput) (EnterRequiresActionResult, error) {
+	chat, from, err := tx.requireFromAllowed(TransitionEnterRequiresAction, input.Snapshot)
 	if err != nil {
 		return EnterRequiresActionResult{}, err
 	}
@@ -1349,20 +1918,26 @@ func (tx *Tx) EnterRequiresAction(_ EnterRequiresActionInput) (EnterRequiresActi
 
 // FinishInterruptionInput configures [Tx.FinishInterruption].
 type FinishInterruptionInput struct {
+	Snapshot *ChatSnapshot
+
 	PartialMessages []Message
 }
 
 // FinishInterruptionResult is returned by [Tx.FinishInterruption].
 type FinishInterruptionResult struct {
 	InsertedMessages []database.ChatMessage
-	PromotedMessage  *database.ChatMessage
+	// PromotedMessages contains delivered queue entries in insertion order.
+	PromotedMessages []database.ChatMessage
+	// PromotedQueuedAt is zero when no queued message was promoted.
+	PromotedQueuedAt time.Time
 }
 
 // FinishInterruption commits an optional partial assistant/tool suffix
-// and lands the chat in waiting (I0) or running with the next queued
-// message promoted (I1).
+// and moves the chat to waiting (I0), running (I1), or paused (I1P).
+// From I1 it promotes the steer lane when it is not empty, otherwise
+// the queue head.
 func (tx *Tx) FinishInterruption(input FinishInterruptionInput) (FinishInterruptionResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionFinishInterruption)
+	chat, from, err := tx.requireFromAllowed(TransitionFinishInterruption, input.Snapshot)
 	if err != nil {
 		return FinishInterruptionResult{}, err
 	}
@@ -1370,148 +1945,66 @@ func (tx *Tx) FinishInterruption(input FinishInterruptionInput) (FinishInterrupt
 	if err != nil {
 		return FinishInterruptionResult{}, xerrors.Errorf("insert interruption partial messages: %w", err)
 	}
-	pendingAll, err := pendingAllToolCallIDs(tx.ctx, tx.store, chat)
+	// Any outstanding call, dynamic or not, would leave invalid LLM history.
+	outstanding, err := outstandingToolCalls(tx.ctx, tx.store, chat, false)
 	if err != nil {
 		return FinishInterruptionResult{}, err
 	}
-	if len(pendingAll) > 0 {
+	if len(outstanding) > 0 {
 		return FinishInterruptionResult{}, newTransitionError(
 			TransitionFinishInterruption, from,
 			"outstanding tool calls remain after partial commit",
 		)
 	}
 
-	if from == StateI0 {
-		if _, err := tx.applyExecutionState(executionStateUpdate{
-			Status:                   database.ChatStatusWaiting,
-			Archived:                 false,
-			WorkerID:                 chat.WorkerID,
-			RunnerID:                 chat.RunnerID,
-			LastError:                chat.LastError,
-			RequiresActionDeadlineAt: sql.NullTime{},
-		}); err != nil {
-			return FinishInterruptionResult{}, xerrors.Errorf("set waiting: %w", err)
-		}
-		return FinishInterruptionResult{
-			InsertedMessages: insertedPartial,
-		}, nil
-	}
-
-	// I1: promote queue head into history.
-	head, err := tx.store.GetChatQueuedMessageHead(tx.ctx, tx.chatID)
+	_, d, err := tx.advanceQueue(chat)
 	if err != nil {
-		return FinishInterruptionResult{}, xerrors.Errorf("get queue head: %w", err)
-	}
-	promotedMsg, err := tx.messageFromQueuedRow(chat, head)
-	if err != nil {
-		return FinishInterruptionResult{}, xerrors.Errorf("resolve promoted queue head: %w", err)
-	}
-	insertedHead, err := tx.insertMessages([]Message{promotedMsg})
-	if err != nil {
-		return FinishInterruptionResult{}, xerrors.Errorf("insert promoted queue head: %w", err)
-	}
-	if _, err := tx.store.DeleteChatQueuedMessageReturningCount(tx.ctx, database.DeleteChatQueuedMessageReturningCountParams{
-		ID:     head.ID,
-		ChatID: tx.chatID,
-	}); err != nil {
-		return FinishInterruptionResult{}, xerrors.Errorf("delete promoted head: %w", err)
-	}
-	if _, err := tx.applyExecutionState(executionStateUpdate{
-		Status:                   database.ChatStatusRunning,
-		Archived:                 false,
-		WorkerID:                 chat.WorkerID,
-		RunnerID:                 chat.RunnerID,
-		LastError:                chat.LastError,
-		RequiresActionDeadlineAt: sql.NullTime{},
-	}); err != nil {
-		return FinishInterruptionResult{}, xerrors.Errorf("set running: %w", err)
-	}
-	insertedPartial = append(insertedPartial, insertedHead...)
-	var promoted *database.ChatMessage
-	if len(insertedHead) == 1 {
-		promoted = &insertedHead[0]
+		return FinishInterruptionResult{}, err
 	}
 	return FinishInterruptionResult{
-		InsertedMessages: insertedPartial,
-		PromotedMessage:  promoted,
+		InsertedMessages: append(insertedPartial, d.inserted...),
+		PromotedMessages: d.delivered,
+		PromotedQueuedAt: d.queuedAt,
 	}, nil
 }
 
 // FinishTurnInput configures [Tx.FinishTurn].
-type FinishTurnInput struct{}
+type FinishTurnInput struct {
+	Snapshot *ChatSnapshot
+}
 
 // FinishTurnResult is returned by [Tx.FinishTurn].
 type FinishTurnResult struct {
-	Chat            database.Chat
-	PromotedMessage *database.ChatMessage
+	Chat database.Chat
+	// PromotedMessages contains delivered queue entries in insertion order.
+	PromotedMessages []database.ChatMessage
+	// PromotedQueuedAt is zero when no queued message was promoted.
+	PromotedQueuedAt time.Time
 }
 
-// FinishTurn completes a running turn.
-func (tx *Tx) FinishTurn(_ FinishTurnInput) (FinishTurnResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionFinishTurn)
+// FinishTurn completes a running turn: waiting (R0), running (R1), or
+// paused (R1P). From R1 it starts a new turn with the steer lane when it
+// is not empty, otherwise with the queue head.
+func (tx *Tx) FinishTurn(input FinishTurnInput) (FinishTurnResult, error) {
+	chat, _, err := tx.requireFromAllowed(TransitionFinishTurn, input.Snapshot)
 	if err != nil {
 		return FinishTurnResult{}, err
 	}
-	if from == StateR0 {
-		updated, err := tx.applyExecutionState(executionStateUpdate{
-			Status:                   database.ChatStatusWaiting,
-			Archived:                 false,
-			WorkerID:                 chat.WorkerID,
-			RunnerID:                 chat.RunnerID,
-			LastError:                chat.LastError,
-			RequiresActionDeadlineAt: sql.NullTime{},
-		})
-		if err != nil {
-			return FinishTurnResult{}, xerrors.Errorf("set waiting: %w", err)
-		}
-		return FinishTurnResult{Chat: updated}, nil
-	}
-	// R1.
-	head, err := tx.store.GetChatQueuedMessageHead(tx.ctx, tx.chatID)
-	if err != nil {
-		return FinishTurnResult{}, xerrors.Errorf("get queue head: %w", err)
-	}
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, "Tool execution interrupted by queued message promotion", false)
+	updated, d, err := tx.advanceQueue(chat)
 	if err != nil {
 		return FinishTurnResult{}, err
-	}
-	promotedMsg, err := tx.messageFromQueuedRow(chat, head)
-	if err != nil {
-		return FinishTurnResult{}, xerrors.Errorf("resolve promoted queue head: %w", err)
-	}
-	inserted, err := tx.insertMessages(append(cancels, promotedMsg))
-	if err != nil {
-		return FinishTurnResult{}, xerrors.Errorf("insert promoted queue head: %w", err)
-	}
-	if _, err := tx.store.DeleteChatQueuedMessageReturningCount(tx.ctx, database.DeleteChatQueuedMessageReturningCountParams{
-		ID:     head.ID,
-		ChatID: tx.chatID,
-	}); err != nil {
-		return FinishTurnResult{}, xerrors.Errorf("delete promoted head: %w", err)
-	}
-	updated, err := tx.applyExecutionState(executionStateUpdate{
-		Status:                   database.ChatStatusRunning,
-		Archived:                 false,
-		WorkerID:                 chat.WorkerID,
-		RunnerID:                 chat.RunnerID,
-		LastError:                chat.LastError,
-		RequiresActionDeadlineAt: sql.NullTime{},
-	})
-	if err != nil {
-		return FinishTurnResult{}, xerrors.Errorf("set running: %w", err)
-	}
-	var promoted *database.ChatMessage
-	if len(inserted) > 0 {
-		promoted = &inserted[len(inserted)-1]
 	}
 	return FinishTurnResult{
-		Chat:            updated,
-		PromotedMessage: promoted,
+		Chat:             updated,
+		PromotedMessages: d.delivered,
+		PromotedQueuedAt: d.queuedAt,
 	}, nil
 }
 
 // FinishErrorInput configures [Tx.FinishError].
 type FinishErrorInput struct {
+	Snapshot *ChatSnapshot
+
 	LastError pqtype.NullRawMessage
 }
 
@@ -1521,7 +2014,7 @@ type FinishErrorResult struct{}
 // FinishError parks the chat in error with the supplied last_error.
 // It is allowed when an unarchived chat is waiting or running.
 func (tx *Tx) FinishError(input FinishErrorInput) (FinishErrorResult, error) {
-	chat, _, err := tx.requireFromAllowed(TransitionFinishError)
+	chat, _, err := tx.requireFromAllowed(TransitionFinishError, input.Snapshot)
 	if err != nil {
 		return FinishErrorResult{}, err
 	}
@@ -1540,6 +2033,8 @@ func (tx *Tx) FinishError(input FinishErrorInput) (FinishErrorResult, error) {
 
 // CancelRequiresActionInput configures [Tx.CancelRequiresAction].
 type CancelRequiresActionInput struct {
+	Snapshot *ChatSnapshot
+
 	Reason string
 }
 
@@ -1551,7 +2046,7 @@ type CancelRequiresActionResult struct {
 // CancelRequiresAction synthesizes cancellation results for every
 // pending dynamic tool call and returns the chat to running.
 func (tx *Tx) CancelRequiresAction(input CancelRequiresActionInput) (CancelRequiresActionResult, error) {
-	chat, from, err := tx.requireFromAllowed(TransitionCancelRequiresAction)
+	chat, from, err := tx.requireFromAllowed(TransitionCancelRequiresAction, input.Snapshot)
 	if err != nil {
 		return CancelRequiresActionResult{}, err
 	}
@@ -1590,6 +2085,8 @@ func (tx *Tx) CancelRequiresAction(input CancelRequiresActionInput) (CancelRequi
 
 // ReconcileInvalidStateInput configures [Tx.ReconcileInvalidState].
 type ReconcileInvalidStateInput struct {
+	Snapshot *ChatSnapshot
+
 	LastError          pqtype.NullRawMessage
 	CancellationReason string
 }
@@ -1603,7 +2100,7 @@ type ReconcileInvalidStateResult struct {
 // into a valid error state. Queued messages are preserved; pending
 // dynamic-tool calls are closed with synthetic cancellation results.
 func (tx *Tx) ReconcileInvalidState(input ReconcileInvalidStateInput) (ReconcileInvalidStateResult, error) {
-	chat, from, err := tx.loadState()
+	chat, from, err := tx.loadState(input.Snapshot)
 	if err != nil {
 		return ReconcileInvalidStateResult{}, err
 	}

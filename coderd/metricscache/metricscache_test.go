@@ -16,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/metricscache"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
@@ -44,6 +45,20 @@ func newMetricsCache(t *testing.T, log slog.Logger, clock quartz.Clock, interval
 	t.Cleanup(func() { cache.Close() })
 
 	return cache, db
+}
+
+func TestCache_ZeroValue(t *testing.T) {
+	t.Parallel()
+
+	var cache metricscache.Cache
+	id := uuid.New()
+	_, ok := cache.DeploymentStats()
+	require.False(t, ok)
+	owners, ok := cache.TemplateWorkspaceOwners(id)
+	require.False(t, ok)
+	require.Equal(t, -1, owners)
+	requireBuildTimeStatsEmpty(t, cache.TemplateBuildTimeStats(id))
+	require.NoError(t, cache.Close())
 }
 
 func TestCache_TemplateWorkspaceOwners(t *testing.T) {
@@ -294,38 +309,73 @@ func TestCache_BuildTime(t *testing.T) {
 func TestCache_DeploymentStats(t *testing.T) {
 	t.Parallel()
 
-	var (
-		ctx   = testutil.Context(t, testutil.WaitShort)
-		log   = testutil.Logger(t)
-		clock = quartz.NewMock(t)
-	)
+	for name, usage := range map[string]bool{"Stats": false, "Usage": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	tickerTrap := clock.Trap().TickerFunc("metricscache")
-	defer tickerTrap.Close()
+			var (
+				ctx        = testutil.Context(t, testutil.WaitLong)
+				clock      = quartz.NewMock(t)
+				now        = dbtime.Now().Truncate(time.Minute)
+				tickerTrap = clock.Trap().TickerFunc("metricscache")
+			)
+			clock.Set(now)
+			defer tickerTrap.Close()
 
-	cache, db := newMetricsCache(t, log, clock, metricscache.Intervals{
-		DeploymentStats: time.Minute,
-	}, false)
+			cache, db := newMetricsCache(t, testutil.Logger(t), clock, metricscache.Intervals{
+				DeploymentStats: time.Minute,
+			}, usage)
 
-	dbgen.WorkspaceAgentStat(t, db, database.WorkspaceAgentStat{
-		CreatedAt:                 clock.Now(),
-		RxBytes:                   1,
-		TxBytes:                   1,
-		ConnectionCount:           1,
-		ConnectionMedianLatencyMS: 10,
-		// Names from the same family, one of them an alias, so the fixed
-		// deployment stats fields cover the app name folding.
-		SessionCounts: dbgen.SessionCounts(t, map[string]int64{"vscode": 1, "cursor": 2, "zed": 3}),
-	})
+			counts := map[string]int64{"vscode": 1, "cursor": 2, "zed": 3, "future_ide": 4, "jetbrains": 5, "reconnecting_pty": 6}
+			agentStat := dbgen.WorkspaceAgentStat(t, db, database.WorkspaceAgentStat{
+				CreatedAt:                 now.Add(-2 * time.Minute),
+				Usage:                     usage,
+				RxBytes:                   1,
+				TxBytes:                   1,
+				ConnectionCount:           1,
+				ConnectionMedianLatencyMS: 10,
+				SessionCounts:             dbgen.SessionCounts(t, counts),
+			})
 
-	// Wait for both ticker functions to be created (template build times and deployment stats)
-	tickerTrap.MustWait(ctx).MustRelease(ctx)
-	tickerTrap.MustWait(ctx).MustRelease(ctx)
+			// Both ticker functions: template build times and deployment stats.
+			tickerTrap.MustWait(ctx).MustRelease(ctx)
+			tickerTrap.MustWait(ctx).MustRelease(ctx)
+			clock.Advance(time.Minute).MustWait(ctx)
 
-	clock.Advance(time.Minute).MustWait(ctx)
+			stat, ok := cache.DeploymentStats()
+			require.True(t, ok, "cache should be populated after refresh")
+			// Legacy totals fold cursor into VS Code and zed into SSH.
+			require.Equal(t, codersdk.SessionCountDeploymentStats{
+				Apps: map[string]codersdk.SessionCountApp{
+					"vscode":           {Count: 1, DisplayName: "VS Code", Icon: "/icon/code.svg", Family: codersdk.AppFamilyVSCode},
+					"cursor":           {Count: 2, DisplayName: "Cursor", Icon: "/icon/cursor.svg", Family: codersdk.AppFamilyVSCode},
+					"zed":              {Count: 3, DisplayName: "Zed", Icon: "/icon/zed.svg", Family: codersdk.AppFamilySSH},
+					"future_ide":       {Count: 4, DisplayName: "future_ide", Family: codersdk.AppFamilyUnknown},
+					"jetbrains":        {Count: 5, DisplayName: "JetBrains", Icon: "/icon/jetbrains.svg", Family: codersdk.AppFamilyJetBrains},
+					"reconnecting_pty": {Count: 6, DisplayName: "Web Terminal", Icon: "/icon/terminal.svg", Family: codersdk.AppFamilyReconnectingPTY},
+				},
+				VSCode: 3, SSH: 3, JetBrains: 5, ReconnectingPTY: 6,
+			}, stat.SessionCount)
 
-	stat, ok := cache.DeploymentStats()
-	require.True(t, ok, "cache should be populated after refresh")
-	require.Equal(t, int64(3), stat.SessionCount.VSCode)
-	require.Equal(t, int64(3), stat.SessionCount.SSH)
+			// A later report with no sessions clears every app.
+			dbgen.WorkspaceAgentStat(t, db, database.WorkspaceAgentStat{
+				AgentID:                   agentStat.AgentID,
+				UserID:                    agentStat.UserID,
+				WorkspaceID:               agentStat.WorkspaceID,
+				TemplateID:                agentStat.TemplateID,
+				CreatedAt:                 now.Add(-time.Minute),
+				Usage:                     usage,
+				ConnectionMedianLatencyMS: 10,
+				SessionCounts:             dbgen.SessionCounts(t, map[string]int64{}),
+			})
+			clock.Advance(time.Minute).MustWait(ctx)
+
+			empty, ok := cache.DeploymentStats()
+			require.True(t, ok)
+			require.Equal(t, codersdk.SessionCountDeploymentStats{
+				Apps: map[string]codersdk.SessionCountApp{},
+			}, empty.SessionCount)
+			require.Len(t, stat.SessionCount.Apps, len(counts), "refresh must not mutate a published snapshot")
+		})
+	}
 }

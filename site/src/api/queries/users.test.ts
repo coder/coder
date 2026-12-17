@@ -1,10 +1,11 @@
 import { QueryClient } from "react-query";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
 	UpdateUserAppearanceSettingsRequest,
 	UserAppearanceSettings,
 } from "#/api/typesGenerated";
-import { myAppearanceKey, updateAppearanceSettings } from "./users";
+import { defaultMetadataManager } from "#/hooks/useEmbeddedMetadata";
+import { logout, myAppearanceKey, updateAppearanceSettings } from "./users";
 
 const appearanceSettings = (
 	overrides: Partial<UserAppearanceSettings> = {},
@@ -14,6 +15,7 @@ const appearanceSettings = (
 	theme_light: "light-tritan",
 	theme_dark: "dark-tritan",
 	terminal_font: "geist-mono",
+	terminal_font_size: 14,
 	...overrides,
 });
 
@@ -25,6 +27,7 @@ const updateRequest = (
 	theme_light: "light-tritan",
 	theme_dark: "dark-tritan",
 	terminal_font: "fira-code",
+	terminal_font_size: 18,
 	...overrides,
 });
 
@@ -119,5 +122,28 @@ describe("updateAppearanceSettings", () => {
 			...optimisticSettings,
 			...serverSettings,
 		});
+	});
+});
+
+describe("logout", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("clears the embedded user and experiments metadata", () => {
+		const clearMetadataByKey = vi.spyOn(
+			defaultMetadataManager,
+			"clearMetadataByKey",
+		);
+
+		logout(new QueryClient()).onSettled?.(
+			undefined,
+			null,
+			undefined,
+			undefined,
+		);
+
+		expect(clearMetadataByKey).toHaveBeenCalledWith("user");
+		expect(clearMetadataByKey).toHaveBeenCalledWith("experiments");
 	});
 });

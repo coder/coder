@@ -7,13 +7,13 @@ import { pageTitle } from "#/utils/page";
 
 const ProvidersPage: React.FC = () => {
 	const { permissions } = useAuthenticated();
-	const hasPermission = permissions.viewAnyAIProvider;
+	const hasPermission = permissions.viewAnyAIProviderConfig;
 
 	const providersQuery = useQuery(aiProvidersList());
 
 	return (
 		<RequirePermission isFeatureVisible={hasPermission}>
-			<title>{pageTitle("AI Providers")}</title>
+			<title>{pageTitle("AI providers")}</title>
 
 			<ProvidersPageView
 				isLoading={providersQuery.isLoading}

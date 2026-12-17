@@ -1,5 +1,4 @@
 import { ExternalLinkIcon, PlusIcon } from "lucide-react";
-import type { FC } from "react";
 import { Link } from "react-router";
 import type { TemplateExample } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -14,15 +13,15 @@ import {
 	PageHeaderTitle,
 } from "#/components/PageHeader/PageHeader";
 
-interface StarterTemplatePageViewProps {
+type StarterTemplatePageViewProps = {
+	canCreateTemplates: boolean;
 	starterTemplate?: TemplateExample;
 	error?: unknown;
-}
+};
 
-export const StarterTemplatePageView: FC<StarterTemplatePageViewProps> = ({
-	starterTemplate,
-	error,
-}) => {
+export const StarterTemplatePageView: React.FC<
+	StarterTemplatePageViewProps
+> = ({ starterTemplate, canCreateTemplates, error }) => {
 	if (error) {
 		return (
 			<Margins>
@@ -46,16 +45,18 @@ export const StarterTemplatePageView: FC<StarterTemplatePageViewProps> = ({
 								View source code
 							</a>
 						</Button>
-						<Button asChild size="sm">
-							<Link to={`/templates/new?exampleId=${starterTemplate.id}`}>
-								<PlusIcon />
-								Use template
-							</Link>
-						</Button>
+						{canCreateTemplates && (
+							<Button asChild size="sm">
+								<Link to={`/templates/new?exampleId=${starterTemplate.id}`}>
+									<PlusIcon />
+									Use template
+								</Link>
+							</Button>
+						)}
 					</>
 				}
 			>
-				<div className="flex flex-row gap-6 items-center">
+				<div className="flex gap-6 items-center">
 					<div className="size-12 flex items-center justify-center [&_img]:w-full">
 						<ExternalImage src={starterTemplate.icon} />
 					</div>
@@ -68,11 +69,8 @@ export const StarterTemplatePageView: FC<StarterTemplatePageViewProps> = ({
 				</div>
 			</PageHeader>
 
-			<div
-				className="bg-surface-secondary border border-solid border-border rounded-lg"
-				id="readme"
-			>
-				<div className="px-8 pt-2 pb-12 max-w-[860px]">
+			<div className="bg-surface-secondary border rounded-lg" id="readme">
+				<div className="px-8 pt-2 pb-12 max-w-215">
 					<MemoizedMarkdown>{starterTemplate.markdown}</MemoizedMarkdown>
 				</div>
 			</div>

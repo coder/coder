@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -20,6 +21,7 @@ type SchemaField struct {
 	Type                string   `json:"type"`
 	Description         string   `json:"description,omitempty"`
 	Label               string   `json:"label,omitempty"`
+	UnsetLabel          string   `json:"unset_label,omitempty"`
 	Required            bool     `json:"required"`
 	Enum                []string `json:"enum,omitempty"`
 	InputType           string   `json:"input_type"`
@@ -105,7 +107,11 @@ func main() {
 // neither a canonical provider nor an alias, which would silently hide the
 // field from every editor.
 func validateProviderScopes(schema Schema) error {
-	for _, f := range schema.General.Fields {
+	fields := slices.Clone(schema.General.Fields)
+	for _, fg := range schema.Providers {
+		fields = append(fields, fg.Fields...)
+	}
+	for _, f := range fields {
 		for _, provider := range f.VisibleForProviders {
 			if _, ok := schema.Providers[provider]; ok {
 				continue
@@ -218,6 +224,7 @@ func extractFields(t reflect.Type, prefix string, skip map[string]bool, provider
 			Type:                typeName,
 			Description:         description,
 			Label:               label,
+			UnsetLabel:          f.Tag.Get("unset_label"),
 			Required:            required,
 			Enum:                enumValues,
 			InputType:           inputType,
@@ -311,6 +318,9 @@ func goTypeToSchemaType(t reflect.Type) string {
 // a field based on its schema type and enum values.
 func inferInputType(typeName string, enum []string) string {
 	if len(enum) > 0 {
+		if typeName == "array" {
+			return "multiselect"
+		}
 		return "select"
 	}
 	switch typeName {

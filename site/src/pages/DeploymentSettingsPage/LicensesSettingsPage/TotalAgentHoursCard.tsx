@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import dayjs from "dayjs";
 import { BanIcon, InfoIcon } from "lucide-react";
-import type { FC } from "react";
 import type { Feature } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Badge } from "#/components/Badge/Badge";
@@ -11,11 +10,14 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 
+const hardCapMessage =
+	"Agent Hours limit reached. Concurrent chats are now limited to 5.";
+
 type TotalAgentHoursCardProps = {
 	feature?: Feature;
 };
 
-export const TotalAgentHoursCard: FC<TotalAgentHoursCardProps> = ({
+export const TotalAgentHoursCard: React.FC<TotalAgentHoursCardProps> = ({
 	feature,
 }) => {
 	// A zero-hour allocation arrives with enabled=false, which hides the
@@ -37,7 +39,7 @@ export const TotalAgentHoursCard: FC<TotalAgentHoursCardProps> = ({
 
 	if (!isUnlimited && limit < 0) {
 		return (
-			<section className="border border-solid rounded">
+			<section className="border rounded">
 				<div className="p-4">
 					<ErrorAlert error="Invalid license usage limits" />
 				</div>
@@ -132,10 +134,10 @@ export const TotalAgentHoursCard: FC<TotalAgentHoursCardProps> = ({
 		const usedPercent =
 			meteredLimit > 0 ? formatPercent(usedTenths, meteredLimit * 10) : "100";
 		tooltip = reachedHardCap
-			? `You've used ${usedPercent}% of your Total Agent hours for this license and reached the hard cap of ${limitLabel} hours. Contact sales to receive more Agent hours.`
-			: `You've used ${usedPercent}% of your Total Agent hours for this license. Contact sales to receive more Agent hours.`;
+			? `You've used ${usedPercent}% of your total Agent Hours for this license and reached the hard cap of ${limitLabel} hours. Contact sales to receive more Agent Hours.`
+			: `You've used ${usedPercent}% of your total Agent Hours for this license. Contact sales to receive more Agent Hours.`;
 	} else if (reachedSoftLimit) {
-		tooltip = `You've used ${softLimitPercent}% or more of your Total Agent hours for this license. Agent sessions are still working normally, but you'll want to plan for the 100% limit.`;
+		tooltip = `You've used ${softLimitPercent}% or more of your total Agent Hours for this license. Agent sessions are still working normally, but you'll want to plan for the 100% limit.`;
 	} else if (softLimitPercent !== undefined) {
 		tooltip = `Total time agents have been working across all workspaces this license. A soft-limit warning appears at ${softLimitPercent}%`;
 	} else {
@@ -144,18 +146,18 @@ export const TotalAgentHoursCard: FC<TotalAgentHoursCardProps> = ({
 	}
 
 	return (
-		<section className="border border-solid rounded">
+		<section className="border rounded">
 			<div className="p-4">
 				<div className="flex flex-col gap-2">
 					<div className="flex flex-col gap-0.5">
 						<div className="flex items-center gap-1">
-							<h3 className="text-md m-0 font-medium">Total agent hours</h3>
+							<h3 className="text-md m-0 font-medium">Total Agent Hours</h3>
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<button
 										type="button"
-										aria-label="Total agent hours information"
-										className="m-0 inline-flex appearance-none border-0 bg-transparent p-0 text-content-secondary"
+										aria-label="Total Agent Hours information"
+										className="m-0 inline-flex appearance-none bg-transparent p-0 text-content-secondary"
 									>
 										<InfoIcon className="size-3" />
 									</button>
@@ -177,17 +179,12 @@ export const TotalAgentHoursCard: FC<TotalAgentHoursCardProps> = ({
 							{/* The concurrency cap re-engages at usage equal to the
 							    hard cap, so the badge shows at the inclusive boundary
 							    and reads "reached" (still true above it) rather than
-							    "exceeded" (false at equality). The sentence outgrows
-							    narrow cards, so this instance wraps instead of
-							    keeping the shared Badge's single-line layout. */}
-							<Badge
-								variant="destructive"
-								size="sm"
-								className="h-auto rounded-full text-wrap"
-							>
-								<BanIcon />
-								Agent hours limit reached. Concurrent chats are now limited to
-								5.
+							    "exceeded" (false at equality). */}
+							<Badge variant="destructive" size="sm" className="max-w-full">
+								<BanIcon className="shrink-0" />
+								<span className="truncate min-w-0" title={hardCapMessage}>
+									{hardCapMessage}
+								</span>
 							</Badge>
 						</div>
 					)}
@@ -200,7 +197,7 @@ export const TotalAgentHoursCard: FC<TotalAgentHoursCardProps> = ({
 							<>
 								{softMarkerPercent !== undefined && (
 									<div
-										className="absolute inset-y-0 z-0 border-0 border-l-2 border-dotted border-border-warning"
+										className="absolute inset-y-0 z-0 border-l-2 border-dotted border-border-warning"
 										style={{ left: `${softMarkerPercent}%` }}
 									/>
 								)}
@@ -217,10 +214,7 @@ export const TotalAgentHoursCard: FC<TotalAgentHoursCardProps> = ({
 						)}
 						{isUnlimited ? (
 							<div
-								className={cn(
-									"relative z-10 h-full w-full",
-									unlimitedBarClassName,
-								)}
+								className={cn("relative z-10 size-full", unlimitedBarClassName)}
 							/>
 						) : (
 							<div
@@ -233,7 +227,7 @@ export const TotalAgentHoursCard: FC<TotalAgentHoursCardProps> = ({
 						)}
 					</div>
 
-					<div className="flex items-start justify-between gap-3 text-sm font-medium">
+					<div className="flex items-start justify-between gap-3 text-sm">
 						<p className="m-0 whitespace-nowrap text-content-primary">
 							<span className="text-content-secondary">Used: </span>
 							<span

@@ -1,5 +1,4 @@
 import { ArrowDownIcon } from "lucide-react";
-import type { FC } from "react";
 import { useInfiniteQuery } from "react-query";
 import { infiniteWorkspaceBuilds } from "#/api/queries/workspaceBuilds";
 import type { Workspace } from "#/api/typesGenerated";
@@ -13,15 +12,18 @@ import {
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
+	WithBuildReasonTooltip,
 	WorkspaceBuildData,
 	WorkspaceBuildDataSkeleton,
 } from "#/modules/workspaces/WorkspaceBuildData/WorkspaceBuildData";
 
-interface HistorySidebarProps {
+type HistorySidebarProps = {
 	workspace: Workspace;
-}
+};
 
-export const HistorySidebar: FC<HistorySidebarProps> = ({ workspace }) => {
+export const HistorySidebar: React.FC<HistorySidebarProps> = ({
+	workspace,
+}) => {
 	const buildsQuery = useInfiniteQuery({
 		...infiniteWorkspaceBuilds(workspace?.id ?? ""),
 		enabled: workspace !== undefined,
@@ -35,13 +37,14 @@ export const HistorySidebar: FC<HistorySidebarProps> = ({ workspace }) => {
 				<div className="flex flex-col gap-px">
 					{builds
 						? builds.map((build) => (
-								<SidebarLink
-									target="_blank"
-									key={build.id}
-									to={`/@${build.workspace_owner_name}/${build.workspace_name}/builds/${build.build_number}`}
-								>
-									<WorkspaceBuildData build={build} />
-								</SidebarLink>
+								<WithBuildReasonTooltip key={build.id} build={build}>
+									<SidebarLink
+										target="_blank"
+										to={`/@${build.workspace_owner_name}/${build.workspace_name}/builds/${build.build_number}`}
+									>
+										<WorkspaceBuildData build={build} />
+									</SidebarLink>
+								</WithBuildReasonTooltip>
 							))
 						: Array.from({ length: 15 }, (_, i) => (
 								<SidebarItem key={i}>

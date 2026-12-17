@@ -50,6 +50,9 @@ const (
 	// used for both the authorization request and the token exchange (RFC 6749
 	// section 4.1.3).
 	OAuth2RedirectURICookie = "oauth_redirect_uri"
+	// OAuthConvertCookie is the name of the cookie that stores the signed
+	// JWT for converting a user's login type to OAuth2.
+	OAuthConvertCookie = "coder_oauth_convert_jwt"
 
 	// PathAppSessionTokenCookie is the name of the cookie that stores an
 	// application-scoped API token on workspace proxy path app domains.
@@ -63,6 +66,10 @@ const (
 	// a hash suffix to the cookie name.
 	//nolint:gosec
 	SubdomainAppSessionTokenCookie = "coder_subdomain_app_session_token"
+	// PreviewSessionTokenCookie is the name of the host-only cookie that
+	// stores an application-scoped API token on one preview host.
+	//nolint:gosec // G101: cookie name, not a hardcoded credential.
+	PreviewSessionTokenCookie = "coder_preview_session_token"
 	// SignedAppTokenCookie is the name of the cookie that stores a temporary
 	// JWT that can be used to authenticate instead of the app session token.
 	//nolint:gosec
@@ -111,6 +118,17 @@ const (
 	// EntitlementsWarnings contains active warnings for the user's entitlements.
 	EntitlementsWarningHeader = "X-Coder-Entitlements-Warning"
 )
+
+// OAuth2FlowCookies returns the names of the cookies that hold the state of
+// one OAuth2 authorization flow, from the redirect to the callback.
+func OAuth2FlowCookies() []string {
+	return []string{
+		OAuth2StateCookie,
+		OAuth2RedirectCookie,
+		OAuth2PKCEVerifier,
+		OAuth2RedirectURICookie,
+	}
+}
 
 // loggableMimeTypes is a list of MIME types that are safe to log
 // the output of. This is useful for debugging or testing.
@@ -791,21 +809,21 @@ func parseMimeType(contentType string) string {
 
 // Response represents a generic HTTP response.
 type Response struct {
-	// Message is an actionable message that depicts actions the request took.
+	// An actionable message that depicts actions the request took.
 	// These messages should be fully formed sentences with proper punctuation.
 	// Examples:
 	// - "A user has been created."
 	// - "Failed to create a user."
 	Message string `json:"message"`
-	// Detail is a debug message that provides further insight into why the
+	// A debug message that provides further insight into why the
 	// action failed. This information can be technical and a regular golang
 	// err.Error() text.
 	// - "database: too many open connections"
 	// - "stat: too many open files"
 	Detail string `json:"detail,omitempty"`
-	// Validations are form field-specific friendly error messages. They will be
-	// shown on a form field in the UI. These can also be used to add additional
-	// context if there is a set of errors in the primary 'Message'.
+	// Form field-specific friendly error messages. They will be shown on a form
+	// field in the UI. These can also be used to add additional context if there
+	// is a set of errors in the primary `message`.
 	Validations []ValidationError `json:"validations,omitempty"`
 }
 
@@ -876,19 +894,45 @@ func WithQueryParam(key, value string) RequestOption {
 	}
 }
 
+// HeaderProvider returns the headers to add to an outgoing request.
+// @typescript-ignore HeaderProvider
+type HeaderProvider interface {
+	Headers(ctx context.Context) (http.Header, error)
+}
+
+// StaticHeaderProvider always returns a copy of its configured headers.
+// @typescript-ignore StaticHeaderProvider
+type StaticHeaderProvider struct {
+	Header http.Header
+}
+
+// Headers returns a copy of the configured headers.
+func (p StaticHeaderProvider) Headers(context.Context) (http.Header, error) {
+	return p.Header.Clone(), nil
+}
+
 // HeaderTransport is a http.RoundTripper that adds some headers to all requests.
 // @typescript-ignore HeaderTransport
 type HeaderTransport struct {
 	Transport http.RoundTripper
-	Header    http.Header
+	Provider  HeaderProvider
 }
 
 var _ http.RoundTripper = &HeaderTransport{}
 
 func (h *HeaderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	for k, v := range h.Header {
-		for _, vv := range v {
-			req.Header.Add(k, vv)
+	if h.Provider != nil {
+		headers, err := h.Provider.Headers(req.Context())
+		if err != nil {
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, xerrors.Errorf("get headers: %w", err)
+		}
+		for k, v := range headers {
+			for _, vv := range v {
+				req.Header.Add(k, vv)
+			}
 		}
 	}
 	if h.Transport == nil {

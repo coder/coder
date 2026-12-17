@@ -1,5 +1,5 @@
-import { MessageScroller } from "@shadcn/react/message-scroller";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { MessageScroller } from "#/vendor/message-scroller";
 import { ChatMessageScroller } from "../ChatMessageScroller";
 import { TerminalStatusRow } from "./LiveStreamTail";
 import { buildLiveStatus, pinFixtureClock } from "./storyFixtures";
@@ -10,12 +10,11 @@ const meta: Meta<typeof TerminalStatusRow> = {
 	beforeEach: pinFixtureClock,
 	decorators: [
 		(Story) => (
-			<div className="flex h-[320px] flex-col">
+			<div className="flex h-80 flex-col">
 				<MessageScroller.Provider autoScroll defaultScrollPosition="end">
 					<ChatMessageScroller
 						hasMoreMessages={false}
 						isFetchingMoreMessages={false}
-						isHydratingMessages={false}
 						hasFetchMoreError={false}
 						hasTranscriptRows={true}
 						onFetchMoreMessages={async () => {}}

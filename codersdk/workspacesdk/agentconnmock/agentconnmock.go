@@ -25,6 +25,7 @@ import (
 	speedtest "tailscale.com/net/speedtest"
 
 	slog "cdr.dev/slog/v3"
+	appurl "github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	codersdk "github.com/coder/coder/v2/codersdk"
 	healthsdk "github.com/coder/coder/v2/codersdk/healthsdk"
 	workspacesdk "github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -54,6 +55,20 @@ func NewMockAgentConn(ctrl *gomock.Controller) *MockAgentConn {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockAgentConn) EXPECT() *MockAgentConnMockRecorder {
 	return m.recorder
+}
+
+// AgentID mocks base method.
+func (m *MockAgentConn) AgentID() uuid.UUID {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AgentID")
+	ret0, _ := ret[0].(uuid.UUID)
+	return ret0
+}
+
+// AgentID indicates an expected call of AgentID.
+func (mr *MockAgentConnMockRecorder) AgentID() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AgentID", reflect.TypeOf((*MockAgentConn)(nil).AgentID))
 }
 
 // AppHTTPClient mocks base method.
@@ -114,6 +129,21 @@ func (mr *MockAgentConnMockRecorder) CallMCPTool(ctx, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CallMCPTool", reflect.TypeOf((*MockAgentConn)(nil).CallMCPTool), ctx, req)
 }
 
+// CancelToolCall mocks base method.
+func (m *MockAgentConn) CancelToolCall(ctx context.Context, id uuid.UUID) (workspacesdk.CancelToolCallResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CancelToolCall", ctx, id)
+	ret0, _ := ret[0].(workspacesdk.CancelToolCallResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CancelToolCall indicates an expected call of CancelToolCall.
+func (mr *MockAgentConnMockRecorder) CancelToolCall(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelToolCall", reflect.TypeOf((*MockAgentConn)(nil).CancelToolCall), ctx, id)
+}
+
 // Close mocks base method.
 func (m *MockAgentConn) Close() error {
 	m.ctrl.T.Helper()
@@ -156,6 +186,21 @@ func (m *MockAgentConn) ContextConfig(ctx context.Context) (workspacesdk.Context
 func (mr *MockAgentConnMockRecorder) ContextConfig(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ContextConfig", reflect.TypeOf((*MockAgentConn)(nil).ContextConfig), ctx)
+}
+
+// CreateACPSession mocks base method.
+func (m *MockAgentConn) CreateACPSession(ctx context.Context, req workspacesdk.ACPCreateSessionRequest) (workspacesdk.ACPSession, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateACPSession", ctx, req)
+	ret0, _ := ret[0].(workspacesdk.ACPSession)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateACPSession indicates an expected call of CreateACPSession.
+func (mr *MockAgentConnMockRecorder) CreateACPSession(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateACPSession", reflect.TypeOf((*MockAgentConn)(nil).CreateACPSession), ctx, req)
 }
 
 // DebugLogs mocks base method.
@@ -281,6 +326,21 @@ func (mr *MockAgentConnMockRecorder) GetPeerDiagnostics() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPeerDiagnostics", reflect.TypeOf((*MockAgentConn)(nil).GetPeerDiagnostics))
 }
 
+// InterruptACPSession mocks base method.
+func (m *MockAgentConn) InterruptACPSession(ctx context.Context, id workspacesdk.ACPSessionID) (workspacesdk.ACPSession, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InterruptACPSession", ctx, id)
+	ret0, _ := ret[0].(workspacesdk.ACPSession)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InterruptACPSession indicates an expected call of InterruptACPSession.
+func (mr *MockAgentConnMockRecorder) InterruptACPSession(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InterruptACPSession", reflect.TypeOf((*MockAgentConn)(nil).InterruptACPSession), ctx, id)
+}
+
 // LS mocks base method.
 func (m *MockAgentConn) LS(ctx context.Context, path string, req workspacesdk.LSRequest) (workspacesdk.LSResponse, error) {
 	m.ctrl.T.Helper()
@@ -294,6 +354,21 @@ func (m *MockAgentConn) LS(ctx context.Context, path string, req workspacesdk.LS
 func (mr *MockAgentConnMockRecorder) LS(ctx, path, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LS", reflect.TypeOf((*MockAgentConn)(nil).LS), ctx, path, req)
+}
+
+// ListACPHarnesses mocks base method.
+func (m *MockAgentConn) ListACPHarnesses(ctx context.Context) ([]workspacesdk.ACPHarness, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListACPHarnesses", ctx)
+	ret0, _ := ret[0].([]workspacesdk.ACPHarness)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListACPHarnesses indicates an expected call of ListACPHarnesses.
+func (mr *MockAgentConnMockRecorder) ListACPHarnesses(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListACPHarnesses", reflect.TypeOf((*MockAgentConn)(nil).ListACPHarnesses), ctx)
 }
 
 // ListContainers mocks base method.
@@ -356,6 +431,21 @@ func (mr *MockAgentConnMockRecorder) Netcheck(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Netcheck", reflect.TypeOf((*MockAgentConn)(nil).Netcheck), ctx)
 }
 
+// OpenPreview mocks base method.
+func (m *MockAgentConn) OpenPreview(ctx context.Context, request workspacesdk.OpenPreviewRequest) (workspacesdk.OpenPreviewResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OpenPreview", ctx, request)
+	ret0, _ := ret[0].(workspacesdk.OpenPreviewResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// OpenPreview indicates an expected call of OpenPreview.
+func (mr *MockAgentConnMockRecorder) OpenPreview(ctx, request any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenPreview", reflect.TypeOf((*MockAgentConn)(nil).OpenPreview), ctx, request)
+}
+
 // Ping mocks base method.
 func (m *MockAgentConn) Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error) {
 	m.ctrl.T.Helper()
@@ -403,6 +493,21 @@ func (mr *MockAgentConnMockRecorder) PrometheusMetrics(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PrometheusMetrics", reflect.TypeOf((*MockAgentConn)(nil).PrometheusMetrics), ctx)
 }
 
+// ReadACPSession mocks base method.
+func (m *MockAgentConn) ReadACPSession(ctx context.Context, id workspacesdk.ACPSessionID, opts workspacesdk.ACPReadOptions) (workspacesdk.ACPSessionResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadACPSession", ctx, id, opts)
+	ret0, _ := ret[0].(workspacesdk.ACPSessionResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadACPSession indicates an expected call of ReadACPSession.
+func (mr *MockAgentConnMockRecorder) ReadACPSession(ctx, id, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadACPSession", reflect.TypeOf((*MockAgentConn)(nil).ReadACPSession), ctx, id, opts)
+}
+
 // ReadFile mocks base method.
 func (m *MockAgentConn) ReadFile(ctx context.Context, path string, offset, limit int64) (io.ReadCloser, string, error) {
 	m.ctrl.T.Helper()
@@ -417,6 +522,22 @@ func (m *MockAgentConn) ReadFile(ctx context.Context, path string, offset, limit
 func (mr *MockAgentConnMockRecorder) ReadFile(ctx, path, offset, limit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadFile", reflect.TypeOf((*MockAgentConn)(nil).ReadFile), ctx, path, offset, limit)
+}
+
+// ReadFileInRoot mocks base method.
+func (m *MockAgentConn) ReadFileInRoot(ctx context.Context, root, path string, offset, limit int64) (io.ReadCloser, string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadFileInRoot", ctx, root, path, offset, limit)
+	ret0, _ := ret[0].(io.ReadCloser)
+	ret1, _ := ret[1].(string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadFileInRoot indicates an expected call of ReadFileInRoot.
+func (mr *MockAgentConnMockRecorder) ReadFileInRoot(ctx, root, path, offset, limit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadFileInRoot", reflect.TypeOf((*MockAgentConn)(nil).ReadFileInRoot), ctx, root, path, offset, limit)
 }
 
 // ReadFileLines mocks base method.
@@ -452,6 +573,21 @@ func (mr *MockAgentConnMockRecorder) ReconnectingPTY(ctx, id, height, width, com
 	mr.mock.ctrl.T.Helper()
 	varargs := append([]any{ctx, id, height, width, command}, initOpts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconnectingPTY", reflect.TypeOf((*MockAgentConn)(nil).ReconnectingPTY), varargs...)
+}
+
+// ReconnectingPTYStatus mocks base method.
+func (m *MockAgentConn) ReconnectingPTYStatus(ctx context.Context, id uuid.UUID) (workspacesdk.ReconnectingPTYStatus, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReconnectingPTYStatus", ctx, id)
+	ret0, _ := ret[0].(workspacesdk.ReconnectingPTYStatus)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReconnectingPTYStatus indicates an expected call of ReconnectingPTYStatus.
+func (mr *MockAgentConnMockRecorder) ReconnectingPTYStatus(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconnectingPTYStatus", reflect.TypeOf((*MockAgentConn)(nil).ReconnectingPTYStatus), ctx, id)
 }
 
 // RecreateDevcontainer mocks base method.
@@ -542,6 +678,36 @@ func (m *MockAgentConn) SSHOnPort(ctx context.Context, port uint16) (*gonet.TCPC
 func (mr *MockAgentConnMockRecorder) SSHOnPort(ctx, port any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SSHOnPort", reflect.TypeOf((*MockAgentConn)(nil).SSHOnPort), ctx, port)
+}
+
+// SSHTCPConn mocks base method.
+func (m *MockAgentConn) SSHTCPConn(ctx context.Context) (workspacesdk.TCPConn, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SSHTCPConn", ctx)
+	ret0, _ := ret[0].(workspacesdk.TCPConn)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SSHTCPConn indicates an expected call of SSHTCPConn.
+func (mr *MockAgentConnMockRecorder) SSHTCPConn(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SSHTCPConn", reflect.TypeOf((*MockAgentConn)(nil).SSHTCPConn), ctx)
+}
+
+// SendACPMessage mocks base method.
+func (m *MockAgentConn) SendACPMessage(ctx context.Context, id workspacesdk.ACPSessionID, req workspacesdk.ACPMessageRequest) (workspacesdk.ACPMessageResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SendACPMessage", ctx, id, req)
+	ret0, _ := ret[0].(workspacesdk.ACPMessageResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SendACPMessage indicates an expected call of SendACPMessage.
+func (mr *MockAgentConnMockRecorder) SendACPMessage(ctx, id, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SendACPMessage", reflect.TypeOf((*MockAgentConn)(nil).SendACPMessage), ctx, id, req)
 }
 
 // SetExtraHeaders mocks base method.
@@ -643,6 +809,37 @@ func (mr *MockAgentConnMockRecorder) TailnetConn() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TailnetConn", reflect.TypeOf((*MockAgentConn)(nil).TailnetConn))
 }
 
+// UploadChatFile mocks base method.
+func (m *MockAgentConn) UploadChatFile(ctx context.Context, req workspacesdk.UploadChatFileRequest) (workspacesdk.AgentUploadChatFileResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UploadChatFile", ctx, req)
+	ret0, _ := ret[0].(workspacesdk.AgentUploadChatFileResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UploadChatFile indicates an expected call of UploadChatFile.
+func (mr *MockAgentConnMockRecorder) UploadChatFile(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UploadChatFile", reflect.TypeOf((*MockAgentConn)(nil).UploadChatFile), ctx, req)
+}
+
+// WatchACPSession mocks base method.
+func (m *MockAgentConn) WatchACPSession(ctx context.Context, logger slog.Logger, id workspacesdk.ACPSessionID, opts workspacesdk.ACPReadOptions) (<-chan workspacesdk.ACPEvent, io.Closer, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WatchACPSession", ctx, logger, id, opts)
+	ret0, _ := ret[0].(<-chan workspacesdk.ACPEvent)
+	ret1, _ := ret[1].(io.Closer)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// WatchACPSession indicates an expected call of WatchACPSession.
+func (mr *MockAgentConnMockRecorder) WatchACPSession(ctx, logger, id, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WatchACPSession", reflect.TypeOf((*MockAgentConn)(nil).WatchACPSession), ctx, logger, id, opts)
+}
+
 // WatchContainers mocks base method.
 func (m *MockAgentConn) WatchContainers(ctx context.Context, logger slog.Logger) (<-chan codersdk.WorkspaceAgentListContainersResponse, io.Closer, error) {
 	m.ctrl.T.Helper()
@@ -672,6 +869,22 @@ func (m *MockAgentConn) WatchGit(ctx context.Context, logger slog.Logger, chatID
 func (mr *MockAgentConnMockRecorder) WatchGit(ctx, logger, chatID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WatchGit", reflect.TypeOf((*MockAgentConn)(nil).WatchGit), ctx, logger, chatID)
+}
+
+// WatchPreview mocks base method.
+func (m *MockAgentConn) WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WatchPreview", ctx, logger, id)
+	ret0, _ := ret[0].(<-chan codersdk.AppPreviewWatchEvent)
+	ret1, _ := ret[1].(io.Closer)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// WatchPreview indicates an expected call of WatchPreview.
+func (mr *MockAgentConnMockRecorder) WatchPreview(ctx, logger, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WatchPreview", reflect.TypeOf((*MockAgentConn)(nil).WatchPreview), ctx, logger, id)
 }
 
 // WriteFile mocks base method.

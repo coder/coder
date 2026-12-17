@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import { useNavigate } from "react-router";
 import { getErrorDetail, getErrorMessage, isApiError } from "#/api/errors";
 import { Button } from "#/components/Button/Button";
@@ -11,7 +10,7 @@ import {
 	DialogTitle,
 } from "#/components/Dialog/Dialog";
 
-interface WorkspaceErrorDialogProps {
+type WorkspaceErrorDialogProps = {
 	open: boolean;
 	error?: unknown;
 	onClose: () => void;
@@ -20,9 +19,10 @@ interface WorkspaceErrorDialogProps {
 	workspaceName: string;
 	templateVersionId: string;
 	isDeleting: boolean;
-}
+	onCloseAutoFocus?: (event: Event) => void;
+};
 
-export const WorkspaceErrorDialog: FC<WorkspaceErrorDialogProps> = ({
+export const WorkspaceErrorDialog: React.FC<WorkspaceErrorDialogProps> = ({
 	open,
 	error,
 	onClose,
@@ -31,6 +31,7 @@ export const WorkspaceErrorDialog: FC<WorkspaceErrorDialogProps> = ({
 	workspaceName,
 	templateVersionId,
 	isDeleting,
+	onCloseAutoFocus,
 }) => {
 	const navigate = useNavigate();
 
@@ -52,7 +53,7 @@ export const WorkspaceErrorDialog: FC<WorkspaceErrorDialogProps> = ({
 
 	return (
 		<Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-			<DialogContent variant="destructive">
+			<DialogContent variant="destructive" onCloseAutoFocus={onCloseAutoFocus}>
 				<DialogHeader>
 					<DialogTitle>
 						Error {isDeleting ? "deleting" : "building"} workspace

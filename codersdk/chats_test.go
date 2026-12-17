@@ -3,17 +3,192 @@ package codersdk_test
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
+
+func TestUploadChatWorkspaceFileContentType(t *testing.T) {
+	t.Parallel()
+
+	chatID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+	tests := []struct {
+		name        string
+		contentType string
+		wantHeader  string
+	}{
+		{name: "provided", contentType: "text/csv", wantHeader: "text/csv"},
+		{name: "empty", contentType: "", wantHeader: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				require.Equal(t, http.MethodPost, r.Method)
+				require.Equal(t, "/api/v2/chats/"+chatID.String()+"/workspace-files", r.URL.Path)
+				require.Equal(t, tt.wantHeader, r.Header.Get("Content-Type"))
+				rw.Header().Set("Content-Type", "application/json")
+				rw.WriteHeader(http.StatusCreated)
+				require.NoError(t, json.NewEncoder(rw).Encode(codersdk.UploadChatWorkspaceFileResponse{
+					Path:      "/home/coder/.coder/chats/test/files/data.csv",
+					Name:      "data.csv",
+					Size:      4,
+					MediaType: tt.contentType,
+				}))
+			}))
+			defer srv.Close()
+
+			serverURL, err := url.Parse(srv.URL)
+			require.NoError(t, err)
+
+			client := codersdk.New(serverURL)
+			_, err = client.UploadChatWorkspaceFile(context.Background(), chatID, tt.contentType, "data.csv", strings.NewReader("data"))
+			require.NoError(t, err)
+		})
+	}
+}
+
+type closeCountingBody struct {
+	io.Reader
+	closes *atomic.Int32
+}
+
+func (b closeCountingBody) Close() error {
+	b.closes.Add(1)
+	return nil
+}
+
+func TestChatClientRequests(t *testing.T) {
+	t.Parallel()
+
+	newClient := func(t *testing.T, transport testutil.RoundTripperFunc) *codersdk.Client {
+		t.Helper()
+		serverURL, err := url.Parse("https://coder.example.com")
+		require.NoError(t, err)
+		return codersdk.New(serverURL, codersdk.WithHTTPClient(&http.Client{Transport: transport}))
+	}
+
+	t.Run("TransportError", func(t *testing.T) {
+		t.Parallel()
+
+		errTransport := xerrors.New("transport failed")
+		client := newClient(t, func(*http.Request) (*http.Response, error) {
+			return nil, errTransport
+		})
+		_, err := client.ChatModel(t.Context(), uuid.New(), uuid.New())
+		require.ErrorIs(t, err, errTransport)
+		err = client.DeleteChatModel(t.Context(), uuid.New(), uuid.New())
+		require.ErrorIs(t, err, errTransport)
+	})
+
+	t.Run("InvalidJSON", func(t *testing.T) {
+		t.Parallel()
+
+		client := newClient(t, func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"id":`)),
+				Request:    req,
+			}, nil
+		})
+		_, err := client.ChatModel(t.Context(), uuid.New(), uuid.New())
+		require.Error(t, err)
+	})
+
+	// ReadBodyAsError closes the body itself, and io.Closer leaves a
+	// second Close undefined.
+	t.Run("ClosesResponseBodyOnce", func(t *testing.T) {
+		t.Parallel()
+
+		getModel := func(ctx context.Context, client *codersdk.Client) error {
+			_, err := client.ChatModel(ctx, uuid.New(), uuid.New())
+			return err
+		}
+		deleteModel := func(ctx context.Context, client *codersdk.Client) error {
+			return client.DeleteChatModel(ctx, uuid.New(), uuid.New())
+		}
+		for _, tc := range []struct {
+			name    string
+			call    func(context.Context, *codersdk.Client) error
+			status  int
+			body    string
+			wantErr bool
+		}{
+			{name: "JSON", call: getModel, status: http.StatusOK, body: `{}`},
+			{name: "JSONUnexpectedStatus", call: getModel, status: http.StatusInternalServerError, body: `{"message":"failed"}`, wantErr: true},
+			{name: "JSONInvalidBody", call: getModel, status: http.StatusOK, body: `{"id":`, wantErr: true},
+			{name: "NoContent", call: deleteModel, status: http.StatusNoContent},
+			{name: "NoContentUnexpectedStatus", call: deleteModel, status: http.StatusInternalServerError, body: `{"message":"failed"}`, wantErr: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				var closes atomic.Int32
+				client := newClient(t, func(req *http.Request) (*http.Response, error) {
+					return &http.Response{
+						StatusCode: tc.status,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       closeCountingBody{Reader: strings.NewReader(tc.body), closes: &closes},
+						Request:    req,
+					}, nil
+				})
+				err := tc.call(t.Context(), client)
+				if tc.wantErr {
+					require.Error(t, err)
+				} else {
+					require.NoError(t, err)
+				}
+				require.EqualValues(t, 1, closes.Load())
+			})
+		}
+	})
+}
+
+func TestChatMessageWorkspaceFileReference_JSONRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	workspaceID := uuid.MustParse("d8317985-0000-0000-0000-000000000002")
+	part := codersdk.ChatMessageWorkspaceFileReference(
+		workspaceID,
+		"/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/notes.txt",
+		"notes.txt",
+		42,
+		"text/plain",
+	)
+
+	data, err := json.Marshal(part)
+	require.NoError(t, err)
+	require.Contains(t, string(data), `"type":"workspace-file-reference"`)
+	require.Contains(t, string(data), `"workspace_file_path"`)
+	require.Contains(t, string(data), `"workspace_file_name"`)
+	require.Contains(t, string(data), `"workspace_file_size":42`)
+	require.Contains(t, string(data), `"workspace_file_media_type":"text/plain"`)
+	require.Contains(t, string(data), `"workspace_file_workspace_id":"`+workspaceID.String()+`"`)
+	var raw map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &raw))
+	require.NotContains(t, raw, "size")
+
+	var decoded codersdk.ChatMessagePart
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Equal(t, part, decoded)
+}
 
 func TestChatModelProviderOptions_MarshalJSON_UsesPlainProviderPayload(t *testing.T) {
 	t.Parallel()
@@ -125,14 +300,22 @@ func TestChatMessagePart_StripInternal(t *testing.T) {
 	t.Run("StripsProviderMetadata", func(t *testing.T) {
 		t.Parallel()
 		part := codersdk.ChatMessagePart{
-			Type:             codersdk.ChatMessagePartTypeToolCall,
-			ToolCallID:       "call-1",
-			ToolName:         "some_tool",
-			Args:             json.RawMessage(`{"key":"value"}`),
-			ProviderMetadata: json.RawMessage(`{"type":"ephemeral"}`),
+			Type:               codersdk.ChatMessagePartTypeToolCall,
+			ToolCallID:         "call-1",
+			ToolName:           "some_tool",
+			Args:               json.RawMessage(`{"key":"value"}`),
+			ProviderMetadata:   json.RawMessage(`{"type":"ephemeral"}`),
+			ProviderIdentity:   "provider-1",
+			ProviderModel:      "model-1",
+			ProviderCredential: "user",
+			ReasoningEpoch:     2,
 		}
 		part.StripInternal()
 		assert.Nil(t, part.ProviderMetadata)
+		assert.Empty(t, part.ProviderIdentity)
+		assert.Empty(t, part.ProviderModel)
+		assert.Empty(t, part.ProviderCredential)
+		assert.Zero(t, part.ReasoningEpoch)
 		// Public fields preserved.
 		assert.Equal(t, codersdk.ChatMessagePartTypeToolCall, part.Type)
 		assert.Equal(t, "call-1", part.ToolCallID)
@@ -190,6 +373,20 @@ func TestChatMessagePart_StripInternal(t *testing.T) {
 		assert.True(t, part.ContextFileAgentID.Valid)
 	})
 
+	t.Run("StripsInvokedSkillFields", func(t *testing.T) {
+		t.Parallel()
+		part := codersdk.ChatMessageSkillInvocation(codersdk.ChatSkillSourceWorkspace, "deploy")
+		part.SkillBody = "Run scripts/deploy.sh."
+		part.SkillDir = "/home/coder/.agents/skills/deploy"
+		part.SkillWorkspaceID = uuid.New()
+		part.StripInternal()
+		assert.Empty(t, part.SkillBody)
+		assert.Empty(t, part.SkillDir)
+		assert.Equal(t, uuid.Nil, part.SkillWorkspaceID)
+		assert.Equal(t, codersdk.ChatSkillSourceWorkspace, part.SkillSource)
+		assert.Equal(t, "deploy", part.SkillName)
+	})
+
 	t.Run("NoopOnCleanPart", func(t *testing.T) {
 		t.Parallel()
 		part := codersdk.ChatMessageText("hello")
@@ -199,15 +396,20 @@ func TestChatMessagePart_StripInternal(t *testing.T) {
 	})
 }
 
-func TestChatModelReasoningEffortConfigEnumTags(t *testing.T) {
+func TestChatModelReasoningEffortEnumTags(t *testing.T) {
 	t.Parallel()
 
 	want := strings.Join(codersdk.ChatModelReasoningEffortValues(), ",")
-	typ := reflect.TypeOf(codersdk.ChatModelReasoningEffortConfig{})
-	for _, fieldName := range []string{"Default", "Max"} {
-		field, ok := typ.FieldByName(fieldName)
-		require.True(t, ok)
-		require.Equal(t, want, field.Tag.Get("enum"))
+	fields := map[reflect.Type][]string{
+		reflect.TypeFor[codersdk.ChatModelReasoningEffortConfig](): {"Default", "Max"},
+		reflect.TypeFor[codersdk.ChatModelCapabilities]():          {"ReasoningEfforts"},
+	}
+	for typ, fieldNames := range fields {
+		for _, fieldName := range fieldNames {
+			field, ok := typ.FieldByName(fieldName)
+			require.True(t, ok)
+			require.Equal(t, want, field.Tag.Get("enum"), "%s.%s", typ.Name(), fieldName)
+		}
 	}
 }
 
@@ -229,11 +431,17 @@ func TestChatMessagePartVariantTags(t *testing.T) {
 	excludedFields := map[string]string{
 		"type":                         "discriminant, added automatically by codegen",
 		"provider_metadata":            "internal only, stripped by db2sdk before API responses",
+		"provider_identity":            "internal only, stripped by db2sdk before API responses",
+		"provider_model":               "internal only, stripped by db2sdk before API responses",
+		"provider_credential":          "internal only, stripped by db2sdk before API responses",
+		"reasoning_epoch":              "internal only, stripped by db2sdk before API responses",
 		"context_file_content":         "internal only, stripped before API responses (typescript:\"-\")",
 		"context_file_os":              "internal only, used during prompt expansion (typescript:\"-\")",
 		"context_file_directory":       "internal only, used during prompt expansion (typescript:\"-\")",
 		"skill_dir":                    "internal only, used by read_skill tools (typescript:\"-\")",
+		"skill_workspace_id":           "internal only, gates skill_dir in the prompt (typescript:\"-\")",
 		"context_file_skill_meta_file": "internal only, restored on subsequent turns (typescript:\"-\")",
+		"skill_body":                   "internal only, stripped before API responses (typescript:\"-\")",
 	}
 	// Part types intentionally excluded from all generated variants.
 	// If you add a new part type, either reference it in a variants
@@ -490,6 +698,35 @@ func TestChatModelCallConfig_UseResponsesAPIRoundTrip(t *testing.T) {
 	raw, err = json.Marshal(unset)
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "use_responses_api")
+}
+
+func TestChatModelCallConfig_ReasoningModelRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"true", "false", "null"} {
+		t.Run(value, func(t *testing.T) {
+			t.Parallel()
+			input := `{"openai_config":{"reasoning_model":` + value + `}}`
+			var decoded codersdk.ChatModelCallConfig
+			require.NoError(t, decoded.UnmarshalStrict([]byte(input)))
+			require.NotNil(t, decoded.OpenAIConfig)
+			raw, err := json.Marshal(decoded)
+			require.NoError(t, err)
+			if value == "null" {
+				require.Nil(t, decoded.OpenAIConfig.ReasoningModel)
+				require.JSONEq(t, `{"openai_config":{}}`, string(raw))
+			} else {
+				require.NotNil(t, decoded.OpenAIConfig.ReasoningModel)
+				require.Equal(t, value == "true", *decoded.OpenAIConfig.ReasoningModel)
+				require.JSONEq(t, input, string(raw))
+			}
+		})
+	}
+	var unset codersdk.ChatModelCallConfig
+	require.NoError(t, unset.UnmarshalStrict([]byte(`{"openai_config":{}}`)))
+	require.Nil(t, unset.OpenAIConfig.ReasoningModel)
+	raw, err := json.Marshal(unset)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"openai_config":{}}`, string(raw))
 }
 
 // TestChat_JSONRoundTrip verifies that every field of codersdk.Chat

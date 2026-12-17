@@ -1,7 +1,11 @@
-import { EllipsisVerticalIcon, Share2Icon, UserPlusIcon } from "lucide-react";
-import { type FC, type ReactNode, useState } from "react";
+import {
+	EllipsisVerticalIcon,
+	LinkIcon,
+	Share2Icon,
+	UserPlusIcon,
+} from "lucide-react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { toast } from "sonner";
 import {
 	chatACL,
 	setChatGroupRole,
@@ -9,9 +13,11 @@ import {
 } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Button } from "#/components/Button/Button";
+import { CopiedStatus } from "#/components/CopyButton/CopyButton";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -19,6 +25,7 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { TopbarButton } from "#/components/FullPageLayout/Topbar";
+import { Label } from "#/components/Label/Label";
 import {
 	Popover,
 	PopoverContent,
@@ -33,12 +40,15 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/Table/Table";
+import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useClipboard } from "#/hooks/useClipboard";
 import { getGroupSubtitle, isGroup } from "#/modules/groups";
 import {
 	UserOrGroupAutocomplete,
 	type UserOrGroupAutocompleteValue,
 } from "#/modules/workspaces/WorkspaceSharingForm/UserOrGroupAutocomplete";
+import { getBuiltinImageDescription } from "#/theme/builtinImages";
 
 type ChatShareButtonProps = {
 	chatId: string;
@@ -54,13 +64,16 @@ type MemberRowMenuProps = {
 	onRemove: () => void;
 };
 
-const ReadRoleBadge: FC = () => (
+const ReadRoleBadge: React.FC = () => (
 	<span className="inline-block shrink-0 rounded-md bg-surface-secondary px-2 py-0.5 text-xs leading-5">
 		Read
 	</span>
 );
 
-const MemberRowMenu: FC<MemberRowMenuProps> = ({ disabled, onRemove }) => (
+const MemberRowMenu: React.FC<MemberRowMenuProps> = ({
+	disabled,
+	onRemove,
+}) => (
 	<DropdownMenu>
 		<DropdownMenuTrigger asChild>
 			<Button
@@ -87,17 +100,17 @@ type AddChatMemberFormProps = {
 	isLoading: boolean;
 	onSubmit: () => void;
 	disabled: boolean;
-	children: ReactNode;
+	children: React.ReactNode;
 };
 
-const AddChatMemberForm: FC<AddChatMemberFormProps> = ({
+const AddChatMemberForm: React.FC<AddChatMemberFormProps> = ({
 	isLoading,
 	onSubmit,
 	disabled,
 	children,
 }) => (
 	<form action={onSubmit}>
-		<div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+		<div className="flex flex-col gap-2 sm:flex-row sm:items-end">
 			<div className="min-w-0 flex-1">{children}</div>
 			<Button
 				disabled={disabled || isLoading}
@@ -117,7 +130,7 @@ type MemberIdentityProps =
 	| { kind: "group"; group: TypesGen.ChatGroup }
 	| { kind: "user"; user: TypesGen.ChatUser };
 
-const MemberIdentity: FC<MemberIdentityProps> = (props) => {
+const MemberIdentity: React.FC<MemberIdentityProps> = (props) => {
 	if (props.kind === "group") {
 		const { group } = props;
 		return (
@@ -128,6 +141,7 @@ const MemberIdentity: FC<MemberIdentityProps> = (props) => {
 				avatar={
 					<Avatar
 						src={group.avatar_url}
+						alt={getBuiltinImageDescription(group.avatar_url) ?? ""}
 						fallback={group.display_name || group.name}
 						variant="icon"
 					/>
@@ -146,18 +160,47 @@ const MemberIdentity: FC<MemberIdentityProps> = (props) => {
 	);
 };
 
+type CopyChatLinkButtonProps = {
+	chatId: string;
+};
+
+/**
+ * Copies the absolute chat URL so it can be shared from contexts without an
+ * address bar, such as an installed PWA.
+ */
+const CopyChatLinkButton: React.FC<CopyChatLinkButtonProps> = ({ chatId }) => {
+	const { copyToClipboard, showCopiedSuccess } = useClipboard();
+	const chatLink = new URL(`/agents/${chatId}`, window.location.origin).href;
+
+	return (
+		<>
+			<Button
+				size="sm"
+				variant="outline"
+				onClick={() => {
+					void copyToClipboard(chatLink);
+				}}
+			>
+				{showCopiedSuccess ? <CheckIcon /> : <LinkIcon />}
+				{showCopiedSuccess ? "Copied" : "Copy link"}
+			</Button>
+			<CopiedStatus show={showCopiedSuccess} />
+		</>
+	);
+};
+
 type MobileMemberRowProps = {
-	children: ReactNode;
+	children: React.ReactNode;
 	disabled: boolean;
 	onRemove: () => void;
 };
 
-const MobileMemberRow: FC<MobileMemberRowProps> = ({
+const MobileMemberRow: React.FC<MobileMemberRowProps> = ({
 	children,
 	disabled,
 	onRemove,
 }) => (
-	<div className="flex items-center justify-between gap-3 border-0 border-b border-solid border-border last:border-b-0 px-1 py-3">
+	<div className="flex items-center justify-between gap-3 border-b last:border-b-0 px-1 py-3">
 		<div className="min-w-0 flex-1">{children}</div>
 		<div className="flex shrink-0 items-center gap-2">
 			<ReadRoleBadge />
@@ -166,15 +209,15 @@ const MobileMemberRow: FC<MobileMemberRowProps> = ({
 	</div>
 );
 
-export const ChatSharingPopoverContent: FC<ChatSharingPopoverContentProps> = ({
-	chatId,
-	organizationId,
-	open,
-}) => {
+export const ChatSharingPopoverContent: React.FC<
+	ChatSharingPopoverContentProps
+> = ({ chatId, organizationId, open }) => {
 	const { user: currentUser } = useAuthenticated();
 	const queryClient = useQueryClient();
 	const [selectedOption, setSelectedOption] =
 		useState<UserOrGroupAutocompleteValue>(null);
+	const autocompleteId = useId();
+	const autocompleteLabelId = `${autocompleteId}-label`;
 
 	const aclQuery = useQuery({
 		...chatACL(chatId),
@@ -279,10 +322,11 @@ export const ChatSharingPopoverContent: FC<ChatSharingPopoverContentProps> = ({
 	return (
 		<PopoverContent
 			align="end"
-			className="w-[calc(100vw-2rem)] p-3 sm:w-[580px] sm:p-4"
+			className="w-[calc(100vw-2rem)] p-3 sm:w-145 sm:p-4"
 		>
-			<div className="flex items-center gap-2 mb-4">
+			<div className="flex items-center justify-between gap-2 mb-4">
 				<h3 className="text-lg font-semibold m-0">Chat sharing</h3>
+				<CopyChatLinkButton chatId={chatId} />
 			</div>
 
 			<div className="flex flex-col gap-4">
@@ -301,18 +345,24 @@ export const ChatSharingPopoverContent: FC<ChatSharingPopoverContentProps> = ({
 							disabled={!selectedOption}
 							onSubmit={handleAddMember}
 						>
-							<UserOrGroupAutocomplete
-								value={selectedOption}
-								onChange={setSelectedOption}
-								organizationId={organizationId}
-								exclude={excludeFromAutocomplete}
-								className="w-full sm:w-80"
-							/>
+							<div className="flex flex-col gap-2">
+								<Label id={autocompleteLabelId}>User or group</Label>
+								<UserOrGroupAutocomplete
+									id={autocompleteId}
+									// The name is the label, then the selection the trigger shows.
+									triggerAriaLabelledBy={`${autocompleteLabelId} ${autocompleteId}`}
+									value={selectedOption}
+									onChange={setSelectedOption}
+									organizationId={organizationId}
+									exclude={excludeFromAutocomplete}
+									className="w-full sm:w-80"
+								/>
+							</div>
 						</AddChatMemberForm>
 
 						{isEmpty ? (
 							<div className="flex min-h-44 flex-col items-center justify-center px-6 py-6 text-center">
-								<h4 className="m-0 text-sm font-medium text-content-secondary">
+								<h4 className="m-0 text-sm text-content-secondary">
 									No shared members or groups yet
 								</h4>
 								<p className="m-0 mt-2 text-sm text-content-secondary">
@@ -320,7 +370,7 @@ export const ChatSharingPopoverContent: FC<ChatSharingPopoverContentProps> = ({
 								</p>
 							</div>
 						) : (
-							<div className="max-h-[min(60vh,24rem)] overflow-y-auto rounded-md border border-solid border-border sm:hidden">
+							<div className="max-h-[min(60vh,24rem)] overflow-y-auto rounded-md border sm:hidden">
 								{groups.map((group) => (
 									<MobileMemberRow
 										key={group.id}
@@ -356,7 +406,9 @@ export const ChatSharingPopoverContent: FC<ChatSharingPopoverContentProps> = ({
 											<TableHead className="sticky top-0 z-10 w-[40%] bg-surface-primary py-2">
 												Role
 											</TableHead>
-											<TableHead className="sticky top-0 z-10 w-[10%] bg-surface-primary py-2" />
+											<TableHead className="sticky top-0 z-10 w-[10%] bg-surface-primary py-2">
+												<span className="sr-only">Actions</span>
+											</TableHead>
 										</TableRow>
 									</TableHeader>
 									<TableBody>
@@ -403,7 +455,7 @@ export const ChatSharingPopoverContent: FC<ChatSharingPopoverContentProps> = ({
 	);
 };
 
-export const ChatShareButton: FC<ChatShareButtonProps> = ({
+export const ChatShareButton: React.FC<ChatShareButtonProps> = ({
 	chatId,
 	organizationId,
 }) => {

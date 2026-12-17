@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver } from "react-query";
+import { InfiniteQueryObserver, QueryClient, QueryObserver } from "react-query";
 import { describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import { authorizationKey } from "#/api/queries/authCheck";
@@ -6,6 +6,7 @@ import {
 	organizations,
 	organizationsPermissions,
 } from "#/api/queries/organizations";
+import { getWorkspaceQuotaQueryKey } from "#/api/queries/workspaceQuota";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatWatchEventKinds } from "#/api/typesGenerated";
 import {
@@ -13,7 +14,9 @@ import {
 	SUCCESS_STATUSES,
 } from "#/pages/AgentsPage/components/RightPanel/DebugPanel/debugPanelUtils";
 import {
+	MockChatAttachment,
 	MockChatMessage,
+	MockChatQueuedMessageNotFoundError,
 	MockMCPServerConfig,
 } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
@@ -23,40 +26,46 @@ import {
 	MockChatModelACLAvailable,
 	MockMCPServerConfigACL,
 	MockMCPServerConfigACLAvailable,
+	MockWorkspaceBuildDelete,
+	MockWorkspaceQuota,
+	mockApiError,
 } from "#/testHelpers/entities";
-import { buildOptimisticEditedMessage } from "./chatMessageEdits";
 import {
+	ArchiveAndDeleteError,
 	addChildToParentInCache,
 	applyChatArchiveStateToCaches,
 	applyWatchedChatArchived,
 	applyWatchedChatCreatedOrUnarchived,
+	archiveAndDeleteChat,
 	archiveChat,
 	type ChatListInput,
 	cancelChatEntity,
 	cancelChatListQueries,
 	cancelChatListRefetches,
-	cancelChatMessages,
 	cancelLoadedChatEntityRefetch,
 	chatACL,
 	chatACLKey,
 	chatAdvisorConfig,
 	chatAdvisorConfigKey,
+	chatAttachments,
+	chatAttachmentsKey,
 	chatCost,
 	chatCostTreeKey,
 	chatDebugRunKey,
 	chatDebugRunsKey,
+	chatDiffContents,
 	chatDiffContentsKey,
 	chatEntitiesFamilyKey,
 	chatEntityKey,
 	chatListFamilyKey,
 	chatListKey,
-	chatMessagesKey,
 	chatModel,
 	chatModelACL,
 	chatModelACLAvailable,
 	chatModelACLAvailableKey,
 	chatModelACLKey,
 	chatModelKey,
+	chatProjectListFamilyKey,
 	chatPromptsKey,
 	chatSearch,
 	chatsByWorkspace,
@@ -65,6 +74,9 @@ import {
 	deleteChatModel,
 	deleteChatQueuedMessage,
 	editChatMessage,
+	fetchNewestChatMessages,
+	fetchOlderChatMessages,
+	findChatInListCaches,
 	getChatListQueryString,
 	getOpenChatPollInterval,
 	infiniteChats,
@@ -75,10 +87,11 @@ import {
 	invalidateChatDiffContents,
 	invalidateChatEntity,
 	invalidateChatListQueries,
-	invalidateChatMessages,
 	invalidateChatPrompts,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
+	markChatRead,
+	markChatUnread,
 	mcpServerConfigACL,
 	mcpServerConfigACLAvailable,
 	mcpServerConfigACLAvailableKey,
@@ -87,21 +100,24 @@ import {
 	mcpServerConfigsKey,
 	mergeWatchedChatIntoCaches,
 	mergeWatchedChatSummary,
+	moveChatToProject,
 	openChat,
 	organizationChatModelsKey,
 	patchChatEntity,
-	patchChatMessages,
 	pinChat,
 	planModeFieldsForCreateMessage,
 	prependToInfiniteChatsCache,
+	projectChats,
+	projectChatsKey,
+	projectFolderChatsKey,
 	promoteChatQueuedMessage,
 	proposeChatTitle,
 	removeChatEntity,
 	removeChatFromChatsByWorkspace,
 	removeChildFromParentInCache,
 	reorderPinnedChat,
-	replaceChatMessagesHistory,
 	resetUnloadedChatEntity,
+	resetUnloadedChatLists,
 	setChatGroupRole,
 	setChatUserRole,
 	shouldInvalidateChatSearches,
@@ -118,18 +134,21 @@ import {
 	updateChildInParentCache,
 	updateInfiniteChatsCache,
 	updateMCPServerConfigACL,
-	upsertChatMessages,
 } from "./chats";
 
 vi.mock("#/api/api", () => ({
 	API: {
+		deleteWorkspace: vi.fn(),
 		experimental: {
 			updateChat: vi.fn(),
 			createChat: vi.fn(),
 			deleteChatQueuedMessage: vi.fn(),
 			getChats: vi.fn(),
 			getChatsByWorkspace: vi.fn(),
+			getChatAttachments: vi.fn(),
 			getChatCost: vi.fn(),
+			getChatDiffContents: vi.fn(),
+			getChatMessages: vi.fn(),
 			createChatMessage: vi.fn(),
 			editChatMessage: vi.fn(),
 			interruptChat: vi.fn(),
@@ -196,6 +215,8 @@ const makeChat = (
 	mcp_server_ids: [],
 	labels: {},
 	title: `Chat ${id}`,
+	title_source: "generated",
+	title_updated_at: "2025-01-01T00:00:00.000Z",
 	status: "running",
 	created_at: "2025-01-01T00:00:00.000Z",
 	updated_at: "2025-01-01T00:00:00.000Z",
@@ -247,6 +268,34 @@ const observeChatWithDeferredFirstFetch = (
 		firstFetch,
 		fetchCount: () => fetchCount,
 		unsubscribe,
+	};
+};
+
+/** resetQueries refetches only observed queries. */
+const observeChatLists = (
+	queryClient: QueryClient,
+	options: { staleTime?: number } = {},
+) => {
+	const observers = [
+		new InfiniteQueryObserver(queryClient, { ...infiniteChats(), ...options }),
+		new InfiniteQueryObserver(queryClient, {
+			...projectChats("project-1"),
+			...options,
+		}),
+	];
+	const unsubscribes = observers.map((observer) =>
+		observer.subscribe(() => {}),
+	);
+	return {
+		chats: () =>
+			observers.map((observer) =>
+				observer.getCurrentResult().data?.pages.flat(),
+			),
+		unsubscribe: () => {
+			for (const unsubscribe of unsubscribes) {
+				unsubscribe();
+			}
+		},
 	};
 };
 
@@ -347,30 +396,60 @@ describe("chat model query factories", () => {
 
 	it("scopes update variables and invalidation to the organization", async () => {
 		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(organizationChatModelsKey(organizationId), {});
+		const mockPreviousDefaultModel: TypesGen.ChatModel = {
+			...MockChatModel,
+			id: "previous-default",
+			is_default: true,
+		};
+		const mockCatalog: TypesGen.OrganizationChatModelsResponse = {
+			models: [mockPreviousDefaultModel, MockChatModel],
+			providers: [],
+			unsupported_providers: [],
+		};
+		queryClient.setQueryData(
+			organizationChatModelsKey(organizationId),
+			mockCatalog,
+		);
 		queryClient.setQueryData(
 			organizationChatModelsKey(otherOrganizationId),
-			{},
+			mockCatalog,
 		);
+		const mockPromotedModel: TypesGen.ChatModel = {
+			...MockChatModel,
+			is_default: true,
+		};
 		vi.mocked(API.experimental.updateChatModel).mockResolvedValue(
-			MockChatModel,
+			mockPromotedModel,
 		);
 		const variables = {
 			organizationId,
 			modelId,
-			req: { enabled: true },
+			req: { is_default: true },
 		};
 		const mutation = updateChatModel(queryClient);
 
 		await expect(mutation.mutationFn(variables)).resolves.toEqual(
-			MockChatModel,
+			mockPromotedModel,
 		);
 		expect(API.experimental.updateChatModel).toHaveBeenCalledWith(
 			organizationId,
 			modelId,
 			variables.req,
 		);
-		await mutation.onSuccess(MockChatModel, variables);
+		await mutation.onSuccess(mockPromotedModel, variables);
+		expect(
+			queryClient
+				.getQueryData<TypesGen.OrganizationChatModelsResponse>(
+					organizationChatModelsKey(organizationId),
+				)
+				?.models.map((model) => [model.id, model.is_default]),
+		).toEqual([
+			[mockPreviousDefaultModel.id, false],
+			[modelId, true],
+		]);
+		expect(
+			queryClient.getQueryData(organizationChatModelsKey(otherOrganizationId)),
+		).toBe(mockCatalog);
 		expect(
 			queryClient.getQueryState(organizationChatModelsKey(organizationId))
 				?.isInvalidated,
@@ -517,9 +596,13 @@ describe("invalidateChatListQueries", () => {
 				pageParams: [0],
 			},
 		);
+		queryClient.setQueryData(projectChatsKey("project-1"), {
+			pages: [[makeChat(chatId)]],
+			pageParams: [0],
+		});
 		// Per-chat queries that should NOT be touched.
 		queryClient.setQueryData(chatEntityKey(chatId), makeChat(chatId));
-		queryClient.setQueryData(chatMessagesKey(chatId), []);
+		queryClient.setQueryData(chatPromptsKey(chatId), []);
 		queryClient.setQueryData(chatDiffContentsKey(chatId), {});
 
 		await invalidateChatListQueries(queryClient);
@@ -534,6 +617,10 @@ describe("invalidateChatListQueries", () => {
 			)?.isInvalidated,
 			"archived chat list should be invalidated",
 		).toBe(true);
+		expect(
+			queryClient.getQueryState(projectChatsKey("project-1"))?.isInvalidated,
+			"project chat list should be invalidated",
+		).toBe(true);
 
 		// Per-chat queries should NOT be invalidated.
 		expect(
@@ -541,8 +628,8 @@ describe("invalidateChatListQueries", () => {
 			"chatEntityKey should NOT be invalidated",
 		).not.toBe(true);
 		expect(
-			queryClient.getQueryState(chatMessagesKey(chatId))?.isInvalidated,
-			"chatMessagesKey should NOT be invalidated",
+			queryClient.getQueryState(chatPromptsKey(chatId))?.isInvalidated,
+			"chatPromptsKey should NOT be invalidated",
 		).not.toBe(true);
 		expect(
 			queryClient.getQueryState(chatDiffContentsKey(chatId))?.isInvalidated,
@@ -575,7 +662,7 @@ describe("invalidateChatListQueries", () => {
 			makeChat(chatId),
 		]);
 		queryClient.setQueryData(chatEntityKey(otherChatId), makeChat(otherChatId));
-		queryClient.setQueryData(chatMessagesKey(otherChatId), []);
+		queryClient.setQueryData(chatPromptsKey(otherChatId), []);
 
 		await invalidateChatListQueries(queryClient);
 
@@ -584,25 +671,67 @@ describe("invalidateChatListQueries", () => {
 			"other chat's chatEntityKey should NOT be invalidated",
 		).not.toBe(true);
 		expect(
-			queryClient.getQueryState(chatMessagesKey(otherChatId))?.isInvalidated,
-			"other chat's chatMessagesKey should NOT be invalidated",
+			queryClient.getQueryState(chatPromptsKey(otherChatId))?.isInvalidated,
+			"other chat's chatPromptsKey should NOT be invalidated",
 		).not.toBe(true);
 	});
 
-	it("prepends new root chats to filtered list caches", () => {
-		const queryClient = createTestQueryClient();
-		const activeChat = makeChat("active-created", { archived: false });
+	it.each<{ status: TypesGen.ChatStatus; matchingFilters: string[] }>([
+		{ status: "waiting", matchingFilters: ["idle"] },
+		{ status: "running", matchingFilters: ["working"] },
+		{ status: "interrupting", matchingFilters: ["working"] },
+		{ status: "error", matchingFilters: ["error", "attention"] },
+		{ status: "requires_action", matchingFilters: ["action", "attention"] },
+		{ status: "paused", matchingFilters: ["paused"] },
+	])(
+		"prepends $status root chats only to matching list caches",
+		({ status, matchingFilters }) => {
+			const queryClient = createTestQueryClient();
+			const chat = makeChat("active-created", { archived: false, status });
+			const filters: { name: string; input: ChatListInput }[] = [
+				{ name: "unfiltered", input: {} },
+				{ name: "idle", input: { statuses: ["waiting"] } },
+				{ name: "working", input: { statuses: ["running"] } },
+				{ name: "error", input: { statuses: ["error"] } },
+				{ name: "action", input: { statuses: ["requires_action"] } },
+				{
+					name: "attention",
+					input: { statuses: ["error", "requires_action"] },
+				},
+				{ name: "paused", input: { statuses: ["paused"] } },
+				{
+					name: "all",
+					input: {
+						statuses: [
+							"requires_action",
+							"error",
+							"running",
+							"waiting",
+							"paused",
+						],
+					},
+				},
+				{ name: "archived", input: { archived: true, statuses: [status] } },
+			];
+			for (const { input } of filters) {
+				seedInfiniteChats(queryClient, [], input);
+			}
 
-		seedInfiniteChats(queryClient, [makeChat("active-existing")], {
-			archived: false,
-		});
+			prependToInfiniteChatsCache(queryClient, chat);
+			prependToInfiniteChatsCache(queryClient, chat);
 
-		prependToInfiniteChatsCache(queryClient, activeChat);
-
-		expect(readInfiniteChats(queryClient, { archived: false })?.[0]).toEqual(
-			activeChat,
-		);
-	});
+			for (const { name, input } of filters) {
+				const matches =
+					name === "unfiltered" ||
+					name === "all" ||
+					matchingFilters.includes(name);
+				expect(
+					readInfiniteChats(queryClient, input),
+					`list cache for the ${name} filter`,
+				).toEqual(matches ? [chat] : []);
+			}
+		},
+	);
 });
 
 describe("planModeFieldsForCreateMessage", () => {
@@ -656,40 +785,210 @@ describe("updateChatPlanMode", () => {
 	});
 });
 
-describe("updateChatTitle cache update", () => {
-	it("patches chat detail and infinite chat list caches after success", () => {
+describe("markChatRead and markChatUnread cache updates", () => {
+	it("drops the chat from a list whose read-status filter it no longer matches", async () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
-		queryClient.setQueryData(
-			chatEntityKey(chatId),
-			makeChat(chatId, { title: "Old" }),
-		);
 		seedInfiniteChats(queryClient, [
-			makeChat(chatId, { title: "Old" }),
-			makeChat("chat-2", { title: "Other" }),
+			makeChat(chatId, { has_unread: true }),
+			makeChat("chat-2", { has_unread: true }),
 		]);
-		seedInfiniteChats(
-			queryClient,
-			[makeChat(chatId, { archived: true, title: "Old" })],
-			{ archived: true },
-		);
+		seedInfiniteChats(queryClient, [makeChat(chatId, { has_unread: true })], {
+			chatStatus: "unread",
+		});
 
-		const mutation = updateChatTitle(queryClient);
-		mutation.onSuccess(undefined, { chatId, title: "New" });
+		const observer = new InfiniteQueryObserver(queryClient, {
+			...infiniteChats({ chatStatus: "unread" }),
+			enabled: false,
+		});
+		const unsubscribe = observer.subscribe(() => {});
+		try {
+			await markChatRead(queryClient).onMutate(chatId);
 
-		expect(
-			queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chatId))?.title,
-		).toBe("New");
-		expect(
-			readInfiniteChats(queryClient)?.find((chat) => chat.id === chatId),
-		).toMatchObject({ title: "New" });
-		expect(
-			readInfiniteChats(queryClient, { archived: true })?.find(
-				(chat) => chat.id === chatId,
-			),
-		).toMatchObject({ title: "New" });
+			expect(
+				observer
+					.getCurrentResult()
+					.data?.pages.flat()
+					.map((chat) => chat.id),
+			).toEqual([]);
+			expect(readInfiniteChats(queryClient)?.[0].has_unread).toBe(false);
+		} finally {
+			unsubscribe();
+		}
 	});
 
+	it("patches a nested subagent chat without dropping its root", async () => {
+		const queryClient = createTestQueryClient();
+		const childId = "child-1";
+		seedInfiniteChats(queryClient, [
+			makeChat("root-1", {
+				children: [makeChat(childId, { has_unread: false })],
+			}),
+		]);
+
+		await markChatUnread(queryClient).onMutate(childId);
+
+		const roots = readInfiniteChats(queryClient);
+		expect(roots?.map((c) => c.id)).toEqual(["root-1"]);
+		expect(roots?.[0].children[0].has_unread).toBe(true);
+	});
+
+	it("restores the list cache when the mutation fails", async () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-1";
+		seedInfiniteChats(queryClient, [makeChat(chatId, { has_unread: true })], {
+			chatStatus: "unread",
+		});
+
+		const mutation = markChatRead(queryClient);
+		const context = await mutation.onMutate(chatId);
+		mutation.onError(new Error("server error"), chatId, context);
+
+		const restored = readInfiniteChats(queryClient, { chatStatus: "unread" });
+		expect(restored?.map((c) => c.id)).toEqual([chatId]);
+		expect(restored?.[0].has_unread).toBe(true);
+	});
+
+	it("rolls back only the rejected chat across current paginated and filtered lists", async () => {
+		const queryClient = createTestQueryClient();
+		const unread = { chatStatus: "unread" as const };
+		const key = chatListKey(toChatListParams(unread));
+		const chatA = makeChat("chat-a", { has_unread: true });
+		const chatB = makeChat("chat-b", { has_unread: true });
+		queryClient.setQueryData<InfiniteData>(key, {
+			pages: [[makeChat("first"), chatA, makeChat("last")], [chatB]],
+			pageParams: [0, 1],
+		});
+		seedInfiniteChats(queryClient, [chatA, chatB]);
+		queryClient.setQueryData(chatEntityKey(chatA.id), chatA);
+
+		const read = markChatRead(queryClient);
+		const context = await read.onMutate(chatA.id);
+		await read.onMutate(chatB.id);
+		queryClient.setQueryData<InfiniteData>(
+			key,
+			(current) =>
+				current && {
+					...current,
+					pages: current.pages.map((page, index) =>
+						index === 0 ? [makeChat("new"), ...page] : page,
+					),
+				},
+		);
+		queryClient.setQueryData(
+			chatEntityKey(chatA.id),
+			makeChat(chatA.id, { has_unread: false, title: "refetched title" }),
+		);
+
+		read.onError(new Error("read rejected"), chatA.id, context);
+
+		const pages = queryClient.getQueryData<InfiniteData>(key)?.pages;
+		expect(pages?.map((page) => page.map((chat) => chat.id))).toEqual([
+			["new", "first", "chat-a", "last"],
+			["chat-b"],
+		]);
+		expect(pages?.[0].find((chat) => chat.id === chatA.id)?.has_unread).toBe(
+			true,
+		);
+		expect(pages?.[1][0].has_unread).toBe(false);
+		expect(
+			readInfiniteChats(queryClient)?.map((chat) => [chat.id, chat.has_unread]),
+		).toEqual([
+			["chat-a", true],
+			["chat-b", false],
+		]);
+		expect(
+			queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chatA.id)),
+		).toMatchObject({
+			has_unread: true,
+			title: "refetched title",
+		});
+	});
+
+	it("rolls back a child without replacing its updated parent or siblings", async () => {
+		const queryClient = createTestQueryClient();
+		const child = makeChat("child", { has_unread: false });
+		const sibling = makeChat("sibling", { has_unread: false });
+		const parent = makeChat("parent", { children: [child, sibling] });
+		seedInfiniteChats(queryClient, [parent]);
+		const mutation = markChatUnread(queryClient);
+		const context = await mutation.onMutate(child.id);
+		seedInfiniteChats(queryClient, [
+			makeChat("parent", {
+				title: "updated parent",
+				children: [
+					makeChat(child.id, { title: "updated child", has_unread: true }),
+					makeChat(sibling.id, { has_unread: true }),
+				],
+			}),
+		]);
+
+		mutation.onError(new Error("unread rejected"), child.id, context);
+
+		expect(readInfiniteChats(queryClient)?.[0]).toMatchObject({
+			title: "updated parent",
+			children: [
+				{ id: child.id, title: "updated child", has_unread: false },
+				{ id: sibling.id, has_unread: true },
+			],
+		});
+
+		const missingParentContext = await mutation.onMutate(child.id);
+		seedInfiniteChats(queryClient, [makeChat("different-parent")]);
+		mutation.onError(
+			new Error("unread rejected"),
+			child.id,
+			missingParentContext,
+		);
+		expect(readInfiniteChats(queryClient)?.map((chat) => chat.id)).toEqual([
+			"different-parent",
+		]);
+	});
+
+	it("does not recreate evicted lists or pages or duplicate a refetched root", async () => {
+		const queryClient = createTestQueryClient();
+		const unread = { chatStatus: "unread" as const };
+		const key = chatListKey(toChatListParams(unread));
+		const chat = makeChat("chat-a", { has_unread: true });
+		queryClient.setQueryData<InfiniteData>(key, {
+			pages: [[makeChat("first")], [chat]],
+			pageParams: [0, 1],
+		});
+		const mutation = markChatRead(queryClient);
+		const context = await mutation.onMutate(chat.id);
+		queryClient.setQueryData<InfiniteData>(key, {
+			pages: [[chat]],
+			pageParams: [0],
+		});
+		mutation.onError(new Error("read rejected"), chat.id, context);
+		expect(queryClient.getQueryData<InfiniteData>(key)?.pages).toEqual([
+			[chat],
+		]);
+
+		queryClient.setQueryData<InfiniteData>(key, {
+			pages: [[makeChat("first")]],
+			pageParams: [0],
+		});
+		mutation.onError(new Error("read rejected"), chat.id, context);
+		expect(
+			readInfiniteChats(queryClient, unread)?.map((chat) => chat.id),
+		).toEqual(["first"]);
+
+		seedInfiniteChats(queryClient, [chat], unread);
+		queryClient.setQueryData(chatEntityKey(chat.id), chat);
+		const secondContext = await mutation.onMutate(chat.id);
+		queryClient.removeQueries({ queryKey: key, exact: true });
+		queryClient.removeQueries({
+			queryKey: chatEntityKey(chat.id),
+			exact: true,
+		});
+		mutation.onError(new Error("read rejected"), chat.id, secondContext);
+		expect(queryClient.getQueryData(key)).toBeUndefined();
+		expect(queryClient.getQueryData(chatEntityKey(chat.id))).toBeUndefined();
+	});
+});
+
+describe("updateChatTitle cache update", () => {
 	it("does not return pending invalidation promises from settlement", () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
@@ -879,6 +1178,30 @@ describe("archiveChat optimistic update", () => {
 		);
 	});
 
+	it("restores project chat lists on error", async () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-1";
+		const projectKey = projectChatsKey("project-1");
+		queryClient.setQueryData(projectKey, {
+			pages: [[makeChat(chatId)]],
+			pageParams: [0],
+		});
+
+		const mutation = archiveChat(queryClient);
+		const context = await mutation.onMutate(chatId);
+		expect(
+			queryClient.getQueryData<InfiniteData>(projectKey)?.pages[0]?.[0]
+				?.archived,
+		).toBe(true);
+
+		mutation.onError(new Error("server error"), chatId, context);
+
+		expect(
+			queryClient.getQueryData<InfiniteData>(projectKey)?.pages[0]?.[0]
+				?.archived,
+		).toBe(false);
+	});
+
 	it("rolls back the individual chat cache on error", async () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
@@ -1037,6 +1360,38 @@ describe("unarchiveChat optimistic update", () => {
 		expect(rows?.find((row) => row.id === "chat-2")).toEqual(unrelatedRow);
 	});
 
+	it("restores a project folder list on error", async () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-1";
+		const folderKey = projectFolderChatsKey(
+			"project-1",
+			toChatListParams({ archived: true }),
+		);
+		queryClient.setQueryData(folderKey, {
+			pages: [
+				[
+					makeChat(chatId, { archived: true }),
+					makeChat("chat-2", { archived: true }),
+				],
+			],
+			pageParams: [0],
+		});
+
+		const mutation = unarchiveChat(queryClient);
+		const context = await mutation.onMutate(chatId);
+		updateInfiniteChatsCache(queryClient, (chats) =>
+			chats.map((chat) =>
+				chat.id === "chat-2" ? { ...chat, title: "Renamed" } : chat,
+			),
+		);
+		mutation.onError(new Error("server error"), chatId, context);
+
+		const [chat, otherChat] =
+			queryClient.getQueryData<InfiniteData>(folderKey)?.pages[0] ?? [];
+		expect(chat?.archived).toBe(true);
+		expect(otherChat?.title).toBe("Renamed");
+	});
+
 	it("rolls back both caches on error", async () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
@@ -1094,6 +1449,118 @@ describe("unarchiveChat optimistic update", () => {
 	});
 });
 
+describe("archiveAndDeleteChat", () => {
+	const variables = { chatId: "chat-1", workspaceId: "workspace-1" };
+	const deleteBuild = MockWorkspaceBuildDelete;
+	const notFound = (status: 404 | 410) => ({
+		isAxiosError: true,
+		response: { status, data: { message: "Workspace gone" } },
+	});
+
+	it("archives first, then deletes, and returns the delete build", async () => {
+		const callOrder: string[] = [];
+		vi.mocked(API.experimental.updateChat).mockImplementation(async () => {
+			callOrder.push("archive");
+		});
+		vi.mocked(API.deleteWorkspace).mockImplementation(async () => {
+			callOrder.push("delete");
+			return deleteBuild;
+		});
+
+		await expect(
+			archiveAndDeleteChat(createTestQueryClient()).mutationFn(variables),
+		).resolves.toEqual({ deleteBuild });
+		expect(API.experimental.updateChat).toHaveBeenCalledWith("chat-1", {
+			archived: true,
+		});
+		expect(API.deleteWorkspace).toHaveBeenCalledWith("workspace-1");
+		expect(callOrder).toEqual(["archive", "delete"]);
+	});
+
+	it("archives without deleting when the workspace is already gone", async () => {
+		vi.mocked(API.experimental.updateChat).mockResolvedValue();
+		const queryClient = createTestQueryClient();
+		const mutation = archiveAndDeleteChat(queryClient);
+		const variables = { chatId: "chat-1" };
+		seedInfiniteChats(queryClient, [makeChat("chat-1"), makeChat("chat-2")]);
+
+		const result = await mutation.mutationFn(variables);
+		expect(result).toEqual({ deleteBuild: null });
+		expect(API.experimental.updateChat).toHaveBeenCalledWith("chat-1", {
+			archived: true,
+		});
+		expect(API.deleteWorkspace).not.toHaveBeenCalled();
+
+		mutation.onSuccess(result, variables);
+		mutation.onSettled(result, undefined, variables);
+		expect(readInfiniteChats(queryClient)?.map((chat) => chat.id)).toEqual([
+			"chat-2",
+		]);
+		expect(queryClient.getQueryState(infiniteChatsTestKey)?.isInvalidated).toBe(
+			true,
+		);
+	});
+
+	it("does not delete the workspace when archive fails", async () => {
+		const cause = new Error("Cannot archive an active chat.");
+		vi.mocked(API.experimental.updateChat).mockRejectedValue(cause);
+		vi.mocked(API.deleteWorkspace).mockResolvedValue(deleteBuild);
+
+		const result = archiveAndDeleteChat(createTestQueryClient()).mutationFn(
+			variables,
+		);
+		await expect(result).rejects.toBeInstanceOf(ArchiveAndDeleteError);
+		await expect(result).rejects.toMatchObject({ step: "archive", cause });
+		expect(API.deleteWorkspace).not.toHaveBeenCalled();
+	});
+
+	it.each([404, 410] as const)(
+		"keeps the archive when delete returns %i, with null deleteBuild",
+		async (status) => {
+			vi.mocked(API.experimental.updateChat).mockResolvedValue();
+			vi.mocked(API.deleteWorkspace).mockRejectedValue(notFound(status));
+
+			await expect(
+				archiveAndDeleteChat(createTestQueryClient()).mutationFn(variables),
+			).resolves.toEqual({ deleteBuild: null });
+		},
+	);
+
+	it("keeps the chat archived and rethrows when the delete enqueue fails", async () => {
+		const cause = {
+			isAxiosError: true,
+			response: { status: 500, data: { message: "Internal server error" } },
+		};
+		vi.mocked(API.experimental.updateChat).mockResolvedValue();
+		vi.mocked(API.deleteWorkspace).mockRejectedValue(cause);
+
+		const result = archiveAndDeleteChat(createTestQueryClient()).mutationFn(
+			variables,
+		);
+		await expect(result).rejects.toBeInstanceOf(ArchiveAndDeleteError);
+		await expect(result).rejects.toMatchObject({ step: "delete", cause });
+	});
+
+	it("updates chat caches and invalidates workspace quota after success", () => {
+		const queryClient = createTestQueryClient();
+		const quotaKey = getWorkspaceQuotaQueryKey("default", "owner");
+		seedInfiniteChats(queryClient, [makeChat("chat-1"), makeChat("chat-2")], {
+			archived: false,
+		});
+		queryClient.setQueryData(quotaKey, {
+			...MockWorkspaceQuota,
+			credits_consumed: 2,
+		});
+
+		archiveAndDeleteChat(queryClient).onSuccess({ deleteBuild }, variables);
+
+		expect(
+			readInfiniteChats(queryClient, { archived: false })?.map((c) => c.id),
+		).toEqual(["chat-2"]);
+		expect(queryClient.getQueryState(quotaKey)?.isInvalidated).toBe(true);
+	});
+});
+
 describe("pinChat optimistic update", () => {
 	it("optimistically appends a newly pinned chat after the highest cached pin order", async () => {
 		const queryClient = createTestQueryClient();
@@ -1122,6 +1589,99 @@ describe("pinChat optimistic update", () => {
 		expect(
 			queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chatId))?.pin_order,
 		).toBe(5);
+	});
+
+	it("copies a chat only a project folder fetched into the matching sidebar list", async () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-folder-only";
+		seedInfiniteChats(queryClient, [makeChat("chat-loaded")]);
+		const sharedListKey = chatListKey(
+			toChatListParams({ sources: ["shared_with_me"] }),
+		);
+		queryClient.setQueryData(sharedListKey, { pages: [[]], pageParams: [0] });
+		queryClient.setQueryData(
+			projectFolderChatsKey("project-1", toChatListParams({})),
+			{
+				pages: [[makeChat(chatId, { project_id: "project-1" })]],
+				pageParams: [0],
+			},
+		);
+
+		const mutation = pinChat(queryClient);
+		await mutation.onMutate(chatId);
+
+		expect(
+			readInfiniteChats(queryClient)?.find((chat) => chat.id === chatId)
+				?.pin_order,
+		).toBe(1);
+		expect(
+			queryClient.getQueryData<InfiniteData>(sharedListKey)?.pages,
+		).toEqual([[]]);
+	});
+
+	it("restores the project list on error", async () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-1";
+		queryClient.setQueryData(projectChatsKey("project-1"), {
+			pages: [[makeChat(chatId, { project_id: "project-1" })]],
+			pageParams: [0],
+		});
+
+		const mutation = pinChat(queryClient);
+		const context = await mutation.onMutate(chatId);
+		mutation.onError(new Error("server error"), chatId, context);
+
+		expect(
+			queryClient.getQueryData<InfiniteData>(projectChatsKey("project-1"))
+				?.pages[0][0].pin_order,
+		).toBe(0);
+	});
+});
+
+describe("moveChatToProject", () => {
+	it("gives the sidebar a copy of a chat only its old folder fetched", async () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-folder-only";
+		seedInfiniteChats(queryClient, [makeChat("chat-loaded")]);
+		queryClient.setQueryData(
+			projectFolderChatsKey("project-a", toChatListParams({})),
+			{
+				pages: [[makeChat(chatId, { project_id: "project-a" })]],
+				pageParams: [0],
+			},
+		);
+
+		const mutation = moveChatToProject(queryClient);
+		await mutation.onMutate({ chatId, projectId: "project-b" });
+
+		expect(
+			readInfiniteChats(queryClient)?.find((chat) => chat.id === chatId)
+				?.project_id,
+		).toBe("project-b");
+	});
+
+	it("restores the project when the move fails", async () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-1";
+		seedInfiniteChats(queryClient, [
+			makeChat(chatId, { project_id: "project-a" }),
+		]);
+		queryClient.setQueryData(
+			chatEntityKey(chatId),
+			makeChat(chatId, { project_id: "project-a" }),
+		);
+		const mutation = moveChatToProject(queryClient);
+		const variables = { chatId, projectId: null };
+
+		const context = await mutation.onMutate(variables);
+		expect(readInfiniteChats(queryClient)?.[0].project_id).toBeUndefined();
+
+		mutation.onError(new Error("conflict"), variables, context);
+		expect(readInfiniteChats(queryClient)?.[0].project_id).toBe("project-a");
+		expect(
+			queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chatId))
+				?.project_id,
+		).toBe("project-a");
 	});
 });
 
@@ -1154,33 +1714,29 @@ describe("unpinChat optimistic update", () => {
 		).toBe(0);
 	});
 
-	it("rolls back both caches on error", async () => {
+	it("restores the list and entity caches on error", async () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
-		seedInfiniteChats(queryClient, [makeChat(chatId, { pin_order: 3 })]);
-		queryClient.setQueryData(
-			chatEntityKey(chatId),
-			makeChat(chatId, { pin_order: 3 }),
-		);
-		const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+		const chat = makeChat(chatId, { pin_order: 3, project_id: "project-1" });
+		seedInfiniteChats(queryClient, [chat]);
+		queryClient.setQueryData(projectChatsKey("project-1"), {
+			pages: [[chat]],
+			pageParams: [0],
+		});
+		queryClient.setQueryData(chatEntityKey(chatId), chat);
 
 		const mutation = unpinChat(queryClient);
 		const context = await mutation.onMutate(chatId);
-
-		// Verify optimistic update.
 		expect(readInfiniteChats(queryClient)?.[0].pin_order).toBe(0);
-		expect(
-			queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chatId))?.pin_order,
-		).toBe(0);
 
-		// Roll back.
+		// Restored without a refetch, which can fail too.
 		mutation.onError(new Error("server error"), chatId, context);
 
-		// The chats list is rolled back via invalidation.
-		expect(invalidateSpy).toHaveBeenCalledWith(
-			expect.objectContaining({ queryKey: chatListFamilyKey }),
-		);
-		// The individual chat cache is restored directly.
+		expect(readInfiniteChats(queryClient)?.[0].pin_order).toBe(3);
+		expect(
+			queryClient.getQueryData<InfiniteData>(projectChatsKey("project-1"))
+				?.pages[0][0].pin_order,
+		).toBe(3);
 		expect(
 			queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chatId))?.pin_order,
 		).toBe(3);
@@ -1260,8 +1816,75 @@ describe("chat cost query factories", () => {
 			"tree",
 			chatId,
 		]);
-		await query.queryFn();
-		expect(API.experimental.getChatCost).toHaveBeenCalledWith(chatId);
+		await createTestQueryClient().fetchQuery(query);
+		expect(API.experimental.getChatCost).toHaveBeenCalledWith(
+			chatId,
+			expect.any(AbortSignal),
+		);
+	});
+});
+
+describe("chatAttachments", () => {
+	const mockEarlierAttachment: TypesGen.ChatAttachment = {
+		...MockChatAttachment,
+		message_id: 5,
+	};
+
+	it.each([
+		{
+			name: "seeds an earlier boundary from a later boundary's list",
+			chatId: "chat-1",
+			beforeId: 10,
+			seeded: true,
+		},
+		{
+			name: "fetches a boundary that no cached list covers",
+			chatId: "chat-1",
+			beforeId: 30,
+			seeded: false,
+		},
+		{
+			name: "fetches another chat's boundary",
+			chatId: "chat-2",
+			beforeId: 10,
+			seeded: false,
+		},
+	])("$name", ({ chatId, beforeId, seeded }) => {
+		vi.mocked(API.experimental.getChatAttachments).mockReturnValue(
+			new Promise(() => {}),
+		);
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(chatAttachmentsKey("chat-1", 20), {
+			attachments: [
+				{ ...MockChatAttachment, message_id: 15 },
+				mockEarlierAttachment,
+			],
+		});
+		const observer = new QueryObserver(
+			queryClient,
+			chatAttachments(queryClient, chatId, beforeId),
+		);
+		const unsubscribe = observer.subscribe(() => {});
+
+		expect(observer.getCurrentResult().data).toEqual(
+			seeded ? { attachments: [mockEarlierAttachment] } : undefined,
+		);
+		expect(API.experimental.getChatAttachments).toHaveBeenCalledTimes(
+			seeded ? 0 : 1,
+		);
+		unsubscribe();
+	});
+
+	it("requests nothing until a boundary exists", () => {
+		const queryClient = createTestQueryClient();
+		const observer = new QueryObserver(
+			queryClient,
+			chatAttachments(queryClient, "chat-1", undefined),
+		);
+		const unsubscribe = observer.subscribe(() => {});
+
+		expect(API.experimental.getChatAttachments).not.toHaveBeenCalled();
+		unsubscribe();
 	});
 });
 
@@ -1282,7 +1905,7 @@ describe("mutation invalidation scope", () => {
 			pageParams: [0],
 		});
 		queryClient.setQueryData(chatEntityKey(chatId), makeChat(chatId));
-		queryClient.setQueryData(chatMessagesKey(chatId), []);
+		queryClient.setQueryData(chatPromptsKey(chatId), []);
 		queryClient.setQueryData(chatDebugRunsKey(chatId), []);
 		queryClient.setQueryData(chatDiffContentsKey(chatId), { files: [] });
 	};
@@ -1309,9 +1932,8 @@ describe("mutation invalidation scope", () => {
 				`${label} should NOT be invalidated by createChatMessage`,
 			).not.toBe(true);
 		}
-		// The send path invalidates searches through
-		// useChatStore.upsertCacheMessages; doing it here too would
-		// double-invalidate every send.
+		// useChatStore invalidates searches when the stream delivers the
+		// sent message; doing it here too would double-invalidate every send.
 		expect(
 			queryClient.getQueryState(chatSearch({ q: "alpha" }).queryKey)
 				?.isInvalidated,
@@ -1319,7 +1941,7 @@ describe("mutation invalidation scope", () => {
 		).not.toBe(true);
 	});
 
-	it("createChatMessage invalidates debug runs and chat detail, not messages", async () => {
+	it("createChatMessage invalidates debug runs and chat detail", async () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
 		seedAllActiveQueries(queryClient, chatId);
@@ -1337,12 +1959,6 @@ describe("mutation invalidation scope", () => {
 			chatState?.isInvalidated,
 			"chatEntityKey should be invalidated",
 		).toBe(true);
-
-		const messagesState = queryClient.getQueryState(chatMessagesKey(chatId));
-		expect(
-			messagesState?.isInvalidated,
-			"chatMessagesKey should NOT be invalidated",
-		).not.toBe(true);
 	});
 
 	it("editChatMessage does not invalidate unrelated queries", async () => {
@@ -1364,7 +1980,7 @@ describe("mutation invalidation scope", () => {
 		}
 	});
 
-	it("editChatMessage invalidates chat detail and debug runs, not messages", async () => {
+	it("editChatMessage invalidates chat detail and debug runs", async () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
 		seedAllActiveQueries(queryClient, chatId);
@@ -1383,388 +1999,10 @@ describe("mutation invalidation scope", () => {
 			"chatEntityKey should be invalidated",
 		).toBe(true);
 
-		// Messages are NOT invalidated. The per-chat WebSocket handles
-		// post-edit message delivery, making REST invalidation
-		// unnecessary.
-		const messagesState = queryClient.getQueryState(chatMessagesKey(chatId));
-		expect(
-			messagesState?.isInvalidated,
-			"chatMessagesKey should not be invalidated",
-		).not.toBe(true);
-
 		expect(
 			queryClient.getQueryState(chatDebugRunsKey(chatId))?.isInvalidated,
 			"chatDebugRunsKey should be invalidated",
 		).toBe(true);
-	});
-
-	it("editChatMessage onError invalidates messages", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-		const messages = [3, 2, 1].map((id) => makeMsg(chatId, id));
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [{ messages, queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-		mutation.onError(
-			new Error("fail"),
-			{ messageId: 2, req: editReq },
-			{
-				previousData: {
-					pages: [{ messages, queued_messages: [], has_more: false }],
-					pageParams: [undefined],
-				},
-			},
-		);
-
-		await new Promise((r) => setTimeout(r, 0));
-
-		const messagesState = queryClient.getQueryState(chatMessagesKey(chatId));
-		expect(
-			messagesState?.isInvalidated,
-			"chatMessagesKey should be invalidated on error",
-		).toBe(true);
-	});
-
-	// Shared type for the infinite messages cache shape used by
-	// editChatMessage tests below.
-	type InfMessages = {
-		pages: TypesGen.ChatMessagesResponse[];
-		pageParams: (number | undefined)[];
-	};
-
-	const makeMsg = (chatId: string, id: number): TypesGen.ChatMessage => ({
-		id,
-		chat_id: chatId,
-		created_at: `2025-01-01T00:00:${String(id).padStart(2, "0")}Z`,
-		role: "user" as const,
-		content: [{ type: "text" as const, text: `msg ${id}` }],
-	});
-
-	const makeQueuedMessage = (
-		chatId: string,
-		id: number,
-	): TypesGen.ChatQueuedMessage => ({
-		id,
-		chat_id: chatId,
-		created_at: `2025-01-01T00:10:${String(id).padStart(2, "0")}Z`,
-		content: [{ type: "text" as const, text: `queued ${id}` }],
-	});
-
-	const editReq = {
-		content: [{ type: "text" as const, text: "edited" }],
-	};
-
-	const requireMessage = (
-		messages: readonly TypesGen.ChatMessage[],
-		messageId: number,
-	): TypesGen.ChatMessage => {
-		const message = messages.find((candidate) => candidate.id === messageId);
-		if (!message) {
-			throw new Error(`missing message ${messageId}`);
-		}
-		return message;
-	};
-
-	const buildOptimisticMessage = (message: TypesGen.ChatMessage) =>
-		buildOptimisticEditedMessage({
-			originalMessage: message,
-			requestContent: editReq.content,
-		});
-
-	it("editChatMessage writes the optimistic replacement into cache", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-		const messages = [5, 4, 3, 2, 1].map((id) => makeMsg(chatId, id));
-		const optimisticMessage = buildOptimisticMessage(
-			requireMessage(messages, 3),
-		);
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [{ messages, queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-		const context = await mutation.onMutate({
-			messageId: 3,
-			optimisticMessage,
-			req: editReq,
-		});
-
-		const data = queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId));
-		expect(data?.pages[0]?.messages.map((message) => message.id)).toEqual([
-			3, 2, 1,
-		]);
-		expect(data?.pages[0]?.messages[0]?.content).toEqual(
-			optimisticMessage.content,
-		);
-		expect(context?.previousData?.pages[0]?.messages).toHaveLength(5);
-	});
-
-	it("editChatMessage clears queued messages in cache during optimistic history edit", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-		const messages = [5, 4, 3, 2, 1].map((id) => makeMsg(chatId, id));
-		const optimisticMessage = buildOptimisticMessage(
-			requireMessage(messages, 3),
-		);
-		const queuedMessages = [makeQueuedMessage(chatId, 11)];
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [
-				{
-					messages,
-					queued_messages: queuedMessages,
-					has_more: false,
-				},
-			],
-			pageParams: [undefined],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-		await mutation.onMutate({
-			messageId: 3,
-			optimisticMessage,
-			req: editReq,
-		});
-
-		const data = queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId));
-		expect(data?.pages[0]?.queued_messages).toEqual([]);
-	});
-
-	it("editChatMessage restores cache on error", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-		const messages = [5, 4, 3, 2, 1].map((id) => makeMsg(chatId, id));
-		const optimisticMessage = buildOptimisticMessage(
-			requireMessage(messages, 3),
-		);
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [{ messages, queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-		const context = await mutation.onMutate({
-			messageId: 3,
-			optimisticMessage,
-			req: editReq,
-		});
-
-		expect(
-			queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId))?.pages[0]
-				?.messages,
-		).toHaveLength(3);
-
-		mutation.onError(
-			new Error("network failure"),
-			{ messageId: 3, optimisticMessage, req: editReq },
-			context,
-		);
-
-		const data = queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId));
-		expect(data?.pages[0]?.messages.map((message) => message.id)).toEqual([
-			5, 4, 3, 2, 1,
-		]);
-	});
-
-	it("editChatMessage preserves websocket-upserted newer messages on success", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-		const messages = [5, 4, 3, 2, 1].map((id) => makeMsg(chatId, id));
-		const optimisticMessage = buildOptimisticMessage(
-			requireMessage(messages, 3),
-		);
-		const responseMessage = {
-			...makeMsg(chatId, 9),
-			content: [{ type: "text" as const, text: "edited authoritative" }],
-		};
-		const websocketMessage = {
-			...makeMsg(chatId, 10),
-			content: [{ type: "text" as const, text: "assistant follow-up" }],
-			role: "assistant" as const,
-		};
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [{ messages, queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-		await mutation.onMutate({
-			messageId: 3,
-			optimisticMessage,
-			req: editReq,
-		});
-		queryClient.setQueryData<InfMessages | undefined>(
-			chatMessagesKey(chatId),
-			(current) => {
-				if (!current) {
-					return current;
-				}
-				return {
-					...current,
-					pages: [
-						{
-							...current.pages[0],
-							messages: [websocketMessage, ...current.pages[0].messages],
-						},
-						...current.pages.slice(1),
-					],
-				};
-			},
-		);
-		mutation.onSuccess(
-			{ message: responseMessage },
-			{ messageId: 3, optimisticMessage, req: editReq },
-		);
-
-		const data = queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId));
-		expect(data?.pages[0]?.messages.map((message) => message.id)).toEqual([
-			10, 9, 2, 1,
-		]);
-		expect(data?.pages[0]?.messages[1]?.content).toEqual(
-			responseMessage.content,
-		);
-	});
-
-	it("editChatMessage onMutate is a no-op when cache is empty", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-
-		const mutation = editChatMessage(queryClient, chatId);
-		const context = await mutation.onMutate({
-			messageId: 3,
-			req: editReq,
-		});
-
-		expect(context.previousData).toBeUndefined();
-		expect(queryClient.getQueryData(chatMessagesKey(chatId))).toBeUndefined();
-	});
-
-	it("editChatMessage onError handles undefined context gracefully", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-		const messages = [3, 2, 1].map((id) => makeMsg(chatId, id));
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [{ messages, queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-
-		// Pass undefined context. This simulates onMutate throwing before
-		// it could return a snapshot.
-		mutation.onError(
-			new Error("fail"),
-			{ messageId: 2, req: editReq },
-			undefined,
-		);
-
-		// Cache should be untouched: no crash, no corruption.
-		const data = queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId));
-		expect(data?.pages[0]?.messages.map((m) => m.id)).toEqual([3, 2, 1]);
-
-		await new Promise((r) => setTimeout(r, 0));
-		const messagesState = queryClient.getQueryState(chatMessagesKey(chatId));
-		expect(
-			messagesState?.isInvalidated,
-			"chatMessagesKey should be invalidated even without context",
-		).toBe(true);
-	});
-
-	it("editChatMessage onMutate updates the first page and preserves older pages", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-
-		// Page 0 (newest): IDs 10 to 6. Page 1 (older): IDs 5 to 1.
-		const page0 = [10, 9, 8, 7, 6].map((id) => makeMsg(chatId, id));
-		const page1 = [5, 4, 3, 2, 1].map((id) => makeMsg(chatId, id));
-		const optimisticMessage = buildOptimisticMessage(requireMessage(page0, 7));
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [
-				{ messages: page0, queued_messages: [], has_more: true },
-				{ messages: page1, queued_messages: [], has_more: false },
-			],
-			pageParams: [undefined, 6],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-		await mutation.onMutate({
-			messageId: 7,
-			optimisticMessage,
-			req: editReq,
-		});
-
-		const data = queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId));
-		expect(data?.pages[0]?.messages.map((message) => message.id)).toEqual([
-			7, 6,
-		]);
-		expect(data?.pages[1]?.messages.map((message) => message.id)).toEqual([
-			5, 4, 3, 2, 1,
-		]);
-	});
-
-	it("editChatMessage onMutate keeps the optimistic replacement when editing the first message", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-		const messages = [5, 4, 3, 2, 1].map((id) => makeMsg(chatId, id));
-		const optimisticMessage = buildOptimisticMessage(
-			requireMessage(messages, 1),
-		);
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [{ messages, queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-		await mutation.onMutate({
-			messageId: 1,
-			optimisticMessage,
-			req: editReq,
-		});
-
-		const data = queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId));
-		expect(data?.pages[0]?.messages.map((message) => message.id)).toEqual([1]);
-		expect(data?.pages[0]?.queued_messages).toEqual([]);
-		expect(data?.pages[0]?.has_more).toBe(false);
-	});
-
-	it("editChatMessage onMutate keeps earlier messages when editing the latest message", async () => {
-		const queryClient = createTestQueryClient();
-		const chatId = "chat-1";
-		const messages = [5, 4, 3, 2, 1].map((id) => makeMsg(chatId, id));
-		const optimisticMessage = buildOptimisticMessage(
-			requireMessage(messages, 5),
-		);
-
-		queryClient.setQueryData<InfMessages>(chatMessagesKey(chatId), {
-			pages: [{ messages, queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		});
-
-		const mutation = editChatMessage(queryClient, chatId);
-		await mutation.onMutate({
-			messageId: 5,
-			optimisticMessage,
-			req: editReq,
-		});
-
-		const data = queryClient.getQueryData<InfMessages>(chatMessagesKey(chatId));
-		expect(data?.pages[0]?.messages.map((message) => message.id)).toEqual([
-			5, 4, 3, 2, 1,
-		]);
-		expect(data?.pages[0]?.messages[0]?.content).toEqual(
-			optimisticMessage.content,
-		);
 	});
 
 	it("interruptChat invalidates debug runs without touching unrelated queries", async () => {
@@ -1834,7 +2072,7 @@ describe("mutation invalidation scope", () => {
 					key: chatListKey(toChatListParams()),
 				},
 				{ label: "chat detail", key: chatEntityKey(chatId) },
-				{ label: "messages", key: chatMessagesKey(chatId) },
+				{ label: "prompts", key: chatPromptsKey(chatId) },
 				...unrelatedKeys(chatId),
 			]) {
 				const state = queryClient.getQueryState(key);
@@ -1874,12 +2112,12 @@ describe("mutation invalidation scope", () => {
 			"chatEntityKey should NOT be invalidated",
 		).not.toBe(true);
 		expect(
-			queryClient.getQueryState(chatMessagesKey(chatId))?.isInvalidated,
-			"chatMessagesKey should NOT be invalidated",
+			queryClient.getQueryState(chatPromptsKey(chatId))?.isInvalidated,
+			"chatPromptsKey should NOT be invalidated",
 		).not.toBe(true);
 	});
 
-	it("deleteChatQueuedMessage invalidates only chat detail and messages", async () => {
+	it("deleteChatQueuedMessage invalidates only chat detail", async () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
 		seedAllActiveQueries(queryClient, chatId);
@@ -1887,15 +2125,14 @@ describe("mutation invalidation scope", () => {
 		const mutation = deleteChatQueuedMessage(queryClient, chatId);
 		await mutation.onSuccess();
 
-		// These two should be invalidated (exact match).
 		expect(
 			queryClient.getQueryState(chatEntityKey(chatId))?.isInvalidated,
 			"chatEntityKey should be invalidated",
 		).toBe(true);
 		expect(
-			queryClient.getQueryState(chatMessagesKey(chatId))?.isInvalidated,
-			"chatMessagesKey should be invalidated",
-		).toBe(true);
+			queryClient.getQueryState(chatPromptsKey(chatId))?.isInvalidated,
+			"chatPromptsKey should not be invalidated",
+		).toBe(false);
 
 		// Unrelated queries should NOT be touched.
 		for (const { label, key } of unrelatedKeys(chatId)) {
@@ -2049,14 +2286,37 @@ describe("mutation invalidation scope", () => {
 	});
 });
 
+describe("deleteChatQueuedMessage", () => {
+	it("treats a missing row as deleted", async () => {
+		vi.mocked(API.experimental.deleteChatQueuedMessage).mockRejectedValue(
+			MockChatQueuedMessageNotFoundError,
+		);
+		const mutation = deleteChatQueuedMessage(createTestQueryClient(), "chat-1");
+
+		await expect(mutation.mutationFn(7)).resolves.toBeUndefined();
+	});
+
+	it("rethrows other errors", async () => {
+		const serverError = mockApiError({ message: "Internal error." });
+		vi.mocked(API.experimental.deleteChatQueuedMessage).mockRejectedValue(
+			serverError,
+		);
+		const mutation = deleteChatQueuedMessage(createTestQueryClient(), "chat-1");
+
+		await expect(mutation.mutationFn(7)).rejects.toBe(serverError);
+	});
+});
+
 describe("chatListKey shape", () => {
 	it("places the params object one slot after the list family prefix", () => {
 		const key = chatListKey(toChatListParams({ archived: true }));
 		expect(key.length).toBe(chatListFamilyKey.length + 1);
 		expect(key[chatListFamilyKey.length]).toEqual({
 			archived: true,
+			excludeOwnProjectChats: false,
 			prStatuses: [],
 			status: "all",
+			statuses: [],
 			sources: [],
 		});
 	});
@@ -2080,6 +2340,47 @@ describe("getChatListQueryString", () => {
 		).toBe(
 			"archived:false pr_status:draft,closed source:created_by_me,shared_with_me",
 		);
+		expect(
+			getChatListQueryString(toChatListParams({ prStatuses: ["none"] })),
+		).toBe("archived:false pr_status:none");
+		expect(
+			getChatListQueryString(
+				toChatListParams({
+					statuses: ["running", "requires_action"],
+				}),
+			),
+		).toBe("archived:false status:requires_action,running,interrupting");
+		expect(
+			getChatListQueryString(
+				toChatListParams({
+					chatStatus: "unread",
+					statuses: ["running", "requires_action"],
+				}),
+			),
+		).toBe(
+			"archived:false has_unread:true status:requires_action,running,interrupting",
+		);
+		expect(
+			getChatListQueryString(
+				toChatListParams({
+					statuses: ["paused", "waiting"],
+				}),
+			),
+		).toBe("archived:false status:waiting,paused");
+		expect(
+			getChatListQueryString(
+				toChatListParams({
+					statuses: [
+						"requires_action",
+						"error",
+						"running",
+						"interrupting",
+						"waiting",
+						"paused",
+					],
+				}),
+			),
+		).toBe("archived:false");
 	});
 });
 
@@ -2102,115 +2403,92 @@ describe("chatsByWorkspace", () => {
 	it("fetches with the sorted, deduplicated workspace IDs", async () => {
 		const getChatsByWorkspace = vi.mocked(API.experimental.getChatsByWorkspace);
 		getChatsByWorkspace.mockResolvedValue({});
-		await chatsByWorkspace(["ws-b", "ws-a", "ws-b"]).queryFn();
-		expect(getChatsByWorkspace).toHaveBeenCalledWith(["ws-a", "ws-b"]);
+		await createTestQueryClient().fetchQuery(
+			chatsByWorkspace(["ws-b", "ws-a", "ws-b"]),
+		);
+		expect(getChatsByWorkspace).toHaveBeenCalledWith(
+			["ws-a", "ws-b"],
+			expect.any(AbortSignal),
+		);
 	});
 });
 
 describe("infiniteChats", () => {
 	const PAGE_LIMIT = 50;
 
-	describe("getNextPageParam", () => {
-		it("returns undefined when lastPage has fewer items than the limit", () => {
-			const { getNextPageParam } = infiniteChats();
-			const lastPage = Array.from({ length: PAGE_LIMIT - 1 }, (_, i) =>
-				makeChat(`chat-${i}`),
-			);
-			expect(getNextPageParam(lastPage, [lastPage])).toBeUndefined();
+	it("requests the next page only after a full page", async () => {
+		const fullPage = Array.from({ length: PAGE_LIMIT }, (_, i) =>
+			makeChat(`chat-${i}`),
+		);
+		const getChats = vi
+			.mocked(API.experimental.getChats)
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce(fullPage.slice(1));
+
+		await createTestQueryClient().fetchInfiniteQuery({
+			...infiniteChats(),
+			pages: 4,
 		});
 
-		it("returns pages.length + 1 when lastPage has exactly the limit", () => {
-			const { getNextPageParam } = infiniteChats();
-			const lastPage = Array.from({ length: PAGE_LIMIT }, (_, i) =>
-				makeChat(`chat-${i}`),
-			);
-			const pages = [lastPage];
-			expect(getNextPageParam(lastPage, pages)).toBe(pages.length + 1);
-		});
+		expect(getChats).toHaveBeenCalledTimes(3);
+		expect(getChats).toHaveBeenNthCalledWith(
+			1,
+			{ limit: PAGE_LIMIT, offset: 0, q: "archived:false" },
+			expect.any(AbortSignal),
+		);
+		expect(getChats).toHaveBeenNthCalledWith(
+			2,
+			{ limit: PAGE_LIMIT, offset: PAGE_LIMIT, q: "archived:false" },
+			expect.any(AbortSignal),
+		);
+		expect(getChats).toHaveBeenNthCalledWith(
+			3,
+			{ limit: PAGE_LIMIT, offset: PAGE_LIMIT * 2, q: "archived:false" },
+			expect.any(AbortSignal),
+		);
 	});
 
-	describe("queryFn", () => {
-		it("computes offset 0 for pageParam 0", async () => {
-			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
-			const { queryFn } = infiniteChats();
-			await queryFn({ pageParam: 0 });
-			expect(API.experimental.getChats).toHaveBeenCalledWith({
-				limit: PAGE_LIMIT,
-				offset: 0,
-				q: "archived:false",
-			});
-		});
+	it("builds q from archived, prStatuses, chatStatus, and sources", async () => {
+		vi.mocked(API.experimental.getChats).mockResolvedValue([]);
 
-		it("computes offset 0 for pageParam <= 0", async () => {
-			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
-			const { queryFn } = infiniteChats();
-			await queryFn({ pageParam: -1 });
-			expect(API.experimental.getChats).toHaveBeenCalledWith({
-				limit: PAGE_LIMIT,
-				offset: 0,
-				q: "archived:false",
-			});
-		});
-
-		it("computes correct offset for subsequent pages", async () => {
-			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
-			const { queryFn } = infiniteChats();
-
-			await queryFn({ pageParam: 2 });
-			expect(API.experimental.getChats).toHaveBeenCalledWith({
-				limit: PAGE_LIMIT,
-				offset: PAGE_LIMIT,
-				q: "archived:false",
-			});
-
-			await queryFn({ pageParam: 3 });
-			expect(API.experimental.getChats).toHaveBeenCalledWith({
-				limit: PAGE_LIMIT,
-				offset: PAGE_LIMIT * 2,
-				q: "archived:false",
-			});
-		});
-
-		it("builds q from archived, prStatuses, chatStatus, and sources", async () => {
-			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
-			const { queryFn } = infiniteChats({
+		await createTestQueryClient().fetchInfiniteQuery(
+			infiniteChats({
 				archived: true,
 				prStatuses: ["draft", "open", "merged"],
 				chatStatus: "unread",
 				sources: ["created_by_me", "shared_with_me"],
-			});
+			}),
+		);
 
-			await queryFn({ pageParam: 0 });
-
-			expect(API.experimental.getChats).toHaveBeenCalledWith({
+		expect(API.experimental.getChats).toHaveBeenCalledWith(
+			{
 				limit: PAGE_LIMIT,
 				offset: 0,
 				q: "archived:true pr_status:draft,open,merged has_unread:true source:created_by_me,shared_with_me",
-			});
-		});
+			},
+			expect.any(AbortSignal),
+		);
+	});
 
-		it("builds q for read chat status", async () => {
-			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
-			const { queryFn } = infiniteChats({
+	it("builds q for read chat status", async () => {
+		vi.mocked(API.experimental.getChats).mockResolvedValue([]);
+
+		await createTestQueryClient().fetchInfiniteQuery(
+			infiniteChats({
 				archived: false,
 				chatStatus: "read",
-			});
+			}),
+		);
 
-			await queryFn({ pageParam: 0 });
-
-			expect(API.experimental.getChats).toHaveBeenCalledWith({
+		expect(API.experimental.getChats).toHaveBeenCalledWith(
+			{
 				limit: PAGE_LIMIT,
 				offset: 0,
 				q: "archived:false has_unread:false",
-			});
-		});
-
-		it("throws when pageParam is not a number", () => {
-			const { queryFn } = infiniteChats();
-			expect(() => queryFn({ pageParam: "bad" })).toThrow(
-				"pageParam must be a number",
-			);
-		});
+			},
+			expect.any(AbortSignal),
+		);
 	});
 });
 
@@ -2227,10 +2505,26 @@ describe("chatSearch", () => {
 			{ q: "title:fix" },
 		]);
 		await queryClient.fetchQuery(query);
-		expect(API.experimental.getChats).toHaveBeenCalledWith({
-			limit: 50,
-			q: "title:fix",
+		expect(API.experimental.getChats).toHaveBeenCalledWith(
+			{ limit: 50, q: "title:fix" },
+			expect.any(AbortSignal),
+		);
+	});
+});
+
+describe("chatDiffContents", () => {
+	it("requests the diff of the chat", async () => {
+		vi.mocked(API.experimental.getChatDiffContents).mockResolvedValue({
+			chat_id: "chat-1",
 		});
+
+		await createTestQueryClient().fetchQuery(chatDiffContents("chat-1"));
+
+		expect(API.experimental.getChatDiffContents).toHaveBeenCalledWith(
+			"chat-1",
+			undefined,
+			expect.any(AbortSignal),
+		);
 	});
 });
 
@@ -2238,15 +2532,14 @@ describe("diff_status_change invalidation scope", () => {
 	// These tests verify the CORRECT invalidation pattern for
 	// diff_status_change WebSocket events. The handler should
 	// invalidate only the individual chat detail and diff-contents
-	// queries, NOT the chat list (sidebar) or messages.
+	// queries, NOT the chat list (sidebar).
 
-	it("exact chatEntityKey invalidation does not cascade to messages or diff-contents", async () => {
+	it("exact chatEntityKey invalidation does not cascade to diff-contents", async () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
 
 		// Seed all the queries that are active on the /agents/:id page.
 		queryClient.setQueryData(chatEntityKey(chatId), makeChat(chatId));
-		queryClient.setQueryData(chatMessagesKey(chatId), []);
 		queryClient.setQueryData(chatDiffContentsKey(chatId), { files: [] });
 		queryClient.setQueryData(chatListKey(toChatListParams()), [
 			makeChat(chatId),
@@ -2262,12 +2555,6 @@ describe("diff_status_change invalidation scope", () => {
 			queryClient.getQueryState(chatEntityKey(chatId))?.isInvalidated,
 			"chatEntityKey should be invalidated",
 		).toBe(true);
-
-		// Messages should NOT be invalidated.
-		expect(
-			queryClient.getQueryState(chatMessagesKey(chatId))?.isInvalidated,
-			"chatMessagesKey should NOT be invalidated by exact chatEntityKey",
-		).not.toBe(true);
 
 		// Diff-contents should NOT be invalidated.
 		expect(
@@ -2287,7 +2574,7 @@ describe("diff_status_change invalidation scope", () => {
 		const chatId = "chat-1";
 
 		queryClient.setQueryData(chatEntityKey(chatId), makeChat(chatId));
-		queryClient.setQueryData(chatMessagesKey(chatId), []);
+		queryClient.setQueryData(chatPromptsKey(chatId), []);
 		queryClient.setQueryData(chatDiffContentsKey(chatId), { files: [] });
 
 		// This is what the OLD (broken) handler did, no exact: true.
@@ -2296,8 +2583,8 @@ describe("diff_status_change invalidation scope", () => {
 		});
 
 		expect(
-			queryClient.getQueryState(chatMessagesKey(chatId))?.isInvalidated,
-			"chatMessagesKey IS invalidated without exact: true (old bug)",
+			queryClient.getQueryState(chatPromptsKey(chatId))?.isInvalidated,
+			"chatPromptsKey IS invalidated without exact: true (old bug)",
 		).toBe(true);
 
 		expect(
@@ -2397,6 +2684,128 @@ describe("sidebar title race condition", () => {
 	});
 });
 
+describe("updateInfiniteChatsCache", () => {
+	it("updates project chat lists alongside the sidebar lists", () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-1";
+		queryClient.setQueryData(projectChatsKey("project-1"), {
+			pages: [[makeChat(chatId, { title: "original" })]],
+			pageParams: [0],
+		});
+
+		updateInfiniteChatsCache(queryClient, (chats) =>
+			chats.map((c) => (c.id === chatId ? { ...c, title: "renamed" } : c)),
+		);
+
+		expect(
+			queryClient.getQueryData<InfiniteData>(projectChatsKey("project-1"))
+				?.pages[0]?.[0]?.title,
+		).toBe("renamed");
+	});
+});
+
+describe("project chat list caches", () => {
+	const seedProjectChats = (
+		queryClient: QueryClient,
+		projectId: string,
+		chats: TypesGen.Chat[],
+	) => {
+		queryClient.setQueryData(projectChatsKey(projectId), {
+			pages: [chats],
+			pageParams: [0],
+		});
+	};
+	const readProjectChats = (queryClient: QueryClient, projectId: string) =>
+		queryClient
+			.getQueryData<InfiniteData>(projectChatsKey(projectId))
+			?.pages.flat();
+
+	it("drops a chat archived elsewhere from its project list", () => {
+		const queryClient = createTestQueryClient();
+		seedProjectChats(queryClient, "project-1", [
+			makeChat("chat-1"),
+			makeChat("chat-2"),
+		]);
+
+		applyChatArchiveStateToCaches(queryClient, "chat-1", true);
+
+		expect(
+			readProjectChats(queryClient, "project-1")?.map((c) => c.id),
+		).toEqual(["chat-2"]);
+	});
+
+	it("refetches only the new chat's project list instead of growing its first page", () => {
+		const queryClient = createTestQueryClient();
+		seedProjectChats(queryClient, "project-1", [makeChat("chat-1")]);
+		seedProjectChats(queryClient, "project-2", [makeChat("chat-2")]);
+
+		prependToInfiniteChatsCache(
+			queryClient,
+			makeChat("chat-3", { project_id: "project-1" }),
+		);
+
+		expect(
+			readProjectChats(queryClient, "project-1")?.map((c) => c.id),
+		).toEqual(["chat-1"]);
+		expect(
+			queryClient.getQueryState(projectChatsKey("project-1"))?.isInvalidated,
+		).toBe(true);
+		expect(
+			queryClient.getQueryState(projectChatsKey("project-2"))?.isInvalidated,
+		).toBe(false);
+	});
+
+	it("keeps an archived chat in an archived folder list and drops it from an active one", () => {
+		const queryClient = createTestQueryClient();
+		const activeKey = projectFolderChatsKey("project-1", toChatListParams());
+		const archivedKey = projectFolderChatsKey(
+			"project-1",
+			toChatListParams({ archived: true }),
+		);
+		for (const key of [activeKey, archivedKey]) {
+			queryClient.setQueryData(key, {
+				pages: [[makeChat("chat-1")]],
+				pageParams: [0],
+			});
+		}
+
+		applyChatArchiveStateToCaches(queryClient, "chat-1", true);
+
+		expect(
+			queryClient.getQueryData<InfiniteData>(activeKey)?.pages.flat(),
+		).toEqual([]);
+		expect(
+			queryClient
+				.getQueryData<InfiniteData>(archivedKey)
+				?.pages.flat()
+				.map((chat) => chat.archived),
+		).toEqual([true]);
+	});
+
+	it("marks a chat read in a project list", async () => {
+		const queryClient = createTestQueryClient();
+		seedProjectChats(queryClient, "project-1", [
+			makeChat("chat-1", { has_unread: true }),
+		]);
+
+		await markChatRead(queryClient).onMutate("chat-1");
+
+		expect(readProjectChats(queryClient, "project-1")?.[0].has_unread).toBe(
+			false,
+		);
+	});
+
+	it("finds a chat that is only cached in a project list", () => {
+		const queryClient = createTestQueryClient();
+		seedInfiniteChats(queryClient, [makeChat("chat-1")]);
+		seedProjectChats(queryClient, "project-1", [
+			makeChat("chat-2", { status: "running" }),
+		]);
+
+		expect(findChatInListCaches(queryClient, "chat-2")?.status).toBe("running");
+	});
+});
+
 describe("cancelChatListRefetches", () => {
 	it("cancels a regular refetch", async () => {
 		const queryClient = createTestQueryClient();
@@ -2430,6 +2839,38 @@ describe("cancelChatListRefetches", () => {
 			(c) => c.id === chatId,
 		)?.title;
 		expect(title).toBe("original");
+	});
+
+	it("cancels a project chat list refetch", async () => {
+		const queryClient = createTestQueryClient();
+		const chatId = "chat-1";
+		const projectKey = projectChatsKey("project-1");
+		queryClient.setQueryData(projectKey, {
+			pages: [[makeChat(chatId, { title: "original" })]],
+			pageParams: [0],
+		});
+
+		const fetchDone = queryClient.prefetchQuery({
+			queryKey: projectKey,
+			queryFn: () =>
+				new Promise<InfiniteData>((resolve) => {
+					setTimeout(
+						() =>
+							resolve({
+								pages: [[makeChat(chatId, { title: "stale" })]],
+								pageParams: [0],
+							}),
+						50,
+					);
+				}),
+		});
+
+		await cancelChatListRefetches(queryClient);
+		await fetchDone;
+
+		expect(
+			queryClient.getQueryData<InfiniteData>(projectKey)?.pages[0]?.[0]?.title,
+		).toBe("original");
 	});
 
 	it("does not cancel a fetchNextPage fetch", async () => {
@@ -2694,6 +3135,19 @@ describe("updateChildInParentCache", () => {
 });
 
 describe("mergeWatchedChatSummary", () => {
+	const mockDiffStatusRef: TypesGen.ChatDiffStatus = {
+		chat_id: "chat-1",
+		remote_origin: "https://github.com/o/r.git",
+		git_branch: "feature-a",
+		pull_request_state: "open",
+		pull_request_title: "A",
+		pull_request_draft: false,
+		changes_requested: false,
+		additions: 1,
+		deletions: 0,
+		changed_files: 1,
+	};
+
 	it("applies context_dirty flags while preserving the pinned resource list", () => {
 		const cachedChat = makeChat("chat-1", {
 			updated_at: "2025-01-01T00:00:00.000Z",
@@ -3017,48 +3471,199 @@ describe("mergeWatchedChatSummary", () => {
 		});
 	});
 
-	it("merges fresh title updates without clobbering a newer status snapshot", () => {
+	it.each<{
+		name: string;
+		cached?: Partial<TypesGen.Chat>;
+		watched: Partial<TypesGen.Chat>;
+		titleFrom: "watched" | "cached";
+	}>([
+		{
+			name: "applies a newer title even when updated_at is newer",
+			watched: {
+				title: "After",
+				title_updated_at: "2025-01-01T00:00:01.000Z",
+				updated_at: "2025-01-01T00:05:00.000Z",
+			},
+			titleFrom: "watched",
+		},
+		{
+			name: "applies a newer title even when updated_at is older",
+			watched: {
+				title: "After",
+				title_updated_at: "2025-01-01T00:00:01.000Z",
+				updated_at: "2024-12-31T00:00:00.000Z",
+			},
+			titleFrom: "watched",
+		},
+		{
+			name: "applies a newer title whose text is unchanged",
+			watched: {
+				title: "Before",
+				title_updated_at: "2025-01-01T00:00:01.000Z",
+			},
+			titleFrom: "watched",
+		},
+		{
+			name: "ignores an older title",
+			watched: {
+				title: "After",
+				title_updated_at: "2024-12-31T23:59:59.000Z",
+			},
+			titleFrom: "cached",
+		},
+		{
+			name: "ignores a title with the same title_updated_at",
+			watched: {
+				title: "After",
+				title_updated_at: "2025-01-01T00:00:00.000Z",
+			},
+			titleFrom: "cached",
+		},
+		{
+			name: "applies a title written one microsecond later",
+			cached: { title_updated_at: "2025-01-01T00:00:00.000001Z" },
+			watched: {
+				title: "After",
+				title_updated_at: "2025-01-01T00:00:00.000002Z",
+			},
+			titleFrom: "watched",
+		},
+		{
+			name: "applies a title when the cached chat has no title_updated_at",
+			cached: { title_updated_at: undefined },
+			watched: {
+				title: "After",
+				title_updated_at: "2024-12-31T23:59:59.000Z",
+			},
+			titleFrom: "watched",
+		},
+		{
+			name: "applies a title event that has no title_updated_at",
+			watched: { title: "After", title_updated_at: undefined },
+			titleFrom: "watched",
+		},
+	])("$name", ({ cached, watched, titleFrom }) => {
 		const cachedChat = makeChat("chat-1", {
 			status: "running",
-			title: "Fresh title",
+			title: "Before",
+			title_source: "user",
+			title_updated_at: "2025-01-01T00:00:00.000Z",
 			updated_at: "2025-01-01T00:00:00.000Z",
+			...cached,
 		});
 		const watchedChat = makeChat("chat-1", {
 			status: "waiting",
-			title: "Updated title",
-			updated_at: "2025-01-01T00:05:00.000Z",
+			title_source: "generated",
+			...watched,
+		});
+		const rows = { watched: watchedChat, cached: cachedChat };
+
+		const merged = mergeWatchedChatSummary(cachedChat, watchedChat, {
+			eventKind: "title_change",
+		});
+
+		expect(merged).toMatchObject({
+			title: rows[titleFrom].title,
+			title_source: rows[titleFrom].title_source,
+			title_updated_at: rows[titleFrom].title_updated_at,
+			status: cachedChat.status,
+			updated_at: cachedChat.updated_at,
+		});
+		if (titleFrom === "cached") {
+			expect(merged).toBe(cachedChat);
+		}
+	});
+
+	it("changes only the title fields from a title event", () => {
+		const cachedChat = makeChat("chat-1", {
+			status: "running",
+			last_model_config_id: "model-a",
+			updated_at: "2025-01-01T00:00:01.000Z",
+		});
+		const titleEvent = makeChat("chat-1", {
+			status: "waiting",
+			last_model_config_id: "model-b",
+			title: "New title",
+			title_updated_at: "2025-01-01T00:00:03.000Z",
+			updated_at: "2025-01-01T00:00:03.000Z",
+		});
+		const delayedStatus = makeChat("chat-1", {
+			status: "waiting",
+			updated_at: "2025-01-01T00:00:02.000Z",
+		});
+
+		const afterTitle = mergeWatchedChatSummary(cachedChat, titleEvent, {
+			eventKind: "title_change",
+		});
+		expect(afterTitle).toMatchObject({
+			status: "running",
+			last_model_config_id: "model-a",
+			title: "New title",
+			updated_at: "2025-01-01T00:00:01.000Z",
 		});
 
 		expect(
-			mergeWatchedChatSummary(cachedChat, watchedChat, {
-				eventKind: "title_change",
+			mergeWatchedChatSummary(afterTitle, delayedStatus, {
+				eventKind: "status_change",
 			}),
 		).toMatchObject({
-			status: "running",
-			title: "Updated title",
+			status: "waiting",
+			updated_at: "2025-01-01T00:00:02.000Z",
 		});
 	});
 
-	it("merges title updates even when chat updated_at is older", () => {
+	it("takes project_id only from project_change events", () => {
 		const cachedChat = makeChat("chat-1", {
-			status: "running",
-			title: "Fresh title",
-			updated_at: "2025-01-01T00:10:00.000Z",
+			project_id: "project-a",
+			updated_at: "2025-01-01T00:00:00.000Z",
 		});
-		const watchedChat = makeChat("chat-1", {
-			status: "waiting",
-			title: "Newer generated title",
-			updated_at: "2025-01-01T00:05:00.000Z",
+		// A move does not change updated_at.
+		const moved = mergeWatchedChatSummary(
+			cachedChat,
+			makeChat("chat-1", {
+				project_id: "project-b",
+				updated_at: "2025-01-01T00:00:00.000Z",
+			}),
+			{ eventKind: "project_change" },
+		);
+		expect(moved.project_id).toBe("project-b");
+
+		const delayedStatus = makeChat("chat-1", {
+			project_id: "project-a",
+			status: "running",
+			updated_at: "2025-01-01T00:00:00.000Z",
+		});
+		expect(
+			mergeWatchedChatSummary(moved, delayedStatus, {
+				eventKind: "status_change",
+			}),
+		).toMatchObject({ project_id: "project-b", status: "running" });
+	});
+
+	it("does not let an older summary row revert fields a newer event set", () => {
+		const cachedChat = makeChat("chat-1", {
+			last_model_config_id: "model-a",
+			updated_at: "2025-01-01T00:00:00.000Z",
+		});
+		const newerSummary = makeChat("chat-1", {
+			last_model_config_id: "model-b",
+			updated_at: "2025-01-01T00:00:02.000Z",
+		});
+		const olderSummary = makeChat("chat-1", {
+			last_model_config_id: "model-a",
+			updated_at: "2025-01-01T00:00:01.000Z",
 		});
 
+		const afterNewer = mergeWatchedChatSummary(cachedChat, newerSummary, {
+			eventKind: "chat_summary_change",
+		});
 		expect(
-			mergeWatchedChatSummary(cachedChat, watchedChat, {
-				eventKind: "title_change",
+			mergeWatchedChatSummary(afterNewer, olderSummary, {
+				eventKind: "summary_change",
 			}),
 		).toMatchObject({
-			status: "running",
-			title: "Newer generated title",
-			updated_at: "2025-01-01T00:10:00.000Z",
+			last_model_config_id: "model-b",
+			updated_at: "2025-01-01T00:00:02.000Z",
 		});
 	});
 
@@ -3092,7 +3697,7 @@ describe("mergeWatchedChatSummary", () => {
 		const cachedChat = makeChat("chat-1", {
 			status: "running",
 			title: "Fresh title",
-			diff_status: cachedDiffStatus,
+			diff_statuses: [cachedDiffStatus],
 			updated_at: "2025-01-01T00:00:00.000Z",
 		});
 		const watchedChat = makeChat("chat-1", {
@@ -3105,10 +3710,15 @@ describe("mergeWatchedChatSummary", () => {
 		expect(
 			mergeWatchedChatSummary(cachedChat, watchedChat, {
 				eventKind: "diff_status_change",
+				changedDiffStatus: {
+					ref: { remote_origin: "", git_branch: "" },
+					status: watchedDiffStatus,
+				},
 			}),
 		).toMatchObject({
 			status: "running",
 			title: "Fresh title",
+			diff_statuses: [watchedDiffStatus],
 			diff_status: watchedDiffStatus,
 		});
 	});
@@ -3143,7 +3753,7 @@ describe("mergeWatchedChatSummary", () => {
 		const cachedChat = makeChat("chat-1", {
 			status: "running",
 			title: "Fresh title",
-			diff_status: cachedDiffStatus,
+			diff_statuses: [cachedDiffStatus],
 			updated_at: "2025-01-01T00:10:00.000Z",
 		});
 		const watchedChat = makeChat("chat-1", {
@@ -3156,11 +3766,15 @@ describe("mergeWatchedChatSummary", () => {
 		expect(
 			mergeWatchedChatSummary(cachedChat, watchedChat, {
 				eventKind: "diff_status_change",
+				changedDiffStatus: {
+					ref: { remote_origin: "", git_branch: "" },
+					status: watchedDiffStatus,
+				},
 			}),
 		).toMatchObject({
 			status: "running",
 			title: "Fresh title",
-			diff_status: watchedDiffStatus,
+			diff_statuses: [watchedDiffStatus],
 			updated_at: "2025-01-01T00:10:00.000Z",
 		});
 	});
@@ -3169,6 +3783,8 @@ describe("mergeWatchedChatSummary", () => {
 		{ field: "base_branch", to: "release" },
 		{ field: "head_branch", to: "feature-renamed" },
 		{ field: "reviewer_count", to: 2 },
+		{ field: "author_login", to: "new-author" },
+		{ field: "author_avatar_url", to: "https://example.com/a.png" },
 	])("adopts diff status when only $field changes", ({ field, to }) => {
 		const cachedDiffStatus = {
 			chat_id: "chat-1",
@@ -3191,7 +3807,7 @@ describe("mergeWatchedChatSummary", () => {
 			[field]: to,
 		};
 		const cachedChat = makeChat("chat-1", {
-			diff_status: cachedDiffStatus,
+			diff_statuses: [cachedDiffStatus],
 		});
 		const watchedChat = makeChat("chat-1", {
 			diff_status: watchedDiffStatus,
@@ -3199,9 +3815,255 @@ describe("mergeWatchedChatSummary", () => {
 
 		const merged = mergeWatchedChatSummary(cachedChat, watchedChat, {
 			eventKind: "diff_status_change",
+			changedDiffStatus: {
+				ref: { remote_origin: "", git_branch: "" },
+				status: watchedDiffStatus,
+			},
 		});
 
-		expect(merged.diff_status).toBe(watchedDiffStatus);
+		expect(merged.diff_statuses).toEqual([watchedDiffStatus]);
+	});
+
+	it("merges a changed ref into diff_statuses without dropping other refs", () => {
+		const refA = {
+			chat_id: "chat-1",
+			remote_origin: "https://github.com/o/r.git",
+			git_branch: "feature-a",
+			url: "https://github.com/o/r/pull/1",
+			pull_request_state: "open",
+			pull_request_title: "A",
+			pull_request_draft: false,
+			changes_requested: false,
+			additions: 1,
+			deletions: 0,
+			changed_files: 1,
+		};
+		const refB = {
+			chat_id: "chat-1",
+			remote_origin: "https://github.com/o/r.git",
+			git_branch: "feature-b",
+			url: "https://github.com/o/r/pull/2",
+			pull_request_state: "merged",
+			pull_request_title: "B",
+			pull_request_draft: false,
+			changes_requested: false,
+			additions: 2,
+			deletions: 1,
+			changed_files: 2,
+		};
+		const refBUpdated = {
+			...refB,
+			additions: 7,
+		};
+		const cachedChat = makeChat("chat-1", {
+			diff_statuses: [refA, refB],
+			diff_status: refA,
+		});
+		const watchedChat = makeChat("chat-1", {
+			diff_status: refBUpdated,
+		});
+
+		const merged = mergeWatchedChatSummary(cachedChat, watchedChat, {
+			eventKind: "diff_status_change",
+			changedDiffStatus: {
+				ref: {
+					remote_origin: "https://github.com/o/r.git",
+					git_branch: "feature-b",
+				},
+				status: refBUpdated,
+			},
+		});
+
+		expect(merged.diff_statuses).toEqual([refA, refBUpdated]);
+		expect(merged.diff_status).toEqual(refBUpdated);
+	});
+
+	it("adopts the embedded primary when the cache missed its row", () => {
+		const cachedRef = { ...mockDiffStatusRef, git_branch: "feature-a" };
+		const refreshedRef = {
+			...mockDiffStatusRef,
+			git_branch: "feature-b",
+			additions: 2,
+		};
+		// The server's primary row was never cached, but every event
+		// embeds it as diff_status.
+		const primaryRef = {
+			...mockDiffStatusRef,
+			git_branch: "feature-newest",
+			additions: 3,
+		};
+		const cachedChat = makeChat("chat-1", {
+			diff_statuses: [cachedRef],
+		});
+		const watchedChat = makeChat("chat-1", {
+			diff_status: primaryRef,
+		});
+
+		const merged = mergeWatchedChatSummary(cachedChat, watchedChat, {
+			eventKind: "diff_status_change",
+			changedDiffStatus: {
+				ref: {
+					remote_origin: "https://github.com/o/r.git",
+					git_branch: "feature-b",
+				},
+				status: refreshedRef,
+			},
+		});
+
+		expect(merged.diff_statuses).toEqual([cachedRef, refreshedRef, primaryRef]);
+		expect(merged.diff_status).toEqual(primaryRef);
+	});
+
+	it("keeps the cached primary row over the embedded snapshot", () => {
+		const cachedRef = {
+			...mockDiffStatusRef,
+			git_branch: "feature-a",
+			additions: 9,
+		};
+		const refreshedRef = {
+			...mockDiffStatusRef,
+			git_branch: "feature-b",
+			additions: 2,
+		};
+		// An older snapshot of the primary, delivered late.
+		const stalePrimary = {
+			...mockDiffStatusRef,
+			git_branch: "feature-a",
+			additions: 1,
+		};
+		const cachedChat = makeChat("chat-1", {
+			diff_statuses: [cachedRef],
+		});
+		const watchedChat = makeChat("chat-1", {
+			diff_status: stalePrimary,
+		});
+
+		const merged = mergeWatchedChatSummary(cachedChat, watchedChat, {
+			eventKind: "diff_status_change",
+			changedDiffStatus: {
+				ref: {
+					remote_origin: "https://github.com/o/r.git",
+					git_branch: "feature-b",
+				},
+				status: refreshedRef,
+			},
+		});
+
+		expect(merged.diff_statuses?.[0]?.additions).toBe(9);
+		expect(merged.diff_status?.additions).toBe(9);
+	});
+
+	it("adopts the primary from an empty cache", () => {
+		// A chat loaded before its first push has no cached rows;
+		// a later refresh event for an older ref still embeds the
+		// server's primary.
+		const changedRef = {
+			...mockDiffStatusRef,
+			git_branch: "feature-old",
+			additions: 1,
+		};
+		const primaryRef = {
+			...mockDiffStatusRef,
+			git_branch: "feature-new",
+			additions: 2,
+		};
+		const cachedChat = makeChat("chat-1", {
+			diff_statuses: undefined,
+		});
+		const watchedChat = makeChat("chat-1", {
+			diff_status: primaryRef,
+		});
+
+		const merged = mergeWatchedChatSummary(cachedChat, watchedChat, {
+			eventKind: "diff_status_change",
+			changedDiffStatus: {
+				ref: {
+					remote_origin: "https://github.com/o/r.git",
+					git_branch: "feature-old",
+				},
+				status: changedRef,
+			},
+		});
+
+		expect(merged.diff_statuses).toEqual([changedRef, primaryRef]);
+		expect(merged.diff_status).toEqual(primaryRef);
+	});
+
+	it("removes the changed ref when the server sends a tombstone", () => {
+		const refA = {
+			chat_id: "chat-1",
+			remote_origin: "https://github.com/o/r.git",
+			git_branch: "feature-a",
+			url: "https://github.com/o/r/pull/1",
+			pull_request_state: "open",
+			pull_request_title: "A",
+			pull_request_draft: false,
+			changes_requested: false,
+			additions: 1,
+			deletions: 0,
+			changed_files: 1,
+		};
+		const refB = {
+			chat_id: "chat-1",
+			remote_origin: "https://github.com/o/r.git",
+			git_branch: "feature-b",
+			url: "https://github.com/o/r/pull/2",
+			pull_request_state: "open",
+			pull_request_title: "B",
+			pull_request_draft: false,
+			changes_requested: false,
+			additions: 2,
+			deletions: 1,
+			changed_files: 2,
+		};
+		const cachedChat = makeChat("chat-1", {
+			diff_statuses: [refA, refB],
+		});
+		// A tombstone event carries only diff_status; the server omits
+		// diff_statuses from the payload.
+		const watchedChat = makeChat("chat-1", {
+			diff_statuses: undefined,
+			diff_status: refB,
+		});
+		const refATombstone = {
+			ref: {
+				remote_origin: "https://github.com/o/r.git",
+				git_branch: "feature-a",
+			},
+			// The server sends a zero-valued status when the ref has no
+			// row: only the required fields survive serialization.
+			status: {
+				chat_id: "chat-1",
+				pull_request_title: "",
+				pull_request_draft: false,
+				changes_requested: false,
+				additions: 0,
+				deletions: 0,
+				changed_files: 0,
+			},
+		};
+
+		const merged = mergeWatchedChatSummary(cachedChat, watchedChat, {
+			eventKind: "diff_status_change",
+			changedDiffStatus: refATombstone,
+		});
+
+		expect(merged.diff_statuses).toEqual([refB]);
+		expect(merged.diff_status).toEqual(refB);
+
+		// The embedded primary can name the removed ref when the
+		// tombstone races the report that moves the primary.
+		const primaryRemoved = mergeWatchedChatSummary(
+			cachedChat,
+			makeChat("chat-1", { diff_status: refA }),
+			{
+				eventKind: "diff_status_change",
+				changedDiffStatus: refATombstone,
+			},
+		);
+
+		expect(primaryRemoved.diff_statuses).toEqual([refB]);
+		expect(primaryRemoved.diff_status).toBeUndefined();
 	});
 
 	it("returns the cached chat when only refreshed_at/stale_at differ", () => {
@@ -3227,6 +4089,7 @@ describe("mergeWatchedChatSummary", () => {
 			stale_at: "2025-01-01T01:05:00.000Z",
 		};
 		const cachedChat = makeChat("chat-1", {
+			diff_statuses: [cachedDiffStatus],
 			diff_status: cachedDiffStatus,
 			updated_at: "2025-01-01T00:00:00.000Z",
 		});
@@ -3238,6 +4101,10 @@ describe("mergeWatchedChatSummary", () => {
 		expect(
 			mergeWatchedChatSummary(cachedChat, watchedChat, {
 				eventKind: "diff_status_change",
+				changedDiffStatus: {
+					ref: { remote_origin: "", git_branch: "" },
+					status: watchedDiffStatus,
+				},
 			}),
 		).toBe(cachedChat);
 	});
@@ -3555,7 +4422,7 @@ describe("semantic cache operations: exact invalidations", () => {
 	it("invalidateChatEntity touches only the detail entry", async () => {
 		const queryClient = createTestQueryClient();
 		queryClient.setQueryData(chatEntityKey("chat-1"), makeChat("chat-1"));
-		queryClient.setQueryData(chatMessagesKey("chat-1"), []);
+		queryClient.setQueryData(chatPromptsKey("chat-1"), []);
 		queryClient.setQueryData(chatEntityKey("chat-2"), makeChat("chat-2"));
 
 		await invalidateChatEntity(queryClient, "chat-1");
@@ -3564,8 +4431,8 @@ describe("semantic cache operations: exact invalidations", () => {
 			queryClient.getQueryState(chatEntityKey("chat-1"))?.isInvalidated,
 		).toBe(true);
 		expect(
-			queryClient.getQueryState(chatMessagesKey("chat-1"))?.isInvalidated,
-			"messages entry should NOT be invalidated",
+			queryClient.getQueryState(chatPromptsKey("chat-1"))?.isInvalidated,
+			"prompts entry should NOT be invalidated",
 		).not.toBe(true);
 		expect(
 			queryClient.getQueryState(chatEntityKey("chat-2"))?.isInvalidated,
@@ -3598,22 +4465,6 @@ describe("semantic cache operations: exact invalidations", () => {
 
 		expect(
 			queryClient.getQueryState(chatPromptsKey("chat-1"))?.isInvalidated,
-		).toBe(true);
-		expect(
-			queryClient.getQueryState(chatEntityKey("chat-1"))?.isInvalidated,
-			"detail entry should NOT be invalidated",
-		).not.toBe(true);
-	});
-
-	it("invalidateChatMessages touches only the messages entry", async () => {
-		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(chatMessagesKey("chat-1"), []);
-		queryClient.setQueryData(chatEntityKey("chat-1"), makeChat("chat-1"));
-
-		await invalidateChatMessages(queryClient, "chat-1");
-
-		expect(
-			queryClient.getQueryState(chatMessagesKey("chat-1"))?.isInvalidated,
 		).toBe(true);
 		expect(
 			queryClient.getQueryState(chatEntityKey("chat-1"))?.isInvalidated,
@@ -3705,7 +4556,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 		).not.toBe(true);
 	});
 
-	describe(shouldInvalidateChatsByWorkspace.name, () => {
+	describe("shouldInvalidateChatsByWorkspace", () => {
 		const expectedByKind: Record<TypesGen.ChatWatchEventKind, boolean> = {
 			action_required: true,
 			chat_summary_change: false,
@@ -3713,6 +4564,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 			created: false,
 			deleted: false,
 			diff_status_change: false,
+			project_change: false,
 			status_change: true,
 			summary_change: false,
 			title_change: false,
@@ -3728,7 +4580,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 		queryClient.setQueryData(chatDebugRunsKey("chat-1"), []);
 		queryClient.setQueryData(chatDebugRunKey("chat-1", "run-1"), {});
 		queryClient.setQueryData(chatEntityKey("chat-1"), makeChat("chat-1"));
-		queryClient.setQueryData(chatMessagesKey("chat-1"), []);
+		queryClient.setQueryData(chatPromptsKey("chat-1"), []);
 
 		await invalidateChatDebugRuns(queryClient, "chat-1");
 
@@ -3745,8 +4597,8 @@ describe("semantic cache operations: prefix invalidations", () => {
 			"detail entry should NOT be invalidated",
 		).not.toBe(true);
 		expect(
-			queryClient.getQueryState(chatMessagesKey("chat-1"))?.isInvalidated,
-			"messages entry should NOT be invalidated",
+			queryClient.getQueryState(chatPromptsKey("chat-1"))?.isInvalidated,
+			"prompts entry should NOT be invalidated",
 		).not.toBe(true);
 	});
 
@@ -3757,7 +4609,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 		seedInfiniteChats(queryClient, [makeChat("chat-1")]);
 		queryClient.setQueryData(chatsByWorkspace(["ws-1"]).queryKey, {});
 		queryClient.setQueryData(chatEntityKey("chat-1"), makeChat("chat-1"));
-		queryClient.setQueryData(chatMessagesKey("chat-1"), []);
+		queryClient.setQueryData(chatPromptsKey("chat-1"), []);
 		queryClient.setQueryData(chatCostTreeKey("chat-1"), {});
 
 		await invalidateChatSearches(queryClient);
@@ -3774,7 +4626,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 			["chat list", infiniteChatsTestKey],
 			["by-workspace", chatsByWorkspace(["ws-1"]).queryKey],
 			["chat detail", chatEntityKey("chat-1")],
-			["messages", chatMessagesKey("chat-1")],
+			["prompts", chatPromptsKey("chat-1")],
 			["cost tree", chatCostTreeKey("chat-1")],
 		] as const) {
 			expect(
@@ -3784,7 +4636,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 		}
 	});
 
-	describe(shouldInvalidateChatSearches.name, () => {
+	describe("shouldInvalidateChatSearches", () => {
 		const expectedByKind: Record<TypesGen.ChatWatchEventKind, boolean> = {
 			action_required: true,
 			chat_summary_change: false,
@@ -3792,6 +4644,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 			created: false,
 			deleted: false,
 			diff_status_change: true,
+			project_change: false,
 			status_change: true,
 			summary_change: false,
 			title_change: true,
@@ -3834,15 +4687,16 @@ describe("openChat", () => {
 });
 
 describe("semantic cache operations: cancellation", () => {
-	it("cancelChatListQueries cancels unconditionally across the list family", async () => {
+	it("cancelChatListQueries cancels unconditionally across the sidebar and project list families", async () => {
 		const queryClient = createTestQueryClient();
 		const cancelSpy = vi.spyOn(queryClient, "cancelQueries");
 
 		await cancelChatListQueries(queryClient);
 
-		expect(cancelSpy).toHaveBeenCalledWith({
-			queryKey: chatListFamilyKey,
-		});
+		expect(cancelSpy.mock.calls).toEqual([
+			[{ queryKey: chatListFamilyKey }],
+			[{ queryKey: chatProjectListFamilyKey }],
+		]);
 	});
 
 	it("cancelChatEntity cancels the exact detail entry unconditionally", async () => {
@@ -3901,16 +4755,60 @@ describe("semantic cache operations: cancellation", () => {
 		expect(resetSpy).not.toHaveBeenCalled();
 	});
 
-	it("cancelChatMessages cancels the exact messages entry", async () => {
+	it("resetUnloadedChatLists restarts first fetches of sidebar and project lists", async () => {
 		const queryClient = createTestQueryClient();
-		const cancelSpy = vi.spyOn(queryClient, "cancelQueries");
+		const staleChat = makeChat("chat-1");
+		const movedChat = makeChat("chat-1", { project_id: "project-1" });
+		const firstFetches = [
+			createDeferred<TypesGen.Chat[]>(),
+			createDeferred<TypesGen.Chat[]>(),
+		];
+		const getChats = vi
+			.mocked(API.experimental.getChats)
+			.mockReturnValueOnce(firstFetches[0].promise)
+			.mockReturnValueOnce(firstFetches[1].promise)
+			.mockResolvedValueOnce([movedChat])
+			.mockResolvedValueOnce([movedChat]);
+		const lists = observeChatLists(queryClient);
+		try {
+			expect(getChats).toHaveBeenCalledTimes(2);
 
-		await cancelChatMessages(queryClient, "chat-1");
+			const reset = resetUnloadedChatLists(queryClient);
+			// Both first responses read the lists before the move.
+			for (const firstFetch of firstFetches) {
+				firstFetch.resolve([staleChat]);
+			}
+			await reset;
 
-		expect(cancelSpy).toHaveBeenCalledWith({
-			queryKey: chatMessagesKey("chat-1"),
-			exact: true,
+			expect(getChats).toHaveBeenCalledTimes(4);
+			expect(lists.chats()).toEqual([[movedChat], [movedChat]]);
+		} finally {
+			lists.unsubscribe();
+		}
+	});
+
+	it("resetUnloadedChatLists keeps loaded lists and sends no request", async () => {
+		const queryClient = createTestQueryClient();
+		// Answers any request, so a refetch fails below instead of timing out.
+		const getChats = vi.mocked(API.experimental.getChats).mockResolvedValue([]);
+		const loadedChats = [makeChat("chat-1")];
+		seedInfiniteChats(queryClient, loadedChats);
+		queryClient.setQueryData<InfiniteData>(projectChatsKey("project-1"), {
+			pages: [loadedChats],
+			pageParams: [0],
 		});
+		// Fresh data keeps the observers from fetching on mount.
+		const lists = observeChatLists(queryClient, {
+			staleTime: Number.POSITIVE_INFINITY,
+		});
+		try {
+			await resetUnloadedChatLists(queryClient);
+
+			expect(getChats).not.toHaveBeenCalled();
+			expect(lists.chats()).toEqual([loadedChats, loadedChats]);
+		} finally {
+			lists.unsubscribe();
+		}
 	});
 });
 
@@ -3918,7 +4816,6 @@ describe("semantic cache operations: removal and patching", () => {
 	it("removeChatEntity removes only the exact detail entry", () => {
 		const queryClient = createTestQueryClient();
 		queryClient.setQueryData(chatEntityKey("chat-1"), makeChat("chat-1"));
-		queryClient.setQueryData(chatMessagesKey("chat-1"), []);
 		queryClient.setQueryData(chatPromptsKey("chat-1"), { prompts: [] });
 		queryClient.setQueryData(chatACLKey("chat-1"), {});
 		queryClient.setQueryData(chatDiffContentsKey("chat-1"), { files: [] });
@@ -3930,7 +4827,6 @@ describe("semantic cache operations: removal and patching", () => {
 
 		expect(queryClient.getQueryData(chatEntityKey("chat-1"))).toBeUndefined();
 		for (const [label, key] of [
-			["messages", chatMessagesKey("chat-1")],
 			["prompts", chatPromptsKey("chat-1")],
 			["acl", chatACLKey("chat-1")],
 			["diff-contents", chatDiffContentsKey("chat-1")],
@@ -3959,19 +4855,6 @@ describe("semantic cache operations: removal and patching", () => {
 		expect(
 			queryClient.getQueryData<TypesGen.Chat>(chatEntityKey("chat-1"))?.title,
 		).toBe("Patched");
-	});
-
-	it("patchChatMessages preserves the previous reference when the updater is a no-op", () => {
-		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(chatMessagesKey("chat-1"), {
-			pages: [{ messages: [], queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		});
-		const before = queryClient.getQueryData(chatMessagesKey("chat-1"));
-
-		patchChatMessages(queryClient, "chat-1", (data) => data);
-
-		expect(queryClient.getQueryData(chatMessagesKey("chat-1"))).toBe(before);
 	});
 
 	it("removeChatFromChatsByWorkspace removes only mappings pointing at the chat", () => {
@@ -4028,280 +4911,149 @@ describe("semantic cache operations: removal and patching", () => {
 	});
 });
 
-describe("message upsert fan-out and history replacement", () => {
-	type InfMessages = {
-		pages: TypesGen.ChatMessagesResponse[];
-		pageParams: (number | undefined)[];
-	};
+describe("chat message pages", () => {
+	type History = { newestId: number; turnStartId: number | undefined };
 
-	const mockChatMessage = (
-		id: number,
-		text = `msg ${id}`,
-	): TypesGen.ChatMessage => ({
-		...MockChatMessage,
-		id,
-		content: [{ type: "text", text }],
-	});
-
-	/** Seed and read back the canonical stored object so reference
-	 *  assertions compare against what the cache actually holds. */
-	const seedMessagePages = (
-		queryClient: QueryClient,
-		data: InfMessages,
-	): InfMessages => {
-		queryClient.setQueryData<InfMessages>(chatMessagesKey("chat-1"), data);
-		const seeded = queryClient.getQueryData<InfMessages>(
-			chatMessagesKey("chat-1"),
-		);
-		if (!seeded) {
-			throw new Error("failed to seed messages cache");
+	// Serves IDs 1..newestId newest-first, with before_id and after_id as
+	// exclusive bounds.
+	const historyPage = (
+		{ newestId, turnStartId }: History,
+		opts: Parameters<typeof API.experimental.getChatMessages>[1],
+	): TypesGen.ChatMessagesResponse => {
+		const top = (opts?.before_id ?? newestId + 1) - 1;
+		const floor = (opts?.after_id ?? 0) + 1;
+		const bottom = Math.max(floor, top - (opts?.limit ?? 50) + 1);
+		const messages: TypesGen.ChatMessage[] = [];
+		for (let id = top; id >= bottom; id--) {
+			messages.push({ ...MockChatMessage, id });
 		}
-		return seeded;
+		return {
+			messages,
+			queued_messages: [],
+			has_more: bottom > floor,
+			turn_start_id: turnStartId,
+		};
 	};
 
-	const readMessagePages = (
-		queryClient: QueryClient,
-	): InfMessages | undefined =>
-		queryClient.getQueryData<InfMessages>(chatMessagesKey("chat-1"));
+	const serveHistory = (history: History) =>
+		vi
+			.mocked(API.experimental.getChatMessages)
+			.mockImplementation(async (_chatId, opts) => historyPage(history, opts));
 
-	// pages[0] is the newest page and every page is DESC by ID,
-	// matching chatMessagesForInfiniteScroll.
-	const twoPageFixture = (): InfMessages => ({
-		pages: [
-			{
-				messages: [mockChatMessage(60), mockChatMessage(55)],
-				queued_messages: [],
-				has_more: true,
-			},
-			{
-				messages: [mockChatMessage(50), mockChatMessage(45)],
-				queued_messages: [],
-				has_more: false,
-			},
-		],
-		pageParams: [undefined, 55],
+	// The store loads older messages from before the oldest one it holds.
+	const nextCursor = (page: TypesGen.ChatMessagesResponse) =>
+		page.messages.at(-1)?.id;
+	const loadNewestPage = () => fetchNewestChatMessages("chat-1");
+
+	it.each([
+		{ name: "the page starts at its turn prompt", turnStartId: 51 },
+		{ name: "the server omits turn_start_id", turnStartId: undefined },
+	])("makes one request when $name", async ({ turnStartId }) => {
+		const getChatMessages = serveHistory({ newestId: 100, turnStartId });
+
+		const page = await loadNewestPage();
+
+		expect(getChatMessages).toHaveBeenCalledTimes(1);
+		expect(getChatMessages).toHaveBeenCalledWith(
+			"chat-1",
+			{ before_id: undefined, limit: 50 },
+			undefined,
+		);
+		expect(page.messages.map((m) => m.id)).toEqual(
+			Array.from({ length: 50 }, (_, i) => 100 - i),
+		);
 	});
 
-	it("upsertChatMessages replaces a message found only in an older page in place", () => {
-		const queryClient = createTestQueryClient();
-		const before = seedMessagePages(queryClient, twoPageFixture());
+	it("extends a mid-turn page back to the turn prompt", async () => {
+		const getChatMessages = serveHistory({ newestId: 300, turnStartId: 10 });
 
-		upsertChatMessages(queryClient, "chat-1", [mockChatMessage(45, "updated")]);
+		const page = await loadNewestPage();
 
-		const after = readMessagePages(queryClient);
-		expect(after?.pages[0]).toBe(before.pages[0]);
-		expect(after?.pages[0]?.messages.map((m) => m.id)).toEqual([60, 55]);
-		expect(after?.pages[1]?.messages.map((m) => m.id)).toEqual([50, 45]);
-		expect(after?.pages[1]?.messages[1]?.content).toEqual([
-			{ type: "text", text: "updated" },
+		expect(getChatMessages.mock.calls.map(([, opts]) => opts)).toEqual([
+			{ before_id: undefined, limit: 50 },
+			{ after_id: 9, before_id: 251, limit: 200 },
+			{ after_id: 9, before_id: 51, limit: 200 },
+		]);
+		expect(page.messages.map((m) => m.id)).toEqual(
+			Array.from({ length: 291 }, (_, i) => 300 - i),
+		);
+		expect(page.has_more).toBe(true);
+		expect(nextCursor(page)).toBe(10);
+	});
+
+	it("passes the abort signal to the page and fill requests", async () => {
+		const getChatMessages = serveHistory({ newestId: 300, turnStartId: 10 });
+		const { signal } = new AbortController();
+
+		await fetchNewestChatMessages("chat-1", signal);
+
+		expect(getChatMessages.mock.calls.map(([, , s]) => s)).toEqual([
+			signal,
+			signal,
+			signal,
 		]);
 	});
 
-	it("upsertChatMessages gives every containing page the same fresh value for a duplicated ID", () => {
-		const queryClient = createTestQueryClient();
-		seedMessagePages(queryClient, {
-			pages: [
-				{
-					messages: [mockChatMessage(60), mockChatMessage(45)],
-					queued_messages: [],
-					has_more: true,
-				},
-				{
-					messages: [mockChatMessage(50), mockChatMessage(45)],
-					queued_messages: [],
-					has_more: false,
-				},
-			],
-			pageParams: [undefined, 45],
-		});
+	it("extends an older page back to its turn prompt", async () => {
+		const getChatMessages = serveHistory({ newestId: 300, turnStartId: 10 });
 
-		upsertChatMessages(queryClient, "chat-1", [mockChatMessage(45, "fresh")]);
+		const page = await fetchOlderChatMessages("chat-1", 101);
 
-		const after = readMessagePages(queryClient);
-		expect(after?.pages[0]?.messages.map((m) => m.id)).toEqual([60, 45]);
-		expect(after?.pages[1]?.messages.map((m) => m.id)).toEqual([50, 45]);
-		expect(after?.pages[0]?.messages[1]?.content).toEqual([
-			{ type: "text", text: "fresh" },
+		expect(getChatMessages.mock.calls.map(([, opts]) => opts)).toEqual([
+			{ before_id: 101, limit: 50 },
+			{ after_id: 9, before_id: 51, limit: 200 },
 		]);
-		expect(after?.pages[1]?.messages[1]?.content).toEqual([
-			{ type: "text", text: "fresh" },
-		]);
+		expect(nextCursor(page)).toBe(10);
 	});
 
-	it("upsertChatMessages preserves the previous reference for a found-but-equal ID in an older page", () => {
-		const queryClient = createTestQueryClient();
-		const before = seedMessagePages(queryClient, twoPageFixture());
+	it("stops at the per-page cap with the next page cursor mid-turn", async () => {
+		const getChatMessages = serveHistory({ newestId: 2000, turnStartId: 1 });
 
-		upsertChatMessages(queryClient, "chat-1", [mockChatMessage(45)]);
+		const page = await loadNewestPage();
 
-		const after = readMessagePages(queryClient);
-		expect(after).toBe(before);
-		expect(after?.pages[0]?.messages.map((m) => m.id)).toEqual([60, 55]);
+		expect(getChatMessages).toHaveBeenCalledTimes(6);
+		expect(getChatMessages).toHaveBeenLastCalledWith(
+			"chat-1",
+			{ after_id: 0, before_id: 1151, limit: 150 },
+			undefined,
+		);
+		expect(page.messages).toHaveLength(1000);
+		expect(nextCursor(page)).toBe(1001);
 	});
 
-	it("upsertChatMessages prepends an unknown newest message to page 0 in descending order", () => {
-		const queryClient = createTestQueryClient();
-		const before = seedMessagePages(queryClient, twoPageFixture());
+	it.each<{ name: string; fill: () => Promise<unknown> }>([
+		{
+			name: "a fill request fails",
+			fill: () => Promise.reject(new Error("fill failed")),
+		},
+		{
+			name: "a fill response is not a messages page",
+			fill: async () => ({ oops: true }),
+		},
+		{
+			name: "an empty fill response reports has_more",
+			fill: async () => ({ messages: [], queued_messages: [], has_more: true }),
+		},
+	])("keeps the loaded messages when $name", async ({ fill }) => {
+		const history = { newestId: 300, turnStartId: 10 };
+		const getChatMessages = vi
+			.mocked(API.experimental.getChatMessages)
+			.mockReset()
+			.mockResolvedValueOnce(historyPage(history, { limit: 50 }))
+			.mockResolvedValueOnce(
+				historyPage(history, { after_id: 9, before_id: 251, limit: 200 }),
+			)
+			// The client returns the response body unchecked, so a fill can
+			// resolve to anything.
+			.mockImplementationOnce(
+				fill as () => Promise<TypesGen.ChatMessagesResponse>,
+			);
 
-		upsertChatMessages(queryClient, "chat-1", [mockChatMessage(70)]);
+		const page = await loadNewestPage();
 
-		const after = readMessagePages(queryClient);
-		expect(after?.pages[0]?.messages.map((m) => m.id)).toEqual([70, 60, 55]);
-		expect(after?.pages[1]).toBe(before.pages[1]);
-	});
-
-	it("upsertChatMessages inserts an unknown interleaving message mid-page-0 in descending order", () => {
-		const queryClient = createTestQueryClient();
-		const before = seedMessagePages(queryClient, twoPageFixture());
-
-		upsertChatMessages(queryClient, "chat-1", [mockChatMessage(57)]);
-
-		const after = readMessagePages(queryClient);
-		expect(after?.pages[0]?.messages.map((m) => m.id)).toEqual([60, 57, 55]);
-		expect(after?.pages[1]).toBe(before.pages[1]);
-	});
-
-	it("upsertChatMessages inserts each unseen ID once when the batch carries two revisions of it", () => {
-		const queryClient = createTestQueryClient();
-		seedMessagePages(queryClient, twoPageFixture());
-
-		upsertChatMessages(queryClient, "chat-1", [
-			mockChatMessage(70, "revision 1"),
-			mockChatMessage(70, "revision 2"),
-		]);
-
-		const after = readMessagePages(queryClient);
-		expect(after?.pages[0]?.messages.map((m) => m.id)).toEqual([70, 60, 55]);
-		expect(after?.pages[0]?.messages[0]?.content).toEqual([
-			{ type: "text", text: "revision 2" },
-		]);
-	});
-
-	it("upsertChatMessages applies a mixed replace-and-insert batch in a single call", () => {
-		const queryClient = createTestQueryClient();
-		seedMessagePages(queryClient, twoPageFixture());
-
-		upsertChatMessages(queryClient, "chat-1", [
-			mockChatMessage(45, "updated"),
-			mockChatMessage(70),
-		]);
-
-		const after = readMessagePages(queryClient);
-		expect(after?.pages[0]?.messages.map((m) => m.id)).toEqual([70, 60, 55]);
-		expect(after?.pages[1]?.messages.map((m) => m.id)).toEqual([50, 45]);
-		expect(after?.pages[1]?.messages[1]?.content).toEqual([
-			{ type: "text", text: "updated" },
-		]);
-	});
-
-	it("upsertChatMessages never changes the pageParams reference", () => {
-		const queryClient = createTestQueryClient();
-		const before = seedMessagePages(queryClient, twoPageFixture());
-
-		upsertChatMessages(queryClient, "chat-1", [
-			mockChatMessage(45, "updated"),
-			mockChatMessage(70),
-		]);
-
-		const after = readMessagePages(queryClient);
-		expect(after?.pageParams).toBe(before.pageParams);
-		expect(after?.pageParams).toEqual([undefined, 55]);
-	});
-
-	it("upsertChatMessages returns the previous reference for a same-value batch", () => {
-		const queryClient = createTestQueryClient();
-		const before = seedMessagePages(queryClient, twoPageFixture());
-
-		upsertChatMessages(queryClient, "chat-1", [
-			mockChatMessage(60),
-			mockChatMessage(45),
-		]);
-
-		expect(readMessagePages(queryClient)).toBe(before);
-	});
-
-	it("upsertChatMessages is a no-op on an absent cache and creates no entry", () => {
-		const queryClient = createTestQueryClient();
-
-		upsertChatMessages(queryClient, "chat-1", [mockChatMessage(70)]);
-
-		expect(
-			queryClient.getQueryCache().find({ queryKey: chatMessagesKey("chat-1") }),
-		).toBeUndefined();
-	});
-
-	it("replaceChatMessagesHistory collapses to one page and one pageParam, preserving queued messages", () => {
-		const queryClient = createTestQueryClient();
-		const queuedMessage: TypesGen.ChatQueuedMessage = {
-			id: 1,
-			chat_id: "chat-1",
-			created_at: "2025-01-01T00:10:00.000Z",
-			content: [{ type: "text", text: "queued" }],
-		};
-		seedMessagePages(queryClient, {
-			pages: [
-				{
-					messages: [mockChatMessage(60), mockChatMessage(55)],
-					queued_messages: [queuedMessage],
-					has_more: true,
-				},
-				{
-					messages: [mockChatMessage(50), mockChatMessage(45)],
-					queued_messages: [],
-					has_more: true,
-				},
-				{
-					messages: [mockChatMessage(40)],
-					queued_messages: [],
-					has_more: false,
-				},
-			],
-			pageParams: [undefined, 55, 45],
-		});
-
-		replaceChatMessagesHistory(queryClient, "chat-1", [
-			mockChatMessage(55),
-			mockChatMessage(60, "rewritten"),
-		]);
-
-		const after = readMessagePages(queryClient);
-		expect(after?.pages).toHaveLength(1);
-		expect(after?.pageParams).toHaveLength(1);
-		expect(after?.pageParams).toEqual([undefined]);
-		expect(after?.pages[0]?.messages.map((m) => m.id)).toEqual([60, 55]);
-		expect(after?.pages[0]?.has_more).toBe(false);
-		expect(after?.pages[0]?.queued_messages).toEqual([queuedMessage]);
-	});
-
-	it("replaceChatMessagesHistory preserves the previous reference when the replacement equals the current single page", () => {
-		const queryClient = createTestQueryClient();
-		const before = seedMessagePages(queryClient, {
-			pages: [
-				{
-					messages: [mockChatMessage(60), mockChatMessage(55)],
-					queued_messages: [],
-					has_more: false,
-				},
-			],
-			pageParams: [undefined],
-		});
-
-		replaceChatMessagesHistory(queryClient, "chat-1", [
-			mockChatMessage(55),
-			mockChatMessage(60),
-		]);
-
-		expect(readMessagePages(queryClient)).toBe(before);
-	});
-
-	it("replaceChatMessagesHistory is a no-op on an absent cache and creates no entry", () => {
-		const queryClient = createTestQueryClient();
-
-		replaceChatMessagesHistory(queryClient, "chat-1", [mockChatMessage(60)]);
-
-		expect(
-			queryClient.getQueryCache().find({ queryKey: chatMessagesKey("chat-1") }),
-		).toBeUndefined();
+		expect(getChatMessages).toHaveBeenCalledTimes(3);
+		expect(page.messages).toHaveLength(250);
+		expect(nextCursor(page)).toBe(51);
 	});
 });
 
@@ -4366,7 +5118,6 @@ describe("applyChatArchiveStateToCaches search rows", () => {
 	it("leaves per-chat sub-resource entries untouched", () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
-		queryClient.setQueryData(chatMessagesKey(chatId), []);
 		queryClient.setQueryData(chatPromptsKey(chatId), { prompts: [] });
 		queryClient.setQueryData(chatACLKey(chatId), {});
 		queryClient.setQueryData(chatDiffContentsKey(chatId), { files: [] });
@@ -4374,7 +5125,6 @@ describe("applyChatArchiveStateToCaches search rows", () => {
 		applyChatArchiveStateToCaches(queryClient, chatId, true);
 
 		for (const [label, key] of [
-			["messages", chatMessagesKey(chatId)],
 			["prompts", chatPromptsKey(chatId)],
 			["acl", chatACLKey(chatId)],
 			["diff-contents", chatDiffContentsKey(chatId)],
@@ -4494,7 +5244,7 @@ describe("applyWatchedChatArchived", () => {
 		const chatId = "chat-1";
 		seedInfiniteChats(queryClient, [makeChat(chatId)]);
 		queryClient.setQueryData(chatEntityKey(chatId), makeChat(chatId));
-		queryClient.setQueryData(chatMessagesKey(chatId), []);
+		queryClient.setQueryData(chatPromptsKey(chatId), []);
 		queryClient.setQueryData(chatSearch({ q: "alpha" }).queryKey, []);
 		queryClient.setQueryData(chatsByWorkspace(["ws-1"]).queryKey, {});
 
@@ -4511,12 +5261,12 @@ describe("applyWatchedChatArchived", () => {
 			).toBe(true);
 		}
 		expect(
-			queryClient.getQueryData(chatMessagesKey(chatId)),
-			"messages entry should survive",
+			queryClient.getQueryData(chatPromptsKey(chatId)),
+			"prompts entry should survive",
 		).toBeDefined();
 		expect(
-			queryClient.getQueryState(chatMessagesKey(chatId))?.isInvalidated,
-			"messages entry should NOT be invalidated",
+			queryClient.getQueryState(chatPromptsKey(chatId))?.isInvalidated,
+			"prompts entry should NOT be invalidated",
 		).not.toBe(true);
 		expect(
 			queryClient.getQueryData(chatEntityKey(chatId)),
@@ -4632,7 +5382,7 @@ describe("archive mutation entity retention", () => {
 				chatEntityKey(chatId),
 				makeChat(chatId, { archived: !archived }),
 			);
-			queryClient.setQueryData(chatMessagesKey(chatId), []);
+			queryClient.setQueryData(chatPromptsKey(chatId), []);
 
 			const mutation = factory(queryClient);
 			mutation.onSuccess(undefined, chatId);
@@ -4641,7 +5391,7 @@ describe("archive mutation entity retention", () => {
 			expect(
 				queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chatId)),
 			).toMatchObject({ archived });
-			expect(queryClient.getQueryData(chatMessagesKey(chatId))).toBeDefined();
+			expect(queryClient.getQueryData(chatPromptsKey(chatId))).toBeDefined();
 		},
 	);
 });

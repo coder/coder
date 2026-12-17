@@ -14,8 +14,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 	"tailscale.com/tailcfg"
 
 	"cdr.dev/slog/v3"
@@ -23,7 +25,9 @@ import (
 	agentproto "github.com/coder/coder/v2/agent/proto"
 	"github.com/coder/coder/v2/coderd/agentmetrics"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -524,6 +528,87 @@ func TestWorkspaceCreationTotal(t *testing.T) {
 	}
 }
 
+func TestWorkspaceStats(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	prebuildsUser, err := db.GetUserByID(ctx, database.PrebuildsSystemUserID)
+	require.NoError(t, err)
+	tpl := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{OrganizationID: org.ID, CreatedBy: user.ID}).Do().Template
+
+	now := dbtime.Now().Truncate(time.Second)
+	createWorkspace := func(owner database.User, transition database.WorkspaceTransition, lastUsedAt time.Time, deleted bool) database.WorkspaceTable {
+		return dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OwnerID:        owner.ID,
+			OrganizationID: org.ID,
+			TemplateID:     tpl.ID,
+			LastUsedAt:     lastUsedAt,
+			Deleted:        deleted,
+		}).Seed(database.WorkspaceBuild{Transition: transition}).Do().Workspace
+	}
+	running := createWorkspace(user, database.WorkspaceTransitionStart, now.Add(-time.Minute), false)
+	stopped := createWorkspace(user, database.WorkspaceTransitionStop, now.Add(-30*24*time.Hour), false)
+	prebuild := createWorkspace(prebuildsUser, database.WorkspaceTransitionStart, now.Add(-time.Hour), false)
+	createWorkspace(user, database.WorkspaceTransitionStart, now, true)
+	deletedUser := dbgen.User(t, db, database.User{})
+	createWorkspace(deletedUser, database.WorkspaceTransitionStart, now, false)
+	require.NoError(t, db.UpdateUserDeletedByID(ctx, deletedUser.ID))
+	owners := map[uuid.UUID]string{user.ID: user.Username, prebuildsUser.ID: prebuildsUser.Username}
+
+	reg := prometheus.NewRegistry()
+	requireLastUsed := func(want ...database.WorkspaceTable) {
+		t.Helper()
+		const metricName = "coderd_workspace_last_used_timestamp_seconds"
+		count, err := promtest.GatherAndCount(reg, metricName)
+		require.NoError(t, err)
+		require.Equal(t, len(want), count)
+		for _, ws := range want {
+			metric := promhelp.MetricValue(t, reg, metricName, prometheus.Labels{
+				"organization_name": org.Name,
+				"template_name":     tpl.Name,
+				"workspace_owner":   owners[ws.OwnerID],
+				"workspace_name":    ws.Name,
+				"workspace_id":      ws.ID.String(),
+			})
+			require.NotNil(t, metric, "workspace %q", ws.Name)
+			require.Equal(t, float64(ws.LastUsedAt.Unix()), metric.GetGauge().GetValue())
+		}
+	}
+
+	clock := quartz.NewMock(t)
+	// The ticker is created after the first collect, so releasing the trapped
+	// call guarantees the first collect has finished and the ticker is armed.
+	tickerTrap := clock.Trap().TickerFunc("workspace_stats")
+	defer tickerTrap.Close()
+	closeFunc, err := prometheusmetrics.WorkspaceStats(ctx, testutil.Logger(t), clock, reg, db, time.Minute)
+	require.NoError(t, err)
+	t.Cleanup(closeFunc)
+	tickerTrap.MustWait(ctx).MustRelease(ctx)
+	requireLastUsed(running, stopped, prebuild)
+
+	stopped.LastUsedAt = now
+	require.NoError(t, db.UpdateWorkspaceLastUsedAt(ctx, database.UpdateWorkspaceLastUsedAtParams{
+		ID:         stopped.ID,
+		LastUsedAt: stopped.LastUsedAt,
+	}))
+	require.NoError(t, db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{
+		ID:      running.ID,
+		Deleted: true,
+	}))
+	recreated := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OwnerID:        user.ID,
+		OrganizationID: org.ID,
+		TemplateID:     tpl.ID,
+		Name:           running.Name,
+		LastUsedAt:     now.Add(-2 * time.Minute),
+	}).Do().Workspace
+	clock.Advance(time.Minute).MustWait(ctx)
+	requireLastUsed(stopped, prebuild, recreated)
+}
+
 func TestAgents(t *testing.T) {
 	t.Parallel()
 
@@ -750,6 +835,20 @@ func TestAgentStats(t *testing.T) {
 			switch metric.GetName() {
 			case "coderd_prometheusmetrics_agentstats_execution_seconds":
 				executionSeconds = true
+			case "coderd_agentstats_app_info":
+				// Registry metadata is independent of the agent statistics.
+			case "coderd_agentstats_session_count":
+				for _, m := range metric.Metric {
+					labels := map[string]string{}
+					for _, label := range m.Label {
+						labels[label.GetName()] = label.GetValue()
+					}
+					require.NotContains(t, labels, "family")
+					// username:workspace:agent:metric_app=value = count
+					key := labels["username"] + ":" + labels["workspace_name"] + ":" + labels["agent_name"] +
+						":" + metric.GetName() + "_app=" + labels["app_name"]
+					collected[key] = int(m.Gauge.GetValue())
+				}
 			case "coderd_agentstats_connection_count",
 				"coderd_agentstats_connection_median_latency_seconds",
 				"coderd_agentstats_rx_bytes",
@@ -759,7 +858,7 @@ func TestAgentStats(t *testing.T) {
 				"coderd_agentstats_session_count_ssh",
 				"coderd_agentstats_session_count_vscode":
 				for _, m := range metric.Metric {
-					// username:workspace:agent:metric = value
+					// Keys have the form username:workspace:agent:metric.
 					collected[m.Label[1].GetValue()+":"+m.Label[2].GetValue()+":"+m.Label[0].GetValue()+":"+metric.GetName()] = int(m.Gauge.GetValue())
 				}
 			default:
@@ -771,6 +870,156 @@ func TestAgentStats(t *testing.T) {
 
 	// Keep this assertion, so that "go test" can print differences instead of "Condition never satisfied"
 	assert.EqualValues(t, golden, collected)
+}
+
+// sessionStatsStore hands each poll the next scripted response.
+type sessionStatsStore struct {
+	database.Store
+	responses chan sessionStatsResponse
+}
+
+type sessionStatsResponse struct {
+	rows []database.GetWorkspaceAgentStatsAndLabelsRow
+	err  error
+}
+
+func (s *sessionStatsStore) GetWorkspaceAgentStatsAndLabels(ctx context.Context, _ time.Time) ([]database.GetWorkspaceAgentStatsAndLabelsRow, error) {
+	select {
+	case response := <-s.responses:
+		return response.rows, response.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *sessionStatsStore) GetWorkspaceAgentUsageStatsAndLabels(ctx context.Context, since time.Time) ([]database.GetWorkspaceAgentUsageStatsAndLabelsRow, error) {
+	rows, err := s.GetWorkspaceAgentStatsAndLabels(ctx, since)
+	converted := make([]database.GetWorkspaceAgentUsageStatsAndLabelsRow, len(rows))
+	for i, row := range rows {
+		converted[i] = database.GetWorkspaceAgentUsageStatsAndLabelsRow(row)
+	}
+	return converted, err
+}
+
+func TestAgentStatsSessionCounts(t *testing.T) {
+	t.Parallel()
+
+	for name, usage := range map[string]bool{"Stats": false, "Usage": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			store := &sessionStatsStore{responses: make(chan sessionStatsResponse)}
+			registry := prometheus.NewRegistry()
+			closeFn, err := prometheusmetrics.AgentStats(ctx, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), registry, store,
+				time.Now().Add(-time.Minute), time.Millisecond, []string{agentmetrics.LabelUsername}, usage)
+			require.NoError(t, err)
+			t.Cleanup(closeFn)
+
+			// Registry metadata is available before any statistics arrive,
+			// including apps without sessions and regardless of identity labels.
+			appInfo := func() map[string]codersdk.AppFamilyName {
+				t.Helper()
+				metrics, err := registry.Gather()
+				require.NoError(t, err)
+				result := map[string]codersdk.AppFamilyName{}
+				for _, metric := range metrics {
+					if metric.GetName() != "coderd_agentstats_app_info" {
+						continue
+					}
+					for _, m := range metric.Metric {
+						labels := map[string]string{}
+						for _, label := range m.Label {
+							labels[label.GetName()] = label.GetValue()
+						}
+						require.Len(t, labels, 2)
+						require.Contains(t, labels, "app_name")
+						require.Contains(t, labels, "family")
+						require.NotContains(t, result, labels["app_name"])
+						require.Equal(t, float64(1), m.GetGauge().GetValue())
+						result[labels["app_name"]] = codersdk.AppFamilyName(labels["family"])
+					}
+				}
+				return result
+			}
+			require.Equal(t, codersdk.SessionCountAppFamilies(), appInfo())
+
+			polls := uint64(0)
+			poll := func(response sessionStatsResponse) {
+				t.Helper()
+				select {
+				case store.responses <- response:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				polls++
+				// The histogram sample is the only signal that the collector
+				// finished this cycle. The phases asserting unchanged counts rely
+				// on AgentStats recording it after committing the gauges. If that
+				// order changes, those phases still pass but no longer prove
+				// anything. See "Wait for Full Completion before Asserting" in
+				// .claude/docs/TESTING.md.
+				require.Eventually(t, func() bool {
+					executions := promhelp.MetricValue(t, registry,
+						"coderd_prometheusmetrics_agentstats_execution_seconds", prometheus.Labels{})
+					return executions.GetHistogram().GetSampleCount() >= polls
+				}, testutil.WaitShort, testutil.IntervalFast)
+			}
+			counts := func(t require.TestingT) map[string]float64 {
+				if h, ok := t.(interface{ Helper() }); ok {
+					h.Helper()
+				}
+				metrics, err := registry.Gather()
+				require.NoError(t, err)
+				result := map[string]float64{}
+				for _, family := range metrics {
+					if family.GetName() != "coderd_agentstats_session_count" {
+						continue
+					}
+					for _, m := range family.Metric {
+						labels := map[string]string{}
+						for _, label := range m.Label {
+							labels[label.GetName()] = label.GetValue()
+						}
+						require.Len(t, labels, 2, "username plus app_name")
+						require.NotContains(t, labels, "family")
+						require.Equal(t, "alice", labels["username"])
+						result[labels["app_name"]] = m.GetGauge().GetValue()
+					}
+				}
+				return result
+			}
+			row := func(raw string) database.GetWorkspaceAgentStatsAndLabelsRow {
+				return database.GetWorkspaceAgentStatsAndLabelsRow{Username: "alice", SessionCounts: json.RawMessage(raw)}
+			}
+
+			poll(sessionStatsResponse{rows: []database.GetWorkspaceAgentStatsAndLabelsRow{
+				row(`{"cursor":2,"vscode":1,"future_ide":4}`),
+				row(`{"cursor":3}`),
+				row(`not-json`),
+			}})
+			expected := map[string]float64{"cursor": 5, "vscode": 1, "future_ide": 4}
+			// The session counts are committed separately from the execution
+			// histogram that poll waits on, so the poll waits for the counts
+			// themselves.
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				assert.Equal(c, expected, counts(c))
+			}, testutil.WaitShort, testutil.IntervalFast)
+
+			poll(sessionStatsResponse{err: xerrors.New("query failed")})
+			require.Equal(t, expected, counts(t), "failed query must retain the last snapshot")
+
+			poll(sessionStatsResponse{})
+			require.Equal(t, expected, counts(t), "empty window must retain the last snapshot")
+			require.Equal(t, codersdk.SessionCountAppFamilies(), appInfo(), "statistics must not change registry metadata")
+
+			poll(sessionStatsResponse{rows: []database.GetWorkspaceAgentStatsAndLabelsRow{row(`{"vscode":7}`)}})
+			// As in the first phase, the poll waits for the counts themselves.
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				assert.Equal(c, map[string]float64{"vscode": 7}, counts(c), "apps no longer reported must be dropped")
+			}, testutil.WaitShort, testutil.IntervalFast)
+		})
+	}
 }
 
 func TestExperimentsMetric(t *testing.T) {
@@ -1016,6 +1265,7 @@ func insertRunning(t *testing.T, db database.Store, u database.User, org databas
 	})
 	require.NoError(t, err)
 	err = db.InsertWorkspaceBuild(context.Background(), database.InsertWorkspaceBuildParams{
+		DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 		ID:                uuid.New(),
 		WorkspaceID:       workspace.ID,
 		JobID:             job.ID,

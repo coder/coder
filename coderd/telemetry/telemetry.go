@@ -34,6 +34,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/util/ptr"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatmodel"
 	"github.com/coder/coder/v2/codersdk"
 	tailnetproto "github.com/coder/coder/v2/tailnet/proto"
 	"github.com/coder/quartz"
@@ -104,6 +105,13 @@ func New(options Options) (Reporter, error) {
 		snapshotURL:   snapshotURL,
 		startedAt:     dbtime.Time(options.Clock.Now()).UTC(),
 		client:        &http.Client{},
+	}
+	// Give the client its own connection pool. On http.DefaultTransport the pool
+	// is shared with the whole process, and any call to its CloseIdleConnections
+	// (httptest.Server.Close makes one) can fail a request while net/http hands
+	// it a response that has no body.
+	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+		reporter.client.Transport = transport.Clone()
 	}
 	go reporter.runSnapshotter()
 	return reporter, nil
@@ -191,6 +199,9 @@ func (r *remoteReporter) Close() {
 		r.reportWithDeployment()
 	}
 	r.closeFunc()
+	// Only this reporter uses the pool, and the canceled context stops any
+	// later request from adding a connection to it.
+	r.client.CloseIdleConnections()
 }
 
 func (r *remoteReporter) isClosed() bool {
@@ -440,6 +451,12 @@ func checkIDPOrgSync(ctx context.Context, db database.Store, values *codersdk.De
 	return syncConfig.Field != "", nil
 }
 
+// snapshotQueryConcurrency limits the queries that each errgroup in a snapshot
+// runs at once. It matches the default of --postgres-conn-max-open, so a
+// deployment with the default pool size runs them the same way as before the
+// limit.
+const snapshotQueryConcurrency = 10
+
 // createSnapshot collects a full snapshot from the database.
 func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 	var (
@@ -453,6 +470,12 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 			DeploymentID: r.options.DeploymentID,
 		}
 	)
+	// Each query below holds its own database connection. Without a limit, a
+	// snapshot opens about 30 connections at once when the pool has no
+	// MaxOpenConns. Windows CI failures suggest that parallel snapshots fill
+	// the OS listen backlog of the shared test server, which Windows answers
+	// by refusing new connections from every test.
+	eg.SetLimit(snapshotQueryConcurrency)
 
 	eg.Go(func() error {
 		apiKeys, err := r.options.Database.GetAPIKeysLastUsedAfter(ctx, createdAfter)
@@ -589,9 +612,13 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 		if err != nil {
 			return xerrors.Errorf("get workspace builds: %w", err)
 		}
+		paramsByBuild, err := agentRelayBuildParameters(ctx, r.options.Database, workspaceBuilds)
+		if err != nil {
+			return err
+		}
 		snapshot.WorkspaceBuilds = make([]WorkspaceBuild, 0, len(workspaceBuilds))
 		for _, build := range workspaceBuilds {
-			snapshot.WorkspaceBuilds = append(snapshot.WorkspaceBuilds, ConvertWorkspaceBuild(build))
+			snapshot.WorkspaceBuilds = append(snapshot.WorkspaceBuilds, ConvertWorkspaceBuild(build, paramsByBuild[build.ID]))
 		}
 		return nil
 	})
@@ -735,6 +762,28 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 		return nil
 	})
 	eg.Go(func() error {
+		attempts, err := r.options.Database.GetDatabaseMigrationAttempts(ctx)
+		if err != nil {
+			return xerrors.Errorf("get database migration attempts: %w", err)
+		}
+		snapshot.DatabaseMigrationAttempts = make([]DatabaseMigrationAttempt, 0, len(attempts))
+		for _, attempt := range attempts {
+			snapshot.DatabaseMigrationAttempts = append(snapshot.DatabaseMigrationAttempts, ConvertDatabaseMigrationAttempt(attempt))
+		}
+		return nil
+	})
+	eg.Go(func() error {
+		versions, err := r.options.Database.GetDatabaseMigrationVersions(ctx)
+		if err != nil {
+			return xerrors.Errorf("get database migration versions: %w", err)
+		}
+		snapshot.DatabaseMigrationVersions = make([]DatabaseMigrationVersion, 0, len(versions))
+		for _, version := range versions {
+			snapshot.DatabaseMigrationVersions = append(snapshot.DatabaseMigrationVersions, ConvertDatabaseMigrationVersion(version))
+		}
+		return nil
+	})
+	eg.Go(func() error {
 		metrics, err := r.options.Database.GetPrebuildMetrics(ctx)
 		if err != nil {
 			return xerrors.Errorf("get prebuild metrics: %w", err)
@@ -854,6 +903,18 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 		}
 		return nil
 	})
+	eg.Go(func() error {
+		summary, err := r.collectScriptOrderSummary(ctx)
+		if err != nil {
+			// A script-order collection failure should not prevent
+			// the rest of the telemetry snapshot from being sent,
+			// as some collectors reset counters during collection.
+			r.options.Logger.Warn(ctx, "collect script order summary", slog.Error(err))
+			return nil
+		}
+		snapshot.ScriptOrderSummary = summary
+		return nil
+	})
 
 	err := eg.Wait()
 	if err != nil {
@@ -901,6 +962,7 @@ func (r *remoteReporter) generateAIBridgeInterceptionsSummaries(ctx context.Cont
 		mu        sync.Mutex
 		summaries = make([]AIBridgeInterceptionsSummary, 0, len(summaryCategories))
 	)
+	eg.SetLimit(snapshotQueryConcurrency)
 	for _, category := range summaryCategories {
 		eg.Go(func() error {
 			summary, err := r.options.Database.CalculateAIBridgeInterceptionsTelemetrySummary(egCtx, database.CalculateAIBridgeInterceptionsTelemetrySummaryParams{
@@ -1027,10 +1089,33 @@ func (r *remoteReporter) collectUserSecretsSummary(ctx context.Context) (*UserSe
 	}, nil
 }
 
-// HashContent returns a SHA256 hash of the content as a hex string.
-// This is useful for hashing sensitive content like prompts for telemetry.
-func HashContent(content string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+// collectScriptOrderSummary collects deployment-wide adoption counts from active,
+// successfully imported versions of non-deleted templates. It elects one replica
+// per snapshot period to avoid overrepresenting multi-replica deployments and
+// returns (nil, nil) if the period's telemetry lock is already claimed.
+func (r *remoteReporter) collectScriptOrderSummary(ctx context.Context) (*ScriptOrderSummary, error) {
+	periodEndingAt := dbtime.Time(r.options.Clock.Now()).UTC().Truncate(r.options.SnapshotFrequency)
+	err := r.options.Database.InsertTelemetryLock(ctx, database.InsertTelemetryLockParams{
+		EventType:      "script_order_summary",
+		PeriodEndingAt: periodEndingAt,
+	})
+	if database.IsUniqueViolation(err, database.UniqueTelemetryLocksPkey) {
+		r.options.Logger.Debug(ctx, "script order telemetry lock already claimed by another replica, skipping", slog.F("period_ending_at", periodEndingAt))
+		return nil, nil //nolint:nilnil // Another replica reports this period's summary.
+	}
+	if err != nil {
+		return nil, xerrors.Errorf("insert script order telemetry lock (period_ending_at=%q): %w", periodEndingAt, err)
+	}
+
+	row, err := r.options.Database.GetScriptOrderTelemetrySummary(ctx)
+	if err != nil {
+		return nil, xerrors.Errorf("get script order telemetry summary: %w", err)
+	}
+	return &ScriptOrderSummary{
+		TemplatesWithScriptOrder: row.TemplatesWithScriptOrder,
+		DataSourceCount:          row.DataSourceCount,
+		RuleCount:                row.RuleCount,
+	}, nil
 }
 
 // ConvertAPIKey anonymizes an API key.
@@ -1063,8 +1148,10 @@ func ConvertWorkspace(workspace database.Workspace) Workspace {
 	}
 }
 
-// ConvertWorkspaceBuild anonymizes a workspace build.
-func ConvertWorkspaceBuild(build database.WorkspaceBuild) WorkspaceBuild {
+// ConvertWorkspaceBuild anonymizes a workspace build. parameters holds the
+// build's rich parameter values by name; only Agent Relay parameters are
+// read, and only to fill AgentRelay.
+func ConvertWorkspaceBuild(build database.WorkspaceBuild, parameters map[string]string) WorkspaceBuild {
 	wb := WorkspaceBuild{
 		ID:                build.ID,
 		CreatedAt:         build.CreatedAt,
@@ -1073,6 +1160,7 @@ func ConvertWorkspaceBuild(build database.WorkspaceBuild) WorkspaceBuild {
 		TemplateVersionID: build.TemplateVersionID,
 		// #nosec G115 - Safe conversion as build numbers are expected to be positive and within uint32 range
 		BuildNumber: uint32(build.BuildNumber),
+		AgentRelay:  convertWorkspaceBuildAgentRelay(parameters),
 	}
 	return wb
 }
@@ -1151,14 +1239,13 @@ func ConvertWorkspaceAgentVolumeResourceMonitor(monitor database.WorkspaceAgentV
 	}
 }
 
-// ConvertWorkspaceAgentStat anonymizes a workspace agent stat. The query sums
-// sessions per app name, so a session reported under a name this version does
-// not know about is counted here rather than dropped.
+// ConvertWorkspaceAgentStat reports raw per-app counts beside family totals.
 func ConvertWorkspaceAgentStat(stat database.GetWorkspaceAgentStatsRow) (WorkspaceAgentStat, error) {
-	sessionCounts, err := codersdk.SessionCountsByFamilyJSON(stat.SessionCounts)
+	sessionCounts, err := codersdk.DecodeAppMap[int64](stat.SessionCounts)
 	if err != nil {
-		return WorkspaceAgentStat{}, xerrors.Errorf("group session counts by app family: %w", err)
+		return WorkspaceAgentStat{}, xerrors.Errorf("decode session counts: %w", err)
 	}
+	familySessionCounts := codersdk.SumByFamily(sessionCounts)
 	return WorkspaceAgentStat{
 		UserID:                      stat.UserID,
 		TemplateID:                  stat.TemplateID,
@@ -1169,10 +1256,11 @@ func ConvertWorkspaceAgentStat(stat database.GetWorkspaceAgentStatsRow) (Workspa
 		ConnectionLatency95:         stat.WorkspaceConnectionLatency95,
 		RxBytes:                     stat.WorkspaceRxBytes,
 		TxBytes:                     stat.WorkspaceTxBytes,
-		SessionCountVSCode:          sessionCounts[codersdk.AppFamilyVSCode],
-		SessionCountJetBrains:       sessionCounts[codersdk.AppFamilyJetBrains],
-		SessionCountReconnectingPTY: sessionCounts[codersdk.AppFamilyReconnectingPTY],
-		SessionCountSSH:             sessionCounts[codersdk.AppFamilySSH],
+		SessionCounts:               sessionCounts,
+		SessionCountVSCode:          familySessionCounts[codersdk.AppFamilyVSCode],
+		SessionCountJetBrains:       familySessionCounts[codersdk.AppFamilyJetBrains],
+		SessionCountReconnectingPTY: familySessionCounts[codersdk.AppFamilyReconnectingPTY],
+		SessionCountSSH:             familySessionCounts[codersdk.AppFamilySSH],
 	}, nil
 }
 
@@ -1472,6 +1560,45 @@ func ConvertTelemetryItem(item database.TelemetryItem) TelemetryItem {
 	}
 }
 
+// ConvertDatabaseMigrationAttempt converts a migration attempt. The
+// transaction ID is left out: it is only used to resolve interrupted attempts.
+func ConvertDatabaseMigrationAttempt(attempt database.DatabaseMigrationAttempt) DatabaseMigrationAttempt {
+	a := DatabaseMigrationAttempt{
+		ID:                   attempt.ID,
+		CoderVersion:         attempt.CoderVersion,
+		InitialSchemaVersion: attempt.InitialSchemaVersion,
+		TargetSchemaVersion:  attempt.TargetSchemaVersion,
+		StartedAt:            attempt.StartedAt,
+		LockWaitMS:           attempt.LockWaitMs,
+		Applied:              attempt.Applied,
+	}
+	if attempt.FinalSchemaVersion.Valid {
+		a.FinalSchemaVersion = &attempt.FinalSchemaVersion.Int64
+	}
+	if attempt.FinishedAt.Valid {
+		a.FinishedAt = &attempt.FinishedAt.Time
+	}
+	if attempt.FailedVersion.Valid {
+		a.FailedVersion = &attempt.FailedVersion.Int64
+	}
+	if attempt.FailedSqlstate.Valid {
+		a.FailedSQLState = &attempt.FailedSqlstate.String
+	}
+	if attempt.TransactionStatus.Valid {
+		a.TransactionStatus = &attempt.TransactionStatus.String
+	}
+	return a
+}
+
+func ConvertDatabaseMigrationVersion(version database.DatabaseMigrationVersion) DatabaseMigrationVersion {
+	return DatabaseMigrationVersion{
+		AttemptID:  version.AttemptID,
+		Version:    version.Version,
+		Name:       version.Name,
+		DurationMS: version.DurationMs,
+	}
+}
+
 // Snapshot represents a point-in-time anonymized database dump.
 // Data is aggregated by latest on the server-side, so partial data
 // can be sent without issue.
@@ -1484,6 +1611,7 @@ type Snapshot struct {
 	Licenses                             []License                             `json:"licenses"`
 	ProvisionerJobs                      []ProvisionerJob                      `json:"provisioner_jobs"`
 	TemplateVersions                     []TemplateVersion                     `json:"template_versions"`
+	ScriptOrderSummary                   *ScriptOrderSummary                   `json:"script_order_summary"`
 	Templates                            []Template                            `json:"templates"`
 	Users                                []User                                `json:"users"`
 	Groups                               []Group                               `json:"groups"`
@@ -1514,6 +1642,9 @@ type Snapshot struct {
 	UserSecretsSummary                   *UserSecretsSummary                   `json:"user_secrets_summary"`
 	TemplateBuilderSessions              []TemplateBuilderSession              `json:"template_builder_sessions"`
 	PremiumFunnelEvents                  []PremiumFunnelEvent                  `json:"premium_funnel_events"`
+	WorkspaceBuildDebugEvents            []WorkspaceBuildDebugEvent            `json:"workspace_build_debug_events"`
+	DatabaseMigrationAttempts            []DatabaseMigrationAttempt            `json:"database_migration_attempts"`
+	DatabaseMigrationVersions            []DatabaseMigrationVersion            `json:"database_migration_versions"`
 }
 
 // Deployment contains information about the host running Coder.
@@ -1647,19 +1778,21 @@ type WorkspaceAgent struct {
 }
 
 type WorkspaceAgentStat struct {
-	UserID                      uuid.UUID `json:"user_id"`
-	TemplateID                  uuid.UUID `json:"template_id"`
-	WorkspaceID                 uuid.UUID `json:"workspace_id"`
-	AggregatedFrom              time.Time `json:"aggregated_from"`
-	AgentID                     uuid.UUID `json:"agent_id"`
-	RxBytes                     int64     `json:"rx_bytes"`
-	TxBytes                     int64     `json:"tx_bytes"`
-	ConnectionLatency50         float64   `json:"connection_latency_50"`
-	ConnectionLatency95         float64   `json:"connection_latency_95"`
-	SessionCountVSCode          int64     `json:"session_count_vscode"`
-	SessionCountJetBrains       int64     `json:"session_count_jetbrains"`
-	SessionCountReconnectingPTY int64     `json:"session_count_reconnecting_pty"`
-	SessionCountSSH             int64     `json:"session_count_ssh"`
+	UserID              uuid.UUID        `json:"user_id"`
+	TemplateID          uuid.UUID        `json:"template_id"`
+	WorkspaceID         uuid.UUID        `json:"workspace_id"`
+	AggregatedFrom      time.Time        `json:"aggregated_from"`
+	AgentID             uuid.UUID        `json:"agent_id"`
+	RxBytes             int64            `json:"rx_bytes"`
+	TxBytes             int64            `json:"tx_bytes"`
+	ConnectionLatency50 float64          `json:"connection_latency_50"`
+	ConnectionLatency95 float64          `json:"connection_latency_95"`
+	SessionCounts       map[string]int64 `json:"session_counts,omitempty"`
+	// The counts below are family totals derived from SessionCounts.
+	SessionCountVSCode          int64 `json:"session_count_vscode"`
+	SessionCountJetBrains       int64 `json:"session_count_jetbrains"`
+	SessionCountReconnectingPTY int64 `json:"session_count_reconnecting_pty"`
+	SessionCountSSH             int64 `json:"session_count_ssh"`
 }
 
 type WorkspaceAgentMemoryResourceMonitor struct {
@@ -1693,6 +1826,10 @@ type WorkspaceBuild struct {
 	TemplateVersionID uuid.UUID `json:"template_version_id"`
 	JobID             uuid.UUID `json:"job_id"`
 	BuildNumber       uint32    `json:"build_number"`
+	// AgentRelay is set on start builds of workspaces Agent Relay created.
+	// Omitted for stop and delete builds, other workspaces, and by older
+	// Coder versions.
+	AgentRelay *WorkspaceBuildAgentRelay `json:"agent_relay,omitempty"`
 }
 
 type Workspace struct {
@@ -2175,9 +2312,9 @@ const (
 	// AgentsExperimentAdvisorReuseChatModel reports that the advisor has no active
 	// dedicated model override and reuses the chat model at runtime.
 	AgentsExperimentAdvisorReuseChatModel = "advisor_reuse_chat_model"
-	// AgentsExperimentUnknown reports a value that could not be determined,
-	// e.g. after a transient DB error.
-	AgentsExperimentUnknown = "unknown"
+	// AgentsExperimentComputerUseOrgDefaultModel reports that computer use has
+	// no usable model override and runs on the organization's default model.
+	AgentsExperimentComputerUseOrgDefaultModel = "org_default_model"
 )
 
 // AgentsVirtualDesktopTelemetry is the value shape for the virtual_desktop
@@ -2187,9 +2324,21 @@ type AgentsVirtualDesktopTelemetry struct {
 	ComputerUse AgentsComputerUseTelemetry `json:"computer_use"`
 }
 
+// AgentsComputerUseTelemetry describes the per-organization computer use
+// model overrides. Organizations without an override use their default chat
+// model.
 type AgentsComputerUseTelemetry struct {
+	// Overrides is null when the overrides could not be read, so a failed
+	// query stays distinguishable from an empty list.
+	Overrides []AgentsComputerUseOverrideTelemetry `json:"overrides"`
+}
+
+// AgentsComputerUseOverrideTelemetry describes one organization's computer use
+// model override.
+type AgentsComputerUseOverrideTelemetry struct {
+	OrganizationID string `json:"organization_id"`
 	Provider       string `json:"provider"`
-	ProviderSource string `json:"provider_source"`
+	Model          string `json:"model"`
 }
 
 // AgentsAdvisorOverrideTelemetry describes one organization's advisor model override.
@@ -2212,24 +2361,35 @@ type AgentsAdvisorTelemetry struct {
 // Deployment.AgentsExperiments. The chat-virtual-desktop experiment gates both
 // the desktop and computer use.
 func CollectAgentsVirtualDesktop(ctx context.Context, opts Options) json.RawMessage {
-	provider, err := opts.Database.GetChatComputerUseProvider(ctx)
-	providerSource := "configured"
-	switch {
-	case err != nil:
-		opts.Logger.Warn(ctx, "get chat computer use provider for telemetry", slog.Error(err))
-		provider = AgentsExperimentUnknown
-		providerSource = AgentsExperimentUnknown
-	case provider == "":
-		provider = string(codersdk.ChatComputerUseProviderAnthropic)
-		providerSource = "default"
-	}
-	val, err := json.Marshal(AgentsVirtualDesktopTelemetry{
+	payload := AgentsVirtualDesktopTelemetry{
 		Enabled: opts.Experiments.Enabled(codersdk.ExperimentChatVirtualDesktop),
-		ComputerUse: AgentsComputerUseTelemetry{
-			Provider:       provider,
-			ProviderSource: providerSource,
-		},
-	})
+	}
+
+	overrides, err := opts.Database.GetChatOrganizationModelOverridesByContext(ctx, string(codersdk.ChatModelOverrideContextComputerUse))
+	if err != nil {
+		opts.Logger.Warn(ctx, "get chat computer use model overrides for telemetry", slog.Error(err))
+	} else {
+		payload.ComputerUse.Overrides = []AgentsComputerUseOverrideTelemetry{}
+
+		for _, override := range overrides {
+			// When the override's model is disabled or deleted, or the model
+			// does not support computer use, the runtime falls back to the
+			// organization's default chat model.
+			_, supported := chatmodel.ComputerUseProvider(database.AIProviderType(override.ProviderType), override.Model)
+			provider, model := AgentsExperimentComputerUseOrgDefaultModel, AgentsExperimentComputerUseOrgDefaultModel
+			if override.ModelAvailable && supported {
+				provider, model = override.ProviderType, override.Model
+			}
+
+			payload.ComputerUse.Overrides = append(payload.ComputerUse.Overrides, AgentsComputerUseOverrideTelemetry{
+				OrganizationID: override.OrganizationID.String(),
+				Provider:       provider,
+				Model:          model,
+			})
+		}
+	}
+
+	val, err := json.Marshal(payload)
 	if err != nil {
 		opts.Logger.Warn(ctx, "marshal agent virtual desktop telemetry", slog.Error(err))
 		return nil
@@ -2241,7 +2401,7 @@ func CollectAgentsVirtualDesktop(ctx context.Context, opts Options) json.RawMess
 // Deployment.AgentsExperiments.
 func CollectAgentsAdvisor(ctx context.Context, opts Options) json.RawMessage {
 	payload := AgentsAdvisorTelemetry{
-		Enabled:   opts.Experiments.Enabled(codersdk.ExperimentChatAdvisor),
+		Enabled:   true,
 		Overrides: []AgentsAdvisorOverrideTelemetry{},
 	}
 	var cfg codersdk.AdvisorConfig
@@ -2287,6 +2447,31 @@ type TelemetryItem struct {
 	Value     string    `json:"value"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DatabaseMigrationAttempt is one Coder start that applied database
+// migrations.
+type DatabaseMigrationAttempt struct {
+	ID                   uuid.UUID  `json:"id"`
+	CoderVersion         string     `json:"coder_version"`
+	InitialSchemaVersion int64      `json:"initial_schema_version"`
+	TargetSchemaVersion  int64      `json:"target_schema_version"`
+	FinalSchemaVersion   *int64     `json:"final_schema_version"`
+	StartedAt            time.Time  `json:"started_at"`
+	FinishedAt           *time.Time `json:"finished_at"`
+	LockWaitMS           int64      `json:"lock_wait_ms"`
+	Applied              int32      `json:"applied"`
+	FailedVersion        *int64     `json:"failed_version"`
+	FailedSQLState       *string    `json:"failed_sqlstate"`
+	TransactionStatus    *string    `json:"transaction_status"`
+}
+
+// DatabaseMigrationVersion is the duration of one migration that an attempt committed.
+type DatabaseMigrationVersion struct {
+	AttemptID  uuid.UUID `json:"attempt_id"`
+	Version    int64     `json:"version"`
+	Name       string    `json:"name"`
+	DurationMS int64     `json:"duration_ms"`
 }
 
 type UserTailnetConnection struct {
@@ -2486,6 +2671,15 @@ type UserSecretsSummary struct {
 	SecretsPerUserP90 int64 `json:"secrets_per_user_p90"`
 }
 
+// ScriptOrderSummary contains deployment-wide counts from active,
+// successfully imported versions of non-deleted templates, without
+// template identifiers or rule contents.
+type ScriptOrderSummary struct {
+	TemplatesWithScriptOrder int64 `json:"templates_with_script_order"`
+	DataSourceCount          int64 `json:"data_source_count"`
+	RuleCount                int64 `json:"rule_count"`
+}
+
 // TemplateBuilderSession tracks a single event in the template builder
 // wizard: entry, compose completion, and build failure. User-supplied
 // variable values are never included.
@@ -2544,6 +2738,27 @@ type PremiumFunnelEvent struct {
 	AttributionID uuid.UUID `json:"attribution_id"`
 	UserID        uuid.UUID `json:"user_id"`
 	CreatedAt     time.Time `json:"created_at"`
+}
+
+// Steps of the failed workspace build debug funnel. These are set by coderd
+// rather than the client so that a step cannot be forged.
+const (
+	WorkspaceBuildDebugEventClick = "click"
+)
+
+// WorkspaceBuildDebugEvent tracks a click on the "Debug with Coder Agents"
+// action shown for a failed workspace build. The workspace and build fields
+// come from the build itself so the workspace's later builds can be joined to
+// the click.
+type WorkspaceBuildDebugEvent struct {
+	ID               uuid.UUID `json:"id"`
+	EventType        string    `json:"event_type"`
+	UserID           uuid.UUID `json:"user_id"`
+	WorkspaceID      uuid.UUID `json:"workspace_id"`
+	WorkspaceBuildID uuid.UUID `json:"workspace_build_id"`
+	Transition       string    `json:"transition"`
+	Reason           string    `json:"reason"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 func ConvertAIBridgeInterceptionsSummary(endTime time.Time, provider, model, client string, summary database.CalculateAIBridgeInterceptionsTelemetrySummaryRow) AIBridgeInterceptionsSummary {

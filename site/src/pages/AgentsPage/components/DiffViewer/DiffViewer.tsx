@@ -1,3 +1,4 @@
+import { DEFAULT_CODE_VIEW_FILE_METRICS } from "@pierre/diffs";
 import type {
 	CodeViewHandle,
 	CodeViewItem,
@@ -10,48 +11,48 @@ import { CodeView } from "@pierre/diffs/react";
 import type { FileTreeSortComparator, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { cn } from "cn";
-import {
-	type ComponentProps,
-	type CSSProperties,
-	type FC,
-	Fragment,
-	type ReactNode,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import {
+	DIFFS_GIT_COLOR_CSS,
+	DIFFS_GIT_COLOR_STYLE,
+} from "#/components/SyntaxHighlighter/diffsGitColors";
 import { useTheme } from "#/theme/context";
 import { countChangedLines } from "../../utils/countChangedLines";
 import { changeColor, changeLabel } from "../../utils/diffColors";
 import { SEPARATOR_CSS } from "../ChatElements/tools/utils";
+import { DiffStatsText } from "./DiffStats";
 import { useActiveFileTracking } from "./useActiveFileTracking";
 
-interface DiffViewerProps {
+type DiffViewerProps = {
 	parsedFiles: readonly FileDiffMetadata[];
-	isExpanded?: boolean;
+	/** Bump when files or annotations change. */
+	version: number;
+	isExpanded: boolean;
 	isLoading?: boolean;
 	error?: unknown;
 	emptyMessage?: string;
 	diffStyle: DiffStyle;
-	onLineNumberClick?: (
+	onLineNumberClick: (
 		fileName: string,
 		props: { lineNumber: number; annotationSide: "additions" | "deletions" },
 	) => void;
 	/** Fires when a line selection is committed (e.g. on pointer up). */
-	onLineSelected?: (fileName: string, range: SelectedLineRange | null) => void;
+	onLineSelected: (fileName: string, range: SelectedLineRange | null) => void;
 	/** Fires continuously as the selection range changes during a drag. */
-	onLineSelectionChange?: (
+	onLineSelectionChange: (
 		fileName: string,
 		range: SelectedLineRange | null,
 	) => void;
-	getLineAnnotations?: (fileName: string) => DiffLineAnnotation<string>[];
-	getSelectedLines?: (fileName: string) => SelectedLineRange | null;
-	renderAnnotation?: (annotation: DiffLineAnnotation<string>) => ReactNode;
+	getLineAnnotations: (fileName: string) => DiffLineAnnotation<string>[];
+	getSelectedLines: (fileName: string) => SelectedLineRange | null;
+	renderAnnotation?: (
+		annotation: DiffLineAnnotation<string>,
+	) => React.ReactNode;
 	scrollToFile?: string | null;
 	onScrollToFileComplete?: () => void;
-}
+};
 
 export type DiffStyle = "unified" | "split";
 const DIFF_STYLE_KEY = "agents.diff-view-style";
@@ -59,6 +60,9 @@ const DIFF_STYLE_KEY = "agents.diff-view-style";
 const DIFF_VIEWER_LINE_HEIGHT = 16.5;
 const DIFF_HEADER_HEIGHT = 32;
 const HUNK_SEPARATOR_HEIGHT = 28;
+// Card surface visible around the code, at the sides and below it.
+const DIFF_CARD_INSET = 4;
+const DIFF_CARD_GAP = 8;
 
 // Minimum width (px) of the diff container at which the file tree sidebar is
 // shown alongside the diff. Below this the diff takes the full width unless the
@@ -70,12 +74,37 @@ const diffViewerStyle = {
 	"--diffs-header-font-family": '"Geist Variable", system-ui, sans-serif',
 	"--diffs-font-size": "11px",
 	"--diffs-line-height": `${DIFF_VIEWER_LINE_HEIGHT}px`,
-} satisfies CSSProperties;
+	...DIFFS_GIT_COLOR_STYLE,
+} satisfies React.CSSProperties;
+
+/**
+ * Renders each file as a card: the header and a frame around the inset code
+ * use the secondary surface, and the code sits on the page surface. The code
+ * background is set here because the app's worker pool theme replaces the
+ * `theme` option, and its editor background matches the card.
+ */
+const DIFF_CARD_CSS = [
+	":host {",
+	"  --diffs-bg: hsl(var(--surface-primary));",
+	"  display: flow-root;",
+	"  overflow: clip;",
+	"  border-radius: 8px;",
+	"  background-color: hsl(var(--surface-secondary));",
+	"}",
+	"pre[data-diff] {",
+	`  margin: 0 ${DIFF_CARD_INSET}px ${DIFF_CARD_INSET}px;`,
+	"  border-radius: 6px;",
+	"  overflow: clip;",
+	"}",
+].join(" ");
 
 const diffViewerMetrics: Partial<VirtualFileMetrics> = {
 	diffHeaderHeight: DIFF_HEADER_HEIGHT,
 	hunkSeparatorHeight: HUNK_SEPARATOR_HEIGHT,
 	lineHeight: DIFF_VIEWER_LINE_HEIGHT,
+	// CodeView computes item heights from these metrics instead of measuring
+	// them, so the card frame below the code is added to the default padding.
+	paddingBottom: DEFAULT_CODE_VIEW_FILE_METRICS.spacing + DIFF_CARD_INSET,
 };
 
 const fileTreeStyle = {
@@ -94,7 +123,7 @@ const fileTreeStyle = {
 	"--trees-git-deleted-color-override": "hsl(var(--git-deleted))",
 	"--trees-git-modified-color-override": "hsl(var(--git-modified))",
 	"--trees-git-renamed-color-override": "hsl(var(--git-modified))",
-} satisfies CSSProperties;
+} satisfies React.CSSProperties;
 
 // Single full-path ordering rule shared by the sidebar tree and the flat diff
 // list so the two cannot drift apart. useFileTree applies the sort comparator
@@ -157,26 +186,6 @@ export function compareTreePaths(a: string, b: string): number {
 	return compareTreeEntries(a.split("/"), false, b.split("/"), false);
 }
 
-// CodeView's syncItemRecord skips reusing a record when item.version is
-// unchanged, so the version must reflect annotation content rather than count.
-// Moving the active comment box to another line in the same file keeps the
-// count at 1 but must still re-render, so fold each annotation's side and line
-// into the version. Exported for unit tests.
-export function annotationsVersion(
-	annotations: readonly DiffLineAnnotation<string>[] | undefined,
-): number {
-	if (!annotations || annotations.length === 0) {
-		return 0;
-	}
-	return annotations.reduce(
-		(version, annotation) =>
-			version * 31 +
-			annotation.lineNumber * 2 +
-			(annotation.side === "additions" ? 1 : 0),
-		annotations.length,
-	);
-}
-
 // The library forces classic, space-reserving scrollbars via
 // scrollbar-gutter: stable, leaving a permanent empty strip on the right.
 // Restore the default gutter so the scrollbar overlays content while scrolling
@@ -207,7 +216,7 @@ function gitStatusForFile(
 function HeaderContent({ fileDiff }: { fileDiff: FileDiffMetadata }) {
 	const { additions, deletions } = countChangedLines(fileDiff);
 	return (
-		<div className="flex h-8 min-w-0 items-center justify-between gap-3 border-0 border-b border-solid border-border-default bg-surface-secondary py-2 pr-1.5 pl-2.5 font-sans text-sm">
+		<div className="flex h-8 min-w-0 items-center justify-between gap-3 rounded-t-lg bg-surface-secondary py-2 px-2.5 font-sans text-sm">
 			<div className="flex min-w-0 items-baseline gap-2 overflow-hidden">
 				<span
 					className={cn(
@@ -222,24 +231,11 @@ function HeaderContent({ fileDiff }: { fileDiff: FileDiffMetadata }) {
 						{fileDiff.prevName}
 					</span>
 				)}
-				<span className="truncate text-xs font-medium text-content-primary">
+				<span className="truncate text-xs text-content-primary">
 					{fileDiff.name}
 				</span>
 			</div>
-			{(additions > 0 || deletions > 0) && (
-				<span className="inline-flex shrink-0 flex-row-reverse items-stretch overflow-hidden rounded-[3px] border border-solid border-border-default font-mono text-xs font-medium leading-5">
-					{deletions > 0 && (
-						<span className="flex items-center bg-surface-git-deleted px-1 text-git-deleted-bright">
-							&minus;{deletions}
-						</span>
-					)}
-					{additions > 0 && (
-						<span className="flex items-center bg-surface-git-added px-1 text-git-added-bright">
-							+{additions}
-						</span>
-					)}
-				</span>
-			)}
+			<DiffStatsText additions={additions} deletions={deletions} />
 		</div>
 	);
 }
@@ -314,7 +310,7 @@ function DiffFileTree({
 	return (
 		<FileTree
 			model={model}
-			className="block h-full min-h-0 w-full"
+			className="block size-full min-h-0"
 			style={fileTreeStyle}
 		/>
 	);
@@ -332,8 +328,8 @@ export function saveDiffStyle(style: DiffStyle): void {
 	localStorage.setItem(DIFF_STYLE_KEY, style);
 }
 
-// The loading state mirrors the real diff layout: flat, full-width
-// file headers with a change badge and stat pill, gutter-aligned code
+// The loading state mirrors the real diff layout: file cards with a
+// header holding a change badge and line counts, gutter-aligned code
 // lines, and centered hunk separators. Keeping the same shape avoids a
 // jarring swap when the parsed diff replaces the placeholder.
 function SkeletonLine({ width }: { width: string }) {
@@ -351,24 +347,24 @@ function SkeletonLine({ width }: { width: string }) {
 function SkeletonSeparator() {
 	return (
 		<div className="flex items-center gap-3 px-2.5 py-2">
-			<div className="h-px flex-1 bg-border-default" />
+			<div className="h-px flex-1 bg-border" />
 			<Skeleton className="h-2 w-24" />
-			<div className="h-px flex-1 bg-border-default" />
+			<div className="h-px flex-1 bg-border" />
 		</div>
 	);
 }
 
 function SkeletonFile({ groups }: { groups: readonly (readonly string[])[] }) {
 	return (
-		<div>
-			<div className="flex h-8 items-center justify-between gap-3 border-0 border-b border-solid border-border-default bg-surface-secondary py-2 pr-1.5 pl-2.5">
+		<div className="rounded-lg bg-surface-secondary px-1 pb-1">
+			<div className="flex h-8 items-center justify-between gap-3 py-2 px-1.5">
 				<div className="flex items-center gap-2">
-					<Skeleton className="size-3 rounded-[2px]" />
+					<Skeleton className="size-3 rounded-xs" />
 					<Skeleton className="h-3 w-44" />
 				</div>
-				<Skeleton className="h-5 w-14 rounded-[3px]" />
+				<Skeleton className="h-3 w-14" />
 			</div>
-			<div className="py-1">
+			<div className="rounded-md bg-surface-primary py-1">
 				{groups.map((lines, groupIndex) => (
 					<Fragment key={groupIndex}>
 						{groupIndex > 0 && <SkeletonSeparator />}
@@ -395,7 +391,12 @@ const DIFF_SKELETON_FILES = [
 
 function DiffViewerSkeleton() {
 	return (
-		<div role="status" aria-label="Loading diff" aria-busy>
+		<div
+			role="status"
+			aria-label="Loading diff"
+			aria-busy
+			className="flex flex-col gap-2 px-2"
+		>
 			{DIFF_SKELETON_FILES.map((groups, fileIndex) => (
 				<SkeletonFile key={fileIndex} groups={groups} />
 			))}
@@ -403,8 +404,9 @@ function DiffViewerSkeleton() {
 	);
 }
 
-export const DiffViewer: FC<DiffViewerProps> = ({
+export const DiffViewer: React.FC<DiffViewerProps> = ({
 	parsedFiles,
+	version,
 	isExpanded,
 	isLoading,
 	error,
@@ -421,7 +423,7 @@ export const DiffViewer: FC<DiffViewerProps> = ({
 }) => {
 	const theme = useTheme();
 	const codeViewRef = useRef<CodeViewHandle<string, undefined>>(null);
-	const isDark = theme.palette.mode === "dark";
+	const isDark = theme.mode === "dark";
 	const [activeFile, setActiveFile] = useState<string | null>(null);
 
 	// Measure the diff container so the file tree only appears when there is
@@ -445,37 +447,37 @@ export const DiffViewer: FC<DiffViewerProps> = ({
 			setActiveFile((current) => (current === path ? current : path)),
 	});
 
-	const options: ComponentProps<typeof CodeView<string>>["options"] = {
+	const options: React.ComponentProps<typeof CodeView<string>>["options"] = {
 		diffStyle,
 		diffIndicators: "bars",
 		overflow: "scroll",
 		stickyHeaders: true,
-		layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
+		layout: { paddingTop: 0, paddingBottom: DIFF_CARD_GAP, gap: DIFF_CARD_GAP },
 		hunkSeparators: "line-info",
 		itemMetrics: diffViewerMetrics,
-		unsafeCSS: SEPARATOR_CSS,
+		unsafeCSS: [SEPARATOR_CSS, DIFFS_GIT_COLOR_CSS, DIFF_CARD_CSS].join(" "),
 		themeType: isDark ? "dark" : "light",
 		theme: isDark ? "github-dark-high-contrast" : "github-light",
 		enableLineSelection: true,
 		enableGutterUtility: true,
 		onLineNumberClick: (props, item) => {
 			if (item.type === "diff" && props.type === "diff-line") {
-				onLineNumberClick?.(item.item.id, props);
+				onLineNumberClick(item.item.id, props);
 			}
 		},
 		onLineSelected: (range, item) => {
 			if (item.type === "diff") {
-				onLineSelected?.(item.item.id, range);
+				onLineSelected(item.item.id, range);
 			}
 		},
 		onLineSelectionChange: (range, item) => {
 			if (item.type === "diff") {
-				onLineSelectionChange?.(item.item.id, range);
+				onLineSelectionChange(item.item.id, range);
 			}
 		},
 		onGutterUtilityClick: (range, item) => {
 			if (item.type === "diff") {
-				onLineSelected?.(item.item.id, range);
+				onLineSelected(item.item.id, range);
 			}
 		},
 	};
@@ -486,19 +488,15 @@ export const DiffViewer: FC<DiffViewerProps> = ({
 		compareTreePaths(a.name, b.name),
 	);
 
-	const items: CodeViewItem<string>[] = sortedFiles.map((fileDiff) => {
-		const annotations = getLineAnnotations?.(fileDiff.name);
-		return {
-			id: fileDiff.name,
-			type: "diff",
-			fileDiff,
-			annotations,
-			version: annotationsVersion(annotations),
-		};
-	});
+	const items: CodeViewItem<string>[] = sortedFiles.map((fileDiff) => ({
+		id: fileDiff.name,
+		type: "diff",
+		fileDiff,
+		annotations: getLineAnnotations(fileDiff.name),
+		version,
+	}));
 
 	const selectedLines = (() => {
-		if (!getSelectedLines) return undefined;
 		for (const fileDiff of sortedFiles) {
 			const range = getSelectedLines(fileDiff.name);
 			if (range) return { id: fileDiff.name, range };
@@ -545,7 +543,7 @@ export const DiffViewer: FC<DiffViewerProps> = ({
 			className="flex h-full min-h-0 min-w-0 overflow-hidden"
 		>
 			{showTree && (
-				<aside className="h-full min-h-0 w-72 shrink-0 border-0 border-r border-solid border-border-default">
+				<aside className="h-full min-h-0 w-72 shrink-0">
 					<DiffFileTree
 						files={sortedFiles}
 						activePath={activeFile}
@@ -566,7 +564,7 @@ export const DiffViewer: FC<DiffViewerProps> = ({
 				items={items}
 				options={options}
 				selectedLines={selectedLines}
-				className="h-full min-h-0 min-w-0 flex-1 overflow-auto"
+				className="h-full min-h-0 min-w-0 flex-1 overflow-auto px-2"
 				style={diffViewerStyle}
 				onScroll={handleScroll}
 				renderCustomHeader={(item) =>
@@ -574,7 +572,7 @@ export const DiffViewer: FC<DiffViewerProps> = ({
 						<HeaderContent fileDiff={item.fileDiff} />
 					) : null
 				}
-				renderAnnotation={(annotation) =>
+				renderAnnotation={(...[annotation]) =>
 					"side" in annotation ? renderAnnotation?.(annotation) : null
 				}
 			/>
