@@ -2,10 +2,9 @@
 
 /**
  * The Google Noto emoji spritesheet in static/emojis, from
- * emoji-datasource-google 15.1.2. Each cell is a 64px emoji with 1px
- * of padding on every side. `cells` lists the static/emojis file name drawn
- * in each cell, row by row, separated by commas; empty cells are empty
- * strings.
+ * emoji-datasource-google 15.1.2. Each cell is a 64px emoji with 1px of
+ * padding on every side. `cells` lists the static/emojis file name drawn in
+ * each cell, row by row, separated by commas; empty cells are empty strings.
  */
 export const EMOJI_SHEET = {
 	url: "/emojis/sheet-google-15.1.2.png",

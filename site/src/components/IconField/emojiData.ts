@@ -63,15 +63,12 @@ export const emojiSheetCell = (
 	};
 };
 
-const isShipped = (emoji: { version: number }) =>
-	emoji.version <= MAX_EMOJI_VERSION;
-
 const singleToneSkin = (
 	entry: EmojibaseEmoji,
 	tone: SkinTone,
 ): string | undefined => {
 	const skin = entry.skins?.find((s) => s.tone === tone);
-	return skin && isShipped(skin) ? skin.emoji : undefined;
+	return skin && skin.version <= MAX_EMOJI_VERSION ? skin.emoji : undefined;
 };
 
 /** Returns all five single-tone variants, or undefined if any isn't shipped. */
@@ -112,7 +109,7 @@ export const buildEmojiData = (): EmojiData => {
 		if (
 			entry.group === undefined ||
 			entry.group === COMPONENT_GROUP ||
-			!isShipped(entry)
+			entry.version > MAX_EMOJI_VERSION
 		) {
 			continue;
 		}

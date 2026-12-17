@@ -14,6 +14,7 @@
  * (run by `pnpm update-emojis`)
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	copyFileSync,
 	mkdtempSync,
@@ -28,6 +29,9 @@ import { fileURLToPath } from "node:url";
 
 const PACKAGE = "emoji-datasource-google";
 const VERSION = "15.1.2";
+/** The registry's dist.integrity for PACKAGE@VERSION. */
+const INTEGRITY =
+	"sha512-RzBMQtclTnSDgjf/QbcNAkgZmA7al3TSnQxKJvZNwdDjOOlYdzBSmkvGYP9ZzHpBS4HBQ8IOQDsueV1YCA64LA==";
 /**
  * File names that earlier emoji sets shipped for the non-qualified form of
  * these sequences. Saved icon URLs can still point at them, so they are kept
@@ -59,12 +63,12 @@ try {
 		],
 		{ stdio: ["ignore", "ignore", "inherit"] },
 	);
-	execFileSync("tar", [
-		"-xzf",
-		join(workDir, `${PACKAGE}-${VERSION}.tgz`),
-		"-C",
-		workDir,
-	]);
+	const tarball = join(workDir, `${PACKAGE}-${VERSION}.tgz`);
+	const integrity = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
+	if (integrity !== INTEGRITY) {
+		throw new Error(`${PACKAGE}@${VERSION} has integrity ${integrity}`);
+	}
+	execFileSync("tar", ["-xzf", tarball, "-C", workDir]);
 	generate(join(workDir, "package"));
 } finally {
 	rmSync(workDir, { recursive: true, force: true });
@@ -79,13 +83,34 @@ function generate(datasourceDir) {
 		emoji,
 		...Object.values(emoji.skin_variations ?? {}),
 	]);
-	// The non-clean sheets fill missing images with other vendors' artwork,
-	// which must not be shipped.
+	// img/google/sheets-256 fills cells that lack Google art with other
+	// vendors' images, which must not be shipped.
 	const missing = images.filter((image) => !image.has_img_google);
 	if (missing.length > 0) {
 		throw new Error(
 			`${PACKAGE} has no Google image for: ${missing.map((image) => image.unified).join(", ")}`,
 		);
+	}
+	const aliases = LEGACY_ALIASES.map((alias) => {
+		const image = images.find(
+			(candidate) => `${candidate.non_qualified?.toLowerCase()}.png` === alias,
+		);
+		if (!image) {
+			throw new Error(`No ${PACKAGE} image has the non-qualified ${alias}`);
+		}
+		return { alias, file: image.image };
+	});
+
+	const sheetFile = `sheet-google-${VERSION}.png`;
+	const sheetPath = join(datasourceDir, "img/google/sheets-256/64.png");
+	// Read the sheet size from the PNG header: each cell is 64px plus 1px of
+	// padding on every side.
+	const CELL_SIZE = 66;
+	const header = readFileSync(sheetPath).subarray(16, 24);
+	const columns = header.readUInt32BE(0) / CELL_SIZE;
+	const rows = header.readUInt32BE(4) / CELL_SIZE;
+	if (!Number.isInteger(columns) || !Number.isInteger(rows)) {
+		throw new Error(`Unexpected spritesheet size: ${columns}x${rows} cells`);
 	}
 
 	for (const file of readdirSync(emojisDir)) {
@@ -97,29 +122,10 @@ function generate(datasourceDir) {
 	for (const file of readdirSync(imagesDir)) {
 		copyFileSync(join(imagesDir, file), join(emojisDir, file));
 	}
-	for (const alias of LEGACY_ALIASES) {
-		const image = images.find(
-			(image) => `${image.non_qualified?.toLowerCase()}.png` === alias,
-		);
-		if (!image) {
-			throw new Error(`No ${PACKAGE} image has the non-qualified ${alias}`);
-		}
-		copyFileSync(join(imagesDir, image.image), join(emojisDir, alias));
+	for (const { alias, file } of aliases) {
+		copyFileSync(join(imagesDir, file), join(emojisDir, alias));
 	}
-
-	const sheetFile = `sheet-google-${VERSION}.png`;
-	const sheetPath = join(datasourceDir, "img/google/sheets-256/64.png");
 	copyFileSync(sheetPath, join(emojisDir, sheetFile));
-
-	// Read the sheet size from the PNG header: each cell is 64px plus 1px of
-	// padding on every side.
-	const CELL_SIZE = 66;
-	const header = readFileSync(sheetPath).subarray(16, 24);
-	const columns = header.readUInt32BE(0) / CELL_SIZE;
-	const rows = header.readUInt32BE(4) / CELL_SIZE;
-	if (!Number.isInteger(columns) || !Number.isInteger(rows)) {
-		throw new Error(`Unexpected spritesheet size: ${columns}x${rows} cells`);
-	}
 
 	const cells = new Array(columns * rows).fill("");
 	for (const image of images) {
@@ -135,10 +141,9 @@ function generate(datasourceDir) {
 
 /**
  * The Google Noto emoji spritesheet in static/emojis, from
- * ${PACKAGE} ${VERSION}. Each cell is a 64px emoji with 1px
- * of padding on every side. \`cells\` lists the static/emojis file name drawn
- * in each cell, row by row, separated by commas; empty cells are empty
- * strings.
+ * ${PACKAGE} ${VERSION}. Each cell is a 64px emoji with 1px of
+ * padding on every side. \`cells\` lists the static/emojis file name drawn in
+ * each cell, row by row, separated by commas; empty cells are empty strings.
  */
 export const EMOJI_SHEET = {
 	url: "/emojis/${sheetFile}",
