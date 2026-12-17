@@ -72,6 +72,11 @@ def report():
     all_ms = cow + fallback
     print(f'::notice::PG {sorted(versions)} eligible={len(all_ms)} accelerated={len(cow)} '
           f'fallback={len(fallback)} seal_overlap={overlap} unexplained={len(fallback)-overlap} other_sources={other}')
+    # Leave enough GitHub annotations for all four measured runs.
+    if os.environ.get('GITHUB_JOB') == 'test-go-pg-17':
+        if unmatched or not cow:
+            raise SystemExit('missing or unmatched accelerated clones')
+        return
     for label, values in [('all', all_ms), *latencies.items()]:
         if values:
             print(f'::notice::CREATE DATABASE {label} ms p50={pct(values,50):.2f} p95={pct(values,95):.2f} '
