@@ -45,7 +45,8 @@ func (m Model) Transport() chatopenai.Transport { return m.transport }
 
 // WithConfiguredProvider records the AI provider type that requests reach
 // through this client. Several provider types share one client, and the
-// provider type decides which media the route accepts.
+// provider type decides which media the route accepts and which model
+// capability data describes the model.
 func (m Model) WithConfiguredProvider(provider string) Model {
 	m.configuredProvider = provider
 	return m

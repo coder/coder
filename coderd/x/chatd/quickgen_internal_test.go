@@ -856,6 +856,7 @@ func TestMaybeGenerateChatTitleAppliesModelConfigReasoningEffort(t *testing.T) {
 			Default: &reasoningEffort,
 			Max:     &maxReasoningEffort,
 		},
+		Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
 	})
 	require.NoError(t, err)
 
