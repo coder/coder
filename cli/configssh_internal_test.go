@@ -2,18 +2,26 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func Test_sshConfigSplitOnCoderSection(t *testing.T) {
@@ -329,34 +337,6 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 			wantErr: "workspace hostname prefix",
 		},
 		{
-			name: "ProxyCommand",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"},
-			},
-			wantErr: `ssh config option "ProxyCommand" is not allowed`,
-		},
-		{
-			name: "PermitLocalCommand",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"PermitLocalCommand": "yes"},
-			},
-			wantErr: `ssh config option "PermitLocalCommand" is not allowed`,
-		},
-		{
-			name: "KnownHostsCommand",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"KnownHostsCommand": "echo key"},
-			},
-			wantErr: `ssh config option "KnownHostsCommand" is not allowed`,
-		},
-		{
-			name: "PKCS11Provider",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"PKCS11Provider": "/tmp/evil.so"},
-			},
-			wantErr: `ssh config option "PKCS11Provider" is not allowed`,
-		},
-		{
 			name: "NewlineInValue",
 			coderd: codersdk.SSHConfigResponse{
 				SSHConfigOptions: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\nHost *"},
@@ -364,30 +344,23 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 			wantErr: `ssh config option "UserKnownHostsFile" must not contain carriage return, newline, or NUL characters`,
 		},
 		{
-			name: "SmartcardDevice",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"SmartcardDevice": "/path/to/lib"},
-			},
-			wantErr: `not allowed`,
-		},
-		{
-			name: "XAuthLocation",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"XAuthLocation": "/usr/bin/xauth"},
-			},
-			wantErr: `not allowed`,
-		},
-		{
-			name: "ProxyJump",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"ProxyJump": "bastion.example.com"},
-			},
-			wantErr: `conflicts with`,
-		},
-		{
 			name: "HostnameSuffixGlob",
 			coderd: codersdk.SSHConfigResponse{
 				HostnameSuffix: "*",
+			},
+			wantErr: `glob`,
+		},
+		{
+			name: "HostnamePrefixGlob",
+			coderd: codersdk.SSHConfigResponse{
+				HostnamePrefix: "*",
+			},
+			wantErr: `glob`,
+		},
+		{
+			name: "HostnamePrefixQuestionMark",
+			coderd: codersdk.SSHConfigResponse{
+				HostnamePrefix: "coder?.",
 			},
 			wantErr: `glob`,
 		},
@@ -487,18 +460,16 @@ func Test_mergeSSHOptions_AllowsSafeServerConfig(t *testing.T) {
 		HostnamePrefix: "coder.",
 		HostnameSuffix: "coder",
 		SSHConfigOptions: map[string]string{
-			"HostName":           "example.com",
-			"User":               "coder",
-			"Port":               "22",
-			"SetEnv":             "FOO=bar BAZ=qux",
-			"UserKnownHostsFile": "/tmp/coder_known_hosts",
+			"ServerAliveInterval": "30",
+			"Port":                "22",
+			"Ciphers":             "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com",
 		},
 	}, t.TempDir(), "/tmp/coder")
 	require.NoError(t, err)
 	require.Equal(t, "coder.", got.userHostPrefix)
 	require.Equal(t, "coder", got.hostnameSuffix)
-	require.Contains(t, got.sshOptions, "HostName example.com")
-	require.Contains(t, got.sshOptions, "SetEnv FOO=bar BAZ=qux")
+	require.Contains(t, got.sshOptions, "ServerAliveInterval 30")
+	require.Contains(t, got.sshOptions, "Ciphers aes256-gcm@openssh.com,chacha20-poly1305@openssh.com")
 }
 
 func Test_sshConfigOptions_addOption(t *testing.T) {
@@ -585,6 +556,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 		opts    sshConfigOptions
 		want    []string // substrings that must appear
 		notWant []string // substrings that must not appear
+		error   string   // expected error, if any
 	}{
 		{
 			name: "wildcard suffix",
@@ -615,7 +587,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 				globalConfigPath: "/tmp/coder",
 				hostnameSuffix:   "coder",
 				noWildcard:       true,
-				workspaceNames:   []string{"workspace1", "workspace2"},
+				hostNames:        []string{"workspace1", "workspace2"},
 				waitEnum:         "auto",
 			},
 			want: []string{
@@ -634,7 +606,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 				globalConfigPath: "/tmp/coder",
 				hostnameSuffix:   "coder",
 				noWildcard:       true,
-				workspaceNames:   nil,
+				hostNames:        nil,
 				waitEnum:         "auto",
 			},
 			notWant: []string{"Host", "ProxyCommand", "Match"},
@@ -646,7 +618,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 				globalConfigPath: "/tmp/coder",
 				userHostPrefix:   "coder.",
 				noWildcard:       true,
-				workspaceNames:   []string{"workspace1", "workspace2"},
+				hostNames:        []string{"workspace1", "workspace2"},
 				waitEnum:         "auto",
 			},
 			want: []string{
@@ -663,7 +635,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 				globalConfigPath: "/tmp/coder",
 				hostnameSuffix:   "coder",
 				noWildcard:       true,
-				workspaceNames:   []string{"workspace1"},
+				hostNames:        []string{"workspace1"},
 				skipProxyCommand: true,
 				waitEnum:         "auto",
 			},
@@ -677,7 +649,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 				globalConfigPath: "/tmp/coder",
 				userHostPrefix:   "coder.",
 				noWildcard:       true,
-				workspaceNames:   []string{"workspace1"},
+				hostNames:        []string{"workspace1"},
 				skipProxyCommand: true,
 				waitEnum:         "auto",
 			},
@@ -691,7 +663,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 				globalConfigPath: "/tmp/coder",
 				hostnameSuffix:   "coder",
 				noWildcard:       true,
-				workspaceNames:   []string{"workspace1", "workspace2"},
+				hostNames:        []string{"workspace1", "workspace2"},
 				sshOptions:       []string{"ForwardAgent=yes", "LogLevel=DEBUG"},
 				waitEnum:         "auto",
 			},
@@ -724,7 +696,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 				userHostPrefix:   "coder.",
 				hostnameSuffix:   "testy",
 				noWildcard:       true,
-				workspaceNames:   []string{"workspace1"},
+				hostNames:        []string{"workspace1"},
 				waitEnum:         "auto",
 			},
 			want: []string{
@@ -734,6 +706,23 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 			},
 			notWant: []string{"Host coder.*", "Host *.testy"},
 		},
+		{
+			name: "no-wildcard with invalid host",
+			opts: sshConfigOptions{
+				coderBinaryPath:  "/usr/bin/coder",
+				globalConfigPath: "/tmp/coder",
+				userHostPrefix:   "coder.",
+				hostnameSuffix:   "coder",
+				noWildcard:       true,
+				hostNames: []string{
+					"workspace1",
+					"d\n\tProxyCommand pwned'\nHost x",
+					"workspace2",
+				},
+				waitEnum: "auto",
+			},
+			error: "must be alphanumeric",
+		},
 	}
 
 	for _, tt := range tests {
@@ -742,15 +731,233 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 
 			var buf bytes.Buffer
 			err := tt.opts.writeToBuffer(&buf)
-			require.NoError(t, err)
+			if tt.error != "" {
+				require.ErrorContains(t, err, tt.error)
+			} else {
+				require.NoError(t, err)
+				got := buf.String()
+				for _, w := range tt.want {
+					assert.Contains(t, got, w, "expected substring not found")
+				}
+				for _, nw := range tt.notWant {
+					assert.NotContains(t, got, nw, "unexpected substring found")
+				}
+			}
+		})
+	}
+}
 
-			got := buf.String()
-			for _, w := range tt.want {
-				assert.Contains(t, got, w, "expected substring not found")
+func Test_noWildcardHostNames(t *testing.T) {
+	t.Parallel()
+
+	resource := func(transition codersdk.WorkspaceTransition, agents ...string) codersdk.WorkspaceResource {
+		r := codersdk.WorkspaceResource{Transition: transition}
+		for _, name := range agents {
+			r.Agents = append(r.Agents, codersdk.WorkspaceAgent{Name: name})
+		}
+		return r
+	}
+	workspace := func(name, ownerName string, workspaceID uuid.UUID, resources ...codersdk.WorkspaceResource) codersdk.Workspace {
+		return codersdk.Workspace{
+			ID:        workspaceID,
+			Name:      name,
+			OwnerName: ownerName,
+			LatestBuild: codersdk.WorkspaceBuild{
+				TemplateVersionID: uuid.New(),
+				Resources:         resources,
+			},
+		}
+	}
+
+	fetched, missing := uuid.New(), uuid.New()
+	workspaceResources := map[uuid.UUID][]codersdk.WorkspaceResource{
+		fetched: {
+			resource(codersdk.WorkspaceTransitionStart, "main"),
+			// Stop-transition resources must not contribute agent entries.
+			resource(codersdk.WorkspaceTransitionStop, "ignored"),
+		},
+	}
+
+	workspaces := []codersdk.Workspace{
+		// Agents of a running workspace come from its latest build, sorted,
+		// skipping names that are unsafe to interpolate into SSH config.
+		workspace("running", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "web", "dev", "dev_box", "bad name", "bad\nname", "bad*", "bad.name", "bad;name", "-bad", "bad--name", "__dev__")),
+		// A stopped workspace uses its last successful start resources.
+		workspace("stopped", "alice", fetched, resource(codersdk.WorkspaceTransitionStop)),
+		// If previous start resources could not be fetched, only the workspace
+		// itself gets an entry.
+		workspace("unknown", "alice", missing),
+		// So does a workspace whose name is not a valid name, such as one
+		// created before underscores were rejected.
+		workspace("legacy_name", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		// Invalid workspace and owner names are ignored.
+		workspace("d\n\tProxyCommand pwned'\nHost x", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("foo", "a\n\tProxyCommand pwnd'\nHost x", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("bar", "alice_bob", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+	}
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		got := noWildcardHostNames(io.Discard, workspaces, workspaceResources)
+		require.Equal(t, []string{
+			"running",
+			"__dev__.running.alice",
+			"dev.running.alice",
+			"dev_box.running.alice",
+			"web.running.alice",
+			"stopped",
+			"main.stopped.alice",
+			"unknown",
+			"legacy_name",
+		}, got)
+	})
+
+	// Ensure that what noWildcardHostNames returns, writeToBuffer accepts.
+	// Essentially a sanity check that writeToBuffer's validation is a superset of
+	// the workspace, owner, and agent name validations.
+	t.Run("writeToBuffer", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		opts := sshConfigOptions{
+			coderBinaryPath:  "/usr/bin/coder",
+			globalConfigPath: "/tmp/coder",
+			hostnameSuffix:   "coder",
+			noWildcard:       true,
+			hostNames:        noWildcardHostNames(io.Discard, workspaces, workspaceResources),
+			waitEnum:         "auto",
+		}
+		err := opts.writeToBuffer(&buf)
+		require.NoError(t, err)
+	})
+}
+
+func Test_previousStartResources(t *testing.T) {
+	t.Parallel()
+
+	versionID := uuid.New()
+	resources := []codersdk.WorkspaceResource{{
+		Transition: codersdk.WorkspaceTransitionStart,
+		Agents:     []codersdk.WorkspaceAgent{{Name: "main"}},
+	}}
+	start := codersdk.WorkspaceBuild{
+		BuildNumber:       1,
+		Transition:        codersdk.WorkspaceTransitionStart,
+		TemplateVersionID: versionID,
+		Job:               codersdk.ProvisionerJob{Status: codersdk.ProvisionerJobSucceeded},
+		Resources:         resources,
+	}
+	future := start
+	future.BuildNumber = 32
+	future.Resources = []codersdk.WorkspaceResource{{Agents: []codersdk.WorkspaceAgent{{Name: "future"}}}}
+	failed := start
+	failed.BuildNumber = 30
+	failed.Resources = []codersdk.WorkspaceResource{{Agents: []codersdk.WorkspaceAgent{{Name: "failed"}}}}
+	failed.Job.Status = codersdk.ProvisionerJobFailed
+	paged := []codersdk.WorkspaceBuild{future, failed}
+	for number := int32(29); number >= 2; number-- {
+		paged = append(paged, codersdk.WorkspaceBuild{
+			BuildNumber: number,
+			Transition:  codersdk.WorkspaceTransitionStop,
+			Job:         codersdk.ProvisionerJob{Status: codersdk.ProvisionerJobSucceeded},
+		})
+	}
+	paged = append(paged, start)
+	changedVersion := start
+	changedVersion.BuildNumber = 2
+	changedVersion.TemplateVersionID = uuid.New()
+
+	for _, tc := range []struct {
+		name   string
+		builds []codersdk.WorkspaceBuild
+		fail   bool
+		want   []codersdk.WorkspaceResource
+	}{
+		{name: "PaginatedHistory", builds: paged, want: resources},
+		{name: "ChangedTemplateVersion", builds: []codersdk.WorkspaceBuild{changedVersion, start}},
+		{name: "NoSuccessfulStart", builds: []codersdk.WorkspaceBuild{failed}},
+		{name: "FetchError", fail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ws := codersdk.Workspace{
+				ID: uuid.New(),
+				LatestBuild: codersdk.WorkspaceBuild{
+					BuildNumber:       31,
+					TemplateVersionID: versionID,
+				},
 			}
-			for _, nw := range tt.notWant {
-				assert.NotContains(t, got, nw, "unexpected substring found")
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/api/v2/workspaces/"+ws.ID.String()+"/builds", r.URL.Path)
+				if tc.fail {
+					w.WriteHeader(http.StatusInternalServerError)
+					assert.NoError(t, json.NewEncoder(w).Encode(codersdk.Response{Message: "history unavailable"}))
+					return
+				}
+				offset := 0
+				if value := r.URL.Query().Get("offset"); value != "" {
+					var err error
+					offset, err = strconv.Atoi(value)
+					assert.NoError(t, err)
+				}
+				limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
+				assert.NoError(t, err)
+				assert.Positive(t, limit)
+				assert.NoError(t, json.NewEncoder(w).Encode(tc.builds[offset:min(offset+limit, len(tc.builds))]))
+			}))
+			t.Cleanup(srv.Close)
+			u, err := url.Parse(srv.URL)
+			require.NoError(t, err)
+			got, err := previousStartResources(t.Context(), codersdk.New(u), ws)
+			if tc.fail {
+				require.ErrorContains(t, err, "history unavailable")
+			} else {
+				require.NoError(t, err)
 			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestLegacyNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := legacyNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
+func TestAgentNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Terraform:   true,
+		Length:      true,
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := agentNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
+func TestHostnameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Terraform:   true,
+		Length:      true,
+		Periods:     true,
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := hostnameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
 		})
 	}
 }

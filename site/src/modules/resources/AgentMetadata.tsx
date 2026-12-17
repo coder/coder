@@ -1,14 +1,6 @@
 import { cn } from "cn";
 import dayjs from "dayjs";
-import {
-	type FC,
-	type HTMLAttributes,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
-import { toast } from "sonner";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { watchAgentMetadata } from "#/api/api";
 import type {
 	ServerSentEvent,
@@ -16,6 +8,7 @@ import type {
 	WorkspaceAgentMetadata,
 } from "#/api/typesGenerated";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -25,11 +18,13 @@ import type { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 
 type ItemStatus = "stale" | "valid" | "loading";
 
-interface AgentMetadataViewProps {
+type AgentMetadataViewProps = {
 	metadata: WorkspaceAgentMetadata[];
-}
+};
 
-export const AgentMetadataView: FC<AgentMetadataViewProps> = ({ metadata }) => {
+export const AgentMetadataView: React.FC<AgentMetadataViewProps> = ({
+	metadata,
+}) => {
 	if (metadata.length === 0) {
 		return null;
 	}
@@ -42,14 +37,14 @@ export const AgentMetadataView: FC<AgentMetadataViewProps> = ({ metadata }) => {
 	);
 };
 
-interface AgentMetadataProps {
+type AgentMetadataProps = {
 	agent: WorkspaceAgent;
 	initialMetadata?: WorkspaceAgentMetadata[];
-}
+};
 
 const maxSocketErrorRetryCount = 3;
 
-export const AgentMetadata: FC<AgentMetadataProps> = ({
+export const AgentMetadata: React.FC<AgentMetadataProps> = ({
 	agent,
 	initialMetadata,
 }) => {
@@ -87,7 +82,7 @@ export const AgentMetadata: FC<AgentMetadataProps> = ({
 				retries++;
 				if (retries >= maxSocketErrorRetryCount) {
 					toast.error(
-						"Unexpected disconnect while watching Metadata changes.",
+						"Unexpected disconnect while watching metadata changes.",
 						{
 							description: "Please try refreshing the page.",
 						},
@@ -95,7 +90,7 @@ export const AgentMetadata: FC<AgentMetadataProps> = ({
 					return;
 				}
 
-				toast.error("Unexpected disconnect while watching Metadata changes.", {
+				toast.error("Unexpected disconnect while watching metadata changes.", {
 					description: "Creating new connection...",
 				});
 				timeoutId = window.setTimeout(() => {
@@ -136,9 +131,9 @@ export const AgentMetadata: FC<AgentMetadataProps> = ({
 	return <AgentMetadataView metadata={activeMetadata} />;
 };
 
-const AgentMetadataSkeleton: FC = () => {
+const AgentMetadataSkeleton: React.FC = () => {
 	return (
-		<div className="flex flex-row items-baseline gap-12">
+		<div className="flex items-baseline gap-12">
 			<div className="leading-relaxed flex flex-col overflow-visible shrink-0">
 				<Skeleton width={40} height={6} variant="text" />
 				<Skeleton width={65} height={8} variant="text" />
@@ -157,11 +152,11 @@ const AgentMetadataSkeleton: FC = () => {
 	);
 };
 
-interface MetadataItemProps {
+type MetadataItemProps = {
 	item: WorkspaceAgentMetadata;
-}
+};
 
-const MetadataItem: FC<MetadataItemProps> = ({ item }) => {
+const MetadataItem: React.FC<MetadataItemProps> = ({ item }) => {
 	const staleThreshold = Math.max(
 		item.description.interval + item.description.timeout * 2,
 		// In case there is intense backpressure, we give a little bit of slack.
@@ -187,11 +182,11 @@ const MetadataItem: FC<MetadataItemProps> = ({ item }) => {
 	// could be buggy. But, how common is that anyways?
 	const value =
 		status === "loading" ? (
-			<Skeleton width={65} height={12} variant="text" className="mt-[6px]" />
+			<Skeleton width={65} height={12} variant="text" className="mt-1.5" />
 		) : status === "stale" ? (
 			<Tooltip>
 				<TooltipTrigger asChild>
-					<StaticWidth className="text-ellipsis overflow-hidden whitespace-nowrap max-w-64 text-sm text-content-disabled cursor-pointer">
+					<StaticWidth className="truncate max-w-64 text-sm text-content-disabled cursor-pointer">
 						{item.result.value}
 					</StaticWidth>
 				</TooltipTrigger>
@@ -202,7 +197,7 @@ const MetadataItem: FC<MetadataItemProps> = ({ item }) => {
 		) : (
 			<StaticWidth
 				className={cn(
-					"text-ellipsis overflow-hidden whitespace-nowrap max-w-64 text-sm text-content-success",
+					"truncate max-w-64 text-sm text-content-success",
 					item.result.error.length > 0 && "text-content-destructive",
 				)}
 			>
@@ -212,7 +207,7 @@ const MetadataItem: FC<MetadataItemProps> = ({ item }) => {
 
 	return (
 		<div className="leading-relaxed flex flex-col overflow-visible shrink-0">
-			<div className="text-content-secondary text-ellipsis overflow-hidden whitespace-nowrap text-[13px]">
+			<div className="text-content-secondary truncate text-[13px]">
 				{item.description.display_name}
 			</div>
 			<div>{value}</div>
@@ -220,7 +215,7 @@ const MetadataItem: FC<MetadataItemProps> = ({ item }) => {
 	);
 };
 
-const StaticWidth: FC<HTMLAttributes<HTMLDivElement>> = ({
+const StaticWidth: React.FC<Omit<React.ComponentProps<"div">, "ref">> = ({
 	children,
 	...attrs
 }) => {
@@ -232,11 +227,9 @@ const StaticWidth: FC<HTMLAttributes<HTMLDivElement>> = ({
 			return;
 		}
 
-		const currentWidth = ref.current.getBoundingClientRect().width;
-		ref.current.style.width = "auto";
-		const autoWidth = ref.current.getBoundingClientRect().width;
-		ref.current.style.width =
-			autoWidth > currentWidth ? `${autoWidth}px` : `${currentWidth}px`;
+		// A min width keeps values from jittering as they change while still
+		// letting user text spacing overrides widen the text.
+		ref.current.style.minWidth = `${ref.current.getBoundingClientRect().width}px`;
 	}, [children]);
 
 	return (

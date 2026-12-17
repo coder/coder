@@ -1,14 +1,13 @@
 import { cn } from "cn";
 import type React from "react";
-import type { FC, ReactNode } from "react";
 
-interface PageHeaderProps {
-	actions?: ReactNode;
+type PageHeaderProps = {
+	actions?: React.ReactNode;
 	className?: string;
-	children?: ReactNode;
-}
+	children?: React.ReactNode;
+};
 
-export const PageHeader: FC<PageHeaderProps> = ({
+export const PageHeader: React.FC<PageHeaderProps> = ({
 	children,
 	actions,
 	className,
@@ -32,14 +31,18 @@ export const PageHeader: FC<PageHeaderProps> = ({
 	);
 };
 
-type PageHeaderTitleProps = React.ComponentPropsWithRef<"h1">;
+type PageHeaderTitleProps = React.ComponentProps<"h1"> & {
+	/** Rendered beside the heading so it stays out of the heading's name. */
+	tooltip?: React.ReactNode;
+};
 
-export const PageHeaderTitle: FC<PageHeaderTitleProps> = ({
+export const PageHeaderTitle: React.FC<PageHeaderTitleProps> = ({
 	children,
 	className,
+	tooltip,
 	...props
 }) => {
-	return (
+	const title = (
 		<h1
 			className={cn(
 				"text-3xl font-semibold m-0 flex items-center leading-snug",
@@ -50,17 +53,26 @@ export const PageHeaderTitle: FC<PageHeaderTitleProps> = ({
 			{children}
 		</h1>
 	);
+	if (!tooltip) {
+		return title;
+	}
+	return (
+		<div className="flex items-center gap-2">
+			{title}
+			{tooltip}
+		</div>
+	);
 };
 
-type PageHeaderSubtitleProps = React.ComponentPropsWithRef<"h2">;
+type PageHeaderSubtitleProps = React.ComponentProps<"p">;
 
-export const PageHeaderSubtitle: FC<PageHeaderSubtitleProps> = ({
+export const PageHeaderSubtitle: React.FC<PageHeaderSubtitleProps> = ({
 	children,
 	className,
 	...props
 }) => {
 	return (
-		<h2
+		<p
 			className={cn(
 				"text-sm text-content-secondary font-normal block m-0 leading-snug",
 				className,
@@ -68,13 +80,13 @@ export const PageHeaderSubtitle: FC<PageHeaderSubtitleProps> = ({
 			{...props}
 		>
 			{children}
-		</h2>
+		</p>
 	);
 };
 
-type PageHeaderCaptionProps = React.ComponentPropsWithRef<"span">;
+type PageHeaderCaptionProps = React.ComponentProps<"span">;
 
-export const PageHeaderCaption: FC<PageHeaderCaptionProps> = ({
+export const PageHeaderCaption: React.FC<PageHeaderCaptionProps> = ({
 	children,
 	className,
 	...props

@@ -5,20 +5,14 @@ import {
 	CircleHelpIcon,
 	CircleMinusIcon,
 } from "lucide-react";
-import {
-	type ComponentProps,
-	cloneElement,
-	type FC,
-	type HTMLAttributes,
-	type ReactElement,
-} from "react";
+import { cloneElement } from "react";
 import type { HealthCode, HealthSeverity } from "#/api/typesGenerated";
 import { Link } from "#/components/Link/Link";
 import { docs } from "#/utils/docs";
 
 const CONTENT_PADDING = 36;
 
-export const Header: FC<HTMLAttributes<HTMLDivElement>> = ({
+export const Header: React.FC<React.ComponentProps<"header">> = ({
 	className,
 	style,
 	children,
@@ -35,7 +29,7 @@ export const Header: FC<HTMLAttributes<HTMLDivElement>> = ({
 	);
 };
 
-export const HeaderTitle: FC<HTMLAttributes<HTMLDivElement>> = ({
+export const HeaderTitle: React.FC<React.ComponentProps<"h2">> = ({
 	className,
 	children,
 	...props
@@ -53,19 +47,19 @@ export const HeaderTitle: FC<HTMLAttributes<HTMLDivElement>> = ({
 	);
 };
 
-interface HealthIconProps {
+type HealthIconProps = {
 	size: number;
 	severity: HealthSeverity;
-}
+};
 
-export const HealthIcon: FC<HealthIconProps> = ({ size, severity }) => {
+export const HealthIcon: React.FC<HealthIconProps> = ({ size, severity }) => {
 	const Icon = severity === "error" ? CircleAlertIcon : CircleCheckIcon;
 
 	return (
 		<Icon
 			className={cn(
 				severity === "ok" && "text-content-success",
-				severity === "warning" && "text-content-warning",
+				severity === "warning" && "text-border-warning",
 				severity === "error" && "text-content-destructive",
 			)}
 			style={{ width: size, height: size }}
@@ -73,24 +67,24 @@ export const HealthIcon: FC<HealthIconProps> = ({ size, severity }) => {
 	);
 };
 
-interface HealthyDotProps {
+type HealthyDotProps = {
 	severity: HealthSeverity;
-}
+};
 
-export const HealthyDot: FC<HealthyDotProps> = ({ severity }) => {
+export const HealthyDot: React.FC<HealthyDotProps> = ({ severity }) => {
 	return (
 		<div
 			className={cn(
 				"size-2 rounded-full",
 				severity === "ok" && "bg-content-success",
-				severity === "warning" && "bg-content-warning",
+				severity === "warning" && "bg-border-warning",
 				severity === "error" && "bg-content-destructive",
 			)}
 		/>
 	);
 };
 
-export const Main: FC<HTMLAttributes<HTMLDivElement>> = ({
+export const Main: React.FC<React.ComponentProps<"div">> = ({
 	className,
 	style,
 	children,
@@ -110,7 +104,7 @@ export const Main: FC<HTMLAttributes<HTMLDivElement>> = ({
 	);
 };
 
-export const GridData: FC<HTMLAttributes<HTMLDivElement>> = ({
+export const GridData: React.FC<React.ComponentProps<"div">> = ({
 	className,
 	children,
 	...props
@@ -129,7 +123,7 @@ export const GridData: FC<HTMLAttributes<HTMLDivElement>> = ({
 	);
 };
 
-export const GridDataLabel: FC<HTMLAttributes<HTMLSpanElement>> = ({
+export const GridDataLabel: React.FC<React.ComponentProps<"span">> = ({
 	className,
 	children,
 	...props
@@ -144,7 +138,7 @@ export const GridDataLabel: FC<HTMLAttributes<HTMLSpanElement>> = ({
 	);
 };
 
-export const GridDataValue: FC<HTMLAttributes<HTMLSpanElement>> = ({
+export const GridDataValue: React.FC<React.ComponentProps<"span">> = ({
 	className,
 	children,
 	...props
@@ -156,7 +150,7 @@ export const GridDataValue: FC<HTMLAttributes<HTMLSpanElement>> = ({
 	);
 };
 
-export const SectionLabel: FC<HTMLAttributes<HTMLHeadingElement>> = ({
+export const SectionLabel: React.FC<React.ComponentProps<"h4">> = ({
 	className,
 	children,
 	...props
@@ -171,8 +165,9 @@ export const SectionLabel: FC<HTMLAttributes<HTMLHeadingElement>> = ({
 	);
 };
 
-type PillProps = React.ComponentPropsWithRef<"div"> & {
-	icon: ReactElement<HTMLAttributes<HTMLElement>>;
+type PillProps = React.ComponentProps<"div"> & {
+	// oxlint-disable-next-line no-restricted-types
+	icon: React.ReactElement<React.HTMLAttributes<HTMLElement>>;
 };
 
 export const Pill: React.FC<PillProps> = ({
@@ -184,7 +179,7 @@ export const Pill: React.FC<PillProps> = ({
 	return (
 		<div
 			className={cn(
-				"inline-flex items-center h-8 rounded-full border border-solid border-border text-xs font-medium p-2 gap-2 cursor-default",
+				"inline-flex items-center h-8 rounded-full border text-xs font-medium p-2 gap-2 cursor-default",
 				className,
 			)}
 			{...divProps}
@@ -195,11 +190,11 @@ export const Pill: React.FC<PillProps> = ({
 	);
 };
 
-interface StatusIconProps {
+type StatusIconProps = {
 	value: boolean | null;
-}
+};
 
-export const StatusIcon: FC<StatusIconProps> = ({ value }) => {
+export const StatusIcon: React.FC<StatusIconProps> = ({ value }) => {
 	if (value === null) {
 		return <CircleHelpIcon className="size-icon-sm text-content-disabled" />;
 	}
@@ -210,11 +205,14 @@ export const StatusIcon: FC<StatusIconProps> = ({ value }) => {
 	);
 };
 
-type BooleanPillProps = Omit<ComponentProps<typeof Pill>, "icon" | "value"> & {
+type BooleanPillProps = Omit<
+	React.ComponentProps<typeof Pill>,
+	"icon" | "value"
+> & {
 	value: boolean | null;
 };
 
-export const BooleanPill: FC<BooleanPillProps> = ({
+export const BooleanPill: React.FC<BooleanPillProps> = ({
 	value,
 	children,
 	...divProps
@@ -235,9 +233,13 @@ export const BooleanPill: FC<BooleanPillProps> = ({
 	);
 };
 
-type LogsProps = HTMLAttributes<HTMLDivElement> & { lines: readonly string[] };
+type LogsProps = React.ComponentProps<"div"> & { lines: readonly string[] };
 
-export const Logs: FC<LogsProps> = ({ className, lines, ...divProps }) => {
+export const Logs: React.FC<LogsProps> = ({
+	className,
+	lines,
+	...divProps
+}) => {
 	return (
 		<div
 			className={cn(
@@ -258,11 +260,11 @@ export const Logs: FC<LogsProps> = ({ className, lines, ...divProps }) => {
 	);
 };
 
-interface HealthMessageDocsLinkProps {
+type HealthMessageDocsLinkProps = {
 	code: HealthCode;
-}
+};
 
-export const HealthMessageDocsLink: FC<HealthMessageDocsLinkProps> = ({
+export const HealthMessageDocsLink: React.FC<HealthMessageDocsLinkProps> = ({
 	code,
 }) => {
 	return (

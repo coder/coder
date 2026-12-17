@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type {
@@ -7,19 +8,14 @@ import type {
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
-import {
-	HelpPopover,
-	HelpPopoverContent,
-	HelpPopoverIconTrigger,
-	HelpPopoverLink,
-	HelpPopoverLinksGroup,
-	HelpPopoverText,
-	HelpPopoverTitle,
-} from "#/components/HelpPopover/HelpPopover";
+import { CopiedStatus } from "#/components/CopyButton/CopyButton";
+import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
 import { Label } from "#/components/Label/Label";
+import { Link } from "#/components/Link/Link";
 import { RadioGroup, RadioGroupItem } from "#/components/RadioGroup/RadioGroup";
 import { Separator } from "#/components/Separator/Separator";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { TooltipMessage, TooltipTitle } from "#/components/Tooltip/Tooltip";
 import { useClipboard } from "#/hooks/useClipboard";
 import {
 	Diagnostics,
@@ -152,7 +148,7 @@ export const TemplateEmbedPageView: React.FC<TemplateEmbedPageViewProps> = ({
 						)
 					)}
 
-					<div className="flex flex-row items-center gap-4">
+					<div className="flex items-center gap-4">
 						{isLoading ? (
 							<Button disabled={isLoading}>Test</Button>
 						) : (
@@ -201,27 +197,27 @@ const ParametersSkeleton: React.FC = () => {
 
 const TestHelpPopover: React.FC = () => {
 	return (
-		<HelpPopover>
-			<HelpPopoverIconTrigger size="small" />
-			<HelpPopoverContent>
-				<HelpPopoverTitle>Testing your Open in Coder settings</HelpPopoverTitle>
-				<HelpPopoverText>
-					This button will open the workspace creation page in a new tab with
-					the parameters that you have supplied. Use this to debug your{" "}
-					<strong>Open in Coder</strong> button before using it.
-				</HelpPopoverText>
-				<HelpPopoverText>
-					Note: Even if you have set creation mode to auto, this button will not
-					automatically create a workspace so that you have the opportunity to
-					inspect the parameters and check for errors.
-				</HelpPopoverText>
-				<HelpPopoverLinksGroup>
-					<HelpPopoverLink href={docs("/admin/templates/open-in-coder")}>
-						Templates &ndash; Open in Coder
-					</HelpPopoverLink>
-				</HelpPopoverLinksGroup>
-			</HelpPopoverContent>
-		</HelpPopover>
+		<InfoTooltip size="small">
+			<TooltipTitle>Testing your Open in Coder settings</TooltipTitle>
+			<TooltipMessage>
+				This button will open the workspace creation page in a new tab with the
+				parameters that you have supplied. Use this to debug your{" "}
+				<strong>Open in Coder</strong> button before using it.
+				<br />
+				Note: Even if you have set creation mode to auto, this button will not
+				automatically create a workspace so that you have the opportunity to
+				inspect the parameters and check for errors.
+				<br />
+				<Link
+					size="sm"
+					href={docs("/templates/open-in-coder")}
+					target="_blank"
+					rel="noreferrer"
+				>
+					Templates &ndash; Open in Coder
+				</Link>
+			</TooltipMessage>
+		</InfoTooltip>
 	);
 };
 
@@ -257,15 +253,15 @@ const ButtonPreview: React.FC<ButtonPreviewProps> = ({
 	return (
 		<div className="flex gap-8 pt-4 flex-col items-center justify-center">
 			<div
-				className="
-				flex flex-col items-center justify-center p-6
-			 	rounded-lg border border-border border-solid bg-surface-secondary"
+				className={cn(
+					"flex flex-col items-center justify-center p-6",
+					"rounded-lg border bg-surface-secondary",
+				)}
 			>
 				<img src="/open-in-coder.svg" alt="Open in Coder button" />
 			</div>
 			<Button
 				variant="default"
-				disabled={clipboard.showCopiedSuccess}
 				onClick={() => {
 					const textToCopy = getClipboardCopyContent(template, buttonValues);
 					clipboard.copyToClipboard(textToCopy);
@@ -274,6 +270,7 @@ const ButtonPreview: React.FC<ButtonPreviewProps> = ({
 				{clipboard.showCopiedSuccess ? <CheckIcon /> : <CopyIcon />} Copy button
 				Markdown
 			</Button>
+			<CopiedStatus show={clipboard.showCopiedSuccess} />
 		</div>
 	);
 };

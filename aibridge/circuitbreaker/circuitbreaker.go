@@ -2,16 +2,17 @@ package circuitbreaker
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"sync"
-	"time"
 
 	"github.com/sony/gobreaker/v2"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/config"
 	"github.com/coder/coder/v2/aibridge/metrics"
 )
@@ -44,13 +45,28 @@ type ProviderCircuitBreakers struct {
 	metrics  *metrics.Metrics
 }
 
-// NewProviderCircuitBreakers creates circuit breakers for a single provider.
-// Returns nil if cfg is nil (no circuit breaker protection).
-// onChange is called when circuit state changes.
-// metrics is used to record circuit breaker reject counts (can be nil).
-func NewProviderCircuitBreakers(provider string, cfg *config.CircuitBreaker, onChange func(endpoint, model string, from, to gobreaker.State), m *metrics.Metrics) *ProviderCircuitBreakers {
+// NewProviderCircuitBreakers creates circuit breakers for a single provider
+// with state-change logging and metrics. Returns nil if cfg is nil (no
+// circuit breaker protection). m records state, trip, and reject metrics
+// and can be nil.
+func NewProviderCircuitBreakers(provider string, cfg *config.CircuitBreaker, logger slog.Logger, m *metrics.Metrics) *ProviderCircuitBreakers {
 	if cfg == nil {
 		return nil
+	}
+	onChange := func(endpoint, model string, from, to gobreaker.State) {
+		logger.Info(context.Background(), "circuit breaker state change",
+			slog.F("provider", provider),
+			slog.F("endpoint", endpoint),
+			slog.F("model", model),
+			slog.F("from", from.String()),
+			slog.F("to", to.String()),
+		)
+		if m != nil {
+			m.CircuitBreakerState.WithLabelValues(provider, endpoint, model).Set(StateToGaugeValue(to))
+			if to == gobreaker.StateOpen {
+				m.CircuitBreakerTrips.WithLabelValues(provider, endpoint, model).Inc()
+			}
+		}
 	}
 	return &ProviderCircuitBreakers{
 		provider: provider,
@@ -165,13 +181,29 @@ func (p *ProviderCircuitBreakers) Execute(endpoint, model string, w http.Respons
 	sw := &statusCapturingWriter{ResponseWriter: w, statusCode: http.StatusOK}
 
 	var handlerErr error
-	_, err := cb.Execute(func() (struct{}, error) {
+	var aborted bool
+	_, err := cb.Execute(func() (_ struct{}, err error) {
+		// ReverseProxy panics with ErrAbortHandler to abort response forwarding
+		// after an error reading from upstream or writing to the client.
+		// Classify by HTTP status, then re-panic outside gobreaker.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				//nolint:errorlint // Compare directly, ReverseProxy panics with bare ErrAbortHandler, not a wrapped error.
+				if recovered != http.ErrAbortHandler {
+					panic(recovered)
+				}
+				aborted = true
+			}
+			if p.isFailure(sw.statusCode) {
+				err = xerrors.Errorf("upstream error: %d", sw.statusCode)
+			}
+		}()
 		handlerErr = handler(sw)
-		if p.isFailure(sw.statusCode) {
-			return struct{}{}, xerrors.Errorf("upstream error: %d", sw.statusCode)
-		}
 		return struct{}{}, nil
 	})
+	if aborted {
+		panic(http.ErrAbortHandler)
+	}
 
 	if errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
 		if p.metrics != nil {
@@ -185,22 +217,6 @@ func (p *ProviderCircuitBreakers) Execute(endpoint, model string, w http.Respons
 	}
 
 	return handlerErr
-}
-
-// Timeout returns the configured timeout duration for this circuit breaker.
-func (p *ProviderCircuitBreakers) Timeout() time.Duration {
-	return p.config.Timeout
-}
-
-// Provider returns the provider name for this circuit breaker.
-func (p *ProviderCircuitBreakers) Provider() string {
-	return p.provider
-}
-
-// OpenErrorResponse returns the error response body when the circuit is open.
-// This is exposed for handlers to use when responding to rejected requests.
-func (p *ProviderCircuitBreakers) OpenErrorResponse() []byte {
-	return p.openErrBody()
 }
 
 // StateToGaugeValue converts gobreaker.State to a gauge value.

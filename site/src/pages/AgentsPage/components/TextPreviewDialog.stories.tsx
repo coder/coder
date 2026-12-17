@@ -19,11 +19,19 @@ export const Default: Story = {
 
 export const LongContent: Story = {
 	args: {
-		content: new Array(100)
-			.fill(
+		content: Array.from(
+			{ length: 100 },
+			() =>
 				"This is a line of pasted text that demonstrates how the dialog handles very long content.",
-			)
-			.join("\n"),
+		).join("\n"),
+		onClose: () => {},
+	},
+};
+
+export const Loading: Story = {
+	args: {
+		content: undefined,
+		fileName: "PLAN.md",
 		onClose: () => {},
 	},
 };

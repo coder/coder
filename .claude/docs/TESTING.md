@@ -28,10 +28,53 @@ it should use `time.Sleep`, read through https://github.com/coder/quartz
 and specifically the README to better understand how to handle timing
 issues.
 
+Do not wait on real time either: when a ticker, heartbeat, or deadline is
+under test, inject `quartz.NewMock(t)` and advance it instead of
+constructing the code under test with `quartz.NewReal()`.
+
+### Wait for Full Completion before Asserting
+
+An assertion is meaningful only once everything it depends on has
+finished. Do not rely on an order of work the code under test does not
+guarantee.
+
+A wait, such as `require.Eventually` or a channel receive, establishes only
+the condition it polls, so it must cover every value the assertions read.
+Prometheus metrics make this easy to get wrong. Each series is updated
+independently, and each read (a `promhelp` call, `reg.Gather()`, or
+`testutil.ToFloat64`) sees each series at its own instant, so two counters
+updated together can be read with one updated and the other not. The race
+detector does not report this, because each update is atomic on its own.
+
+When a test asserts that a value is unchanged, a poll on that value
+succeeds immediately, before the work has run, so it proves nothing. Wait
+instead on a signal that the work has finished, preferably one the code
+under test guarantees. If the only signal merely happens to come last,
+name the code it relies on in a comment at the wait.
+
+### Fixture Cost
+
+`coderdtest.New` clones a Postgres database and starts an in-process NATS
+server (about 150ms before the test does any work) and `dbtestutil.NewDB`
+clones a database (about 50ms). Multiplied across a table, fixtures
+dominate package wall time.
+
+- Build the server or database once per `Test` func and share it across
+  subtests that only read from it or create uniquely named resources. Give
+  a subtest its own fixture only when it changes deployment values,
+  licenses, feature flags, or rows other subtests read.
+- Use `dbtestutil.NewDB` only when SQL behavior is under test. For many
+  parallel query-only leaves, bind each leaf to a rolled-back transaction
+  on one shared database instead of cloning a database per leaf.
+- Measure the per-leaf floor before restructuring: `EXPLAIN (ANALYZE)` for
+  a slow query, phase timers for a slow fixture. Past root causes were a
+  query that Postgres JIT-compiled on every call and a 5s ticker before the
+  first DERP map fetch, not the fixtures themselves.
+
 ### Test Package Naming
 
 - **Black-box tests**: Default to a `package foo_test` test file (e.g.,
-  `identityprovider_test`). This is what the `testpackage` linter enforces.
+  `oauth2provider_test`). This is what the `testpackage` linter enforces.
 - **White-box / internal tests**: When a test needs to touch unexported
   symbols, put it in a file named `*_internal_test.go` with `package foo`.
   The `testpackage` linter's `skip-regexp` already exempts that filename
@@ -40,6 +83,9 @@ issues.
   rename the file to `*_internal_test.go` instead. A directive plus a
   justification comment is strictly worse than the established naming
   convention, and the repo standardizes on the latter.
+- **Do not add `export_test.go`.** First rework the test so that it needs
+  only the exported API. As a last resort, move a test that needs an
+  unexported symbol to a `*_internal_test.go` file.
 
 ## RFC Protocol Testing
 
@@ -61,10 +107,12 @@ issues.
 
 ```text
 coderd/
-├── oauth2.go                    # Implementation
-├── oauth2_test.go              # Main tests
-├── oauth2_test_helpers.go      # Test utilities
-└── oauth2_validation.go        # Validation logic
+├── oauth2.go                    # Route handlers that delegate to oauth2provider
+├── oauth2_test.go               # API-level tests
+└── oauth2provider/
+    ├── tokens.go                # Implementation
+    ├── tokens_test.go           # Black-box tests (package oauth2provider_test)
+    └── tokens_internal_test.go  # White-box tests (package oauth2provider)
 ```
 
 ### Test Categories
@@ -137,7 +185,7 @@ When facing multiple failing tests or complex integration issues:
    - Test each fix individually before moving to next issue
    - Use `make lint` and `make gen` after database changes
    - Verify RFC compliance with actual specifications
-   - Run comprehensive test suites before considering complete
+   - Before handoff, run the affected packages' tests and the broader checks the changed area requires
 
 ## Test Data Management
 
@@ -187,6 +235,8 @@ tests := []struct {
 
 for _, tt := range tests {
     t.Run(tt.name, func(t *testing.T) {
+        t.Parallel()
+
         result, err := functionUnderTest(tt.input)
         if tt.wantErr {
             require.Error(t, err)
@@ -213,13 +263,14 @@ require.True(t, condition)
 ### Load Testing
 
 - Use `scaletest/` directory for load testing scenarios
-- Run `./scaletest/scaletest.sh` for performance testing
+- Run load scenarios with `coder exp scaletest` (see `cli/exp_scaletest.go`);
+  the runner template lives in `scaletest/templates/scaletest-runner/`
 
 ### Benchmarking
 
 ```go
 func BenchmarkFunction(b *testing.B) {
-    for i := 0; i < b.N; i++ {
+    for b.Loop() {
         // Function call to benchmark
         _ = functionUnderTest(input)
     }
@@ -231,3 +282,16 @@ Run benchmarks with:
 ```bash
 go test -bench=. -benchmem ./package/path
 ```
+
+### Suite Cost
+
+- `make test-timings TEST_PACKAGES=./package/path/` writes per-test elapsed
+  times to `test-timings.tsv`, slowest first. A parent's elapsed time
+  includes its sequential children and queue waits, so attribute cost to
+  leaves.
+- To find production code kept alive only by tests, run
+  `go run golang.org/x/tools/cmd/deadcode@latest -tags testsmallbatch -test ./...`
+  and the same command without `-test` on `./cmd/... ./enterprise/cmd/...`.
+  Symbols in both outputs are dead everywhere; symbols only in the second
+  are reachable from tests alone. The `unused` linter cannot see this class
+  because tests count as usage.

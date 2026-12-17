@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/sjson"
 	"go.opentelemetry.io/otel"
@@ -25,6 +26,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/metrics"
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
+	"github.com/coder/coder/v2/aibridge/x/proxy"
 )
 
 const (
@@ -39,30 +41,65 @@ const (
 	providerBedrock = "bedrock"
 
 	// defaults
-	apiKey         = "api-key"
-	defaultActorID = "ae235cc1-9f8f-417d-a636-a7b170bac62e"
+	apiKey          = "api-key"
+	defaultActorID  = "ae235cc1-9f8f-417d-a636-a7b170bac62e"
+	defaultAPIKeyID = "integration-test-api-key-id"
 )
 
-var defaultTracer = otel.Tracer("integrationtest")
+var (
+	defaultTracer = otel.Tracer("integrationtest")
+	// defaultActorUUID is defaultActorID parsed for the request actor; records
+	// and labels compare against the string form.
+	defaultActorUUID = uuid.MustParse(defaultActorID)
+)
 
 type bridgeConfig struct {
+	// proxyMode serves [proxy.NewRouter], which executes requests through
+	// ReverseProxy.
+	// Default remains interception mode that uses [aibridge.NewRequestBridge],
+	// which executes requests through interceptors.
+	proxyMode        bool
 	providerBuilders []func(t *testing.T, upstreamURL string) aibridge.Provider
 	metrics          *metrics.Metrics
 	tracer           trace.Tracer
 	mcpProxy         mcp.ServerProxier
 	// noMCPProxy leaves the proxier nil instead of falling back to
 	// NoopMCPManager, which is non-nil and reports zero tools.
-	noMCPProxy bool
-	userID     string
-	metadata   recorder.Metadata
-	logger     slog.Logger
+	noMCPProxy    bool
+	actorID       uuid.UUID
+	actorUsername string
+	logger        slog.Logger
+	// apiKeyID is stamped on the request actor. Recorders require it, so
+	// [newBridgeTestServer] defaults it to defaultAPIKeyID.
+	apiKeyID string
+	// structuredLogging makes the bridge emit AI Gateway interception
+	// records in the format described by [recorder.InterceptionLogMarker].
+	structuredLogging bool
+	// recorderMiddleware is inserted below the logging middleware, as the
+	// bridge pool does for deployment record policy.
+	recorderMiddleware []recorder.Middleware
 }
 
-// bridgeTestServer wraps an httptest.Server running a RequestBridge.
+// bridgeTestServer wraps an httptest.Server running a RequestBridge or, in
+// proxy mode, a proxy Router.
 type bridgeTestServer struct {
 	*httptest.Server
 	Recorder *testutil.MockRecorder
-	Bridge   *aibridge.RequestBridge
+	// Bridge is nil in proxy mode.
+	Bridge *aibridge.RequestBridge
+	// gate admits every request the server handles.
+	gate *aibridge.InflightGate
+}
+
+// awaitRecordings stops admission and waits until every admitted request has
+// finished recording. Call it after the case's final request and before
+// asserting records: proxy mode records after the response completes, so
+// reading the response to EOF does not order the records.
+func (s *bridgeTestServer) awaitRecordings(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
+	defer cancel()
+	require.NoError(t, s.gate.Shutdown(ctx), "recording did not finish")
 }
 
 // makeRequest builds and executes an HTTP request against this server.
@@ -108,6 +145,12 @@ func withCustomProvider(p aibridge.Provider) bridgeOption {
 	}
 }
 
+// withProxyMode serves [proxy.NewRouter] when enabled, and the default
+// [aibridge.NewRequestBridge] otherwise.
+func withProxyMode(enabled bool) bridgeOption {
+	return func(c *bridgeConfig) { c.proxyMode = enabled }
+}
+
 // withMetrics sets the Prometheus metrics for the bridge.
 func withMetrics(m *metrics.Metrics) bridgeOption {
 	return func(c *bridgeConfig) { c.metrics = m }
@@ -123,18 +166,20 @@ func withMCP(p mcp.ServerProxier) bridgeOption {
 	return func(c *bridgeConfig) { c.mcpProxy = p }
 }
 
-// withActor sets the actor ID and metadata for the BaseContext.
-func withActor(id string, md recorder.Metadata) bridgeOption {
-	return func(c *bridgeConfig) { c.userID = id; c.metadata = md }
+// withActor sets the actor ID and username for the BaseContext.
+func withActor(id uuid.UUID, username string) bridgeOption {
+	return func(c *bridgeConfig) { c.actorID = id; c.actorUsername = username }
 }
 
 // newBridgeTestServer creates a fully configured test server running
 // a RequestBridge with sensible defaults:
+//   - interception mode (unless withProxyMode(true))
 //   - All standard providers (unless withProvider / withCustomProvider)
 //   - NoopMCPManager (unless withMCP)
 //   - slogtest debug logger
 //   - defaultTracer (unless withTracer)
-//   - defaultActorID (unless withActor)
+//   - defaultActorID with no username (unless withActor)
+//   - defaultAPIKeyID (unless apiKeyID is set)
 func newBridgeTestServer(
 	ctx context.Context,
 	t *testing.T,
@@ -144,10 +189,13 @@ func newBridgeTestServer(
 	t.Helper()
 
 	cfg := &bridgeConfig{
-		userID: defaultActorID,
+		actorID: defaultActorUUID,
 	}
 	for _, o := range opts {
 		o(cfg)
+	}
+	if cfg.apiKeyID == "" {
+		cfg.apiKeyID = defaultAPIKeyID
 	}
 	if cfg.tracer == nil {
 		cfg.tracer = defaultTracer
@@ -172,20 +220,38 @@ func newBridgeTestServer(
 	}
 
 	mockRec := &testutil.MockRecorder{}
-	rec := aibridge.NewRecorder(cfg.logger, cfg.tracer, func(context.Context) (aibridge.Recorder, error) {
-		return mockRec, nil
-	})
+	rec := aibridge.NewRecorder(cfg.logger, cfg.tracer, cfg.structuredLogging, mockRec, cfg.recorderMiddleware...)
 
-	bridge, err := aibridge.NewRequestBridge(
-		ctx, providers, rec, cfg.mcpProxy,
-		cfg.logger, cfg.metrics, cfg.tracer,
+	// gate admits every request, so shutting it down waits for interception
+	// handlers to return and for proxy recording to finish.
+	gate := aibridge.NewInflightGate(cfg.logger)
+	t.Cleanup(gate.Close)
+	var (
+		handler http.Handler
+		bridge  *aibridge.RequestBridge
 	)
-	require.NoError(t, err)
+	if cfg.proxyMode {
+		router, err := proxy.NewRouter(ctx, providers, cfg.logger, cfg.metrics, cfg.tracer, gate, rec)
+		require.NoError(t, err)
+		handler = router
+	} else {
+		var err error
+		bridge, err = aibridge.NewRequestBridge(
+			ctx, providers, rec, cfg.mcpProxy,
+			cfg.logger, cfg.metrics, cfg.tracer,
+		)
+		require.NoError(t, err)
+		handler = gate.Middleware(bridge)
+	}
 
-	actorID, md := cfg.userID, cfg.metadata
-	srv := httptest.NewUnstartedServer(bridge)
+	actor := aibcontext.Actor{
+		ID:       cfg.actorID,
+		APIKeyID: cfg.apiKeyID,
+		Username: cfg.actorUsername,
+	}
+	srv := httptest.NewUnstartedServer(handler)
 	srv.Config.BaseContext = func(_ net.Listener) context.Context {
-		return aibcontext.AsActor(ctx, actorID, md)
+		return aibcontext.AsActor(ctx, actor)
 	}
 	srv.Start()
 	t.Cleanup(srv.Close)
@@ -194,6 +260,7 @@ func newBridgeTestServer(
 		Server:   srv,
 		Recorder: mockRec,
 		Bridge:   bridge,
+		gate:     gate,
 	}
 }
 
@@ -230,7 +297,7 @@ func setupInjectedToolTest(
 	allOpts := []bridgeOption{
 		withMCP(mockMCP),
 		withTracer(tracer),
-		withActor(defaultActorID, nil),
+		withActor(defaultActorUUID, ""),
 	}
 	allOpts = append(allOpts, opts...)
 	bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, allOpts...)

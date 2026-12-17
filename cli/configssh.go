@@ -3,19 +3,22 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/cli/safeexec"
+	"github.com/google/uuid"
 	"github.com/natefinch/atomic"
 	"github.com/pkg/diff"
 	"github.com/pkg/diff/write"
@@ -64,10 +67,9 @@ type sshConfigOptions struct {
 	coderBinaryPath        string
 	skipProxyCommand       bool
 	forceUnixSeparators    bool
-	// workspaceNames is populated when noWildcard is true. It holds the
-	// workspace names used to generate individual host entries. It is not
-	// persisted to the SSH config header.
-	workspaceNames []string
+	// hostNames holds the names to write individual host entries for when
+	// noWildcard is true. It is not persisted to the SSH config header.
+	hostNames []string
 }
 
 // addOptions expects options in the form of "option=value" or "option value".
@@ -139,6 +141,16 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 		return xerrors.Errorf("escape global config for ProxyCommand failed: %w", err)
 	}
 
+	// Hosts should have already been validated; if not this is developer error.
+	// Check here as a safeguard.
+	if o.noWildcard {
+		for _, host := range o.hostNames {
+			if err := hostnameValid(host); err != nil {
+				return err
+			}
+		}
+	}
+
 	rootFlags := fmt.Sprintf("--global-config %s", escapedGlobalConfig)
 	for _, h := range o.header {
 		rootFlags += fmt.Sprintf(" --header %q", h)
@@ -162,11 +174,11 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	// Prefix block:
 	if o.userHostPrefix != "" {
 		if o.noWildcard {
-			for i, wsName := range o.workspaceNames {
+			for i, host := range o.hostNames {
 				if i > 0 {
 					_, _ = buf.WriteString("\n")
 				}
-				_, _ = fmt.Fprintf(buf, "Host %s%s\n", o.userHostPrefix, wsName)
+				_, _ = fmt.Fprintf(buf, "Host %s%s\n", o.userHostPrefix, host)
 				for _, v := range o.sshOptions {
 					_, _ = buf.WriteString("\t")
 					_, _ = buf.WriteString(v)
@@ -209,8 +221,8 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	}
 
 	if o.noWildcard {
-		for _, wsName := range o.workspaceNames {
-			hostname := wsName + "." + o.hostnameSuffix
+		for _, host := range o.hostNames {
+			hostname := host + "." + o.hostnameSuffix
 			_, _ = fmt.Fprintf(buf, "\nHost %s\n", hostname)
 			for _, v := range o.sshOptions {
 				_, _ = buf.WriteString("\t")
@@ -456,15 +468,36 @@ func (r *RootCmd) configSSH() *serpent.Command {
 
 			coderdConfig, err := client.SSHConfiguration(ctx)
 			if err != nil {
-				// If the error is 404, this deployment does not support
-				// this endpoint yet. Do not error, just assume defaults.
-				// TODO: Remove this in 2 months (May 31, 2023). Just return the error
-				// 	and remove this 404 check.
-				var sdkErr *codersdk.Error
-				if !xerrors.As(err, &sdkErr) || sdkErr.StatusCode() != http.StatusNotFound {
-					return xerrors.Errorf("fetch coderd config failed: %w", err)
+				return xerrors.Errorf("fetch coderd config failed: %w", err)
+			}
+			if err := codersdk.ValidateSSHConfigOptions(coderdConfig.SSHConfigOptions); err != nil {
+				return xerrors.Errorf("invalid ssh config from coderd: %w", err)
+			}
+			var droppedOptions []string
+			coderdConfig.SSHConfigOptions, droppedOptions = codersdk.FilterSSHConfigOptions(coderdConfig.SSHConfigOptions)
+			if len(droppedOptions) > 0 {
+				cliui.Warnf(inv.Stderr, "Ignoring SSH options from the deployment that config-ssh does not accept: %q", droppedOptions)
+			}
+			// Ask before writing the deployment's ForwardAgent yes, unless the
+			// user set ForwardAgent or an earlier run wrote it.
+			for key, value := range coderdConfig.SSHConfigOptions {
+				if dryRun || !strings.EqualFold(key, string(codersdk.CheckedSSHConfigOptionForwardAgent)) || !strings.EqualFold(value, "yes") ||
+					bytes.Contains(section, []byte("\t"+key+" "+value+"\n")) ||
+					slices.ContainsFunc(sshConfigOpts.sshOptions, func(opt string) bool {
+						k, _, err := codersdk.ParseSSHConfigOption(opt)
+						return err == nil && strings.EqualFold(k, key)
+					}) {
+					continue
 				}
-				coderdConfig.HostnamePrefix = "coder."
+				_, err := cliui.Prompt(inv, cliui.PromptOptions{
+					Text:      "The deployment asks to forward your SSH agent to workspaces (ForwardAgent yes), which lets workspaces use your SSH keys while you are connected. Allow?",
+					IsConfirm: true,
+					Default:   cliui.ConfirmNo,
+				})
+				if err != nil {
+					delete(coderdConfig.SSHConfigOptions, key)
+					cliui.Warnf(inv.Stderr, "Not writing ForwardAgent from the deployment. To enable it, pass --ssh-option ForwardAgent=yes.")
+				}
 			}
 
 			configOptions, err := mergeSSHOptions(sshConfigOpts, coderdConfig, string(root), coderBinary)
@@ -472,9 +505,10 @@ func (r *RootCmd) configSSH() *serpent.Command {
 				return err
 			}
 
+			var workspaceResources map[uuid.UUID][]codersdk.WorkspaceResource
+			var workspaces []codersdk.Workspace
 			if configOptions.noWildcard {
 				// Fetch all workspaces to generate individual host entries.
-				var wsNames []string
 				offset := 0
 				const pageSize = 100
 				for {
@@ -486,15 +520,14 @@ func (r *RootCmd) configSSH() *serpent.Command {
 					if err != nil {
 						return xerrors.Errorf("fetch workspaces: %w", err)
 					}
-					for _, ws := range res.Workspaces {
-						wsNames = append(wsNames, ws.Name)
-					}
+					workspaces = append(workspaces, res.Workspaces...)
 					if len(res.Workspaces) < pageSize {
 						break
 					}
 					offset += pageSize
 				}
-				configOptions.workspaceNames = wsNames
+				workspaceResources = workspaceAgentResources(ctx, inv.Stderr, client, workspaces)
+				configOptions.hostNames = noWildcardHostNames(inv.Stderr, workspaces, workspaceResources)
 			}
 
 			err = configOptions.writeToBuffer(buf)
@@ -560,20 +593,43 @@ func (r *RootCmd) configSSH() *serpent.Command {
 				_, _ = fmt.Fprintf(out, "Updated %q\n", sshConfigFile)
 			}
 
-			res, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
-				Owner: codersdk.Me,
-				Limit: 1,
-			})
-			if err != nil {
-				return xerrors.Errorf("fetch workspaces failed: %w", err)
+			if !configOptions.noWildcard {
+				res, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
+					Owner: codersdk.Me,
+					Limit: 1,
+				})
+				if err != nil {
+					return xerrors.Errorf("fetch workspaces failed: %w", err)
+				}
+				workspaces = res.Workspaces
 			}
 
-			if len(res.Workspaces) > 0 {
+			if len(workspaces) > 0 {
 				_, _ = fmt.Fprintln(out, "You should now be able to ssh into your workspace.")
-				if configOptions.hostnameSuffix != "" {
-					_, _ = fmt.Fprintf(out, "For example, try running:\n\n\t$ ssh %s.%s\n", res.Workspaces[0].Name, configOptions.hostnameSuffix)
-				} else if configOptions.userHostPrefix != "" {
-					_, _ = fmt.Fprintf(out, "For example, try running:\n\n\t$ ssh %s%s\n", configOptions.userHostPrefix, res.Workspaces[0].Name)
+				if configOptions.hostnameSuffix != "" || configOptions.userHostPrefix != "" {
+					ws := workspaces[0]
+					host := ws.Name
+					agents := startAgentNames(ws.LatestBuild.Resources)
+					if len(agents) == 0 {
+						// Reuse the resources fetched for --no-wildcard, including
+						// failed fetches, so the hint does not retry them.
+						if configOptions.noWildcard {
+							agents = startAgentNames(workspaceResources[ws.ID])
+						} else if resources, err := previousStartResources(ctx, client, ws); err == nil {
+							agents = startAgentNames(resources)
+						}
+					}
+					if len(agents) > 1 {
+						// A bare workspace hostname is ambiguous with multiple
+						// agents, so name the agent explicitly.
+						host = agents[0] + "." + ws.Name + "." + ws.OwnerName
+					}
+					if configOptions.hostnameSuffix != "" {
+						host += "." + configOptions.hostnameSuffix
+					} else {
+						host = configOptions.userHostPrefix + host
+					}
+					_, _ = fmt.Fprintf(out, "For example, try running:\n\n\t$ ssh %s\n", host)
 				}
 			} else {
 				_, _ = fmt.Fprint(out, "You don't have any workspaces yet, try creating one with:\n\n\t$ coder create <workspace>\n")
@@ -664,7 +720,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 		{
 			Flag: "no-wildcard",
 			Env:  "CODER_CONFIGSSH_NO_WILDCARD",
-			Description: "Generate an individual host entry for each workspace instead of a wildcard host block. " +
+			Description: "Generate an individual host entry for each workspace and its known agents instead of a wildcard host block. " +
 				"This allows third-party tools and SSH clients to discover workspaces by reading the config file.",
 			Value:   serpent.BoolOf(&sshConfigOpts.noWildcard),
 			Default: "false",
@@ -1020,4 +1076,178 @@ func diffBytes(name string, b1, b2 []byte, color bool) ([]byte, error) {
 		b = nil
 	}
 	return b, nil
+}
+
+// noWildcardHostNames returns the names that --no-wildcard writes a host entry
+// for: each workspace name, followed by an <agent>.<workspace>.<owner> name for
+// each of its agents. The agent names match the hostnames shown in the
+// dashboard and served by Coder Connect. While a workspace runs, its latest
+// build also lists devcontainer sub-agents, so they get entries too. A
+// workspace whose latest build has no agents, such as a stopped one, uses the
+// resources of its most recent successful start build instead. Entries are only
+// written when every name in them is valid, so a server-supplied value can
+// never be written into ssh_config as syntax.
+func noWildcardHostNames(stderr io.Writer, workspaces []codersdk.Workspace, workspaceResources map[uuid.UUID][]codersdk.WorkspaceResource) []string {
+	var names []string
+	for _, ws := range workspaces {
+		// Ignore invalid workspace or owner names.  For backwards compatibility,
+		// still list the workspace if it uses the legacy format (with underscores),
+		// but do not list its agents individually.
+		if err := legacyNameValid(ws.Name); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q: invalid name: %v", ws.Name, err)
+			continue
+		}
+		if err := codersdk.NameValid(ws.OwnerName); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q: invalid owner name %q: %v", ws.Name, ws.OwnerName, err)
+			continue
+		}
+		names = append(names, ws.Name)
+		if err := codersdk.NameValid(ws.Name); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q agents: invalid name: %v", ws.Name, err)
+			continue
+		}
+		agents := startAgentNames(ws.LatestBuild.Resources)
+		if len(agents) == 0 {
+			agents = startAgentNames(workspaceResources[ws.ID])
+		}
+		for _, agent := range agents {
+			names = append(names, agent+"."+ws.Name+"."+ws.OwnerName)
+		}
+	}
+	return names
+}
+
+// startAgentNames returns sorted, SSH-config-safe agent names from start resources.
+func startAgentNames(resources []codersdk.WorkspaceResource) []string {
+	var names []string
+	for _, resource := range resources {
+		if resource.Transition != codersdk.WorkspaceTransitionStart {
+			continue
+		}
+		for _, agent := range resource.Agents {
+			if agentNameValid(agent.Name) == nil {
+				names = append(names, agent.Name)
+			}
+		}
+	}
+	// Agents come back in database order.
+	slices.Sort(names)
+	return names
+}
+
+// workspaceAgentResources fetches each agentless workspace's last start resources.
+// Import resources cannot account for the workspace's chosen parameters.
+// Failed lookups leave the workspace's bare host entry available.
+func workspaceAgentResources(ctx context.Context, stderr io.Writer, client *codersdk.Client, workspaces []codersdk.Workspace) map[uuid.UUID][]codersdk.WorkspaceResource {
+	var (
+		mu        sync.Mutex
+		resources = make(map[uuid.UUID][]codersdk.WorkspaceResource)
+		wg        sync.WaitGroup
+		limit     = make(chan struct{}, 8)
+	)
+	for _, ws := range workspaces {
+		if len(startAgentNames(ws.LatestBuild.Resources)) != 0 {
+			continue
+		}
+		limit <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-limit }()
+			res, err := previousStartResources(ctx, client, ws)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				cliui.Warnf(stderr, "Skipping agent host entries for %s: fetch previous start resources: %v", ws.Name, err)
+				return
+			}
+			resources[ws.ID] = res
+		})
+	}
+	wg.Wait()
+	return resources
+}
+
+// previousStartResources returns the latest successful start's resources, provided
+// it used the workspace's current template version. Older versions and template
+// imports cannot reliably describe the agents that will exist when it restarts.
+func previousStartResources(ctx context.Context, client *codersdk.Client, ws codersdk.Workspace) ([]codersdk.WorkspaceResource, error) {
+	const pageSize = 20
+	for offset := 0; ; offset += pageSize {
+		builds, err := client.WorkspaceBuilds(ctx, codersdk.WorkspaceBuildsRequest{
+			WorkspaceID: ws.ID,
+			Pagination:  codersdk.Pagination{Offset: offset, Limit: pageSize},
+		})
+		if err != nil {
+			return nil, xerrors.Errorf("fetch workspace build history: %w", err)
+		}
+		for _, build := range builds {
+			// Ignore builds created after the workspace snapshot used for the config.
+			if build.BuildNumber > ws.LatestBuild.BuildNumber || build.Transition != codersdk.WorkspaceTransitionStart || build.Job.Status != codersdk.ProvisionerJobSucceeded {
+				continue
+			}
+			if build.TemplateVersionID != ws.LatestBuild.TemplateVersionID {
+				return nil, nil
+			}
+			return build.Resources, nil
+		}
+		if len(builds) < pageSize {
+			return nil, nil
+		}
+	}
+}
+
+var (
+	underscoreNameValidRegex = regexp.MustCompile("^[a-zA-Z0-9]+(?:[_-][a-zA-Z0-9]+)*$")
+	hostnameValidRegex       = regexp.MustCompile("^[a-zA-Z0-9_](?:[.]?[a-zA-Z0-9_-])*$")
+	agentNameRegex           = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
+)
+
+// legacyNameValid is a superset of codersdk.NameValid that also allows
+// underscores.
+func legacyNameValid(str string) error {
+	if len(str) > 32 {
+		return xerrors.New("must be <= 32 characters")
+	}
+	if len(str) < 1 {
+		return xerrors.New("must be >= 1 character")
+	}
+	// Avoid conflicts with routes like /templates/new and /groups/create.
+	if str == "new" || str == "create" {
+		return xerrors.Errorf("cannot use %q as a name", str)
+	}
+	if !underscoreNameValidRegex.MatchString(str) {
+		return xerrors.New("must be alphanumeric with hyphens and underscores")
+	}
+	return nil
+}
+
+// agentNameValid returns whether the input string is a valid agent name.  This
+// is less restrictive than the provisioner since precreated devcontainer agents
+// retain Terraform labels, including underscores.  The components must exclude
+// SSH syntax and doubled-hyphen delimiters.
+func agentNameValid(str string) error {
+	if len(str) < 1 {
+		return xerrors.New("must be >= 1 character")
+	}
+	if !agentNameRegex.MatchString(str) {
+		return xerrors.New("must be alphanumeric with hyphens and underscores")
+	}
+	if strings.Contains(str, "--") {
+		return xerrors.New("must not contain repeating dashes")
+	}
+	return nil
+}
+
+// hostnameValid is a superset of legacyNameValid and agentNameValid that also
+// allows dots.
+func hostnameValid(str string) error {
+	if len(str) < 1 {
+		return xerrors.New("must be >= 1 character")
+	}
+	if !hostnameValidRegex.MatchString(str) {
+		return xerrors.New("must be alphanumeric with hyphens, underscores, and dots")
+	}
+	if strings.Contains(str, "--") {
+		return xerrors.New("must not contain repeating dashes")
+	}
+	return nil
 }

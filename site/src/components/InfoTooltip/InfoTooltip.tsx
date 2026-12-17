@@ -1,47 +1,71 @@
 import { cn } from "cn";
-import type { FC, ReactNode } from "react";
+import { InfoIcon, TriangleAlertIcon } from "lucide-react";
 import {
-	HelpPopover,
-	HelpPopoverContent,
-	HelpPopoverIcon,
-	HelpPopoverIconTrigger,
-	HelpPopoverText,
-	HelpPopoverTitle,
-} from "#/components/HelpPopover/HelpPopover";
-import type { ThemeRole } from "#/theme/roles";
+	Tooltip,
+	TooltipContent,
+	type TooltipSide,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 
-interface InfoTooltipProps {
-	type?: ThemeRole;
-	title?: ReactNode;
-	message: ReactNode;
-}
+export type InfoTooltipType = "info" | "warning";
 
-const tooltipColorClasses: Record<ThemeRole, string> = {
-	info: "text-content-secondary",
-	error: "text-content-destructive",
-	warning: "text-content-warning",
-	notice: "text-content-link",
-	success: "text-content-success",
-	danger: "text-content-destructive",
-	active: "text-content-link",
-	inactive: "text-content-secondary",
-	preview: "text-highlight-purple",
+type InfoTooltipSize = "xsmall" | "small" | "medium";
+
+type InfoTooltipProps = {
+	type?: InfoTooltipType;
+	size?: InfoTooltipSize;
+	ariaLabel?: string;
+	side?: TooltipSide;
+	children: React.ReactNode;
 };
 
-export const InfoTooltip: FC<InfoTooltipProps> = ({
-	title,
-	message,
+const typeIcon: Record<InfoTooltipType, typeof InfoIcon> = {
+	info: InfoIcon,
+	warning: TriangleAlertIcon,
+};
+
+const typeIconColor: Record<InfoTooltipType, string> = {
+	info: "text-content-secondary hover:text-content-primary",
+	warning: "text-border-warning",
+};
+
+const sizeClasses: Record<InfoTooltipSize, string> = {
+	xsmall: "[&_svg]:size-2.5",
+	small: "[&_svg]:size-3",
+	medium: "[&_svg]:size-4",
+};
+
+export const InfoTooltip: React.FC<InfoTooltipProps> = ({
+	children,
 	type = "info",
+	size = "medium",
+	ariaLabel = "More info",
+	side = "right",
 }) => {
+	const Icon = typeIcon[type];
+
 	return (
-		<HelpPopover>
-			<HelpPopoverIconTrigger size="small" hoverEffect={false}>
-				<HelpPopoverIcon className={cn(tooltipColorClasses[type])} />
-			</HelpPopoverIconTrigger>
-			<HelpPopoverContent>
-				{title && <HelpPopoverTitle>{title}</HelpPopoverTitle>}
-				<HelpPopoverText>{message}</HelpPopoverText>
-			</HelpPopoverContent>
-		</HelpPopover>
+		<Tooltip interactive>
+			<TooltipTrigger
+				type="button"
+				aria-label={ariaLabel}
+				className={cn(
+					"flex items-center justify-center p-0",
+					"border-none bg-transparent cursor-default",
+					"transition-colors",
+					sizeClasses[size],
+					typeIconColor[type],
+				)}
+			>
+				<Icon />
+			</TooltipTrigger>
+			<TooltipContent
+				side={side}
+				align="center"
+				className="max-w-[min(20rem,var(--radix-popper-available-width))]"
+			>
+				{children}
+			</TooltipContent>
+		</Tooltip>
 	);
 };

@@ -7,11 +7,11 @@ import {
 	WrenchIcon,
 } from "lucide-react";
 import { MotionConfigContext, motion } from "motion/react";
-import { type FC, useContext } from "react";
+import { useContext } from "react";
 
 type FloatingIcon = {
 	name: string;
-	icon: FC<{ className?: string }>;
+	icon: React.FC<{ className?: string }>;
 	// Position as percentage offsets from the container center.
 	x: number;
 	y: number;
@@ -33,14 +33,14 @@ const ICONS: FloatingIcon[] = [
  * bar that fills once and holds, and an animated "Building your template..."
  * label.
  */
-export const BuildingTemplateLoader: FC = () => {
+export const BuildingTemplateLoader: React.FC = () => {
 	// skipAnimations jumps to each loop's final keyframe, which is
 	// blank here (icons offscreen, dots faded), so hold a visible frame.
 	const { skipAnimations = false } = useContext(MotionConfigContext);
 
 	return (
 		<div
-			className="relative flex flex-col items-center justify-end w-full min-h-[480px] overflow-hidden"
+			className="relative flex flex-col items-center justify-end w-full min-h-120 overflow-hidden"
 			role="status"
 			aria-label="Building your template"
 		>
@@ -49,7 +49,7 @@ export const BuildingTemplateLoader: FC = () => {
 				{ICONS.map(({ name, icon: Icon, x, y, delay }) => (
 					<motion.div
 						key={name}
-						className="absolute flex size-12 items-center justify-center rounded-md border border-solid border-border bg-surface-secondary"
+						className="absolute flex size-12 items-center justify-center rounded-md border bg-surface-secondary"
 						style={{
 							left: `calc(50% + ${x}%)`,
 							top: `calc(50% + ${y}%)`,
@@ -76,7 +76,7 @@ export const BuildingTemplateLoader: FC = () => {
 			</div>
 
 			{/* Progress bar and label */}
-			<div className="relative z-10 flex w-full max-w-[480px] flex-col items-center gap-3 pb-8">
+			<div className="relative z-10 flex w-full max-w-120 flex-col items-center gap-3 pb-8">
 				{/* Progress track */}
 				<div className="flex h-2.5 w-full items-center justify-center">
 					<div className="h-2.5 w-full overflow-hidden rounded bg-surface-sky">
@@ -93,7 +93,7 @@ export const BuildingTemplateLoader: FC = () => {
 				</div>
 
 				{/* Label */}
-				<p className="flex items-center gap-0.5 text-xs leading-[18px] text-content-secondary">
+				<p className="flex items-center gap-0.5 text-xs leading-4.5 text-content-secondary">
 					<span>Building your template</span>
 					<span className="inline-flex gap-0.5">
 						<motion.span

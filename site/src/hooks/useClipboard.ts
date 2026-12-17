@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "#/components/Toaster/toast";
 
-const CLIPBOARD_TIMEOUT_MS = 1_000;
 export const COPY_FAILED_MESSAGE = "Failed to copy text to clipboard";
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"]';
+const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
 export const HTTP_FALLBACK_DATA_ID = "http-fallback";
 
 export type UseClipboardInput = Readonly<{
@@ -12,7 +12,11 @@ export type UseClipboardInput = Readonly<{
 }>;
 
 export type UseClipboardResult = Readonly<{
-	copyToClipboard: (textToCopy: string) => Promise<void>;
+	/**
+	 * Copies text to the clipboard. Resolves to true when the copy succeeded,
+	 * or to false after `onError` has been called when it failed.
+	 */
+	copyToClipboard: (textToCopy: string) => Promise<boolean>;
 
 	/**
 	 * Reads text from the clipboard. When the asynchronous Clipboard API is
@@ -24,16 +28,17 @@ export type UseClipboardResult = Readonly<{
 
 	/**
 	 * Indicates whether the UI should show a successfully-copied status to the
-	 * user. When flipped to true, this will eventually flip to false, with no
-	 * action from the user.
+	 * user. Once true, it stays true until the user's next click, pointer press,
+	 * or non-modifier key press, so the confirmation never disappears on a timer
+	 * (WCAG 2.2.1).
 	 *
 	 * ---
 	 *
 	 * This is _not_ the same as an `isCopied` property, because the hook never
 	 * actually checks the clipboard to determine any state, so it is possible for
 	 * there to be misleading state combos like:
-	 * - User accidentally copies new text before showCopiedSuccess naturally
-	 *   flips to false
+	 * - The user copies other text outside Coder while showCopiedSuccess is
+	 *   still true
 	 *
 	 * Trying to make this property accurate enough that it could safely be called
 	 * `isCopied` led to browser compatibility issues in Safari.
@@ -48,36 +53,57 @@ export const useClipboard = (
 ): UseClipboardResult => {
 	const { onError = toast.error, clearErrorOnSuccess = true } = input;
 
-	const [showCopiedSuccess, setShowCopiedSuccess] = useState(false);
+	const [successToken, setSuccessToken] = useState<symbol>();
 	const [error, setError] = useState<Error>();
-	const timeoutIdRef = useRef<number | undefined>(undefined);
 	const lastCopiedTextRef = useRef("");
 
 	useEffect(() => {
-		return () => window.clearTimeout(timeoutIdRef.current);
-	}, []);
+		if (successToken === undefined) {
+			return;
+		}
+
+		const dismiss = () => {
+			setSuccessToken((current) =>
+				current === successToken ? undefined : current,
+			);
+		};
+		const dismissOnKey = (event: KeyboardEvent) => {
+			if (!MODIFIER_KEYS.has(event.key)) {
+				dismiss();
+			}
+		};
+		// Capture so components that stop propagation still dismiss it. Assistive
+		// technologies can activate controls with a click alone.
+		document.addEventListener("pointerdown", dismiss, true);
+		document.addEventListener("click", dismiss, true);
+		document.addEventListener("keydown", dismissOnKey, true);
+		return () => {
+			document.removeEventListener("pointerdown", dismiss, true);
+			document.removeEventListener("click", dismiss, true);
+			document.removeEventListener("keydown", dismissOnKey, true);
+		};
+	}, [successToken]);
 
 	const copyToClipboard = useCallback(
-		async (textToCopy: string) => {
+		async (textToCopy: string): Promise<boolean> => {
 			const markSuccess = () => {
 				lastCopiedTextRef.current = textToCopy;
-				setShowCopiedSuccess(true);
+				// A unique token keeps a stale dismissal from clearing a newer success.
+				setSuccessToken(Symbol());
 				if (clearErrorOnSuccess) {
 					setError(undefined);
 				}
-				timeoutIdRef.current = window.setTimeout(() => {
-					setShowCopiedSuccess(false);
-				}, CLIPBOARD_TIMEOUT_MS);
 			};
 
 			try {
 				await navigator.clipboard.writeText(textToCopy);
 				markSuccess();
+				return true;
 			} catch (err) {
 				const fallbackCopySuccessful = simulateClipboardWrite(textToCopy);
 				if (fallbackCopySuccessful) {
 					markSuccess();
-					return;
+					return true;
 				}
 
 				const wrappedErr = new Error(COPY_FAILED_MESSAGE);
@@ -88,6 +114,7 @@ export const useClipboard = (
 				console.error(wrappedErr);
 				setError(wrappedErr);
 				onError(COPY_FAILED_MESSAGE);
+				return false;
 			}
 		},
 		[onError, clearErrorOnSuccess],
@@ -108,7 +135,12 @@ export const useClipboard = (
 		return lastCopiedTextRef.current;
 	}, []);
 
-	return { showCopiedSuccess, error, copyToClipboard, readFromClipboard };
+	return {
+		showCopiedSuccess: successToken !== undefined,
+		error,
+		copyToClipboard,
+		readFromClipboard,
+	};
 };
 
 /**

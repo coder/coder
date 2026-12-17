@@ -1,17 +1,17 @@
-import type { FC } from "react";
 import type { Workspace } from "#/api/typesGenerated";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 
-interface WorkspaceBuildCancelDialogProps {
+type WorkspaceBuildCancelDialogProps = {
 	open: boolean;
 	onClose: () => void;
 	onConfirm: () => void;
 	workspace: Workspace;
-}
+	onCloseAutoFocus?: (event: Event) => void;
+};
 
-export const WorkspaceBuildCancelDialog: FC<
+export const WorkspaceBuildCancelDialog: React.FC<
 	WorkspaceBuildCancelDialogProps
-> = ({ open, onClose, onConfirm, workspace }) => {
+> = ({ open, onClose, onConfirm, workspace, onCloseAutoFocus }) => {
 	const action =
 		workspace.latest_build.status === "pending"
 			? "remove the current build from the build queue"
@@ -25,6 +25,7 @@ export const WorkspaceBuildCancelDialog: FC<
 			confirmText="Confirm"
 			cancelText="Cancel"
 			onClose={onClose}
+			onCloseAutoFocus={onCloseAutoFocus}
 			onConfirm={onConfirm}
 			type="delete"
 		/>

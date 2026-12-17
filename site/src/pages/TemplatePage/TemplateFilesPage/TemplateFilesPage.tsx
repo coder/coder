@@ -1,5 +1,5 @@
 import { ExternalLinkIcon } from "lucide-react";
-import { type FC, useEffect } from "react";
+import { useEffect } from "react";
 import { useQuery } from "react-query";
 import { useLocation, useNavigate, useParams } from "react-router";
 import {
@@ -7,14 +7,16 @@ import {
 	templateFiles,
 } from "#/api/queries/templates";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
+import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Loader } from "#/components/Loader/Loader";
+import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { TemplateFiles } from "#/modules/templates/TemplateFiles/TemplateFiles";
 import { useTemplateLayoutContext } from "#/pages/TemplatePage/TemplateLayout";
 import { docs } from "#/utils/docs";
 import { getTemplatePageTitle } from "../utils";
 
-const TemplateFilesPage: FC = () => {
+const TemplateFilesPage: React.FC = () => {
 	const { organization: organizationName = "default" } = useParams() as {
 		organization?: string;
 	};
@@ -28,30 +30,40 @@ const TemplateFilesPage: FC = () => {
 			navigate(location.pathname, { replace: true, state: {} });
 		}
 	}, [justCreated, navigate, location.pathname]);
-	const { template, activeVersion } = useTemplateLayoutContext();
-	const { data: currentFiles } = useQuery(
-		templateFiles(activeVersion.job.file_id),
-	);
-	const previousVersionQuery = useQuery(
-		previousTemplateVersion(
+	const { template, activeVersion, permissions } = useTemplateLayoutContext();
+	const currentFilesQuery = useQuery({
+		...templateFiles(activeVersion.job.file_id),
+		enabled: permissions.canUpdateTemplate,
+	});
+	const currentFiles = currentFilesQuery.data;
+	const previousVersionQuery = useQuery({
+		...previousTemplateVersion(
 			organizationName,
 			template.name,
 			activeVersion.name,
 		),
-	);
+		enabled: permissions.canUpdateTemplate,
+	});
 	const previousVersion = previousVersionQuery.data;
 	const hasPreviousVersion =
 		previousVersionQuery.isSuccess && previousVersion !== null;
-	const { data: previousFiles } = useQuery({
+	const previousFilesQuery = useQuery({
 		...templateFiles(previousVersion?.job.file_id ?? ""),
-		enabled: hasPreviousVersion,
+		enabled: permissions.canUpdateTemplate && hasPreviousVersion,
 	});
+	const previousFiles = previousFilesQuery.data;
+	const error =
+		currentFilesQuery.error ??
+		previousVersionQuery.error ??
+		previousFilesQuery.error;
 	const shouldDisplayFiles =
 		currentFiles && (!hasPreviousVersion || previousFiles);
 
 	return (
-		<>
-			<title>{getTemplatePageTitle("Source Code", template)}</title>
+		<RequirePermission isFeatureVisible={permissions.canUpdateTemplate}>
+			<title>{getTemplatePageTitle("Source code", template)}</title>
+
+			{Boolean(error) && <ErrorAlert error={error} />}
 
 			{justCreated && (
 				<Alert severity="info" dismissible className="mb-6">
@@ -59,7 +71,7 @@ const TemplateFilesPage: FC = () => {
 						Awesome, you just created a new template!
 					</AlertTitle>
 					<AlertDescription>
-						To customize it further you can edit the Terraform or Coder Template
+						To customize it further you can edit the Terraform or Coder template
 						directly. You can use our template agent skill to help you.
 					</AlertDescription>
 					<div className="flex items-center gap-2 mt-4">
@@ -76,7 +88,7 @@ const TemplateFilesPage: FC = () => {
 						</Button>
 						<Button asChild size="sm" variant="outline">
 							<a
-								href={docs("/admin/templates/creating-templates")}
+								href={docs("/templates/creating-templates")}
 								target="_blank"
 								rel="noopener noreferrer"
 								className="flex items-center"
@@ -97,10 +109,10 @@ const TemplateFilesPage: FC = () => {
 					currentFiles={currentFiles}
 					baseFiles={previousFiles}
 				/>
-			) : (
+			) : !error ? (
 				<Loader />
-			)}
-		</>
+			) : null}
+		</RequirePermission>
 	);
 };
 

@@ -1,5 +1,5 @@
 import { EllipsisVerticalIcon, UserPlusIcon } from "lucide-react";
-import { type FC, useState } from "react";
+import { useId, useState } from "react";
 import type {
 	Group,
 	ReducedUser,
@@ -17,6 +17,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
+import { Label } from "#/components/Label/Label";
 import {
 	Select,
 	SelectContent,
@@ -56,7 +57,7 @@ type AddTemplateUserOrGroupProps = {
 	) => void;
 };
 
-const AddTemplateUserOrGroup: FC<AddTemplateUserOrGroupProps> = ({
+const AddTemplateUserOrGroup: React.FC<AddTemplateUserOrGroupProps> = ({
 	isLoading,
 	templateID,
 	templateACL,
@@ -65,6 +66,9 @@ const AddTemplateUserOrGroup: FC<AddTemplateUserOrGroupProps> = ({
 	const [selectedOption, setSelectedOption] =
 		useState<UserOrGroupAutocompleteValue>(null);
 	const [selectedRole, setSelectedRole] = useState<TemplateRole>("use");
+	const autocompleteId = useId();
+	const autocompleteLabelId = `${autocompleteId}-label`;
+	const roleId = useId();
 	const excludeFromAutocomplete = templateACL
 		? [...templateACL.group, ...templateACL.users]
 		: [];
@@ -91,31 +95,40 @@ const AddTemplateUserOrGroup: FC<AddTemplateUserOrGroupProps> = ({
 				}
 			}}
 		>
-			<div className="flex flex-row items-center gap-1">
-				<UserOrGroupAutocomplete
-					exclude={excludeFromAutocomplete}
-					templateID={templateID}
-					value={selectedOption}
-					onChange={(newValue) => {
-						setSelectedOption(newValue);
-					}}
-				/>
+			<div className="flex items-end gap-2">
+				<div className="flex flex-col gap-2">
+					<Label id={autocompleteLabelId}>User or group</Label>
+					<UserOrGroupAutocomplete
+						id={autocompleteId}
+						// The name is the label, then the selection the trigger shows.
+						triggerAriaLabelledBy={`${autocompleteLabelId} ${autocompleteId}`}
+						exclude={excludeFromAutocomplete}
+						templateID={templateID}
+						value={selectedOption}
+						onChange={(newValue) => {
+							setSelectedOption(newValue);
+						}}
+					/>
+				</div>
 
-				<Select
-					value={selectedRole}
-					disabled={isLoading}
-					onValueChange={(value) => {
-						setSelectedRole(value as TemplateRole);
-					}}
-				>
-					<SelectTrigger className="w-[100px]">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="use">Use</SelectItem>
-						<SelectItem value="admin">Admin</SelectItem>
-					</SelectContent>
-				</Select>
+				<div className="flex flex-col gap-2">
+					<Label htmlFor={roleId}>Role</Label>
+					<Select
+						value={selectedRole}
+						disabled={isLoading}
+						onValueChange={(value) => {
+							setSelectedRole(value as TemplateRole);
+						}}
+					>
+						<SelectTrigger id={roleId} className="w-25">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="use">Use</SelectItem>
+							<SelectItem value="admin">Admin</SelectItem>
+						</SelectContent>
+					</Select>
+				</div>
 
 				<Button
 					disabled={!selectedRole || !selectedOption || isLoading}
@@ -131,13 +144,13 @@ const AddTemplateUserOrGroup: FC<AddTemplateUserOrGroupProps> = ({
 	);
 };
 
-interface RoleSelectProps {
+type RoleSelectProps = {
 	value: TemplateRole;
 	disabled?: boolean;
 	onValueChange: (value: TemplateRole) => void;
-}
+};
 
-const RoleSelect: FC<RoleSelectProps> = ({
+const RoleSelect: React.FC<RoleSelectProps> = ({
 	value,
 	disabled,
 	onValueChange,
@@ -148,22 +161,19 @@ const RoleSelect: FC<RoleSelectProps> = ({
 			disabled={disabled}
 			onValueChange={(nextValue) => onValueChange(nextValue as TemplateRole)}
 		>
-			<SelectTrigger className="h-auto w-[200px]">
+			<SelectTrigger className="h-auto w-50">
 				<SelectValue>
 					<span className="capitalize">{value}</span>
 				</SelectValue>
 			</SelectTrigger>
 			<SelectContent>
-				<SelectItem value="use" className="w-[250px] flex-col items-start py-2">
+				<SelectItem value="use" className="w-62.5 flex-col items-start py-2">
 					<div className="text-content-primary">Use</div>
 					<div className="text-xs leading-[140%] text-content-secondary">
 						Can read and use this template to create workspaces.
 					</div>
 				</SelectItem>
-				<SelectItem
-					value="admin"
-					className="w-[250px] flex-col items-start py-2"
-				>
+				<SelectItem value="admin" className="w-62.5 flex-col items-start py-2">
 					<div className="text-content-primary">Admin</div>
 					<div className="text-xs leading-[140%] text-content-secondary">
 						Can modify all aspects of this template including permissions,
@@ -175,7 +185,7 @@ const RoleSelect: FC<RoleSelectProps> = ({
 	);
 };
 
-interface TemplatePermissionsPageViewProps {
+type TemplatePermissionsPageViewProps = {
 	templateACL: TemplateACL | undefined;
 	templateID: string;
 	canUpdatePermissions: boolean;
@@ -199,9 +209,9 @@ interface TemplatePermissionsPageViewProps {
 	onUpdateGroup: (group: TemplateGroup, role: TemplateRole) => void;
 	updatingGroupId?: TemplateGroup["id"] | undefined;
 	onRemoveGroup: (group: Group) => void;
-}
+};
 
-export const TemplatePermissionsPageView: FC<
+export const TemplatePermissionsPageView: React.FC<
 	TemplatePermissionsPageViewProps
 > = ({
 	templateACL,
@@ -261,7 +271,7 @@ export const TemplatePermissionsPageView: FC<
 	);
 };
 
-interface MembersTableBodyProps {
+type MembersTableBodyProps = {
 	templateACL: TemplateACL | undefined;
 	canUpdatePermissions: boolean;
 	updatingUserId: TemplateUser["id"] | undefined;
@@ -270,9 +280,9 @@ interface MembersTableBodyProps {
 	onRemoveUser: (user: TemplateUser) => void;
 	onUpdateGroup: (group: TemplateGroup, role: TemplateRole) => void;
 	onRemoveGroup: (group: Group) => void;
-}
+};
 
-const MembersTableBody: FC<MembersTableBodyProps> = ({
+const MembersTableBody: React.FC<MembersTableBodyProps> = ({
 	templateACL,
 	canUpdatePermissions,
 	updatingUserId,
@@ -335,10 +345,9 @@ const MembersTableBody: FC<MembersTableBodyProps> = ({
 									<Button
 										size="icon-lg"
 										variant="subtle"
-										aria-label="Open menu"
+										aria-label={`Open menu for ${group.display_name || group.name}`}
 									>
 										<EllipsisVerticalIcon aria-hidden="true" />
-										<span className="sr-only">Open menu</span>
 									</Button>
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end">
@@ -385,10 +394,9 @@ const MembersTableBody: FC<MembersTableBodyProps> = ({
 									<Button
 										size="icon-lg"
 										variant="subtle"
-										aria-label="Open menu"
+										aria-label={`Open menu for ${user.username}`}
 									>
 										<EllipsisVerticalIcon aria-hidden="true" />
-										<span className="sr-only">Open menu</span>
 									</Button>
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end">

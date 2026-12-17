@@ -1,3 +1,7 @@
+---
+review-personas: [structure, language]
+---
+
 # Formatting
 
 Coder documentation uses bold for UI elements, italics for emphasis, and code font for identifiers.
@@ -120,6 +124,8 @@ Use backticks (inline code font) for the following:
 - Configuration keys.
 - Code identifiers (function names, struct names, package names).
 - Placeholder variables.
+- Literal text the product displays that the reader matches, such as an error message or a status message.
+  Bold stays the format for UI elements the reader acts on, such as buttons and menu items (refer to [Bold for UI elements](#bold-for-ui-elements)).
 
 **Do**:
 
@@ -127,6 +133,8 @@ Use backticks (inline code font) for the following:
 > Set `CODER_URL` in your environment first.
 >
 > The server returns `404 Not Found` when the workspace doesn't exist.
+>
+> If the build fails with `Please try again later`, wait and run the build again.
 
 **Don't**:
 
@@ -134,6 +142,8 @@ Use backticks (inline code font) for the following:
 > Set CODER_URL in your environment first.
 >
 > The server returns 404 when the workspace doesn't exist.
+>
+> If the build fails with "Please try again later", wait and run the build again.
 
 *Documentation-only.
 No Vale rule.*
@@ -235,24 +245,118 @@ The second labels a bare command `console` but shows no output, so `sh` is corre
 
 *Enforced by `markdownlint` rule `MD040` for the missing-language case.*
 
+### Copy-pasteable code samples
+
+A reader copies a code sample and runs it.
+Every sample runs as written once the reader replaces the placeholders that the page names.
+
+- Put a command the reader runs in an `sh` block, and its output in a separate `txt` block, so the copied text holds only the command.
+- On an API endpoint page, give a near-complete snippet: the method, the full path, the authentication header, and a request body that the endpoint accepts.
+- In a configuration edit, show only the keys the reader changes, with the parent keys that place them.
+- Write a value that depends on the reader's deployment, such as the access URL, as a clear placeholder, for example `https://coder.example.com`.
+  Only docs shown inside the Coder product may fill in values from the reader's own deployment, and those docs don't exist yet.
+
+**Do**:
+
+````md
+```sh
+curl https://coder.example.com/api/v2/users/me \
+  -H "Coder-Session-Token: $CODER_SESSION_TOKEN"
+```
+
+```yaml
+coder:
+  env:
+    - name: CODER_TELEMETRY_ENABLE
+      value: "false"
+```
+````
+
+**Don't**:
+
+````md
+```sh
+curl /users/me
+```
+````
+
+The **Don't** example leaves out the host, the `/api/v2` prefix, and the authentication header, so the copied command fails.
+A configuration edit that pastes the whole Helm values file has the same problem in reverse: the reader can't tell which key changed.
+
+*Documentation-only.
+No Vale rule.*
+
+### Commands that pipe a download into a shell
+
+When a command downloads a script and pipes it into a shell, pass curl `-fsSL`.
+Without `-f`, curl writes the body of an HTTP error response to stdout, and the shell runs that error page as a script.
+With `-f`, curl exits non-zero and writes nothing, so a failed download fails closed.
+
+**Do**:
+
+```sh
+curl -fsSL https://coder.com/install.sh | sh
+```
+
+**Don't**:
+
+```sh
+curl -L https://coder.com/install.sh | sh
+```
+
+*Documentation-only.
+No Vale rule.*
+
+### Input and output side by side
+
+When a page explains how an input produces an output, show both, one after the other: the input first, then the output it produces.
+The reader can compare their own result with the page, the way the Jsonnet and Sass documentation pair each example with its result.
+
+**Do**:
+
+````md
+```sh
+coder list --output json | jq -r '.[].name'
+```
+
+```txt
+dev
+docs-preview
+```
+````
+
+**Don't**:
+
+````md
+```sh
+coder list --output json | jq -r '.[].name'
+```
+
+This prints the name of each workspace.
+````
+
+*Documentation-only.
+No Vale rule.*
+
 ### Callouts
 
 Use the GitHub callout syntax for asides.
 Use them sparingly.
 Prose should carry the message.
 
-| Callout          | Use for                                                                                                              |
-|------------------|----------------------------------------------------------------------------------------------------------------------|
-| `> [!NOTE]`      | Supplementary context the reader benefits from but doesn't need to act on before proceeding                          |
-| `> [!TIP]`       | An optional optimization, shortcut, or related feature                                                               |
-| `> [!IMPORTANT]` | A required step or prerequisite the reader will miss if they skim                                                    |
-| `> [!WARNING]`   | An action with a serious side effect (data loss, downtime, security exposure) that the reader must read before doing |
-| `> [!CAUTION]`   | A severe or irreversible consequence; reserve for cases where `WARNING` isn't strong enough                          |
+| Callout          | Use for                                                                                                                                             |
+|------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `> [!NOTE]`      | Supplementary context the reader benefits from but doesn't need to act on before proceeding                                                         |
+| `> [!TIP]`       | An optional optimization, shortcut, or related feature                                                                                              |
+| `> [!IMPORTANT]` | Information the reader must know before they start, such as a required role or access level. Never an action: required actions go in numbered steps |
+| `> [!WARNING]`   | An action with a serious side effect (data loss, downtime, security exposure) that the reader must read before doing                                |
+| `> [!CAUTION]`   | A severe or irreversible consequence; reserve for cases where `WARNING` isn't strong enough                                                         |
 
-A follow-up PR will demonstrate each callout rendered against an existing docs page so reviewers can calibrate when each one fits.
+No callout carries a required action.
+Refer to [Callouts inform, steps instruct](./procedural-writing.md#callouts-inform-steps-instruct).
 
 *Documentation-only.
-No Vale rule.*
+No Vale rule: Vale can't tell whether a callout carries a required action, so reviewers check this rule.*
 
 ### Tabs for parallel content
 
@@ -276,7 +380,7 @@ brew install coder/coder/coder
 ### Linux
 
 ```sh
-curl -L https://coder.com/install.sh | sh
+curl -fsSL https://coder.com/install.sh | sh
 ```
 
 ### Windows
@@ -401,8 +505,12 @@ A table that forces columns so narrow that words split across lines reads worse 
 If a table needs many columns to capture the data, reconsider whether a table is the right structure.
 A definition list or a sequence of subsections may serve the reader better.
 
-*Documentation-only.
-No Vale rule.*
+Give every header cell text that names its column or row, including the top-left corner cell of a matrix.
+A screen reader announces an empty header cell as a column or row with no name, and a cell holding only `&nbsp;` or `<br>` is still empty.
+For a matrix corner, name what the row headers hold, such as `Permission`.
+
+*Enforced by `scripts/docshtmlcheck` (`empty-table-header`) for header cells with no text.
+The rest of the section is documentation-only.*
 
 ### Links
 
@@ -413,7 +521,7 @@ Links to non-docs locations in the Coder codebase (source files, CI workflows, t
 The docs site renderer resolves those paths to the canonical GitHub URLs automatically.
 A relative link to [`scripts/develop.sh`](../../../scripts/develop.sh) reads correctly on GitHub when browsing the repo and on the docs site when reading the published page.
 
-Anchor links to a specific section use the GitHub-flavored slug: lowercase the heading, replace spaces with hyphens, and drop punctuation (`./word-choice.md#refer-to-check-out-visit-not-see`).
+Anchor links to a specific section use the GitHub-flavored slug: lowercase the heading, replace spaces with hyphens, and drop punctuation (`./word-choice.md#refer-to-or-visit-not-see-or-check-out`).
 
 External URLs use the full `https://` form.
 Do not strip the protocol.

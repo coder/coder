@@ -1,4 +1,3 @@
-//nolint:testpackage // These tests cover the unexported applyReasoningEffort.
 package chatprovider
 
 import (
@@ -9,8 +8,6 @@ import (
 	fantasygoogle "charm.land/fantasy/providers/google"
 	fantasyopenai "charm.land/fantasy/providers/openai"
 	fantasyopenaicompat "charm.land/fantasy/providers/openaicompat"
-	fantasyopenrouter "charm.land/fantasy/providers/openrouter"
-	fantasyvercel "charm.land/fantasy/providers/vercel"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
@@ -66,34 +63,11 @@ func TestApplyReasoningEffort(t *testing.T) {
 		require.Equal(t, fantasyopenai.ReasoningEffortHigh, *providerOptions.ReasoningEffort)
 	})
 
-	t.Run("ClampsUnsupportedGPT6AstraEfforts", func(t *testing.T) {
-		t.Parallel()
-
-		astra := NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: "gpt-6-astra"}, nil)
-		for effort, want := range map[string]fantasyopenai.ReasoningEffort{
-			codersdk.ChatModelReasoningEffortNone:    fantasyopenai.ReasoningEffortLow,
-			codersdk.ChatModelReasoningEffortMinimal: fantasyopenai.ReasoningEffortLow,
-			codersdk.ChatModelReasoningEffortLow:     fantasyopenai.ReasoningEffortLow,
-			codersdk.ChatModelReasoningEffortMax:     fantasyopenai.ReasoningEffortMax,
-		} {
-			got := applyReasoningEffort(astra, nil, &effort)
-			providerOptions, ok := got[fantasyopenai.Name].(*fantasyopenai.ResponsesProviderOptions)
-			require.True(t, ok, "%T", got[fantasyopenai.Name])
-			require.Equal(t, want, *providerOptions.ReasoningEffort, "effort %q", effort)
-		}
-
-		// Other OpenAI models keep the caller's value.
-		sol := NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: "gpt-5.6-sol"}, nil)
-		got := applyReasoningEffort(sol, nil, new(codersdk.ChatModelReasoningEffortNone))
-		require.Equal(t, fantasyopenai.ReasoningEffortNone, *got[fantasyopenai.Name].(*fantasyopenai.ResponsesProviderOptions).ReasoningEffort)
-	})
-
 	tests := []struct {
-		name      string
-		provider  string
-		modelName string
-		options   fantasy.ProviderOptions
-		assert    func(*testing.T, fantasy.ProviderOptions)
+		name     string
+		provider string
+		options  fantasy.ProviderOptions
+		assert   func(*testing.T, fantasy.ProviderOptions)
 	}{
 		{
 			name:     "CreatesAnthropicEntry",
@@ -116,65 +90,6 @@ func TestApplyReasoningEffort(t *testing.T) {
 			},
 		},
 		{
-			name:      "CreatesGoogleEntry",
-			provider:  fantasygoogle.Name,
-			modelName: "gemini-3.7-flash",
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				providerOptions, ok := got[fantasygoogle.Name].(*fantasygoogle.ProviderOptions)
-				require.True(t, ok, "%T", got[fantasygoogle.Name])
-				require.NotNil(t, providerOptions.ThinkingConfig)
-				require.NotNil(t, providerOptions.ThinkingConfig.ThinkingLevel)
-				require.Equal(t, fantasygoogle.ThinkingLevelHigh, *providerOptions.ThinkingConfig.ThinkingLevel)
-				// Google returns thought summaries only when requested, so
-				// effort generations default include_thoughts on.
-				require.NotNil(t, providerOptions.ThinkingConfig.IncludeThoughts)
-				require.True(t, *providerOptions.ThinkingConfig.IncludeThoughts)
-			},
-		},
-		{
-			name:      "PreservesGoogleEntry",
-			provider:  fantasygoogle.Name,
-			modelName: "gemini-3.7-flash",
-			options:   fantasy.ProviderOptions{fantasygoogle.Name: &fantasygoogle.ProviderOptions{ThinkingConfig: &fantasygoogle.ThinkingConfig{IncludeThoughts: new(true)}}},
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				providerOptions := got[fantasygoogle.Name].(*fantasygoogle.ProviderOptions)
-				require.True(t, *providerOptions.ThinkingConfig.IncludeThoughts)
-				require.NotNil(t, providerOptions.ThinkingConfig.ThinkingLevel)
-				require.Equal(t, fantasygoogle.ThinkingLevelHigh, *providerOptions.ThinkingConfig.ThinkingLevel)
-			},
-		},
-		{
-			name:      "GoogleExplicitBudgetWins",
-			provider:  fantasygoogle.Name,
-			modelName: "gemini-3.7-flash",
-			options:   fantasy.ProviderOptions{fantasygoogle.Name: &fantasygoogle.ProviderOptions{ThinkingConfig: &fantasygoogle.ThinkingConfig{ThinkingBudget: new(int64(1024))}}},
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				providerOptions := got[fantasygoogle.Name].(*fantasygoogle.ProviderOptions)
-				require.Equal(t, int64(1024), *providerOptions.ThinkingConfig.ThinkingBudget)
-				require.Nil(t, providerOptions.ThinkingConfig.ThinkingLevel)
-			},
-		},
-		{
-			name:      "GoogleExplicitThoughtsOffPreserved",
-			provider:  fantasygoogle.Name,
-			modelName: "gemini-3.7-flash",
-			options:   fantasy.ProviderOptions{fantasygoogle.Name: &fantasygoogle.ProviderOptions{ThinkingConfig: &fantasygoogle.ThinkingConfig{IncludeThoughts: new(false)}}},
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				providerOptions := got[fantasygoogle.Name].(*fantasygoogle.ProviderOptions)
-				require.NotNil(t, providerOptions.ThinkingConfig.IncludeThoughts)
-				require.False(t, *providerOptions.ThinkingConfig.IncludeThoughts)
-				require.Equal(t, fantasygoogle.ThinkingLevelHigh, *providerOptions.ThinkingConfig.ThinkingLevel)
-			},
-		},
-		{
-			name:      "GoogleGemini25GetsNoLevel",
-			provider:  fantasygoogle.Name,
-			modelName: "gemini-2.5-flash",
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				require.Nil(t, got[fantasygoogle.Name])
-			},
-		},
-		{
 			name:     "CreatesOpenAICompatEntry",
 			provider: fantasyopenaicompat.Name,
 			assert: func(t *testing.T, got fantasy.ProviderOptions) {
@@ -194,131 +109,13 @@ func TestApplyReasoningEffort(t *testing.T) {
 				require.Equal(t, fantasyopenai.ReasoningEffortHigh, *providerOptions.ReasoningEffort)
 			},
 		},
-		{
-			name:     "CreatesVercelEntry",
-			provider: fantasyvercel.Name,
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				providerOptions, ok := got[fantasyvercel.Name].(*fantasyvercel.ProviderOptions)
-				require.True(t, ok, "%T", got[fantasyvercel.Name])
-				require.NotNil(t, providerOptions.Reasoning)
-				require.NotNil(t, providerOptions.Reasoning.Effort)
-				require.Equal(t, fantasyvercel.ReasoningEffortHigh, *providerOptions.Reasoning.Effort)
-			},
-		},
-		{
-			name:     "PreservesVercelNestedEntry",
-			provider: fantasyvercel.Name,
-			options:  fantasy.ProviderOptions{fantasyvercel.Name: &fantasyvercel.ProviderOptions{Reasoning: &fantasyvercel.ReasoningOptions{Enabled: new(true), MaxTokens: new(int64(1024))}}},
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				providerOptions := got[fantasyvercel.Name].(*fantasyvercel.ProviderOptions)
-				require.True(t, *providerOptions.Reasoning.Enabled)
-				require.Equal(t, int64(1024), *providerOptions.Reasoning.MaxTokens)
-				require.Equal(t, fantasyvercel.ReasoningEffortHigh, *providerOptions.Reasoning.Effort)
-			},
-		},
-		{
-			name:     "CreatesOpenRouterEntry",
-			provider: fantasyopenrouter.Name,
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				providerOptions, ok := got[fantasyopenrouter.Name].(*fantasyopenrouter.ProviderOptions)
-				require.True(t, ok, "%T", got[fantasyopenrouter.Name])
-				require.NotNil(t, providerOptions.Reasoning)
-				require.NotNil(t, providerOptions.Reasoning.Effort)
-				require.Equal(t, fantasyopenrouter.ReasoningEffortHigh, *providerOptions.Reasoning.Effort)
-			},
-		},
-		{
-			name:     "PreservesOpenRouterNestedEntry",
-			provider: fantasyopenrouter.Name,
-			options:  fantasy.ProviderOptions{fantasyopenrouter.Name: &fantasyopenrouter.ProviderOptions{Reasoning: &fantasyopenrouter.ReasoningOptions{Enabled: new(true), MaxTokens: new(int64(1024))}}},
-			assert: func(t *testing.T, got fantasy.ProviderOptions) {
-				providerOptions, ok := got[fantasyopenrouter.Name].(*fantasyopenrouter.ProviderOptions)
-				require.True(t, ok, "%T", got[fantasyopenrouter.Name])
-				require.True(t, *providerOptions.Reasoning.Enabled)
-				require.Equal(t, int64(1024), *providerOptions.Reasoning.MaxTokens)
-				require.NotNil(t, providerOptions.Reasoning.Effort)
-				require.Equal(t, fantasyopenrouter.ReasoningEffortHigh, *providerOptions.Reasoning.Effort)
-			},
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: tt.provider, ModelName: tt.modelName}, nil), tt.options, new(codersdk.ChatModelReasoningEffortHigh))
+			got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: tt.provider}, nil), tt.options, new(codersdk.ChatModelReasoningEffortHigh))
 			tt.assert(t, got)
-		})
-	}
-
-	t.Run("OpenAICompatClampsGeminiEffort", func(t *testing.T) {
-		t.Parallel()
-
-		got := applyReasoningEffort(
-			NewModel(&chattest.FakeModel{ProviderName: fantasyopenaicompat.Name, ModelName: "gemini-3-pro-preview"}, nil),
-			nil,
-			new(codersdk.ChatModelReasoningEffortMedium),
-		)
-		providerOptions, ok := got[fantasyopenaicompat.Name].(*fantasyopenaicompat.ProviderOptions)
-		require.True(t, ok, "%T", got[fantasyopenaicompat.Name])
-		require.NotNil(t, providerOptions.ReasoningEffort)
-		require.Equal(t, fantasyopenai.ReasoningEffortHigh, *providerOptions.ReasoningEffort)
-	})
-}
-
-func TestGoogleCompatReasoningEffort(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		modelID string
-		effort  string
-		want    string
-		wantOK  bool
-	}{
-		// Gemini 3.1 Pro supports LOW/MEDIUM/HIGH; Google rejects
-		// out-of-range values instead of clamping.
-		{modelID: "gemini-3.1-pro-preview", effort: "none", want: "low", wantOK: true},
-		{modelID: "gemini-3.1-pro-preview", effort: "minimal", want: "low", wantOK: true},
-		{modelID: "gemini-3.1-pro-preview", effort: "low", want: "low", wantOK: true},
-		{modelID: "gemini-3.1-pro-preview", effort: "medium", want: "medium", wantOK: true},
-		{modelID: "gemini-3.1-pro-preview", effort: "high", want: "high", wantOK: true},
-		{modelID: "gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
-		{modelID: "gemini-3.1-pro-preview", effort: "max", want: "high", wantOK: true},
-		// Gemini 3.0 Pro supports only LOW/HIGH.
-		{modelID: "gemini-3-pro-preview", effort: "medium", want: "high", wantOK: true},
-		{modelID: "gemini-3-pro-preview", effort: "minimal", want: "low", wantOK: true},
-		// The Gemini 3 Flash family supports all four levels through 3.6.
-		{modelID: "gemini-3-flash-preview", effort: "minimal", want: "minimal", wantOK: true},
-		{modelID: "gemini-3-flash-preview", effort: "medium", want: "medium", wantOK: true},
-		{modelID: "gemini-3-flash-preview", effort: "max", want: "high", wantOK: true},
-		{modelID: "gemini-3.6-flash", effort: "none", want: "minimal", wantOK: true},
-		// Gemini 3.7 Flash dropped MINIMAL, so the lowest efforts clamp
-		// up to low instead of failing the request.
-		{modelID: "gemini-3.7-flash", effort: "none", want: "low", wantOK: true},
-		{modelID: "gemini-3.7-flash", effort: "minimal", want: "low", wantOK: true},
-		{modelID: "gemini-3.7-flash", effort: "medium", want: "medium", wantOK: true},
-		// Pre-Gemini-3 models accept none/low/medium/high; none stays
-		// usable on Flash but clamps to low on Pro, which cannot
-		// disable thinking.
-		{modelID: "gemini-2.5-flash", effort: "none", want: "none", wantOK: true},
-		{modelID: "gemini-2.5-flash", effort: "minimal", want: "low", wantOK: true},
-		{modelID: "gemini-2.5-flash", effort: "xhigh", want: "high", wantOK: true},
-		{modelID: "gemini-2.5-pro", effort: "none", want: "low", wantOK: true},
-		{modelID: "gemini-2.5-pro", effort: "high", want: "high", wantOK: true},
-		// Model ID prefixes used by gateways and the Google API.
-		{modelID: "models/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
-		{modelID: "google/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
-		// Non-Gemini models keep the caller's effort untouched.
-		{modelID: "gpt-5", effort: "xhigh", wantOK: false},
-		{modelID: "deepseek/deepseek-v4", effort: "high", wantOK: false},
-		{modelID: "", effort: "high", wantOK: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.modelID+"/"+tt.effort, func(t *testing.T) {
-			t.Parallel()
-			got, ok := googleCompatReasoningEffort(tt.modelID, tt.effort)
-			require.Equal(t, tt.wantOK, ok)
-			require.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -330,6 +127,7 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 	low := fantasygoogle.ThinkingLevelLow
 	medium := fantasygoogle.ThinkingLevelMedium
 	high := fantasygoogle.ThinkingLevelHigh
+	xhigh := fantasygoogle.ThinkingLevelXHigh
 
 	tests := []struct {
 		modelID string
@@ -346,16 +144,25 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 		{modelID: "gemini-flash-lite-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-3-pro-preview", want: []fantasygoogle.ThinkingLevel{low, high}},
 		{modelID: "gemini-3.1-pro-preview", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
+		{modelID: "gemini-4-argon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
+		{modelID: "gemini-4-carbon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
+		{modelID: "gemini-4-neon", want: []fantasygoogle.ThinkingLevel{low, medium, high, xhigh}},
+		{modelID: "gemini-4-hydrogen", want: []fantasygoogle.ThinkingLevel{low, medium, high, xhigh}},
 		{modelID: "gemini-10.5-pro", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-pro-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-3-pro-image-preview", want: []fantasygoogle.ThinkingLevel{high}},
 		{modelID: "gemini-3.1-flash-image", want: []fantasygoogle.ThinkingLevel{minimal, high}},
+		{modelID: "gemini-3.1-pro-preview-customtools", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
+		{modelID: "gemini-3-ultra", want: []fantasygoogle.ThinkingLevel{low, high}},
 		// Specialized variants reject thinking_level or generateContent
-		// outright, and unknown families fail closed with them.
+		// outright.
 		{modelID: "gemini-3.1-flash-live-preview", want: nil},
 		{modelID: "gemini-3.1-flash-tts-preview", want: nil},
+		{modelID: "gemini-3.5-transcribe", want: nil},
+		{modelID: "gemini-3.5-flash-native-audio-preview", want: nil},
+		{modelID: "gemini-4-translate", want: nil},
+		{modelID: "gemini-4-embedding", want: nil},
 		{modelID: "gemini-omni-flash-preview", want: nil},
-		{modelID: "gemini-3-ultra", want: nil},
 		{modelID: "gemini-2.5-flash", want: nil},
 		{modelID: "gemini-2.0-flash", want: nil},
 		{modelID: "gemini-1.5-flash-latest", want: nil},
@@ -373,35 +180,6 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 	}
 }
 
-func TestClampGoogleThinkingLevel(t *testing.T) {
-	t.Parallel()
-
-	gemini3Pro := googleSupportedThinkingLevels("gemini-3-pro-preview")
-	proImage := googleSupportedThinkingLevels("gemini-3-pro-image-preview")
-	flash := googleSupportedThinkingLevels("gemini-3.6-flash")
-
-	tests := []struct {
-		name      string
-		desired   fantasygoogle.ThinkingLevel
-		supported []fantasygoogle.ThinkingLevel
-		want      fantasygoogle.ThinkingLevel
-	}{
-		{name: "MinimalRoundsUpToLowOnPro", desired: fantasygoogle.ThinkingLevelMinimal, supported: gemini3Pro, want: fantasygoogle.ThinkingLevelLow},
-		{name: "MediumRoundsUpToHighOnPro", desired: fantasygoogle.ThinkingLevelMedium, supported: gemini3Pro, want: fantasygoogle.ThinkingLevelHigh},
-		{name: "HighExactOnPro", desired: fantasygoogle.ThinkingLevelHigh, supported: gemini3Pro, want: fantasygoogle.ThinkingLevelHigh},
-		{name: "LowRoundsUpToHighOnProImage", desired: fantasygoogle.ThinkingLevelLow, supported: proImage, want: fantasygoogle.ThinkingLevelHigh},
-		{name: "MediumExactOnFlash", desired: fantasygoogle.ThinkingLevelMedium, supported: flash, want: fantasygoogle.ThinkingLevelMedium},
-		{name: "MinimalExactOnFlash", desired: fantasygoogle.ThinkingLevelMinimal, supported: flash, want: fantasygoogle.ThinkingLevelMinimal},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tt.want, clampGoogleThinkingLevel(tt.desired, tt.supported))
-		})
-	}
-}
-
 func TestGoogleThinkingLevel(t *testing.T) {
 	t.Parallel()
 
@@ -411,8 +189,8 @@ func TestGoogleThinkingLevel(t *testing.T) {
 		codersdk.ChatModelReasoningEffortLow:     fantasygoogle.ThinkingLevelLow,
 		codersdk.ChatModelReasoningEffortMedium:  fantasygoogle.ThinkingLevelMedium,
 		codersdk.ChatModelReasoningEffortHigh:    fantasygoogle.ThinkingLevelHigh,
-		codersdk.ChatModelReasoningEffortXHigh:   fantasygoogle.ThinkingLevelHigh,
-		codersdk.ChatModelReasoningEffortMax:     fantasygoogle.ThinkingLevelHigh,
+		codersdk.ChatModelReasoningEffortXHigh:   fantasygoogle.ThinkingLevelXHigh,
+		codersdk.ChatModelReasoningEffortMax:     fantasygoogle.ThinkingLevelXHigh,
 	}
 	for _, effort := range codersdk.ChatModelReasoningEffortValues() {
 		require.Contains(t, want, effort, "effort %q missing an expected Google thinking level", effort)

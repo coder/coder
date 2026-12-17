@@ -74,8 +74,9 @@ func TestWorkspaceActivityBump(t *testing.T) {
 		}
 
 		err := db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-			ID:        workspace.LatestBuild.ID,
-			UpdatedAt: dbtime.Now(),
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
+			ID:             workspace.LatestBuild.ID,
+			UpdatedAt:      dbtime.Now(),
 			// Make the deadline really close so it needs to be bumped immediately.
 			Deadline:    dbtime.Now().Add(time.Minute),
 			MaxDeadline: maxDeadline,
@@ -207,8 +208,6 @@ func TestWorkspaceActivityBump(t *testing.T) {
 		require.NoError(t, err)
 		defer conn.Close()
 
-		// Must send network traffic after a few seconds to surpass bump threshold.
-		time.Sleep(time.Second * 3)
 		sshConn, err := conn.SSHClient(ctx)
 		require.NoError(t, err)
 		_ = sshConn.Close()
@@ -245,8 +244,6 @@ func TestWorkspaceActivityBump(t *testing.T) {
 		require.NoError(t, err)
 		defer conn.Close()
 
-		// Must send network traffic after a few seconds to surpass bump threshold.
-		time.Sleep(time.Second * 3)
 		sshConn, err := conn.SSHClient(ctx)
 		require.NoError(t, err)
 		_ = sshConn.Close()

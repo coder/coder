@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { CircleCheckIcon, KeyIcon } from "lucide-react";
-import { type FC, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useMutation } from "react-query";
 import { API } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
@@ -103,11 +103,11 @@ export const useSingleSignOnSection = () => {
 	};
 };
 
-const SSOEmptyState: FC = () => {
+const SSOEmptyState: React.FC = () => {
 	return (
 		<EmptyState
-			className="rounded-lg border border-solid border-border min-h-0"
-			message="No SSO Providers"
+			className="rounded-lg border min-h-0"
+			message="No SSO providers"
 			description="No SSO providers are configured with this Coder deployment."
 			cta={
 				<Link
@@ -127,7 +127,7 @@ type SingleSignOnSectionProps = ReturnType<typeof useSingleSignOnSection> & {
 	userLoginType: UserLoginType;
 };
 
-export const SingleSignOnSection: FC<SingleSignOnSectionProps> = ({
+export const SingleSignOnSection: React.FC<SingleSignOnSectionProps> = ({
 	authMethods,
 	userLoginType,
 	openConfirmation,
@@ -142,8 +142,8 @@ export const SingleSignOnSection: FC<SingleSignOnSectionProps> = ({
 	return (
 		<div id="sso-section" data-testid="sso-section">
 			<SettingsHeader>
-				<SettingsHeaderTitle hierarchy="secondary">
-					Single Sign On
+				<SettingsHeaderTitle level="h2" hierarchy="secondary">
+					Single sign-on
 				</SettingsHeaderTitle>
 				<SettingsHeaderDescription>
 					Authenticate in Coder using one-click.
@@ -182,7 +182,7 @@ export const SingleSignOnSection: FC<SingleSignOnSectionProps> = ({
 						{noSsoEnabled && <SSOEmptyState />}
 					</>
 				) : (
-					<div className="bg-surface-secondary rounded-md border border-border border-solid p-4 flex gap-4 items-center text-sm">
+					<div className="bg-surface-secondary rounded-md border p-4 flex gap-4 items-center text-sm">
 						<CircleCheckIcon className="text-content-success size-icon-xs" />
 						<span>
 							Authenticated with{" "}
@@ -214,18 +214,18 @@ export const SingleSignOnSection: FC<SingleSignOnSectionProps> = ({
 	);
 };
 
-interface OIDCIconProps {
+type OIDCIconProps = {
 	oidcAuth: OIDCAuthMethod;
-}
+};
 
-const OIDCIcon: FC<OIDCIconProps> = ({ oidcAuth }) => {
+const OIDCIcon: React.FC<OIDCIconProps> = ({ oidcAuth }) => {
 	if (!oidcAuth.iconUrl) {
 		return <KeyIcon />;
 	}
 
 	return (
 		<ExternalImage
-			alt="Open ID Connect icon"
+			alt="OpenID Connect icon"
 			src={oidcAuth.iconUrl}
 			className="size-4"
 		/>
@@ -236,21 +236,17 @@ const getOIDCLabel = (oidcAuth: OIDCAuthMethod) => {
 	return oidcAuth.signInText || "OpenID Connect";
 };
 
-interface ConfirmLoginTypeChangeModalProps {
+type ConfirmLoginTypeChangeModalProps = {
 	open: boolean;
 	loading: boolean;
 	error: unknown;
 	onClose: () => void;
 	onConfirm: (password: string) => void;
-}
+};
 
-const ConfirmLoginTypeChangeModal: FC<ConfirmLoginTypeChangeModalProps> = ({
-	open,
-	loading,
-	error,
-	onClose,
-	onConfirm,
-}) => {
+const ConfirmLoginTypeChangeModal: React.FC<
+	ConfirmLoginTypeChangeModalProps
+> = ({ open, loading, error, onClose, onConfirm }) => {
 	const [password, setPassword] = useState("");
 	const passwordId = useId();
 	const errorId = useId();
@@ -284,7 +280,6 @@ const ConfirmLoginTypeChangeModal: FC<ConfirmLoginTypeChangeModalProps> = ({
 					<div className="flex flex-col gap-2 text-left">
 						<Label htmlFor={passwordId}>Confirm your password</Label>
 						<Input
-							autoFocus
 							onKeyDown={(event) => {
 								if (event.key === "Enter") {
 									handleConfirm();

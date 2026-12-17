@@ -14,19 +14,10 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// StopWorkspaceFn stops a workspace by creating a new build with
-// the "stop" transition.
-type StopWorkspaceFn func(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	workspaceID uuid.UUID,
-	req codersdk.CreateWorkspaceBuildRequest,
-) (codersdk.WorkspaceBuild, error)
-
 // StopWorkspaceOptions configures the stop_workspace tool.
 type StopWorkspaceOptions struct {
 	OwnerID       uuid.UUID
-	StopFn        StopWorkspaceFn
+	BuildFn       BuildWorkspaceFn
 	WorkspaceMu   *sync.Mutex
 	OnChatUpdated func(database.Chat)
 	Logger        slog.Logger
@@ -52,7 +43,7 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 			"and may discard unsaved in-memory state. This tool does not "+
 			"delete the workspace.",
 		func(ctx context.Context, _ stopWorkspaceArgs, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
-			if options.StopFn == nil {
+			if options.BuildFn == nil {
 				return fantasy.NewTextErrorResponse("workspace stopper is not configured"), nil
 			}
 
@@ -96,7 +87,9 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 			case database.ProvisionerJobStatusPending,
 				database.ProvisionerJobStatusRunning,
 				database.ProvisionerJobStatusCanceling:
-				publishBuildBinding(ctx, db, options.Logger, chatID, ws.ID, build.ID, options.OnChatUpdated)
+				if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
+					return fantasy.NewTextErrorResponse(err.Error()), nil
+				}
 
 				waitErr := waitForBuild(ctx, db, build.ID)
 				// Re-read after waiting because another transition may
@@ -127,6 +120,11 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 
 			if job.JobStatus == database.ProvisionerJobStatusSucceeded &&
 				build.Transition == database.WorkspaceTransitionStop {
+				if chat.BuildID.UUID != build.ID {
+					if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
+						return fantasy.NewTextErrorResponse(err.Error()), nil
+					}
+				}
 				result := map[string]any{
 					"stopped":        true,
 					"workspace_name": ws.Name,
@@ -140,7 +138,7 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 				return fantasy.NewTextErrorResponse(ownerErr.Error()), nil
 			}
 
-			stopBuild, err := options.StopFn(ownerCtx, options.OwnerID, ws.ID, codersdk.CreateWorkspaceBuildRequest{
+			stopBuild, err := options.BuildFn(ownerCtx, options.OwnerID, ws.ID, codersdk.CreateWorkspaceBuildRequest{
 				Transition: codersdk.WorkspaceTransitionStop,
 			})
 			if err != nil {
@@ -153,7 +151,9 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 				), nil
 			}
 
-			publishBuildBinding(ctx, db, options.Logger, chatID, ws.ID, stopBuild.ID, options.OnChatUpdated)
+			if err := publishBuildBinding(ctx, db, chatID, ws.ID, stopBuild.ID, options.OnChatUpdated); err != nil {
+				return fantasy.NewTextErrorResponse(err.Error()), nil
+			}
 			if err := waitForBuild(ctx, db, stopBuild.ID); err != nil {
 				return buildToolResponse(newBuildError(
 					xerrors.Errorf("workspace stop build failed: %w", err).Error(),
@@ -162,9 +162,13 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 			}
 
 			if options.OnChatUpdated != nil {
-				if latest, err := db.GetChatByID(ctx, chatID); err == nil {
-					options.OnChatUpdated(latest)
+				latest, err := db.GetChatByID(ctx, chatID)
+				if err != nil {
+					return fantasy.NewTextErrorResponse(
+						xerrors.Errorf("load chat: %w", err).Error(),
+					), nil
 				}
+				options.OnChatUpdated(latest)
 			}
 
 			result := map[string]any{

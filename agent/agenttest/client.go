@@ -153,6 +153,7 @@ func (c *Client) Close() {
 	c.derpMapOnce.Do(func() { close(c.derpMapUpdates) })
 }
 
+// Required by the agentfake scaletest dialer.
 func (c *Client) ConnectRPC29WithRole(ctx context.Context, _ string) (
 	agentproto.DRPCAgentClient29, proto.DRPCTailnetClient28, error,
 ) {
@@ -177,10 +178,53 @@ func (c *Client) ConnectRPC210(ctx context.Context) (
 	return client, tAPI, nil
 }
 
-func (c *Client) ConnectRPC210WithRole(ctx context.Context, _ string) (
-	agentproto.DRPCAgentClient210, proto.DRPCTailnetClient28, error,
+// v2.11 adds no RPCs, so the v2.10 client satisfies it as-is.
+func (c *Client) ConnectRPC211WithRole(ctx context.Context, _ string) (
+	agentproto.DRPCAgentClient211, proto.DRPCTailnetClient28, error,
 ) {
 	return c.ConnectRPC210(ctx)
+}
+
+// v2.12 adds no RPCs, so the v2.11 client satisfies it as-is.
+func (c *Client) ConnectRPC212WithRole(ctx context.Context, role string) (
+	agentproto.DRPCAgentClient212, proto.DRPCTailnetClient28, error,
+) {
+	return c.ConnectRPC211WithRole(ctx, role)
+}
+
+// v2.13 adds no RPCs, so the v2.12 client satisfies it as-is.
+func (c *Client) ConnectRPC213WithRole(ctx context.Context, role string) (
+	agentproto.DRPCAgentClient213, proto.DRPCTailnetClient28, error,
+) {
+	return c.ConnectRPC212WithRole(ctx, role)
+}
+
+// v2.14 adds no RPCs, so the v2.13 client satisfies it as-is.
+func (c *Client) ConnectRPC214WithRole(ctx context.Context, role string) (
+	agentproto.DRPCAgentClient214, proto.DRPCTailnetClient28, error,
+) {
+	return c.ConnectRPC213WithRole(ctx, role)
+}
+
+// v2.15 adds no RPCs, so the v2.14 client satisfies it as-is.
+func (c *Client) ConnectRPC215WithRole(ctx context.Context, role string) (
+	agentproto.DRPCAgentClient215, proto.DRPCTailnetClient28, error,
+) {
+	return c.ConnectRPC214WithRole(ctx, role)
+}
+
+// v2.16 adds no RPCs, so the v2.15 client satisfies it as-is.
+func (c *Client) ConnectRPC216WithRole(ctx context.Context, role string) (
+	agentproto.DRPCAgentClient216, proto.DRPCTailnetClient28, error,
+) {
+	return c.ConnectRPC215WithRole(ctx, role)
+}
+
+// v2.17 adds no RPCs, so the v2.16 client satisfies it as-is.
+func (c *Client) ConnectRPC217WithRole(ctx context.Context, role string) (
+	agentproto.DRPCAgentClient217, proto.DRPCTailnetClient28, error,
+) {
+	return c.ConnectRPC216WithRole(ctx, role)
 }
 
 func (c *Client) ConnectRPC29(ctx context.Context) (
@@ -191,9 +235,9 @@ func (c *Client) ConnectRPC29(ctx context.Context) (
 		_ = conn.Close()
 		_ = lis.Close()
 	}
-	c.t.Cleanup(c.LastWorkspaceAgent)
+	testutil.Cleanup(c.t, c.LastWorkspaceAgent)
 	serveCtx, cancel := context.WithCancel(ctx)
-	c.t.Cleanup(cancel)
+	testutil.Cleanup(c.t, cancel)
 	streamID := tailnet.StreamID{
 		Name: "agenttest",
 		ID:   c.agentID,
@@ -210,6 +254,36 @@ func (c *Client) GetLifecycleStates() []codersdk.WorkspaceAgentLifecycle {
 	return c.fakeAgentAPI.GetLifecycleStates()
 }
 
+// WaitForLifecycle waits for the fake API to receive want and returns a
+// snapshot of all lifecycle reports, including any received before the wait.
+func (c *Client) WaitForLifecycle(want codersdk.WorkspaceAgentLifecycle) []codersdk.WorkspaceAgentLifecycle {
+	c.t.Helper()
+	timer := time.NewTimer(testutil.WaitShort)
+	defer timer.Stop()
+	f := c.fakeAgentAPI
+	for {
+		// Check the history and subscribe under the same lock so an update
+		// cannot slip between the two.
+		f.Lock()
+		if slices.Contains(f.lifecycleStates, want) {
+			states := slices.Clone(f.lifecycleStates)
+			f.Unlock()
+			return states
+		}
+		if f.lifecycleChanged == nil {
+			f.lifecycleChanged = make(chan struct{})
+		}
+		changed := f.lifecycleChanged
+		f.Unlock()
+
+		select {
+		case <-changed:
+		case <-timer.C:
+			c.t.Fatalf("timed out waiting for lifecycle %q, received %v", want, c.GetLifecycleStates())
+		}
+	}
+}
+
 func (c *Client) GetStartup() <-chan *agentproto.Startup {
 	return c.fakeAgentAPI.startupCh
 }
@@ -222,6 +296,10 @@ func (c *Client) GetStartupLogs() []agentsdk.Log {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.logs
+}
+
+func (c *Client) GetTimings() []*agentproto.Timing {
+	return c.fakeAgentAPI.GetTimings()
 }
 
 func (c *Client) SetAnnouncementBannersFunc(f func() ([]codersdk.BannerConfig, error)) {
@@ -281,6 +359,7 @@ type FakeAgentAPI struct {
 	appHealthCh         chan *agentproto.BatchUpdateAppHealthRequest
 	logsCh              chan<- *agentproto.BatchCreateLogsRequest
 	lifecycleStates     []codersdk.WorkspaceAgentLifecycle
+	lifecycleChanged    chan struct{}
 	metadata            map[string]agentsdk.Metadata
 	timings             []*agentproto.Timing
 	connectionReports   []*agentproto.ReportConnectionRequest
@@ -434,6 +513,10 @@ func (f *FakeAgentAPI) UpdateLifecycle(_ context.Context, req *agentproto.Update
 	s, err := agentsdk.LifecycleStateFromProto(req.GetLifecycle().GetState())
 	if assert.NoError(f.t, err) {
 		f.lifecycleStates = append(f.lifecycleStates, s)
+		if f.lifecycleChanged != nil {
+			close(f.lifecycleChanged)
+			f.lifecycleChanged = nil
+		}
 	}
 	return req.GetLifecycle(), nil
 }

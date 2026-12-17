@@ -1,23 +1,25 @@
 import DOMPurify from "dompurify";
-import { TriangleAlertIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Maximize2Icon, TriangleAlertIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useIsCodeFenceIncomplete } from "streamdown";
 import { getErrorMessage } from "#/api/errors";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { useTheme } from "#/theme/context";
 import { generateUUID } from "#/utils/random";
+import { Lightbox } from "../Lightbox";
+import { LightboxSlot, useLightbox } from "../LightboxHost";
 
 type RenderState =
 	| { status: "pending" }
 	| { status: "rendered"; svg: string }
 	| { status: "error"; message: string };
 
-interface MermaidDiagramProps {
+type MermaidDiagramProps = {
 	source: string;
 	/** Rendered below the error message so the viewer can still read
 	 * the diagram source when Mermaid rejects it. */
-	fallback: ReactNode;
-}
+	fallback: React.ReactNode;
+};
 
 // Elements that can trigger a network request or navigation when the
 // SVG is inserted into the page. Mermaid's strict security level
@@ -93,9 +95,11 @@ const renderDiagram = async (
  */
 export const MermaidDiagram = ({ source, fallback }: MermaidDiagramProps) => {
 	const theme = useTheme();
-	const isDark = theme.palette.mode === "dark";
+	const isDark = theme.mode === "dark";
 	const isIncomplete = useIsCodeFenceIncomplete();
 	const [state, setState] = useState<RenderState>({ status: "pending" });
+	const { openLightbox, lightbox } = useLightbox();
+	const triggerRef = useRef<HTMLButtonElement>(null);
 
 	useEffect(() => {
 		if (isIncomplete) {
@@ -126,22 +130,20 @@ export const MermaidDiagram = ({ source, fallback }: MermaidDiagramProps) => {
 
 	if (state.status === "error") {
 		return (
-			<div className="my-4 overflow-hidden rounded-md border border-solid border-border-default">
+			<div className="my-4 overflow-hidden rounded-md border">
 				<div
 					role="alert"
-					className="flex items-start gap-2 border-0 border-b border-solid border-border-default bg-surface-orange px-3 py-2 text-xs text-content-warning"
+					className="flex items-start gap-2 border-b bg-surface-orange px-3 py-2 text-xs text-content-warning"
 				>
 					<TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
 					<div className="min-w-0">
 						<p className="m-0 font-medium">Could not render Mermaid diagram</p>
-						<pre className="m-0 mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-snug opacity-90">
+						<pre className="mt-1 whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-snug opacity-90">
 							{state.message.trim()}
 						</pre>
 					</div>
 				</div>
-				<div className="[&>*]:my-0 [&>*]:rounded-none [&>*]:border-0">
-					{fallback}
-				</div>
+				<div className="*:my-0 *:rounded-none *:border-0">{fallback}</div>
 			</div>
 		);
 	}
@@ -150,7 +152,7 @@ export const MermaidDiagram = ({ source, fallback }: MermaidDiagramProps) => {
 		return (
 			<div
 				role="status"
-				className="my-4 flex min-h-40 items-center justify-center gap-2 rounded-md border border-solid border-border-default bg-surface-primary text-xs text-content-secondary"
+				className="my-4 flex min-h-40 items-center justify-center gap-2 rounded-md border bg-surface-primary text-xs text-content-secondary"
 			>
 				<Spinner loading size="sm" />
 				Rendering diagram
@@ -159,11 +161,63 @@ export const MermaidDiagram = ({ source, fallback }: MermaidDiagramProps) => {
 	}
 
 	return (
-		<div
-			className="my-4 overflow-x-auto rounded-md border border-solid border-border-default bg-surface-primary p-4 [&>svg]:mx-auto [&>svg]:block [&>svg]:h-auto [&>svg]:max-w-full"
-			// Output is sanitized by sanitizeDiagramSvg before it reaches
-			// React, so the only HTML here is Mermaid's own SVG markup.
-			dangerouslySetInnerHTML={{ __html: state.svg }}
-		/>
+		<>
+			<button
+				ref={triggerRef}
+				type="button"
+				aria-label="View diagram full size"
+				onClick={() =>
+					openLightbox((close) => (
+						<Lightbox
+							title="Diagram preview"
+							onClose={close}
+							onCloseAutoFocus={(event) => {
+								event.preventDefault();
+								triggerRef.current?.focus();
+							}}
+						>
+							<div
+								style={{ width: fittedWidth(state.svg) }}
+								className="max-h-[85vh] max-w-[90vw] overflow-auto rounded-md border bg-surface-primary p-6 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full [&>svg]:max-w-none!"
+								// oxlint-disable-next-line react/no-danger -- DOMPurify sanitizes the SVG.
+								dangerouslySetInnerHTML={{ __html: state.svg }}
+							/>
+						</Lightbox>
+					))
+				}
+				className="group relative my-4 block w-full cursor-zoom-in overflow-x-auto rounded-md border bg-surface-primary p-4 text-left hover:border-border-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-content-link"
+			>
+				<span
+					className="block [&>svg]:mx-auto [&>svg]:block [&>svg]:h-auto [&>svg]:max-w-full"
+					// Output is sanitized by DOMPurify before it reaches React, so
+					// the only HTML here is Mermaid's own SVG markup.
+					// oxlint-disable-next-line react/no-danger -- DOMPurify sanitizes the SVG.
+					dangerouslySetInnerHTML={{ __html: state.svg }}
+				/>
+				<span
+					aria-hidden
+					className="absolute right-2 top-2 rounded-md border bg-surface-secondary p-1 text-content-secondary opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+				>
+					<Maximize2Icon className="size-3.5" />
+				</span>
+			</button>
+			<LightboxSlot lightbox={lightbox} />
+		</>
 	);
+};
+
+// Mermaid emits a viewBox, so the SVG scales with its container. The
+// lightbox sizes its padded (3rem) frame to the largest width that
+// keeps the whole diagram inside the 90vw by 85vh bounds.
+const fittedWidth = (svg: string): string | undefined => {
+	const viewBox = svg
+		.match(/viewBox="([^"]+)"/)?.[1]
+		.trim()
+		.split(/\s+/);
+	const width = Number(viewBox?.[2]);
+	const height = Number(viewBox?.[3]);
+	if (!(width > 0 && height > 0)) {
+		return undefined;
+	}
+	return `min(90vw, calc((85vh - 3rem) * ${width / height} + 3rem))`;
 };

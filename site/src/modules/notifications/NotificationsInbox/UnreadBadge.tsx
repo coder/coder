@@ -1,11 +1,14 @@
 import { cn } from "cn";
-import type { FC, HTMLProps } from "react";
+
+/** Returns the unread count as the badge displays it, capped at "99+". */
+export const formatUnreadCount = (count: number): string =>
+	count > 99 ? "99+" : String(count);
 
 type UnreadBadgeProps = {
 	count: number;
-} & HTMLProps<HTMLSpanElement>;
+} & React.HTMLProps<HTMLSpanElement>;
 
-export const UnreadBadge: FC<UnreadBadgeProps> = ({
+export const UnreadBadge: React.FC<UnreadBadgeProps> = ({
 	count,
 	className,
 	...props
@@ -20,7 +23,7 @@ export const UnreadBadge: FC<UnreadBadgeProps> = ({
 			])}
 			{...props}
 		>
-			{count > 99 ? "99+" : count}
+			{formatUnreadCount(count)}
 		</span>
 	);
 };

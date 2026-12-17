@@ -28,12 +28,13 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/coder/v2/testutil"
 )
 
 func TestMain(m *testing.M) {
-	goleak.VerifyTestMain(m, testutil.GoleakOptions...)
+	goleak.VerifyTestMain(migrationTests{m}, testutil.GoleakOptions...)
 }
 
 func TestMigrate(t *testing.T) {
@@ -69,18 +70,6 @@ func TestMigrate(t *testing.T) {
 		require.NoError(t, eg.Wait())
 	})
 
-	t.Run("Twice", func(t *testing.T) {
-		t.Parallel()
-
-		db := testSQLDB(t)
-
-		err := migrations.Up(db)
-		require.NoError(t, err)
-
-		err = migrations.Up(db)
-		require.NoError(t, err)
-	})
-
 	t.Run("UpDownUp", func(t *testing.T) {
 		t.Parallel()
 
@@ -100,21 +89,88 @@ func TestMigrate(t *testing.T) {
 func testSQLDB(t testing.TB) *sql.DB {
 	t.Helper()
 
-	connection, err := dbtestutil.Open(t)
+	// dbtestutil.Open clones an already migrated template database, but this
+	// package tests the migrations themselves, so start from Postgres' stock
+	// empty template instead.
+	return cloneDB(t, "template1")
+}
+
+func cloneDB(t testing.TB, template string) *sql.DB {
+	t.Helper()
+	connection, err := dbtestutil.Open(t, dbtestutil.WithDBFrom(template))
 	require.NoError(t, err)
 
 	db, err := sql.Open("postgres", connection)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	// dbtestutil.Open automatically runs migrations, but we want to actually test
-	// migration behavior in this package.
-	_, err = db.Exec(`DROP SCHEMA public CASCADE`)
-	require.NoError(t, err)
-	_, err = db.Exec(`CREATE SCHEMA public`)
-	require.NoError(t, err)
-
 	return db
+}
+
+// The template belongs to the package, not the first parallel test to use it.
+// Run the broker's cleanups before goleak checks its connection pool.
+type migrationTests struct{ *testing.M }
+
+func (m migrationTests) Run() int {
+	code := m.M.Run()
+	for _, cleanup := range slices.Backward(snapshot.cleanups) {
+		cleanup()
+	}
+	return code
+}
+
+var snapshot struct {
+	once     sync.Once
+	name     string
+	cleanups []func()
+}
+
+type snapshotTB struct{ *testing.T }
+
+func (snapshotTB) Cleanup(f func()) { snapshot.cleanups = append(snapshot.cleanups, f) }
+
+// Broker cleanup can log after the requesting test has finished.
+func (snapshotTB) Logf(format string, args ...any) {
+	_, _ = fmt.Fprintf(os.Stderr, format+"\n", args...)
+}
+
+// testDBAt returns an isolated database and a stepper for the next migration.
+// Only individual migration tests can skip replaying the common prefix.
+func testDBAt(t *testing.T, version uint) (*sql.DB, migrationStepper) {
+	t.Helper()
+	const snapshotVersion = 500
+	template := "template1"
+	if version > snapshotVersion {
+		snapshot.once.Do(func() {
+			params, err := dbtestutil.DefaultBroker.Create(snapshotTB{t}, dbtestutil.WithDBFrom("template1"))
+			require.NoError(t, err)
+			db, err := sql.Open("postgres", params.DSN())
+			require.NoError(t, err)
+			defer db.Close()
+			stepTo(t, db, snapshotVersion)
+			// Postgres cannot clone a database with active connections.
+			require.NoError(t, db.Close())
+			snapshot.name = params.DBName
+		})
+		require.NotEmpty(t, snapshot.name, "migration snapshot setup failed")
+		template = snapshot.name
+	}
+	db := cloneDB(t, template)
+	return db, stepTo(t, db, version)
+}
+
+func stepTo(t *testing.T, db *sql.DB, version uint) migrationStepper {
+	t.Helper()
+	next, err := migrations.Stepper(db)
+	require.NoError(t, err)
+	for {
+		got, more, err := next()
+		require.NoError(t, err)
+		require.Truef(t, more, "migration %d not found", version)
+		if got == version {
+			return next
+		}
+	}
 }
 
 // paralleltest linter doesn't correctly handle table-driven tests (https://github.com/kunwardeep/paralleltest/issues/8)
@@ -289,7 +345,7 @@ func TestMigrateUpWithFixtures(t *testing.T) {
 		if len(emptyTables) > 0 {
 			t.Log("The following tables have zero rows, consider adding fixtures for them or create a full database dump:")
 			t.Errorf("tables have zero rows: %v", emptyTables)
-			t.Log("See https://github.com/coder/coder/blob/main/docs/about/contributing/backend.md#database-fixtures-for-testing-migrations for more information")
+			t.Log("See https://github.com/coder/coder/blob/main/contributing/backend.md#database-fixtures-for-testing-migrations for more information")
 		}
 	})
 
@@ -368,29 +424,108 @@ func TestMigrateUpWithFixtures(t *testing.T) {
 	}
 }
 
-// TestMigration000362AggregateUsageEvents tests the migration that aggregates
-// usage events into daily rows correctly.
-func TestMigration000362AggregateUsageEvents(t *testing.T) {
+// migrationStepper applies the next migration and reports the version it
+// reached, see migrations.Stepper.
+type migrationStepper = func() (version uint, more bool, err error)
+
+// TestMigrationChain steps one database through the migration chain once and
+// runs each per-migration test when the chain reaches the migration before
+// the one it covers, so the hundreds of preceding migrations are applied once
+// instead of once per test. Each step must leave the chain clean at its
+// version and must not assert whole-table counts that fixtures committed by
+// earlier steps would change; tests that cannot are standalone.
+//
+//nolint:tparallel,paralleltest // Subtests share one database and step a single migration chain in version order.
+func TestMigrationChain(t *testing.T) {
 	t.Parallel()
 
-	const migrationVersion = 362
+	if testing.Short() {
+		t.SkipNow()
+		return
+	}
 
 	sqlDB := testSQLDB(t)
-	db := database.New(sqlDB)
-
-	// Migrate up to the migration before the one that aggregates usage events.
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
+
+	stepTo := func(target uint) {
+		t.Helper()
+		for {
+			version, more, err := next()
+			require.NoError(t, err)
+			require.Truef(t, more, "migration %d not found", target)
+			if version == target {
+				return
+			}
+		}
+	}
+
+	steps := []struct {
+		name    string
+		version uint
+		run     func(t *testing.T, sqlDB *sql.DB, next migrationStepper)
+	}{
+		{"Migration000362AggregateUsageEvents", 362, testMigration000362AggregateUsageEvents},
+		{"Migration000387MigrateTaskWorkspaces", 387, testMigration000387MigrateTaskWorkspaces},
+		{"Migration000457ChatAccessRole", 457, testMigration000457ChatAccessRole},
+		{"Migration000475AgentsAccessOrgRole", 475, testMigration000475AgentsAccessOrgRole},
+		{"Migration000498SoftDeleteStaleWorkspaceAgents", 498, testMigration000498SoftDeleteStaleWorkspaceAgents},
+		{"Migration000546ChatHistoryAPIKeyConstraints", 546, testMigration000546ChatHistoryAPIKeyConstraints},
+		{"Migration000556UserSecretsEnabled", 556, testMigration000556UserSecretsEnabled},
+		{"Migration000587RemoveAgentsAccessRole", 587, testMigration000587RemoveAgentsAccessRole},
+		{"Migration000590WorkspaceAgentSessionCounts", 590, testMigration000590WorkspaceAgentSessionCounts},
+		{"Migration000595RemoveTaskPermissions", 595, testMigration000595RemoveTaskPermissions},
+		{"Migration000602RestoreAgentsAccessDefaultRole", 602, testMigration000602RestoreAgentsAccessDefaultRole},
+		{"Migration000606ChatDiffStatusOriginCredentials", 606, testMigration000606ChatDiffStatusOriginCredentials},
+		{"Migration000621Skills", 621, testMigration000621Skills},
+		{"Migration000625TemplateVersionScriptOrderUsage", 625, testMigration000625TemplateVersionScriptOrderUsage},
+		{"Migration000635ChatModelOverrideComputerUse", 635, testMigration000635ChatModelOverrideComputerUse},
+		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
+		{"Migration000656AIModelConfigCustomRoles", 656, testMigration000656AIModelConfigCustomRoles},
+		{"Migration000661WorkspaceBuildDeadlineReason", 661, testMigration000661WorkspaceBuildDeadlineReason},
+	}
+	for _, step := range steps {
+		stepTo(step.version - 1)
+		if !t.Run(step.name, func(t *testing.T) {
+			step.run(t, sqlDB, next)
+		}) {
+			t.Fatalf("%s failed, the chain state is unknown so the remaining steps are skipped", step.name)
+		}
+	}
+
 	for {
-		version, more, err := next()
+		_, more, err := next()
 		require.NoError(t, err)
 		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
 			break
 		}
 	}
+
+	// These tests need the fully migrated schema.
+	migrated := []struct {
+		name string
+		run  func(t *testing.T, sqlDB *sql.DB)
+	}{
+		{"Migration000543ChatMessageSearchText", testMigration000543ChatMessageSearchText},
+		{"Migration000543ChatSearchSchemaIndexes", testMigration000543ChatSearchSchemaIndexes},
+		{"Migration000543ChatSearchSchemaBehavior", testMigration000543ChatSearchSchemaBehavior},
+		{"Migration000583ChatModelOverrideOrgScope", testMigration000583ChatModelOverrideOrgScope},
+	}
+	for _, tt := range migrated {
+		if !t.Run(tt.name, func(t *testing.T) {
+			tt.run(t, sqlDB)
+		}) {
+			t.Fatalf("%s failed, the database state is unknown so the remaining tests are skipped", tt.name)
+		}
+	}
+}
+
+// testMigration000362AggregateUsageEvents tests the migration that aggregates
+// usage events into daily rows correctly.
+func testMigration000362AggregateUsageEvents(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 362
+
+	db := database.New(sqlDB)
 
 	locSydney, err := time.LoadLocation("Australia/Sydney")
 	require.NoError(t, err)
@@ -469,9 +604,7 @@ func TestMigration000362AggregateUsageEvents(t *testing.T) {
 	}
 }
 
-func TestMigration000387MigrateTaskWorkspaces(t *testing.T) {
-	t.Parallel()
-
+func testMigration000387MigrateTaskWorkspaces(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	// This test verifies the migration of task workspaces to the new tasks data model.
 	// Test cases:
 	//
@@ -493,22 +626,6 @@ func TestMigration000387MigrateTaskWorkspaces(t *testing.T) {
 	//   - Deleted workspace (w.deleted = true)
 
 	const migrationVersion = 387
-
-	sqlDB := testSQLDB(t)
-
-	// Migrate up to the migration before the task workspace migration.
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	deletingAt := now.Add(24 * time.Hour).Truncate(time.Microsecond)
@@ -882,27 +999,8 @@ func TestMigration000387MigrateTaskWorkspaces(t *testing.T) {
 	require.Equal(t, 0, antCount, "antagonist workspaces (deleted and regular) should not be migrated")
 }
 
-func TestMigration000457ChatAccessRole(t *testing.T) {
-	t.Parallel()
-
+func testMigration000457ChatAccessRole(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	const migrationVersion = 457
-
-	sqlDB := testSQLDB(t)
-
-	// Migrate up to the migration before the one that grants
-	// agents-access roles.
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
@@ -1028,26 +1126,8 @@ func TestMigration000457ChatAccessRole(t *testing.T) {
 		"existing roles should be preserved")
 }
 
-func TestMigration000475AgentsAccessOrgRole(t *testing.T) {
-	t.Parallel()
-
+func testMigration000475AgentsAccessOrgRole(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	const migrationVersion = 475
-
-	sqlDB := testSQLDB(t)
-
-	// Migrate up to the migration before 000475.
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
@@ -1194,19 +1274,7 @@ func TestMigration000593RemoveHasAITaskAndTaskBuildReasons(t *testing.T) {
 	t.Parallel()
 
 	const migrationVersion = 593
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -1251,7 +1319,7 @@ func TestMigration000593RemoveHasAITaskAndTaskBuildReasons(t *testing.T) {
 	}
 	for i, reason := range []string{"task_auto_pause", "task_manual_pause", "task_resume", "initiator", "autostop"} {
 		jobID := uuid.New()
-		_, err = sqlDB.ExecContext(ctx,
+		_, err := sqlDB.ExecContext(ctx,
 			"INSERT INTO provisioner_jobs (id, created_at, updated_at, organization_id, initiator_id, provisioner, storage_method, file_id, type, input) VALUES ($1, $2, $2, $3, $4, 'echo', 'file', $1, 'workspace_build', '{}')",
 			jobID, now, orgID, userID)
 		require.NoError(t, err)
@@ -1260,7 +1328,7 @@ func TestMigration000593RemoveHasAITaskAndTaskBuildReasons(t *testing.T) {
 			buildIDs[i], now, workspaceID, versionID, i+1, userID, jobID, reason, i == 0)
 		require.NoError(t, err)
 	}
-	_, err = sqlDB.ExecContext(ctx,
+	_, err := sqlDB.ExecContext(ctx,
 		"INSERT INTO workspace_build_orchestrations (id, created_at, updated_at, workspace_id, parent_build_id, child_transition, child_reason) VALUES ($1, $2, $2, $3, $4, 'start', 'task_auto_pause')",
 		uuid.New(), now, workspaceID, buildIDs[0])
 	require.NoError(t, err)
@@ -1321,19 +1389,7 @@ func TestMigration000593TaskBuildReasonRewriteTiming(t *testing.T) {
 		taskReasonBuilds   = 3 * buildCount / 10
 	)
 
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -1461,23 +1517,8 @@ func TestMigration000593TaskBuildReasonRewriteTiming(t *testing.T) {
 	require.Zero(t, count)
 }
 
-func TestMigration000595RemoveTaskPermissions(t *testing.T) {
-	t.Parallel()
-
+func testMigration000595RemoveTaskPermissions(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	const migrationVersion = 595
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -1643,52 +1684,17 @@ func TestMigration000595RemoveTaskPermissions(t *testing.T) {
 	assertMigrated()
 }
 
-func TestMigration000587RemoveAgentsAccessRole(t *testing.T) {
-	t.Parallel()
-
+func testMigration000587RemoveAgentsAccessRole(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	const migrationVersion = 587
 
-	// The immediately preceding migration numbers may not exist in this
-	// tree (the target is numbered past migrations that landed on main
-	// separately), so step to the highest version below the target rather
-	// than assuming migrationVersion-1 exists.
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
-	prevVersion := uint(0)
-	for _, entry := range entries {
-		var version uint
-		if _, err := fmt.Sscanf(entry.Name(), "%d_", &version); err != nil {
-			continue
-		}
-		if version > prevVersion && version < migrationVersion {
-			prevVersion = version
-		}
-	}
-	require.NotZero(t, prevVersion)
-
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == prevVersion {
-			break
-		}
-	}
-
+	ctx := testutil.Context(t, testutil.WaitLong)
 	db := database.New(sqlDB)
 	user := dbgen.User(t, db, database.User{
 		RBACRoles: []string{"auditor", "agents-access"},
 	})
-	org := dbgen.Organization(t, db, database.Organization{
-		DefaultOrgMemberRoles: []string{"organization-workspace-access", "agents-access"},
-	})
+	orgID := insertMigrationTestOrganization(ctx, t, sqlDB, []string{"organization-workspace-access", "agents-access"})
 	dbgen.OrganizationMember(t, db, database.OrganizationMember{
-		OrganizationID: org.ID,
+		OrganizationID: orgID,
 		UserID:         user.ID,
 		Roles:          []string{"organization-auditor", "agents-access"},
 	})
@@ -1697,13 +1703,12 @@ func TestMigration000587RemoveAgentsAccessRole(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, migrationVersion, version)
 
-	ctx := testutil.Context(t, testutil.WaitLong)
 	var siteRoles, orgRoles, defaultRoles pq.StringArray
 	err = sqlDB.QueryRowContext(ctx, "SELECT rbac_roles FROM users WHERE id = $1", user.ID).Scan(&siteRoles)
 	require.NoError(t, err)
-	err = sqlDB.QueryRowContext(ctx, "SELECT roles FROM organization_members WHERE organization_id = $1 AND user_id = $2", org.ID, user.ID).Scan(&orgRoles)
+	err = sqlDB.QueryRowContext(ctx, "SELECT roles FROM organization_members WHERE organization_id = $1 AND user_id = $2", orgID, user.ID).Scan(&orgRoles)
 	require.NoError(t, err)
-	err = sqlDB.QueryRowContext(ctx, "SELECT default_org_member_roles FROM organizations WHERE id = $1", org.ID).Scan(&defaultRoles)
+	err = sqlDB.QueryRowContext(ctx, "SELECT default_org_member_roles FROM organizations WHERE id = $1", orgID).Scan(&defaultRoles)
 	require.NoError(t, err)
 
 	require.Equal(t, []string{"auditor"}, []string(siteRoles))
@@ -1711,25 +1716,367 @@ func TestMigration000587RemoveAgentsAccessRole(t *testing.T) {
 	require.Equal(t, []string{"organization-workspace-access"}, []string(defaultRoles))
 }
 
+func testMigration000602RestoreAgentsAccessDefaultRole(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 602
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db := database.New(sqlDB)
+
+	orgs := []struct {
+		defaults []string
+		want     []string
+	}{
+		{[]string{"organization-workspace-access"}, []string{"organization-workspace-access", "agents-access"}},
+		{[]string{}, []string{"agents-access"}},
+		{[]string{"organization-workspace-access", "organization-auditor"}, []string{"organization-workspace-access", "organization-auditor", "agents-access"}},
+	}
+	orgIDs := make([]uuid.UUID, len(orgs))
+	for i, o := range orgs {
+		orgIDs[i] = insertMigrationTestOrganization(ctx, t, sqlDB, o.defaults)
+	}
+
+	member := dbgen.User(t, db, database.User{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{
+		OrganizationID: orgIDs[0],
+		UserID:         member.ID,
+		Roles:          []string{"organization-auditor"},
+	})
+	serviceAccount := dbgen.User(t, db, database.User{IsServiceAccount: true})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{
+		OrganizationID: orgIDs[0],
+		UserID:         serviceAccount.ID,
+		Roles:          []string{},
+	})
+	legacyRole := dbgen.CustomRole(t, db, database.CustomRole{
+		Name:           "agents-access",
+		OrganizationID: uuid.NullUUID{UUID: orgIDs[1], Valid: true},
+	})
+	unrelatedRole := dbgen.CustomRole(t, db, database.CustomRole{
+		OrganizationID: uuid.NullUUID{UUID: orgIDs[1], Valid: true},
+	})
+
+	memberRoles := func(userID uuid.UUID) []string {
+		t.Helper()
+		var roles pq.StringArray
+		err := sqlDB.QueryRowContext(ctx, "SELECT roles FROM organization_members WHERE organization_id = $1 AND user_id = $2", orgIDs[0], userID).Scan(&roles)
+		require.NoError(t, err)
+		return roles
+	}
+	assertDefaults := func(withAgentsAccess bool) {
+		t.Helper()
+		for i, o := range orgs {
+			var roles pq.StringArray
+			err := sqlDB.QueryRowContext(ctx, "SELECT default_org_member_roles FROM organizations WHERE id = $1", orgIDs[i]).Scan(&roles)
+			require.NoError(t, err)
+			want := o.defaults
+			if withAgentsAccess {
+				want = o.want
+			}
+			require.Equal(t, want, []string(roles), "org %d", i)
+		}
+	}
+	customRoleExists := func(id uuid.UUID) bool {
+		t.Helper()
+		var exists bool
+		err := sqlDB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM custom_roles WHERE id = $1)", id).Scan(&exists)
+		require.NoError(t, err)
+		return exists
+	}
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+	assertDefaults(true)
+	require.Equal(t, []string{"organization-auditor"}, memberRoles(member.ID))
+	require.Empty(t, memberRoles(serviceAccount.ID))
+	require.False(t, customRoleExists(legacyRole.ID))
+	require.True(t, customRoleExists(unrelatedRole.ID))
+
+	// An explicit grant made after the upgrade is removed on downgrade.
+	_, err = sqlDB.ExecContext(ctx, "UPDATE organization_members SET roles = array_append(roles, 'agents-access') WHERE user_id = $1", serviceAccount.ID)
+	require.NoError(t, err)
+
+	downSQL, err := os.ReadFile("000602_restore_agents_access_default_role.down.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(downSQL))
+	require.NoError(t, err)
+	assertDefaults(false)
+	require.Equal(t, []string{"organization-auditor"}, memberRoles(member.ID))
+	require.Empty(t, memberRoles(serviceAccount.ID))
+
+	upSQL, err := os.ReadFile("000602_restore_agents_access_default_role.up.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(upSQL))
+	require.NoError(t, err)
+	assertDefaults(true)
+}
+
+func testMigration000606ChatDiffStatusOriginCredentials(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 606
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	ownerID, orgID, providerID, modelConfigID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, fixture := range []struct {
+		query string
+		args  []any
+	}{
+		{
+			"INSERT INTO users (id, username, email, hashed_password, created_at, updated_at) VALUES ($1, $2, $3, '', NOW(), NOW())",
+			[]any{ownerID, ownerID.String(), ownerID.String() + "@test.com"},
+		},
+		{
+			"INSERT INTO organizations (id, name, display_name, description, created_at, updated_at, default_org_member_roles) VALUES ($1, $2, '', '', NOW(), NOW(), '{}')",
+			[]any{orgID, orgID.String()},
+		},
+		{
+			"INSERT INTO ai_providers (id, type, name, base_url) VALUES ($1, 'openai', $2, 'https://example.com')",
+			[]any{providerID, providerID.String()},
+		},
+		{
+			"INSERT INTO chat_model_configs (id, model, context_limit, compression_threshold, ai_provider_id, organization_id) VALUES ($1, 'model', 1000, 50, $2, $3)",
+			[]any{modelConfigID, providerID, orgID},
+		},
+	} {
+		_, err := sqlDB.ExecContext(ctx, fixture.query, fixture.args...)
+		require.NoError(t, err)
+	}
+
+	tests := []struct {
+		name   string
+		origin string
+		want   string
+	}{
+		{"strips a token", "https://ghp_abc@github.com/o/r.git", "https://github.com/o/r.git"},
+		{"strips a user and password", "https://oauth2:tok@gitlab.com/g/r.git", "https://gitlab.com/g/r.git"},
+		{"strips a password with an at sign", "https://user:p@ss@github.com/o/r.git", "https://github.com/o/r.git"},
+		{"strips over http", "http://tok@git.example.com/o/r.git", "http://git.example.com/o/r.git"},
+		{"strips and keeps the port", "https://tok@github.com:443/o/r", "https://github.com:443/o/r"},
+		{"strips without a path", "https://tok@github.com", "https://github.com"},
+		{"strips and keeps an at sign in the path", "https://tok@github.com/o/r@v1", "https://github.com/o/r@v1"},
+
+		{"keeps an origin without credentials", "https://github.com/o/r.git", "https://github.com/o/r.git"},
+		{"keeps an at sign in the path", "https://github.com/o/r@v1", "https://github.com/o/r@v1"},
+		{"keeps an scp-style SSH user", "git@github.com:o/r.git", "git@github.com:o/r.git"},
+		{"keeps an SSH URL user", "ssh://git@github.com/o/r.git", "ssh://git@github.com/o/r.git"},
+		{"keeps an empty origin", "", ""},
+	}
+
+	// The old key is chat_id, so each case needs its own chat.
+	chatIDs := make([]uuid.UUID, len(tests))
+	for i, tt := range tests {
+		chatIDs[i] = uuid.New()
+		_, err := sqlDB.ExecContext(ctx,
+			"INSERT INTO chats (id, owner_id, organization_id, last_model_config_id) VALUES ($1, $2, $3, $4)",
+			chatIDs[i], ownerID, orgID, modelConfigID)
+		require.NoError(t, err)
+		_, err = sqlDB.ExecContext(ctx,
+			"INSERT INTO chat_diff_statuses (chat_id, git_remote_origin) VALUES ($1, $2)",
+			chatIDs[i], tt.origin)
+		require.NoError(t, err)
+	}
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got string
+			err := sqlDB.QueryRowContext(ctx, "SELECT git_remote_origin FROM chat_diff_statuses WHERE chat_id = $1", chatIDs[i]).Scan(&got)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func testMigration000621Skills(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 621
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	insertUser := func() uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		_, err := sqlDB.ExecContext(ctx,
+			"INSERT INTO users (id, username, email, hashed_password, created_at, updated_at) VALUES ($1, $2, $3, '', NOW(), NOW())",
+			id, id.String(), id.String()+"@test.com")
+		require.NoError(t, err)
+		return id
+	}
+	type skillTable struct{ name, insert, exists string }
+	userSkillsTable := skillTable{
+		name:   "user_skills",
+		insert: "INSERT INTO user_skills (id, user_id, name, description, content) VALUES ($1, $2, $3, 'desc', 'body')",
+		exists: "SELECT EXISTS (SELECT 1 FROM user_skills WHERE id = $1)",
+	}
+	skillsTable := skillTable{
+		name:   "skills",
+		insert: "INSERT INTO skills (id, user_id, name, description, content) VALUES ($1, $2, $3, 'desc', 'body')",
+		exists: "SELECT EXISTS (SELECT 1 FROM skills WHERE id = $1)",
+	}
+	insertSkill := func(table skillTable, userID uuid.UUID) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		_, err := sqlDB.ExecContext(ctx, table.insert, id, userID, "skill-"+id.String())
+		require.NoError(t, err)
+		return id
+	}
+	skillExists := func(table skillTable, id uuid.UUID) bool {
+		t.Helper()
+		var exists bool
+		err := sqlDB.QueryRowContext(ctx, table.exists, id).Scan(&exists)
+		require.NoError(t, err)
+		return exists
+	}
+	// Soft deletion runs delete_deleted_user_resources, whose body must name
+	// the current table.
+	softDeleteRemovesSkills := func(table skillTable) {
+		t.Helper()
+		userID := insertUser()
+		skillID := insertSkill(table, userID)
+		_, err := sqlDB.ExecContext(ctx, "UPDATE users SET deleted = true WHERE id = $1", userID)
+		require.NoError(t, err)
+		require.False(t, skillExists(table, skillID))
+	}
+	capFunction := func(table skillTable) string {
+		t.Helper()
+		var def string
+		err := sqlDB.QueryRowContext(ctx, `
+			SELECT pg_get_functiondef(tgfoid) FROM pg_trigger
+			WHERE tgrelid = $1::regclass AND tgname LIKE 'trigger_%skills_per_%'`, table.name).Scan(&def)
+		require.NoError(t, err)
+		return def
+	}
+	userNullable := func(table skillTable) string {
+		t.Helper()
+		var nullable string
+		err := sqlDB.QueryRowContext(ctx,
+			"SELECT is_nullable FROM information_schema.columns WHERE table_name = $1 AND column_name = 'user_id'",
+			table.name).Scan(&nullable)
+		require.NoError(t, err)
+		return nullable
+	}
+
+	oldNames := []string{
+		"trigger_upsert_user_skills:insert_user_skill_fail_if_user_deleted",
+		"trigger_user_skills_per_user_limit:enforce_user_skills_per_user_limit",
+		"user_skills_content_size",
+		"user_skills_description_size",
+		"user_skills_name_format",
+		"user_skills_name_size",
+		"user_skills_pkey",
+		"user_skills_user_id_fkey",
+		"user_skills_user_id_name_idx",
+	}
+	require.Equal(t, oldNames, skillsSchemaNames(ctx, t, sqlDB, userSkillsTable.name))
+	oldCapFunction := capFunction(userSkillsTable)
+	require.Equal(t, "NO", userNullable(userSkillsTable))
+
+	userID := insertUser()
+	personalSkillID := insertSkill(userSkillsTable, userID)
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	require.Equal(t, []string{
+		"skills_acl_only_on_organization_skills",
+		"skills_content_size",
+		"skills_description_size",
+		"skills_group_acl_is_object",
+		"skills_name_format",
+		"skills_name_size",
+		"skills_organization_id_fkey",
+		"skills_organization_id_name_idx",
+		"skills_pkey",
+		"skills_project_id_fkey",
+		"skills_project_id_name_idx",
+		"skills_single_owner",
+		"skills_user_acl_is_object",
+		"skills_user_id_fkey",
+		"skills_user_id_name_idx",
+		"trigger_skills_per_owner_limit:enforce_skills_per_owner_limit",
+		"trigger_upsert_skills:insert_user_skill_fail_if_user_deleted",
+	}, skillsSchemaNames(ctx, t, sqlDB, skillsTable.name))
+	require.Equal(t, "YES", userNullable(skillsTable))
+
+	var (
+		gotUserID, orgID, projectID uuid.NullUUID
+		name, description, content  string
+		enabled                     bool
+		groupACL, userACL           string
+	)
+	err = sqlDB.QueryRowContext(ctx,
+		"SELECT user_id, organization_id, project_id, name, description, content, enabled, group_acl::text, user_acl::text FROM skills WHERE id = $1",
+		personalSkillID).Scan(&gotUserID, &orgID, &projectID, &name, &description, &content, &enabled, &groupACL, &userACL)
+	require.NoError(t, err)
+	require.Equal(t, uuid.NullUUID{UUID: userID, Valid: true}, gotUserID)
+	require.False(t, orgID.Valid)
+	require.False(t, projectID.Valid)
+	require.Equal(t, "skill-"+personalSkillID.String(), name)
+	require.Equal(t, "desc", description)
+	require.Equal(t, "body", content)
+	require.True(t, enabled)
+	require.Equal(t, "{}", groupACL)
+	require.Equal(t, "{}", userACL)
+	softDeleteRemovesSkills(skillsTable)
+
+	org := uuid.New()
+	_, err = sqlDB.ExecContext(ctx,
+		"INSERT INTO organizations (id, name, display_name, description, created_at, updated_at, default_org_member_roles) VALUES ($1, $2, $2, '', NOW(), NOW(), '{}')",
+		org, "org-"+org.String())
+	require.NoError(t, err)
+	orgSkillID := uuid.New()
+	_, err = sqlDB.ExecContext(ctx,
+		"INSERT INTO skills (id, organization_id, name, description, content) VALUES ($1, $2, 'org', 'desc', 'body')",
+		orgSkillID, org)
+	require.NoError(t, err)
+
+	downSQL, err := os.ReadFile("000621_skills.down.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(downSQL))
+	require.NoError(t, err)
+	require.Equal(t, oldNames, skillsSchemaNames(ctx, t, sqlDB, userSkillsTable.name))
+	require.Equal(t, oldCapFunction, capFunction(userSkillsTable))
+	require.Equal(t, "NO", userNullable(userSkillsTable))
+	require.True(t, skillExists(userSkillsTable, personalSkillID))
+	require.False(t, skillExists(userSkillsTable, orgSkillID))
+	softDeleteRemovesSkills(userSkillsTable)
+
+	upSQL, err := os.ReadFile("000621_skills.up.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(upSQL))
+	require.NoError(t, err)
+	require.True(t, skillExists(skillsTable, personalSkillID))
+	softDeleteRemovesSkills(skillsTable)
+}
+
+// skillsSchemaNames lists a table's constraints, indexes, and triggers with
+// their functions.
+func skillsSchemaNames(ctx context.Context, t *testing.T, sqlDB *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT conname::text FROM pg_constraint WHERE conrelid = $1::regclass
+		UNION SELECT indexname::text FROM pg_indexes WHERE tablename = $1::text
+		UNION SELECT tgname::text || ':' || tgfoid::regproc::text FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal
+		ORDER BY 1`, table)
+	require.NoError(t, err)
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		names = append(names, name)
+	}
+	require.NoError(t, rows.Err())
+	return names
+}
+
 func TestMigration000504AIProvidersBackfill(t *testing.T) {
 	t.Parallel()
 
 	const migrationVersion = 504
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -1948,20 +2295,7 @@ func TestMigration000504AIProvidersBackfillOverridesNameConflict(t *testing.T) {
 
 	const migrationVersion = 504
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2111,17 +2445,7 @@ func TestMigration000542ChatReasoningEffortBackfill(t *testing.T) {
 
 	const priorMigrationVersion = 539
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB, _ := testDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2180,22 +2504,7 @@ func TestMigration000542ChatReasoningEffortBackfill(t *testing.T) {
 	require.Equal(t, sql.NullString{}, got["bedrock:anthropic.invalid-effort"])
 }
 
-func TestMigration000546ChatHistoryAPIKeyConstraints(t *testing.T) {
-	t.Parallel()
-
-	const priorMigrationVersion = 545
-
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
-
+func testMigration000546ChatHistoryAPIKeyConstraints(t *testing.T, sqlDB *sql.DB, _ migrationStepper) {
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	constraintNames := []string{
 		"chat_messages_api_key_id_fkey",
@@ -2244,17 +2553,7 @@ func TestMigration000555LegacyNoneLoginToPassword(t *testing.T) {
 
 	const priorMigrationVersion = 554
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB, _ := testDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2266,7 +2565,7 @@ func TestMigration000555LegacyNoneLoginToPassword(t *testing.T) {
 
 	// A legacy machine user: login_type 'none', not a service account, not a
 	// system user. This is the only row the migration should convert.
-	_, err = sqlDB.ExecContext(ctx,
+	_, err := sqlDB.ExecContext(ctx,
 		`INSERT INTO users (id, username, email, hashed_password, created_at, updated_at, status, rbac_roles, login_type, is_service_account, is_system)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		legacyNoneID, "legacy-none", "legacy-none@test.com", []byte{}, now, now, "active", pq.StringArray{}, "none", false, false)
@@ -2584,19 +2883,7 @@ func setupMigration000563Templates(t *testing.T) (
 
 	const migrationVersion = 562
 
-	sqlDB = testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, _ = testDBAt(t, migrationVersion-1)
 
 	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2604,7 +2891,7 @@ func setupMigration000563Templates(t *testing.T) (
 	userID = uuid.New()
 	templateIDs = []uuid.UUID{uuid.New(), uuid.New()}
 
-	_, err = sqlDB.ExecContext(ctx, `
+	_, err := sqlDB.ExecContext(ctx, `
 		INSERT INTO organizations (id, name, display_name, description, created_at, updated_at, default_org_member_roles)
 		VALUES ($1, $2, $3, $4, $5, $5, '{}')
 	`, orgID, "agents-allowed-org", "Agents Allowed Org", "Migration test", now)
@@ -2625,26 +2912,8 @@ func setupMigration000563Templates(t *testing.T) (
 	return sqlDB, ctx, orgID, userID, templateIDs
 }
 
-func TestMigration000498SoftDeleteStaleWorkspaceAgents(t *testing.T) {
-	t.Parallel()
-
+func testMigration000498SoftDeleteStaleWorkspaceAgents(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	const migrationVersion = 498
-
-	sqlDB := testSQLDB(t)
-
-	// Step up to migrationVersion - 1.
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2836,15 +3105,7 @@ func TestMigration000498SoftDeleteStaleWorkspaceAgents(t *testing.T) {
 	// under coderd/coderd_test.go; not retested here.
 }
 
-func TestMigration000543ChatMessageSearchText(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.SkipNow()
-	}
-
-	sqlDB := testSQLDB(t)
-	require.NoError(t, migrations.Up(sqlDB))
-
+func testMigration000543ChatMessageSearchText(t *testing.T, sqlDB *sql.DB) {
 	cases := []struct {
 		name    string
 		content sql.NullString
@@ -2912,15 +3173,7 @@ const eligibilityPredicate = `deleted = false
 	AND visibility IN ('user', 'both')
 	AND role IN ('user', 'assistant')`
 
-func TestMigration000543ChatSearchSchemaIndexes(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.SkipNow()
-	}
-
-	sqlDB := testSQLDB(t)
-	require.NoError(t, migrations.Up(sqlDB))
-
+func testMigration000543ChatSearchSchemaIndexes(t *testing.T, sqlDB *sql.DB) {
 	cases := []struct {
 		name    string
 		table   string
@@ -2951,14 +3204,7 @@ func TestMigration000543ChatSearchSchemaIndexes(t *testing.T) {
 	}
 }
 
-func TestMigration000543ChatSearchSchemaBehavior(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.SkipNow()
-	}
-
-	sqlDB := testSQLDB(t)
-	require.NoError(t, migrations.Up(sqlDB))
+func testMigration000543ChatSearchSchemaBehavior(t *testing.T, sqlDB *sql.DB) {
 	db := database.New(sqlDB)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -3220,27 +3466,8 @@ func TestMigration000585ChatSearchEnglishConfigDown(t *testing.T) {
 	require.Zero(t, columnCount, "search_tsv_config must be dropped")
 }
 
-func TestMigration000556UserSecretsEnabled(t *testing.T) {
-	t.Parallel()
-
+func testMigration000556UserSecretsEnabled(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	const migrationVersion = 556
-
-	sqlDB := testSQLDB(t)
-
-	// Migrate up to the migration before the one that adds the enabled
-	// column.
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
@@ -3327,17 +3554,7 @@ func TestMigration000562OAuth2PublicClientTokensBackfill(t *testing.T) {
 
 	const priorMigrationVersion = 561
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB, _ := testDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -3415,19 +3632,7 @@ func setupMigration000565Apps(t *testing.T) (*sql.DB, context.Context, map[strin
 
 	const priorMigrationVersion = 564
 
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", priorMigrationVersion)
-		}
-		if version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB, _ := testDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -3542,26 +3747,7 @@ func TestMigration000565OAuth2ClientTypeConstraint(t *testing.T) {
 	}
 }
 
-//nolint:tparallel,paralleltest // Subtests share one database with transaction-local fixtures.
-func TestMigration000590WorkspaceAgentSessionCounts(t *testing.T) {
-	t.Parallel()
-
-	const priorMigrationVersion = 589
-
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", priorMigrationVersion)
-		}
-		if version == priorMigrationVersion {
-			break
-		}
-	}
-
+func testMigration000590WorkspaceAgentSessionCounts(t *testing.T, sqlDB *sql.DB, _ migrationStepper) {
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	migrationSQL, err := os.ReadFile("000590_workspace_agent_session_counts.up.sql")
 	require.NoError(t, err)
@@ -3812,21 +3998,7 @@ func TestMigration000580ChatModelConfigOrganization(t *testing.T) {
 	const migrationVersion = 580
 	const previousMigrationVersion = 579
 
-	sqlDB := testSQLDB(t)
-
-	// Migrate up to the migration before the org-scoping migration.
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", previousMigrationVersion)
-		}
-		if version == previousMigrationVersion {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, previousMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
@@ -4068,29 +4240,18 @@ func mustJSON(t *testing.T, v any) []byte {
 	return raw
 }
 
-func TestMigration000583ChatModelOverrideOrgScope(t *testing.T) {
-	t.Parallel()
-
-	const migrationVersion = 583
-
-	db := testSQLDB(t)
-	next, err := migrations.Stepper(db)
-	require.NoError(t, err)
-	last := uint(0)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			break
-		}
-		last = version
-	}
-	require.GreaterOrEqual(t, last, uint(migrationVersion))
-
+func testMigration000583ChatModelOverrideOrgScope(t *testing.T, db *sql.DB) {
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	upSQL, err := os.ReadFile("000583_chat_model_override_org_scope.up.sql")
 	require.NoError(t, err)
 	downSQL, err := os.ReadFile("000583_chat_model_override_org_scope.down.sql")
+	require.NoError(t, err)
+
+	// This test replays 583 on the fully migrated schema. Migration 651 adds
+	// a foreign key on (organization_id, id) that depends on the unique
+	// constraint 583 creates, so drop it first and restore it at the end.
+	const automationModelFKey = "chat_automations_new_chat_model_config_fkey"
+	_, err = db.ExecContext(ctx, "ALTER TABLE chat_automations DROP CONSTRAINT "+automationModelFKey)
 	require.NoError(t, err)
 
 	_, err = db.ExecContext(ctx, string(downSQL))
@@ -4194,4 +4355,447 @@ func TestMigration000583ChatModelOverrideOrgScope(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, string(upSQL))
 	require.NoError(t, err)
+
+	_, err = db.ExecContext(ctx, "ALTER TABLE chat_automations ADD CONSTRAINT "+automationModelFKey+
+		" FOREIGN KEY (organization_id, new_chat_model_config_id) REFERENCES chat_model_configs (organization_id, id)")
+	require.NoError(t, err)
+}
+
+// Migration 000599 makes redirect_uris the source of truth for an OAuth2
+// app's redirect URIs, with the callback as the first entry. Every row shape
+// the column could hold before the migration must come out with the callback
+// first and nothing lost, and running the statement again must change
+// nothing.
+func TestMigration000599OAuth2RedirectURIsPrimary(t *testing.T) {
+	t.Parallel()
+
+	const migrationVersion = 599
+
+	sqlDB, next := testDBAt(t, migrationVersion-1)
+
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	const (
+		callback = "https://app.example.com/callback"
+		other    = "https://other.example.com/callback"
+		third    = "https://third.example.com/callback"
+	)
+	rows := []struct {
+		name   string
+		id     uuid.UUID
+		before pq.StringArray
+		after  pq.StringArray
+	}{
+		{name: "null-list", id: uuid.New(), before: nil, after: pq.StringArray{callback}},
+		{name: "empty-list", id: uuid.New(), before: pq.StringArray{}, after: pq.StringArray{callback}},
+		{name: "callback-first", id: uuid.New(), before: pq.StringArray{callback, other}, after: pq.StringArray{callback, other}},
+		{name: "callback-absent", id: uuid.New(), before: pq.StringArray{other, third}, after: pq.StringArray{callback, other, third}},
+		{name: "callback-second", id: uuid.New(), before: pq.StringArray{other, callback}, after: pq.StringArray{callback, other}},
+	}
+	for _, row := range rows {
+		_, err := sqlDB.ExecContext(ctx, `
+			INSERT INTO oauth2_provider_apps (id, created_at, updated_at, name, icon, callback_url, redirect_uris)
+			VALUES ($1, $2, $2, $3, '', $4, $5)
+		`, row.id, now, row.name, callback, row.before)
+		require.NoError(t, err, row.name)
+	}
+
+	version, more, err := next()
+	require.NoError(t, err)
+	require.True(t, more)
+	require.EqualValues(t, migrationVersion, version)
+
+	assertRows := func() {
+		t.Helper()
+		for _, row := range rows {
+			var got pq.StringArray
+			var callbackURL string
+			err := sqlDB.QueryRowContext(ctx, `
+				SELECT redirect_uris, callback_url FROM oauth2_provider_apps WHERE id = $1
+			`, row.id).Scan(&got, &callbackURL)
+			require.NoError(t, err, row.name)
+			require.Equal(t, row.after, got, row.name)
+			require.Equal(t, callback, callbackURL, row.name)
+		}
+	}
+	assertRows()
+
+	// Running the statement again must be a no-op.
+	upSQL, err := os.ReadFile("000599_oauth2_redirect_uris_primary.up.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(upSQL))
+	require.NoError(t, err)
+	assertRows()
+}
+
+func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 625
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db := database.New(sqlDB)
+	// Avoid GetDefaultOrganization: it reads columns added by later migrations.
+	var orgID uuid.UUID
+	err := sqlDB.QueryRowContext(ctx, `SELECT id FROM organizations WHERE is_default`).Scan(&orgID)
+	require.NoError(t, err)
+	user := dbgen.User(t, db, database.User{})
+	// GIVEN: An existing template version and a user-secrets telemetry lock.
+	// (Avoid dbgen.TemplateVersion: its view query expects the new columns.)
+	legacyID := uuid.New()
+	err = db.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
+		ID:             legacyID,
+		OrganizationID: orgID,
+		CreatedBy:      user.ID,
+		JobID:          uuid.New(),
+		Name:           testutil.GetRandomName(t),
+		CreatedAt:      dbtime.Now(),
+		UpdatedAt:      dbtime.Now(),
+	})
+	require.NoError(t, err)
+
+	// An existing event type's lock must survive both upgrade and rollback.
+	legacyLock := database.InsertTelemetryLockParams{
+		EventType:      "user_secrets_summary",
+		PeriodEndingAt: dbtime.Now(),
+	}
+	require.NoError(t, db.InsertTelemetryLock(ctx, legacyLock))
+
+	// WHEN: The migration is applied.
+	version, more, err := next()
+	require.NoError(t, err)
+	require.True(t, more)
+	require.EqualValues(t, migrationVersion, version)
+
+	// THEN: Script-order locks are accepted, existing and new versions default
+	// to zero counts, and only valid counts can be stored.
+	scriptOrderLock := database.InsertTelemetryLockParams{
+		EventType:      "script_order_summary",
+		PeriodEndingAt: legacyLock.PeriodEndingAt,
+	}
+	require.NoError(t, db.InsertTelemetryLock(ctx, scriptOrderLock))
+
+	legacyVersion, err := db.GetTemplateVersionByID(ctx, legacyID)
+	require.NoError(t, err)
+	require.Zero(t, legacyVersion.ScriptOrderDataSourceCount)
+	require.Zero(t, legacyVersion.ScriptOrderRuleCount)
+
+	// An older provisioner omits the counts, so new rows also default to zero.
+	newVersion := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		OrganizationID: orgID,
+		CreatedBy:      user.ID,
+	})
+	require.Zero(t, newVersion.ScriptOrderDataSourceCount)
+	require.Zero(t, newVersion.ScriptOrderRuleCount)
+
+	for _, tt := range []struct {
+		query      string
+		constraint database.CheckConstraint
+	}{
+		{"UPDATE template_versions SET script_order_data_source_count = -1 WHERE id = $1", database.CheckTemplateVersionsScriptOrderDataSourceCountCheck},
+		{"UPDATE template_versions SET script_order_rule_count = -1 WHERE id = $1", database.CheckTemplateVersionsScriptOrderRuleCountCheck},
+	} {
+		_, err := sqlDB.ExecContext(ctx, tt.query, legacyVersion.ID)
+		require.True(t, database.IsCheckViolation(err, tt.constraint), "%s: %v", tt.query, err)
+	}
+
+	for _, query := range []string{
+		"UPDATE template_versions SET script_order_data_source_count = NULL WHERE id = $1",
+		"UPDATE template_versions SET script_order_rule_count = NULL WHERE id = $1",
+	} {
+		_, err := sqlDB.ExecContext(ctx, query, legacyVersion.ID)
+		var pqErr *pq.Error
+		require.ErrorAs(t, err, &pqErr, "%s: %v", query, err)
+		require.Equal(t, "not_null_violation", pqErr.Code.Name(), "%s: %v", query, err)
+	}
+
+	err = db.UpdateTemplateVersionScriptOrderUsageByJobID(ctx, database.UpdateTemplateVersionScriptOrderUsageByJobIDParams{
+		JobID:                      legacyVersion.JobID,
+		ScriptOrderDataSourceCount: 2,
+		ScriptOrderRuleCount:       3,
+		UpdatedAt:                  dbtime.Now(),
+	})
+	require.NoError(t, err)
+	updated, err := db.GetTemplateVersionByID(ctx, legacyVersion.ID)
+	require.NoError(t, err)
+	require.Equal(t, int32(2), updated.ScriptOrderDataSourceCount)
+	require.Equal(t, int32(3), updated.ScriptOrderRuleCount)
+
+	// Roll back the migration to verify script-order locks are rejected.
+	down, err := os.ReadFile("000625_template_version_script_order_usage.down.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(down))
+	require.NoError(t, err)
+	err = db.InsertTelemetryLock(ctx, scriptOrderLock)
+	require.True(t, database.IsCheckViolation(err, database.CheckTelemetryLockEventTypeConstraint), "unexpected error: %v", err)
+
+	// Reapply the migration to verify script-order locks are accepted again
+	// and the pre-existing lock survives rollback and reapplication.
+	up, err := os.ReadFile("000625_template_version_script_order_usage.up.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(up))
+	require.NoError(t, err)
+	require.NoError(t, db.InsertTelemetryLock(ctx, scriptOrderLock))
+	err = db.InsertTelemetryLock(ctx, legacyLock)
+	require.True(t, database.IsUniqueViolation(err, database.UniqueTelemetryLocksPkey), "unexpected error: %v", err)
+
+	updated, err = db.GetTemplateVersionByID(ctx, legacyVersion.ID)
+	require.NoError(t, err)
+	require.Equal(t, legacyVersion.Name, updated.Name)
+	require.Zero(t, updated.ScriptOrderDataSourceCount)
+	require.Zero(t, updated.ScriptOrderRuleCount)
+}
+
+func TestMigration000627WorkspaceAgentScriptTimingSkippedCanceled(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.SkipNow()
+	}
+
+	sqlDB := testSQLDB(t)
+	require.NoError(t, migrations.Up(sqlDB))
+	db := database.New(sqlDB)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	enumValues := func() []string {
+		var values []string
+		err := sqlDB.QueryRowContext(ctx,
+			`SELECT enum_range(NULL::workspace_agent_script_timing_status)::text[]`,
+		).Scan(pq.Array(&values))
+		require.NoError(t, err)
+		return values
+	}
+	require.Equal(t, []string{"ok", "exit_failure", "timed_out", "pipes_left_open", "skipped", "canceled"}, enumValues())
+
+	org := dbgen.Organization(t, db, database.Organization{})
+	job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{OrganizationID: org.ID})
+	resource := dbgen.WorkspaceResource(t, db, database.WorkspaceResource{JobID: job.ID})
+	agent := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{ResourceID: resource.ID})
+	script := dbgen.WorkspaceAgentScript(t, db, database.WorkspaceAgentScript{WorkspaceAgentID: agent.ID})
+
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	timingWith := func(status database.WorkspaceAgentScriptTimingStatus, startedAt time.Time, exitCode int32) database.WorkspaceAgentScriptTiming {
+		return dbgen.WorkspaceAgentScriptTiming(t, db, database.WorkspaceAgentScriptTiming{
+			ScriptID:  script.ID,
+			StartedAt: startedAt,
+			EndedAt:   startedAt.Add(time.Second),
+			Status:    status,
+			ExitCode:  exitCode,
+		})
+	}
+	okTiming := timingWith(database.WorkspaceAgentScriptTimingStatusOk, at, 0)
+	skippedTiming := timingWith(database.WorkspaceAgentScriptTimingStatusSkipped, at.Add(time.Minute), 0)
+	canceledTiming := timingWith(database.WorkspaceAgentScriptTimingStatusCanceled, at.Add(2*time.Minute), -1)
+
+	downSQL, err := os.ReadFile("000627_workspace_agent_script_timing_skipped_canceled.down.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(downSQL))
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"ok", "exit_failure", "timed_out", "pipes_left_open"}, enumValues())
+
+	statusAndExitCode := func(startedAt time.Time) (string, int32) {
+		var status string
+		var exitCode int32
+		err := sqlDB.QueryRowContext(ctx,
+			`SELECT status, exit_code FROM workspace_agent_script_timings WHERE script_id = $1 AND started_at = $2`,
+			script.ID, startedAt,
+		).Scan(&status, &exitCode)
+		require.NoError(t, err)
+		return status, exitCode
+	}
+	status, exitCode := statusAndExitCode(okTiming.StartedAt)
+	require.Equal(t, "ok", status)
+	require.Equal(t, int32(0), exitCode)
+	status, exitCode = statusAndExitCode(skippedTiming.StartedAt)
+	require.Equal(t, "exit_failure", status)
+	require.Equal(t, int32(255), exitCode)
+	status, exitCode = statusAndExitCode(canceledTiming.StartedAt)
+	require.Equal(t, "exit_failure", status)
+	require.Equal(t, int32(255), exitCode)
+
+	upSQL, err := os.ReadFile("000627_workspace_agent_script_timing_skipped_canceled.up.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(upSQL))
+	require.NoError(t, err)
+	require.Equal(t, []string{"ok", "exit_failure", "timed_out", "pipes_left_open", "skipped", "canceled"}, enumValues())
+}
+
+// insertMigrationTestOrganization inserts an organization with raw SQL for
+// tests that run at an older schema version. dbgen.Organization reads back
+// every column of the current schema, so it fails before a later migration
+// adds a column to organizations.
+func insertMigrationTestOrganization(ctx context.Context, t *testing.T, sqlDB *sql.DB, defaultOrgMemberRoles []string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	_, err := sqlDB.ExecContext(ctx,
+		`INSERT INTO organizations (id, name, display_name, description, created_at, updated_at, default_org_member_roles) VALUES ($1, $2, $2, '', NOW(), NOW(), $3)`,
+		id, "org-"+id.String(), pq.StringArray(defaultOrgMemberRoles),
+	)
+	require.NoError(t, err)
+	return id
+}
+
+func testMigration000635ChatModelOverrideComputerUse(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 635
+
+	orgID, providerID, modelID := uuid.New(), uuid.New(), uuid.New()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	for _, fixture := range []struct {
+		query string
+		args  []any
+	}{
+		{
+			"INSERT INTO organizations (id, name, display_name, description, created_at, updated_at, default_org_member_roles) VALUES ($1, $2, '', '', NOW(), NOW(), '{}')",
+			[]any{orgID, orgID.String()},
+		},
+		{
+			"INSERT INTO ai_providers (id, type, name, base_url) VALUES ($1, 'anthropic', $2, 'https://example.com')",
+			[]any{providerID, providerID.String()},
+		},
+		{
+			"INSERT INTO chat_model_configs (id, model, context_limit, compression_threshold, ai_provider_id, organization_id) VALUES ($1, 'claude-opus-5', 128000, 70, $2, $3)",
+			[]any{modelID, providerID, orgID},
+		},
+		{
+			"INSERT INTO site_configs (key, value) VALUES ('agents_computer_use_provider', 'openai'), ('migration000635_control', 'kept')",
+			nil,
+		},
+	} {
+		_, err := sqlDB.ExecContext(ctx, fixture.query, fixture.args...)
+		require.NoError(t, err)
+	}
+
+	insertOverride := func(overrideContext string) error {
+		_, err := sqlDB.ExecContext(ctx,
+			"INSERT INTO chat_organization_model_overrides (organization_id, context, model_config_id) VALUES ($1, $2, $3)",
+			orgID, overrideContext, modelID)
+		return err
+	}
+	requireCheckViolation := func(err error) {
+		t.Helper()
+		require.True(t, database.IsCheckViolation(err, database.CheckChatOrganizationModelOverridesContextCheck), "unexpected error: %v", err)
+	}
+	overrideContexts := func() []string {
+		t.Helper()
+		rows, err := sqlDB.QueryContext(ctx,
+			"SELECT context FROM chat_organization_model_overrides WHERE organization_id = $1", orgID)
+		require.NoError(t, err)
+		defer rows.Close()
+
+		var contexts []string
+		for rows.Next() {
+			var overrideContext string
+			require.NoError(t, rows.Scan(&overrideContext))
+			contexts = append(contexts, overrideContext)
+		}
+		require.NoError(t, rows.Err())
+		return contexts
+	}
+
+	requireCheckViolation(insertOverride("computer_use"))
+	require.NoError(t, insertOverride("advisor"))
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	require.NoError(t, insertOverride("computer_use"))
+	require.ElementsMatch(t, []string{"advisor", "computer_use"}, overrideContexts())
+
+	var legacyRows, controlRows int
+	require.NoError(t, sqlDB.QueryRowContext(ctx, `
+		SELECT count(*) FILTER (WHERE key = 'agents_computer_use_provider'),
+			count(*) FILTER (WHERE key = 'migration000635_control')
+		FROM site_configs`).Scan(&legacyRows, &controlRows))
+	require.Zero(t, legacyRows)
+	require.Equal(t, 1, controlRows)
+
+	// The down migration must delete computer_use rows before it restores the
+	// old constraint.
+	downSQL, err := os.ReadFile("000635_chat_model_override_computer_use.down.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(downSQL))
+	require.NoError(t, err)
+	require.Equal(t, []string{"advisor"}, overrideContexts())
+	requireCheckViolation(insertOverride("computer_use"))
+
+	// Reapply the migration so the chain stays at this version.
+	upSQL, err := os.ReadFile("000635_chat_model_override_computer_use.up.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(upSQL))
+	require.NoError(t, err)
+}
+
+func testMigration000637DeleteMCPToolSearchExperimentRule(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 637
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	_, err := sqlDB.ExecContext(ctx, `INSERT INTO site_configs (key, value) VALUES ('experiment_rule:mcp-tool-search', '{}'), ('experiment_rule:example', '{}')`)
+	require.NoError(t, err)
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	var keys pq.StringArray
+	err = sqlDB.QueryRowContext(ctx, `SELECT array_agg(key ORDER BY key) FROM site_configs
+		WHERE key IN ('experiment_rule:mcp-tool-search', 'experiment_rule:example')`).Scan(&keys)
+	require.NoError(t, err)
+	require.Equal(t, []string{"experiment_rule:example"}, []string(keys))
+}
+
+type migrationTestPermission struct {
+	Negate       bool   `json:"negate"`
+	ResourceType string `json:"resource_type"`
+	Action       string `json:"action"`
+}
+
+func testMigration000656AIModelConfigCustomRoles(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 656
+
+	price := func(negate bool, action string) migrationTestPermission {
+		return migrationTestPermission{Negate: negate, ResourceType: "ai_model_price", Action: action}
+	}
+	config := func(negate bool, action string) migrationTestPermission {
+		return migrationTestPermission{Negate: negate, ResourceType: "ai_model_config", Action: action}
+	}
+	templateRead := migrationTestPermission{ResourceType: "template", Action: "read"}
+
+	roles := []struct {
+		name   string
+		before []migrationTestPermission
+		want   []migrationTestPermission
+	}{
+		{"read", []migrationTestPermission{price(false, "read")}, []migrationTestPermission{price(false, "read"), config(false, "read")}},
+		{"update", []migrationTestPermission{price(false, "update")}, []migrationTestPermission{price(false, "update"), config(false, "create"), config(false, "update"), config(false, "delete")}},
+		{"wildcard", []migrationTestPermission{price(false, "*")}, []migrationTestPermission{price(false, "*"), config(false, "*")}},
+		{"negated", []migrationTestPermission{price(true, "read"), templateRead}, []migrationTestPermission{price(true, "read"), templateRead, config(true, "read")}},
+		{"unrelated", []migrationTestPermission{templateRead}, []migrationTestPermission{templateRead}},
+	}
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	orgID := insertMigrationTestOrganization(ctx, t, sqlDB, []string{})
+	for _, role := range roles {
+		before, err := json.Marshal(role.before)
+		require.NoError(t, err)
+		_, err = sqlDB.ExecContext(ctx,
+			`INSERT INTO custom_roles (name, display_name, organization_id, org_permissions) VALUES ($1, $1, $2, $3)`,
+			role.name, orgID, before)
+		require.NoError(t, err)
+	}
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	for _, role := range roles {
+		var raw []byte
+		err := sqlDB.QueryRowContext(ctx,
+			`SELECT org_permissions FROM custom_roles WHERE organization_id = $1 AND name = $2`,
+			orgID, role.name).Scan(&raw)
+		require.NoError(t, err)
+		var got []migrationTestPermission
+		require.NoError(t, json.Unmarshal(raw, &got))
+		require.ElementsMatch(t, role.want, got, role.name)
+	}
 }

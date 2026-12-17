@@ -20,13 +20,18 @@ import (
 const connectionLogCountCap = 2000
 
 // @Summary Get connection logs
+// @Description Returns connection log entries, newest first, filtered by the `q` search query.
+// @Description Returns only the entries you can read.
+// @Description Requires permission to read connection logs.
+// @Description The `count` in the response is capped at the value of `count_cap`.
+// @Description Requires a Premium license.
 // @ID get-connection-logs
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
-// @Param q query string false "Search query"
-// @Param limit query int true "Page limit"
-// @Param offset query int false "Page offset"
+// @Param q query string false "Search query in the format `key:value`. Available keys are: `organization` (ID or name), `workspace_owner` (username or `me`), `workspace_owner_email`, `username` (or `me`), `user_email`, `connected_after` and `connected_before` (RFC 3339 timestamps), `workspace_id`, `connection_id`, `client_session_id` (32 hexadecimal characters), `status` (`ongoing` or `completed`), `method` (`ssh`, `reconnecting_pty`, `workspace_app`, `port_forwarding`, or `tunnel`), `type` (`ssh`, `vscode`, `jetbrains`, `reconnecting_pty`, `workspace_app`, `port_forwarding`, or `tunnel`, which can't be combined with `method` or `app`), and `app` (repeat to match any of several apps). Other keys, and text without a key, return `400`."
+// @Param limit query int false "Maximum number of results to return. A value of `0` returns up to `100` results."
+// @Param offset query int false "Number of results to skip, for paging through results with `limit`."
 // @Success 200 {object} codersdk.ConnectionLogResponse
 // @Router /api/v2/connectionlog [get]
 func (api *API) connectionLogs(rw http.ResponseWriter, r *http.Request) {
@@ -132,22 +137,16 @@ func convertConnectionLog(dblog database.GetConnectionLogsOffsetRow) codersdk.Co
 		sshInfo *codersdk.ConnectionLogSSHInfo
 	)
 
-	switch dblog.ConnectionLog.Type {
-	case database.ConnectionTypeWorkspaceApp,
-		database.ConnectionTypePortForwarding,
-		database.ConnectionTypeTunnel:
-		webInfo = &codersdk.ConnectionLogWebInfo{
-			UserAgent:  dblog.ConnectionLog.UserAgent.String,
-			User:       user,
-			SlugOrPort: dblog.ConnectionLog.SlugOrPort.String,
-			StatusCode: dblog.ConnectionLog.Code.Int32,
+	var appName, appDisplayName string
+	switch dblog.ConnectionLog.ConnectionMethod {
+	case database.ConnectionLogMethodSSH, database.ConnectionLogMethodReconnectingPTY:
+		appName = dblog.ConnectionLog.AppNameOrPort.String
+		if appName != "" {
+			appDisplayName = codersdk.AppDisplayName(appName)
 		}
-	case database.ConnectionTypeSsh,
-		database.ConnectionTypeReconnectingPty,
-		database.ConnectionTypeJetbrains,
-		database.ConnectionTypeVscode:
 		sshInfo = &codersdk.ConnectionLogSSHInfo{
 			ConnectionID:     dblog.ConnectionLog.ConnectionID.UUID,
+			ClientSessionID:  dblog.ConnectionLog.ClientSessionID.String,
 			DisconnectReason: dblog.ConnectionLog.DisconnectReason.String,
 		}
 		if dblog.ConnectionLog.DisconnectTime.Valid {
@@ -156,6 +155,17 @@ func convertConnectionLog(dblog database.GetConnectionLogsOffsetRow) codersdk.Co
 		if dblog.ConnectionLog.Code.Valid {
 			sshInfo.ExitCode = &dblog.ConnectionLog.Code.Int32
 		}
+	case database.ConnectionLogMethodWorkspaceApp,
+		database.ConnectionLogMethodPortForwarding,
+		database.ConnectionLogMethodTunnel:
+		webInfo = &codersdk.ConnectionLogWebInfo{
+			UserAgent:  dblog.ConnectionLog.UserAgent.String,
+			User:       user,
+			SlugOrPort: dblog.ConnectionLog.AppNameOrPort.String,
+			StatusCode: dblog.ConnectionLog.Code.Int32,
+		}
+	default:
+		panic("developer error: unknown connection log method " + string(dblog.ConnectionLog.ConnectionMethod))
 	}
 
 	return codersdk.ConnectionLog{
@@ -172,7 +182,10 @@ func convertConnectionLog(dblog database.GetConnectionLogsOffsetRow) codersdk.Co
 		WorkspaceID:            dblog.ConnectionLog.WorkspaceID,
 		WorkspaceName:          dblog.ConnectionLog.WorkspaceName,
 		AgentName:              dblog.ConnectionLog.AgentName,
-		Type:                   codersdk.ConnectionType(dblog.ConnectionLog.Type),
+		Type:                   db2sdk.ConnectionLogType(dblog.ConnectionLog.ConnectionMethod, dblog.ConnectionLog.AppNameOrPort.String),
+		ConnectionMethod:       codersdk.ConnectionLogMethod(dblog.ConnectionLog.ConnectionMethod),
+		AppName:                appName,
+		AppDisplayName:         appDisplayName,
 		IP:                     ip,
 		WebInfo:                webInfo,
 		SSHInfo:                sshInfo,

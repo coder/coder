@@ -3,6 +3,7 @@ package coderd_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -43,10 +44,13 @@ import (
 	"github.com/coder/coder/v2/coderd/render"
 	"github.com/coder/coder/v2/coderd/schedule"
 	"github.com/coder/coder/v2/coderd/schedule/cron"
+	"github.com/coder/coder/v2/coderd/telemetry"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/util/slice"
+	"github.com/coder/coder/v2/coderd/workspacestats"
 	"github.com/coder/coder/v2/coderd/wsbuilder"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/wsrelated"
 	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/provisionersdk/proto"
@@ -628,6 +632,20 @@ func TestWorkspace(t *testing.T) {
 		var apiError *codersdk.Error
 		require.ErrorAs(t, err, &apiError)
 		require.Equal(t, http.StatusForbidden, apiError.StatusCode())
+		require.Contains(t, apiError.Detail, "unable to create a workspace in this organization")
+
+		// Then: A member creating on behalf of another user is told so
+		_, err = goodClient.CreateUserWorkspace(ctx, user.ID.String(), codersdk.CreateWorkspaceRequest{
+			TemplateID: template.ID,
+			Name:       "random2",
+		})
+		require.ErrorAs(t, err, &apiError)
+		require.Equal(t, http.StatusForbidden, apiError.StatusCode())
+		require.Equal(t, "You can't create workspaces for other users in this organization.", apiError.Message)
+		require.Contains(t, apiError.Detail, fmt.Sprintf("Creating a workspace for %q needs permission", user.Username))
+		org, err := owner.Organization(ctx, first.OrganizationID)
+		require.NoError(t, err)
+		require.Contains(t, apiError.Detail, fmt.Sprintf("organization %q", org.Name))
 
 		// When: workspace-ban use has a workspace
 		wrk, err := owner.CreateUserWorkspace(ctx, user.ID.String(), codersdk.CreateWorkspaceRequest{
@@ -1093,57 +1111,49 @@ func TestWorkspacesSortOrder(t *testing.T) {
 	defer cancel()
 	require.NoError(t, client.FavoriteWorkspace(ctx, wsbF.Workspace.ID)) // need to do this via API call for now
 
+	// the correct sorting order is:
+	// 1. Favorited workspaces you own
+	// 2. Workspaces you own
+	// 2. Running workspaces
+	// 3. Sort by usernames
+	// 4. Sort by workspace names
+	var (
+		expectedOrderForFirstUser = []string{
+			wsbF.Workspace.Name, // favorited
+			wsbA.Workspace.Name, // running
+			wsbC.Workspace.Name, // running
+			wsbB.Workspace.Name, // stopped, testuser < zzz
+			wsbD.Workspace.Name, // stopped, zzz > testuser
+			wsbE.Workspace.Name, // stopped, zzz > testuser
+		}
+		expectedOrderForSecondUser = []string{
+			wsbD.Workspace.Name, // stopped, but owned by me
+			wsbE.Workspace.Name, // stopped, but owned by me
+			wsbA.Workspace.Name, // running
+			wsbC.Workspace.Name, // running
+			wsbB.Workspace.Name, // stopped, testuser < zzz
+			wsbF.Workspace.Name, // stopped, testuser < zzz, favorited but owned by someone else
+		}
+	)
+
+	// List workspaces as `firstUser`
 	workspacesResponse, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{})
-	require.NoError(t, err, "(first) fetch workspaces")
-	workspaces := workspacesResponse.Workspaces
-
-	expectedNames := []string{
-		wsbF.Workspace.Name, // favorite
-		wsbA.Workspace.Name, // running
-		wsbC.Workspace.Name, // running
-		wsbB.Workspace.Name, // stopped, testuser < zzz
-		wsbD.Workspace.Name, // stopped, zzz > testuser
-		wsbE.Workspace.Name, // stopped, zzz > testuser
-	}
-
-	actualNames := make([]string, 0, len(expectedNames))
-	for _, w := range workspaces {
+	require.NoError(t, err, "(firstUser) fetch workspaces")
+	actualNames := make([]string, 0, len(expectedOrderForFirstUser))
+	for _, w := range workspacesResponse.Workspaces {
 		actualNames = append(actualNames, w.Name)
 	}
 
-	// the correct sorting order is:
-	// 1. Favorite workspaces (we have one, workspace-f)
-	// 2. Running workspaces
-	// 3. Sort by usernames
-	// 4. Sort by workspace names
-	assert.Equal(t, expectedNames, actualNames)
+	assert.Equal(t, expectedOrderForFirstUser, actualNames)
 
-	// Once again but this time as a different user. This time we do not expect to see another
-	// user's favorites first.
+	// List workspaces as `secondUser`
 	workspacesResponse, err = secondUserClient.Workspaces(ctx, codersdk.WorkspaceFilter{})
-	require.NoError(t, err, "(second) fetch workspaces")
-	workspaces = workspacesResponse.Workspaces
-
-	expectedNames = []string{
-		wsbA.Workspace.Name, // running
-		wsbC.Workspace.Name, // running
-		wsbB.Workspace.Name, // stopped, testuser < zzz
-		wsbF.Workspace.Name, // stopped, testuser < zzz
-		wsbD.Workspace.Name, // stopped, zzz > testuser
-		wsbE.Workspace.Name, // stopped, zzz > testuser
-	}
-
-	actualNames = make([]string, 0, len(expectedNames))
-	for _, w := range workspaces {
+	require.NoError(t, err, "(secondUser) fetch workspaces")
+	actualNames = make([]string, 0, len(expectedOrderForSecondUser))
+	for _, w := range workspacesResponse.Workspaces {
 		actualNames = append(actualNames, w.Name)
 	}
-
-	// the correct sorting order is:
-	// 1. Favorite workspaces (we have none this time)
-	// 2. Running workspaces
-	// 3. Sort by usernames
-	// 4. Sort by workspace names
-	assert.Equal(t, expectedNames, actualNames)
+	assert.Equal(t, expectedOrderForSecondUser, actualNames)
 }
 
 func TestPostWorkspacesByOrganization(t *testing.T) {
@@ -1604,7 +1614,10 @@ func TestCreateWorkspaceExternalAuth(t *testing.T) {
 		require.ErrorAs(t, err, &apiErr)
 		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
 		require.Equal(t, externalAuthRequiredMessage, apiErr.Message)
-		require.Equal(t, "The workspace owner must authenticate with the following external auth providers: GitHub.", apiErr.Detail)
+		require.Equal(t, fmt.Sprintf(
+			"The workspace owner must authenticate with the following external auth providers: GitHub (%s/external-auth/github).",
+			strings.TrimSuffix(client.URL.String(), "/"),
+		), apiErr.Detail)
 		require.Equal(t, []codersdk.ValidationError{{
 			Field:  "external_auth",
 			Detail: "github",
@@ -2066,367 +2079,34 @@ func TestWorkspaceFilterAllStatus(t *testing.T) {
 	}
 
 	// Now test the filter
+	workspaceIDs := func(ws []codersdk.Workspace) []uuid.UUID {
+		return slice.List(ws, func(w codersdk.Workspace) uuid.UUID { return w.ID })
+	}
+	idsWithStatus := func(statuses ...codersdk.WorkspaceStatus) []uuid.UUID {
+		return workspaceIDs(slice.Filter(workspaces.Workspaces, func(w codersdk.Workspace) bool {
+			return slices.Contains(statuses, w.LatestBuild.Status)
+		}))
+	}
 	for _, status := range statuses {
 		ctx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
 
-		workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
+		filtered, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
 			Status: string(status),
 		})
 		require.NoErrorf(t, err, "fetch with status: %s", status)
-		for _, workspace := range workspaces.Workspaces {
-			assert.Equal(t, status, workspace.LatestBuild.Status, "expect matching status to filter")
-		}
+		require.ElementsMatchf(t, idsWithStatus(status), workspaceIDs(filtered.Workspaces), "fetch with status: %s", status)
 		cancel()
 	}
-}
 
-// TestWorkspaceFilter creates a set of workspaces, users, and organizations
-// to run various filters against for testing.
-func TestWorkspaceFilter(t *testing.T) {
-	t.Parallel()
-	// Manual tests still occur below, so this is safe to disable.
-	t.Skip("This test is slow and flaky. See: https://github.com/coder/coder/issues/2854")
-	// nolint:unused
-	type coderUser struct {
-		*codersdk.Client
-		User codersdk.User
-		Org  codersdk.Organization
-	}
+	// Multiple statuses match any of them.
+	expectedIDs := idsWithStatus(codersdk.WorkspaceStatusRunning, codersdk.WorkspaceStatusStopped, codersdk.WorkspaceStatusFailed)
+	require.Len(t, expectedIDs, 4, "running, stopped, and two failed workspaces")
 
-	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-	first := coderdtest.CreateFirstUser(t, client)
-
-	ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-	t.Cleanup(cancel)
-
-	users := make([]coderUser, 0)
-	for i := 0; i < 10; i++ {
-		userClient, user := coderdtest.CreateAnotherUser(t, client, first.OrganizationID, rbac.RoleOwner())
-
-		if i%3 == 0 {
-			var err error
-			user, err = client.UpdateUserProfile(ctx, user.ID.String(), codersdk.UpdateUserProfileRequest{
-				Username: strings.ToUpper(user.Username),
-			})
-			require.NoError(t, err, "uppercase username")
-		}
-
-		org, err := userClient.CreateOrganization(ctx, codersdk.CreateOrganizationRequest{
-			Name: user.Username + "-org",
-		})
-		require.NoError(t, err, "create org")
-
-		users = append(users, coderUser{
-			Client: userClient,
-			User:   user,
-			Org:    org,
-		})
-	}
-
-	type madeWorkspace struct {
-		Owner     codersdk.User
-		Workspace codersdk.Workspace
-		Template  codersdk.Template
-	}
-
-	availTemplates := make([]codersdk.Template, 0)
-	allWorkspaces := make([]madeWorkspace, 0)
-	upperTemplates := make([]string, 0)
-
-	// Create some random workspaces
-	var count int
-	for i, user := range users {
-		version := coderdtest.CreateTemplateVersion(t, client, user.Org.ID, nil)
-
-		// Create a template & workspace in the user's org
-		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-
-		var template codersdk.Template
-		if i%3 == 0 {
-			template = coderdtest.CreateTemplate(t, client, user.Org.ID, version.ID, func(request *codersdk.CreateTemplateRequest) {
-				request.Name = strings.ToUpper(request.Name)
-			})
-			upperTemplates = append(upperTemplates, template.Name)
-		} else {
-			template = coderdtest.CreateTemplate(t, client, user.Org.ID, version.ID)
-		}
-
-		availTemplates = append(availTemplates, template)
-		workspace := coderdtest.CreateWorkspace(t, user.Client, template.ID, func(request *codersdk.CreateWorkspaceRequest) {
-			if count%3 == 0 {
-				request.Name = strings.ToUpper(request.Name)
-			}
-		})
-		allWorkspaces = append(allWorkspaces, madeWorkspace{
-			Workspace: workspace,
-			Template:  template,
-			Owner:     user.User,
-		})
-
-		// Make a workspace with a random template
-		idx, _ := cryptorand.Intn(len(availTemplates))
-		randTemplate := availTemplates[idx]
-		randWorkspace := coderdtest.CreateWorkspace(t, user.Client, randTemplate.ID)
-		allWorkspaces = append(allWorkspaces, madeWorkspace{
-			Workspace: randWorkspace,
-			Template:  randTemplate,
-			Owner:     user.User,
-		})
-	}
-
-	// Make sure all workspaces are done. Do it after all are made
-	for i, w := range allWorkspaces {
-		latest := coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, w.Workspace.LatestBuild.ID)
-		allWorkspaces[i].Workspace.LatestBuild = latest
-	}
-
-	// --- Setup done ---
-	testCases := []struct {
-		Name   string
-		Filter codersdk.WorkspaceFilter
-		// If FilterF is true, we include it in the expected results
-		FilterF func(f codersdk.WorkspaceFilter, workspace madeWorkspace) bool
-	}{
-		{
-			Name:   "All",
-			Filter: codersdk.WorkspaceFilter{},
-			FilterF: func(_ codersdk.WorkspaceFilter, _ madeWorkspace) bool {
-				return true
-			},
-		},
-		{
-			Name: "Owner",
-			Filter: codersdk.WorkspaceFilter{
-				Owner: strings.ToUpper(users[2].User.Username),
-			},
-			FilterF: func(f codersdk.WorkspaceFilter, workspace madeWorkspace) bool {
-				return strings.EqualFold(workspace.Owner.Username, f.Owner)
-			},
-		},
-		{
-			Name: "TemplateName",
-			Filter: codersdk.WorkspaceFilter{
-				Template: strings.ToUpper(allWorkspaces[5].Template.Name),
-			},
-			FilterF: func(f codersdk.WorkspaceFilter, workspace madeWorkspace) bool {
-				return strings.EqualFold(workspace.Template.Name, f.Template)
-			},
-		},
-		{
-			Name: "UpperTemplateName",
-			Filter: codersdk.WorkspaceFilter{
-				Template: upperTemplates[0],
-			},
-			FilterF: func(f codersdk.WorkspaceFilter, workspace madeWorkspace) bool {
-				return strings.EqualFold(workspace.Template.Name, f.Template)
-			},
-		},
-		{
-			Name: "Name",
-			Filter: codersdk.WorkspaceFilter{
-				// Use a common letter... one has to have this letter in it
-				Name: "a",
-			},
-			FilterF: func(f codersdk.WorkspaceFilter, workspace madeWorkspace) bool {
-				return strings.ContainsAny(workspace.Workspace.Name, "Aa")
-			},
-		},
-		{
-			Name: "Q-Owner/Name",
-			Filter: codersdk.WorkspaceFilter{
-				FilterQuery: allWorkspaces[5].Owner.Username + "/" + strings.ToUpper(allWorkspaces[5].Workspace.Name),
-			},
-			FilterF: func(f codersdk.WorkspaceFilter, workspace madeWorkspace) bool {
-				if strings.EqualFold(workspace.Owner.Username, allWorkspaces[5].Owner.Username) &&
-					strings.Contains(strings.ToLower(workspace.Workspace.Name), strings.ToLower(allWorkspaces[5].Workspace.Name)) {
-					return true
-				}
-
-				return false
-			},
-		},
-		{
-			Name: "Many filters",
-			Filter: codersdk.WorkspaceFilter{
-				Owner:    allWorkspaces[3].Owner.Username,
-				Template: allWorkspaces[3].Template.Name,
-				Name:     allWorkspaces[3].Workspace.Name,
-			},
-			FilterF: func(f codersdk.WorkspaceFilter, workspace madeWorkspace) bool {
-				if strings.EqualFold(workspace.Owner.Username, f.Owner) &&
-					strings.Contains(strings.ToLower(workspace.Workspace.Name), strings.ToLower(f.Name)) &&
-					strings.EqualFold(workspace.Template.Name, f.Template) {
-					return true
-				}
-				return false
-			},
-		},
-	}
-
-	for _, c := range testCases {
-		t.Run(c.Name, func(t *testing.T) {
-			t.Parallel()
-			ctx := testutil.Context(t, testutil.WaitShort)
-			workspaces, err := client.Workspaces(ctx, c.Filter)
-			require.NoError(t, err, "fetch workspaces")
-
-			exp := make([]codersdk.Workspace, 0)
-			for _, made := range allWorkspaces {
-				if c.FilterF(c.Filter, made) {
-					exp = append(exp, made.Workspace)
-				}
-			}
-			require.ElementsMatch(t, exp, workspaces, "expected workspaces returned")
-		})
-	}
-
-	t.Run("Shared", func(t *testing.T) {
-		t.Parallel()
-
-		dv := coderdtest.DeploymentValues(t)
-
-		var (
-			client, db = coderdtest.NewWithDatabase(t, &coderdtest.Options{
-				DeploymentValues: dv,
-			})
-			orgOwner          = coderdtest.CreateFirstUser(t, client)
-			_, workspaceOwner = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID, rbac.ScopedRoleOrgAuditor(orgOwner.OrganizationID))
-			sharedWorkspace   = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-				OwnerID:        workspaceOwner.ID,
-				OrganizationID: orgOwner.OrganizationID,
-			}).Do().Workspace
-			_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-				OwnerID:        workspaceOwner.ID,
-				OrganizationID: orgOwner.OrganizationID,
-			}).Do().Workspace
-			_, toShareWithUser = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID)
-			ctx                = testutil.Context(t, testutil.WaitMedium)
-		)
-
-		client.UpdateWorkspaceACL(ctx, sharedWorkspace.ID, codersdk.UpdateWorkspaceACL{
-			UserRoles: map[string]codersdk.WorkspaceRole{
-				toShareWithUser.ID.String(): codersdk.WorkspaceRoleUse,
-			},
-		})
-
-		workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
-			Shared: ptr.Ref(true),
-		})
-		require.NoError(t, err, "fetch workspaces")
-		require.Equal(t, 1, workspaces.Count, "expected only one workspace")
-		require.Equal(t, workspaces.Workspaces[0].ID, sharedWorkspace.ID)
-	})
-
-	t.Run("NotShared", func(t *testing.T) {
-		t.Parallel()
-
-		dv := coderdtest.DeploymentValues(t)
-
-		var (
-			client, db = coderdtest.NewWithDatabase(t, &coderdtest.Options{
-				DeploymentValues: dv,
-			})
-			orgOwner          = coderdtest.CreateFirstUser(t, client)
-			_, workspaceOwner = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID, rbac.ScopedRoleOrgAuditor(orgOwner.OrganizationID))
-			sharedWorkspace   = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-				OwnerID:        workspaceOwner.ID,
-				OrganizationID: orgOwner.OrganizationID,
-			}).Do().Workspace
-			notSharedWorkspace = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-				OwnerID:        workspaceOwner.ID,
-				OrganizationID: orgOwner.OrganizationID,
-			}).Do().Workspace
-			_, toShareWithUser = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID)
-			ctx                = testutil.Context(t, testutil.WaitMedium)
-		)
-
-		client.UpdateWorkspaceACL(ctx, sharedWorkspace.ID, codersdk.UpdateWorkspaceACL{
-			UserRoles: map[string]codersdk.WorkspaceRole{
-				toShareWithUser.ID.String(): codersdk.WorkspaceRoleUse,
-			},
-		})
-
-		workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
-			Shared: ptr.Ref(false),
-		})
-		require.NoError(t, err, "fetch workspaces")
-		require.Equal(t, 1, workspaces.Count, "expected only one workspace")
-		require.Equal(t, workspaces.Workspaces[0].ID, notSharedWorkspace.ID)
-	})
-
-	t.Run("SharedWithUserByID", func(t *testing.T) {
-		t.Parallel()
-
-		dv := coderdtest.DeploymentValues(t)
-
-		var (
-			client, db = coderdtest.NewWithDatabase(t, &coderdtest.Options{
-				DeploymentValues: dv,
-			})
-			orgOwner          = coderdtest.CreateFirstUser(t, client)
-			_, workspaceOwner = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID, rbac.ScopedRoleOrgAuditor(orgOwner.OrganizationID))
-			sharedWorkspace   = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-				OwnerID:        workspaceOwner.ID,
-				OrganizationID: orgOwner.OrganizationID,
-			}).Do().Workspace
-			_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-				OwnerID:        workspaceOwner.ID,
-				OrganizationID: orgOwner.OrganizationID,
-			}).Do().Workspace
-			_, toShareWithUser = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID)
-			ctx                = testutil.Context(t, testutil.WaitMedium)
-		)
-
-		client.UpdateWorkspaceACL(ctx, sharedWorkspace.ID, codersdk.UpdateWorkspaceACL{
-			UserRoles: map[string]codersdk.WorkspaceRole{
-				toShareWithUser.ID.String(): codersdk.WorkspaceRoleUse,
-			},
-		})
-
-		workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
-			SharedWithUser: toShareWithUser.ID.String(),
-		})
-		require.NoError(t, err, "fetch workspaces")
-		require.Equal(t, 1, workspaces.Count, "expected only one workspace")
-		require.Equal(t, workspaces.Workspaces[0].ID, sharedWorkspace.ID)
-	})
-
-	t.Run("SharedWithUserByUsername", func(t *testing.T) {
-		t.Parallel()
-
-		dv := coderdtest.DeploymentValues(t)
-
-		var (
-			client, db = coderdtest.NewWithDatabase(t, &coderdtest.Options{
-				DeploymentValues: dv,
-			})
-			orgOwner          = coderdtest.CreateFirstUser(t, client)
-			_, workspaceOwner = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID, rbac.ScopedRoleOrgAuditor(orgOwner.OrganizationID))
-			sharedWorkspace   = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-				OwnerID:        workspaceOwner.ID,
-				OrganizationID: orgOwner.OrganizationID,
-			}).Do().Workspace
-			_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-				OwnerID:        workspaceOwner.ID,
-				OrganizationID: orgOwner.OrganizationID,
-			}).Do().Workspace
-			_, toShareWithUser = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID)
-			ctx                = testutil.Context(t, testutil.WaitMedium)
-		)
-
-		client.UpdateWorkspaceACL(ctx, sharedWorkspace.ID, codersdk.UpdateWorkspaceACL{
-			UserRoles: map[string]codersdk.WorkspaceRole{
-				toShareWithUser.ID.String(): codersdk.WorkspaceRoleUse,
-			},
-		})
-
-		workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
-			SharedWithUser: toShareWithUser.Username,
-		})
-		require.NoError(t, err, "fetch workspaces")
-		require.Equal(t, 1, workspaces.Count, "expected only one workspace")
-		require.Equal(t, workspaces.Workspaces[0].ID, sharedWorkspace.ID)
-	})
+	multiCtx, multiCancel := context.WithTimeout(ctx, testutil.WaitShort)
+	defer multiCancel()
+	filtered, err := client.Workspaces(multiCtx, codersdk.WorkspaceFilter{FilterQuery: "status:running status:stopped status:failed"})
+	require.NoError(t, err)
+	require.ElementsMatch(t, expectedIDs, workspaceIDs(filtered.Workspaces))
 }
 
 // TestWorkspaceFilterManual runs some specific setups with basic checks.
@@ -2487,12 +2167,14 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
 		user := coderdtest.CreateFirstUser(t, client)
 		otherUser, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
+		thirdUser, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 
-		// Add a non-matching workspace
-		coderdtest.CreateWorkspace(t, otherUser, template.ID)
+		// Workspaces owned by other users
+		otherWorkspace := coderdtest.CreateWorkspace(t, otherUser, template.ID)
+		_ = coderdtest.CreateWorkspace(t, thirdUser, template.ID)
 
 		workspaces := []codersdk.Workspace{
 			coderdtest.CreateWorkspace(t, client, template.ID),
@@ -2514,6 +2196,36 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		for _, found := range res.Workspaces {
 			require.Equal(t, found.OwnerName, sdkUser.Username)
 		}
+
+		otherSDKUser, err := otherUser.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		expected := append(slices.Clone(workspaces), otherWorkspace)
+
+		// multiple owners, repeated key
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("owner:%s owner:%s", sdkUser.Username, otherSDKUser.Username),
+		})
+		require.NoError(t, err)
+		expectIDs(t, expected, res.Workspaces)
+
+		// multiple owners, comma separated with "me"
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("owner:me,%s", otherSDKUser.Username),
+		})
+		require.NoError(t, err)
+		expectIDs(t, expected, res.Workspaces)
+
+		// "me" with a token that cannot read users
+		token, err := otherUser.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeCoderWorkspacesAccess},
+		})
+		require.NoError(t, err)
+		scopedClient := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+		res, err = scopedClient.Workspaces(ctx, codersdk.WorkspaceFilter{
+			Owner: codersdk.Me,
+		})
+		require.NoError(t, err)
+		expectIDs(t, []codersdk.Workspace{otherWorkspace}, res.Workspaces)
 	})
 	t.Run("IDs", func(t *testing.T) {
 		t.Parallel()
@@ -2554,12 +2266,16 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		version2 := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		version3 := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version2.ID)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version3.ID)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		template2 := coderdtest.CreateTemplate(t, client, user.OrganizationID, version2.ID)
+		template3 := coderdtest.CreateTemplate(t, client, user.OrganizationID, version3.ID)
 		workspace := coderdtest.CreateWorkspace(t, client, template.ID)
 		_ = coderdtest.CreateWorkspace(t, client, template2.ID)
+		workspace3 := coderdtest.CreateWorkspace(t, client, template3.ID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -2567,7 +2283,7 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		// empty
 		res, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{})
 		require.NoError(t, err)
-		require.Len(t, res.Workspaces, 2)
+		require.Len(t, res.Workspaces, 3)
 
 		// single template
 		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
@@ -2576,6 +2292,13 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, res.Workspaces, 1)
 		require.Equal(t, workspace.ID, res.Workspaces[0].ID)
+
+		// multiple templates
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("template:%s template:%s", template.Name, template3.Name),
+		})
+		require.NoError(t, err)
+		expectIDs(t, []codersdk.Workspace{workspace, workspace3}, res.Workspaces)
 	})
 	t.Run("Status", func(t *testing.T) {
 		t.Parallel()
@@ -3316,6 +3039,73 @@ func TestWorkspaceFilterManual(t *testing.T) {
 			expectIDs(t, []codersdk.Workspace{foo, bar, baz}, all.Workspaces)
 		})
 	})
+
+	// The user filter matches workspaces the user owns, plus workspaces
+	// shared with them directly or through a group they belong to.
+	t.Run("User", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			client, db        = coderdtest.NewWithDatabase(t, nil)
+			orgOwner          = coderdtest.CreateFirstUser(t, client)
+			_, workspaceOwner = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID)
+			userClient, user  = coderdtest.CreateAnotherUser(t, client, orgOwner.OrganizationID)
+			group             = dbgen.Group(t, db, database.Group{OrganizationID: orgOwner.OrganizationID})
+			ownedWorkspace    = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+				OwnerID:        user.ID,
+				OrganizationID: orgOwner.OrganizationID,
+			}).Do().Workspace
+			userSharedWorkspace = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+				OwnerID:        workspaceOwner.ID,
+				OrganizationID: orgOwner.OrganizationID,
+			}).Do().Workspace
+			groupSharedWorkspace = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+				OwnerID:        workspaceOwner.ID,
+				OrganizationID: orgOwner.OrganizationID,
+			}).Do().Workspace
+			_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+				OwnerID:        workspaceOwner.ID,
+				OrganizationID: orgOwner.OrganizationID,
+			}).Do().Workspace
+			ctx = testutil.Context(t, testutil.WaitMedium)
+		)
+
+		dbgen.GroupMember(t, db, database.GroupMemberTable{
+			GroupID: group.ID,
+			UserID:  user.ID,
+		})
+
+		err := client.UpdateWorkspaceACL(ctx, userSharedWorkspace.ID, codersdk.UpdateWorkspaceACL{
+			UserRoles: map[string]codersdk.WorkspaceRole{
+				user.ID.String(): codersdk.WorkspaceRoleUse,
+			},
+		})
+		require.NoError(t, err)
+		err = client.UpdateWorkspaceACL(ctx, groupSharedWorkspace.ID, codersdk.UpdateWorkspaceACL{
+			GroupRoles: map[string]codersdk.WorkspaceRole{
+				group.ID.String(): codersdk.WorkspaceRoleUse,
+			},
+		})
+		require.NoError(t, err)
+
+		expected := []codersdk.Workspace{
+			{ID: ownedWorkspace.ID},
+			{ID: userSharedWorkspace.ID},
+			{ID: groupSharedWorkspace.ID},
+		}
+
+		byUsername, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			User: user.Username,
+		})
+		require.NoError(t, err, "fetch workspaces by username")
+		expectIDs(t, expected, byUsername.Workspaces)
+
+		asMe, err := userClient.Workspaces(ctx, codersdk.WorkspaceFilter{
+			User: codersdk.Me,
+		})
+		require.NoError(t, err, "fetch workspaces as me")
+		expectIDs(t, expected, asMe.Workspaces)
+	})
 }
 
 func TestOffsetLimit(t *testing.T) {
@@ -3609,6 +3399,18 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 			ttlMillis:     ptr.Ref((24*30*time.Hour + time.Minute).Milliseconds()),
 			expectedError: "time until shutdown must be less than 30 days",
 		},
+		{
+			// Converted to a time.Duration, this wraps to about one minute.
+			name:          "overflowing ttl",
+			ttlMillis:     ptr.Ref(int64(18_446_744_133_710)),
+			expectedError: "time until shutdown must be less than 30 days",
+		},
+		{
+			// Converted to a time.Duration, this wraps to about one minute.
+			name:          "negative overflowing ttl",
+			ttlMillis:     ptr.Ref(int64(-18_446_744_013_709)),
+			expectedError: "time until shutdown must be at least one minute",
+		},
 	}
 
 	for _, testCase := range testCases {
@@ -3756,15 +3558,16 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		t.Parallel()
 
 		var (
-			ctx         = testutil.Context(t, testutil.WaitLong)
-			client, db  = coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			user        = coderdtest.CreateFirstUser(t, client)
-			version     = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
-			_           = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-			template    = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
-			deadline    = 8 * time.Hour
-			maxDeadline = 10 * time.Hour
-			workspace   = coderdtest.CreateWorkspace(t, client, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+			ctx             = testutil.Context(t, testutil.WaitLong)
+			client, db      = coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+			user            = coderdtest.CreateFirstUser(t, client)
+			memberClient, _ = coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+			version         = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+			_               = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+			template        = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+			deadline        = 8 * time.Hour
+			maxDeadline     = 10 * time.Hour
+			workspace       = coderdtest.CreateWorkspace(t, memberClient, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
 				cwr.TTLMillis = ptr.Ref(deadline.Milliseconds())
 			})
 			build = coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
@@ -3780,10 +3583,11 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		initialDeadline := dbJob.CompletedAt.Time.Add(deadline)
 		expectedMaxDeadline := dbJob.CompletedAt.Time.Add(maxDeadline)
 		err = db.UpdateWorkspaceBuildDeadlineByID(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceBuildDeadlineByIDParams{
-			ID:          build.ID,
-			Deadline:    initialDeadline,
-			MaxDeadline: expectedMaxDeadline,
-			UpdatedAt:   dbtime.Now(),
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
+			ID:             build.ID,
+			Deadline:       initialDeadline,
+			MaxDeadline:    expectedMaxDeadline,
+			UpdatedAt:      dbtime.Now(),
 		})
 		require.NoError(t, err)
 
@@ -3800,6 +3604,10 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		require.WithinDuration(t, build.Deadline.Time, expectedMaxDeadline, time.Second)
 		require.True(t, build.MaxDeadline.Valid)
 		require.WithinDuration(t, build.MaxDeadline.Time, expectedMaxDeadline, time.Second)
+		dbBuild, err = db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), build.ID)
+		require.NoError(t, err)
+		require.Equal(t, database.WorkspaceBuildDeadlineReasonAutostopDisabled, dbBuild.DeadlineReason.WorkspaceBuildDeadlineReason)
+		require.Equal(t, uuid.NullUUID{UUID: user.UserID, Valid: true}, dbBuild.DeadlineChangedBy)
 	})
 
 	t.Run("CustomAutostopDisabledByTemplate", func(t *testing.T) {
@@ -3873,14 +3681,16 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 func TestWorkspaceExtend(t *testing.T) {
 	t.Parallel()
 	var (
-		ttl         = 8 * time.Hour
-		newDeadline = time.Now().Add(ttl + time.Hour).UTC()
-		client      = coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		user        = coderdtest.CreateFirstUser(t, client)
-		version     = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
-		_           = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-		template    = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
-		workspace   = coderdtest.CreateWorkspace(t, client, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+		ttl                          = 8 * time.Hour
+		newDeadline                  = time.Now().Add(ttl + time.Hour).UTC()
+		client, db                   = coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+		user                         = coderdtest.CreateFirstUser(t, client)
+		memberClient, member         = coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+		otherAdminClient, otherAdmin = coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
+		version                      = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		_                            = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		template                     = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+		workspace                    = coderdtest.CreateWorkspace(t, memberClient, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
 			cwr.TTLMillis = ptr.Ref(ttl.Milliseconds())
 		})
 		_ = coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
@@ -3892,6 +3702,10 @@ func TestWorkspaceExtend(t *testing.T) {
 	workspace, err := client.Workspace(ctx, workspace.ID)
 	require.NoError(t, err, "fetch provisioned workspace")
 	oldDeadline := workspace.LatestBuild.Deadline.Time
+	initial, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), workspace.LatestBuild.ID)
+	require.NoError(t, err)
+	require.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, initial.DeadlineReason.WorkspaceBuildDeadlineReason)
+	require.Equal(t, uuid.NullUUID{UUID: member.ID, Valid: true}, initial.DeadlineChangedBy)
 
 	// Updating the deadline should succeed
 	req := codersdk.PutExtendWorkspaceRequest{
@@ -3904,6 +3718,29 @@ func TestWorkspaceExtend(t *testing.T) {
 	updated, err := client.Workspace(ctx, workspace.ID)
 	require.NoError(t, err, "failed to fetch updated workspace")
 	require.WithinDuration(t, newDeadline, updated.LatestBuild.Deadline.Time, time.Minute)
+	changed, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), updated.LatestBuild.ID)
+	require.NoError(t, err)
+	require.Equal(t, database.WorkspaceBuildDeadlineReasonUserChanged, changed.DeadlineReason.WorkspaceBuildDeadlineReason)
+	require.Equal(t, uuid.NullUUID{UUID: user.UserID, Valid: true}, changed.DeadlineChangedBy)
+
+	require.NoError(t, otherAdminClient.PutExtendWorkspace(ctx, workspace.ID, req))
+	unchanged, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), changed.ID)
+	require.NoError(t, err)
+	require.Equal(t, changed.DeadlineReason, unchanged.DeadlineReason)
+	require.Equal(t, changed.DeadlineChangedAt, unchanged.DeadlineChangedAt)
+	require.Equal(t, changed.DeadlineChangedBy, unchanged.DeadlineChangedBy)
+	require.Equal(t, changed.DeadlineSources, unchanged.DeadlineSources)
+
+	require.NoError(t, otherAdminClient.PutExtendWorkspace(ctx, workspace.ID, codersdk.PutExtendWorkspaceRequest{Deadline: newDeadline.Add(time.Minute)}))
+	replaced, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), changed.ID)
+	require.NoError(t, err)
+	require.Equal(t, uuid.NullUUID{UUID: otherAdmin.ID, Valid: true}, replaced.DeadlineChangedBy)
+
+	require.NoError(t, client.DeleteUser(ctx, otherAdmin.ID))
+	deleted, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), changed.ID)
+	require.NoError(t, err)
+	require.Equal(t, otherAdmin.Username, deleted.DeadlineChangedByUsername)
+	require.Equal(t, replaced.DeadlineChangedBy, deleted.DeadlineChangedBy)
 
 	// Zero time should fail
 	err = client.PutExtendWorkspace(ctx, workspace.ID, codersdk.PutExtendWorkspaceRequest{
@@ -4843,6 +4680,64 @@ func TestWorkspaceWithOptionalRichParameters(t *testing.T) {
 	require.ElementsMatch(t, expectedBuildParameters, workspaceBuildParameters)
 }
 
+func TestCreateWorkspaceTelemetryAgentRelay(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	reporter := newFakeTelemetryReporter(ctx, t, 100)
+	client := coderdtest.New(t, &coderdtest.Options{
+		IncludeProvisionerDaemon: true,
+		TelemetryReporter:        reporter,
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+
+	createTemplate := func(parameterNames ...string) codersdk.Template {
+		parameters := make([]*proto.RichParameter, 0, len(parameterNames))
+		for _, name := range parameterNames {
+			parameters = append(parameters, &proto.RichParameter{Name: name, Type: "string", Mutable: true, DefaultValue: "default"})
+		}
+		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
+			Parse:          echo.ParseComplete,
+			ProvisionGraph: []*proto.Response{{Type: &proto.Response_Graph{Graph: &proto.GraphComplete{Parameters: parameters}}}},
+			ProvisionApply: echo.ApplyComplete,
+		})
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		return coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+	}
+	relayParameters := []codersdk.WorkspaceBuildParameter{
+		{Name: "agent_relay_session_id", Value: "session-1"},
+		{Name: "agent_relay_client_platform", Value: "claude_in_slack"},
+		{Name: "agent_relay_claude_code_lock_to_account", Value: "true"},
+	}
+	// The create event reports the build from the parameters coderd stored,
+	// so the result depends on what the template declares.
+	createBuild := func(template codersdk.Template) *telemetry.WorkspaceBuild {
+		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
+			req.RichParameterValues = relayParameters
+		})
+		for {
+			snapshot := testutil.RequireReceive(ctx, t, reporter.snapshots)
+			for _, build := range snapshot.WorkspaceBuilds {
+				if build.ID == workspace.LatestBuild.ID {
+					return &build
+				}
+			}
+		}
+	}
+
+	relay := createBuild(createTemplate("agent_relay_session_id", "agent_relay_client_platform", "agent_relay_claude_code_lock_to_account"))
+	require.Equal(t, &telemetry.WorkspaceBuildAgentRelay{
+		Provider:       telemetry.AgentRelayProviderClaudeCode,
+		ClientPlatform: "claude_in_slack",
+		SessionIDHash:  fmt.Sprintf("%x", sha256.Sum256([]byte("session-1"))),
+	}, relay.AgentRelay)
+
+	// Values for parameters the template does not declare are not stored, so
+	// they cannot mark the build as a relay build.
+	plain := createBuild(createTemplate("region"))
+	require.Nil(t, plain.AgentRelay)
+}
+
 func TestWorkspaceWithEphemeralRichParameters(t *testing.T) {
 	t.Parallel()
 
@@ -5254,7 +5149,7 @@ func TestWorkspaceUsageTracking(t *testing.T) {
 			OrganizationID: user.OrganizationID,
 			OwnerID:        user.UserID,
 			TemplateID:     template.ID,
-			Ttl:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
+			TTL:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
 		}).WithAgent(func(agents []*proto.Agent) []*proto.Agent {
 			agents[0].Directory = tmpDir
 			return agents
@@ -5279,12 +5174,29 @@ func TestWorkspaceUsageTracking(t *testing.T) {
 			AppName: "ssh",
 		})
 		require.ErrorContains(t, err, "app_name")
-		// unknown app name fails
+		// unknown app names are accepted
 		err = client.PostWorkspaceUsageWithBody(ctx, r.Workspace.ID, codersdk.PostWorkspaceUsageRequest{
 			AgentID: workspace.LatestBuild.Resources[0].Agents[0].ID,
-			AppName: "unknown",
+			AppName: "SomeFutureIDE",
 		})
-		require.ErrorContains(t, err, "app_name")
+		require.NoError(t, err)
+
+		// an app name of only whitespace or control characters, at any
+		// length, reads as an absent app name: the usage bump still happens
+		// and no session is counted
+		for _, appName := range []string{"   ", strings.Repeat(" ", 300), "\x00", "\x1b\x07", " \x1b \t"} {
+			err = client.PostWorkspaceUsageWithBody(ctx, r.Workspace.ID, codersdk.PostWorkspaceUsageRequest{
+				AppName: appName,
+			})
+			require.NoError(t, err)
+
+			// with an agent set, those names fail like an empty one
+			err = client.PostWorkspaceUsageWithBody(ctx, r.Workspace.ID, codersdk.PostWorkspaceUsageRequest{
+				AgentID: workspace.LatestBuild.Resources[0].Agents[0].ID,
+				AppName: appName,
+			})
+			require.ErrorContains(t, err, "app_name")
+		}
 
 		// vscode works
 		err = client.PostWorkspaceUsageWithBody(ctx, r.Workspace.ID, codersdk.PostWorkspaceUsageRequest{
@@ -5318,6 +5230,70 @@ func TestWorkspaceUsageTracking(t *testing.T) {
 		require.True(t, newWorkspace.LatestBuild.Deadline.Valid)
 		require.Greater(t, newWorkspace.LatestBuild.Deadline.Time, workspace.LatestBuild.Deadline.Time)
 	})
+}
+
+// TestWorkspaceUsageArbitraryAppNameNormalized posts an arbitrary app name
+// through a real batcher and asserts the database stores the normalized key,
+// so readers of session_counts only ever see canonical names.
+func TestWorkspaceUsageArbitraryAppNameNormalized(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	store, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	batcher, closeBatcher, err := workspacestats.NewBatcher(ctx,
+		workspacestats.BatcherWithStore(store),
+		workspacestats.BatcherWithLogger(testutil.Logger(t).Named("batcher")),
+		workspacestats.BatcherWithInterval(testutil.IntervalFast),
+	)
+	require.NoError(t, err)
+	t.Cleanup(closeBatcher)
+
+	dv := coderdtest.DeploymentValues(t)
+	dv.Experiments = []string{string(codersdk.ExperimentWorkspaceUsage)}
+	client := coderdtest.New(t, &coderdtest.Options{
+		Database:         store,
+		Pubsub:           ps,
+		DeploymentValues: dv,
+		StatsBatcher:     batcher,
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	r := dbfake.WorkspaceBuild(t, store, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+		Name:           fmt.Sprintf("usage-%d", time.Now().UnixNano()),
+	}).WithAgent().Do()
+	require.Len(t, r.Agents, 1)
+	agentID := r.Agents[0].ID
+
+	err = client.PostWorkspaceUsageWithBody(ctx, r.Workspace.ID, codersdk.PostWorkspaceUsageRequest{
+		AgentID: agentID,
+		AppName: "Some-Future-IDE",
+	})
+	require.NoError(t, err)
+
+	// The batcher flushes on its own schedule, so poll until the row lands.
+	var count int64
+	require.True(t, testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+		err := sqlDB.QueryRowContext(ctx, `
+			SELECT coalesce(sum((session_counts->>'some_future_ide')::bigint), 0)
+			FROM workspace_agent_stats
+			WHERE agent_id = $1`, agentID).Scan(&count)
+		if err != nil {
+			t.Logf("query session counts: %s", err)
+			return false
+		}
+		return count > 0
+	}, testutil.IntervalFast), "expected the normalized app name to reach the database")
+	require.EqualValues(t, 1, count)
+
+	// The raw name must never reach storage as a key.
+	var rawKeyRows int64
+	err = sqlDB.QueryRowContext(ctx, `
+		SELECT count(*)
+		FROM workspace_agent_stats
+		WHERE agent_id = $1 AND session_counts ? 'Some-Future-IDE'`, agentID).Scan(&rawKeyRows)
+	require.NoError(t, err)
+	require.Zero(t, rawKeyRows)
 }
 
 func TestWorkspaceNotifications(t *testing.T) {
@@ -6145,8 +6121,10 @@ func TestWorkspaceSharingDisabled(t *testing.T) {
 	})
 
 	t.Run("NoAccessWhenDisabled", func(t *testing.T) {
+		prevWorkspaceACLDisabled := rbac.WorkspaceACLDisabled()
 		t.Cleanup(func() {
 			rbac.ReloadBuiltinRoles(nil)
+			rbac.SetWorkspaceACLDisabled(prevWorkspaceACLDisabled)
 		})
 
 		var (
@@ -6644,4 +6622,760 @@ func mustSchedule(t *testing.T, s string) *cron.Schedule {
 	sched, err := cron.Weekly(s)
 	require.NoError(t, err)
 	return sched
+}
+
+// TestWorkspaceIncludeRelated verifies the include_related query parameter on
+// GET /workspaces/{workspace}: omitting it returns everything, while a path
+// list narrows the related data loaded, and an invalid value is rejected.
+func TestWorkspaceIncludeRelated(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	user := coderdtest.CreateFirstUser(t, client)
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
+		Parse:         echo.ParseComplete,
+		ProvisionPlan: echo.PlanComplete,
+		ProvisionApply: []*proto.Response{{
+			Type: &proto.Response_Apply{
+				Apply: &proto.ApplyComplete{},
+			},
+		}},
+		ProvisionGraph: []*proto.Response{{
+			Type: &proto.Response_Graph{
+				Graph: &proto.GraphComplete{
+					Resources: []*proto.Resource{{
+						Name: "example",
+						Type: "aws_instance",
+						Agents: []*proto.Agent{{
+							Id:   uuid.NewString(),
+							Name: "dev",
+							Auth: &proto.Agent_Token{Token: uuid.NewString()},
+						}},
+					}},
+				},
+			},
+		}},
+	})
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+	workspace := coderdtest.CreateWorkspace(t, client, template.ID)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+
+	get := func(ctx context.Context, t *testing.T, includeRelated string) (codersdk.Workspace, int) {
+		t.Helper()
+		resp, err := client.Request(ctx, http.MethodGet,
+			fmt.Sprintf("/api/v2/workspaces/%s", workspace.ID), nil,
+			codersdk.WithQueryParam("include_related", includeRelated))
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return codersdk.Workspace{}, resp.StatusCode
+		}
+		var w codersdk.Workspace
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&w))
+		return w, resp.StatusCode
+	}
+
+	t.Run("Full", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		// Without the parameter, the build and template are both returned.
+		full, err := client.Workspace(ctx, workspace.ID)
+		require.NoError(t, err)
+		require.Equal(t, workspace.LatestBuild.ID, full.LatestBuild.ID)
+		require.Equal(t, version.ID, full.TemplateActiveVersionID)
+	})
+
+	t.Run("TemplateOnly", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		w, code := get(ctx, t, "template")
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, workspace.ID, w.ID)
+		// The build was not requested, so it is omitted (zero value).
+		require.Equal(t, uuid.Nil, w.LatestBuild.ID)
+		// The template was requested, so template-derived fields are populated.
+		require.Equal(t, version.ID, w.TemplateActiveVersionID)
+	})
+
+	t.Run("LatestBuildOnly", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		w, code := get(ctx, t, "latest_build.*")
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, workspace.ID, w.ID)
+		// The build was requested, so it is populated.
+		require.Equal(t, workspace.LatestBuild.ID, w.LatestBuild.ID)
+		// The template was not requested, so template-derived fields are zero.
+		require.Equal(t, uuid.Nil, w.TemplateActiveVersionID)
+	})
+
+	t.Run("Invalid", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, code := get(ctx, t, "bogus")
+		require.Equal(t, http.StatusBadRequest, code)
+	})
+
+	t.Run("LatestBuildWithoutJob", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		w, code := get(ctx, t, "latest_build")
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, workspace.LatestBuild.ID, w.LatestBuild.ID)
+		// The job was not requested, so it is zero.
+		require.Equal(t, uuid.Nil, w.LatestBuild.Job.ID)
+		// The template version was not requested, so its name is empty.
+		require.Empty(t, w.LatestBuild.TemplateVersionName)
+		// Resources were not requested, so none are returned.
+		require.Empty(t, w.LatestBuild.Resources)
+	})
+
+	t.Run("LatestBuildResourcesWithoutJob", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		// Resources hang off the build, not the job, so they load even when the
+		// job is omitted from the selection.
+		w, code := get(ctx, t, "latest_build.resources.*")
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, workspace.LatestBuild.ID, w.LatestBuild.ID)
+		require.Equal(t, uuid.Nil, w.LatestBuild.Job.ID)
+		require.NotEmpty(t, w.LatestBuild.Resources)
+	})
+}
+
+// TestWorkspaceByOwnerAndNameIncludeRelated verifies the include_related query
+// parameter on GET /users/{user}/workspace/{workspacename}: omitting it returns
+// everything, while a path list narrows the related data loaded, and an invalid
+// value is rejected.
+func TestWorkspaceByOwnerAndNameIncludeRelated(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	user := coderdtest.CreateFirstUser(t, client)
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+	workspace := coderdtest.CreateWorkspace(t, client, template.ID)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+
+	get := func(ctx context.Context, t *testing.T, includeRelated string) (codersdk.Workspace, int) {
+		t.Helper()
+		resp, err := client.Request(ctx, http.MethodGet,
+			fmt.Sprintf("/api/v2/users/me/workspace/%s", workspace.Name), nil,
+			codersdk.WithQueryParam("include_related", includeRelated))
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return codersdk.Workspace{}, resp.StatusCode
+		}
+		var w codersdk.Workspace
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&w))
+		return w, resp.StatusCode
+	}
+
+	t.Run("Full", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		// Without the parameter, the build and template are both returned.
+		full, err := client.WorkspaceByOwnerAndName(ctx, codersdk.Me, workspace.Name, codersdk.WorkspaceOptions{})
+		require.NoError(t, err)
+		require.Equal(t, workspace.LatestBuild.ID, full.LatestBuild.ID)
+		require.Equal(t, version.ID, full.TemplateActiveVersionID)
+	})
+
+	t.Run("TemplateOnly", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		cfg, err := wsrelated.Parse("template")
+		require.NoError(t, err)
+		w, err := client.WorkspaceByOwnerAndName(ctx, codersdk.Me, workspace.Name, codersdk.WorkspaceOptions{IncludeRelated: &cfg})
+		require.NoError(t, err)
+		require.Equal(t, workspace.ID, w.ID)
+		// The build was not requested, so it is omitted (zero value).
+		require.Equal(t, uuid.Nil, w.LatestBuild.ID)
+		// The template was requested, so template-derived fields are populated.
+		require.Equal(t, version.ID, w.TemplateActiveVersionID)
+	})
+
+	t.Run("LatestBuildOnly", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		cfg, err := wsrelated.Parse("latest_build.*")
+		require.NoError(t, err)
+		w, err := client.WorkspaceByOwnerAndName(ctx, codersdk.Me, workspace.Name, codersdk.WorkspaceOptions{IncludeRelated: &cfg})
+		require.NoError(t, err)
+		require.Equal(t, workspace.ID, w.ID)
+		// The build was requested, so it is populated.
+		require.Equal(t, workspace.LatestBuild.ID, w.LatestBuild.ID)
+		// The template was not requested, so template-derived fields are zero.
+		require.Equal(t, uuid.Nil, w.TemplateActiveVersionID)
+	})
+
+	t.Run("Invalid", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, code := get(ctx, t, "bogus")
+		require.Equal(t, http.StatusBadRequest, code)
+	})
+}
+
+func TestWorkspaceSecrets(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	user := coderdtest.CreateFirstUser(t, client)
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+
+	listSecrets := func(ctx context.Context, t *testing.T, buildID uuid.UUID) map[string]database.WorkspaceSecret {
+		t.Helper()
+		//nolint:gocritic // Only the workspace secret manager reads values.
+		rows, err := db.ListActiveWorkspaceSecrets(dbauthz.AsWorkspaceSecretManager(ctx), buildID)
+		require.NoError(t, err)
+		byName := make(map[string]database.WorkspaceSecret, len(rows))
+		for _, row := range rows {
+			byName[row.Name] = row
+		}
+		return byName
+	}
+	clearedRows := func(ctx context.Context, t *testing.T, workspaceID uuid.UUID) map[uuid.UUID]map[string]database.GetWorkspaceSecretsHistoryRow {
+		t.Helper()
+		//nolint:gocritic // Test-only read of every row's metadata.
+		rows, err := db.GetWorkspaceSecretsHistory(dbauthz.AsWorkspaceSecretManager(ctx), database.GetWorkspaceSecretsHistoryParams{WorkspaceID: workspaceID})
+		require.NoError(t, err)
+		out := map[uuid.UUID]map[string]database.GetWorkspaceSecretsHistoryRow{}
+		for _, row := range rows {
+			if !row.ClearedAt.Valid {
+				continue
+			}
+			if out[row.WorkspaceBuildID] == nil {
+				out[row.WorkspaceBuildID] = map[string]database.GetWorkspaceSecretsHistoryRow{}
+			}
+			out[row.WorkspaceBuildID][row.Name] = row
+		}
+		return out
+	}
+
+	t.Run("CarryForwardEphemeralAndHistory", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
+			req.Secrets = []codersdk.WorkspaceSecretInput{
+				{Name: "api-key", Value: new("first-value"), EnvName: "API_KEY"},
+				{Name: "cert", Value: new("cert-value"), FilePath: "/home/coder/.cert"},
+				{Name: "one-shot", Value: new("jwt"), EnvName: "ONE_SHOT", Ephemeral: true},
+			}
+		})
+		build1 := workspace.LatestBuild
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build1.ID)
+
+		secrets := listSecrets(ctx, t, build1.ID)
+		require.Len(t, secrets, 3)
+		require.Equal(t, "first-value", secrets["api-key"].Value.String)
+		require.Equal(t, "API_KEY", secrets["api-key"].EnvName)
+		require.Equal(t, build1.ID, secrets["api-key"].WorkspaceBuildID)
+		require.True(t, secrets["one-shot"].Ephemeral)
+		require.Equal(t, database.WorkspaceSecretSourceRequest, secrets["api-key"].Source)
+		require.Empty(t, clearedRows(ctx, t, workspace.ID))
+
+		// Secrets never become build parameters.
+		params, err := client.WorkspaceBuildParameters(ctx, build1.ID)
+		require.NoError(t, err)
+		require.Empty(t, params)
+
+		// A build that does not mention secrets drops the ephemeral one.
+		build2 := coderdtest.CreateWorkspaceBuild(t, client, workspace, database.WorkspaceTransitionStop)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build2.ID)
+		secrets = listSecrets(ctx, t, build2.ID)
+		require.Empty(t, listSecrets(ctx, t, build1.ID), "superseded build must have no live secrets")
+		require.Len(t, secrets, 2)
+		require.Equal(t, build2.ID, secrets["api-key"].WorkspaceBuildID)
+		require.Equal(t, "first-value", secrets["api-key"].Value.String)
+		require.Equal(t, build2.ID, secrets["cert"].WorkspaceBuildID)
+		require.Equal(t, database.WorkspaceSecretSourceCarryForward, secrets["api-key"].Source)
+		require.NotContains(t, secrets, "one-shot", "ephemeral secret must not carry forward")
+
+		cleared := clearedRows(ctx, t, workspace.ID)
+		require.Len(t, cleared, 1)
+		require.Len(t, cleared[build1.ID], 3, "build 1 keeps a cleared row per secret it received")
+		require.True(t, cleared[build1.ID]["one-shot"].Ephemeral)
+
+		// Replacing by name and removing with a null value.
+		build3, err := client.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+			Transition: codersdk.WorkspaceTransitionStart,
+			Secrets: []codersdk.WorkspaceSecretInput{
+				{Name: "api-key", Value: new("second-value"), EnvName: "API_KEY"},
+				{Name: "cert", Value: nil},
+			},
+		})
+		require.NoError(t, err)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build3.ID)
+		secrets = listSecrets(ctx, t, build3.ID)
+		require.Len(t, secrets, 1)
+		require.Equal(t, "second-value", secrets["api-key"].Value.String)
+		require.Equal(t, build3.ID, secrets["api-key"].WorkspaceBuildID)
+		require.Equal(t, database.WorkspaceSecretSourceRequest, secrets["api-key"].Source, "a replaced secret comes from the request")
+
+		cleared = clearedRows(ctx, t, workspace.ID)
+		require.Len(t, cleared, 2)
+		require.Len(t, cleared[build2.ID], 2)
+	})
+
+	t.Run("TargetTakeoverWithPathAliasesAndEmptyValue", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
+			req.Secrets = []codersdk.WorkspaceSecretInput{
+				{Name: "old-env", Value: new("a"), EnvName: "TOKEN"},
+				{Name: "old-absolute-file", Value: new("b"), FilePath: "/home//coder/.token"},
+				{Name: "old-tilde-file", Value: new("g"), FilePath: "~/.token"},
+				{Name: "kept", Value: new("c"), EnvName: "KEPT"},
+				{Name: "both", Value: new("e"), EnvName: "BOTH", FilePath: "/home/coder/.both"},
+			}
+		})
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+
+		// The extra slash is in the old absolute path and the new tilde path
+		// so both sides of the file path comparison must handle aliases.
+		// New secrets under different names take over the previous secrets'
+		// env var and file path, so those are not copied forward. Taking over
+		// one target of a secret drops the whole secret. An empty string is
+		// stored as a value, not treated as a removal.
+		build2, err := client.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+			Transition: codersdk.WorkspaceTransitionStart,
+			Secrets: []codersdk.WorkspaceSecretInput{
+				{Name: "new-env", Value: new(""), EnvName: "TOKEN"},
+				{Name: "new-absolute-file", Value: new("d"), FilePath: "/home/coder/.token"},
+				{Name: "new-tilde-file", Value: new("h"), FilePath: "~//.token"},
+				{Name: "new-both", Value: new("f"), EnvName: "BOTH"},
+			},
+		})
+		require.NoError(t, err)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build2.ID)
+
+		secrets := listSecrets(ctx, t, build2.ID)
+		require.Len(t, secrets, 5)
+		require.Contains(t, secrets, "kept")
+		require.NotContains(t, secrets, "old-env")
+		require.NotContains(t, secrets, "old-absolute-file")
+		require.NotContains(t, secrets, "old-tilde-file")
+		require.NotContains(t, secrets, "both", "a partial takeover drops the whole secret")
+		require.True(t, secrets["new-env"].Value.Valid)
+		require.Empty(t, secrets["new-env"].Value.String)
+		require.Equal(t, "d", secrets["new-absolute-file"].Value.String)
+		require.Equal(t, "h", secrets["new-tilde-file"].Value.String)
+	})
+
+	t.Run("BuildSecrets", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		member, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+		overridden, err := member.CreateUserSecret(ctx, codersdk.Me, codersdk.CreateUserSecretRequest{
+			Name: "user-token", Value: "u", EnvName: "TOKEN", FilePath: "/home/coder/.user-token",
+		})
+		require.NoError(t, err)
+		_, err = member.CreateUserSecret(ctx, codersdk.Me, codersdk.CreateUserSecretRequest{
+			Name: "disabled", Value: "d", EnvName: "OTHER", Enabled: new(false),
+		})
+		require.NoError(t, err)
+
+		workspace := coderdtest.CreateWorkspace(t, member, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
+			req.Secrets = []codersdk.WorkspaceSecretInput{
+				{Name: "build-token", Value: new("b"), EnvName: "TOKEN"},
+				{Name: "build-file", Value: new("f"), FilePath: "/home/coder/.user-token"},
+				{Name: "build-other", Value: new("o"), EnvName: "OTHER"},
+				{Name: "build-once", Value: new("e"), EnvName: "ONCE", Ephemeral: true},
+			}
+		})
+		build1 := workspace.LatestBuild
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, member, build1.ID)
+
+		listBuild := func(client *codersdk.Client, buildID uuid.UUID) map[string]codersdk.WorkspaceSecret {
+			t.Helper()
+			secrets, err := client.WorkspaceBuildSecrets(ctx, buildID)
+			require.NoError(t, err)
+			out := make(map[string]codersdk.WorkspaceSecret, len(secrets))
+			for _, s := range secrets {
+				out[s.Name] = s
+			}
+			return out
+		}
+
+		got := listBuild(member, build1.ID)
+		require.Len(t, got, 4)
+		for _, s := range got {
+			require.Equal(t, build1.ID, s.WorkspaceBuildID)
+			require.Nil(t, s.ClearedAt)
+		}
+		require.True(t, got["build-once"].Ephemeral)
+		require.False(t, got["build-token"].Ephemeral)
+		require.Equal(t, &overridden.ID, got["build-token"].EnvReplaces)
+		require.Nil(t, got["build-token"].FileReplaces)
+		require.Equal(t, &overridden.ID, got["build-file"].FileReplaces)
+		require.Nil(t, got["build-file"].EnvReplaces)
+		require.Nil(t, got["build-other"].EnvReplaces, "disabled user secrets are never replaced")
+
+		// A site owner can list the member's live build, but the replaced user
+		// secrets are the member's, so their IDs are omitted.
+		asOwner := listBuild(client, build1.ID)
+		require.Len(t, asOwner, 4)
+		require.Nil(t, asOwner["build-token"].EnvReplaces, "the member sees this replacement, the owner must not")
+		require.Nil(t, asOwner["build-file"].FileReplaces, "the member sees this replacement, the owner must not")
+
+		// After another build, the old build's secrets are still listed, but
+		// they are cleared and replace nothing.
+		build2 := coderdtest.CreateWorkspaceBuild(t, member, coderdtest.MustWorkspace(t, member, workspace.ID), database.WorkspaceTransitionStop)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, member, build2.ID)
+		got = listBuild(member, build1.ID)
+		require.Len(t, got, 4)
+		for name, s := range got {
+			require.NotNil(t, s.ClearedAt, "%s must be cleared", name)
+			require.Nil(t, s.EnvReplaces, name)
+			require.Nil(t, s.FileReplaces, name)
+		}
+		require.Len(t, listBuild(member, build2.ID), 3, "the ephemeral secret is not carried forward")
+		require.Len(t, listBuild(client, build2.ID), 3, "an owner can list another user's build")
+
+		// A build the caller cannot read is not found.
+		ownerBuild := coderdtest.CreateWorkspace(t, client, template.ID).LatestBuild
+		_, err = member.WorkspaceBuildSecrets(ctx, ownerBuild.ID)
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+	})
+
+	t.Run("Validation", func(t *testing.T) {
+		t.Parallel()
+
+		workspace := coderdtest.CreateWorkspace(t, client, template.ID)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+
+		cases := []struct {
+			name    string
+			secrets []codersdk.WorkspaceSecretInput
+			field   string
+		}{
+			{
+				name:    "MissingTarget",
+				secrets: []codersdk.WorkspaceSecretInput{{Name: "no-target", Value: new("v")}},
+				field:   "secrets[0].env_name",
+			},
+			{
+				name:    "InvalidEnvName",
+				secrets: []codersdk.WorkspaceSecretInput{{Name: "bad-env", Value: new("v"), EnvName: "1BAD"}},
+				field:   "secrets[0].env_name",
+			},
+			{
+				name: "Duplicate",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "dup", Value: new("v"), EnvName: "DUP_A"},
+					{Name: "dup", Value: new("v"), EnvName: "DUP_B"},
+				},
+				field: "secrets[1].name",
+			},
+			{
+				name: "DuplicateEnvName",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), EnvName: "SHARED"},
+					{Name: "b", Value: new("v"), EnvName: "SHARED"},
+				},
+				field: "secrets[1].env_name",
+			},
+			{
+				name: "DuplicateFilePath",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "/home/coder/.shared"},
+					{Name: "b", Value: new("v"), FilePath: "/home/coder/.shared"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
+				name: "AliasedFilePath",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "~/.shared"},
+					{Name: "b", Value: new("v"), FilePath: "~//.shared"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
+				name: "LiteralTildeDirectoryCollision",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "~/../~/x"},
+					{Name: "b", Value: new("v"), FilePath: "~/x"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
+				name:    "RemovalWithTarget",
+				secrets: []codersdk.WorkspaceSecretInput{{Name: "missing-value", EnvName: "API_KEY"}},
+				field:   "secrets[0].value",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				_, err := client.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+					Transition: codersdk.WorkspaceTransitionStart,
+					Secrets:    tc.secrets,
+				})
+				var apiErr *codersdk.Error
+				require.ErrorAs(t, err, &apiErr)
+				require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+				require.Len(t, apiErr.Validations, 1)
+				require.Equal(t, tc.field, apiErr.Validations[0].Field)
+			})
+		}
+
+		t.Run("CreateWorkspace", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			_, err := client.CreateUserWorkspace(ctx, codersdk.Me, codersdk.CreateWorkspaceRequest{
+				TemplateID: template.ID,
+				Name:       "invalid-secrets",
+				Secrets:    []codersdk.WorkspaceSecretInput{{Name: "no-target", Value: new("v")}},
+			})
+			var apiErr *codersdk.Error
+			require.ErrorAs(t, err, &apiErr)
+			require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+			require.Len(t, apiErr.Validations, 1)
+			require.Equal(t, "secrets[0].env_name", apiErr.Validations[0].Field)
+			_, err = client.WorkspaceByOwnerAndName(ctx, codersdk.Me, "invalid-secrets", codersdk.WorkspaceOptions{})
+			require.ErrorAs(t, err, &apiErr)
+			require.Equal(t, http.StatusNotFound, apiErr.StatusCode(), "the workspace must not be created")
+		})
+
+		t.Run("CountLimit", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			secrets := make([]codersdk.WorkspaceSecretInput, 0, codersdk.MaxUserSecretsPerUserCount+1)
+			for i := range codersdk.MaxUserSecretsPerUserCount + 1 {
+				secrets = append(secrets, codersdk.WorkspaceSecretInput{
+					Name:    fmt.Sprintf("secret-%d", i),
+					Value:   new("v"),
+					EnvName: fmt.Sprintf("SECRET_%d", i),
+				})
+			}
+			_, err := client.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+				Transition: codersdk.WorkspaceTransitionStart,
+				Secrets:    secrets,
+			})
+			var apiErr *codersdk.Error
+			require.ErrorAs(t, err, &apiErr)
+			require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+			require.Contains(t, apiErr.Message, "exceeds a per-build limit")
+			//nolint:gocritic // Test-only read of every row's metadata.
+			history, err := db.GetWorkspaceSecretsHistory(dbauthz.AsWorkspaceSecretManager(ctx), database.GetWorkspaceSecretsHistoryParams{WorkspaceID: workspace.ID})
+			require.NoError(t, err)
+			require.Empty(t, history, "failed build must not persist any secret")
+		})
+	})
+
+	t.Run("RemovalRequiresUpdate", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		ownerClient, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+		sharedClient, sharedUser := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+		workspace := coderdtest.CreateWorkspace(t, ownerClient, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
+			req.Secrets = []codersdk.WorkspaceSecretInput{
+				{Name: "api-key", Value: new("v"), EnvName: "API_KEY"},
+			}
+		})
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, ownerClient, workspace.LatestBuild.ID)
+		require.NoError(t, ownerClient.UpdateWorkspaceACL(ctx, workspace.ID, codersdk.UpdateWorkspaceACL{
+			UserRoles: map[string]codersdk.WorkspaceRole{
+				sharedUser.ID.String(): codersdk.WorkspaceRoleUse,
+			},
+		}))
+
+		_, err := sharedClient.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+			Transition: codersdk.WorkspaceTransitionStop,
+			Secrets:    []codersdk.WorkspaceSecretInput{{Name: "api-key"}},
+		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+		require.Contains(t, apiErr.Message, `Not authorized to remove workspace secret "api-key"`)
+		require.Len(t, listSecrets(ctx, t, workspace.LatestBuild.ID), 1, "the secret must survive")
+
+		// A build without secrets needs no secret permission.
+		build, err := sharedClient.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+			Transition: codersdk.WorkspaceTransitionStop,
+		})
+		require.NoError(t, err)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, ownerClient, build.ID)
+		require.Len(t, listSecrets(ctx, t, build.ID), 1)
+	})
+
+	t.Run("DeleteClearsSecrets", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
+			req.Secrets = []codersdk.WorkspaceSecretInput{
+				{Name: "api-key", Value: new("v"), EnvName: "API_KEY"},
+			}
+		})
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+
+		build := coderdtest.CreateWorkspaceBuild(t, client, workspace, database.WorkspaceTransitionDelete)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build.ID)
+
+		require.Empty(t, listSecrets(ctx, t, build.ID), "a deleted workspace keeps no secret values")
+		cleared := clearedRows(ctx, t, workspace.ID)
+		require.Len(t, cleared[build.ID], 1, "the delete build's row is kept as history")
+	})
+}
+
+// TestWorkspaceSecretsClearedOnCompletion checks that the previous build's
+// secrets stay live until the new build's job completes, since the previous
+// build's agent can keep running until then.
+func TestWorkspaceSecretsClearedOnCompletion(t *testing.T) {
+	t.Parallel()
+
+	client, closeDaemon, api := coderdtest.NewWithAPI(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	user := coderdtest.CreateFirstUser(t, client)
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
+		req.Secrets = []codersdk.WorkspaceSecretInput{
+			{Name: "api-key", Value: new("first-value"), EnvName: "API_KEY"},
+		}
+	})
+	build1 := workspace.LatestBuild
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build1.ID)
+
+	live := func(buildID uuid.UUID) []database.WorkspaceSecret {
+		//nolint:gocritic // Only the workspace secret manager reads values.
+		rows, err := api.Database.ListActiveWorkspaceSecrets(dbauthz.AsWorkspaceSecretManager(ctx), buildID)
+		require.NoError(t, err)
+		return rows
+	}
+
+	// With no provisioner, the stop build stays pending and build 1's secret
+	// is still live alongside the carried-forward copy.
+	closeDaemon.Close()
+	build2 := coderdtest.CreateWorkspaceBuild(t, client, workspace, database.WorkspaceTransitionStop)
+	require.Len(t, live(build1.ID), 1, "the previous build's secret is live while the new build is pending")
+	require.Len(t, live(build2.ID), 1)
+
+	coderdtest.NewProvisionerDaemon(t, api)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build2.ID)
+	require.Empty(t, live(build1.ID), "the previous build's secret is cleared once the new build completes")
+	require.Len(t, live(build2.ID), 1)
+}
+
+func TestWorkspaceBuildSecretsFilePathBlocked(t *testing.T) {
+	t.Parallel()
+
+	dv := coderdtest.DeploymentValues(t, func(dv *codersdk.DeploymentValues) {
+		dv.DisableUserSecretFilePath = true
+	})
+	db, ps := dbtestutil.NewDB(t)
+	client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: ps, DeploymentValues: dv})
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The API rejects file paths under this policy, so seed rows that were
+	// written before it was enabled.
+	ws := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: owner.OrganizationID,
+		OwnerID:        owner.UserID,
+	}).Do()
+	userSecret := dbgen.UserSecret(t, db, database.UserSecret{
+		UserID: owner.UserID, EnvName: "TOKEN", FilePath: "~/.token",
+	})
+	buildEnv := dbgen.WorkspaceSecret(t, db, database.WorkspaceSecret{
+		WorkspaceID: ws.Workspace.ID, WorkspaceBuildID: ws.Build.ID, Name: "build-env", EnvName: "TOKEN",
+	})
+	buildFile := dbgen.WorkspaceSecret(t, db, database.WorkspaceSecret{
+		WorkspaceID: ws.Workspace.ID, WorkspaceBuildID: ws.Build.ID, Name: "build-file", EnvName: "OTHER", FilePath: "~/.token",
+	})
+
+	secrets, err := client.WorkspaceBuildSecrets(ctx, ws.Build.ID)
+	require.NoError(t, err)
+	byID := make(map[uuid.UUID]codersdk.WorkspaceSecret, len(secrets))
+	for _, s := range secrets {
+		byID[s.ID] = s
+	}
+	require.Len(t, byID, 2)
+	require.Equal(t, &userSecret.ID, byID[buildEnv.ID].EnvReplaces, "env targets are still delivered")
+	require.Nil(t, byID[buildFile.ID].FileReplaces, "no file is delivered, so none is replaced")
+
+	// A build ID that is not a UUID is rejected.
+	res, err := client.Request(ctx, http.MethodGet, "/api/v2/workspacebuilds/not-a-uuid/secrets", nil)
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Equal(t, http.StatusBadRequest, res.StatusCode)
+}
+
+func TestWorkspaceSecretsAudit(t *testing.T) {
+	t.Parallel()
+
+	auditor := audit.NewMock()
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true, Auditor: auditor})
+	user := coderdtest.CreateFirstUser(t, client)
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// buildSecrets returns the secrets listed on the audit entry for a build.
+	// The entry is written after the job completes, so wait for it.
+	buildSecrets := func(t *testing.T, buildID uuid.UUID) []audit.WorkspaceBuildSecret {
+		t.Helper()
+		var entry database.AuditLog
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			for _, log := range auditor.AuditLogs() {
+				if log.ResourceType == database.ResourceTypeWorkspaceBuild && log.ResourceID == buildID {
+					entry = log
+					return true
+				}
+			}
+			return false
+		}, testutil.IntervalFast, "audit entry for build %s", buildID)
+		require.NotContains(t, string(entry.AdditionalFields), "secret-value", "values must never be audited")
+		var fields audit.AdditionalFields
+		require.NoError(t, json.Unmarshal(entry.AdditionalFields, &fields))
+		return fields.WorkspaceSecrets
+	}
+
+	workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
+		req.Secrets = []codersdk.WorkspaceSecretInput{
+			{Name: "api-key", Value: new("secret-value"), EnvName: "API_KEY"},
+			{Name: "cert", Value: new("secret-value"), FilePath: "/home/coder/.cert"},
+			{Name: "one-shot", Value: new("secret-value"), EnvName: "ONE_SHOT", Ephemeral: true},
+		}
+	})
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+	require.ElementsMatch(t, []audit.WorkspaceBuildSecret{
+		{Name: "api-key", EnvName: "API_KEY", Source: database.WorkspaceSecretSourceRequest},
+		{Name: "cert", FilePath: "/home/coder/.cert", Source: database.WorkspaceSecretSourceRequest},
+		{Name: "one-shot", EnvName: "ONE_SHOT", Ephemeral: true, Source: database.WorkspaceSecretSourceRequest},
+	}, buildSecrets(t, workspace.LatestBuild.ID))
+
+	// The entry lists the build's full set. Removed secrets are absent, and so
+	// is the ephemeral secret, which the previous entry marked as such.
+	build, err := client.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+		Transition: codersdk.WorkspaceTransitionStop,
+		Secrets: []codersdk.WorkspaceSecretInput{
+			{Name: "cert"},
+			{Name: "token", Value: new("secret-value"), EnvName: "TOKEN"},
+		},
+	})
+	require.NoError(t, err)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build.ID)
+	require.ElementsMatch(t, []audit.WorkspaceBuildSecret{
+		{Name: "api-key", EnvName: "API_KEY", Source: database.WorkspaceSecretSourceCarryForward},
+		{Name: "token", EnvName: "TOKEN", Source: database.WorkspaceSecretSourceRequest},
+	}, buildSecrets(t, build.ID))
 }

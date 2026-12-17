@@ -50,15 +50,21 @@ curl -X GET http://coder-server:8080/api/v2/chats \
 
 `GET /api/v2/chats`
 
+Lists chats, ordering pinned chats first and the rest by most recent update.
+By default it returns only the non-archived chats you own, so use `q` to include archived chats or chats shared with you, for example `source:shared_with_me`.
+It returns up to 50 chats unless you set `limit`, and each result is a root chat with its sub-agent chats in `children`.
+
 ### Parameters
 
-| Name       | In    | Type          | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-|------------|-------|---------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `q`        | query | string        | false    | Search query. Supports `title:<substring>` (case-insensitive, quote multi-word values), `archived:bool`, `has_unread:bool`, `pr_status:<draft\|open\|merged\|closed>` as repeated or comma-separated values, `source:<created_by_me\|shared_with_me>`, `diff_url:<url>` (quote values containing colons), `pr:<number>` (exact PR number match), `repo:<owner/repo>` (case-insensitive substring match against git remote origin or URL), `pr_title:<text>` (case-insensitive PR title substring), `search:<text>` (full-text search across chat titles, PR titles, PR numbers, and message bodies; message bodies match English word stems, e.g. `refactor` matches `refactoring`, and ignore English stopwords; titles and PR titles match whole words case-insensitively without stemming; quote multi-word values; cannot be combined with title, pr_title, or pr; a value that tokenizes to no searchable words, e.g. punctuation only, returns an empty list). Bare terms are not supported; use `title:<value>` or `search:<value>`. |
-| `label`    | query | array[string] | false    | Filter by label as key:value. Repeat for multiple (AND logic).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `after_id` | query | string(uuid)  | false    | After ID                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `limit`    | query | integer       | false    | Page limit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `offset`   | query | integer       | false    | Page offset                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Name                        | In    | Type          | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+|-----------------------------|-------|---------------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `q`                         | query | string        | false    | Search query. Supports `title:<substring>` (case-insensitive, quote multi-word values), `archived:bool`, `has_unread:bool`, `status:<waiting\|running\|error\|requires_action\|interrupting\|paused>` (chat status, repeated or comma-separated), `pr_status:<draft\|open\|merged\|closed\|none>` (none matches chats with no pull request) as repeated or comma-separated values, `source:<created_by_me\|shared_with_me>`, `diff_url:<url>` (quote values containing colons), `pr:<number>` (exact PR number match), `repo:<owner/repo>` (case-insensitive substring match against git remote origin or URL), `pr_title:<text>` (case-insensitive PR title substring), `search:<text>` (full-text search across chat titles, PR titles, PR numbers, and message bodies; message bodies match English word stems, e.g. `refactor` matches `refactoring`, and ignore English stopwords; titles and PR titles match whole words case-insensitively without stemming; quote multi-word values; cannot be combined with title, pr_title, or pr; a value that tokenizes to no searchable words, e.g. punctuation only, returns an empty list). Bare terms are not supported; use `title:<value>` or `search:<value>`. |
+| `label`                     | query | array[string] | false    | Filter by label as key:value. Repeat for multiple (AND logic).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `after_id`                  | query | string(uuid)  | false    | ID of the last result on the previous page. Returns the results after it, which pages faster than `offset`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `limit`                     | query | integer       | false    | Maximum number of results to return. The default is `50`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `offset`                    | query | integer       | false    | Number of results to skip, for paging through results with `limit`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `project_id`                | query | string(uuid)  | false    | Only chats in this project.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `exclude_own_project_chats` | query | boolean       | false    | Leave out the caller's own unpinned chats in projects the caller can use. Project pins do not change the result.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Example responses
 
@@ -69,6 +75,7 @@ curl -X GET http://coder-server:8080/api/v2/chats \
   {
     "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
     "archived": true,
+    "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
     "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
     "children": [
       {}
@@ -86,6 +93,7 @@ curl -X GET http://coder-server:8080/api/v2/chats \
           "skill_description": "string",
           "skill_name": "string",
           "source": "string",
+          "source_path": "string",
           "status": "ok",
           "tools": [
             {
@@ -108,16 +116,43 @@ curl -X GET http://coder-server:8080/api/v2/chats \
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "commits": 0,
       "deletions": 0,
+      "git_branch": "string",
       "head_branch": "string",
       "pr_number": 0,
       "pull_request_draft": true,
       "pull_request_state": "string",
       "pull_request_title": "string",
       "refreshed_at": "2019-08-24T14:15:22Z",
+      "remote_origin": "string",
       "reviewer_count": 0,
       "stale_at": "2019-08-24T14:15:22Z",
       "url": "string"
     },
+    "diff_statuses": [
+      {
+        "additions": 0,
+        "approved": true,
+        "author_avatar_url": "string",
+        "author_login": "string",
+        "base_branch": "string",
+        "changed_files": 0,
+        "changes_requested": true,
+        "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+        "commits": 0,
+        "deletions": 0,
+        "git_branch": "string",
+        "head_branch": "string",
+        "pr_number": 0,
+        "pull_request_draft": true,
+        "pull_request_state": "string",
+        "pull_request_title": "string",
+        "refreshed_at": "2019-08-24T14:15:22Z",
+        "remote_origin": "string",
+        "reviewer_count": 0,
+        "stale_at": "2019-08-24T14:15:22Z",
+        "url": "string"
+      }
+    ],
     "files": [
       {
         "created_at": "2019-08-24T14:15:22Z",
@@ -131,6 +166,24 @@ curl -X GET http://coder-server:8080/api/v2/chats \
     ],
     "has_unread": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "inline_mcp_servers": [
+      {
+        "allow_in_subagents": true,
+        "created_at": "2019-08-24T14:15:22Z",
+        "forward_coder_headers": true,
+        "has_custom_headers": true,
+        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "slug": "string",
+        "tool_allow_list": [
+          "string"
+        ],
+        "tool_deny_list": [
+          "string"
+        ],
+        "updated_at": "2019-08-24T14:15:22Z",
+        "url": "string"
+      }
+    ],
     "labels": {
       "property1": "string",
       "property2": "string"
@@ -156,12 +209,15 @@ curl -X GET http://coder-server:8080/api/v2/chats \
     "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
     "pin_order": 0,
     "plan_mode": "plan",
+    "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
     "queued_for_capacity": true,
     "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
     "shared": true,
     "status": "waiting",
     "summary": "string",
     "title": "string",
+    "title_source": "fallback",
+    "title_updated_at": "2019-08-24T14:15:22Z",
     "updated_at": "2019-08-24T14:15:22Z",
     "warnings": [
       "string"
@@ -181,98 +237,139 @@ curl -X GET http://coder-server:8080/api/v2/chats \
 
 Status Code **200**
 
-| Name                      | Type                                                                               | Required | Restrictions | Description                                                                                                                                                                                                                                                                |
-|---------------------------|------------------------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `[array item]`            | array                                                                              | false    |              |                                                                                                                                                                                                                                                                            |
-| `» agent_id`              | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» archived`              | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `» build_id`              | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» children`              | [codersdk.Chat](schemas.md#codersdkchat)                                           | false    |              | Children holds child (subagent) chats nested under this root chat. Always initialized to an empty slice so the JSON field is present as []. Child chats cannot create their own subagents, so nesting depth is capped at 1 and this slice is always empty for child chats. |
-| `» client_type`           | [codersdk.ChatClientType](schemas.md#codersdkchatclienttype)                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» context`               | [codersdk.ChatContext](schemas.md#codersdkchatcontext)                             | false    |              | Context reports the chat's pinned workspace-context state and whether it has drifted from the agent's latest pushed snapshot. Nil when the chat has no pinned context yet.                                                                                                 |
-| `»» dirty`                | boolean                                                                            | false    |              | Dirty is true when the agent's latest snapshot hash differs from the chat's pinned hash.                                                                                                                                                                                   |
-| `»» dirty_since`          | string(date-time)                                                                  | false    |              | Dirty since is when drift was first detected; nil when not dirty.                                                                                                                                                                                                          |
-| `»» error`                | string                                                                             | false    |              | Error is the snapshot-level error copied from the pinned snapshot (empty when healthy).                                                                                                                                                                                    |
-| `»» resources`            | array                                                                              | false    |              | Resources is the chat's pinned context (instruction files and skills) the prompt is built from, metadata only (no bodies). It is populated only on the single-chat GET response; list and watch payloads leave it nil to stay lightweight.                                 |
-| `»»» error`               | string                                                                             | false    |              | Error explains a non-ok Status; empty when healthy. May also carry a non-fatal warning when Status is ok.                                                                                                                                                                  |
-| `»»» kind`                | [codersdk.ChatContextResourceKind](schemas.md#codersdkchatcontextresourcekind)     | false    |              |                                                                                                                                                                                                                                                                            |
-| `»»» size_bytes`          | integer                                                                            | false    |              | Size bytes is the original payload size in bytes.                                                                                                                                                                                                                          |
-| `»»» skill_description`   | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»»» skill_name`          | string                                                                             | false    |              | Skill name and SkillDescription are populated only for skill kinds.                                                                                                                                                                                                        |
-| `»»» source`              | string                                                                             | false    |              | Source is the resource locator: the canonical file path for an instruction file, the skill directory for a skill, the file path for an MCP config, or the server name for an MCP server.                                                                                   |
-| `»»» status`              | [codersdk.ChatContextResourceStatus](schemas.md#codersdkchatcontextresourcestatus) | false    |              | Status is the resource's health. Non-ok resources (invalid, unreadable, oversize, excluded) are still reported so the UI can surface why a resource was dropped from the prompt instead of silently omitting it; their body-specific fields (skill name, tools) are empty. |
-| `»»» tools`               | array                                                                              | false    |              | Tools lists the tools exposed by an MCP server. Populated only for the mcp_server kind; nil otherwise.                                                                                                                                                                     |
-| `»»»» description`        | string                                                                             | false    |              | Description is the tool's human-readable summary; may be empty.                                                                                                                                                                                                            |
-| `»»»» name`               | string                                                                             | false    |              | Name is the tool name with the `<server>__` prefix the agent adds stripped, so it reads as the server exposes it.                                                                                                                                                          |
-| `» created_at`            | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                            |
-| `» diff_status`           | [codersdk.ChatDiffStatus](schemas.md#codersdkchatdiffstatus)                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» additions`            | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» approved`             | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» author_avatar_url`    | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» author_login`         | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» base_branch`          | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» changed_files`        | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» changes_requested`    | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» chat_id`              | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» commits`              | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» deletions`            | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» head_branch`          | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» pr_number`            | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» pull_request_draft`   | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» pull_request_state`   | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» pull_request_title`   | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» refreshed_at`         | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» reviewer_count`       | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» stale_at`             | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» url`                  | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `» files`                 | array                                                                              | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» created_at`           | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» id`                   | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» mime_type`            | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» name`                 | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» organization_id`      | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» owner_id`             | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» size_bytes`           | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `» has_unread`            | boolean                                                                            | false    |              | Has unread is true when assistant messages exist beyond the owner's read cursor, which updates on stream connect and disconnect.                                                                                                                                           |
-| `» id`                    | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» labels`                | object                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» [any property]`       | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `» last_error`            | [codersdk.ChatError](schemas.md#codersdkchaterror)                                 | false    |              |                                                                                                                                                                                                                                                                            |
-| `»» detail`               | string                                                                             | false    |              | Detail is optional provider-specific context shown alongside the normalized error message when available.                                                                                                                                                                  |
-| `»» kind`                 | [codersdk.ChatErrorKind](schemas.md#codersdkchaterrorkind)                         | false    |              | Kind classifies the error for consistent client rendering.                                                                                                                                                                                                                 |
-| `»» message`              | string                                                                             | false    |              | Message is the normalized, user-facing error message.                                                                                                                                                                                                                      |
-| `»» provider`             | string                                                                             | false    |              | Provider identifies the upstream model provider when known.                                                                                                                                                                                                                |
-| `»» retryable`            | boolean                                                                            | false    |              | Retryable reports whether the underlying error is transient.                                                                                                                                                                                                               |
-| `»» status_code`          | integer                                                                            | false    |              | Status code is the best-effort upstream HTTP status code.                                                                                                                                                                                                                  |
-| `» last_model_config_id`  | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» last_reasoning_effort` | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `» last_turn_summary`     | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `» mcp_server_ids`        | array                                                                              | false    |              |                                                                                                                                                                                                                                                                            |
-| `» organization_id`       | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» owner_id`              | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» owner_name`            | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `» owner_username`        | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `» parent_chat_id`        | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» pin_order`             | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
-| `» plan_mode`             | [codersdk.ChatPlanMode](schemas.md#codersdkchatplanmode)                           | false    |              |                                                                                                                                                                                                                                                                            |
-| `» queued_for_capacity`   | boolean                                                                            | false    |              | Queued for capacity reports that the chat is waiting for a concurrent agent slot. Single-chat reads derive it; list responses leave it false.                                                                                                                              |
-| `» root_chat_id`          | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
-| `» shared`                | boolean                                                                            | false    |              | Shared is true when this chat's root chat has explicit user or group ACL entries.                                                                                                                                                                                          |
-| `» status`                | [codersdk.ChatStatus](schemas.md#codersdkchatstatus)                               | false    |              |                                                                                                                                                                                                                                                                            |
-| `» summary`               | string                                                                             | false    |              | Summary is the persisted whole-chat summary, generated in the background. It is nil until the first summary has been produced.                                                                                                                                             |
-| `» title`                 | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
-| `» updated_at`            | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                            |
-| `» warnings`              | array                                                                              | false    |              |                                                                                                                                                                                                                                                                            |
-| `» workspace_id`          | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
+| Name                       | Type                                                                               | Required | Restrictions | Description                                                                                                                                                                                                                                                       |
+|----------------------------|------------------------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `[array item]`             | array                                                                              | false    |              |                                                                                                                                                                                                                                                                   |
+| `» agent_id`               | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» archived`               | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `» automation_id`          | string(uuid)                                                                       | false    |              | Automation ID is the chat automation whose run created this chat.                                                                                                                                                                                                 |
+| `» build_id`               | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» children`               | [codersdk.Chat](schemas.md#codersdkchat)                                           | false    |              | Holds child (subagent) chats nested under this root chat. Always initialized to an empty slice so the JSON field is present as []. Child chats cannot create their own subagents, so nesting depth is capped at 1 and this slice is always empty for child chats. |
+| `» client_type`            | [codersdk.ChatClientType](schemas.md#codersdkchatclienttype)                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» context`                | [codersdk.ChatContext](schemas.md#codersdkchatcontext)                             | false    |              | Reports the chat's pinned workspace-context state and whether it has drifted from the agent's latest pushed snapshot. Nil when the chat has no pinned context yet.                                                                                                |
+| `»» dirty`                 | boolean                                                                            | false    |              | True when the agent's latest snapshot hash differs from the chat's pinned hash.                                                                                                                                                                                   |
+| `»» dirty_since`           | string(date-time)                                                                  | false    |              | When drift was first detected, or nil when not dirty.                                                                                                                                                                                                             |
+| `»» error`                 | string                                                                             | false    |              | The snapshot-level error copied from the pinned snapshot, or empty when healthy.                                                                                                                                                                                  |
+| `»» resources`             | array                                                                              | false    |              | The chat's pinned workspace-context inventory, metadata only (no bodies). It is populated only on the single-chat GET response. List and watch payloads leave it nil to stay lightweight.                                                                         |
+| `»»» error`                | string                                                                             | false    |              | Explains a non-ok `status`. Empty when healthy. May also carry a non-fatal warning when `status` is ok.                                                                                                                                                           |
+| `»»» kind`                 | [codersdk.ChatContextResourceKind](schemas.md#codersdkchatcontextresourcekind)     | false    |              |                                                                                                                                                                                                                                                                   |
+| `»»» size_bytes`           | integer                                                                            | false    |              | The original payload size in bytes.                                                                                                                                                                                                                               |
+| `»»» skill_description`    | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»»» skill_name`           | string                                                                             | false    |              | Populated only for skill kinds, as is `skill_description`.                                                                                                                                                                                                        |
+| `»»» source`               | string                                                                             | false    |              | The resource locator: the canonical file path for an instruction file, the skill directory for a skill, the file path for an MCP config, the server name for an MCP server, or an ACP harness slug.                                                               |
+| `»»» source_path`          | string                                                                             | false    |              | The configuration directory for an ACP harness.                                                                                                                                                                                                                   |
+| `»»» status`               | [codersdk.ChatContextResourceStatus](schemas.md#codersdkchatcontextresourcestatus) | false    |              | The resource's health. Non-ok resources (invalid, unreadable, oversize, excluded) are still reported so the UI can surface why a resource was dropped from the prompt instead of silently omitting it. Their body-specific fields (skill name, tools) are empty.  |
+| `»»» tools`                | array                                                                              | false    |              | Lists the tools exposed by an MCP server. Populated only for the mcp_server kind. Nil otherwise.                                                                                                                                                                  |
+| `»»»» description`         | string                                                                             | false    |              | The tool's human-readable summary, which may be empty.                                                                                                                                                                                                            |
+| `»»»» name`                | string                                                                             | false    |              | The tool name with the `<server>__` prefix the agent adds stripped, so it reads as the server exposes it.                                                                                                                                                         |
+| `» created_at`             | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `» diff_status`            | [codersdk.ChatDiffStatus](schemas.md#codersdkchatdiffstatus)                       | false    |              | The primary pull request. It is the ref with the most recent git report.                                                                                                                                                                                          |
+| `»» additions`             | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» approved`              | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» author_avatar_url`     | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» author_login`          | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» base_branch`           | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» changed_files`         | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» changes_requested`     | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» chat_id`               | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» commits`               | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» deletions`             | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» git_branch`            | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» head_branch`           | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» pr_number`             | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» pull_request_draft`    | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» pull_request_state`    | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» pull_request_title`    | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» refreshed_at`          | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» remote_origin`         | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» reviewer_count`        | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» stale_at`              | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» url`                   | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `» diff_statuses`          | array                                                                              | false    |              | Lists every ref the chat tracks. The order is stable and follows the first report of each ref. `diff_status` marks the primary.                                                                                                                                   |
+| `»» additions`             | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» approved`              | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» author_avatar_url`     | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» author_login`          | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» base_branch`           | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» changed_files`         | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» changes_requested`     | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» chat_id`               | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» commits`               | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» deletions`             | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» git_branch`            | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» head_branch`           | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» pr_number`             | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» pull_request_draft`    | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» pull_request_state`    | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» pull_request_title`    | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» refreshed_at`          | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» remote_origin`         | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» reviewer_count`        | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» stale_at`              | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» url`                   | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `» files`                  | array                                                                              | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» created_at`            | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» id`                    | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» mime_type`             | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» name`                  | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» organization_id`       | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» owner_id`              | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» size_bytes`            | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `» has_unread`             | boolean                                                                            | false    |              | True when assistant messages exist beyond the owner's read cursor, which updates on stream connect and disconnect and via UpdateChatRequest.Read.                                                                                                                 |
+| `» id`                     | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» inline_mcp_servers`     | array                                                                              | false    |              | Lists the inline MCP servers declared on the chat, without headers. Only the single-chat GET sets it. Experimental.                                                                                                                                               |
+| `»» allow_in_subagents`    | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» created_at`            | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» forward_coder_headers` | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» has_custom_headers`    | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» id`                    | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» slug`                  | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» tool_allow_list`       | array                                                                              | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» tool_deny_list`        | array                                                                              | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» updated_at`            | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» url`                   | string                                                                             | false    |              | Empty unless the chat owner makes the request.                                                                                                                                                                                                                    |
+| `» labels`                 | object                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» [any property]`        | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `» last_error`             | [codersdk.ChatError](schemas.md#codersdkchaterror)                                 | false    |              |                                                                                                                                                                                                                                                                   |
+| `»» detail`                | string                                                                             | false    |              | Optional provider-specific context shown alongside the normalized error message when available.                                                                                                                                                                   |
+| `»» kind`                  | [codersdk.ChatErrorKind](schemas.md#codersdkchaterrorkind)                         | false    |              | Classifies the error for consistent client rendering.                                                                                                                                                                                                             |
+| `»» message`               | string                                                                             | false    |              | The normalized, user-facing error message.                                                                                                                                                                                                                        |
+| `»» provider`              | string                                                                             | false    |              | Identifies the upstream model provider when known.                                                                                                                                                                                                                |
+| `»» retryable`             | boolean                                                                            | false    |              | Whether the underlying error is transient.                                                                                                                                                                                                                        |
+| `»» status_code`           | integer                                                                            | false    |              | The best-effort upstream HTTP status code.                                                                                                                                                                                                                        |
+| `» last_model_config_id`   | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» last_reasoning_effort`  | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `» last_turn_summary`      | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `» mcp_server_ids`         | array                                                                              | false    |              |                                                                                                                                                                                                                                                                   |
+| `» organization_id`        | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» owner_id`               | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» owner_name`             | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `» owner_username`         | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `» parent_chat_id`         | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» pin_order`              | integer                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `» plan_mode`              | [codersdk.ChatPlanMode](schemas.md#codersdkchatplanmode)                           | false    |              |                                                                                                                                                                                                                                                                   |
+| `» project_id`             | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» queued_for_capacity`    | boolean                                                                            | false    |              | Reports that the chat is waiting for a concurrent agent slot. Single-chat reads derive it, and list responses leave it false.                                                                                                                                     |
+| `» root_chat_id`           | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
+| `» shared`                 | boolean                                                                            | false    |              | True when this chat's root chat has explicit user or group ACL entries.                                                                                                                                                                                           |
+| `» status`                 | [codersdk.ChatStatus](schemas.md#codersdkchatstatus)                               | false    |              |                                                                                                                                                                                                                                                                   |
+| `» summary`                | string                                                                             | false    |              | The persisted whole-chat summary, generated in the background. It is nil until the first summary has been produced.                                                                                                                                               |
+| `» title`                  | string                                                                             | false    |              |                                                                                                                                                                                                                                                                   |
+| `» title_source`           | [codersdk.ChatTitleSource](schemas.md#codersdkchattitlesource)                     | false    |              | Where `title` came from. A title write applies only when the current source ranks the same as or lower than the incoming one, in the order fallback, generated, user.                                                                                             |
+| `» title_updated_at`       | string(date-time)                                                                  | false    |              | Orders title changes. Title writes do not change `updated_at`.                                                                                                                                                                                                    |
+| `» updated_at`             | string(date-time)                                                                  | false    |              |                                                                                                                                                                                                                                                                   |
+| `» warnings`               | array                                                                              | false    |              |                                                                                                                                                                                                                                                                   |
+| `» workspace_id`           | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
 
 #### Enumerated Values
 
-| Property      | Value(s)                                                                                                                                                                                                                                                          |
-|---------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `client_type` | `api`, `ui`                                                                                                                                                                                                                                                       |
-| `kind`        | `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `instruction_file`, `mcp_config`, `mcp_server`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `skill`, `stream_silence_timeout`, `timeout`, `usage_limit` |
-| `status`      | `error`, `excluded`, `interrupting`, `invalid`, `ok`, `oversize`, `requires_action`, `running`, `unreadable`, `waiting`                                                                                                                                           |
-| `plan_mode`   | `plan`                                                                                                                                                                                                                                                            |
+| Property       | Value(s)                                                                                                                                                                                                                                                                         |
+|----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `client_type`  | `api`, `ui`                                                                                                                                                                                                                                                                      |
+| `kind`         | `acp_harness`, `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `instruction_file`, `mcp_config`, `mcp_server`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `skill`, `stream_silence_timeout`, `timeout`, `usage_limit` |
+| `status`       | `error`, `excluded`, `interrupting`, `invalid`, `ok`, `oversize`, `paused`, `requires_action`, `running`, `unreadable`, `waiting`                                                                                                                                                |
+| `plan_mode`    | `plan`                                                                                                                                                                                                                                                                           |
+| `title_source` | `fallback`, `generated`, `user`                                                                                                                                                                                                                                                  |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -290,6 +387,10 @@ curl -X POST http://coder-server:8080/api/v2/chats \
 
 `POST /api/v2/chats`
 
+Creates a chat in an organization, and starts generating a reply when you include initial `content`.
+Requires permission to create chats in the organization.
+Set `organization_id`, which is required, and optionally `workspace_id`, `model_config_id`, or `project_id`. Setting `owner_id` to create a chat for another user requires permission to create API keys for that user, and `inline_mcp_servers` requires the `chat-inline-mcp-servers` experiment.
+
 > Body parameter
 
 ```json
@@ -301,9 +402,34 @@ curl -X POST http://coder-server:8080/api/v2/chats \
       "end_line": 0,
       "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
       "file_name": "string",
+      "skill_name": "string",
+      "skill_source": "personal",
       "start_line": 0,
       "text": "string",
-      "type": "text"
+      "type": "text",
+      "workspace_file_media_type": "string",
+      "workspace_file_name": "string",
+      "workspace_file_path": "string",
+      "workspace_file_size": 0,
+      "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
+    }
+  ],
+  "inline_mcp_servers": [
+    {
+      "allow_in_subagents": true,
+      "forward_coder_headers": true,
+      "headers": {
+        "property1": "string",
+        "property2": "string"
+      },
+      "slug": "string",
+      "tool_allow_list": [
+        "string"
+      ],
+      "tool_deny_list": [
+        "string"
+      ],
+      "url": "string"
     }
   ],
   "labels": {
@@ -315,15 +441,16 @@ curl -X POST http://coder-server:8080/api/v2/chats \
   ],
   "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
   "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "owner_id": "8826ee2e-7933-4665-aef2-2393f84a0d05",
   "plan_mode": "plan",
+  "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
   "reasoning_effort": "string",
   "system_prompt": "string",
+  "title": "string",
   "unsafe_dynamic_tools": [
     {
       "description": "string",
-      "input_schema": [
-        0
-      ],
+      "input_schema": {},
       "name": "string"
     }
   ],
@@ -333,9 +460,9 @@ curl -X POST http://coder-server:8080/api/v2/chats \
 
 ### Parameters
 
-| Name   | In   | Type                                                               | Required | Description         |
-|--------|------|--------------------------------------------------------------------|----------|---------------------|
-| `body` | body | [codersdk.CreateChatRequest](schemas.md#codersdkcreatechatrequest) | true     | Create chat request |
+| Name   | In   | Type                                                               | Required | Description                                    |
+|--------|------|--------------------------------------------------------------------|----------|------------------------------------------------|
+| `body` | body | [codersdk.CreateChatRequest](schemas.md#codersdkcreatechatrequest) | true     | Chat to create. `organization_id` is required. |
 
 ### Example responses
 
@@ -345,11 +472,13 @@ curl -X POST http://coder-server:8080/api/v2/chats \
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -365,6 +494,7 @@ curl -X POST http://coder-server:8080/api/v2/chats \
             "skill_description": "string",
             "skill_name": "string",
             "source": "string",
+            "source_path": "string",
             "status": "ok",
             "tools": [
               {
@@ -387,16 +517,43 @@ curl -X POST http://coder-server:8080/api/v2/chats \
         "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
         "commits": 0,
         "deletions": 0,
+        "git_branch": "string",
         "head_branch": "string",
         "pr_number": 0,
         "pull_request_draft": true,
         "pull_request_state": "string",
         "pull_request_title": "string",
         "refreshed_at": "2019-08-24T14:15:22Z",
+        "remote_origin": "string",
         "reviewer_count": 0,
         "stale_at": "2019-08-24T14:15:22Z",
         "url": "string"
       },
+      "diff_statuses": [
+        {
+          "additions": 0,
+          "approved": true,
+          "author_avatar_url": "string",
+          "author_login": "string",
+          "base_branch": "string",
+          "changed_files": 0,
+          "changes_requested": true,
+          "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+          "commits": 0,
+          "deletions": 0,
+          "git_branch": "string",
+          "head_branch": "string",
+          "pr_number": 0,
+          "pull_request_draft": true,
+          "pull_request_state": "string",
+          "pull_request_title": "string",
+          "refreshed_at": "2019-08-24T14:15:22Z",
+          "remote_origin": "string",
+          "reviewer_count": 0,
+          "stale_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "files": [
         {
           "created_at": "2019-08-24T14:15:22Z",
@@ -410,6 +567,24 @@ curl -X POST http://coder-server:8080/api/v2/chats \
       ],
       "has_unread": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "inline_mcp_servers": [
+        {
+          "allow_in_subagents": true,
+          "created_at": "2019-08-24T14:15:22Z",
+          "forward_coder_headers": true,
+          "has_custom_headers": true,
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "slug": "string",
+          "tool_allow_list": [
+            "string"
+          ],
+          "tool_deny_list": [
+            "string"
+          ],
+          "updated_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "labels": {
         "property1": "string",
         "property2": "string"
@@ -435,12 +610,15 @@ curl -X POST http://coder-server:8080/api/v2/chats \
       "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
       "pin_order": 0,
       "plan_mode": "plan",
+      "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
       "queued_for_capacity": true,
       "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
       "shared": true,
       "status": "waiting",
       "summary": "string",
       "title": "string",
+      "title_source": "fallback",
+      "title_updated_at": "2019-08-24T14:15:22Z",
       "updated_at": "2019-08-24T14:15:22Z",
       "warnings": [
         "string"
@@ -461,6 +639,7 @@ curl -X POST http://coder-server:8080/api/v2/chats \
         "skill_description": "string",
         "skill_name": "string",
         "source": "string",
+        "source_path": "string",
         "status": "ok",
         "tools": [
           {
@@ -483,16 +662,43 @@ curl -X POST http://coder-server:8080/api/v2/chats \
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "commits": 0,
     "deletions": 0,
+    "git_branch": "string",
     "head_branch": "string",
     "pr_number": 0,
     "pull_request_draft": true,
     "pull_request_state": "string",
     "pull_request_title": "string",
     "refreshed_at": "2019-08-24T14:15:22Z",
+    "remote_origin": "string",
     "reviewer_count": 0,
     "stale_at": "2019-08-24T14:15:22Z",
     "url": "string"
   },
+  "diff_statuses": [
+    {
+      "additions": 0,
+      "approved": true,
+      "author_avatar_url": "string",
+      "author_login": "string",
+      "base_branch": "string",
+      "changed_files": 0,
+      "changes_requested": true,
+      "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+      "commits": 0,
+      "deletions": 0,
+      "git_branch": "string",
+      "head_branch": "string",
+      "pr_number": 0,
+      "pull_request_draft": true,
+      "pull_request_state": "string",
+      "pull_request_title": "string",
+      "refreshed_at": "2019-08-24T14:15:22Z",
+      "remote_origin": "string",
+      "reviewer_count": 0,
+      "stale_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "files": [
     {
       "created_at": "2019-08-24T14:15:22Z",
@@ -506,6 +712,24 @@ curl -X POST http://coder-server:8080/api/v2/chats \
   ],
   "has_unread": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "inline_mcp_servers": [
+    {
+      "allow_in_subagents": true,
+      "created_at": "2019-08-24T14:15:22Z",
+      "forward_coder_headers": true,
+      "has_custom_headers": true,
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "slug": "string",
+      "tool_allow_list": [
+        "string"
+      ],
+      "tool_deny_list": [
+        "string"
+      ],
+      "updated_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "labels": {
     "property1": "string",
     "property2": "string"
@@ -531,12 +755,15 @@ curl -X POST http://coder-server:8080/api/v2/chats \
   "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
   "pin_order": 0,
   "plan_mode": "plan",
+  "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
   "queued_for_capacity": true,
   "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
   "shared": true,
   "status": "waiting",
   "summary": "string",
   "title": "string",
+  "title_source": "fallback",
+  "title_updated_at": "2019-08-24T14:15:22Z",
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "string"
@@ -550,6 +777,7 @@ curl -X POST http://coder-server:8080/api/v2/chats \
 | Status | Meaning                                                                 | Description                  | Schema                                           |
 |--------|-------------------------------------------------------------------------|------------------------------|--------------------------------------------------|
 | 201    | [Created](https://tools.ietf.org/html/rfc7231#section-6.3.2)            | Created                      | [codersdk.Chat](schemas.md#codersdkchat)         |
+| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)        | Bad Request                  | [codersdk.Response](schemas.md#codersdkresponse) |
 | 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11) | Request body exceeds 256 KiB | [codersdk.Response](schemas.md#codersdkresponse) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
@@ -567,11 +795,14 @@ curl -X GET http://coder-server:8080/api/v2/chats/by-workspace \
 
 `GET /api/v2/chats/by-workspace`
 
+Returns the most recently updated non-archived chat ID for each workspace in `workspace_ids`, as an object keyed by workspace ID.
+Use it to find the chat that belongs to each workspace in a list. Workspaces with no chat you can read are left out.
+
 ### Parameters
 
-| Name            | In    | Type   | Required | Description                   |
-|-----------------|-------|--------|----------|-------------------------------|
-| `workspace_ids` | query | string | false    | Comma-separated workspace IDs |
+| Name            | In    | Type   | Required | Description                                                                      |
+|-----------------|-------|--------|----------|----------------------------------------------------------------------------------|
+| `workspace_ids` | query | string | false    | Comma-separated workspace IDs, up to 25. An empty value returns an empty object. |
 
 ### Example responses
 
@@ -592,6 +823,93 @@ curl -X GET http://coder-server:8080/api/v2/chats/by-workspace \
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Get chat advisor config
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/config/advisor \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/config/advisor`
+
+Returns the deployment-wide limits on the advisor, a separate model call without tools that a Coder Agents root agent can make for guidance during a chat turn.
+For `max_uses_per_run`, `0` means no cap other than the per-turn step limit.
+For `max_output_tokens`, `0` means the default of 16,384 tokens.
+Any authenticated user can read this setting.
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "enabled": true,
+  "max_output_tokens": 0,
+  "max_uses_per_run": 0
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                     |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.AdvisorConfig](schemas.md#codersdkadvisorconfig) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Update chat advisor config
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/chats/config/advisor \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: */*' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/chats/config/advisor`
+
+Sets the deployment-wide limits on the advisor that a Coder Agents root agent can call for guidance during a chat turn.
+Both values must be `0` or greater.
+For `max_uses_per_run`, `0` means no cap other than the per-turn step limit.
+For `max_output_tokens`, `0` means the default of 16,384 tokens.
+Requires permission to update deployment configuration.
+
+> Body parameter
+
+```json
+{
+  "max_output_tokens": 0,
+  "max_uses_per_run": 0
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                 | Required | Description                                                 |
+|--------|------|--------------------------------------------------------------------------------------|----------|-------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateAdvisorConfigRequest](schemas.md#codersdkupdateadvisorconfigrequest) | true     | Advisor limits to store. An omitted field is stored as `0`. |
+
+### Example responses
+
+> 400 Response
+
+### Responses
+
+| Status | Meaning                                                          | Description | Schema                                           |
+|--------|------------------------------------------------------------------|-------------|--------------------------------------------------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5)  | No Content  |                                                  |
+| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1) | Bad Request | [codersdk.Response](schemas.md#codersdkresponse) |
+| 403    | [Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)   | Forbidden   | [codersdk.Response](schemas.md#codersdkresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Get chat auto archive days
 
 ### Code samples
@@ -604,6 +922,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/auto-archive-days \
 ```
 
 `GET /api/v2/chats/config/auto-archive-days`
+
+Returns the number of days of inactivity after which Coder Agents archives a chat automatically.
+The default, `0`, turns off auto-archive. Any authenticated user can read this setting.
 
 ### Example responses
 
@@ -636,6 +957,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/auto-archive-days \
 
 `PUT /api/v2/chats/config/auto-archive-days`
 
+Sets the number of days of inactivity after which Coder Agents archives a chat automatically, from `0` to `3650`.
+The value `0` turns off auto-archive. Requires permission to update deployment configuration.
+
 > Body parameter
 
 ```json
@@ -646,9 +970,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/auto-archive-days \
 
 ### Parameters
 
-| Name   | In   | Type                                                                                             | Required | Description  |
-|--------|------|--------------------------------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UpdateChatAutoArchiveDaysRequest](schemas.md#codersdkupdatechatautoarchivedaysrequest) | true     | Request body |
+| Name   | In   | Type                                                                                             | Required | Description                                                                                                                  |
+|--------|------|--------------------------------------------------------------------------------------------------|----------|------------------------------------------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateChatAutoArchiveDaysRequest](schemas.md#codersdkupdatechatautoarchivedaysrequest) | true     | Auto-archive window. `auto_archive_days` is the number of inactive days, from `0` to `3650`, and `0` turns off auto-archive. |
 
 ### Responses
 
@@ -670,6 +994,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/debug-logging \
 ```
 
 `GET /api/v2/chats/config/debug-logging`
+
+Returns whether users can turn on chat debug logging for their own chats, and whether the deployment forces it on.
+Requires permission to read deployment configuration.
 
 ### Example responses
 
@@ -703,6 +1030,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/debug-logging \
 
 `PUT /api/v2/chats/config/debug-logging`
 
+Sets whether users can turn on chat debug logging for their own chats with `PUT /api/v2/chats/config/user-debug-logging`.
+Requires permission to update deployment configuration. While `--chat-debug-logging-enabled` forces debug logging on, users can't change their own setting.
+
 > Body parameter
 
 ```json
@@ -713,9 +1043,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/debug-logging \
 
 ### Parameters
 
-| Name   | In   | Type                                                                                                           | Required | Description  |
-|--------|------|----------------------------------------------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UpdateChatDebugLoggingAllowUsersRequest](schemas.md#codersdkupdatechatdebugloggingallowusersrequest) | true     | Request body |
+| Name   | In   | Type                                                                                                           | Required | Description                                                                                           |
+|--------|------|----------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateChatDebugLoggingAllowUsersRequest](schemas.md#codersdkupdatechatdebugloggingallowusersrequest) | true     | Debug logging gate. `allow_users` is `true` to let users opt in to debug logging for their own chats. |
 
 ### Responses
 
@@ -737,6 +1067,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/debug-retention-days \
 ```
 
 `GET /api/v2/chats/config/debug-retention-days`
+
+Returns the number of days Coder Agents keeps chat debug runs before deleting them.
+The default is `30`, and `0` turns off the cleanup. Any authenticated user can read this setting.
 
 ### Example responses
 
@@ -769,6 +1102,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/debug-retention-days \
 
 `PUT /api/v2/chats/config/debug-retention-days`
 
+Sets the number of days Coder Agents keeps chat debug runs before deleting them, from `0` to `3650`.
+The value `0` turns off the cleanup. Requires permission to update deployment configuration.
+
 > Body parameter
 
 ```json
@@ -779,9 +1115,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/debug-retention-days \
 
 ### Parameters
 
-| Name   | In   | Type                                                                                                   | Required | Description  |
-|--------|------|--------------------------------------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UpdateChatDebugRetentionDaysRequest](schemas.md#codersdkupdatechatdebugretentiondaysrequest) | true     | Request body |
+| Name   | In   | Type                                                                                                   | Required | Description                                                                                                                                 |
+|--------|------|--------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateChatDebugRetentionDaysRequest](schemas.md#codersdkupdatechatdebugretentiondaysrequest) | true     | Debug retention window. `debug_retention_days` is the number of days to keep debug runs, from `0` to `3650`, and `0` turns off the cleanup. |
 
 ### Responses
 
@@ -803,6 +1139,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/personal-model-override
 ```
 
 `GET /api/v2/chats/config/personal-model-overrides`
+
+Returns whether users can choose their own models for their chats instead of the organization defaults.
+Requires permission to read deployment configuration.
 
 ### Example responses
 
@@ -835,6 +1174,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/personal-model-override
 
 `PUT /api/v2/chats/config/personal-model-overrides`
 
+Sets whether users can choose their own models for their chats instead of the organization defaults.
+Personal model overrides are off by default. Requires permission to update deployment configuration.
+
 > Body parameter
 
 ```json
@@ -845,9 +1187,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/personal-model-override
 
 ### Parameters
 
-| Name   | In   | Type                                                                                                                                     | Required | Description  |
-|--------|------|------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UpdateChatPersonalModelOverridesAdminSettingsRequest](schemas.md#codersdkupdatechatpersonalmodeloverridesadminsettingsrequest) | true     | Request body |
+| Name   | In   | Type                                                                                                                                     | Required | Description                                                                                      |
+|--------|------|------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateChatPersonalModelOverridesAdminSettingsRequest](schemas.md#codersdkupdatechatpersonalmodeloverridesadminsettingsrequest) | true     | Personal model override gate. `allow_users` is `true` to let users set personal model overrides. |
 
 ### Responses
 
@@ -869,6 +1211,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/plan-mode-instructions 
 ```
 
 `GET /api/v2/chats/config/plan-mode-instructions`
+
+Returns the deployment-wide instructions that Coder Agents adds to chats in plan mode.
+Requires permission to update deployment configuration, and returns `404` without it.
 
 ### Example responses
 
@@ -901,6 +1246,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/plan-mode-instructions 
 
 `PUT /api/v2/chats/config/plan-mode-instructions`
 
+Sets the deployment-wide instructions that Coder Agents adds to chats in plan mode, replacing the stored value.
+Requires permission to update deployment configuration. The `--chat-max-prompt-bytes` option limits their size.
+
 > Body parameter
 
 ```json
@@ -911,9 +1259,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/plan-mode-instructions 
 
 ### Parameters
 
-| Name   | In   | Type                                                                                                       | Required | Description  |
-|--------|------|------------------------------------------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UpdateChatPlanModeInstructionsRequest](schemas.md#codersdkupdatechatplanmodeinstructionsrequest) | true     | Request body |
+| Name   | In   | Type                                                                                                       | Required | Description                                                                                          |
+|--------|------|------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateChatPlanModeInstructionsRequest](schemas.md#codersdkupdatechatplanmodeinstructionsrequest) | true     | Plan mode instructions to store, in `plan_mode_instructions`. They replace the current instructions. |
 
 ### Responses
 
@@ -935,6 +1283,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/system-prompt \
 ```
 
 `GET /api/v2/chats/config/system-prompt`
+
+Returns the deployment-wide system prompt for chats, whether the built-in default prompt is included, and the built-in default text.
+Requires permission to update deployment configuration, and returns `404` without it.
 
 ### Example responses
 
@@ -969,6 +1320,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/system-prompt \
 
 `PUT /api/v2/chats/config/system-prompt`
 
+Sets the deployment-wide system prompt that Coder Agents adds to every new chat, and optionally whether the built-in default prompt is included.
+Requires permission to update deployment configuration. The `--chat-max-prompt-bytes` option limits the prompt size.
+
 > Body parameter
 
 ```json
@@ -980,9 +1334,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/system-prompt \
 
 ### Parameters
 
-| Name   | In   | Type                                                                                       | Required | Description  |
-|--------|------|--------------------------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UpdateChatSystemPromptRequest](schemas.md#codersdkupdatechatsystempromptrequest) | true     | Request body |
+| Name   | In   | Type                                                                                       | Required | Description                                                                                                                                                              |
+|--------|------|--------------------------------------------------------------------------------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateChatSystemPromptRequest](schemas.md#codersdkupdatechatsystempromptrequest) | true     | System prompt in `system_prompt`. Set `include_default_system_prompt` to choose whether the built-in default prompt is also used, or omit it to keep the current choice. |
 
 ### Responses
 
@@ -1004,6 +1358,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/user-debug-logging \
 ```
 
 `GET /api/v2/chats/config/user-debug-logging`
+
+Returns whether chat debug logging is on for you, whether you can change it, and whether the deployment forces it on.
+Use it to decide whether to show a debug logging toggle.
 
 ### Example responses
 
@@ -1038,6 +1395,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/user-debug-logging \
 
 `PUT /api/v2/chats/config/user-debug-logging`
 
+Turns chat debug logging on or off for your own chats.
+It returns `403` unless an administrator allowed user opt-in with `PUT /api/v2/chats/config/debug-logging`, and `409` while the deployment forces debug logging on.
+
 > Body parameter
 
 ```json
@@ -1048,9 +1408,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/user-debug-logging \
 
 ### Parameters
 
-| Name   | In   | Type                                                                                               | Required | Description  |
-|--------|------|----------------------------------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UpdateUserChatDebugLoggingRequest](schemas.md#codersdkupdateuserchatdebugloggingrequest) | true     | Request body |
+| Name   | In   | Type                                                                                               | Required | Description                                                                                       |
+|--------|------|----------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateUserChatDebugLoggingRequest](schemas.md#codersdkupdateuserchatdebugloggingrequest) | true     | Your debug logging choice. `debug_logging_enabled` is `true` to record debug logs for your chats. |
 
 ### Responses
 
@@ -1072,6 +1432,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/user-prompt \
 ```
 
 `GET /api/v2/chats/config/user-prompt`
+
+Returns your custom chat prompt, which Coder Agents adds to your chats as your own instructions.
+The prompt is empty when you haven't set one.
 
 ### Example responses
 
@@ -1105,6 +1468,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/user-prompt \
 
 `PUT /api/v2/chats/config/user-prompt`
 
+Sets your custom chat prompt, replacing the stored one, and returns the stored value.
+The prompt applies only to your chats. The `--chat-max-prompt-bytes` option limits its size.
+
 > Body parameter
 
 ```json
@@ -1115,9 +1481,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/user-prompt \
 
 ### Parameters
 
-| Name   | In   | Type                                                                     | Required | Description  |
-|--------|------|--------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UserChatCustomPrompt](schemas.md#codersdkuserchatcustomprompt) | true     | Request body |
+| Name   | In   | Type                                                                     | Required | Description                                                               |
+|--------|------|--------------------------------------------------------------------------|----------|---------------------------------------------------------------------------|
+| `body` | body | [codersdk.UserChatCustomPrompt](schemas.md#codersdkuserchatcustomprompt) | true     | Custom prompt in `custom_prompt`. It replaces your current custom prompt. |
 
 ### Example responses
 
@@ -1150,6 +1516,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/workspace-ttl \
 
 `GET /api/v2/chats/config/workspace-ttl`
 
+Returns the time to live, in milliseconds, that Coder Agents sets on workspaces it creates for chats.
+The value `0`, which is the default, means the setting is off and the template's own autostop setting applies. Any authenticated user can read this setting.
+
 ### Example responses
 
 > 200 Response
@@ -1181,6 +1550,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/workspace-ttl \
 
 `PUT /api/v2/chats/config/workspace-ttl`
 
+Sets the time to live, in milliseconds, that Coder Agents sets on workspaces it creates for chats.
+The value must be `0`, which turns the setting off, or between 1 minute and 30 days. Requires permission to update deployment configuration.
+
 > Body parameter
 
 ```json
@@ -1191,9 +1563,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/workspace-ttl \
 
 ### Parameters
 
-| Name   | In   | Type                                                                                       | Required | Description  |
-|--------|------|--------------------------------------------------------------------------------------------|----------|--------------|
-| `body` | body | [codersdk.UpdateChatWorkspaceTTLRequest](schemas.md#codersdkupdatechatworkspacettlrequest) | true     | Request body |
+| Name   | In   | Type                                                                                       | Required | Description                                                                                   |
+|--------|------|--------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateChatWorkspaceTTLRequest](schemas.md#codersdkupdatechatworkspacettlrequest) | true     | Workspace time to live. `workspace_ttl_ms` is in milliseconds, and `0` turns the setting off. |
 
 ### Responses
 
@@ -1219,13 +1591,16 @@ curl -X POST http://coder-server:8080/api/v2/chats/files?organization=497f6eca-6
 
 `POST /api/v2/chats/files`
 
+Uploads a file of up to 10 MiB and returns its ID, which you can attach to a chat message as a file part.
+Send the file bytes as the request body, set `Content-Disposition` to carry the file name, and set `organization` to the organization that stores the file.
+
 ### Parameters
 
-| Name                  | In     | Type         | Required | Description                                   |
-|-----------------------|--------|--------------|----------|-----------------------------------------------|
-| `organization`        | query  | string(uuid) | true     | Organization ID                               |
-| `Content-Disposition` | header | string       | true     | Attachment disposition carrying the file name |
-| `body`                | body   | string       | true     | Raw file binary data                          |
+| Name                  | In     | Type         | Required | Description                                                                             |
+|-----------------------|--------|--------------|----------|-----------------------------------------------------------------------------------------|
+| `organization`        | query  | string(uuid) | true     | ID of the organization that stores the file. You need permission to create chats in it. |
+| `Content-Disposition` | header | string       | true     | Attachment disposition that carries the required file name as a quoted string.          |
+| `body`                | body   | string       | true     | Raw file binary data                                                                    |
 
 ### Example responses
 
@@ -1258,6 +1633,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/files/{file} \
 
 `GET /api/v2/chats/files/{file}`
 
+Returns the contents of an uploaded chat file and its stored media type.
+You can read a file you uploaded, or a file attached to a chat you can read.
+
 ### Parameters
 
 | Name   | In   | Type         | Required | Description |
@@ -1285,15 +1663,47 @@ curl -X GET http://coder-server:8080/api/v2/chats/watch \
 
 `GET /api/v2/chats/watch`
 
+Upgrades to a WebSocket and sends one event per message. The server closes the connection if you send a message.
+
 ### Example responses
 
-> 200 Response
+> 101 Response
 
 ```json
 {
+  "changed_diff_status": {
+    "ref": {
+      "git_branch": "string",
+      "remote_origin": "string"
+    },
+    "status": {
+      "additions": 0,
+      "approved": true,
+      "author_avatar_url": "string",
+      "author_login": "string",
+      "base_branch": "string",
+      "changed_files": 0,
+      "changes_requested": true,
+      "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+      "commits": 0,
+      "deletions": 0,
+      "git_branch": "string",
+      "head_branch": "string",
+      "pr_number": 0,
+      "pull_request_draft": true,
+      "pull_request_state": "string",
+      "pull_request_title": "string",
+      "refreshed_at": "2019-08-24T14:15:22Z",
+      "remote_origin": "string",
+      "reviewer_count": 0,
+      "stale_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  },
   "chat": {
     "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
     "archived": true,
+    "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
     "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
     "children": [
       {}
@@ -1311,6 +1721,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/watch \
           "skill_description": "string",
           "skill_name": "string",
           "source": "string",
+          "source_path": "string",
           "status": "ok",
           "tools": [
             {
@@ -1333,16 +1744,43 @@ curl -X GET http://coder-server:8080/api/v2/chats/watch \
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "commits": 0,
       "deletions": 0,
+      "git_branch": "string",
       "head_branch": "string",
       "pr_number": 0,
       "pull_request_draft": true,
       "pull_request_state": "string",
       "pull_request_title": "string",
       "refreshed_at": "2019-08-24T14:15:22Z",
+      "remote_origin": "string",
       "reviewer_count": 0,
       "stale_at": "2019-08-24T14:15:22Z",
       "url": "string"
     },
+    "diff_statuses": [
+      {
+        "additions": 0,
+        "approved": true,
+        "author_avatar_url": "string",
+        "author_login": "string",
+        "base_branch": "string",
+        "changed_files": 0,
+        "changes_requested": true,
+        "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+        "commits": 0,
+        "deletions": 0,
+        "git_branch": "string",
+        "head_branch": "string",
+        "pr_number": 0,
+        "pull_request_draft": true,
+        "pull_request_state": "string",
+        "pull_request_title": "string",
+        "refreshed_at": "2019-08-24T14:15:22Z",
+        "remote_origin": "string",
+        "reviewer_count": 0,
+        "stale_at": "2019-08-24T14:15:22Z",
+        "url": "string"
+      }
+    ],
     "files": [
       {
         "created_at": "2019-08-24T14:15:22Z",
@@ -1356,6 +1794,24 @@ curl -X GET http://coder-server:8080/api/v2/chats/watch \
     ],
     "has_unread": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "inline_mcp_servers": [
+      {
+        "allow_in_subagents": true,
+        "created_at": "2019-08-24T14:15:22Z",
+        "forward_coder_headers": true,
+        "has_custom_headers": true,
+        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "slug": "string",
+        "tool_allow_list": [
+          "string"
+        ],
+        "tool_deny_list": [
+          "string"
+        ],
+        "updated_at": "2019-08-24T14:15:22Z",
+        "url": "string"
+      }
+    ],
     "labels": {
       "property1": "string",
       "property2": "string"
@@ -1381,12 +1837,15 @@ curl -X GET http://coder-server:8080/api/v2/chats/watch \
     "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
     "pin_order": 0,
     "plan_mode": "plan",
+    "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
     "queued_for_capacity": true,
     "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
     "shared": true,
     "status": "waiting",
     "summary": "string",
     "title": "string",
+    "title_source": "fallback",
+    "title_updated_at": "2019-08-24T14:15:22Z",
     "updated_at": "2019-08-24T14:15:22Z",
     "warnings": [
       "string"
@@ -1406,9 +1865,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/watch \
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                       |
-|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatWatchEvent](schemas.md#codersdkchatwatchevent) |
+| Status | Meaning                                                                  | Description         | Schema                                                       |
+|--------|--------------------------------------------------------------------------|---------------------|--------------------------------------------------------------|
+| 101    | [Switching Protocols](https://tools.ietf.org/html/rfc7231#section-6.2.2) | Switching Protocols | [codersdk.ChatWatchEvent](schemas.md#codersdkchatwatchevent) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -1425,6 +1884,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
 
 `GET /api/v2/chats/{chat}`
 
+Returns a chat and, for a root chat, its sub-agent chats in `children`.
+Use it to check a chat's status or inspect its pinned workspace context, which `GET /api/v2/chats` leaves out.
+
 ### Parameters
 
 | Name   | In   | Type         | Required | Description |
@@ -1439,11 +1901,13 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -1459,6 +1923,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
             "skill_description": "string",
             "skill_name": "string",
             "source": "string",
+            "source_path": "string",
             "status": "ok",
             "tools": [
               {
@@ -1481,16 +1946,43 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
         "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
         "commits": 0,
         "deletions": 0,
+        "git_branch": "string",
         "head_branch": "string",
         "pr_number": 0,
         "pull_request_draft": true,
         "pull_request_state": "string",
         "pull_request_title": "string",
         "refreshed_at": "2019-08-24T14:15:22Z",
+        "remote_origin": "string",
         "reviewer_count": 0,
         "stale_at": "2019-08-24T14:15:22Z",
         "url": "string"
       },
+      "diff_statuses": [
+        {
+          "additions": 0,
+          "approved": true,
+          "author_avatar_url": "string",
+          "author_login": "string",
+          "base_branch": "string",
+          "changed_files": 0,
+          "changes_requested": true,
+          "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+          "commits": 0,
+          "deletions": 0,
+          "git_branch": "string",
+          "head_branch": "string",
+          "pr_number": 0,
+          "pull_request_draft": true,
+          "pull_request_state": "string",
+          "pull_request_title": "string",
+          "refreshed_at": "2019-08-24T14:15:22Z",
+          "remote_origin": "string",
+          "reviewer_count": 0,
+          "stale_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "files": [
         {
           "created_at": "2019-08-24T14:15:22Z",
@@ -1504,6 +1996,24 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
       ],
       "has_unread": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "inline_mcp_servers": [
+        {
+          "allow_in_subagents": true,
+          "created_at": "2019-08-24T14:15:22Z",
+          "forward_coder_headers": true,
+          "has_custom_headers": true,
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "slug": "string",
+          "tool_allow_list": [
+            "string"
+          ],
+          "tool_deny_list": [
+            "string"
+          ],
+          "updated_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "labels": {
         "property1": "string",
         "property2": "string"
@@ -1529,12 +2039,15 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
       "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
       "pin_order": 0,
       "plan_mode": "plan",
+      "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
       "queued_for_capacity": true,
       "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
       "shared": true,
       "status": "waiting",
       "summary": "string",
       "title": "string",
+      "title_source": "fallback",
+      "title_updated_at": "2019-08-24T14:15:22Z",
       "updated_at": "2019-08-24T14:15:22Z",
       "warnings": [
         "string"
@@ -1555,6 +2068,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
         "skill_description": "string",
         "skill_name": "string",
         "source": "string",
+        "source_path": "string",
         "status": "ok",
         "tools": [
           {
@@ -1577,16 +2091,43 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "commits": 0,
     "deletions": 0,
+    "git_branch": "string",
     "head_branch": "string",
     "pr_number": 0,
     "pull_request_draft": true,
     "pull_request_state": "string",
     "pull_request_title": "string",
     "refreshed_at": "2019-08-24T14:15:22Z",
+    "remote_origin": "string",
     "reviewer_count": 0,
     "stale_at": "2019-08-24T14:15:22Z",
     "url": "string"
   },
+  "diff_statuses": [
+    {
+      "additions": 0,
+      "approved": true,
+      "author_avatar_url": "string",
+      "author_login": "string",
+      "base_branch": "string",
+      "changed_files": 0,
+      "changes_requested": true,
+      "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+      "commits": 0,
+      "deletions": 0,
+      "git_branch": "string",
+      "head_branch": "string",
+      "pr_number": 0,
+      "pull_request_draft": true,
+      "pull_request_state": "string",
+      "pull_request_title": "string",
+      "refreshed_at": "2019-08-24T14:15:22Z",
+      "remote_origin": "string",
+      "reviewer_count": 0,
+      "stale_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "files": [
     {
       "created_at": "2019-08-24T14:15:22Z",
@@ -1600,6 +2141,24 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
   ],
   "has_unread": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "inline_mcp_servers": [
+    {
+      "allow_in_subagents": true,
+      "created_at": "2019-08-24T14:15:22Z",
+      "forward_coder_headers": true,
+      "has_custom_headers": true,
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "slug": "string",
+      "tool_allow_list": [
+        "string"
+      ],
+      "tool_deny_list": [
+        "string"
+      ],
+      "updated_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "labels": {
     "property1": "string",
     "property2": "string"
@@ -1625,12 +2184,15 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
   "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
   "pin_order": 0,
   "plan_mode": "plan",
+  "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
   "queued_for_capacity": true,
   "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
   "shared": true,
   "status": "waiting",
   "summary": "string",
   "title": "string",
+  "title_source": "fallback",
+  "title_updated_at": "2019-08-24T14:15:22Z",
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "string"
@@ -1655,10 +2217,17 @@ To perform this operation, you must be authenticated. [Learn more](authenticatio
 # Example request using curl
 curl -X PATCH http://coder-server:8080/api/v2/chats/{chat} \
   -H 'Content-Type: application/json' \
+  -H 'Accept: */*' \
   -H 'Coder-Session-Token: API_KEY'
 ```
 
 `PATCH /api/v2/chats/{chat}`
+
+Updates a chat's title, labels, archived state, pin order, workspace, project, plan mode, or read state.
+Send only the fields you want to change.
+Only the chat owner can change `workspace_id` or `read`.
+Only a root chat can be archived or unarchived, and a sub-agent chat returns `400`.
+Archiving or unarchiving also applies to the root chat's sub-agent chats, so archiving returns `409` unless every chat in the family is idle or in an error state.
 
 > Body parameter
 
@@ -1671,6 +2240,8 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat} \
   },
   "pin_order": 0,
   "plan_mode": "plan",
+  "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
+  "read": true,
   "title": "string",
   "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9"
 }
@@ -1678,16 +2249,75 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat} \
 
 ### Parameters
 
-| Name   | In   | Type                                                               | Required | Description         |
-|--------|------|--------------------------------------------------------------------|----------|---------------------|
-| `chat` | path | string(uuid)                                                       | true     | Chat ID             |
-| `body` | body | [codersdk.UpdateChatRequest](schemas.md#codersdkupdatechatrequest) | true     | Update chat request |
+| Name   | In   | Type                                                               | Required | Description                                             |
+|--------|------|--------------------------------------------------------------------|----------|---------------------------------------------------------|
+| `chat` | path | string(uuid)                                                       | true     | Chat ID                                                 |
+| `body` | body | [codersdk.UpdateChatRequest](schemas.md#codersdkupdatechatrequest) | true     | Chat fields to change. Omitted fields stay as they are. |
+
+### Example responses
+
+> 400 Response
 
 ### Responses
 
-| Status | Meaning                                                         | Description | Schema |
-|--------|-----------------------------------------------------------------|-------------|--------|
-| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
+| Status | Meaning                                                          | Description | Schema                                           |
+|--------|------------------------------------------------------------------|-------------|--------------------------------------------------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5)  | No Content  |                                                  |
+| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1) | Bad Request | [codersdk.Response](schemas.md#codersdkresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## List chat attachments
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/attachments \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/attachments`
+
+Returns every file part in the user-visible user and assistant messages of a chat, newest first, so a client can list a chat's attachments without paging through every message in the chat.
+
+### Parameters
+
+| Name        | In    | Type         | Required | Description                                                                           |
+|-------------|-------|--------------|----------|---------------------------------------------------------------------------------------|
+| `chat`      | path  | string(uuid) | true     | Chat ID                                                                               |
+| `before_id` | query | integer      | false    | Message ID to page back from. Returns only attachments from messages with a lower ID. |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "attachments": [
+    {
+      "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+      "file": {
+        "data": "string",
+        "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+        "media_type": "string",
+        "name": "string",
+        "type": "file"
+      },
+      "message_id": 0,
+      "part_index": 0,
+      "role": "user"
+    }
+  ]
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                         |
+|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatAttachmentsResponse](schemas.md#codersdkchatattachmentsresponse) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -1704,6 +2334,9 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
 
 `PUT /api/v2/chats/{chat}/context`
 
+Re-pins a chat to the latest workspace context its workspace agent reported, and clears the chat's `context.dirty` flag.
+Use it when `context.dirty` is `true` and you want the chat to pick up changed instructions, skills, or MCP configuration.
+
 ### Parameters
 
 | Name   | In   | Type         | Required | Description |
@@ -1718,11 +2351,13 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -1738,6 +2373,7 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
             "skill_description": "string",
             "skill_name": "string",
             "source": "string",
+            "source_path": "string",
             "status": "ok",
             "tools": [
               {
@@ -1760,16 +2396,43 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
         "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
         "commits": 0,
         "deletions": 0,
+        "git_branch": "string",
         "head_branch": "string",
         "pr_number": 0,
         "pull_request_draft": true,
         "pull_request_state": "string",
         "pull_request_title": "string",
         "refreshed_at": "2019-08-24T14:15:22Z",
+        "remote_origin": "string",
         "reviewer_count": 0,
         "stale_at": "2019-08-24T14:15:22Z",
         "url": "string"
       },
+      "diff_statuses": [
+        {
+          "additions": 0,
+          "approved": true,
+          "author_avatar_url": "string",
+          "author_login": "string",
+          "base_branch": "string",
+          "changed_files": 0,
+          "changes_requested": true,
+          "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+          "commits": 0,
+          "deletions": 0,
+          "git_branch": "string",
+          "head_branch": "string",
+          "pr_number": 0,
+          "pull_request_draft": true,
+          "pull_request_state": "string",
+          "pull_request_title": "string",
+          "refreshed_at": "2019-08-24T14:15:22Z",
+          "remote_origin": "string",
+          "reviewer_count": 0,
+          "stale_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "files": [
         {
           "created_at": "2019-08-24T14:15:22Z",
@@ -1783,6 +2446,24 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
       ],
       "has_unread": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "inline_mcp_servers": [
+        {
+          "allow_in_subagents": true,
+          "created_at": "2019-08-24T14:15:22Z",
+          "forward_coder_headers": true,
+          "has_custom_headers": true,
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "slug": "string",
+          "tool_allow_list": [
+            "string"
+          ],
+          "tool_deny_list": [
+            "string"
+          ],
+          "updated_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "labels": {
         "property1": "string",
         "property2": "string"
@@ -1808,12 +2489,15 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
       "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
       "pin_order": 0,
       "plan_mode": "plan",
+      "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
       "queued_for_capacity": true,
       "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
       "shared": true,
       "status": "waiting",
       "summary": "string",
       "title": "string",
+      "title_source": "fallback",
+      "title_updated_at": "2019-08-24T14:15:22Z",
       "updated_at": "2019-08-24T14:15:22Z",
       "warnings": [
         "string"
@@ -1834,6 +2518,7 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
         "skill_description": "string",
         "skill_name": "string",
         "source": "string",
+        "source_path": "string",
         "status": "ok",
         "tools": [
           {
@@ -1856,16 +2541,43 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "commits": 0,
     "deletions": 0,
+    "git_branch": "string",
     "head_branch": "string",
     "pr_number": 0,
     "pull_request_draft": true,
     "pull_request_state": "string",
     "pull_request_title": "string",
     "refreshed_at": "2019-08-24T14:15:22Z",
+    "remote_origin": "string",
     "reviewer_count": 0,
     "stale_at": "2019-08-24T14:15:22Z",
     "url": "string"
   },
+  "diff_statuses": [
+    {
+      "additions": 0,
+      "approved": true,
+      "author_avatar_url": "string",
+      "author_login": "string",
+      "base_branch": "string",
+      "changed_files": 0,
+      "changes_requested": true,
+      "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+      "commits": 0,
+      "deletions": 0,
+      "git_branch": "string",
+      "head_branch": "string",
+      "pr_number": 0,
+      "pull_request_draft": true,
+      "pull_request_state": "string",
+      "pull_request_title": "string",
+      "refreshed_at": "2019-08-24T14:15:22Z",
+      "remote_origin": "string",
+      "reviewer_count": 0,
+      "stale_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "files": [
     {
       "created_at": "2019-08-24T14:15:22Z",
@@ -1879,6 +2591,24 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
   ],
   "has_unread": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "inline_mcp_servers": [
+    {
+      "allow_in_subagents": true,
+      "created_at": "2019-08-24T14:15:22Z",
+      "forward_coder_headers": true,
+      "has_custom_headers": true,
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "slug": "string",
+      "tool_allow_list": [
+        "string"
+      ],
+      "tool_deny_list": [
+        "string"
+      ],
+      "updated_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "labels": {
     "property1": "string",
     "property2": "string"
@@ -1904,12 +2634,15 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
   "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
   "pin_order": 0,
   "plan_mode": "plan",
+  "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
   "queued_for_capacity": true,
   "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
   "shared": true,
   "status": "waiting",
   "summary": "string",
   "title": "string",
+  "title_source": "fallback",
+  "title_updated_at": "2019-08-24T14:15:22Z",
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "string"
@@ -1939,6 +2672,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/cost \
 
 `GET /api/v2/chats/{chat}/cost`
 
+Returns the AI Gateway spend of a chat in millionths of a dollar, with the number of requests and how many of them had no price.
 Cost covers the whole chat tree: the root chat plus every
 subagent chat beneath it. Requesting cost for a subagent chat
 returns that same total.
@@ -1989,11 +2723,18 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 
 `GET /api/v2/chats/{chat}/diff`
 
+Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.
+The `diff` field is empty when the chat tracks no repository or no git provider matches the remote.
+When the chat owner has no usable token for the provider, `diff` is empty and `external_auth_required` is set.
+Set `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.
+
 ### Parameters
 
-| Name   | In   | Type         | Required | Description |
-|--------|------|--------------|----------|-------------|
-| `chat` | path | string(uuid) | true     | Chat ID     |
+| Name     | In    | Type         | Required | Description                                                                                                       |
+|----------|-------|--------------|----------|-------------------------------------------------------------------------------------------------------------------|
+| `chat`   | path  | string(uuid) | true     | Chat ID                                                                                                           |
+| `origin` | query | string       | false    | Git remote origin of the tracked ref to diff. Set it together with `branch`, or omit both to use the primary ref. |
+| `branch` | query | string       | false    | Git branch of the tracked ref to diff. Set it together with `origin`, or omit both to use the primary ref.        |
 
 ### Example responses
 
@@ -2004,6 +2745,12 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "external_auth_required": {
+    "authenticate_url": "string",
+    "display_icon": "string",
+    "display_name": "string",
+    "provider_id": "string"
+  },
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -2031,6 +2778,11 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
 
 `POST /api/v2/chats/{chat}/interrupt`
 
+Stops a chat's active run, or cancels the client-executed tool calls it is waiting on.
+A running chat moves to `interrupting` until the chat worker stops it, and an idle chat returns `409`.
+Interrupts the active turn of a chat.
+If the chat has nothing to interrupt, for example because its turn already ended, the endpoint returns the chat unchanged.
+
 ### Parameters
 
 | Name   | In   | Type         | Required | Description |
@@ -2045,11 +2797,13 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -2065,6 +2819,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
             "skill_description": "string",
             "skill_name": "string",
             "source": "string",
+            "source_path": "string",
             "status": "ok",
             "tools": [
               {
@@ -2087,16 +2842,43 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
         "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
         "commits": 0,
         "deletions": 0,
+        "git_branch": "string",
         "head_branch": "string",
         "pr_number": 0,
         "pull_request_draft": true,
         "pull_request_state": "string",
         "pull_request_title": "string",
         "refreshed_at": "2019-08-24T14:15:22Z",
+        "remote_origin": "string",
         "reviewer_count": 0,
         "stale_at": "2019-08-24T14:15:22Z",
         "url": "string"
       },
+      "diff_statuses": [
+        {
+          "additions": 0,
+          "approved": true,
+          "author_avatar_url": "string",
+          "author_login": "string",
+          "base_branch": "string",
+          "changed_files": 0,
+          "changes_requested": true,
+          "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+          "commits": 0,
+          "deletions": 0,
+          "git_branch": "string",
+          "head_branch": "string",
+          "pr_number": 0,
+          "pull_request_draft": true,
+          "pull_request_state": "string",
+          "pull_request_title": "string",
+          "refreshed_at": "2019-08-24T14:15:22Z",
+          "remote_origin": "string",
+          "reviewer_count": 0,
+          "stale_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "files": [
         {
           "created_at": "2019-08-24T14:15:22Z",
@@ -2110,6 +2892,24 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
       ],
       "has_unread": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "inline_mcp_servers": [
+        {
+          "allow_in_subagents": true,
+          "created_at": "2019-08-24T14:15:22Z",
+          "forward_coder_headers": true,
+          "has_custom_headers": true,
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "slug": "string",
+          "tool_allow_list": [
+            "string"
+          ],
+          "tool_deny_list": [
+            "string"
+          ],
+          "updated_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "labels": {
         "property1": "string",
         "property2": "string"
@@ -2135,12 +2935,15 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
       "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
       "pin_order": 0,
       "plan_mode": "plan",
+      "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
       "queued_for_capacity": true,
       "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
       "shared": true,
       "status": "waiting",
       "summary": "string",
       "title": "string",
+      "title_source": "fallback",
+      "title_updated_at": "2019-08-24T14:15:22Z",
       "updated_at": "2019-08-24T14:15:22Z",
       "warnings": [
         "string"
@@ -2161,6 +2964,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
         "skill_description": "string",
         "skill_name": "string",
         "source": "string",
+        "source_path": "string",
         "status": "ok",
         "tools": [
           {
@@ -2183,16 +2987,43 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "commits": 0,
     "deletions": 0,
+    "git_branch": "string",
     "head_branch": "string",
     "pr_number": 0,
     "pull_request_draft": true,
     "pull_request_state": "string",
     "pull_request_title": "string",
     "refreshed_at": "2019-08-24T14:15:22Z",
+    "remote_origin": "string",
     "reviewer_count": 0,
     "stale_at": "2019-08-24T14:15:22Z",
     "url": "string"
   },
+  "diff_statuses": [
+    {
+      "additions": 0,
+      "approved": true,
+      "author_avatar_url": "string",
+      "author_login": "string",
+      "base_branch": "string",
+      "changed_files": 0,
+      "changes_requested": true,
+      "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+      "commits": 0,
+      "deletions": 0,
+      "git_branch": "string",
+      "head_branch": "string",
+      "pr_number": 0,
+      "pull_request_draft": true,
+      "pull_request_state": "string",
+      "pull_request_title": "string",
+      "refreshed_at": "2019-08-24T14:15:22Z",
+      "remote_origin": "string",
+      "reviewer_count": 0,
+      "stale_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "files": [
     {
       "created_at": "2019-08-24T14:15:22Z",
@@ -2206,6 +3037,24 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
   ],
   "has_unread": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "inline_mcp_servers": [
+    {
+      "allow_in_subagents": true,
+      "created_at": "2019-08-24T14:15:22Z",
+      "forward_coder_headers": true,
+      "has_custom_headers": true,
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "slug": "string",
+      "tool_allow_list": [
+        "string"
+      ],
+      "tool_deny_list": [
+        "string"
+      ],
+      "updated_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "labels": {
     "property1": "string",
     "property2": "string"
@@ -2231,12 +3080,15 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/interrupt \
   "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
   "pin_order": 0,
   "plan_mode": "plan",
+  "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
   "queued_for_capacity": true,
   "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
   "shared": true,
   "status": "waiting",
   "summary": "string",
   "title": "string",
+  "title_source": "fallback",
+  "title_updated_at": "2019-08-24T14:15:22Z",
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "string"
@@ -2266,14 +3118,18 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
 
 `GET /api/v2/chats/{chat}/messages`
 
+Returns a page of a chat's messages, newest first.
+Pass `before_id` to page back through older messages, and check `has_more` to see whether another page exists.
+Pass only `after_id` to poll for newer messages, oldest first, and expect `queued_messages` only when you pass neither cursor.
+
 ### Parameters
 
-| Name        | In    | Type         | Required | Description                          |
-|-------------|-------|--------------|----------|--------------------------------------|
-| `chat`      | path  | string(uuid) | true     | Chat ID                              |
-| `before_id` | query | integer      | false    | Return messages with id < before_id  |
-| `after_id`  | query | integer      | false    | Return messages with id > after_id   |
-| `limit`     | query | integer      | false    | Page size, 1 to 200. Defaults to 50. |
+| Name        | In    | Type         | Required | Description                                                                                                                   |
+|-------------|-------|--------------|----------|-------------------------------------------------------------------------------------------------------------------------------|
+| `chat`      | path  | string(uuid) | true     | Chat ID                                                                                                                       |
+| `before_id` | query | integer      | false    | Message ID to page back from. Returns only messages with a lower ID.                                                          |
+| `after_id`  | query | integer      | false    | Message ID to page forward from. Returns only messages with a higher ID. It must be lower than `before_id` when you set both. |
+| `limit`     | query | integer      | false    | Page size, 1 to 200. Defaults to 50.                                                                                          |
 
 ### Example responses
 
@@ -2284,12 +3140,11 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
   "has_more": true,
   "messages": [
     {
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
-          "args": [
-            0
-          ],
+          "args": {},
           "args_delta": "string",
           "completed_at": "2019-08-24T14:15:22Z",
           "content": "string",
@@ -2301,9 +3156,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
           "context_file_skill_meta_file": "string",
           "context_file_truncated": true,
           "created_at": "2019-08-24T14:15:22Z",
-          "data": [
-            0
-          ],
+          "data": "string",
           "end_line": 0,
           "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
           "file_name": "string",
@@ -2313,23 +3166,21 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
           "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
           "media_type": "string",
           "name": "string",
+          "narration": true,
           "parsed_commands": [
             [
               "string"
             ]
           ],
           "provider_executed": true,
-          "provider_metadata": [
-            0
-          ],
-          "result": [
-            0
-          ],
+          "reasoning_delta": "string",
+          "result": {},
           "result_delta": "string",
           "result_reset": true,
           "skill_description": "string",
           "skill_dir": "string",
           "skill_name": "string",
+          "skill_source": "personal",
           "source_id": "string",
           "start_line": 0,
           "text": "string",
@@ -2337,13 +3188,19 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
           "tool_call_id": "string",
           "tool_name": "string",
           "type": "text",
-          "url": "string"
+          "url": "string",
+          "workspace_file_media_type": "string",
+          "workspace_file_name": "string",
+          "workspace_file_path": "string",
+          "workspace_file_size": 0,
+          "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
         }
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+      "queued_message_id": 0,
       "role": "system",
       "usage": {
         "cache_creation_tokens": 0,
@@ -2358,12 +3215,11 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
   ],
   "queued_messages": [
     {
+      "busy_behavior": "steer",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
-          "args": [
-            0
-          ],
+          "args": {},
           "args_delta": "string",
           "completed_at": "2019-08-24T14:15:22Z",
           "content": "string",
@@ -2375,9 +3231,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
           "context_file_skill_meta_file": "string",
           "context_file_truncated": true,
           "created_at": "2019-08-24T14:15:22Z",
-          "data": [
-            0
-          ],
+          "data": "string",
           "end_line": 0,
           "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
           "file_name": "string",
@@ -2387,23 +3241,21 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
           "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
           "media_type": "string",
           "name": "string",
+          "narration": true,
           "parsed_commands": [
             [
               "string"
             ]
           ],
           "provider_executed": true,
-          "provider_metadata": [
-            0
-          ],
-          "result": [
-            0
-          ],
+          "reasoning_delta": "string",
+          "result": {},
           "result_delta": "string",
           "result_reset": true,
           "skill_description": "string",
           "skill_dir": "string",
           "skill_name": "string",
+          "skill_source": "personal",
           "source_id": "string",
           "start_line": 0,
           "text": "string",
@@ -2411,14 +3263,23 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
           "tool_call_id": "string",
           "tool_name": "string",
           "type": "text",
-          "url": "string"
+          "url": "string",
+          "workspace_file_media_type": "string",
+          "workspace_file_name": "string",
+          "workspace_file_path": "string",
+          "workspace_file_size": 0,
+          "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
         }
       ],
       "created_at": "2019-08-24T14:15:22Z",
+      "editing_since": "2019-08-24T14:15:22Z",
       "id": 0,
-      "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205"
+      "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+      "reasoning_effort": "string"
     }
-  ]
+  ],
+  "snapshot_version": 0,
+  "turn_start_id": 0
 }
 ```
 
@@ -2444,20 +3305,49 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
 
 `POST /api/v2/chats/{chat}/messages`
 
+Sends a message to a chat, which starts the chat worker generating a reply.
+When the chat is busy, the message is queued by default, and setting `busy_behavior` to `interrupt` stops the active run and sends it first.
+Only the chat owner can send messages, and setting `inline_mcp_servers` requires the `chat-inline-mcp-servers` experiment.
+
 > Body parameter
 
 ```json
 {
-  "busy_behavior": "queue",
+  "busy_behavior": "steer",
   "content": [
     {
       "content": "string",
       "end_line": 0,
       "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
       "file_name": "string",
+      "skill_name": "string",
+      "skill_source": "personal",
       "start_line": 0,
       "text": "string",
-      "type": "text"
+      "type": "text",
+      "workspace_file_media_type": "string",
+      "workspace_file_name": "string",
+      "workspace_file_path": "string",
+      "workspace_file_size": 0,
+      "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
+    }
+  ],
+  "inline_mcp_servers": [
+    {
+      "allow_in_subagents": true,
+      "forward_coder_headers": true,
+      "headers": {
+        "property1": "string",
+        "property2": "string"
+      },
+      "slug": "string",
+      "tool_allow_list": [
+        "string"
+      ],
+      "tool_deny_list": [
+        "string"
+      ],
+      "url": "string"
     }
   ],
   "mcp_server_ids": [
@@ -2471,10 +3361,10 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
 
 ### Parameters
 
-| Name   | In   | Type                                                                             | Required | Description                 |
-|--------|------|----------------------------------------------------------------------------------|----------|-----------------------------|
-| `chat` | path | string(uuid)                                                                     | true     | Chat ID                     |
-| `body` | body | [codersdk.CreateChatMessageRequest](schemas.md#codersdkcreatechatmessagerequest) | true     | Create chat message request |
+| Name   | In   | Type                                                                             | Required | Description                                         |
+|--------|------|----------------------------------------------------------------------------------|----------|-----------------------------------------------------|
+| `chat` | path | string(uuid)                                                                     | true     | Chat ID                                             |
+| `body` | body | [codersdk.CreateChatMessageRequest](schemas.md#codersdkcreatechatmessagerequest) | true     | Message to send. `content` holds the message parts. |
 
 ### Example responses
 
@@ -2483,12 +3373,11 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
 ```json
 {
   "message": {
+    "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "content": [
       {
-        "args": [
-          0
-        ],
+        "args": {},
         "args_delta": "string",
         "completed_at": "2019-08-24T14:15:22Z",
         "content": "string",
@@ -2500,9 +3389,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
         "context_file_skill_meta_file": "string",
         "context_file_truncated": true,
         "created_at": "2019-08-24T14:15:22Z",
-        "data": [
-          0
-        ],
+        "data": "string",
         "end_line": 0,
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
         "file_name": "string",
@@ -2512,23 +3399,21 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
         "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
         "media_type": "string",
         "name": "string",
+        "narration": true,
         "parsed_commands": [
           [
             "string"
           ]
         ],
         "provider_executed": true,
-        "provider_metadata": [
-          0
-        ],
-        "result": [
-          0
-        ],
+        "reasoning_delta": "string",
+        "result": {},
         "result_delta": "string",
         "result_reset": true,
         "skill_description": "string",
         "skill_dir": "string",
         "skill_name": "string",
+        "skill_source": "personal",
         "source_id": "string",
         "start_line": 0,
         "text": "string",
@@ -2536,13 +3421,19 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
         "tool_call_id": "string",
         "tool_name": "string",
         "type": "text",
-        "url": "string"
+        "url": "string",
+        "workspace_file_media_type": "string",
+        "workspace_file_name": "string",
+        "workspace_file_path": "string",
+        "workspace_file_size": 0,
+        "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
       }
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+    "queued_message_id": 0,
     "role": "system",
     "usage": {
       "cache_creation_tokens": 0,
@@ -2556,12 +3447,11 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
   },
   "messages": [
     {
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
-          "args": [
-            0
-          ],
+          "args": {},
           "args_delta": "string",
           "completed_at": "2019-08-24T14:15:22Z",
           "content": "string",
@@ -2573,9 +3463,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
           "context_file_skill_meta_file": "string",
           "context_file_truncated": true,
           "created_at": "2019-08-24T14:15:22Z",
-          "data": [
-            0
-          ],
+          "data": "string",
           "end_line": 0,
           "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
           "file_name": "string",
@@ -2585,23 +3473,21 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
           "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
           "media_type": "string",
           "name": "string",
+          "narration": true,
           "parsed_commands": [
             [
               "string"
             ]
           ],
           "provider_executed": true,
-          "provider_metadata": [
-            0
-          ],
-          "result": [
-            0
-          ],
+          "reasoning_delta": "string",
+          "result": {},
           "result_delta": "string",
           "result_reset": true,
           "skill_description": "string",
           "skill_dir": "string",
           "skill_name": "string",
+          "skill_source": "personal",
           "source_id": "string",
           "start_line": 0,
           "text": "string",
@@ -2609,13 +3495,19 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
           "tool_call_id": "string",
           "tool_name": "string",
           "type": "text",
-          "url": "string"
+          "url": "string",
+          "workspace_file_media_type": "string",
+          "workspace_file_name": "string",
+          "workspace_file_path": "string",
+          "workspace_file_size": 0,
+          "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
         }
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+      "queued_message_id": 0,
       "role": "system",
       "usage": {
         "cache_creation_tokens": 0,
@@ -2630,12 +3522,11 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
   ],
   "queued": true,
   "queued_message": {
+    "busy_behavior": "steer",
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "content": [
       {
-        "args": [
-          0
-        ],
+        "args": {},
         "args_delta": "string",
         "completed_at": "2019-08-24T14:15:22Z",
         "content": "string",
@@ -2647,9 +3538,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
         "context_file_skill_meta_file": "string",
         "context_file_truncated": true,
         "created_at": "2019-08-24T14:15:22Z",
-        "data": [
-          0
-        ],
+        "data": "string",
         "end_line": 0,
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
         "file_name": "string",
@@ -2659,23 +3548,21 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
         "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
         "media_type": "string",
         "name": "string",
+        "narration": true,
         "parsed_commands": [
           [
             "string"
           ]
         ],
         "provider_executed": true,
-        "provider_metadata": [
-          0
-        ],
-        "result": [
-          0
-        ],
+        "reasoning_delta": "string",
+        "result": {},
         "result_delta": "string",
         "result_reset": true,
         "skill_description": "string",
         "skill_dir": "string",
         "skill_name": "string",
+        "skill_source": "personal",
         "source_id": "string",
         "start_line": 0,
         "text": "string",
@@ -2683,12 +3570,19 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
         "tool_call_id": "string",
         "tool_name": "string",
         "type": "text",
-        "url": "string"
+        "url": "string",
+        "workspace_file_media_type": "string",
+        "workspace_file_name": "string",
+        "workspace_file_path": "string",
+        "workspace_file_size": 0,
+        "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
       }
     ],
     "created_at": "2019-08-24T14:15:22Z",
+    "editing_since": "2019-08-24T14:15:22Z",
     "id": 0,
-    "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205"
+    "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+    "reasoning_effort": "string"
   },
   "warnings": [
     "string"
@@ -2718,6 +3612,9 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
 
 `PATCH /api/v2/chats/{chat}/messages/{message}`
 
+Replaces an earlier user message in a chat, discards the messages after it, and runs the chat again from the edited message.
+Only the chat owner can edit messages, and only user messages can be edited. The response lists the IDs of the removed messages in `deleted_message_ids`.
+
 > Body parameter
 
 ```json
@@ -2728,9 +3625,16 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
       "end_line": 0,
       "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
       "file_name": "string",
+      "skill_name": "string",
+      "skill_source": "personal",
       "start_line": 0,
       "text": "string",
-      "type": "text"
+      "type": "text",
+      "workspace_file_media_type": "string",
+      "workspace_file_name": "string",
+      "workspace_file_path": "string",
+      "workspace_file_size": 0,
+      "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
     }
   ],
   "mcp_server_ids": [
@@ -2743,11 +3647,11 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
 
 ### Parameters
 
-| Name      | In   | Type                                                                         | Required | Description               |
-|-----------|------|------------------------------------------------------------------------------|----------|---------------------------|
-| `chat`    | path | string(uuid)                                                                 | true     | Chat ID                   |
-| `message` | path | integer                                                                      | true     | Message ID                |
-| `body`    | body | [codersdk.EditChatMessageRequest](schemas.md#codersdkeditchatmessagerequest) | true     | Edit chat message request |
+| Name      | In   | Type                                                                         | Required | Description                                                                                          |
+|-----------|------|------------------------------------------------------------------------------|----------|------------------------------------------------------------------------------------------------------|
+| `chat`    | path | string(uuid)                                                                 | true     | Chat ID                                                                                              |
+| `message` | path | integer                                                                      | true     | ID of the user message to edit.                                                                      |
+| `body`    | body | [codersdk.EditChatMessageRequest](schemas.md#codersdkeditchatmessagerequest) | true     | Replacement content for the message, and optional model, reasoning effort, and MCP server overrides. |
 
 ### Example responses
 
@@ -2759,12 +3663,11 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
     0
   ],
   "message": {
+    "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "content": [
       {
-        "args": [
-          0
-        ],
+        "args": {},
         "args_delta": "string",
         "completed_at": "2019-08-24T14:15:22Z",
         "content": "string",
@@ -2776,9 +3679,7 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
         "context_file_skill_meta_file": "string",
         "context_file_truncated": true,
         "created_at": "2019-08-24T14:15:22Z",
-        "data": [
-          0
-        ],
+        "data": "string",
         "end_line": 0,
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
         "file_name": "string",
@@ -2788,23 +3689,21 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
         "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
         "media_type": "string",
         "name": "string",
+        "narration": true,
         "parsed_commands": [
           [
             "string"
           ]
         ],
         "provider_executed": true,
-        "provider_metadata": [
-          0
-        ],
-        "result": [
-          0
-        ],
+        "reasoning_delta": "string",
+        "result": {},
         "result_delta": "string",
         "result_reset": true,
         "skill_description": "string",
         "skill_dir": "string",
         "skill_name": "string",
+        "skill_source": "personal",
         "source_id": "string",
         "start_line": 0,
         "text": "string",
@@ -2812,13 +3711,19 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
         "tool_call_id": "string",
         "tool_name": "string",
         "type": "text",
-        "url": "string"
+        "url": "string",
+        "workspace_file_media_type": "string",
+        "workspace_file_name": "string",
+        "workspace_file_path": "string",
+        "workspace_file_size": 0,
+        "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
       }
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+    "queued_message_id": 0,
     "role": "system",
     "usage": {
       "cache_creation_tokens": 0,
@@ -2832,12 +3737,11 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
   },
   "messages": [
     {
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
-          "args": [
-            0
-          ],
+          "args": {},
           "args_delta": "string",
           "completed_at": "2019-08-24T14:15:22Z",
           "content": "string",
@@ -2849,9 +3753,7 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
           "context_file_skill_meta_file": "string",
           "context_file_truncated": true,
           "created_at": "2019-08-24T14:15:22Z",
-          "data": [
-            0
-          ],
+          "data": "string",
           "end_line": 0,
           "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
           "file_name": "string",
@@ -2861,23 +3763,21 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
           "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
           "media_type": "string",
           "name": "string",
+          "narration": true,
           "parsed_commands": [
             [
               "string"
             ]
           ],
           "provider_executed": true,
-          "provider_metadata": [
-            0
-          ],
-          "result": [
-            0
-          ],
+          "reasoning_delta": "string",
+          "result": {},
           "result_delta": "string",
           "result_reset": true,
           "skill_description": "string",
           "skill_dir": "string",
           "skill_name": "string",
+          "skill_source": "personal",
           "source_id": "string",
           "start_line": 0,
           "text": "string",
@@ -2885,13 +3785,19 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
           "tool_call_id": "string",
           "tool_name": "string",
           "type": "text",
-          "url": "string"
+          "url": "string",
+          "workspace_file_media_type": "string",
+          "workspace_file_name": "string",
+          "workspace_file_path": "string",
+          "workspace_file_size": 0,
+          "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
         }
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+      "queued_message_id": 0,
       "role": "system",
       "usage": {
         "cache_creation_tokens": 0,
@@ -2979,12 +3885,77 @@ curl -X DELETE http://coder-server:8080/api/v2/chats/{chat}/queue/{queuedMessage
 
 `DELETE /api/v2/chats/{chat}/queue/{queuedMessage}`
 
+Removes a message from a chat's queue before the chat worker runs it.
+
 ### Parameters
 
-| Name            | In   | Type         | Required | Description       |
-|-----------------|------|--------------|----------|-------------------|
-| `chat`          | path | string(uuid) | true     | Chat ID           |
-| `queuedMessage` | path | integer      | true     | Queued message ID |
+| Name            | In   | Type         | Required | Description                         |
+|-----------------|------|--------------|----------|-------------------------------------|
+| `chat`          | path | string(uuid) | true     | Chat ID                             |
+| `queuedMessage` | path | integer      | true     | ID of the queued message to remove. |
+
+### Responses
+
+| Status | Meaning                                                         | Description | Schema |
+|--------|-----------------------------------------------------------------|-------------|--------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Edit chat queued message
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/queue/{queuedMessage} \
+  -H 'Content-Type: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PATCH /api/v2/chats/{chat}/queue/{queuedMessage}`
+
+Replaces the content of a message in a chat's queue, or begins or ends an edit of it.
+While a message is under edit, it and the messages behind it wait, so the chat pauses when it reaches that message.
+Ending the edit of the message that a paused chat stopped at sends it, and beginning an edit of another message while the chat is paused returns `409`.
+Returns `404` when the message is no longer in the queue.
+Only the chat owner can edit queued messages.
+
+> Body parameter
+
+```json
+{
+  "content": [
+    {
+      "content": "string",
+      "end_line": 0,
+      "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+      "file_name": "string",
+      "skill_name": "string",
+      "skill_source": "personal",
+      "start_line": 0,
+      "text": "string",
+      "type": "text",
+      "workspace_file_media_type": "string",
+      "workspace_file_name": "string",
+      "workspace_file_path": "string",
+      "workspace_file_size": 0,
+      "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
+    }
+  ],
+  "editing": true,
+  "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+  "reasoning_effort": "string"
+}
+```
+
+### Parameters
+
+| Name            | In   | Type                                                                                     | Required | Description                                                                                                                              |
+|-----------------|------|------------------------------------------------------------------------------------------|----------|------------------------------------------------------------------------------------------------------------------------------------------|
+| `chat`          | path | string(uuid)                                                                             | true     | Chat ID                                                                                                                                  |
+| `queuedMessage` | path | integer                                                                                  | true     | ID of the queued message to edit.                                                                                                        |
+| `body`          | body | [codersdk.EditChatQueuedMessageRequest](schemas.md#codersdkeditchatqueuedmessagerequest) | true     | Changes to the queued message. Send `content`, `editing`, or both, and send `model_config_id` or `reasoning_effort` only with `content`. |
 
 ### Responses
 
@@ -3007,12 +3978,15 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/queue/{queuedMessage}/
 
 `POST /api/v2/chats/{chat}/queue/{queuedMessage}/promote`
 
+Promotes a queued message into the chat's history so it runs now instead of waiting its turn in the queue.
+If the chat is running, the call interrupts the active run first, and the response is `202` once the promotion is accepted. Only the chat owner can promote queued messages.
+
 ### Parameters
 
-| Name            | In   | Type         | Required | Description       |
-|-----------------|------|--------------|----------|-------------------|
-| `chat`          | path | string(uuid) | true     | Chat ID           |
-| `queuedMessage` | path | integer      | true     | Queued message ID |
+| Name            | In   | Type         | Required | Description                          |
+|-----------------|------|--------------|----------|--------------------------------------|
+| `chat`          | path | string(uuid) | true     | Chat ID                              |
+| `queuedMessage` | path | integer      | true     | ID of the queued message to promote. |
 
 ### Example responses
 
@@ -3052,6 +4026,9 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
 
 `POST /api/v2/chats/{chat}/reconcile-invalid`
 
+Recovers a chat stuck in an invalid execution state by moving it to an error state.
+Queued messages are kept and pending client-executed tool calls are canceled. The call returns `409` when the chat isn't in an invalid state.
+
 ### Parameters
 
 | Name   | In   | Type         | Required | Description |
@@ -3066,11 +4043,13 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -3086,6 +4065,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
             "skill_description": "string",
             "skill_name": "string",
             "source": "string",
+            "source_path": "string",
             "status": "ok",
             "tools": [
               {
@@ -3108,16 +4088,43 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
         "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
         "commits": 0,
         "deletions": 0,
+        "git_branch": "string",
         "head_branch": "string",
         "pr_number": 0,
         "pull_request_draft": true,
         "pull_request_state": "string",
         "pull_request_title": "string",
         "refreshed_at": "2019-08-24T14:15:22Z",
+        "remote_origin": "string",
         "reviewer_count": 0,
         "stale_at": "2019-08-24T14:15:22Z",
         "url": "string"
       },
+      "diff_statuses": [
+        {
+          "additions": 0,
+          "approved": true,
+          "author_avatar_url": "string",
+          "author_login": "string",
+          "base_branch": "string",
+          "changed_files": 0,
+          "changes_requested": true,
+          "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+          "commits": 0,
+          "deletions": 0,
+          "git_branch": "string",
+          "head_branch": "string",
+          "pr_number": 0,
+          "pull_request_draft": true,
+          "pull_request_state": "string",
+          "pull_request_title": "string",
+          "refreshed_at": "2019-08-24T14:15:22Z",
+          "remote_origin": "string",
+          "reviewer_count": 0,
+          "stale_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "files": [
         {
           "created_at": "2019-08-24T14:15:22Z",
@@ -3131,6 +4138,24 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
       ],
       "has_unread": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "inline_mcp_servers": [
+        {
+          "allow_in_subagents": true,
+          "created_at": "2019-08-24T14:15:22Z",
+          "forward_coder_headers": true,
+          "has_custom_headers": true,
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "slug": "string",
+          "tool_allow_list": [
+            "string"
+          ],
+          "tool_deny_list": [
+            "string"
+          ],
+          "updated_at": "2019-08-24T14:15:22Z",
+          "url": "string"
+        }
+      ],
       "labels": {
         "property1": "string",
         "property2": "string"
@@ -3156,12 +4181,15 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
       "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
       "pin_order": 0,
       "plan_mode": "plan",
+      "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
       "queued_for_capacity": true,
       "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
       "shared": true,
       "status": "waiting",
       "summary": "string",
       "title": "string",
+      "title_source": "fallback",
+      "title_updated_at": "2019-08-24T14:15:22Z",
       "updated_at": "2019-08-24T14:15:22Z",
       "warnings": [
         "string"
@@ -3182,6 +4210,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
         "skill_description": "string",
         "skill_name": "string",
         "source": "string",
+        "source_path": "string",
         "status": "ok",
         "tools": [
           {
@@ -3204,16 +4233,43 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "commits": 0,
     "deletions": 0,
+    "git_branch": "string",
     "head_branch": "string",
     "pr_number": 0,
     "pull_request_draft": true,
     "pull_request_state": "string",
     "pull_request_title": "string",
     "refreshed_at": "2019-08-24T14:15:22Z",
+    "remote_origin": "string",
     "reviewer_count": 0,
     "stale_at": "2019-08-24T14:15:22Z",
     "url": "string"
   },
+  "diff_statuses": [
+    {
+      "additions": 0,
+      "approved": true,
+      "author_avatar_url": "string",
+      "author_login": "string",
+      "base_branch": "string",
+      "changed_files": 0,
+      "changes_requested": true,
+      "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+      "commits": 0,
+      "deletions": 0,
+      "git_branch": "string",
+      "head_branch": "string",
+      "pr_number": 0,
+      "pull_request_draft": true,
+      "pull_request_state": "string",
+      "pull_request_title": "string",
+      "refreshed_at": "2019-08-24T14:15:22Z",
+      "remote_origin": "string",
+      "reviewer_count": 0,
+      "stale_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "files": [
     {
       "created_at": "2019-08-24T14:15:22Z",
@@ -3227,6 +4283,24 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
   ],
   "has_unread": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "inline_mcp_servers": [
+    {
+      "allow_in_subagents": true,
+      "created_at": "2019-08-24T14:15:22Z",
+      "forward_coder_headers": true,
+      "has_custom_headers": true,
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "slug": "string",
+      "tool_allow_list": [
+        "string"
+      ],
+      "tool_deny_list": [
+        "string"
+      ],
+      "updated_at": "2019-08-24T14:15:22Z",
+      "url": "string"
+    }
+  ],
   "labels": {
     "property1": "string",
     "property2": "string"
@@ -3252,12 +4326,15 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
   "parent_chat_id": "c3609ee6-3b11-4a93-b9ae-e4fabcc99359",
   "pin_order": 0,
   "plan_mode": "plan",
+  "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
   "queued_for_capacity": true,
   "root_chat_id": "2898031c-fdce-4e3e-8c53-4481dd42fcd7",
   "shared": true,
   "status": "waiting",
   "summary": "string",
   "title": "string",
+  "title_source": "fallback",
+  "title_updated_at": "2019-08-24T14:15:22Z",
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "string"
@@ -3287,16 +4364,63 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
 
 `GET /api/v2/chats/{chat}/stream`
 
+Upgrades to a WebSocket and sends each message as a JSON array holding a batch of one or more events. The server closes the connection if you send a message.
+
+Each WebSocket message is a JSON array of events.
+
+The server increases a chat's `snapshot_version` by 1 each time it changes the chat's messages, queue, or status.
+A change's `snapshot_version` is the chat's `snapshot_version` when the server made the change.
+Only the newest messages page, which `GET /api/v2/chats/{chat}/messages` returns when you set neither `before_id` nor `after_id`, includes the chat's `snapshot_version`.
+The server reads `snapshot_version` before the messages and the queue, so the page can include changes with a higher `snapshot_version`.
+The stream can send changes that are already in the page.
+
+The server reads the chat when the stream opens and each time the chat changes.
+Each read sends the changes since the previous read.
+When you set `snapshot_version` to a value `S`, the first read sends what changed at a `snapshot_version` of `S` or greater:
+
+- A `message` event for each message that isn't deleted.
+- A `history_reset` event for each edit.
+- A `queue_update` event, if the queue changed.
+
+The server ignores `after_id` when you set `snapshot_version`.
+The server returns `400 Bad Request` when `snapshot_version` isn't an integer, is less than 1, or is greater than the chat's `snapshot_version`.
+
+On a stream that you open with `snapshot_version`, the `message`, `queue_update`, and `history_reset` events include `snapshot_version`.
+Each read sends these events in order of `snapshot_version`.
+Within one `snapshot_version`, the read sends the `history_reset` event first, then the `message` events in order of message ID, then the `queue_update` event.
+The `status`, `error`, `action_required`, `retry`, and `preview_reset` events of the read come after them.
+The server sends `message_part` events between reads.
+
+A `history_reset` event on such a stream includes `history_reset.from_message_id`, the ID of a message that was edited.
+The edit deleted that message and every message after it.
+When managing history state, delete every message with that ID or higher.
+After the `history_reset` event, the stream sends each message with that ID or higher that isn't deleted.
+
+A messages page that you request with `before_id` includes no `snapshot_version`.
+If an edit occurs after the server reads the page, the page can contain messages that the edit deleted.
+
+On each new connection, the server sends the chat's current status again.
+When the chat has an error, a pending retry, or pending tool calls, the server also sends the `error`, `retry`, or `action_required` event again.
+The server then again sends the `message_part` events of the response that the agent is writing, from its first part.
+
+When you don't set `snapshot_version`, the events don't include `snapshot_version`, and `history_reset` events don't include `from_message_id`.
+After a `history_reset` event, the server sends every message in the chat as `message` events.
+On a new connection, when `after_id` is the ID of a message in the chat that isn't deleted, the server sends only the messages with a higher ID that aren't deleted.
+When `after_id` is unset or is the ID of a deleted message in the chat, the server sends every message that isn't deleted, after a `history_reset` event if the chat has a deleted message.
+
+When the server can't subscribe to the chat or read it, the server returns `500 Internal Server Error` and doesn't open the WebSocket connection.
+
 ### Parameters
 
-| Name       | In    | Type         | Required | Description                                             |
-|------------|-------|--------------|----------|---------------------------------------------------------|
-| `chat`     | path  | string(uuid) | true     | Chat ID                                                 |
-| `after_id` | query | integer      | false    | Skip snapshot messages with id at or before this cursor |
+| Name               | In    | Type         | Required | Description                                                                                   |
+|--------------------|-------|--------------|----------|-----------------------------------------------------------------------------------------------|
+| `chat`             | path  | string(uuid) | true     | Chat ID                                                                                       |
+| `after_id`         | query | integer      | false    | Skip snapshot messages with id at or before this cursor. Ignored when snapshot_version is set |
+| `snapshot_version` | query | integer      | false    | Send what changed at this snapshot version or later                                           |
 
 ### Example responses
 
-> 200 Response
+> 101 Response
 
 ```json
 [
@@ -3319,13 +4443,15 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
       "retryable": true,
       "status_code": 0
     },
+    "history_reset": {
+      "from_message_id": 0
+    },
     "message": {
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
-          "args": [
-            0
-          ],
+          "args": {},
           "args_delta": "string",
           "completed_at": "2019-08-24T14:15:22Z",
           "content": "string",
@@ -3337,9 +4463,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
           "context_file_skill_meta_file": "string",
           "context_file_truncated": true,
           "created_at": "2019-08-24T14:15:22Z",
-          "data": [
-            0
-          ],
+          "data": "string",
           "end_line": 0,
           "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
           "file_name": "string",
@@ -3349,23 +4473,21 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
           "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
           "media_type": "string",
           "name": "string",
+          "narration": true,
           "parsed_commands": [
             [
               "string"
             ]
           ],
           "provider_executed": true,
-          "provider_metadata": [
-            0
-          ],
-          "result": [
-            0
-          ],
+          "reasoning_delta": "string",
+          "result": {},
           "result_delta": "string",
           "result_reset": true,
           "skill_description": "string",
           "skill_dir": "string",
           "skill_name": "string",
+          "skill_source": "personal",
           "source_id": "string",
           "start_line": 0,
           "text": "string",
@@ -3373,13 +4495,19 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
           "tool_call_id": "string",
           "tool_name": "string",
           "type": "text",
-          "url": "string"
+          "url": "string",
+          "workspace_file_media_type": "string",
+          "workspace_file_name": "string",
+          "workspace_file_path": "string",
+          "workspace_file_size": 0,
+          "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
         }
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+      "queued_message_id": 0,
       "role": "system",
       "usage": {
         "cache_creation_tokens": 0,
@@ -3395,9 +4523,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
       "generation_attempt": 0,
       "history_version": 0,
       "part": {
-        "args": [
-          0
-        ],
+        "args": {},
         "args_delta": "string",
         "completed_at": "2019-08-24T14:15:22Z",
         "content": "string",
@@ -3409,9 +4535,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
         "context_file_skill_meta_file": "string",
         "context_file_truncated": true,
         "created_at": "2019-08-24T14:15:22Z",
-        "data": [
-          0
-        ],
+        "data": "string",
         "end_line": 0,
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
         "file_name": "string",
@@ -3421,23 +4545,21 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
         "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
         "media_type": "string",
         "name": "string",
+        "narration": true,
         "parsed_commands": [
           [
             "string"
           ]
         ],
         "provider_executed": true,
-        "provider_metadata": [
-          0
-        ],
-        "result": [
-          0
-        ],
+        "reasoning_delta": "string",
+        "result": {},
         "result_delta": "string",
         "result_reset": true,
         "skill_description": "string",
         "skill_dir": "string",
         "skill_name": "string",
+        "skill_source": "personal",
         "source_id": "string",
         "start_line": 0,
         "text": "string",
@@ -3445,19 +4567,23 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
         "tool_call_id": "string",
         "tool_name": "string",
         "type": "text",
-        "url": "string"
+        "url": "string",
+        "workspace_file_media_type": "string",
+        "workspace_file_name": "string",
+        "workspace_file_path": "string",
+        "workspace_file_size": 0,
+        "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
       },
       "role": "system",
       "seq": 0
     },
     "queued_messages": [
       {
+        "busy_behavior": "steer",
         "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
         "content": [
           {
-            "args": [
-              0
-            ],
+            "args": {},
             "args_delta": "string",
             "completed_at": "2019-08-24T14:15:22Z",
             "content": "string",
@@ -3469,9 +4595,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
             "context_file_skill_meta_file": "string",
             "context_file_truncated": true,
             "created_at": "2019-08-24T14:15:22Z",
-            "data": [
-              0
-            ],
+            "data": "string",
             "end_line": 0,
             "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
             "file_name": "string",
@@ -3481,23 +4605,21 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
             "mcp_server_config_id": "a9f436ed-69e7-459c-8308-a67ff5387e3e",
             "media_type": "string",
             "name": "string",
+            "narration": true,
             "parsed_commands": [
               [
                 "string"
               ]
             ],
             "provider_executed": true,
-            "provider_metadata": [
-              0
-            ],
-            "result": [
-              0
-            ],
+            "reasoning_delta": "string",
+            "result": {},
             "result_delta": "string",
             "result_reset": true,
             "skill_description": "string",
             "skill_dir": "string",
             "skill_name": "string",
+            "skill_source": "personal",
             "source_id": "string",
             "start_line": 0,
             "text": "string",
@@ -3505,12 +4627,19 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
             "tool_call_id": "string",
             "tool_name": "string",
             "type": "text",
-            "url": "string"
+            "url": "string",
+            "workspace_file_media_type": "string",
+            "workspace_file_name": "string",
+            "workspace_file_path": "string",
+            "workspace_file_size": 0,
+            "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
           }
         ],
         "created_at": "2019-08-24T14:15:22Z",
+        "editing_since": "2019-08-24T14:15:22Z",
         "id": 0,
-        "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205"
+        "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
+        "reasoning_effort": "string"
       }
     ],
     "retry": {
@@ -3522,6 +4651,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
       "retrying_at": "2019-08-24T14:15:22Z",
       "status_code": 0
     },
+    "snapshot_version": 0,
     "status": {
       "status": "waiting"
     },
@@ -3532,117 +4662,134 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream \
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                                  |
-|--------|---------------------------------------------------------|-------------|-------------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | array of [codersdk.ChatStreamEvent](schemas.md#codersdkchatstreamevent) |
+| Status | Meaning                                                                  | Description         | Schema                                                                  |
+|--------|--------------------------------------------------------------------------|---------------------|-------------------------------------------------------------------------|
+| 101    | [Switching Protocols](https://tools.ietf.org/html/rfc7231#section-6.2.2) | Switching Protocols | array of [codersdk.ChatStreamEvent](schemas.md#codersdkchatstreamevent) |
 
 <h3 id="stream-chat-events-via-websockets-responseschema">Response Schema</h3>
 
-Status Code **200**
+Status Code **101**
 
-| Name                               | Type                                                                             | Required | Restrictions | Description                                                                                                                                                                                                                                                                                                                                                                                                |
-|------------------------------------|----------------------------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `[array item]`                     | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `» action_required`                | [codersdk.ChatStreamActionRequired](schemas.md#codersdkchatstreamactionrequired) | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» tool_calls`                    | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» args`                         | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» tool_call_id`                 | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» tool_name`                    | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `» chat_id`                        | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `» error`                          | [codersdk.ChatError](schemas.md#codersdkchaterror)                               | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» detail`                        | string                                                                           | false    |              | Detail is optional provider-specific context shown alongside the normalized error message when available.                                                                                                                                                                                                                                                                                                  |
-| `»» kind`                          | [codersdk.ChatErrorKind](schemas.md#codersdkchaterrorkind)                       | false    |              | Kind classifies the error for consistent client rendering.                                                                                                                                                                                                                                                                                                                                                 |
-| `»» message`                       | string                                                                           | false    |              | Message is the normalized, user-facing error message.                                                                                                                                                                                                                                                                                                                                                      |
-| `»» provider`                      | string                                                                           | false    |              | Provider identifies the upstream model provider when known.                                                                                                                                                                                                                                                                                                                                                |
-| `»» retryable`                     | boolean                                                                          | false    |              | Retryable reports whether the underlying error is transient.                                                                                                                                                                                                                                                                                                                                               |
-| `»» status_code`                   | integer                                                                          | false    |              | Status code is the best-effort upstream HTTP status code.                                                                                                                                                                                                                                                                                                                                                  |
-| `» message`                        | [codersdk.ChatMessage](schemas.md#codersdkchatmessage)                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» chat_id`                       | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» content`                       | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» args`                         | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» args_delta`                   | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» completed_at`                 | string(date-time)                                                                | false    |              | Completed at is the time a reasoning part finished streaming, so reasoning duration can be computed as completed_at minus created_at. For interrupted reasoning, this is the interruption time. Absent when reasoning timestamp data was not recorded (e.g. messages persisted before this feature was added).                                                                                             |
-| `»»» content`                      | string                                                                           | false    |              | The code content from the diff that was commented on.                                                                                                                                                                                                                                                                                                                                                      |
-| `»»» context_file_agent_id`        | string(uuid)                                                                     | false    |              | Context file agent ID is the workspace agent that provided this context file. Used to detect when the agent changes (e.g. workspace rebuilt) so instruction files can be re-persisted with fresh content.                                                                                                                                                                                                  |
-| `»»» context_file_content`         | string                                                                           | false    |              | Context file content holds the file content sent to the LLM. Internal only: stripped before API responses to keep payloads small. The backend reads it when building the prompt via partsToMessageParts.                                                                                                                                                                                                   |
-| `»»» context_file_directory`       | string                                                                           | false    |              | Context file directory is the working directory of the workspace agent. Internal only: same purpose as ContextFileOS.                                                                                                                                                                                                                                                                                      |
-| `»»» context_file_os`              | string                                                                           | false    |              | Context file os is the operating system of the workspace agent. Internal only: used during prompt expansion so the LLM knows the OS even on turns where InsertSystem is not called.                                                                                                                                                                                                                        |
-| `»»» context_file_path`            | string                                                                           | false    |              | Context file path is the absolute path of a file loaded into the LLM context (e.g. an AGENTS.md instruction file).                                                                                                                                                                                                                                                                                         |
-| `»»» context_file_skill_meta_file` | string                                                                           | false    |              | Context file skill meta file is the basename of the skill meta file (e.g. "SKILL.md") at the time of persistence. Internal only: restored on subsequent turns so the read_skill tool uses the correct filename even when the agent configured a non-default value.                                                                                                                                         |
-| `»»» context_file_truncated`       | boolean                                                                          | false    |              | Context file truncated indicates the file exceeded the 64KiB instruction file limit and was truncated.                                                                                                                                                                                                                                                                                                     |
-| `»»» created_at`                   | string(date-time)                                                                | false    |              | Created at is the timestamp this part carries. The semantics depend on the part type: for tool-call and tool-result parts it is the time the call was emitted or the result was produced (tool duration is the result's created_at minus the call's created_at); for reasoning parts it is the time reasoning started streaming.                                                                           |
-| `»»» data`                         | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» end_line`                     | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» file_id`                      | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» file_name`                    | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» hook_rewritten`               | boolean                                                                          | false    |              | Hook rewritten indicates that a lifecycle hook replaced model-proposed tool input.                                                                                                                                                                                                                                                                                                                         |
-| `»»» is_error`                     | boolean                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» is_media`                     | boolean                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» mcp_server_config_id`         | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» media_type`                   | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» name`                         | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» parsed_commands`              | array                                                                            | false    |              | Parsed commands holds parsed programs from an execute tool call's shell command, one entry per simple command in source order. Each entry is [program] or [program, arg] where arg is the first non-flag positional argument. Program names are normalized to their base name (e.g. /usr/bin/go becomes go). Only populated when ToolName is "execute" and the command parses successfully; nil otherwise. |
-| `»»» provider_executed`            | boolean                                                                          | false    |              | Provider executed indicates the tool call was executed by the provider (e.g. Anthropic computer use).                                                                                                                                                                                                                                                                                                      |
-| `»»» provider_metadata`            | array                                                                            | false    |              | Provider metadata holds provider-specific response metadata (e.g. Anthropic cache control hints) as raw JSON. Internal only: stripped by db2sdk before API responses.                                                                                                                                                                                                                                      |
-| `»»» result`                       | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» result_delta`                 | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» result_reset`                 | boolean                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» skill_description`            | string                                                                           | false    |              | Skill description is the short description from the skill's SKILL.md frontmatter.                                                                                                                                                                                                                                                                                                                          |
-| `»»» skill_dir`                    | string                                                                           | false    |              | Skill dir is the absolute path to the skill directory inside the workspace filesystem. Internal only: used by read_skill/read_skill_file tools to locate skill files.                                                                                                                                                                                                                                      |
-| `»»» skill_name`                   | string                                                                           | false    |              | Skill name is the kebab-case name of a discovered skill from the workspace's .agents/skills/ directory.                                                                                                                                                                                                                                                                                                    |
-| `»»» source_id`                    | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» start_line`                   | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» text`                         | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» title`                        | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» tool_call_id`                 | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» tool_name`                    | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» type`                         | [codersdk.ChatMessagePartType](schemas.md#codersdkchatmessageparttype)           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» url`                          | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» created_at`                    | string(date-time)                                                                | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» created_by`                    | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» id`                            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» model_config_id`               | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» role`                          | [codersdk.ChatMessageRole](schemas.md#codersdkchatmessagerole)                   | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» usage`                         | [codersdk.ChatMessageUsage](schemas.md#codersdkchatmessageusage)                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» cache_creation_tokens`        | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» cache_read_tokens`            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» context_limit`                | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» input_tokens`                 | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» output_tokens`                | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» reasoning_tokens`             | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»»» total_tokens`                 | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `» message_part`                   | [codersdk.ChatStreamMessagePart](schemas.md#codersdkchatstreammessagepart)       | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» generation_attempt`            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» history_version`               | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» part`                          | [codersdk.ChatMessagePart](schemas.md#codersdkchatmessagepart)                   | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» role`                          | [codersdk.ChatMessageRole](schemas.md#codersdkchatmessagerole)                   | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» seq`                           | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `» queued_messages`                | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» chat_id`                       | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» content`                       | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» created_at`                    | string(date-time)                                                                | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» id`                            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» model_config_id`               | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `» retry`                          | [codersdk.ChatStreamRetry](schemas.md#codersdkchatstreamretry)                   | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» attempt`                       | integer                                                                          | false    |              | Attempt is the 1-indexed retry attempt number.                                                                                                                                                                                                                                                                                                                                                             |
-| `»» delay_ms`                      | integer                                                                          | false    |              | Delay ms is the backoff delay in milliseconds before the retry.                                                                                                                                                                                                                                                                                                                                            |
-| `»» error`                         | string                                                                           | false    |              | Error is the normalized error message from the failed attempt.                                                                                                                                                                                                                                                                                                                                             |
-| `»» kind`                          | [codersdk.ChatErrorKind](schemas.md#codersdkchaterrorkind)                       | false    |              | Kind classifies the retry reason for consistent client rendering.                                                                                                                                                                                                                                                                                                                                          |
-| `»» provider`                      | string                                                                           | false    |              | Provider identifies the upstream model provider when known.                                                                                                                                                                                                                                                                                                                                                |
-| `»» retrying_at`                   | string(date-time)                                                                | false    |              | Retrying at is the timestamp when the retry will be attempted.                                                                                                                                                                                                                                                                                                                                             |
-| `»» status_code`                   | integer                                                                          | false    |              | Status code is the best-effort upstream HTTP status code.                                                                                                                                                                                                                                                                                                                                                  |
-| `» status`                         | [codersdk.ChatStreamStatus](schemas.md#codersdkchatstreamstatus)                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `»» status`                        | [codersdk.ChatStatus](schemas.md#codersdkchatstatus)                             | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `» type`                           | [codersdk.ChatStreamEventType](schemas.md#codersdkchatstreameventtype)           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Name                               | Type                                                                             | Required | Restrictions | Description                                                                                                                                                                                                                                                                                                                                                                                   |
+|------------------------------------|----------------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `[array item]`                     | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `» action_required`                | [codersdk.ChatStreamActionRequired](schemas.md#codersdkchatstreamactionrequired) | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» tool_calls`                    | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» args`                         | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» tool_call_id`                 | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» tool_name`                    | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `» chat_id`                        | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `» error`                          | [codersdk.ChatError](schemas.md#codersdkchaterror)                               | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» detail`                        | string                                                                           | false    |              | Optional provider-specific context shown alongside the normalized error message when available.                                                                                                                                                                                                                                                                                               |
+| `»» kind`                          | [codersdk.ChatErrorKind](schemas.md#codersdkchaterrorkind)                       | false    |              | Classifies the error for consistent client rendering.                                                                                                                                                                                                                                                                                                                                         |
+| `»» message`                       | string                                                                           | false    |              | The normalized, user-facing error message.                                                                                                                                                                                                                                                                                                                                                    |
+| `»» provider`                      | string                                                                           | false    |              | Identifies the upstream model provider when known.                                                                                                                                                                                                                                                                                                                                            |
+| `»» retryable`                     | boolean                                                                          | false    |              | Whether the underlying error is transient.                                                                                                                                                                                                                                                                                                                                                    |
+| `»» status_code`                   | integer                                                                          | false    |              | The best-effort upstream HTTP status code.                                                                                                                                                                                                                                                                                                                                                    |
+| `» history_reset`                  | [codersdk.ChatStreamHistoryReset](schemas.md#codersdkchatstreamhistoryreset)     | false    |              | History reset is set on history_reset events of streams opened with a snapshot_version.                                                                                                                                                                                                                                                                                                       |
+| `»» from_message_id`               | integer                                                                          | false    |              | From message ID is the ID of a message that was edited. The edit deleted that message and every message after it. When managing history state, delete every message with this ID or higher. The messages that follow were written by the edit or after it and should be kept.                                                                                                                 |
+| `» message`                        | [codersdk.ChatMessage](schemas.md#codersdkchatmessage)                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» automation_id`                 | string(uuid)                                                                     | false    |              | Automation ID is the chat automation whose run sent this message.                                                                                                                                                                                                                                                                                                                             |
+| `»» chat_id`                       | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» content`                       | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» args`                         | object                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» args_delta`                   | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» completed_at`                 | string(date-time)                                                                | false    |              | The time a reasoning part finished streaming, so reasoning duration can be computed as completed_at minus created_at. For interrupted reasoning, this is the interruption time. Absent when reasoning timestamp data was not recorded (e.g. messages persisted before this feature was added).                                                                                                |
+| `»»» content`                      | string                                                                           | false    |              | The code content from the diff that was commented on.                                                                                                                                                                                                                                                                                                                                         |
+| `»»» context_file_agent_id`        | string(uuid)                                                                     | false    |              | The workspace agent that provided this context file. Used to detect when the agent changes (e.g. workspace rebuilt) so instruction files can be re-persisted with fresh content.                                                                                                                                                                                                              |
+| `»»» context_file_content`         | string                                                                           | false    |              | Holds the file content sent to the LLM. Internal only: stripped before API responses to keep payloads small. The backend reads it when building the prompt via partsToMessageParts.                                                                                                                                                                                                           |
+| `»»» context_file_directory`       | string                                                                           | false    |              | The working directory of the workspace agent. Internal only: same purpose as `context_file_os`.                                                                                                                                                                                                                                                                                               |
+| `»»» context_file_os`              | string                                                                           | false    |              | The operating system of the workspace agent. Internal only: used during prompt expansion so the LLM knows the OS even on turns where InsertSystem is not called.                                                                                                                                                                                                                              |
+| `»»» context_file_path`            | string                                                                           | false    |              | The absolute path of a file loaded into the LLM context (e.g. an AGENTS.md instruction file).                                                                                                                                                                                                                                                                                                 |
+| `»»» context_file_skill_meta_file` | string                                                                           | false    |              | The basename of the skill meta file (e.g. "SKILL.md") at the time of persistence. Internal only: restored on subsequent turns so the read_skill tool uses the correct filename even when the agent configured a non-default value.                                                                                                                                                            |
+| `»»» context_file_truncated`       | boolean                                                                          | false    |              | Indicates the file exceeded the 64KiB instruction file limit and was truncated.                                                                                                                                                                                                                                                                                                               |
+| `»»» created_at`                   | string(date-time)                                                                | false    |              | The timestamp this part carries. The semantics depend on the part type. For tool-call and tool-result parts it is the time the call was emitted or the result was produced (tool duration is the result's created_at minus the call's created_at). For reasoning parts it is the time reasoning started streaming.                                                                            |
+| `»»» data`                         | string(byte)                                                                     | false    |              | Data holds an inline file's bytes, which JSON carries as a base64 string.                                                                                                                                                                                                                                                                                                                     |
+| `»»» end_line`                     | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» file_id`                      | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» file_name`                    | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» hook_rewritten`               | boolean                                                                          | false    |              | Indicates that a lifecycle hook replaced model-proposed tool input.                                                                                                                                                                                                                                                                                                                           |
+| `»»» is_error`                     | boolean                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» is_media`                     | boolean                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» mcp_server_config_id`         | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» media_type`                   | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» name`                         | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» narration`                    | boolean                                                                          | false    |              | Marks assistant text that the model labeled as commentary on its work rather than its answer. Only providers that label their output set it.                                                                                                                                                                                                                                                  |
+| `»»» parsed_commands`              | array                                                                            | false    |              | Holds parsed programs from an execute tool call's shell command, one entry per simple command in source order. Each entry is [program] or [program, arg] where arg is the first non-flag positional argument. Program names are normalized to their base name (e.g. /usr/bin/go becomes go). Only populated when `tool_name` is "execute" and the command parses successfully. Nil otherwise. |
+| `»»» provider_executed`            | boolean                                                                          | false    |              | Indicates the tool call was executed by the provider (e.g. Anthropic computer use).                                                                                                                                                                                                                                                                                                           |
+| `»»» reasoning_delta`              | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» result`                       | object                                                                           | false    |              | The tool output, which can be any JSON value.                                                                                                                                                                                                                                                                                                                                                 |
+| `»»» result_delta`                 | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» result_reset`                 | boolean                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» skill_description`            | string                                                                           | false    |              | The short description from the skill's SKILL.md frontmatter.                                                                                                                                                                                                                                                                                                                                  |
+| `»»» skill_dir`                    | string                                                                           | false    |              | The absolute path to the skill directory inside the workspace filesystem. Internal only: used by read_skill/read_skill_file tools to locate skill files, and shown to the model for an invoked workspace skill so it can run the skill's scripts.                                                                                                                                             |
+| `»»» skill_name`                   | string                                                                           | false    |              | The kebab-case name of the skill.                                                                                                                                                                                                                                                                                                                                                             |
+| `»»» skill_source`                 | [codersdk.ChatSkillSource](schemas.md#codersdkchatskillsource)                   | false    |              | Where the invoked skill of a skill-invocation part is stored.                                                                                                                                                                                                                                                                                                                                 |
+| `»»» source_id`                    | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» start_line`                   | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» text`                         | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» title`                        | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» tool_call_id`                 | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» tool_name`                    | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» type`                         | [codersdk.ChatMessagePartType](schemas.md#codersdkchatmessageparttype)           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» url`                          | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» workspace_file_media_type`    | string                                                                           | false    |              | The best-effort declared MIME type.                                                                                                                                                                                                                                                                                                                                                           |
+| `»»» workspace_file_name`          | string                                                                           | false    |              | The sanitized basename of a workspace upload.                                                                                                                                                                                                                                                                                                                                                 |
+| `»»» workspace_file_path`          | string                                                                           | false    |              | The absolute path of a workspace upload. The bytes live on the workspace filesystem, and only metadata is persisted on the message.                                                                                                                                                                                                                                                           |
+| `»»» workspace_file_size`          | integer                                                                          | false    |              | The byte size of a workspace upload.                                                                                                                                                                                                                                                                                                                                                          |
+| `»»» workspace_file_workspace_id`  | string(uuid)                                                                     | false    |              | Identifies the workspace whose filesystem holds the uploaded bytes. References are only readable while the chat stays bound to that workspace.                                                                                                                                                                                                                                                |
+| `»» created_at`                    | string(date-time)                                                                | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» created_by`                    | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» id`                            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» model_config_id`               | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» queued_message_id`             | integer                                                                          | false    |              | The ID of the queued message this message was promoted from. It matches ChatQueuedMessage.ID in the response that queued the message. It is nil when the message was not promoted from the queue (edits create a new message without it) or when a server version that did not record the link created it.                                                                                    |
+| `»» role`                          | [codersdk.ChatMessageRole](schemas.md#codersdkchatmessagerole)                   | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» usage`                         | [codersdk.ChatMessageUsage](schemas.md#codersdkchatmessageusage)                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» cache_creation_tokens`        | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» cache_read_tokens`            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» context_limit`                | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» input_tokens`                 | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» output_tokens`                | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»»» reasoning_tokens`             | integer                                                                          | false    |              | Counts reasoning, which `output_tokens` already includes, so do not add the two.                                                                                                                                                                                                                                                                                                              |
+| `»»» total_tokens`                 | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `» message_part`                   | [codersdk.ChatStreamMessagePart](schemas.md#codersdkchatstreammessagepart)       | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» generation_attempt`            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» history_version`               | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» part`                          | [codersdk.ChatMessagePart](schemas.md#codersdkchatmessagepart)                   | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» role`                          | [codersdk.ChatMessageRole](schemas.md#codersdkchatmessagerole)                   | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» seq`                           | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `» queued_messages`                | array                                                                            | false    |              | Queued messages lists the queued messages in delivery order: steer messages first, then queue messages.                                                                                                                                                                                                                                                                                       |
+| `»» busy_behavior`                 | [codersdk.ChatBusyBehavior](schemas.md#codersdkchatbusybehavior)                 | false    |              | Busy behavior is the lane of the message. Steer messages go in before the next model call, and queue messages go in after the turn ends.                                                                                                                                                                                                                                                      |
+| `»» chat_id`                       | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» content`                       | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» created_at`                    | string(date-time)                                                                | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» editing_since`                 | string(date-time)                                                                | false    |              | Editing since is set while the owner edits the message. A message under edit and every message behind it wait until the edit ends. A steer message under edit also holds the steer messages ahead of it. A turn that ends at a message under edit pauses the chat.                                                                                                                            |
+| `»» id`                            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» model_config_id`               | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» reasoning_effort`              | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `» retry`                          | [codersdk.ChatStreamRetry](schemas.md#codersdkchatstreamretry)                   | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» attempt`                       | integer                                                                          | false    |              | The 1-indexed retry attempt number.                                                                                                                                                                                                                                                                                                                                                           |
+| `»» delay_ms`                      | integer                                                                          | false    |              | The backoff delay in milliseconds before the retry.                                                                                                                                                                                                                                                                                                                                           |
+| `»» error`                         | string                                                                           | false    |              | The normalized error message from the failed attempt.                                                                                                                                                                                                                                                                                                                                         |
+| `»» kind`                          | [codersdk.ChatErrorKind](schemas.md#codersdkchaterrorkind)                       | false    |              | Classifies the retry reason for consistent client rendering.                                                                                                                                                                                                                                                                                                                                  |
+| `»» provider`                      | string                                                                           | false    |              | Identifies the upstream model provider when known.                                                                                                                                                                                                                                                                                                                                            |
+| `»» retrying_at`                   | string(date-time)                                                                | false    |              | The timestamp when the retry will be attempted.                                                                                                                                                                                                                                                                                                                                               |
+| `»» status_code`                   | integer                                                                          | false    |              | The best-effort upstream HTTP status code.                                                                                                                                                                                                                                                                                                                                                    |
+| `» snapshot_version`               | integer                                                                          | false    |              | Snapshot version is set on the message, queue_update and history_reset events of streams opened with a snapshot_version. It is the chat's snapshot version when the change that the event reports was made. To reconnect, open the stream with the highest one received from the messages page or from events.                                                                                |
+| `» status`                         | [codersdk.ChatStreamStatus](schemas.md#codersdkchatstreamstatus)                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» status`                        | [codersdk.ChatStatus](schemas.md#codersdkchatstatus)                             | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `» type`                           | [codersdk.ChatStreamEventType](schemas.md#codersdkchatstreameventtype)           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
 
 #### Enumerated Values
 
-| Property | Value(s)                                                                                                                                                                                                                                                                |
-|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `kind`   | `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `stream_silence_timeout`, `timeout`, `usage_limit`                                                                |
-| `type`   | `action_required`, `context-file`, `error`, `file`, `file-reference`, `history_reset`, `hook-context`, `hook-notice`, `message`, `message_part`, `preview_reset`, `queue_update`, `reasoning`, `retry`, `skill`, `source`, `status`, `text`, `tool-call`, `tool-result` |
-| `role`   | `assistant`, `system`, `tool`, `user`                                                                                                                                                                                                                                   |
-| `status` | `error`, `interrupting`, `requires_action`, `running`, `waiting`                                                                                                                                                                                                        |
+| Property        | Value(s)                                                                                                                                                                                                                                                                                                                |
+|-----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `kind`          | `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `stream_silence_timeout`, `timeout`, `usage_limit`                                                                                                                |
+| `skill_source`  | `org`, `personal`, `project`, `workspace`                                                                                                                                                                                                                                                                               |
+| `type`          | `action_required`, `context-file`, `error`, `file`, `file-reference`, `history_reset`, `hook-context`, `hook-notice`, `message`, `message_part`, `preview_reset`, `queue_update`, `reasoning`, `retry`, `skill`, `skill-invocation`, `source`, `status`, `text`, `tool-call`, `tool-result`, `workspace-file-reference` |
+| `role`          | `assistant`, `system`, `tool`, `user`                                                                                                                                                                                                                                                                                   |
+| `busy_behavior` | `queue`, `steer`                                                                                                                                                                                                                                                                                                        |
+| `status`        | `error`, `interrupting`, `paused`, `requires_action`, `running`, `waiting`                                                                                                                                                                                                                                              |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -3659,6 +4806,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream/git \
 
 `GET /api/v2/chats/{chat}/stream/git`
 
+Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
+
 ### Parameters
 
 | Name   | In   | Type         | Required | Description |
@@ -3667,7 +4816,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream/git \
 
 ### Example responses
 
-> 200 Response
+> 101 Response
 
 ```json
 {
@@ -3688,9 +4837,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/stream/git \
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                                                       |
-|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.WorkspaceAgentGitServerMessage](schemas.md#codersdkworkspaceagentgitservermessage) |
+| Status | Meaning                                                                  | Description         | Schema                                                                                       |
+|--------|--------------------------------------------------------------------------|---------------------|----------------------------------------------------------------------------------------------|
+| 101    | [Switching Protocols](https://tools.ietf.org/html/rfc7231#section-6.2.2) | Switching Protocols | [codersdk.WorkspaceAgentGitServerMessage](schemas.md#codersdkworkspaceagentgitservermessage) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -3706,6 +4855,9 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/title/propose \
 ```
 
 `POST /api/v2/chats/{chat}/title/propose`
+
+Generates a suggested title for a chat from its visible messages, without saving it.
+Use `PATCH /api/v2/chats/{chat}` with `title` to save the one you choose. Only the chat owner can call this.
 
 ### Parameters
 
@@ -3744,6 +4896,11 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/tool-results \
 
 `POST /api/v2/chats/{chat}/tool-results`
 
+Submits the results of client-executed tool calls that a chat is waiting on, so the chat resumes.
+Use it when the chat is in the `requires_action` status after calling a tool you declared in `unsafe_dynamic_tools`.
+Only the chat owner can submit results.
+Returns `404` if you can't update the chat, and `403` if you can but don't own it or the deployment turns off caller-supplied tools.
+
 > Body parameter
 
 ```json
@@ -3751,9 +4908,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/tool-results \
   "results": [
     {
       "is_error": true,
-      "output": [
-        0
-      ],
+      "output": {},
       "tool_call_id": "string"
     }
   ]
@@ -3762,10 +4917,147 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/tool-results \
 
 ### Parameters
 
-| Name   | In   | Type                                                                             | Required | Description  |
-|--------|------|----------------------------------------------------------------------------------|----------|--------------|
-| `chat` | path | string(uuid)                                                                     | true     | Chat ID      |
-| `body` | body | [codersdk.SubmitToolResultsRequest](schemas.md#codersdksubmittoolresultsrequest) | true     | Request body |
+| Name   | In   | Type                                                                             | Required | Description                                                                   |
+|--------|------|----------------------------------------------------------------------------------|----------|-------------------------------------------------------------------------------|
+| `chat` | path | string(uuid)                                                                     | true     | Chat ID                                                                       |
+| `body` | body | [codersdk.SubmitToolResultsRequest](schemas.md#codersdksubmittoolresultsrequest) | true     | Results to submit, one for each pending tool call, matched by `tool_call_id`. |
+
+### Responses
+
+| Status | Meaning                                                         | Description | Schema |
+|--------|-----------------------------------------------------------------|-------------|--------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Upload a file to a chat's workspace
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/chats/{chat}/workspace-files \
+  -H 'Content-Type: */*' \
+  -H 'Accept: application/json' \
+  -H 'Content-Disposition: string' \
+  -H 'Coder-Session-Token: API_KEY' \
+  --data-binary '@archive.zip'
+```
+
+`POST /api/v2/chats/{chat}/workspace-files`
+
+Streams the request body into the chat workspace's
+upload directory. The request Content-Type header is
+recorded as the file's media type. There is no
+server-imposed size cap; client cancellation aborts the
+stream and the agent leaves no partial target file behind.
+
+### Parameters
+
+| Name                  | In     | Type         | Required | Description                                     |
+|-----------------------|--------|--------------|----------|-------------------------------------------------|
+| `chat`                | path   | string(uuid) | true     | Chat ID                                         |
+| `Content-Disposition` | header | string       | true     | Filename of the file (attachment; filename=...) |
+| `body`                | body   | string       | true     | Raw file binary data                            |
+
+### Example responses
+
+> 201 Response
+
+```json
+{
+  "media_type": "string",
+  "name": "string",
+  "path": "string",
+  "size": 0,
+  "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                                    | Description           | Schema                                                                                         |
+|--------|----------------------------------------------------------------------------|-----------------------|------------------------------------------------------------------------------------------------|
+| 201    | [Created](https://tools.ietf.org/html/rfc7231#section-6.3.2)               | Created               | [codersdk.UploadChatWorkspaceFileResponse](schemas.md#codersdkuploadchatworkspacefileresponse) |
+| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)           | Bad Request           | [codersdk.Response](schemas.md#codersdkresponse)                                               |
+| 403    | [Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)             | Forbidden             | [codersdk.Response](schemas.md#codersdkresponse)                                               |
+| 409    | [Conflict](https://tools.ietf.org/html/rfc7231#section-6.5.8)              | Conflict              | [codersdk.Response](schemas.md#codersdkresponse)                                               |
+| 429    | [Too Many Requests](https://tools.ietf.org/html/rfc6585#section-4)         | Too Many Requests     | [codersdk.Response](schemas.md#codersdkresponse)                                               |
+| 500    | [Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1) | Internal Server Error | [codersdk.Response](schemas.md#codersdkresponse)                                               |
+| 502    | [Bad Gateway](https://tools.ietf.org/html/rfc7231#section-6.6.3)           | Bad Gateway           | [codersdk.Response](schemas.md#codersdkresponse)                                               |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get organization chat system prompt
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/chats/config/system-prompt \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/organizations/{organization}/chats/config/system-prompt`
+
+Returns an organization's chat instructions, which Coder Agents adds after the deployment system prompt in the organization's chats.
+Requires permission to read the organization's chat model configuration, and returns `404` without it.
+
+### Parameters
+
+| Name           | In   | Type   | Required | Description                                                       |
+|----------------|------|--------|----------|-------------------------------------------------------------------|
+| `organization` | path | string | true     | Organization ID, name, or `default` for the default organization. |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "system_prompt": "string"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                                   |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.OrganizationChatSystemPromptResponse](schemas.md#codersdkorganizationchatsystempromptresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Update organization chat system prompt
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/organizations/{organization}/chats/config/system-prompt \
+  -H 'Content-Type: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/organizations/{organization}/chats/config/system-prompt`
+
+Sets an organization's chat instructions, which Coder Agents adds after the deployment system prompt in the organization's chats, replacing the stored value.
+Requires permission to update the organization's chat model configuration. The `--chat-max-prompt-bytes` option limits their size.
+
+> Body parameter
+
+```json
+{
+  "system_prompt": "string"
+}
+```
+
+### Parameters
+
+| Name           | In   | Type                                                                                                               | Required | Description                                                                          |
+|----------------|------|--------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------------------------------------------------|
+| `organization` | path | string                                                                                                             | true     | Organization ID, name, or `default` for the default organization.                    |
+| `body`         | body | [codersdk.UpdateOrganizationChatSystemPromptRequest](schemas.md#codersdkupdateorganizationchatsystempromptrequest) | true     | Organization instructions in `system_prompt`. They replace the current instructions. |
 
 ### Responses
 
@@ -3788,11 +5080,14 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/chats/m
 
 `GET /api/v2/organizations/{organization}/chats/models`
 
+Lists the chat models in an organization that you can read, and descriptors of the AI providers that show whether each is available to you.
+Requests that use a scoped API token need the `chat_model_config:read` scope. Provider descriptors never include API keys.
+
 ### Parameters
 
-| Name           | In   | Type   | Required | Description             |
-|----------------|------|--------|----------|-------------------------|
-| `organization` | path | string | true     | Organization name or ID |
+| Name           | In   | Type   | Required | Description                                                       |
+|----------------|------|--------|----------|-------------------------------------------------------------------|
+| `organization` | path | string | true     | Organization ID, name, or `default` for the default organization. |
 
 ### Example responses
 
@@ -3804,17 +5099,26 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/chats/m
     {
       "ai_provider_id": "5a3b8ff9-20e7-4c37-ba1a-5b433e355819",
       "compression_threshold": 0,
+      "computer_use_provider": "anthropic",
       "context_limit": 0,
       "created_at": "2019-08-24T14:15:22Z",
+      "default_reasoning_effort": "string",
       "display_name": "string",
       "enabled": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
       "is_default": true,
       "model": "string",
       "model_config": {
+        "capabilities": {
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
+        },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
         "openai_config": {
+          "reasoning_model": true,
           "use_responses_api": true
         },
         "presence_penalty": 0,
@@ -3876,6 +5180,7 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/chats/m
               "property2": null
             },
             "prompt_cache_key": "string",
+            "reasoning_mode": "string",
             "reasoning_summary": "string",
             "safety_identifier": "string",
             "search_context_size": "string",
@@ -4017,6 +5322,9 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
 
 `POST /api/v2/organizations/{organization}/chats/models`
 
+Creates a chat model in an organization from an AI provider's model, and makes it the organization's default when it's the first one.
+Requires permission to create chat model configurations in the organization. The provider must exist and be enabled.
+
 > Body parameter
 
 ```json
@@ -4029,9 +5337,16 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
   "is_default": true,
   "model": "string",
   "model_config": {
+    "capabilities": {
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
+    },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {
+      "reasoning_model": true,
       "use_responses_api": true
     },
     "presence_penalty": 0,
@@ -4093,6 +5408,7 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
           "property2": null
         },
         "prompt_cache_key": "string",
+        "reasoning_mode": "string",
         "reasoning_summary": "string",
         "safety_identifier": "string",
         "search_context_size": "string",
@@ -4186,10 +5502,10 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
 
 ### Parameters
 
-| Name           | In   | Type                                                                         | Required | Description             |
-|----------------|------|------------------------------------------------------------------------------|----------|-------------------------|
-| `organization` | path | string                                                                       | true     | Organization name or ID |
-| `body`         | body | [codersdk.CreateChatModelRequest](schemas.md#codersdkcreatechatmodelrequest) | true     | Model                   |
+| Name           | In   | Type                                                                         | Required | Description                                                                              |
+|----------------|------|------------------------------------------------------------------------------|----------|------------------------------------------------------------------------------------------|
+| `organization` | path | string                                                                       | true     | Organization ID, name, or `default` for the default organization.                        |
+| `body`         | body | [codersdk.CreateChatModelRequest](schemas.md#codersdkcreatechatmodelrequest) | true     | Model to create. `ai_provider_id`, `model`, and a positive `context_limit` are required. |
 
 ### Example responses
 
@@ -4199,17 +5515,26 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
 {
   "ai_provider_id": "5a3b8ff9-20e7-4c37-ba1a-5b433e355819",
   "compression_threshold": 0,
+  "computer_use_provider": "anthropic",
   "context_limit": 0,
   "created_at": "2019-08-24T14:15:22Z",
+  "default_reasoning_effort": "string",
   "display_name": "string",
   "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "is_default": true,
   "model": "string",
   "model_config": {
+    "capabilities": {
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
+    },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {
+      "reasoning_model": true,
       "use_responses_api": true
     },
     "presence_penalty": 0,
@@ -4271,6 +5596,7 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
           "property2": null
         },
         "prompt_cache_key": "string",
+        "reasoning_mode": "string",
         "reasoning_summary": "string",
         "safety_identifier": "string",
         "search_context_size": "string",
@@ -4388,11 +5714,14 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/ai-provider-keys \
 
 `GET /api/v2/users/{user}/ai-provider-keys`
 
+Lists the AI providers visible to a user, and shows whether the user and the deployment each have a key set.
+It never returns key values. Reading another user's configuration requires permission to read personal user data.
+
 ### Parameters
 
-| Name   | In   | Type   | Required | Description              |
-|--------|------|--------|----------|--------------------------|
-| `user` | path | string | true     | User ID, username, or me |
+| Name   | In   | Type   | Required | Description                                            |
+|--------|------|--------|----------|--------------------------------------------------------|
+| `user` | path | string | true     | User ID, username, or `me` for the authenticated user. |
 
 ### Example responses
 
@@ -4464,6 +5793,9 @@ curl -X PUT http://coder-server:8080/api/v2/users/{user}/ai-provider-keys/{aiPro
 
 `PUT /api/v2/users/{user}/ai-provider-keys/{aiProvider}`
 
+Sets a user's own API key for an AI provider, replacing any key already stored.
+The call returns `403` when the deployment sets `--ai-gateway-allow-byok=false`, and `412` when the provider isn't enabled. Changing another user's key requires permission to update personal user data.
+
 > Body parameter
 
 ```json
@@ -4474,11 +5806,11 @@ curl -X PUT http://coder-server:8080/api/v2/users/{user}/ai-provider-keys/{aiPro
 
 ### Parameters
 
-| Name         | In   | Type                                                                                         | Required | Description              |
-|--------------|------|----------------------------------------------------------------------------------------------|----------|--------------------------|
-| `user`       | path | string                                                                                       | true     | User ID, username, or me |
-| `aiProvider` | path | string(uuid)                                                                                 | true     | AI provider ID           |
-| `body`       | body | [codersdk.CreateUserAIProviderKeyRequest](schemas.md#codersdkcreateuseraiproviderkeyrequest) | true     | Request body             |
+| Name         | In   | Type                                                                                         | Required | Description                                                                                  |
+|--------------|------|----------------------------------------------------------------------------------------------|----------|----------------------------------------------------------------------------------------------|
+| `user`       | path | string                                                                                       | true     | User ID, username, or `me` for the authenticated user.                                       |
+| `aiProvider` | path | string(uuid)                                                                                 | true     | AI provider ID                                                                               |
+| `body`       | body | [codersdk.CreateUserAIProviderKeyRequest](schemas.md#codersdkcreateuseraiproviderkeyrequest) | true     | API key to store for the provider. It can't be empty or have leading or trailing whitespace. |
 
 ### Example responses
 
@@ -4521,12 +5853,15 @@ curl -X DELETE http://coder-server:8080/api/v2/users/{user}/ai-provider-keys/{ai
 
 `DELETE /api/v2/users/{user}/ai-provider-keys/{aiProvider}`
 
+Deletes a user's stored API key for an AI provider.
+Deleting another user's key requires permission to update personal user data.
+
 ### Parameters
 
-| Name         | In   | Type         | Required | Description              |
-|--------------|------|--------------|----------|--------------------------|
-| `user`       | path | string       | true     | User ID, username, or me |
-| `aiProvider` | path | string(uuid) | true     | AI provider ID           |
+| Name         | In   | Type         | Required | Description                                            |
+|--------------|------|--------------|----------|--------------------------------------------------------|
+| `user`       | path | string       | true     | User ID, username, or `me` for the authenticated user. |
+| `aiProvider` | path | string(uuid) | true     | AI provider ID                                         |
 
 ### Responses
 

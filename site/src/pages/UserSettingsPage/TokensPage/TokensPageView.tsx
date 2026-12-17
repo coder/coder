@@ -1,7 +1,6 @@
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { TrashIcon } from "lucide-react";
-import type { FC, ReactNode } from "react";
 import type { APIKeyWithOwner } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -23,20 +22,20 @@ const lastUsedOrNever = (lastUsed: string) => {
 	return t.valueOf() > 0 ? t.fromNow() : "Never";
 };
 
-interface TokensPageViewProps {
+type TokensPageViewProps = {
 	tokens?: APIKeyWithOwner[];
 	getTokensError?: unknown;
-	isLoading: boolean;
+	isFetching: boolean;
 	hasLoaded: boolean;
 	onDelete: (token: APIKeyWithOwner) => void;
 	deleteTokenError?: unknown;
-	children?: ReactNode;
-}
+	children?: React.ReactNode;
+};
 
-export const TokensPageView: FC<TokensPageViewProps> = ({
+export const TokensPageView: React.FC<TokensPageViewProps> = ({
 	tokens,
 	getTokensError,
-	isLoading,
+	isFetching,
 	hasLoaded,
 	onDelete,
 	deleteTokenError,
@@ -51,16 +50,16 @@ export const TokensPageView: FC<TokensPageViewProps> = ({
 					<TableRow>
 						<TableHead className="w-1/5">ID</TableHead>
 						<TableHead className="w-1/5">Name</TableHead>
-						<TableHead className="w-1/5">Last Used</TableHead>
-						<TableHead className="w-1/5">Expires At</TableHead>
-						<TableHead className="w-1/5">Created At</TableHead>
+						<TableHead className="w-1/5">Last used</TableHead>
+						<TableHead className="w-1/5">Expires at</TableHead>
+						<TableHead className="w-1/5">Created at</TableHead>
 						<TableHead className="w-[1%]" />
 					</TableRow>
 				</TableHeader>
 				<TableBody>
 					<TokensTableBody
 						tokens={tokens}
-						isLoading={isLoading}
+						isFetching={isFetching}
 						hasLoaded={hasLoaded}
 						onDelete={onDelete}
 					/>
@@ -70,20 +69,20 @@ export const TokensPageView: FC<TokensPageViewProps> = ({
 	);
 };
 
-interface TokensTableBodyProps {
+type TokensTableBodyProps = {
 	tokens?: APIKeyWithOwner[];
-	isLoading: boolean;
+	isFetching: boolean;
 	hasLoaded: boolean;
 	onDelete: (token: APIKeyWithOwner) => void;
-}
+};
 
-const TokensTableBody: FC<TokensTableBodyProps> = ({
+const TokensTableBody: React.FC<TokensTableBodyProps> = ({
 	tokens,
-	isLoading,
+	isFetching,
 	hasLoaded,
 	onDelete,
 }) => {
-	if (isLoading) {
+	if (isFetching && !tokens) {
 		return <TableLoader />;
 	}
 	if (hasLoaded && (!tokens || tokens.length === 0)) {

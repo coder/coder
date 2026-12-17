@@ -20,14 +20,14 @@ const formatMessage = (message: string) => {
 
 type LicenseBannerVariant = "warning" | "warningProminent" | "error";
 
-export interface LicenseBannerLink {
+export type LicenseBannerLink = {
 	href: string;
 	label: string;
 	showExternalIcon?: boolean;
 	target?: React.ComponentProps<typeof Link>["target"];
-}
+};
 
-export interface LicenseBannerMessage {
+export type LicenseBannerMessage = {
 	message: string;
 	variant: LicenseBannerVariant;
 	// Diagnostics about the license or the usage measurement rather than
@@ -35,7 +35,7 @@ export interface LicenseBannerMessage {
 	// they are the only message, since the muted text needs that context.
 	kind?: "diagnostic";
 	link?: LicenseBannerLink;
-}
+};
 
 const bannerVariants = cva("flex items-center p-3", {
 	variants: {
@@ -50,20 +50,20 @@ const bannerVariants = cva("flex items-center p-3", {
 const iconVariants = cva("size-4", {
 	variants: {
 		variant: {
-			warning: "text-content-warning",
-			warningProminent: "text-content-warning",
+			warning: "text-border-warning",
+			warningProminent: "text-border-warning",
 			error: "text-content-destructive",
 		},
 	},
 });
 
-interface LicenseBannerViewProps {
+type LicenseBannerViewProps = {
 	messages: readonly LicenseBannerMessage[];
-}
+};
 
 const messageLinkClass = "text-xs font-medium text-content-link!";
 const listClass =
-	"m-0 list-disc space-y-1 pl-4 text-xs leading-[18px] text-content-primary";
+	"m-0 list-disc space-y-1 pl-4 text-xs leading-4.5 text-content-primary";
 
 const getBannerVariant = (
 	messages: readonly LicenseBannerMessage[],

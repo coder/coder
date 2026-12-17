@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import { useOutletContext } from "react-router";
 import type { HealthcheckReport } from "#/api/typesGenerated";
 import { Alert } from "#/components/Alert/Alert";
@@ -13,18 +12,18 @@ import {
 } from "./Content";
 import { MuteWarningsButton } from "./MuteWarningsButton";
 
-const ProvisionerDaemonsPage: FC = () => {
+const ProvisionerDaemonsPage: React.FC = () => {
 	const healthStatus = useOutletContext<HealthcheckReport>();
 	const { provisioner_daemons: daemons } = healthStatus;
 
 	return (
 		<>
-			<title>{pageTitle("Provisioner Daemons - Health")}</title>
+			<title>{pageTitle("Provisioner daemons - Health")}</title>
 
 			<Header>
 				<HeaderTitle>
 					<HealthyDot severity={daemons.severity} />
-					Provisioner Daemons
+					Provisioner daemons
 				</HeaderTitle>
 				<MuteWarningsButton healthcheck="ProvisionerDaemons" />
 			</Header>

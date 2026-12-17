@@ -1304,6 +1304,24 @@ describe("isFieldConflictDisabled", () => {
 describe("provider-scoped general fields", () => {
 	const form = formWith({ openaiConfig: { useResponsesApi: "true" } });
 
+	it.each(["azure", "google"])(
+		"serializes the unscoped reasoning override for %s",
+		(provider) => {
+			for (const value of ["true", "false"]) {
+				const result = buildModelConfigFromForm(
+					provider,
+					formWith({
+						capabilities: { reasoning: value },
+						openaiConfig: { useResponsesApi: "true" },
+					}),
+				);
+				expect(result.modelConfig).toEqual({
+					capabilities: { reasoning: value === "true" },
+				});
+			}
+		},
+	);
+
 	it("serializes a scoped general field for its provider", () => {
 		const result = buildModelConfigFromForm("openai", form);
 		expect(result.modelConfig?.openai_config).toEqual({
@@ -1315,10 +1333,19 @@ describe("provider-scoped general fields", () => {
 		const result = buildModelConfigFromForm("anthropic", form);
 		expect(result.modelConfig).toBeUndefined();
 	});
+});
 
-	// azure resolves to the openai option schema, so scoping must gate on the
-	// raw provider type.
-	it("omits a scoped general field for an aliased provider", () => {
+describe("provider-scoped provider fields", () => {
+	const form = formWith({ openai: { reasoningMode: "pro" } });
+
+	it("serializes a scoped provider field for its provider", () => {
+		const result = buildModelConfigFromForm("openai", form);
+		expect(result.modelConfig?.provider_options?.openai).toEqual({
+			reasoning_mode: "pro",
+		});
+	});
+
+	it("omits a scoped provider field for an aliased provider", () => {
 		const result = buildModelConfigFromForm("azure", form);
 		expect(result.modelConfig).toBeUndefined();
 	});

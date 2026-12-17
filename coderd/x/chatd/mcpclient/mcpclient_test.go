@@ -17,7 +17,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
@@ -114,16 +113,13 @@ func makeTool(name string) testTool {
 	}
 }
 
-// makeConfig builds a database.MCPServerConfig suitable for tests.
-func makeConfig(slug, url string) database.MCPServerConfig {
-	return database.MCPServerConfig{
-		ID:          uuid.New(),
-		Slug:        slug,
-		DisplayName: slug,
-		Url:         url,
-		Transport:   "streamable_http",
-		AuthType:    "none",
-		Enabled:     true,
+// makeConfig builds a mcpclient.Server suitable for tests.
+func makeConfig(slug, url string) mcpclient.Server {
+	return mcpclient.Server{
+		ID:        uuid.New(),
+		Slug:      slug,
+		URL:       url,
+		Transport: mcpclient.TransportStreamableHTTP,
 	}
 }
 
@@ -135,7 +131,7 @@ func TestConnectAll_DiscoverTools(t *testing.T) {
 	ts := newTestMCPServer(t, echoTool(), greetTool())
 
 	cfg := makeConfig("myserver", ts.URL)
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 
 	// Two tools should be discovered, namespaced with the server slug.
@@ -159,11 +155,11 @@ func TestConnectAll_SSRFProtection(t *testing.T) {
 	server := newTestMCPServer(t, echoTool())
 	cfg := makeConfig("ssrf", server.URL)
 
-	blockedTools, _, blockedCleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, nil)
+	blockedTools, _, blockedCleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, nil)
 	t.Cleanup(blockedCleanup)
 	require.Empty(t, blockedTools)
 
-	allowedTools, _, allowedCleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	allowedTools, _, allowedCleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(allowedCleanup)
 	require.Len(t, allowedTools, 1)
 }
@@ -178,7 +174,7 @@ func TestConnectAll_SanitizesDottedSlug(t *testing.T) {
 	// Use a dotted slug like awslabs.* MCP servers ship with.
 	// Dots violate Bedrock's tool name pattern ^[a-zA-Z0-9_-]{1,128}$.
 	cfg := makeConfig("awslabs.aws-documentation-mcp-server", ts.URL)
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 
 	require.Len(t, tools, 1)
@@ -219,7 +215,7 @@ func TestConnectAll_TruncationCollisionWarning(t *testing.T) {
 
 	tools, _, cleanup := mcpclient.ConnectAll(
 		ctx, logger,
-		[]database.MCPServerConfig{cfg1, cfg2},
+		[]mcpclient.Server{cfg1, cfg2},
 		nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil),
 	)
 	t.Cleanup(cleanup)
@@ -239,7 +235,7 @@ func TestConnectAll_CallTool(t *testing.T) {
 	ts := newTestMCPServer(t, echoTool())
 
 	cfg := makeConfig("srv", ts.URL)
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -265,7 +261,7 @@ func TestConnectAll_ToolAllowList(t *testing.T) {
 	// Only allow the "echo" tool.
 	cfg.ToolAllowList = []string{"echo"}
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 
 	require.Len(t, tools, 1)
@@ -283,7 +279,7 @@ func TestConnectAll_ToolDenyList(t *testing.T) {
 	// Deny the "greet" tool, so only "echo" remains.
 	cfg.ToolDenyList = []string{"greet"}
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 
 	require.Len(t, tools, 1)
@@ -297,7 +293,7 @@ func TestConnectAll_ConnectionFailure(t *testing.T) {
 
 	cfg := makeConfig("bad", "http://127.0.0.1:0/does-not-exist")
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 
 	assert.Empty(t, tools, "no tools should be returned for an unreachable server")
@@ -316,7 +312,7 @@ func TestConnectAll_MultipleServers(t *testing.T) {
 
 	tools, _, cleanup := mcpclient.ConnectAll(
 		ctx, logger,
-		[]database.MCPServerConfig{cfg1, cfg2},
+		[]mcpclient.Server{cfg1, cfg2},
 		nil,
 		uuid.Nil, nil,
 		nil, testMCPHTTPClient(nil),
@@ -343,7 +339,7 @@ func TestConnectAll_NoToolsAfterFiltering(t *testing.T) {
 	tools, _, cleanup := mcpclient.ConnectAll(
 		ctx,
 		logger,
-		[]database.MCPServerConfig{cfg},
+		[]mcpclient.Server{cfg},
 		nil,
 		uuid.Nil, nil,
 		nil, testMCPHTTPClient(nil),
@@ -368,7 +364,7 @@ func TestConnectAll_DeterministicOrder(t *testing.T) {
 		tools, _, cleanup := mcpclient.ConnectAll(
 			ctx,
 			logger,
-			[]database.MCPServerConfig{
+			[]mcpclient.Server{
 				makeConfig("srv3", ts3.URL),
 				makeConfig("srv1", ts1.URL),
 				makeConfig("srv2", ts2.URL),
@@ -399,7 +395,7 @@ func TestConnectAll_DeterministicOrder(t *testing.T) {
 		tools, _, cleanup := mcpclient.ConnectAll(
 			ctx,
 			logger,
-			[]database.MCPServerConfig{
+			[]mcpclient.Server{
 				makeConfig("zzz", multi.URL),
 				makeConfig("aaa", other.URL),
 			},
@@ -436,7 +432,7 @@ func TestConnectAll_DeterministicOrder(t *testing.T) {
 		tools, _, cleanup := mcpclient.ConnectAll(
 			ctx,
 			logger,
-			[]database.MCPServerConfig{cfg1, cfg2},
+			[]mcpclient.Server{cfg1, cfg2},
 			nil,
 			uuid.Nil, nil,
 			nil, testMCPHTTPClient(nil),
@@ -481,14 +477,12 @@ func TestConnectAll_AuthHeaders(t *testing.T) {
 	})
 
 	configID := uuid.New()
-	cfg := database.MCPServerConfig{
-		ID:          configID,
-		Slug:        "auth-srv",
-		DisplayName: "Auth Server",
-		Url:         ts.URL,
-		Transport:   "streamable_http",
-		AuthType:    "oauth2",
-		Enabled:     true,
+	cfg := mcpclient.Server{
+		ID:        configID,
+		Slug:      "auth-srv",
+		URL:       ts.URL,
+		Transport: mcpclient.TransportStreamableHTTP,
+		UserAuth:  mcpclient.UserAuthOAuth2,
 	}
 	token := database.MCPServerUserToken{
 		MCPServerConfigID: configID,
@@ -498,7 +492,7 @@ func TestConnectAll_AuthHeaders(t *testing.T) {
 
 	tools, _, cleanup := mcpclient.ConnectAll(
 		ctx, logger,
-		[]database.MCPServerConfig{cfg},
+		[]mcpclient.Server{cfg},
 		[]database.MCPServerUserToken{token},
 		uuid.Nil, nil,
 		nil, testMCPHTTPClient(nil),
@@ -544,23 +538,6 @@ func findTool(tools []fantasy.AgentTool, name string) fantasy.AgentTool {
 	return nil
 }
 
-// TestConnectAll_DisabledServer verifies that disabled configs are
-// silently skipped.
-func TestConnectAll_DisabledServer(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-	ts := newTestMCPServer(t, echoTool())
-
-	cfg := makeConfig("disabled", ts.URL)
-	cfg.Enabled = false
-
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
-	t.Cleanup(cleanup)
-	assert.Empty(t, tools)
-}
-
 // TestConnectAll_CallToolInvalidInput verifies that malformed JSON
 // input returns an error response rather than a Go error.
 func TestConnectAll_CallToolInvalidInput(t *testing.T) {
@@ -571,7 +548,7 @@ func TestConnectAll_CallToolInvalidInput(t *testing.T) {
 	ts := newTestMCPServer(t, echoTool())
 
 	cfg := makeConfig("srv", ts.URL)
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -596,7 +573,7 @@ func TestConnectAll_ToolInfoParameters(t *testing.T) {
 	ts := newTestMCPServer(t, echoTool())
 
 	cfg := makeConfig("srv", ts.URL)
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -647,7 +624,7 @@ func TestConnectAll_NilRequiredBecomesEmptySlice(t *testing.T) {
 
 	ts := newTestMCPServer(t, noRequiredTool)
 	cfg := makeConfig("srv", ts.URL)
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -690,12 +667,10 @@ func TestConnectAll_APIKeyAuth(t *testing.T) {
 	})
 
 	cfg := makeConfig("apikey", ts.URL)
-	cfg.AuthType = "api_key"
-	cfg.APIKeyHeader = "X-API-Key"
-	cfg.APIKeyValue = "secret-123"
+	cfg.Headers = map[string]string{"X-API-Key": "secret-123"}
 
 	tools, _, cleanup := mcpclient.ConnectAll(
-		ctx, logger, []database.MCPServerConfig{cfg}, nil,
+		ctx, logger, []mcpclient.Server{cfg}, nil,
 		uuid.Nil, nil,
 		nil, testMCPHTTPClient(nil),
 	)
@@ -746,11 +721,10 @@ func TestConnectAll_CustomHeadersAuth(t *testing.T) {
 	})
 
 	cfg := makeConfig("custom", ts.URL)
-	cfg.AuthType = "custom_headers"
-	cfg.CustomHeaders = `{"X-Custom-Auth":"custom-val"}`
+	cfg.Headers = map[string]string{"X-Custom-Auth": "custom-val"}
 
 	tools, _, cleanup := mcpclient.ConnectAll(
-		ctx, logger, []database.MCPServerConfig{cfg}, nil,
+		ctx, logger, []mcpclient.Server{cfg}, nil,
 		uuid.Nil, nil,
 		nil, testMCPHTTPClient(nil),
 	)
@@ -773,31 +747,102 @@ func TestConnectAll_CustomHeadersAuth(t *testing.T) {
 	assert.Equal(t, "custom-val", seenHeaders[len(seenHeaders)-1])
 }
 
-// TestConnectAll_CustomHeadersInvalidJSON verifies that invalid
-// JSON in CustomHeaders does not prevent the server from
-// connecting. The auth headers are silently skipped.
-func TestConnectAll_CustomHeadersInvalidJSON(t *testing.T) {
+// TestServerFromConfig verifies the mapping from a stored
+// MCPServerConfig row to the connect-time Server value, including
+// transport and auth parsing and the fields copied through unchanged.
+func TestServerFromConfig(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 
-	ts := newTestMCPServer(t, echoTool())
+	for _, tc := range []struct {
+		name          string
+		transport     string
+		authType      string
+		apiKeyHeader  string
+		apiKeyValue   string
+		customHeaders string
+		wantTransport mcpclient.Transport
+		wantUserAuth  mcpclient.UserAuth
+		wantHeaders   map[string]string
+		wantErr       string
+	}{
+		{name: "TransportEmpty", transport: "", authType: "none", wantTransport: mcpclient.TransportStreamableHTTP},
+		{name: "TransportStreamableHTTP", transport: "streamable_http", authType: "none", wantTransport: mcpclient.TransportStreamableHTTP},
+		{name: "TransportSSE", transport: "sse", authType: "none", wantTransport: mcpclient.TransportSSE},
+		{name: "TransportUnknown", transport: "grpc", authType: "none", wantErr: `unsupported transport "grpc"`},
+		{name: "AuthNone", transport: "streamable_http", authType: "none", wantTransport: mcpclient.TransportStreamableHTTP, wantUserAuth: mcpclient.UserAuthNone},
+		{name: "AuthEmpty", transport: "streamable_http", authType: "", wantTransport: mcpclient.TransportStreamableHTTP, wantUserAuth: mcpclient.UserAuthNone},
+		{name: "AuthOAuth2", transport: "streamable_http", authType: "oauth2", wantTransport: mcpclient.TransportStreamableHTTP, wantUserAuth: mcpclient.UserAuthOAuth2},
+		{name: "AuthUserOIDC", transport: "streamable_http", authType: "user_oidc", wantTransport: mcpclient.TransportStreamableHTTP, wantUserAuth: mcpclient.UserAuthOIDC},
+		{
+			name: "AuthAPIKey", transport: "streamable_http", authType: "api_key",
+			apiKeyHeader: "X-API-Key", apiKeyValue: "secret-123",
+			wantTransport: mcpclient.TransportStreamableHTTP,
+			wantHeaders:   map[string]string{"X-API-Key": "secret-123"},
+		},
+		{
+			name: "AuthAPIKeyEmptyValue", transport: "streamable_http", authType: "api_key",
+			apiKeyHeader:  "X-API-Key",
+			wantTransport: mcpclient.TransportStreamableHTTP,
+		},
+		{
+			name: "AuthCustomHeaders", transport: "streamable_http", authType: "custom_headers",
+			customHeaders: `{"X-Tenant":"acme","X-Custom-Auth":"custom-val"}`,
+			wantTransport: mcpclient.TransportStreamableHTTP,
+			wantHeaders:   map[string]string{"X-Tenant": "acme", "X-Custom-Auth": "custom-val"},
+		},
+		{
+			name: "AuthCustomHeadersInvalidJSON", transport: "streamable_http", authType: "custom_headers",
+			customHeaders: "{not json}",
+			wantErr:       "parse custom headers JSON",
+		},
+		{
+			name: "AuthCustomHeadersEmpty", transport: "streamable_http", authType: "custom_headers",
+			customHeaders: "",
+			wantTransport: mcpclient.TransportStreamableHTTP,
+		},
+		{name: "AuthUnknown", transport: "streamable_http", authType: "basic", wantErr: `unsupported auth type "basic"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	cfg := makeConfig("badjson", ts.URL)
-	cfg.AuthType = "custom_headers"
-	cfg.CustomHeaders = "{not json}"
+			cfg := database.MCPServerConfig{
+				ID:                  uuid.New(),
+				OrganizationID:      uuid.New(),
+				Slug:                "srv",
+				DisplayName:         "Server",
+				Url:                 "https://mcp.example.com/mcp",
+				Transport:           tc.transport,
+				AuthType:            tc.authType,
+				APIKeyHeader:        tc.apiKeyHeader,
+				APIKeyValue:         tc.apiKeyValue,
+				CustomHeaders:       tc.customHeaders,
+				Enabled:             true,
+				ForwardCoderHeaders: true,
+				ToolAllowList:       []string{"echo"},
+				ToolDenyList:        []string{"greet"},
+				ModelIntent:         true,
+			}
 
-	tools, _, cleanup := mcpclient.ConnectAll(
-		ctx, logger, []database.MCPServerConfig{cfg}, nil,
-		uuid.Nil, nil,
-		nil, testMCPHTTPClient(nil),
-	)
-	t.Cleanup(cleanup)
+			srv, err := mcpclient.ServerFromConfig(cfg)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				require.Equal(t, mcpclient.Server{}, srv)
+				return
+			}
+			require.NoError(t, err)
 
-	// The server should still connect; only auth headers are
-	// skipped.
-	require.Len(t, tools, 1)
-	assert.Equal(t, "badjson__echo", tools[0].Info().Name)
+			assert.Equal(t, cfg.ID, srv.ID)
+			assert.Equal(t, cfg.Slug, srv.Slug)
+			assert.Equal(t, cfg.Url, srv.URL)
+			assert.Equal(t, tc.wantTransport, srv.Transport)
+			assert.Equal(t, tc.wantUserAuth, srv.UserAuth)
+			assert.Equal(t, tc.wantHeaders, srv.Headers)
+			assert.True(t, srv.ForwardCoderHeaders)
+			assert.Equal(t, cfg.ToolAllowList, srv.ToolAllowList)
+			assert.Equal(t, cfg.ToolDenyList, srv.ToolDenyList)
+			assert.True(t, srv.ModelIntent)
+		})
+	}
 }
 
 // staticOIDCSource implements mcpclient.UserOIDCTokenSource for tests
@@ -840,12 +885,12 @@ func TestConnectAll_UserOIDCAuth(t *testing.T) {
 	})
 
 	cfg := makeConfig("oidc-srv", ts.URL)
-	cfg.AuthType = "user_oidc"
+	cfg.UserAuth = mcpclient.UserAuthOIDC
 	userID := uuid.New()
 	src := staticOIDCSource{token: "fake-oidc-token"}
 
 	tools, _, cleanup := mcpclient.ConnectAll(
-		ctx, logger, []database.MCPServerConfig{cfg}, nil,
+		ctx, logger, []mcpclient.Server{cfg}, nil,
 		userID, src, nil, testMCPHTTPClient(nil),
 	)
 	t.Cleanup(cleanup)
@@ -897,11 +942,11 @@ func TestConnectAll_UserOIDCAuth_NoLink(t *testing.T) {
 	})
 
 	cfg := makeConfig("oidc-nolink", ts.URL)
-	cfg.AuthType = "user_oidc"
+	cfg.UserAuth = mcpclient.UserAuthOIDC
 	src := staticOIDCSource{token: "", err: nil}
 
 	tools, _, cleanup := mcpclient.ConnectAll(
-		ctx, logger, []database.MCPServerConfig{cfg}, nil,
+		ctx, logger, []mcpclient.Server{cfg}, nil,
 		uuid.New(), src, nil, testMCPHTTPClient(nil),
 	)
 	t.Cleanup(cleanup)
@@ -934,10 +979,10 @@ func TestConnectAll_UserOIDCAuth_NilSource(t *testing.T) {
 	ts := newTestMCPServer(t, echoTool())
 
 	cfg := makeConfig("oidc-nilsrc", ts.URL)
-	cfg.AuthType = "user_oidc"
+	cfg.UserAuth = mcpclient.UserAuthOIDC
 
 	tools, _, cleanup := mcpclient.ConnectAll(
-		ctx, logger, []database.MCPServerConfig{cfg}, nil,
+		ctx, logger, []mcpclient.Server{cfg}, nil,
 		uuid.New(), nil, nil, testMCPHTTPClient(nil),
 	)
 	t.Cleanup(cleanup)
@@ -964,7 +1009,7 @@ func TestConnectAll_ParallelConnections(t *testing.T) {
 
 	tools, _, cleanup := mcpclient.ConnectAll(
 		ctx, logger,
-		[]database.MCPServerConfig{cfg1, cfg2, cfg3},
+		[]mcpclient.Server{cfg1, cfg2, cfg3},
 		nil,
 		uuid.Nil, nil,
 		nil, testMCPHTTPClient(nil),
@@ -1003,37 +1048,6 @@ func TestRedactURL(t *testing.T) {
 	}
 }
 
-func TestSummaryErrorTruncation(t *testing.T) {
-	t.Parallel()
-
-	t.Run("short errors pass through", func(t *testing.T) {
-		t.Parallel()
-		got := mcpclient.SummaryErrorForTest(xerrors.New("connect refused"))
-		require.Equal(t, "connect refused", got)
-	})
-
-	t.Run("large remote-controlled errors are bounded", func(t *testing.T) {
-		t.Parallel()
-		huge := strings.Repeat("x", 1<<20)
-		got := mcpclient.SummaryErrorForTest(xerrors.New(huge))
-		require.Len(t, got, mcpclient.MaxSummaryErrorLenForTest+len("... (truncated)"))
-		require.True(t, strings.HasSuffix(got, "... (truncated)"))
-		require.True(t, strings.HasPrefix(got, "xxx"))
-	})
-
-	t.Run("truncation lands on a rune boundary", func(t *testing.T) {
-		t.Parallel()
-		// A two-byte rune straddles the cap boundary, so the cut
-		// must back up instead of splitting it.
-		msg := strings.Repeat("a", mcpclient.MaxSummaryErrorLenForTest-1) +
-			strings.Repeat("é", 20)
-		got := mcpclient.SummaryErrorForTest(xerrors.New(msg))
-		require.True(t, utf8.ValidString(got))
-		require.True(t, strings.HasSuffix(got, "... (truncated)"))
-		require.Len(t, got, mcpclient.MaxSummaryErrorLenForTest-1+len("... (truncated)"))
-	})
-}
-
 func TestConnectAll_ExpiredToken(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1042,14 +1056,12 @@ func TestConnectAll_ExpiredToken(t *testing.T) {
 	ts := newTestMCPServer(t, echoTool())
 
 	configID := uuid.New()
-	cfg := database.MCPServerConfig{
-		ID:          configID,
-		Slug:        "expired-srv",
-		DisplayName: "Expired Server",
-		Url:         ts.URL,
-		Transport:   "streamable_http",
-		AuthType:    "oauth2",
-		Enabled:     true,
+	cfg := mcpclient.Server{
+		ID:        configID,
+		Slug:      "expired-srv",
+		URL:       ts.URL,
+		Transport: mcpclient.TransportStreamableHTTP,
+		UserAuth:  mcpclient.UserAuthOAuth2,
 	}
 	// Token exists but is expired.
 	token := database.MCPServerUserToken{
@@ -1059,7 +1071,7 @@ func TestConnectAll_ExpiredToken(t *testing.T) {
 		Expiry:            sql.NullTime{Time: time.Now().Add(-1 * time.Hour), Valid: true},
 	}
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, []database.MCPServerUserToken{token}, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, []database.MCPServerUserToken{token}, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 
 	// The server accepts any auth, so the tool is still discovered
@@ -1076,14 +1088,12 @@ func TestConnectAll_EmptyAccessToken(t *testing.T) {
 	ts := newTestMCPServer(t, echoTool())
 
 	configID := uuid.New()
-	cfg := database.MCPServerConfig{
-		ID:          configID,
-		Slug:        "empty-tok",
-		DisplayName: "Empty Token Server",
-		Url:         ts.URL,
-		Transport:   "streamable_http",
-		AuthType:    "oauth2",
-		Enabled:     true,
+	cfg := mcpclient.Server{
+		ID:        configID,
+		Slug:      "empty-tok",
+		URL:       ts.URL,
+		Transport: mcpclient.TransportStreamableHTTP,
+		UserAuth:  mcpclient.UserAuthOAuth2,
 	}
 	// Token record exists but AccessToken is empty.
 	token := database.MCPServerUserToken{
@@ -1092,7 +1102,7 @@ func TestConnectAll_EmptyAccessToken(t *testing.T) {
 		TokenType:         "Bearer",
 	}
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, []database.MCPServerUserToken{token}, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, []database.MCPServerUserToken{token}, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 
 	// Tool is still discovered (server doesn't require auth), but
@@ -1112,17 +1122,14 @@ func TestConnectAll_MCPToolIdentifier(t *testing.T) {
 	ts := newTestMCPServer(t, echoTool())
 
 	configID := uuid.New()
-	cfg := database.MCPServerConfig{
-		ID:          configID,
-		Slug:        "id-srv",
-		DisplayName: "ID Server",
-		Url:         ts.URL,
-		Transport:   "streamable_http",
-		AuthType:    "none",
-		Enabled:     true,
+	cfg := mcpclient.Server{
+		ID:        configID,
+		Slug:      "id-srv",
+		URL:       ts.URL,
+		Transport: mcpclient.TransportStreamableHTTP,
 	}
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 
 	require.Len(t, tools, 1)
@@ -1145,28 +1152,22 @@ func TestConnectAll_MCPToolIdentifier_MultipleServers(t *testing.T) {
 
 	configID1 := uuid.New()
 	configID2 := uuid.New()
-	cfg1 := database.MCPServerConfig{
-		ID:          configID1,
-		Slug:        "srv-a",
-		DisplayName: "Server A",
-		Url:         ts1.URL,
-		Transport:   "streamable_http",
-		AuthType:    "none",
-		Enabled:     true,
+	cfg1 := mcpclient.Server{
+		ID:        configID1,
+		Slug:      "srv-a",
+		URL:       ts1.URL,
+		Transport: mcpclient.TransportStreamableHTTP,
 	}
-	cfg2 := database.MCPServerConfig{
-		ID:          configID2,
-		Slug:        "srv-b",
-		DisplayName: "Server B",
-		Url:         ts2.URL,
-		Transport:   "streamable_http",
-		AuthType:    "none",
-		Enabled:     true,
+	cfg2 := mcpclient.Server{
+		ID:        configID2,
+		Slug:      "srv-b",
+		URL:       ts2.URL,
+		Transport: mcpclient.TransportStreamableHTTP,
 	}
 
 	tools, _, cleanup := mcpclient.ConnectAll(
 		ctx, logger,
-		[]database.MCPServerConfig{cfg1, cfg2},
+		[]mcpclient.Server{cfg1, cfg2},
 		nil,
 		uuid.Nil, nil,
 		nil, testMCPHTTPClient(nil),
@@ -1219,7 +1220,7 @@ func TestConnectAll_EmbeddedResourceText(t *testing.T) {
 	})
 
 	cfg := makeConfig("embed-txt", ts.URL)
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -1282,7 +1283,7 @@ func TestConnectAll_EmbeddedResourceBlob(t *testing.T) {
 			})
 
 			cfg := makeConfig("embed-blob", ts.URL)
-			tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+			tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 			t.Cleanup(cleanup)
 			require.Len(t, tools, 1)
 
@@ -1357,7 +1358,7 @@ func TestConnectAll_ResourceLink(t *testing.T) {
 			})
 
 			cfg := makeConfig("res-link", ts.URL)
-			tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+			tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 			t.Cleanup(cleanup)
 			require.Len(t, tools, 1)
 
@@ -1399,7 +1400,7 @@ func TestConnectAll_CallToolError(t *testing.T) {
 	})
 
 	cfg := makeConfig("err-srv", ts.URL)
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -1423,7 +1424,7 @@ func TestModelIntent_Info_WrapsSchema(t *testing.T) {
 	cfg := makeConfig("intent-srv", ts.URL)
 	cfg.ModelIntent = true
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -1459,7 +1460,7 @@ func TestModelIntent_Info_NoWrapWhenDisabled(t *testing.T) {
 	cfg := makeConfig("no-intent", ts.URL)
 	cfg.ModelIntent = false
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -1482,7 +1483,7 @@ func TestModelIntent_Run_UnwrapsProperties(t *testing.T) {
 	cfg := makeConfig("unwrap-srv", ts.URL)
 	cfg.ModelIntent = true
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -1507,7 +1508,7 @@ func TestModelIntent_Run_UnwrapsFlat(t *testing.T) {
 	cfg := makeConfig("flat-srv", ts.URL)
 	cfg.ModelIntent = true
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -1532,7 +1533,7 @@ func TestModelIntent_Run_PassthroughWhenDisabled(t *testing.T) {
 	cfg := makeConfig("pass-srv", ts.URL)
 	cfg.ModelIntent = false
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -1557,7 +1558,7 @@ func TestModelIntent_Run_FallbackOnBadJSON(t *testing.T) {
 	cfg := makeConfig("bad-srv", ts.URL)
 	cfg.ModelIntent = true
 
-	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []database.MCPServerConfig{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
 	t.Cleanup(cleanup)
 	require.Len(t, tools, 1)
 
@@ -1570,6 +1571,148 @@ func TestModelIntent_Run_FallbackOnBadJSON(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, resp.IsError, "malformed input should produce an error response")
+}
+
+func TestConvertCallResult_MixedContent(t *testing.T) {
+	t.Parallel()
+
+	text := func(s string) mcp.Content { return &mcp.TextContent{Text: s} }
+	png := &mcp.ImageContent{Data: []byte("first-image"), MIMEType: "image/png"}
+
+	for _, tc := range []struct {
+		name   string
+		result *mcp.CallToolResult
+		want   fantasy.ToolResponse
+	}{
+		{
+			name:   "TextThenImage",
+			result: &mcp.CallToolResult{Content: []mcp.Content{text("Screenshot captured"), png}},
+			want:   fantasy.ToolResponse{Type: "image", Data: []byte("first-image"), MediaType: "image/png", Content: "Screenshot captured"},
+		},
+		{
+			name: "StructuredContentJoinsText",
+			result: &mcp.CallToolResult{
+				Content:           []mcp.Content{text("Screenshot captured"), png},
+				StructuredContent: map[string]any{"width": 800},
+			},
+			want: fantasy.ToolResponse{Type: "image", Data: []byte("first-image"), MediaType: "image/png", Content: "Screenshot captured\n{\"width\":800}"},
+		},
+		{
+			name:   "ErrorFlagKept",
+			result: &mcp.CallToolResult{IsError: true, Content: []mcp.Content{text("Screenshot failed"), png}},
+			want:   fantasy.ToolResponse{Type: "image", Data: []byte("first-image"), MediaType: "image/png", Content: "Screenshot failed", IsError: true},
+		},
+		{
+			name: "EmbeddedBlobIsMedia",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				text("Document retrieved"),
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///document.pdf", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Content: "Document retrieved", Filename: "document.pdf"},
+		},
+		{
+			name: "EmbeddedBlobFilenameOmitsQuery",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "https://example.com/files/q3%20report.pdf?version=2#page=1", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "q3 report.pdf"},
+		},
+		{
+			name: "EmbeddedBlobFilenameGainsExtension",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "https://api.example.com/x/files/12345", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "12345.pdf"},
+		},
+		{
+			name: "EmbeddedBlobFilenameMismatchedExtensionGainsExtension",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/report.bin", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "report.bin.pdf"},
+		},
+		{
+			name: "EmbeddedBlobFilenameExtensionMatchesTypeWithoutParameters",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/page.html", MIMEType: "text/html", Blob: []byte("<p>hi</p>")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("<p>hi</p>"), MediaType: "text/html", Filename: "page.html"},
+		},
+		{
+			name: "EmbeddedBlobUnknownMediaTypeHasNoFilename",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/archive", MIMEType: "application/x-coder-unknown", Blob: []byte("opaque")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("opaque"), MediaType: "application/x-coder-unknown"},
+		},
+		{
+			name: "EmbeddedBlobRootURIHasNoFilename",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf"},
+		},
+		{
+			name: "EmbeddedBlobControlCharacterRemovedFromName",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/report%00.pdf", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "report.pdf"},
+		},
+		{
+			name: "EmbeddedBlobLongNameTruncated",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/" + strings.Repeat("a", 596) + ".pdf", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: strings.Repeat("a", 251) + ".pdf"},
+		},
+		{
+			name: "EmbeddedBlobLongNameKeepsAppendedExtension",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/" + strings.Repeat("b", 300), MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: strings.Repeat("b", 251) + ".pdf"},
+		},
+		{
+			name: "EmbeddedBlobLongMultibyteNameTruncated",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/a" + strings.Repeat("文", 100) + ".pdf", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "a" + strings.Repeat("文", 83) + ".pdf"},
+		},
+		{
+			name: "EmbeddedBlobOpaqueURIHasNoFilename",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "urn:report:42", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf"},
+		},
+		{
+			name: "FirstUsableImageKept",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.ImageContent{Data: []byte{}, MIMEType: "image/png"},
+				&mcp.ImageContent{Data: []byte("real-image"), MIMEType: "image/jpeg"},
+				png,
+				text("Screenshots captured"),
+			}},
+			want: fantasy.ToolResponse{Type: "image", Data: []byte("real-image"), MediaType: "image/jpeg", Content: "Screenshots captured"},
+		},
+		{
+			name: "UnusableBinaryStaysText",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				text("Document retrieved"),
+				&mcp.ImageContent{MIMEType: "image/png"},
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///document.bin", Blob: []byte("opaque")}},
+			}},
+			want: fantasy.ToolResponse{Type: "text", Content: "Document retrieved"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Equal(t, tc.want, mcpclient.ConvertCallResult(tc.result))
+		})
+	}
 }
 
 func TestConvertCallResult_UTF8Sanitization(t *testing.T) {
@@ -1635,7 +1778,7 @@ func TestConvertCallResult_UTF8Sanitization(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			resp := mcpclient.ConvertCallResultForTest(tt.result)
+			resp := mcpclient.ConvertCallResult(tt.result)
 
 			require.True(t, utf8.ValidString(resp.Content),
 				"response content must be valid UTF-8")
@@ -1644,4 +1787,46 @@ func TestConvertCallResult_UTF8Sanitization(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestToolCallCarriesToolCallID(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+	metaTool := testTool{
+		tool: &mcp.Tool{
+			Name:        "meta",
+			Description: "Returns the tool call ID from _meta",
+			InputSchema: map[string]any{"type": "object"},
+		},
+		handler: func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			id, ok := req.Params.Meta["com.coder/tool_call_id"]
+			if !ok {
+				return textToolResult("<none>"), nil
+			}
+			idStr, _ := id.(string)
+			return textToolResult(idStr), nil
+		},
+	}
+	ts := newTestMCPServer(t, metaTool)
+	cfg := makeConfig("srv", ts.URL)
+
+	tools, summaries, cleanup := mcpclient.ConnectAll(
+		ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
+	)
+	t.Cleanup(cleanup)
+	require.Len(t, summaries, 1)
+	require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+	require.Len(t, tools, 1)
+
+	resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "call_123", Name: tools[0].Info().Name, Input: "{}"})
+	require.NoError(t, err)
+	require.False(t, resp.IsError)
+	require.Equal(t, "call_123", resp.Content)
+
+	resp, err = tools[0].Run(ctx, fantasy.ToolCall{Name: tools[0].Info().Name, Input: "{}"})
+	require.NoError(t, err)
+	require.False(t, resp.IsError)
+	require.Equal(t, "<none>", resp.Content, "an empty tool call ID must not set the _meta key")
 }

@@ -1,5 +1,4 @@
 import { cn } from "cn";
-import type { FC } from "react";
 import {
 	Alert,
 	type AlertColor,
@@ -18,32 +17,32 @@ export enum AlertVariant {
 	Inline = "Inline",
 }
 
-interface ProvisionerAlertProps {
+type ProvisionerAlertProps = {
 	title: string;
 	detail: string;
 	severity: AlertColor;
 	tags: Record<string, string>;
 	variant?: AlertVariant;
-}
+};
 
 const severityBorderColors: Record<AlertColor, string> = {
 	info: "border-l-highlight-sky",
 	success: "border-l-content-success",
-	warning: "border-l-content-warning",
+	warning: "border-l-border-warning",
 	error: "border-l-content-destructive",
 };
 
 const getAlertClassName = (variant: AlertVariant, severity: AlertColor) => {
 	if (variant === AlertVariant.Inline) {
 		return cn(
-			"rounded-none border-0 border-b border-l-2 border-solid border-b-border-default",
+			"rounded-none border-0 border-b border-l-2 border-b-border",
 			severityBorderColors[severity],
 		);
 	}
 	return undefined;
 };
 
-export const ProvisionerAlert: FC<ProvisionerAlertProps> = ({
+export const ProvisionerAlert: React.FC<ProvisionerAlertProps> = ({
 	title,
 	detail,
 	severity,

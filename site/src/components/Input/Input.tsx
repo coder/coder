@@ -4,23 +4,21 @@
  */
 
 import { cn } from "cn";
-import type { ComponentPropsWithRef, FC } from "react";
 
-type InputProps = ComponentPropsWithRef<"input">;
+type InputProps = React.ComponentProps<"input">;
 
-export const Input: FC<InputProps> = ({ className, type, ...props }) => {
+export const Input: React.FC<InputProps> = ({ className, type, ...props }) => {
 	return (
 		<input
 			type={type}
 			className={cn(
-				`flex h-10 w-full rounded-md border border-border border-solid bg-transparent px-3
-				text-base shadow-xs transition-colors
-				file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-content-primary
-				placeholder:text-content-secondary
-				focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link
-				disabled:cursor-not-allowed disabled:opacity-50 md:text-sm text-inherit
-				aria-invalid:border-border-destructive
-				`,
+				"flex h-10 w-full rounded-md border bg-transparent px-3",
+				"text-base shadow-xs transition-colors",
+				"file:bg-transparent file:text-sm file:font-medium file:text-content-primary",
+				"placeholder:text-content-secondary",
+				"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+				"disabled:cursor-not-allowed disabled:opacity-50 md:text-sm text-inherit",
+				"aria-invalid:border-border-destructive",
 				className,
 			)}
 			{...props}

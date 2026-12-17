@@ -12,8 +12,11 @@
 	"ignoreBinaries": ["make", "protoc"],
 	"ignoreDependencies": [
 		"@babel/plugin-syntax-typescript",
+		"@shadcn/lint",
 		"@tailwindcss/typography",
 		"@types/react-virtualized-auto-sizer",
+		"eslint-plugin-react-you-might-not-need-an-effect",
+		"fallow-type-aware",
 		"tailwindcss",
 		"tw-animate-css",
 		"ts-proto"

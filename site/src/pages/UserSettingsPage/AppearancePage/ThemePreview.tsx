@@ -1,21 +1,20 @@
 import { cn } from "cn";
-import type { CSSProperties, FC } from "react";
 import { baseModeFor, type ConcreteThemeName } from "#/theme";
 
-interface ThemePreviewProps {
+type ThemePreviewProps = {
 	theme: ConcreteThemeName;
 	size?: "sm" | "lg";
 	label?: string;
 	className?: string;
-	style?: CSSProperties;
-}
+	style?: React.CSSProperties;
+};
 
 /**
  * Mini mockup of the Coder UI under a given theme.
  * The header bar's two accent swatches visibly change between
  * colorblind variants because they use `bg-git-added` / `bg-git-deleted`.
  */
-export const ThemePreview: FC<ThemePreviewProps> = ({
+export const ThemePreview: React.FC<ThemePreviewProps> = ({
 	theme,
 	size = "sm",
 	label,
@@ -26,7 +25,7 @@ export const ThemePreview: FC<ThemePreviewProps> = ({
 		<div className={cn(baseModeFor(theme), theme)}>
 			<div
 				className={cn(
-					"overflow-clip rounded-md border border-border border-solid bg-surface-primary text-content-primary select-none",
+					"overflow-clip rounded-md border bg-surface-primary text-content-primary select-none",
 					size === "sm" ? "w-56" : "w-full",
 					className,
 				)}
@@ -35,7 +34,7 @@ export const ThemePreview: FC<ThemePreviewProps> = ({
 				<div className="bg-surface-primary text-content-primary">
 					<div
 						className={cn(
-							"bg-surface-primary flex items-center justify-between border-0 border-b border-border border-solid",
+							"bg-surface-primary flex items-center justify-between border-b",
 							size === "sm" ? "px-2.5 py-1.5 mb-2" : "px-4 py-2.5 mb-3",
 						)}
 					>
@@ -101,7 +100,7 @@ export const ThemePreview: FC<ThemePreviewProps> = ({
 								className={cn(
 									"rounded-md flex-1",
 									size === "sm" ? "h-6" : "h-10",
-									"bg-surface-git-added border border-solid border-border-default",
+									"bg-surface-git-added border",
 								)}
 							>
 								<div
@@ -123,7 +122,7 @@ export const ThemePreview: FC<ThemePreviewProps> = ({
 				{label && (
 					<div
 						className={cn(
-							"border-0 border-t border-border border-solid font-medium text-content-primary",
+							"border-t font-medium text-content-primary",
 							size === "sm" ? "px-2.5 py-1.5 text-xs" : "px-4 py-2 text-sm",
 						)}
 					>

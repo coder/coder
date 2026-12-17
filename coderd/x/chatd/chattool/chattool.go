@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
-	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/codersdk"
 )
@@ -24,6 +23,23 @@ func workspaceLoadErrorResponse(err error) fantasy.ToolResponse {
 	return fantasy.NewTextErrorResponse(
 		xerrors.Errorf("load workspace: %w. %s", err, WorkspaceUnavailableHint).Error(),
 	)
+}
+
+// externalAuthRequiredMessage tells the model how to unblock a request that
+// failed because the workspace owner has not authenticated with a required
+// external auth provider. The login links are in the response detail.
+const externalAuthRequiredMessage = "the workspace owner must authenticate with the listed external auth providers before this template can be used. " +
+	"Show the user the authentication link(s) from detail so they can open them, then retry create_workspace once they confirm they have authenticated"
+
+// hasExternalAuthValidation reports whether any validation error identifies a
+// missing external auth provider.
+func hasExternalAuthValidation(validations []codersdk.ValidationError) bool {
+	for _, validation := range validations {
+		if validation.Field == "external_auth" {
+			return true
+		}
+	}
+	return false
 }
 
 func marshalToolResponse(result any) fantasy.ToolResponse {
@@ -67,6 +83,9 @@ func responseErrorResult(resp codersdk.Response) map[string]any {
 	if len(resp.Validations) > 0 {
 		result["validations"] = resp.Validations
 	}
+	if hasExternalAuthValidation(resp.Validations) {
+		result["action_required"] = externalAuthRequiredMessage
+	}
 	return result
 }
 
@@ -90,13 +109,12 @@ func latestWorkspaceBuildAndJob(
 func publishBuildBinding(
 	ctx context.Context,
 	db database.Store,
-	logger slog.Logger,
 	chatID uuid.UUID,
 	workspaceID uuid.UUID,
 	buildID uuid.UUID,
 	onChatUpdated func(database.Chat),
-) {
-	updatedChat, bindErr := db.UpdateChatWorkspaceBinding(ctx, database.UpdateChatWorkspaceBindingParams{
+) error {
+	updatedChat, err := db.UpdateChatWorkspaceBinding(ctx, database.UpdateChatWorkspaceBindingParams{
 		ID:          chatID,
 		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
 		BuildID: uuid.NullUUID{
@@ -105,17 +123,13 @@ func publishBuildBinding(
 		},
 		AgentID: uuid.NullUUID{},
 	})
-	if bindErr != nil {
-		logger.Error(ctx, "failed to persist build ID on chat binding",
-			slog.F("chat_id", chatID),
-			slog.F("build_id", buildID),
-			slog.Error(bindErr),
-		)
-		return
+	if err != nil {
+		return xerrors.Errorf("bind chat to build: %w", err)
 	}
 	if onChatUpdated != nil {
 		onChatUpdated(updatedChat)
 	}
+	return nil
 }
 
 func provisionerJobTerminal(status database.ProvisionerJobStatus) bool {

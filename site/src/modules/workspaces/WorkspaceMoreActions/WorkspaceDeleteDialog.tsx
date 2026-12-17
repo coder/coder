@@ -1,51 +1,67 @@
 import dayjs from "dayjs";
-import { type FC, type FormEvent, useId, useState } from "react";
+import { useId, useState } from "react";
 import type {
 	CreateWorkspaceBuildRequest,
 	Workspace,
 } from "#/api/typesGenerated";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
-import { Input } from "#/components/Input/Input";
-import { Label } from "#/components/Label/Label";
+import {
+	DeleteConfirmationField,
+	useDeleteConfirmation,
+} from "#/components/Dialog/DeleteDialog/DeleteConfirmationField";
 import { Link } from "#/components/Link/Link";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { docs } from "#/utils/docs";
 
 const warnBoxClassName =
-	"mt-6 flex gap-2 rounded-lg border border-solid border-border-warning bg-surface-orange p-3 leading-snug text-content-warning";
+	"mt-6 flex gap-2 rounded-lg border border-border-warning bg-surface-orange p-3 leading-snug text-content-warning";
 
-interface WorkspaceDeleteDialogProps {
+type WorkspaceDeleteDialogProps = {
 	workspace: Workspace;
 	canDeleteFailedWorkspace: boolean;
 	isOpen: boolean;
 	onCancel: () => void;
 	onConfirm: (arg: CreateWorkspaceBuildRequest["orphan"]) => void;
-}
+	onCloseAutoFocus?: (event: Event) => void;
+};
 
-export const WorkspaceDeleteDialog: FC<WorkspaceDeleteDialogProps> = ({
+export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 	workspace,
 	canDeleteFailedWorkspace,
 	isOpen,
 	onCancel,
 	onConfirm,
+	onCloseAutoFocus,
 }) => {
-	const confirmId = useId();
-	const errorId = `${confirmId}-error`;
-	const orphanId = `${confirmId}-orphan`;
+	const orphanId = useId();
+	const { user } = useAuthenticated();
 
-	const [userConfirmationText, setUserConfirmationText] = useState("");
+	// Another user's workspace is named as owner/name so it cannot be confused
+	// with a similarly named workspace of the current user.
+	const confirmationName =
+		workspace.owner_id === user.id
+			? workspace.name
+			: `${workspace.owner_name}/${workspace.name}`;
+	const confirmation = useDeleteConfirmation(confirmationName, isOpen);
 	const [orphanWorkspace, setOrphanWorkspace] =
 		useState<CreateWorkspaceBuildRequest["orphan"]>(false);
-	const [isFocused, setIsFocused] = useState(false);
+	const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
 
-	const deletionConfirmed = workspace.name === userConfirmationText;
-	const hasError = !deletionConfirmed && userConfirmationText.length > 0;
-	const displayErrorMessage = hasError && !isFocused;
+	// The dialog stays mounted while closed, so clear the checkbox on close.
+	if (isOpen !== prevIsOpen) {
+		setPrevIsOpen(isOpen);
+		if (!isOpen) {
+			setOrphanWorkspace(false);
+		}
+	}
 
-	const onSubmit = (event: FormEvent) => {
+	const confirm = () => onConfirm(orphanWorkspace);
+
+	const onSubmit = (event: React.FormEvent) => {
 		event.preventDefault();
-		if (deletionConfirmed) {
-			onConfirm(orphanWorkspace);
+		if (confirmation.confirmed) {
+			confirm();
 		}
 	};
 
@@ -67,21 +83,22 @@ export const WorkspaceDeleteDialog: FC<WorkspaceDeleteDialogProps> = ({
 			type="delete"
 			hideCancel={false}
 			open={isOpen}
-			title="Delete Workspace"
-			onConfirm={() => onConfirm(orphanWorkspace)}
+			title="Delete workspace"
+			onConfirm={confirm}
 			onClose={onCancel}
-			disabled={!deletionConfirmed}
+			onCloseAutoFocus={onCloseAutoFocus}
+			disabled={!confirmation.confirmed}
 			description={
 				<>
-					<div className="flex items-center justify-between rounded-md border border-solid border-border p-4 mb-5 leading-snug">
+					<div className="flex items-center justify-between rounded-md border p-4 mb-5 leading-snug">
 						<div>
 							<p className="m-0 text-base font-semibold text-content-primary">
-								{workspace.name}
+								{confirmationName}
 							</p>
 							<p className="m-0 text-xs text-content-secondary">workspace</p>
 						</div>
 						<div className="text-right">
-							<p className="m-0 text-xs font-medium text-content-primary">
+							<p className="m-0 text-xs text-content-primary">
 								{dayjs(workspace.created_at).fromNow()}
 							</p>
 							<p className="m-0 text-xs text-content-secondary">created</p>
@@ -90,32 +107,16 @@ export const WorkspaceDeleteDialog: FC<WorkspaceDeleteDialogProps> = ({
 
 					<p>Deleting this workspace is irreversible!</p>
 					<p>
-						Type &ldquo;<strong>{workspace.name}</strong>&rdquo; below to
+						Type &ldquo;<strong>{confirmationName}</strong>&rdquo; below to
 						confirm:
 					</p>
 
 					<form className="mt-2 flex flex-col gap-2" onSubmit={onSubmit}>
-						<Label htmlFor={confirmId}>Workspace name</Label>
-						<Input
-							id={confirmId}
-							className="text-content-primary"
-							name="confirmation"
-							autoComplete="off"
-							autoFocus
-							placeholder={workspace.name}
-							value={userConfirmationText}
-							onChange={(event) => setUserConfirmationText(event.target.value)}
-							onFocus={() => setIsFocused(true)}
-							onBlur={() => setIsFocused(false)}
-							aria-invalid={displayErrorMessage}
-							aria-describedby={displayErrorMessage ? errorId : undefined}
-							data-testid="delete-dialog-name-confirmation"
+						<DeleteConfirmationField
+							confirmation={confirmation}
+							label="Workspace name"
+							entity="workspace"
 						/>
-						{displayErrorMessage && (
-							<span id={errorId} className="text-xs text-content-destructive">
-								{userConfirmationText} does not match the name of this workspace
-							</span>
-						)}
 
 						{canOrphan && (
 							<div className={warnBoxClassName}>
@@ -131,11 +132,11 @@ export const WorkspaceDeleteDialog: FC<WorkspaceDeleteDialogProps> = ({
 											setOrphanWorkspace(checked === true);
 										}}
 										data-testid="orphan-checkbox"
-										className="mt-0.5 border-content-warning hover:enabled:border-content-warning data-[state=checked]:bg-content-warning data-[state=checked]:border-content-warning data-[state=checked]:text-content-invert hover:data-[state=checked]:bg-content-warning hover:data-[state=checked]:border-content-warning"
+										className="mt-0.5 border-border-warning hover:enabled:border-border-warning data-[state=checked]:bg-border-warning data-[state=checked]:border-border-warning data-[state=checked]:text-content-invert hover:data-[state=checked]:bg-border-warning hover:data-[state=checked]:border-border-warning"
 									/>
 									<span>
 										<span className="block text-sm font-semibold">
-											Orphan Resources
+											Orphan resources
 										</span>
 										<span className="mt-1 block text-xs text-content-secondary">
 											As a Template Admin, you may skip resource cleanup to
@@ -143,7 +144,7 @@ export const WorkspaceDeleteDialog: FC<WorkspaceDeleteDialogProps> = ({
 											virtual machines will not be destroyed.{" "}
 											<Link
 												href={docs(
-													"/user-guides/workspace-management#workspace-resources",
+													"/workspaces/workspace-management#workspace-resources",
 												)}
 												target="_blank"
 												rel="noreferrer"

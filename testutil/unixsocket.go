@@ -34,7 +34,7 @@ func TempDirUnixSocket(t testing.TB) string {
 	dir, err := os.MkdirTemp("/tmp", testName)
 	require.NoError(t, err, "create temp dir for unix socket test")
 
-	t.Cleanup(func() {
+	Cleanup(t, func() {
 		err := os.RemoveAll(dir)
 		assert.NoError(t, err, "remove temp dir", dir)
 	})

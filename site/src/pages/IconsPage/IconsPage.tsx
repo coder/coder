@@ -1,5 +1,5 @@
 import { SearchIcon, XIcon } from "lucide-react";
-import { type FC, type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import uFuzzy from "ufuzzy";
 import { Button } from "#/components/Button/Button";
 import { CopyableValue } from "#/components/CopyableValue/CopyableValue";
@@ -39,7 +39,7 @@ const fuzzyFinder = new uFuzzy({
 	intraDel: 1,
 });
 
-const IconsPage: FC = () => {
+const IconsPage: React.FC = () => {
 	const { externalImages } = useAppearance();
 	const [searchInputText, setSearchInputText] = useState("");
 	const searchText = searchInputText.trim();
@@ -66,7 +66,7 @@ const IconsPage: FC = () => {
 			const iconName = filteredIcons[info.idx[i]];
 			const ranges = info.ranges[i];
 
-			const nodes: ReactNode[] = [];
+			const nodes: React.ReactNode[] = [];
 			let cursor = 0;
 			for (let j = 0; j < ranges.length; j += 2) {
 				nodes.push(iconName.slice(cursor, ranges[j]));
@@ -93,7 +93,7 @@ const IconsPage: FC = () => {
 								</Link>
 							</TooltipTrigger>
 							<TooltipContent side="bottom" align="end" className="max-w-xs">
-								You can suggest a new icon by submitting a Pull Request to our
+								You can suggest a new icon by submitting a pull request to our
 								public GitHub repository. Just keep in mind that it should be
 								relevant to many Coder users, and redistributable under a
 								permissive license.
@@ -109,7 +109,7 @@ const IconsPage: FC = () => {
 				<div className="relative max-w-xs">
 					<SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-icon-xs text-content-secondary" />
 					<Input
-						aria-label="Filter"
+						aria-label="Search"
 						name="query"
 						placeholder="Search…"
 						value={searchInputText}
@@ -133,7 +133,7 @@ const IconsPage: FC = () => {
 					)}
 				</div>
 
-				<div className="flex flex-row gap-2 justify-center flex-wrap max-w-full mt-8">
+				<div className="flex gap-2 justify-center flex-wrap max-w-full mt-8">
 					{searchedIcons.length === 0 && (
 						<EmptyState message="No results matched your search" />
 					)}
@@ -149,7 +149,7 @@ const IconsPage: FC = () => {
 										defaultParametersForBuiltinIcons.get(icon.url) ?? "",
 									)}
 								/>
-								<figcaption className="w-[88px] h-12 text-xs font-normal text-ellipsis text-center overflow-hidden">
+								<figcaption className="w-22 h-12 text-xs font-normal text-ellipsis text-center overflow-hidden">
 									{icon.description}
 								</figcaption>
 							</div>

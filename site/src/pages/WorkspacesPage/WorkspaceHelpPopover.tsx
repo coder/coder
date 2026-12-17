@@ -1,34 +1,34 @@
-import type { FC } from "react";
-import {
-	HelpPopover,
-	HelpPopoverContent,
-	HelpPopoverIconTrigger,
-	HelpPopoverLink,
-	HelpPopoverLinksGroup,
-	HelpPopoverText,
-	HelpPopoverTitle,
-} from "#/components/HelpPopover/HelpPopover";
+import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
+import { Link } from "#/components/Link/Link";
+import { TooltipMessage, TooltipTitle } from "#/components/Tooltip/Tooltip";
 import { docs } from "#/utils/docs";
 
-export const WorkspaceHelpPopover: FC = () => {
+export const WorkspaceHelpPopover: React.FC = () => {
 	return (
-		<HelpPopover>
-			<HelpPopoverIconTrigger />
-			<HelpPopoverContent>
-				<HelpPopoverTitle>What is a workspace?</HelpPopoverTitle>
-				<HelpPopoverText>
-					A workspace is your development environment in the cloud. It includes
-					the infrastructure and tools you need to work on your project.
-				</HelpPopoverText>
-				<HelpPopoverLinksGroup>
-					<HelpPopoverLink href={docs("/user-guides")}>
-						Create Workspaces
-					</HelpPopoverLink>
-					<HelpPopoverLink href={docs("/user-guides/workspace-access")}>
-						Connect with SSH
-					</HelpPopoverLink>
-				</HelpPopoverLinksGroup>
-			</HelpPopoverContent>
-		</HelpPopover>
+		<InfoTooltip>
+			<TooltipTitle>What is a workspace?</TooltipTitle>
+			<TooltipMessage>
+				A workspace is your development environment in the cloud. It includes
+				the infrastructure and tools you need to work on your project.
+				<br />
+				<Link
+					size="sm"
+					href={docs("/workspaces")}
+					target="_blank"
+					rel="noreferrer"
+				>
+					Create workspaces
+				</Link>
+				<br />
+				<Link
+					size="sm"
+					href={docs("/workspaces/workspace-access")}
+					target="_blank"
+					rel="noreferrer"
+				>
+					Connect with SSH
+				</Link>
+			</TooltipMessage>
+		</InfoTooltip>
 	);
 };

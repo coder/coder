@@ -13,7 +13,6 @@ import (
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
@@ -23,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/quartz"
 )
 
@@ -495,8 +495,7 @@ func TestReportFailedWorkspaceBuilds(t *testing.T) {
 		// Setup
 		ctx, logger, db, ps, notifEnq, clk := setup(t)
 
-		// Given
-		// Organization
+		// Given an organization
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		// Template admins
@@ -563,5 +562,5 @@ func setup(t *testing.T) (context.Context, slog.Logger, database.Store, pubsub.P
 
 func authedDB(t *testing.T, db database.Store, logger slog.Logger) database.Store {
 	t.Helper()
-	return dbauthz.New(db, rbac.NewAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+	return dbauthz.New(db, rbac.NewAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 }

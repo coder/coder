@@ -1,17 +1,18 @@
 import dayjs from "dayjs";
 
-export interface QuickPreset {
+export type QuickPreset = {
 	id: string;
 	label: string;
+	placeholder?: string;
 	range: (now: Date) => { start: Date; end: Date };
-}
+};
 
-export interface DateTimeRangeValue {
+export type DateTimeRangeValue = {
 	start: Date;
 	end: Date;
 	/** Display metadata only; never sent to the API. */
 	preset?: string;
-}
+};
 
 export const DEFAULT_QUICK_PRESETS: QuickPreset[] = [
 	{
@@ -52,12 +53,12 @@ export const DEFAULT_QUICK_PRESETS: QuickPreset[] = [
 
 export type Meridiem = "AM" | "PM";
 
-interface ClockTime {
+type ClockTime = {
 	/** 12-hour clock hours, 1-12. */
 	hours: number;
 	minutes: number;
 	seconds: number;
-}
+};
 
 const TIME_PATTERN = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/;
 
@@ -115,10 +116,13 @@ export const formatCustomLabel = (start: Date, end: Date): string => {
 	const from = dayjs(start);
 	const to = dayjs(end);
 	if (from.isSame(to, "day")) {
-		return `${from.format("MMMM D, h:mm A")} - ${to.format("h:mm A")}`;
+		// Shows AM/PM once when both times share it.
+		const startFormat =
+			from.format("A") === to.format("A") ? "MMM D, h:mm" : "MMM D, h:mm A";
+		return `${from.format(startFormat)} - ${to.format("h:mm A")}`;
 	}
 	if (from.isSame(to, "month")) {
-		return `${from.format("MMMM D")}-${to.format("D")}`;
+		return `${from.format("MMM D")}-${to.format("D")}`;
 	}
 	if (from.isSame(to, "year")) {
 		return `${from.format("MMM D")} - ${to.format("MMM D")}`;

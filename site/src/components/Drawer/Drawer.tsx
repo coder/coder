@@ -7,7 +7,7 @@ type DrawerDirection = "top" | "bottom" | "left" | "right";
 
 const DrawerDirectionContext = createContext<DrawerDirection>("right");
 
-type DrawerProps = React.ComponentPropsWithRef<typeof DialogPrimitive.Root> & {
+type DrawerProps = React.ComponentProps<typeof DialogPrimitive.Root> & {
 	/** The edge of the screen the drawer slides in from. Defaults to "right". */
 	direction?: DrawerDirection;
 };
@@ -30,12 +30,12 @@ export const DrawerClose = DialogPrimitive.Close;
 const DrawerPortal = DialogPrimitive.Portal;
 
 const DrawerOverlay: React.FC<
-	React.ComponentPropsWithRef<typeof DialogPrimitive.Overlay>
+	React.ComponentProps<typeof DialogPrimitive.Overlay>
 > = ({ className, ...props }) => {
 	return (
 		<DialogPrimitive.Overlay
 			className={cn(
-				"fixed inset-0 z-50 bg-overlay",
+				"fixed inset-0 z-50 bg-overlay ease-out-strong",
 				"data-[state=open]:animate-in data-[state=closed]:animate-out",
 				"data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
 				"data-[state=open]:duration-300 data-[state=closed]:duration-100",
@@ -48,7 +48,7 @@ const DrawerOverlay: React.FC<
 
 const drawerContentVariants = cva(
 	cn(
-		"fixed z-50 flex h-auto flex-col bg-surface-tertiary outline-hidden will-change-transform",
+		"fixed z-50 flex h-auto flex-col bg-surface-tertiary outline-hidden will-change-transform ease-out-strong",
 		"data-[state=open]:animate-in data-[state=closed]:animate-out",
 		"data-[state=open]:duration-500 data-[state=closed]:duration-300",
 	),
@@ -56,19 +56,19 @@ const drawerContentVariants = cva(
 		variants: {
 			direction: {
 				top: cn(
-					"inset-x-0 top-0 max-h-[80vh] w-full border-b border-border",
+					"inset-x-0 top-0 max-h-[80vh] w-full border-b",
 					"data-[state=open]:slide-in-from-top data-[state=closed]:slide-out-to-top",
 				),
 				bottom: cn(
-					"inset-x-0 bottom-0 max-h-[80vh] w-full border-t border-border",
+					"inset-x-0 bottom-0 max-h-[80vh] w-full border-t",
 					"data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom",
 				),
 				left: cn(
-					"inset-y-0 left-0 h-full w-3/4 border-r border-border sm:max-w-sm",
+					"inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm",
 					"data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left",
 				),
 				right: cn(
-					"inset-y-0 right-0 h-full w-3/4 border-l border-border sm:max-w-sm",
+					"inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm",
 					"data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right",
 				),
 			},
@@ -80,7 +80,7 @@ const drawerContentVariants = cva(
 );
 
 export const DrawerContent: React.FC<
-	React.ComponentPropsWithRef<typeof DialogPrimitive.Content>
+	React.ComponentProps<typeof DialogPrimitive.Content>
 > = ({ className, children, ...props }) => {
 	const direction = useContext(DrawerDirectionContext);
 
@@ -97,7 +97,7 @@ export const DrawerContent: React.FC<
 	);
 };
 
-export const DrawerHeader: React.FC<React.ComponentPropsWithRef<"div">> = ({
+export const DrawerHeader: React.FC<React.ComponentProps<"div">> = ({
 	className,
 	...props
 }) => {
@@ -109,7 +109,7 @@ export const DrawerHeader: React.FC<React.ComponentPropsWithRef<"div">> = ({
 	);
 };
 
-export const DrawerFooter: React.FC<React.ComponentPropsWithRef<"div">> = ({
+export const DrawerFooter: React.FC<React.ComponentProps<"div">> = ({
 	className,
 	...props
 }) => {
@@ -122,7 +122,7 @@ export const DrawerFooter: React.FC<React.ComponentPropsWithRef<"div">> = ({
 };
 
 export const DrawerTitle: React.FC<
-	React.ComponentPropsWithRef<typeof DialogPrimitive.Title>
+	React.ComponentProps<typeof DialogPrimitive.Title>
 > = ({ className, ...props }) => {
 	return (
 		<DialogPrimitive.Title
@@ -136,7 +136,7 @@ export const DrawerTitle: React.FC<
 };
 
 export const DrawerDescription: React.FC<
-	React.ComponentPropsWithRef<typeof DialogPrimitive.Description>
+	React.ComponentProps<typeof DialogPrimitive.Description>
 > = ({ className, ...props }) => {
 	return (
 		<DialogPrimitive.Description

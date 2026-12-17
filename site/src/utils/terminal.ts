@@ -1,4 +1,4 @@
-import { API } from "#/api/api";
+import { API, encodePathSegment } from "#/api/api";
 
 export const terminalWebsocketUrl = async (
 	baseUrl: string | undefined,
@@ -28,9 +28,9 @@ export const terminalWebsocketUrl = async (
 	const url = new URL(baseUrl || `${location.protocol}//${location.host}`);
 	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 	if (!url.pathname.endsWith("/")) {
-		`${url.pathname}/`;
+		url.pathname = `${url.pathname}/`;
 	}
-	url.pathname += `api/v2/workspaceagents/${agentId}/pty`;
+	url.pathname += `api/v2/workspaceagents/${encodePathSegment(agentId)}/pty`;
 	url.search = `?${query.toString()}`;
 
 	// If the URL is just the primary API, we don't need a signed token to

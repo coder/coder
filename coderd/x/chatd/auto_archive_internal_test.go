@@ -689,7 +689,7 @@ func TestWorker_AutoArchiveLoopRunsImmediatelyAndOnTick(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		worker.archiveLoop(loopCtx)
+		worker.archiveLoop(loopCtx, database.GetChatWorkerStartupStateRow{HasChats: true})
 	}()
 
 	nowTrap.MustWait(ctx).MustRelease(ctx)
@@ -770,6 +770,7 @@ func TestIsExpectedAutoArchiveError(t *testing.T) {
 		chatstate.ErrChatNotRoot,
 		chatstate.ErrInvalidState,
 		chatstate.ErrTransitionNotAllowed,
+		errAutoArchiveCandidateIneligible,
 	}
 	for _, err := range expected {
 		require.True(t, isExpectedAutoArchiveError(err), "%v should be classified as expected", err)

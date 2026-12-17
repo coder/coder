@@ -7,7 +7,7 @@ import type {
 	UseQueryOptions,
 } from "react-query";
 import { API, type DeleteWorkspaceOptions } from "#/api/api";
-import { DetailedError, isApiValidationError } from "#/api/errors";
+import { DetailedError, isWorkspaceNotFound } from "#/api/errors";
 import type {
 	CreateWorkspaceRequest,
 	ProvisionerLogLevel,
@@ -22,14 +22,17 @@ import type {
 	WorkspaceBuild,
 	WorkspaceBuildParameter,
 	WorkspaceRole,
+	WorkspaceStatus,
 	WorkspacesRequest,
 	WorkspacesResponse,
+	WorkspaceTransition,
 } from "#/api/typesGenerated";
 import type { ConnectionStatus } from "#/modules/terminal/types";
 import {
 	type WorkspacePermissions,
 	workspaceChecks,
 } from "#/modules/workspaces/permissions";
+import { nameValidator } from "#/utils/formUtils";
 import { checkAuthorization } from "./authCheck";
 import { disabledRefetchOptions } from "./util";
 import { workspaceBuildsKey } from "./workspaceBuilds";
@@ -62,7 +65,10 @@ export const workspaceByOwnerAndName = (owner: string, name: string) => {
 	};
 };
 
-const workspaceACLKey = (workspaceId: string) => ["workspaceAcl", workspaceId];
+export const workspaceACLKey = (workspaceId: string) => [
+	"workspaceAcl",
+	workspaceId,
+];
 
 export const workspaceACL = (workspaceId: string) => {
 	return {
@@ -140,11 +146,9 @@ type AutoCreateWorkspaceOptions = {
 	templateName: string;
 	workspaceName: string;
 	/**
-	 * If provided, the auto-create workspace feature will attempt to find a
-	 * matching workspace. If found, it will return the existing workspace instead
-	 * of creating a new one. Its value supports [advanced filtering queries for
-	 * workspaces](https://coder.com/docs/user-guides/workspace-management#workspace-filtering). If
-	 * multiple values are returned, the first one will be returned.
+	 * If provided, auto-create reuses the caller's workspace with this name
+	 * instead of creating a new one, when it uses the same template. Accepts
+	 * `name:<name>` or a bare `<name>`.
 	 */
 	match: string | null;
 	templateVersionId?: string;
@@ -164,8 +168,17 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 			match,
 		}: AutoCreateWorkspaceOptions) => {
 			if (match) {
+				const name = matchWorkspaceName(match);
+				if (!name) {
+					throw new DetailedError(
+						"Invalid match value",
+						"The match URL parameter must be a workspace name, such as my-workspace or name:my-workspace.",
+					);
+				}
 				const matchWorkspace = await findMatchWorkspace(
-					`owner:me template:${templateName} ${match}`,
+					name,
+					templateName,
+					organizationId,
 				);
 				if (matchWorkspace) {
 					return matchWorkspace;
@@ -197,23 +210,29 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 	};
 };
 
-async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {
-	try {
-		const { workspaces } = await API.getWorkspaces({ q, limit: 1 });
-		const matchWorkspace = workspaces.at(0);
-		if (matchWorkspace) {
-			return matchWorkspace;
-		}
-	} catch (err) {
-		if (isApiValidationError(err)) {
-			const firstValidationErrorDetail =
-				err.response.data.validations?.[0].detail;
-			throw new DetailedError(
-				"Invalid match value",
-				firstValidationErrorDetail,
-			);
-		}
+const workspaceNameSchema = nameValidator("Workspace name");
 
+const matchWorkspaceName = (match: string): string | undefined => {
+	const name = match.startsWith("name:") ? match.slice("name:".length) : match;
+	const isValidName = workspaceNameSchema.isValidSync(name);
+	return isValidName ? name : undefined;
+};
+
+async function findMatchWorkspace(
+	name: string,
+	templateName: string,
+	organizationId: string,
+): Promise<Workspace | undefined> {
+	try {
+		const workspace = await API.getWorkspaceByOwnerAndName("me", name);
+		const sameTemplate =
+			workspace.template_name.toLowerCase() === templateName.toLowerCase() &&
+			workspace.organization_id === organizationId;
+		return sameTemplate ? workspace : undefined;
+	} catch (err) {
+		if (isWorkspaceNotFound(err)) {
+			return undefined;
+		}
 		throw err;
 	}
 }
@@ -252,10 +271,50 @@ export const invalidateWorkspaceListQueries = (queryClient: QueryClient) => {
 	});
 };
 
-interface WorkspaceMutationInvalidationOptions {
+/**
+ * Optimistically patches a workspace's build status in every cached workspaces
+ * list query and returns a rollback function that restores the previous caches.
+ * Useful for long-running actions (e.g. restart) where the list has no live
+ * updates and would otherwise show a stale status until the next poll.
+ */
+export const setOptimisticWorkspaceListBuildStatus = (
+	queryClient: QueryClient,
+	workspaceId: string,
+	status: WorkspaceStatus,
+	transition: WorkspaceTransition,
+): (() => void) => {
+	const filter = {
+		queryKey: workspacesQueryKeyPrefix,
+		predicate: isWorkspacesListQuery,
+	} as const;
+	const previous = queryClient.getQueriesData<WorkspacesResponse>(filter);
+	queryClient.setQueriesData<WorkspacesResponse>(filter, (data) => {
+		if (!data) {
+			return data;
+		}
+		return {
+			...data,
+			workspaces: data.workspaces.map((ws) =>
+				ws.id === workspaceId
+					? {
+							...ws,
+							latest_build: { ...ws.latest_build, status, transition },
+						}
+					: ws,
+			),
+		};
+	});
+	return () => {
+		for (const [key, data] of previous) {
+			queryClient.setQueryData(key, data);
+		}
+	};
+};
+
+type WorkspaceMutationInvalidationOptions = {
 	organizationName: string;
 	username: string;
-}
+};
 
 export async function invalidateWorkspaceMutationQueries(
 	queryClient: QueryClient,
@@ -494,12 +553,12 @@ export const agentListeningPorts = (agentId: string) => {
 };
 
 // workspace usage options
-interface WorkspaceUsageOptions {
+type WorkspaceUsageOptions = {
 	usageApp: UsageAppName;
 	connectionStatus: ConnectionStatus;
 	workspaceId: string | undefined;
 	agentId: string | undefined;
-}
+};
 
 export const workspaceUsage = (options: WorkspaceUsageOptions) => {
 	return {

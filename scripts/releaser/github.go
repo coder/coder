@@ -1,12 +1,16 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/xerrors"
 )
 
 // ghOutput runs a gh CLI command and returns trimmed stdout.
@@ -21,6 +25,18 @@ func ghOutput(args ...string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// commandErrorDetail returns what a failed command wrote to stderr, or
+// the error text when it wrote nothing.
+func commandErrorDetail(err error) string {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if detail := strings.TrimSpace(string(exitErr.Stderr)); detail != "" {
+			return detail
+		}
+	}
+	return err.Error()
 }
 
 // checkGHAuth verifies that the gh CLI is installed and
@@ -73,16 +89,17 @@ func ghListOpenPRs(branch string) ([]ghPR, error) {
 	return prs, nil
 }
 
-// ghListPRsWithLabel returns merged PRs targeting the given branch
-// that have a specific label.
-func ghListPRsWithLabel(branch, label string) ([]ghPR, error) {
-	out, err := ghOutput("pr", "list",
-		"--repo", owner+"/"+repo,
-		"--base", branch,
-		"--state", "merged",
-		"--label", label,
-		"--json", "number,title",
-		"--jq", `.[] | "\(.number)\t\(.title)"`,
+// ghCheckRun is the state of one check run on a commit.
+type ghCheckRun struct {
+	Status     string
+	Conclusion string
+}
+
+// ghListCheckRuns returns the latest check runs on commit.
+func ghListCheckRuns(commit string) ([]ghCheckRun, error) {
+	out, err := ghOutput("api", "--paginate",
+		"repos/"+owner+"/"+repo+"/commits/"+commit+"/check-runs?per_page=100",
+		"--jq", `.check_runs[] | "\(.status)\t\(.conclusion // "")"`,
 	)
 	if err != nil {
 		return nil, err
@@ -90,16 +107,47 @@ func ghListPRsWithLabel(branch, label string) ([]ghPR, error) {
 	if out == "" {
 		return nil, nil
 	}
-	var prs []ghPR
+	var runs []ghCheckRun
 	for _, line := range strings.Split(out, "\n") {
-		parts := strings.SplitN(line, "\t", 2)
-		if len(parts) < 2 {
-			continue
-		}
-		num, _ := strconv.Atoi(parts[0])
-		prs = append(prs, ghPR{Number: num, Title: parts[1]})
+		status, conclusion, _ := strings.Cut(line, "\t")
+		runs = append(runs, ghCheckRun{Status: status, Conclusion: conclusion})
 	}
-	return prs, nil
+	return runs, nil
+}
+
+// ghRelease is a GitHub release.
+type ghRelease struct {
+	Draft bool   `json:"isDraft"`
+	Body  string `json:"description"`
+}
+
+// releaseByTagQuery selects the release of a tag.
+const releaseByTagQuery = `query($owner: String!, $name: String!, $tag: String!) {
+  repository(owner: $owner, name: $name) {
+    release(tagName: $tag) { isDraft description }
+  }
+}`
+
+// ghReleaseByTag returns the release of tag. found is false when
+// there is none.
+func ghReleaseByTag(tag string) (release ghRelease, found bool, err error) {
+	out, err := ghOutput("api", "graphql",
+		"-f", "query="+releaseByTagQuery,
+		"-f", "owner="+owner,
+		"-f", "name="+repo,
+		"-f", "tag="+tag,
+		"--jq", ".data.repository.release // empty",
+	)
+	if err != nil {
+		return ghRelease{}, false, err
+	}
+	if out == "" {
+		return ghRelease{}, false, nil
+	}
+	if err := json.Unmarshal([]byte(out), &release); err != nil {
+		return ghRelease{}, false, xerrors.Errorf("parse release %s: %w", tag, err)
+	}
+	return release, true, nil
 }
 
 // prMetadata holds labels and author for a merged PR.
@@ -127,6 +175,27 @@ func (m *prMetadataMaps) lookupCommit(fullSHA string, prNumber int) prMetadata {
 		return m.byNumber[prNumber]
 	}
 	return prMetadata{}
+}
+
+// loadPRMetadata fetches PR metadata for the given commits via the gh
+// CLI. It never fails: when the query errors, a warning is written and
+// empty maps are returned so callers degrade to title-only
+// categorization.
+func loadPRMetadata(w io.Writer, commits []commitEntry) *prMetadataMaps {
+	prMeta, err := ghBuildPRMetadataMap(commits)
+	if err != nil {
+		warnf(w, "Failed to fetch PR metadata: %v", err)
+	} else if prMeta != nil {
+		return prMeta
+	}
+	return emptyPRMetadata()
+}
+
+func emptyPRMetadata() *prMetadataMaps {
+	return &prMetadataMaps{
+		bySHA:    make(map[string]prMetadata),
+		byNumber: make(map[int]prMetadata),
+	}
 }
 
 // ghBuildPRMetadataMap returns PR metadata indexed by both
@@ -192,4 +261,33 @@ func ghBuildPRMetadataMap(commits []commitEntry) (*prMetadataMaps, error) {
 		}
 	}
 	return result, nil
+}
+
+// ghFindDispatchedRun returns the URL of the release.yaml run that
+// the current gh user dispatched on branch at or after since. A
+// workflow dispatch doesn't return the run it creates, so this polls
+// for a short while; it returns "" if the run doesn't show up.
+func ghFindDispatchedRun(branch string, since time.Time) string {
+	user, err := ghOutput("api", "user", "--jq", ".login")
+	if err != nil || user == "" {
+		return ""
+	}
+	query := `[.[] | select(.createdAt >= "` + since.UTC().Add(-time.Minute).Format(time.RFC3339) + `")] | first | .url // ""`
+	for range 10 {
+		url, err := ghOutput("run", "list",
+			"--repo", owner+"/"+repo,
+			"--workflow", "release.yaml",
+			"--branch", branch,
+			"--event", "workflow_dispatch",
+			"--user", user,
+			"--limit", "5",
+			"--json", "url,createdAt",
+			"--jq", query,
+		)
+		if err == nil && url != "" {
+			return url
+		}
+		time.Sleep(3 * time.Second)
+	}
+	return ""
 }

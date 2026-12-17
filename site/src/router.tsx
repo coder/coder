@@ -8,10 +8,12 @@ import {
 	ScrollRestoration,
 	useParams,
 } from "react-router";
+import { encodePathSegment } from "./api/api";
 import { GlobalErrorBoundary } from "./components/ErrorBoundary/GlobalErrorBoundary";
 import { Loader } from "./components/Loader/Loader";
 import { RequireAuth } from "./contexts/auth/RequireAuth";
 import { DashboardLayout } from "./modules/dashboard/DashboardLayout";
+import { openChatListFirst } from "./pages/AgentsPage/utils/notificationWindow";
 import { AISettingsIndexRedirect } from "./pages/AISettingsPage/AISettingsIndexRedirect";
 import { ModelDefaultsRedirect } from "./pages/AISettingsPage/ModelsPage/ModelDefaultsRedirect";
 import AuditPage from "./pages/AuditPage/AuditPage";
@@ -57,6 +59,12 @@ const AppearancePage = lazy(
 );
 const SchedulePage = lazy(
 	() => import("./pages/UserSettingsPage/SchedulePage/SchedulePage"),
+);
+const UserWorkspaceSchedulePage = lazy(
+	() =>
+		import(
+			"./pages/UserSettingsPage/WorkspaceSchedulePage/UserWorkspaceSchedulePage"
+		),
 );
 const SecurityPage = lazy(
 	() => import("./pages/UserSettingsPage/SecurityPage/SecurityPage"),
@@ -320,6 +328,7 @@ const PremiumPage = lazy(
 const IconsPage = lazy(() => import("./pages/IconsPage/IconsPage"));
 const AccessURLPage = lazy(() => import("./pages/HealthPage/AccessURLPage"));
 const DatabasePage = lazy(() => import("./pages/HealthPage/DatabasePage"));
+const PubsubPage = lazy(() => import("./pages/HealthPage/PubsubPage"));
 const DERPPage = lazy(() => import("./pages/HealthPage/DERPPage"));
 const DERPRegionPage = lazy(() => import("./pages/HealthPage/DERPRegionPage"));
 const WebsocketPage = lazy(() => import("./pages/HealthPage/WebsocketPage"));
@@ -362,22 +371,35 @@ const ProvisionerJobsPage = lazy(
 const AgentsPageLayout = lazy(
 	() => import("./pages/AgentsPage/AgentsPageLayout"),
 );
-const AgentChatPage = lazy(() => import("./pages/AgentsPage/AgentChatPage"));
-const AgentEmbedPage = lazy(() => import("./pages/AgentsPage/AgentEmbedPage"));
+const AgentChatPage = lazy(
+	() => import("./pages/AgentsPage/AgentChatPage/AgentChatPage"),
+);
+const AgentEmbedPage = lazy(
+	() => import("./pages/AgentsPage/AgentEmbedPage/AgentEmbedPage"),
+);
 const DesktopPopoutPage = lazy(
-	() => import("./pages/AgentsPage/DesktopPopoutPage"),
+	() => import("./pages/AgentsPage/DesktopPopoutPage/DesktopPopoutPage"),
 );
 const AgentCreatePage = lazy(
-	() => import("./pages/AgentsPage/AgentCreatePage"),
+	() => import("./pages/AgentsPage/AgentCreatePage/AgentCreatePage"),
+);
+const ProjectsPage = lazy(
+	() => import("./pages/AgentsPage/ProjectsPage/ProjectsPage"),
 );
 const AgentSettingsLayout = lazy(
-	() => import("./pages/AgentsPage/AgentSettingsLayout"),
+	() => import("./pages/AgentsPage/AgentSettingsPage/AgentSettingsLayout"),
 );
 const AgentSettingsGeneralPage = lazy(
-	() => import("./pages/AgentsPage/AgentSettingsGeneralPage"),
+	() =>
+		import(
+			"./pages/AgentsPage/AgentSettingsPage/AgentSettingsGeneralPage/AgentSettingsGeneralPage"
+		),
 );
 const AgentSettingsCompactionPage = lazy(
-	() => import("./pages/AgentsPage/AgentSettingsCompactionPage"),
+	() =>
+		import(
+			"./pages/AgentsPage/AgentSettingsPage/AgentSettingsCompactionPage/AgentSettingsCompactionPage"
+		),
 );
 
 const AISettingsLifecyclePage = lazy(
@@ -387,19 +409,35 @@ const CoderAgentsPage = lazy(
 	() => import("./pages/AISettingsPage/CoderAgentsPage/CoderAgentsPage"),
 );
 const AgentSettingsUserAgentsPage = lazy(
-	() => import("./pages/AgentsPage/AgentSettingsUserAgentsPage"),
+	() =>
+		import(
+			"./pages/AgentsPage/AgentSettingsPage/AgentSettingsUserAgentsPage/AgentSettingsUserAgentsPage"
+		),
 );
-const AgentSettingsPersonalSkillsPage = lazy(
-	() => import("./pages/AgentsPage/AgentSettingsPersonalSkillsPage"),
+const AgentSettingsSkillsPage = lazy(
+	() =>
+		import(
+			"./pages/AgentsPage/AgentSettingsPage/AgentSettingsSkillsPage/AgentSettingsSkillsPage"
+		),
+);
+const AgentSettingsMCPConnectionsPage = lazy(
+	() =>
+		import(
+			"./pages/AgentsPage/AgentSettingsPage/AgentSettingsMCPConnectionsPage/AgentSettingsMCPConnectionsPage"
+		),
 );
 const AgentSettingsAPIKeysPage = lazy(
-	() => import("./pages/AgentsPage/AgentSettingsAPIKeysPage"),
+	() =>
+		import(
+			"./pages/AgentsPage/AgentSettingsPage/AgentSettingsAPIKeysPage/AgentSettingsAPIKeysPage"
+		),
 );
 
 import {
 	AgentChatPageSkeleton,
 	AgentsPageLayoutSkeleton,
 } from "./pages/AgentsPage/components/AgentsSkeletons";
+import { EmbedContext } from "./pages/AgentsPage/components/EmbedContext";
 
 const CoderCupPage = lazy(() => import("./pages/CoderCupPage/CoderCupPage"));
 const AIBridgeLayout = lazy(
@@ -437,6 +475,9 @@ const AISettingsAddProviderPage = lazy(
 const AISettingsGatewayKeysPage = lazy(
 	() => import("./pages/AISettingsPage/GatewayKeysPage/GatewayKeysPage"),
 );
+const AISettingsSpendPage = lazy(
+	() => import("./pages/AISettingsPage/AISpendPage/AISpendPage"),
+);
 const AISettingsModelsPage = lazy(
 	() => import("./pages/AISettingsPage/ModelsPage/ModelsPage"),
 );
@@ -470,6 +511,10 @@ const AISettingsUpdateMCPServerPage = lazy(
 		import(
 			"./pages/AISettingsPage/MCPServersPage/UpdateMCPServerPage/UpdateMCPServerPage"
 		),
+);
+
+const AISettingsSkillsPage = lazy(
+	() => import("./pages/AISettingsPage/SkillsPage/SkillsPage"),
 );
 
 const GlobalLayout = () => {
@@ -535,8 +580,15 @@ const groupsRouter = () => {
 /** Redirect /aibridge/sessions/:sessionId to /ai-gateway/sessions/:sessionId. */
 const RedirectAIBridgeSession = () => {
 	const { sessionId } = useParams() as { sessionId: string };
-	return <Navigate to={`/ai-gateway/sessions/${sessionId}`} replace />;
+	return (
+		<Navigate
+			to={`/ai-gateway/sessions/${encodePathSegment(sessionId)}`}
+			replace
+		/>
+	);
 };
+
+openChatListFirst();
 
 export const router = createBrowserRouter(
 	createRoutesFromChildren(
@@ -671,6 +723,10 @@ export const router = createBrowserRouter(
 						<Route path="account" element={<AccountPage />} />
 						<Route path="appearance" element={<AppearancePage />} />
 						<Route path="schedule" element={<SchedulePage />} />
+						<Route
+							path="workspace-schedule"
+							element={<UserWorkspaceSchedulePage />}
+						/>
 						<Route path="security" element={<SecurityPage />} />
 						<Route path="ssh-keys" element={<SSHKeysPage />} />
 						<Route
@@ -742,6 +798,7 @@ export const router = createBrowserRouter(
 							path="gateway-keys"
 							element={<AISettingsGatewayKeysPage />}
 						/>
+						<Route path="spend" element={<AISettingsSpendPage />} />
 						<Route index element={<AISettingsIndexRedirect />} />
 						<Route path="models/defaults" element={<ModelDefaultsRedirect />} />
 						<Route
@@ -768,6 +825,7 @@ export const router = createBrowserRouter(
 							path="mcp-servers/:serverId"
 							element={<AISettingsUpdateMCPServerPage />}
 						/>
+						<Route path="skills" element={<AISettingsSkillsPage />} />
 						<Route path="providers" element={<AISettingsProvidersPage />} />
 						<Route
 							path="providers/add"
@@ -783,6 +841,7 @@ export const router = createBrowserRouter(
 						<Route index element={<Navigate to="access-url" replace />} />
 						<Route path="access-url" element={<AccessURLPage />} />
 						<Route path="database" element={<DatabasePage />} />
+						<Route path="pubsub" element={<PubsubPage />} />
 						<Route path="derp" element={<DERPPage />} />
 						<Route path="derp/regions/:regionId" element={<DERPRegionPage />} />
 						<Route path="websocket" element={<WebsocketPage />} />
@@ -848,9 +907,14 @@ export const router = createBrowserRouter(
 							path="user-agents"
 							element={<AgentSettingsUserAgentsPage />}
 						/>
+						<Route path="skills" element={<AgentSettingsSkillsPage />} />
+						<Route
+							path="mcp-connections"
+							element={<AgentSettingsMCPConnectionsPage />}
+						/>
 						<Route
 							path="personal-skills"
-							element={<AgentSettingsPersonalSkillsPage />}
+							element={<Navigate to="/agents/settings/skills" replace />}
 						/>
 						<Route
 							path="admin"
@@ -886,6 +950,8 @@ export const router = createBrowserRouter(
 							element={<Navigate to="/ai/settings/templates" replace />}
 						/>
 					</Route>
+					<Route path="projects" element={<ProjectsPage />} />
+					<Route path="projects/:projectId" element={<AgentCreatePage />} />
 					<Route
 						path=":agentId"
 						element={
@@ -912,9 +978,11 @@ export const router = createBrowserRouter(
 			<Route
 				path="/agents/:agentId/embed"
 				element={
-					<Suspense fallback={<AgentChatPageSkeleton />}>
-						<AgentEmbedPage />
-					</Suspense>
+					<EmbedContext value={{ isEmbedded: true }}>
+						<Suspense fallback={<AgentChatPageSkeleton />}>
+							<AgentEmbedPage />
+						</Suspense>
+					</EmbedContext>
 				}
 			>
 				<Route

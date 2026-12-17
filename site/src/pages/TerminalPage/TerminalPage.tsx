@@ -1,11 +1,4 @@
-import {
-	type FC,
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { deploymentConfig } from "#/api/queries/deployment";
@@ -16,6 +9,7 @@ import {
 } from "#/api/queries/workspaces";
 import { useProxy } from "#/contexts/ProxyContext";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useEmbeddedMetadata } from "#/hooks/useEmbeddedMetadata";
 import { getTerminalConfig } from "#/modules/terminal/terminalConfig";
 import type { ConnectionStatus } from "#/modules/terminal/types";
@@ -25,24 +19,32 @@ import {
 } from "#/modules/terminal/WorkspaceTerminal";
 import { WorkspaceTerminalAlerts } from "#/modules/terminal/WorkspaceTerminalAlerts";
 import themes from "#/theme";
+import { isFramed } from "#/utils/frame";
 import { pageTitle } from "#/utils/page";
 import { openMaybePortForwardedURL } from "#/utils/portForward";
 import { generateConnectionSessionId, generateUUID } from "#/utils/random";
 import { getMatchingAgentOrFirst } from "#/utils/workspace";
 import { TerminalCommandConsentDialog } from "./TerminalCommandConsentDialog";
 
-const TerminalPage: FC = () => {
+// The user may not see the consent dialog in a frame, so a framed
+// page never takes a command from the link.
+const commandFromLink = (searchParams: URLSearchParams): string | undefined =>
+	isFramed() ? undefined : searchParams.get("command") || undefined;
+
+const TerminalPage: React.FC = () => {
 	// Maybe one day we'll support a light themed terminal, but terminal coloring
 	// is notably a pain because of assumptions certain programs might make about
 	// your background color.
 	const theme = themes.dark;
 	const navigate = useNavigate();
 	const { proxy, proxyLatencies } = useProxy();
+	const { user } = useAuthenticated();
 	const params = useParams() as { username: string; workspace: string };
 	const username = params.username.replace("@", "");
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
+	const [exitCode, setExitCode] = useState<number>();
 	const [commandConfirmed, setCommandConfirmed] = useState(false);
 	const [searchParams] = useSearchParams();
 	const isDebugging = searchParams.has("debug");
@@ -54,7 +56,7 @@ const TerminalPage: FC = () => {
 	// terminal session. Unlike the reconnection token, it is not persisted in
 	// the URL: a new page load (including a reload) is a new session.
 	const [sessionId] = useState(() => generateConnectionSessionId());
-	const command = searchParams.get("command") || undefined;
+	const command = commandFromLink(searchParams);
 	const appSlug = searchParams.get("app") || undefined;
 	const containerName = searchParams.get("container") || undefined;
 	const containerUser = searchParams.get("container_user") || undefined;
@@ -69,16 +71,25 @@ const TerminalPage: FC = () => {
 		? getMatchingAgentOrFirst(workspace.data, workspaceNameParts?.[1])
 		: undefined;
 
-	// Resolve the ?app= slug to a command from the agent's app list.
-	// These commands are admin-configured in the template and trusted,
-	// so they skip the confirmation dialog.
-	const appCommand = useMemo(() => {
-		if (!appSlug || !workspaceAgent) {
+	const urlOwner = username === "me" ? user.username : username;
+	const workspaceMatchesUrl =
+		workspace.data?.owner_name.toLowerCase() === urlOwner.toLowerCase() &&
+		workspace.data.name.toLowerCase() ===
+			workspaceNameParts?.[0]?.toLowerCase();
+
+	// Resolve the ?app= slug to a command app from the agent's app list.
+	// Only command apps run in this terminal, so other apps don't label
+	// the page. The command is admin-configured in the template and
+	// trusted, so it skips the confirmation dialog.
+	const app = useMemo(() => {
+		if (!appSlug || !workspaceAgent || !workspaceMatchesUrl) {
 			return undefined;
 		}
-		const app = workspaceAgent.apps.find((a) => a.slug === appSlug);
-		return app?.command || undefined;
-	}, [appSlug, workspaceAgent]);
+		return workspaceAgent.apps.find(
+			(a) => a.slug === appSlug && Boolean(a.command),
+		);
+	}, [appSlug, workspaceAgent, workspaceMatchesUrl]);
+	const appCommand = app?.command || undefined;
 
 	// Raw ?command= params require explicit user confirmation.
 	// Trusted ?app= commands bypass the dialog.
@@ -157,25 +168,52 @@ const TerminalPage: FC = () => {
 		);
 	}, [navigate, reconnectionToken, searchParams]);
 
+	// A restart runs a ?command= command again, so it needs confirming again.
+	const restartSession = () => {
+		const nextSearchParams = new URLSearchParams(searchParams);
+		nextSearchParams.set("reconnect", generateUUID());
+		navigate({ search: nextSearchParams.toString() }, { replace: true });
+		setCommandConfirmed(false);
+		setConnectionStatus("initializing");
+	};
+
+	// Use the app's icon as the page icon, so a PWA installed from an
+	// app's terminal page carries the app's icon. Chrome keeps using the
+	// static icons from index.html over an icon added later, so take them
+	// out while the app's icon is shown and put them back on cleanup.
+	const appIcon = app?.icon;
+	useEffect(() => {
+		if (!appIcon) {
+			return;
+		}
+		const staticIcons = Array.from(
+			document.head.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'),
+		);
+		for (const link of staticIcons) {
+			link.remove();
+		}
+		const icon = document.createElement("link");
+		icon.rel = "icon";
+		icon.href = appIcon;
+		document.head.append(icon);
+		return () => {
+			icon.remove();
+			document.head.append(...staticIcons);
+		};
+	}, [appIcon]);
+
 	return (
 		<ThemeOverride theme={theme}>
 			{workspace.data && (
 				<title>
 					{pageTitle(
-						"Terminal",
+						app?.display_name || "Terminal",
 						`${workspace.data.owner_name}/${workspace.data.name}`,
 					)}
 				</title>
 			)}
 
 			<div className="flex flex-col h-screen" data-status={connectionStatus}>
-				<WorkspaceTerminalAlerts
-					agent={workspaceAgent}
-					status={connectionStatus}
-					onAlertChange={() => {
-						terminalRef.current?.refit();
-					}}
-				/>
 				<WorkspaceTerminal
 					ref={terminalRef}
 					agentId={workspaceAgent?.id}
@@ -184,11 +222,13 @@ const TerminalPage: FC = () => {
 					containerName={containerName}
 					containerUser={containerUser}
 					onStatusChange={setConnectionStatus}
+					onExit={setExitCode}
 					onError={handleTerminalError}
 					reconnectionToken={reconnectionToken}
 					sessionId={sessionId}
 					baseUrl={terminalConfig.baseUrl}
 					terminalFontFamily={terminalConfig.fontFamily}
+					terminalFontSize={terminalConfig.fontSize}
 					renderer={terminalConfig.renderer}
 					onOpenLink={handleWebLink}
 					loading={
@@ -199,6 +239,15 @@ const TerminalPage: FC = () => {
 					}
 					errorMessage={terminalErrorMessage}
 					testId="terminal"
+				/>
+				<WorkspaceTerminalAlerts
+					agent={workspaceAgent}
+					status={connectionStatus}
+					exitCode={exitCode}
+					onRestart={restartSession}
+					onAlertChange={() => {
+						terminalRef.current?.refit();
+					}}
 				/>
 			</div>
 

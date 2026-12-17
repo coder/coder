@@ -14,11 +14,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
+	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
 
@@ -66,7 +68,7 @@ func (m *mockProvider) FetchBranchDiff(ctx context.Context, token string, ref gi
 	return m.fetchBranchDiff(ctx, token, ref)
 }
 
-func (m *mockProvider) ParseRepositoryOrigin(raw string) (string, string, string, bool) {
+func (m *mockProvider) ParseRepositoryOrigin(raw string) (owner, repo, normalizedOrigin string, ok bool) {
 	if m.parseRepositoryOrigin == nil {
 		panic("unexpected call to ParseRepositoryOrigin")
 	}
@@ -221,7 +223,7 @@ func TestRefresher_BranchNoPRYet(t *testing.T) {
 			return "org", "repo", "https://github.com/org/repo", true
 		},
 		resolveBranchPR: func(_ context.Context, _ string, _ gitprovider.BranchRef) (*gitprovider.PRRef, error) {
-			return nil, nil
+			return nil, nil //nolint:nilnil // Provider contract: nil, nil means no open PR.
 		},
 	}
 
@@ -288,7 +290,7 @@ func TestRefresher_TokenResolutionFails(t *testing.T) {
 	mp := &mockProvider{
 		fetchPullRequestStatus: func(_ context.Context, _ string, _ gitprovider.PRRef) (*gitprovider.PRStatus, error) {
 			fetchCalled.Store(true)
-			return nil, errors.New("should not be called")
+			return nil, xerrors.New("should not be called")
 		},
 		parsePullRequestURL: func(_ string) (gitprovider.PRRef, bool) {
 			return gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1}, true
@@ -297,7 +299,7 @@ func TestRefresher_TokenResolutionFails(t *testing.T) {
 
 	providers := func(_ context.Context, _ string) gitprovider.Provider { return mp }
 	tokens := func(_ context.Context, _ uuid.UUID, _ string) (*string, error) {
-		return nil, errors.New("token lookup failed")
+		return nil, xerrors.New("token lookup failed")
 	}
 
 	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
@@ -361,7 +363,7 @@ func TestRefresher_ProviderFetchFails(t *testing.T) {
 			return gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 42}, true
 		},
 		fetchPullRequestStatus: func(_ context.Context, _ string, _ gitprovider.PRRef) (*gitprovider.PRStatus, error) {
-			return nil, errors.New("api error")
+			return nil, xerrors.New("api error")
 		},
 	}
 
@@ -498,58 +500,89 @@ func TestRefresher_BatchGroupsByOwnerAndOrigin(t *testing.T) {
 		"TokenResolver should be called once per (owner, origin) group")
 }
 
-func TestRefresher_UsesInjectedClock(t *testing.T) {
+func TestRefresher_StaleAtByPRState(t *testing.T) {
 	t.Parallel()
 
-	mClock := quartz.NewMock(t)
-	fixedTime := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
-	mClock.Set(fixedTime)
-
-	mp := &mockProvider{
-		parsePullRequestURL: func(raw string) (gitprovider.PRRef, bool) {
-			return gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 42}, true
+	tests := []struct {
+		name string
+		// The fetched PR state determines the TTL, not the stored PR state.
+		storedState  gitprovider.PRState
+		fetchedState gitprovider.PRState
+		wantTTL      time.Duration
+	}{
+		{
+			name:         "open",
+			storedState:  gitprovider.PRStateClosed,
+			fetchedState: gitprovider.PRStateOpen,
+			wantTTL:      gitsync.DiffStatusTTL,
 		},
-		fetchPullRequestStatus: func(_ context.Context, _ string, _ gitprovider.PRRef) (*gitprovider.PRStatus, error) {
-			return &gitprovider.PRStatus{
-				State: gitprovider.PRStateOpen,
-				DiffStats: gitprovider.DiffStats{
-					Additions:    10,
-					Deletions:    5,
-					ChangedFiles: 3,
+		{
+			name:         "open after merged",
+			storedState:  gitprovider.PRStateMerged,
+			fetchedState: gitprovider.PRStateOpen,
+			wantTTL:      gitsync.DiffStatusTTL,
+		},
+		{
+			name:         "closed",
+			storedState:  gitprovider.PRStateClosed,
+			fetchedState: gitprovider.PRStateClosed,
+			wantTTL:      gitsync.DiffStatusTTL,
+		},
+		{
+			name:         "merged",
+			storedState:  gitprovider.PRStateOpen,
+			fetchedState: gitprovider.PRStateMerged,
+			wantTTL:      gitsync.MergedDiffStatusTTL,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mClock := quartz.NewMock(t)
+			fixedTime := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
+			mClock.Set(fixedTime)
+
+			mp := &mockProvider{
+				parsePullRequestURL: func(raw string) (gitprovider.PRRef, bool) {
+					return gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 42}, true
 				},
-			}, nil
-		},
+				fetchPullRequestStatus: func(_ context.Context, _ string, _ gitprovider.PRRef) (*gitprovider.PRStatus, error) {
+					return &gitprovider.PRStatus{State: tt.fetchedState}, nil
+				},
+			}
+
+			providers := func(_ context.Context, _ string) gitprovider.Provider { return mp }
+			tokens := func(_ context.Context, _ uuid.UUID, _ string) (*string, error) {
+				return new("test-token"), nil
+			}
+
+			r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), mClock)
+
+			row := database.ChatDiffStatus{
+				ChatID:           uuid.New(),
+				Url:              sql.NullString{String: "https://github.com/org/repo/pull/42", Valid: true},
+				GitRemoteOrigin:  "https://github.com/org/repo",
+				GitBranch:        "feature",
+				PullRequestState: sql.NullString{String: string(tt.storedState), Valid: true},
+			}
+
+			results, err := r.Refresh(context.Background(), []gitsync.RefreshRequest{
+				{Row: row, OwnerID: uuid.New()},
+			})
+			require.NoError(t, err)
+			require.Len(t, results, 1)
+			res := results[0]
+
+			require.NoError(t, res.Error)
+			require.NotNil(t, res.Params)
+
+			assert.Equal(t, string(tt.fetchedState), res.Params.PullRequestState.String)
+			assert.Equal(t, fixedTime, res.Params.RefreshedAt)
+			assert.Equal(t, fixedTime.Add(tt.wantTTL), res.Params.StaleAt)
+		})
 	}
-
-	providers := func(_ context.Context, _ string) gitprovider.Provider { return mp }
-	tokens := func(_ context.Context, _ uuid.UUID, _ string) (*string, error) {
-		return new("test-token"), nil
-	}
-
-	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), mClock)
-
-	chatID := uuid.New()
-	row := database.ChatDiffStatus{
-		ChatID:          chatID,
-		Url:             sql.NullString{String: "https://github.com/org/repo/pull/42", Valid: true},
-		GitRemoteOrigin: "https://github.com/org/repo",
-		GitBranch:       "feature",
-	}
-
-	ownerID := uuid.New()
-	results, err := r.Refresh(context.Background(), []gitsync.RefreshRequest{
-		{Row: row, OwnerID: ownerID},
-	})
-	require.NoError(t, err)
-	require.Len(t, results, 1)
-	res := results[0]
-
-	require.NoError(t, res.Error)
-	require.NotNil(t, res.Params)
-
-	// The mock clock is deterministic, so times must be exact.
-	assert.Equal(t, fixedTime, res.Params.RefreshedAt)
-	assert.Equal(t, fixedTime.Add(gitsync.DiffStatusTTL), res.Params.StaleAt)
 }
 
 func TestRefresher_RateLimitSkipsRemainingInGroup(t *testing.T) {
@@ -646,6 +679,110 @@ func TestRefresher_RateLimitSkipsRemainingInGroup(t *testing.T) {
 		"FetchPullRequestStatus should be called exactly once")
 }
 
+func TestRefresher_RejectedInBatchSkipScope(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		providerErr  error
+		wantRejected bool
+	}{
+		{
+			name:         "Rejected",
+			providerErr:  gitprovider.RejectedError("permission denied"),
+			wantRejected: true,
+		},
+		{
+			name:        "OtherError",
+			providerErr: xerrors.New("provider error"),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			ownerID := uuid.New()
+
+			// The second group changes only the owner.
+			// The third changes only the origin.
+			groups := []struct {
+				ownerID uuid.UUID
+				origin  string
+			}{
+				{ownerID: ownerID, origin: "https://github.com/org/repo"},
+				{ownerID: uuid.New(), origin: "https://github.com/org/repo"},
+				{ownerID: ownerID, origin: "https://github.com/org/other"},
+			}
+			var requests []gitsync.RefreshRequest
+			for _, group := range groups {
+				for range 2 {
+					requests = append(requests, gitsync.RefreshRequest{
+						OwnerID: group.ownerID,
+						Row: database.ChatDiffStatus{
+							ChatID:          uuid.New(),
+							Url:             sql.NullString{String: group.origin + "/pull/1", Valid: true},
+							GitRemoteOrigin: group.origin,
+							GitBranch:       "feature",
+						},
+					})
+				}
+			}
+
+			// With concurrency one, a rejected request skips the
+			// rest of its group, so only the first row of each
+			// group calls the provider.
+			wantCalls := len(requests)
+			if tc.wantRejected {
+				wantCalls = len(groups)
+			}
+
+			var calls atomic.Int32
+			provider := &mockProvider{
+				parsePullRequestURL: func(string) (gitprovider.PRRef, bool) {
+					return gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1}, true
+				},
+				fetchPullRequestStatus: func(context.Context, string, gitprovider.PRRef) (*gitprovider.PRStatus, error) {
+					calls.Add(1)
+					return nil, tc.providerErr
+				},
+			}
+			providers := func(context.Context, string) gitprovider.Provider {
+				return provider
+			}
+			tokens := func(context.Context, uuid.UUID, string) (*string, error) {
+				return new("test-token"), nil
+			}
+			refresher := gitsync.NewRefresher(
+				providers,
+				tokens,
+				slogtest.Make(t, nil),
+				quartz.NewMock(t),
+				gitsync.WithConcurrency(1),
+			)
+
+			// Each Refresh call starts without an in-batch skip.
+			for run := 1; run <= 2; run++ {
+				results, err := refresher.Refresh(ctx, requests)
+				require.NoError(t, err)
+				require.Len(t, results, len(requests))
+				for _, result := range results {
+					require.ErrorIs(t, result.Error, tc.providerErr)
+
+					_, isRateLimit := errors.AsType[*gitprovider.RateLimitError](result.Error)
+					require.False(t, isRateLimit)
+					require.NotErrorIs(t, result.Error, gitsync.ErrRateLimitSkipped)
+
+					_, isRejected := errors.AsType[gitprovider.RejectedError](result.Error)
+					require.Equal(t, tc.wantRejected, isRejected)
+				}
+
+				wantTotalCalls := run * wantCalls
+				require.Equal(t, wantTotalCalls, int(calls.Load()))
+			}
+		})
+	}
+}
+
 func TestRefresher_CorrectTokenPerOrigin(t *testing.T) {
 	t.Parallel()
 
@@ -658,7 +795,7 @@ func TestRefresher_CorrectTokenPerOrigin(t *testing.T) {
 		case strings.Contains(origin, "ghes.corp.com"):
 			return new("ghe-private-token"), nil
 		default:
-			return nil, fmt.Errorf("unexpected origin: %s", origin)
+			return nil, xerrors.Errorf("unexpected origin: %s", origin)
 		}
 	}
 
@@ -824,6 +961,8 @@ func TestRefresher_ConcurrentProcessing(t *testing.T) {
 func TestRefresher_PRURLBranchMismatch(t *testing.T) {
 	t.Parallel()
 
+	// PR 42 at the stored URL is merged; branch lookup returns open PR 43.
+	// wantTTL distinguishes their fetched PR states.
 	tests := []struct {
 		name        string
 		headBranch  string
@@ -831,6 +970,7 @@ func TestRefresher_PRURLBranchMismatch(t *testing.T) {
 		wantURL     string
 		wantCleared bool
 		wantResolve bool
+		wantTTL     time.Duration
 	}{
 		{
 			name:        "branch mismatch resolves current branch",
@@ -838,6 +978,7 @@ func TestRefresher_PRURLBranchMismatch(t *testing.T) {
 			resolveTo:   &gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 43},
 			wantURL:     "https://github.com/org/repo/pull/43",
 			wantResolve: true,
+			wantTTL:     gitsync.DiffStatusTTL,
 		},
 		{
 			name:        "branch mismatch without PR clears stale URL",
@@ -852,12 +993,14 @@ func TestRefresher_PRURLBranchMismatch(t *testing.T) {
 			headBranch:  "feature-b",
 			wantURL:     "https://github.com/org/repo/pull/42",
 			wantResolve: false,
+			wantTTL:     gitsync.MergedDiffStatusTTL,
 		},
 		{
 			name:        "empty head branch keeps stored URL",
 			headBranch:  "",
 			wantURL:     "https://github.com/org/repo/pull/42",
 			wantResolve: false,
+			wantTTL:     gitsync.MergedDiffStatusTTL,
 		},
 	}
 
@@ -882,7 +1025,7 @@ func TestRefresher_PRURLBranchMismatch(t *testing.T) {
 					switch ref.Number {
 					case 42:
 						return &gitprovider.PRStatus{
-							State:      gitprovider.PRStateOpen,
+							State:      gitprovider.PRStateMerged,
 							HeadBranch: tt.headBranch,
 							Title:      "Old PR",
 						}, nil
@@ -935,6 +1078,7 @@ func TestRefresher_PRURLBranchMismatch(t *testing.T) {
 			require.NotNil(t, res.Params)
 			require.True(t, res.Params.Url.Valid)
 			assert.Equal(t, tt.wantURL, res.Params.Url.String)
+			assert.Equal(t, clock.Now().Add(tt.wantTTL), res.Params.StaleAt)
 		})
 	}
 }

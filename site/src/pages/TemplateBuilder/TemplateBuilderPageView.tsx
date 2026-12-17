@@ -1,11 +1,4 @@
-import {
-	type FC,
-	useCallback,
-	useEffect,
-	useReducer,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { useQuery } from "react-query";
 import { useSearchParams } from "react-router";
@@ -47,6 +40,10 @@ import {
 } from "./steps";
 import { TemplateAlternatives } from "./TemplateAlternatives";
 import {
+	StepHeadingRefProvider,
+	useStepHeadingFocus,
+} from "./TemplateBuilderHeader";
+import {
 	TEMPLATE_CUSTOMIZATIONS_FORM_ID,
 	TemplateCustomizationsStep,
 } from "./TemplateCustomizationsStep";
@@ -59,7 +56,7 @@ import {
 	wizardReducer,
 } from "./wizardState";
 
-interface TemplateBuilderPageViewProps {
+type TemplateBuilderPageViewProps = {
 	error: unknown;
 	basesData: TemplateBuilderBasesResponse | undefined;
 	preselectedBase?: SelectedBaseMeta;
@@ -71,9 +68,11 @@ interface TemplateBuilderPageViewProps {
 	isCreating: boolean;
 	onClearCreateError?: () => void;
 	sessionId: string;
-}
+};
 
-export const TemplateBuilderPageView: FC<TemplateBuilderPageViewProps> = ({
+export const TemplateBuilderPageView: React.FC<
+	TemplateBuilderPageViewProps
+> = ({
 	error,
 	basesData,
 	preselectedBase,
@@ -137,6 +136,7 @@ export const TemplateBuilderPageView: FC<TemplateBuilderPageViewProps> = ({
 	useEffect(() => {
 		window.scrollTo(0, 0);
 	}, [currentStep.id]);
+	const stepHeadingRef = useStepHeadingFocus(currentStep.id);
 
 	const nextIndex = findNextVisibleIndex(currentIndex, state);
 	const prevIndex = findPrevVisibleIndex(currentIndex, state);
@@ -206,7 +206,13 @@ export const TemplateBuilderPageView: FC<TemplateBuilderPageViewProps> = ({
 		navigateToStep(nearestVisible(target, state));
 	};
 
+	// The customizations step remounts after a failed create, so it restores
+	// the submitted values from here while the error is shown.
+	const [submittedCustomizations, setSubmittedCustomizations] =
+		useState<CustomizationsFormValues>();
+
 	const handleCreate = (values: CustomizationsFormValues) => {
+		setSubmittedCustomizations(values);
 		onCreateTemplate(state, values);
 	};
 
@@ -299,36 +305,43 @@ export const TemplateBuilderPageView: FC<TemplateBuilderPageViewProps> = ({
 		<Margins className="pb-12">
 			<PageHeader>
 				<PageHeaderTitle>Create new template</PageHeaderTitle>
-				<PageHeaderSubtitle>
-					A Terraform blueprint for reproducible workspaces.
+				{/* A flex row keeps the link out of the sentence's text block, so it
+				    reads as a separate action marked by its external-link icon. */}
+				<PageHeaderSubtitle className="flex flex-wrap items-baseline gap-x-2">
+					<span>A Terraform blueprint for reproducible workspaces.</span>
 					<Link
-						href={docs("/admin/templates")}
+						href={docs("/templates")}
 						target="_blank"
-						className="ml-1 font-normal"
+						className="font-normal"
 					>
 						View docs
 					</Link>
 				</PageHeaderSubtitle>
 			</PageHeader>
 
-			{error != null && <ErrorAlert error={error} />}
+			{Boolean(error) && <ErrorAlert error={error} />}
 
 			<div className="flex gap-8">
 				{/* Main content area */}
 				<div className="flex-1 min-w-0">
-					<div className="p-6 border border-solid rounded-lg overflow-x-auto">
-						<StepContent
-							stepId={currentStep.id}
-							state={state}
-							dispatch={dispatch}
-							moduleVarMap={moduleVarMap}
-							createError={createError}
-							onProvisionerStatusChange={handleProvisionerStatusChange}
-							onRemoveModule={handleDeselectModule}
-							registerModuleRef={registerModuleRef}
-							onCreate={handleCreate}
-							showValidationErrors={showContinueError}
-						/>
+					<div className="p-6 border rounded-lg overflow-x-auto">
+						<StepHeadingRefProvider value={stepHeadingRef}>
+							<StepContent
+								stepId={currentStep.id}
+								state={state}
+								dispatch={dispatch}
+								moduleVarMap={moduleVarMap}
+								createError={createError}
+								submittedCustomizations={
+									createError ? submittedCustomizations : undefined
+								}
+								onProvisionerStatusChange={handleProvisionerStatusChange}
+								onRemoveModule={handleDeselectModule}
+								registerModuleRef={registerModuleRef}
+								onCreate={handleCreate}
+								showValidationErrors={showContinueError}
+							/>
+						</StepHeadingRefProvider>
 					</div>
 
 					{/* Navigation controls */}
@@ -346,7 +359,7 @@ export const TemplateBuilderPageView: FC<TemplateBuilderPageViewProps> = ({
 								form={TEMPLATE_CUSTOMIZATIONS_FORM_ID}
 								disabled={state.hasProvisioners === false}
 							>
-								Create Template
+								Create template
 							</Button>
 						) : (
 							<Button onClick={handleNext}>Continue</Button>
@@ -363,7 +376,7 @@ export const TemplateBuilderPageView: FC<TemplateBuilderPageViewProps> = ({
 				</div>
 
 				{/* Sidebar (top position is 72px so that it can sit below nav) */}
-				<div className="w-64 shrink-0 hidden md:block sticky top-[72px] self-start">
+				<div className="w-64 shrink-0 hidden md:block sticky top-18 self-start">
 					<SelectionSummary
 						currentStep={currentStep.group}
 						maxReachedStep={maxReachedGroup}
@@ -389,25 +402,27 @@ export const TemplateBuilderPageView: FC<TemplateBuilderPageViewProps> = ({
 	);
 };
 
-interface StepContentProps {
+type StepContentProps = {
 	stepId: StepId;
 	state: TemplateBuilderWizardState;
 	dispatch: (action: WizardAction) => void;
 	moduleVarMap: Record<string, Record<string, string>>;
 	createError: Error | null;
+	submittedCustomizations: CustomizationsFormValues | undefined;
 	onProvisionerStatusChange: (value: boolean | undefined) => void;
 	onRemoveModule: (moduleId: string) => void;
 	registerModuleRef: (moduleId: string, node: HTMLDivElement | null) => void;
 	onCreate: (values: CustomizationsFormValues) => void;
 	showValidationErrors: boolean;
-}
+};
 
-const StepContent: FC<StepContentProps> = ({
+const StepContent: React.FC<StepContentProps> = ({
 	stepId,
 	state,
 	dispatch,
 	moduleVarMap,
 	createError,
+	submittedCustomizations,
 	onProvisionerStatusChange,
 	onRemoveModule,
 	registerModuleRef,
@@ -466,14 +481,13 @@ const StepContent: FC<StepContentProps> = ({
 			);
 		case "customizations":
 			return (
-				<>
-					{createError != null && <ErrorAlert error={createError} />}
-					<TemplateCustomizationsStep
-						state={state}
-						onCreate={onCreate}
-						onProvisionerStatusChange={onProvisionerStatusChange}
-					/>
-				</>
+				<TemplateCustomizationsStep
+					state={state}
+					onCreate={onCreate}
+					onProvisionerStatusChange={onProvisionerStatusChange}
+					initialValues={submittedCustomizations}
+					createError={createError}
+				/>
 			);
 		default:
 			return null;

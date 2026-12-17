@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -94,7 +94,7 @@ func TestParseOrganizationClaims(t *testing.T) {
 		t.Parallel()
 
 		// AGPL has limited behavior
-		s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}),
+		s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			idpsync.DeploymentSyncSettings{
 				OrganizationField: "orgs",
@@ -106,7 +106,7 @@ func TestParseOrganizationClaims(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		params, err := s.ParseOrganizationClaims(ctx, jwt.MapClaims{})
+		params, err := s.ParseOrganizationClaims(ctx, map[string]any{})
 		require.Nil(t, err)
 
 		require.False(t, params.SyncEntitled)
@@ -142,7 +142,7 @@ func TestSyncOrganizations(t *testing.T) {
 		deletedJoins := dbfake.Organization(t, db).Deleted(true).Do()
 
 		// Now sync the user to the deleted organization
-		s := idpsync.NewAGPLSync(
+		s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{},
 			slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			idpsync.DeploymentSyncSettings{
@@ -189,7 +189,7 @@ func TestSyncOrganizations(t *testing.T) {
 		deletedLeaves := dbfake.Organization(t, db).Members(user).Deleted(true).Do()
 
 		// Now sync the user to the deleted organization
-		s := idpsync.NewAGPLSync(
+		s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{},
 			slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			idpsync.DeploymentSyncSettings{

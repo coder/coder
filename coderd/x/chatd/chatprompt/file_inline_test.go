@@ -2,18 +2,17 @@ package chatprompt_test
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
 	"charm.land/fantasy"
 	"github.com/google/uuid"
-	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/codersdk"
 )
 
 // userFileMessage builds a single persisted user message holding one
@@ -22,20 +21,9 @@ import (
 func userFileMessage(t *testing.T, name, mediaType string, data []byte) ([]database.ChatMessage, chatprompt.FileResolver) {
 	t.Helper()
 	fileID := uuid.New()
-	rawContent := mustJSON(t, []json.RawMessage{
-		mustJSON(t, map[string]any{
-			"type": "file",
-			"data": map[string]any{
-				"media_type": mediaType,
-				"file_id":    fileID.String(),
-			},
-		}),
-	})
-	messages := []database.ChatMessage{{
-		Role:       database.ChatMessageRoleUser,
-		Visibility: database.ChatMessageVisibilityBoth,
-		Content:    pqtype.NullRawMessage{RawMessage: rawContent, Valid: true},
-	}}
+	messages := []database.ChatMessage{
+		testMsgV1(codersdk.ChatMessageRoleUser, mustMarshalParts(t, codersdk.ChatMessageFile(fileID, mediaType, ""))),
+	}
 	resolver := func(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]chatprompt.FileData, error) {
 		result := make(map[uuid.UUID]chatprompt.FileData)
 		for _, id := range ids {
@@ -99,6 +87,14 @@ func TestConvertMessagesWithFiles_InlinesTextFilePartWhenProviderRejects(t *test
 			wantText:  true,
 		},
 		{
+			name:      "svg rejected becomes text despite image prefix",
+			fileName:  "diagram.svg",
+			mediaType: "image/svg+xml",
+			data:      []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>`),
+			accepts:   acceptNone,
+			wantText:  true,
+		},
+		{
 			name:      "image never decoded even when rejected",
 			fileName:  "pic.png",
 			mediaType: "image/png",
@@ -126,6 +122,7 @@ func TestConvertMessagesWithFiles_InlinesTextFilePartWhenProviderRejects(t *test
 				resolver,
 				slogtest.Make(t, nil),
 				tc.accepts,
+				uuid.NullUUID{},
 			)
 			require.NoError(t, err)
 			require.Len(t, prompt, 1)
@@ -157,6 +154,7 @@ func TestConvertMessagesWithFiles_NilPredicateKeepsFilePart(t *testing.T) {
 		resolver,
 		slogtest.Make(t, nil),
 		nil,
+		uuid.NullUUID{},
 	)
 	require.NoError(t, err)
 	require.Len(t, prompt, 1)
@@ -181,6 +179,7 @@ func TestConvertMessagesWithFiles_InlinedTextNotTruncated(t *testing.T) {
 		resolver,
 		slogtest.Make(t, nil),
 		acceptNone,
+		uuid.NullUUID{},
 	)
 	require.NoError(t, err)
 	require.Len(t, prompt, 1)

@@ -1,17 +1,17 @@
-import { type ChangeEvent, type FC, useState } from "react";
+import { useState } from "react";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import { FormField } from "#/components/FormField/FormField";
 import { type FileTree, isFolder, validatePath } from "#/utils/filetree";
 
-interface CreateFileDialogProps {
+type CreateFileDialogProps = {
 	onClose: () => void;
 	checkExists: (path: string) => boolean;
 	onConfirm: (path: string) => void;
 	open: boolean;
 	fileTree: FileTree;
-}
+};
 
-export const CreateFileDialog: FC<CreateFileDialogProps> = ({
+export const CreateFileDialog: React.FC<CreateFileDialogProps> = ({
 	checkExists,
 	onClose,
 	onConfirm,
@@ -20,7 +20,7 @@ export const CreateFileDialog: FC<CreateFileDialogProps> = ({
 }) => {
 	const [pathValue, setPathValue] = useState("");
 	const [error, setError] = useState<string>();
-	const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+	const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
 		setPathValue(event.target.value);
 	};
 	const handleConfirm = () => {
@@ -56,7 +56,7 @@ export const CreateFileDialog: FC<CreateFileDialogProps> = ({
 			type="success"
 			cancelText="Cancel"
 			confirmText="Create"
-			title="Create File"
+			title="Create file"
 			description={
 				<div className="flex flex-col gap-8">
 					<p>
@@ -64,7 +64,6 @@ export const CreateFileDialog: FC<CreateFileDialogProps> = ({
 						slashes too.
 					</p>
 					<FormField
-						autoFocus
 						onKeyDown={(event) => {
 							if (event.key === "Enter") {
 								handleConfirm();
@@ -79,7 +78,7 @@ export const CreateFileDialog: FC<CreateFileDialogProps> = ({
 							error: Boolean(error),
 							helperText: error,
 						}}
-						label="File Path"
+						label="File path"
 						autoComplete="off"
 						placeholder="example.tf"
 					/>
@@ -89,14 +88,14 @@ export const CreateFileDialog: FC<CreateFileDialogProps> = ({
 	);
 };
 
-interface DeleteFileDialogProps {
+type DeleteFileDialogProps = {
 	onClose: () => void;
 	onConfirm: () => void;
 	open: boolean;
 	filename: string;
-}
+};
 
-export const DeleteFileDialog: FC<DeleteFileDialogProps> = ({
+export const DeleteFileDialog: React.FC<DeleteFileDialogProps> = ({
 	onClose,
 	onConfirm,
 	open,
@@ -108,7 +107,7 @@ export const DeleteFileDialog: FC<DeleteFileDialogProps> = ({
 			onClose={onClose}
 			open={open}
 			onConfirm={onConfirm}
-			title="Delete File"
+			title="Delete file"
 			description={
 				<>
 					Are you sure you want to delete <strong>{filename}</strong>? It will
@@ -119,16 +118,16 @@ export const DeleteFileDialog: FC<DeleteFileDialogProps> = ({
 	);
 };
 
-interface RenameFileDialogProps {
+type RenameFileDialogProps = {
 	onClose: () => void;
 	onConfirm: (filename: string) => void;
 	checkExists: (path: string) => boolean;
 	open: boolean;
 	filename: string;
 	fileTree: FileTree;
-}
+};
 
-export const RenameFileDialog: FC<RenameFileDialogProps> = ({
+export const RenameFileDialog: React.FC<RenameFileDialogProps> = ({
 	checkExists,
 	onClose,
 	onConfirm,
@@ -138,7 +137,7 @@ export const RenameFileDialog: FC<RenameFileDialogProps> = ({
 }) => {
 	const [pathValue, setPathValue] = useState(filename);
 	const [error, setError] = useState<string>();
-	const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+	const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
 		setPathValue(event.target.value);
 	};
 	const handleConfirm = () => {
@@ -180,7 +179,7 @@ export const RenameFileDialog: FC<RenameFileDialogProps> = ({
 			type="success"
 			cancelText="Cancel"
 			confirmText="Rename"
-			title="Rename File"
+			title="Rename file"
 			description={
 				<div className="flex flex-col gap-4">
 					<p>
@@ -188,7 +187,6 @@ export const RenameFileDialog: FC<RenameFileDialogProps> = ({
 						contain slashes too!
 					</p>
 					<FormField
-						autoFocus
 						onKeyDown={(event) => {
 							if (event.key === "Enter") {
 								handleConfirm();
@@ -203,7 +201,7 @@ export const RenameFileDialog: FC<RenameFileDialogProps> = ({
 							error: Boolean(error),
 							helperText: error,
 						}}
-						label="File Path"
+						label="File path"
 						autoComplete="off"
 						placeholder={filename}
 					/>

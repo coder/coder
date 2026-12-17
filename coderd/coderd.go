@@ -43,10 +43,11 @@ import (
 
 	"cdr.dev/slog/v3"
 	agentproto "github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/aibridge"
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/agentapi"
 	"github.com/coder/coder/v2/coderd/agentapi/metadatabatcher"
-	"github.com/coder/coder/v2/coderd/aibridge"
+	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridge/prices"
 	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	"github.com/coder/coder/v2/coderd/aiseats"
@@ -64,6 +65,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/entitlements"
+	experimentrules "github.com/coder/coder/v2/coderd/experiments"
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/coderd/files"
 	"github.com/coder/coder/v2/coderd/gitsshkey"
@@ -73,6 +75,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/httpmw/loggermw"
 	"github.com/coder/coder/v2/coderd/idpsync"
+	"github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/metricscache"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/oauth2provider"
@@ -101,9 +104,10 @@ import (
 	"github.com/coder/coder/v2/coderd/wsbuildorchestrator"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
@@ -156,6 +160,10 @@ var expDERPOnce = sync.Once{}
 // Options are requires parameters for Coder to start.
 type Options struct {
 	AccessURL *url.URL
+	// SetupToken, when not empty, must be sent to create the first user.
+	// The server command sets it only when it opened a tunnel and no user
+	// exists.
+	SetupToken string
 	// AppHostname should be the wildcard hostname to use for workspace
 	// applications INCLUDING the asterisk, (optional) suffix and leading dot.
 	// It will use the same scheme and port number as the access URL.
@@ -167,7 +175,8 @@ type Options struct {
 	AppHostnameRegex *regexp.Regexp
 	Logger           slog.Logger
 	Database         database.Store
-	Pubsub           pubsub.Pubsub
+	// Note that a _reporting_ pubsub here is just one that can generate a health check of itself.
+	Pubsub pubsub.ReportingPubsub
 	// ReplicaSyncPubsub is used explicitly to instantiate the replicasync manager downstream if it exists.
 	// All other consumers of pubsub should reference Options.Pubsub.
 	ReplicaSyncPubsub pubsub.Pubsub
@@ -248,6 +257,9 @@ type Options struct {
 	LoginRateLimit int
 	FilesRateLimit int
 
+	// SkipBackgroundStats skips the metrics cache refreshers and default
+	// usage rolluper in tests. An injected DatabaseRolluper is still owned by the API.
+	SkipBackgroundStats         bool
 	MetricsCacheRefreshInterval time.Duration
 	AgentStatsRefreshInterval   time.Duration
 	DeploymentValues            *codersdk.DeploymentValues
@@ -271,12 +283,14 @@ type Options struct {
 	ChatStreamPartsDialer chatd.StreamPartsDialer
 	// Nil keeps the default chat agent caps active.
 	ChatAgentCapacityUnlock chatd.AgentCapacityUnlock
-	// ChatProviderAPIKeys overrides deployment-derived provider keys.
-	// Test harnesses use this to route chat models to local providers.
-	ChatProviderAPIKeys *chatprovider.ProviderAPIKeys
+	// ChatInternalMCPServers supplies in-process MCP servers for chats.
+	// Servers must be ready when New starts the chat worker.
+	ChatInternalMCPServers []chatd.InternalMCPServer
 	// ChatWorkerDisabled skips starting the chat daemon's background
 	// worker.
 	ChatWorkerDisabled bool
+	// SkipAIModelPriceSeed lets test servers avoid loading the embedded price book.
+	SkipAIModelPriceSeed bool
 
 	UpdateAgentMetrics func(ctx context.Context, labels prometheusmetrics.AgentMetricLabels, metrics []*agentproto.Stats_Metric)
 	StatsBatcher       workspacestats.Batcher
@@ -436,7 +450,7 @@ func New(options *Options) *API {
 	)
 
 	if options.IDPSync == nil {
-		options.IDPSync = idpsync.NewAGPLSync(options.Logger, options.RuntimeConfig, idpsync.FromDeploymentValues(options.DeploymentValues))
+		options.IDPSync = idpsync.NewAGPLSync(options.Authorizer, options.Logger, options.RuntimeConfig, idpsync.FromDeploymentValues(options.DeploymentValues))
 	}
 
 	if options.AppHostname != "" && options.AppHostnameRegex == nil || options.AppHostname == "" && options.AppHostnameRegex != nil {
@@ -532,23 +546,27 @@ func New(options *Options) *API {
 		siteCacheDir = filepath.Join(siteCacheDir, "site")
 	}
 
-	metricsCache := metricscache.New(
-		options.Database,
-		options.Logger.Named("metrics_cache"),
-		quartz.NewReal(),
-		metricscache.Intervals{
-			TemplateBuildTimes: options.MetricsCacheRefreshInterval,
-			DeploymentStats:    options.AgentStatsRefreshInterval,
-		},
-		experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
-	)
+	// An unpopulated cache reports the same values as before the first refresh.
+	metricsCache := &metricscache.Cache{}
+	if !options.SkipBackgroundStats {
+		metricsCache = metricscache.New(
+			options.Database,
+			options.Logger.Named("metrics_cache"),
+			quartz.NewReal(),
+			metricscache.Intervals{
+				TemplateBuildTimes: options.MetricsCacheRefreshInterval,
+				DeploymentStats:    options.AgentStatsRefreshInterval,
+			},
+			experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
+		)
+	}
 
 	oauthConfigs := &httpmw.OAuth2Configs{
 		Github: options.GithubOAuth2Config,
 		OIDC:   options.OIDCConfig,
 	}
 
-	if options.DatabaseRolluper == nil {
+	if options.DatabaseRolluper == nil && !options.SkipBackgroundStats {
 		options.DatabaseRolluper = dbrollup.New(options.Logger.Named("dbrollup"), options.Database)
 	}
 
@@ -647,32 +665,17 @@ func New(options *Options) *API {
 
 	updatesProvider := NewUpdatesProvider(options.Logger.Named("workspace_updates"), options.Pubsub, options.Database, options.Authorizer)
 
-	// The NATS cluster CA is only minted and served when NATS pubsub is in use.
-	// It is experiment-gated, so it is opted into rotation and backed by a real
-	// signing cache only when the experiment is enabled; otherwise the rotator
-	// leaves it alone and the cache is a noop, which still answers requests (the
-	// pubsub treats a missing CA as "mTLS off"). This avoids minting CA private
-	// keys on deployments that never run NATS clustering.
-	rotatedFeatures := cryptokeys.DefaultRotatedFeatures()
-	if experiments.Enabled(codersdk.ExperimentNATSPubsub) {
-		rotatedFeatures = append(rotatedFeatures, database.CryptoKeyFeatureNATSCA)
-	}
-
 	// Start a background process that rotates keys. We intentionally start this after the caches
 	// are created to force initial requests for a key to populate the caches. This helps catch
 	// bugs that may only occur when a key isn't precached in tests and the latency cost is minimal.
-	cryptokeys.StartRotator(ctx, options.Logger, options.Database, cryptokeys.WithFeatures(rotatedFeatures))
+	cryptokeys.StartRotator(ctx, options.Logger, options.Database)
 
 	// The NATS CA cache is read-only and depends on the rotator having minted
 	// the nats_ca CA, so it must be constructed after StartRotator.
 	if options.NATSCACache == nil {
-		if experiments.Enabled(codersdk.ExperimentNATSPubsub) {
-			options.NATSCACache, err = cryptokeys.NewSigningCache(ctx, options.Logger.Named("nats_ca_cache"), &cryptokeys.DBFetcher{DB: options.Database}, codersdk.CryptoKeyFeatureNATSCA)
-			if err != nil {
-				options.Logger.Fatal(ctx, "failed to instantiate NATS CA cache", slog.Error(err))
-			}
-		} else {
-			options.NATSCACache = cryptokeys.NoopSigningKeycache{}
+		options.NATSCACache, err = cryptokeys.NewSigningCache(ctx, options.Logger.Named("nats_ca_cache"), &cryptokeys.DBFetcher{DB: options.Database}, codersdk.CryptoKeyFeatureNATSCA)
+		if err != nil {
+			options.Logger.Fatal(ctx, "failed to instantiate NATS CA cache", slog.Error(err))
 		}
 	}
 
@@ -686,10 +689,11 @@ func New(options *Options) *API {
 		options.Logger.Fatal(ctx, "failed to reconcile system role permissions", slog.Error(err))
 	}
 
-	// Seed the AI Bridge model price table from the embedded price book.
-	//nolint:gocritic // Startup seeder needs to run as aibridge context.
-	if err := prices.Seed(dbauthz.AsAIBridged(ctx), options.Database); err != nil {
-		options.Logger.Error(ctx, "failed to seed AI Gateway prices; cost tracking may use stale prices", slog.Error(err))
+	if !options.SkipAIModelPriceSeed {
+		//nolint:gocritic // Startup seeder needs to run as aibridge context.
+		if err := prices.Seed(dbauthz.AsAIBridged(ctx), options.Database); err != nil {
+			options.Logger.Error(ctx, "failed to seed AI Gateway prices; cost tracking may use stale prices", slog.Error(err))
+		}
 	}
 
 	// AGPL uses a no-op build usage checker as there are no license
@@ -743,6 +747,32 @@ func New(options *Options) *API {
 		AISeatTracker:               aiseats.Noop{},
 	}
 
+	api.previewsUnavailable = previewhost.CheckCookieConfig(options.DeploymentValues.HTTPCookies)
+	switch {
+	case !experiments.Enabled(codersdk.ExperimentOpenPreview):
+		// Without the experiment, preview hosts answer as main's app routing
+		// does.
+		api.previewsUnavailable = xerrors.New("the open-preview experiment is not enabled")
+	case api.previewsUnavailable != nil:
+		options.Logger.Warn(ctx, "workspace previews are unavailable", slog.Error(api.previewsUnavailable))
+	case options.AppHostname == "":
+		api.previewsUnavailable = xerrors.New("the deployment has no wildcard app hostname")
+	default:
+		api.previewHosts, err = previewhost.Strict(options.AppHostname, options.AccessURL, options.AccessURL)
+		if err != nil {
+			panic(xerrors.Errorf("create preview hosts: %w", err))
+		}
+	}
+
+	api.ExperimentEvaluator, err = experimentrules.New(
+		options.Logger.Named("experiments"),
+		experimentrules.NewDBStore(options.Database),
+		experiments,
+	)
+	if err != nil {
+		panic(xerrors.Errorf("create experiment evaluator: %w", err))
+	}
+
 	api.WorkspaceAppsProvider = workspaceapps.NewDBTokenProvider(
 		ctx,
 		options.Logger.Named("workspaceapps"),
@@ -755,6 +785,8 @@ func New(options *Options) *API {
 		options.AgentInactiveDisconnectTimeout,
 		options.WorkspaceAppAuditSessionTimeout,
 		options.AppSigningKeyCache,
+		options.PrometheusRegistry,
+		experiments,
 	)
 
 	f := appearance.NewDefaultFetcher(options.Database, api.DeploymentValues.DocsURL.String())
@@ -789,11 +821,11 @@ func New(options *Options) *API {
 		Logger:                    options.Logger.Named("site"),
 		AIGatewayEnabled:          options.DeploymentValues.AI.BridgeConfig.Enabled.Value(),
 		UserSecretFilePathEnabled: !options.DeploymentValues.DisableUserSecretFilePath.Value(),
+		ExperimentEvaluator:       api.ExperimentEvaluator,
 	})
 	if err != nil {
 		options.Logger.Fatal(ctx, "failed to initialize site handler", slog.Error(err))
 	}
-	api.SiteHandler.Experiments.Store(&experiments)
 
 	if options.UpdateCheckOptions != nil {
 		api.updateChecker = updatecheck.New(
@@ -838,6 +870,9 @@ func New(options *Options) *API {
 					StaleInterval:          provisionerdserver.StaleInterval,
 					// TimeNow set to default, see healthcheck/provisioner.go
 				},
+				Pubsub: healthcheck.PubsubReportOptions{
+					Pubsub: options.Pubsub,
+				},
 				Progress: progress,
 			})
 		}
@@ -876,6 +911,7 @@ func New(options *Options) *API {
 		options.DeploymentValues.DERP.Config.ForceWebSockets.Value(),
 		options.DeploymentValues.DERP.Config.BlockDirect.Value(),
 		api.TracerProvider,
+		api.Experiments,
 	)
 	if err != nil {
 		panic("failed to setup server tailnet: " + err.Error())
@@ -883,12 +919,17 @@ func New(options *Options) *API {
 	api.agentProvider = stn
 
 	{ // Chat daemon and git sync worker initialization.
+		api.chatLimits = chatd.LimitsFromConfig(options.DeploymentValues.AI.Chat)
 		maxChatsPerAcquire := options.DeploymentValues.AI.Chat.AcquireBatchSize.Value()
 		if maxChatsPerAcquire > math.MaxInt32 {
 			maxChatsPerAcquire = math.MaxInt32
 		}
 		if maxChatsPerAcquire < math.MinInt32 {
 			maxChatsPerAcquire = math.MinInt32
+		}
+		streamSilenceTimeout := options.DeploymentValues.AI.Chat.StreamSilenceTimeout.Value()
+		if streamSilenceTimeout == 0 {
+			streamSilenceTimeout = chatloop.StreamSilenceTimeoutDisabled
 		}
 
 		var oidcMCPSrc mcpclient.UserOIDCTokenSource
@@ -898,10 +939,6 @@ func New(options *Options) *API {
 				options.OIDCConfig,
 				options.Logger.Named("mcp-user-oidc"),
 			)
-		}
-		providerAPIKeys := ChatProviderAPIKeysFromDeploymentValues(options.DeploymentValues)
-		if options.ChatProviderAPIKeys != nil {
-			providerAPIKeys = *options.ChatProviderAPIKeys
 		}
 
 		// AI Gateway is mandatory for chat. When the bridge is disabled
@@ -935,33 +972,44 @@ func New(options *Options) *API {
 					options.PrometheusRegistry,
 				)
 			}
-			api.chatDaemon = chatd.New(options.Pubsub, chatd.Config{
+			api.chatDaemon, err = chatd.New(options.Pubsub, chatd.Config{
 				Logger:                         options.Logger.Named("chatd"),
 				Database:                       options.Database,
 				ReplicaID:                      api.ID,
 				StreamPartsDialer:              options.ChatStreamPartsDialer,
 				MaxChatsPerAcquire:             int32(maxChatsPerAcquire), //nolint:gosec // maxChatsPerAcquire is clamped to int32 range above.
-				ProviderAPIKeys:                providerAPIKeys,
 				AllowBYOK:                      options.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value(),
 				AllowBYOKSet:                   true,
 				AIBridgeTransportFactory:       &api.AIBridgeTransportFactory,
 				AlwaysEnableDebugLogs:          options.DeploymentValues.AI.Chat.DebugLoggingEnabled.Value(),
+				StreamSilenceTimeout:           streamSilenceTimeout,
+				DisableCallerSuppliedTools:     options.DeploymentValues.DisableChatCallerSuppliedTools.Value(),
+				PreviewsUnavailable:            api.previewsUnavailable,
+				PreviewHosts:                   api.previewHosts,
 				Experiments:                    experiments,
+				AutomationsEnabled:             api.chatAutomationsEnabled,
+				AccessURL:                      options.AccessURL,
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,
 				CreateWorkspace:                api.chatCreateWorkspace,
-				StartWorkspace:                 api.chatStartWorkspace,
-				StopWorkspace:                  api.chatStopWorkspace,
+				BuildWorkspace:                 api.chatBuildWorkspace,
+				RenderTemplateParameters:       api.chatRenderTemplateParameters,
 				WebpushDispatcher:              options.WebPushDispatcher,
 				HookDispatcher:                 hookDispatcher,
 				UsageTracker:                   options.WorkspaceUsageTracker,
 				PrometheusRegistry:             options.PrometheusRegistry,
+				TracerProvider:                 options.TracerProvider,
 				AgentCapacityUnlock:            options.ChatAgentCapacityUnlock,
 				OIDCTokenSource:                oidcMCPSrc,
 				MCPHTTPClient:                  api.mcpHTTPClient,
+				InternalMCPServers:             options.ChatInternalMCPServers,
 				NotificationsEnqueuer:          options.NotificationsEnqueuer,
 				Auditor:                        &api.Auditor,
+				Limits:                         api.chatLimits,
 			})
+			if err != nil {
+				panic(xerrors.Errorf("create chat daemon: %w", err))
+			}
 			if !options.ChatWorkerDisabled {
 				api.chatDaemon.Start()
 			}
@@ -1048,6 +1096,13 @@ func New(options *Options) *API {
 	}
 
 	wsMetrics := httpmw.NewWSMetrics(options.PrometheusRegistry)
+	api.chatWorkspaceUploadsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "coderd",
+		Subsystem: "chat",
+		Name:      "workspace_upload_total",
+		Help:      "Total chat workspace file uploads by HTTP response status.",
+	}, []string{"status"})
+	options.PrometheusRegistry.MustRegister(api.chatWorkspaceUploadsTotal)
 	api.wsWatcher = httpapi.NewWSWatcher(options.Clock, wsMetrics.RecordProbe)
 
 	api.workspaceAppServer = workspaceapps.NewServer(workspaceapps.ServerOptions{
@@ -1057,6 +1112,7 @@ func New(options *Options) *API {
 		AccessURL:     api.AccessURL,
 		Hostname:      api.AppHostname,
 		HostnameRegex: api.AppHostnameRegex,
+		PreviewHosts:  api.previewHosts,
 		RealIPConfig:  options.RealIPConfig,
 
 		SignedTokenProvider: api.WorkspaceAppsProvider,
@@ -1088,7 +1144,7 @@ func New(options *Options) *API {
 	// and in the build info response and the AI bridge config, so a runtime
 	// toggle would have to update all three.
 	oauth2ProviderEnabled := api.DeploymentValues.OAuth2.Provider.Enable.Value()
-	apiKeyMiddleware := httpmw.ExtractAPIKeyMW(httpmw.ExtractAPIKeyConfig{
+	apiKeyConfig := httpmw.ExtractAPIKeyConfig{
 		DB:                            options.Database,
 		ActivateDormantUser:           ActivateDormantUser(options.Logger, &api.Auditor, options.Database),
 		OAuth2Configs:                 oauthConfigs,
@@ -1099,7 +1155,8 @@ func New(options *Options) *API {
 		PostAuthAdditionalHeadersFunc: options.PostAuthAdditionalHeadersFunc,
 		Logger:                        options.Logger,
 		AccessURL:                     options.AccessURL,
-	})
+	}
+	apiKeyMiddleware := httpmw.ExtractAPIKeyMW(apiKeyConfig)
 	// Same as above but it redirects to the login page.
 	apiKeyMiddlewareRedirect := httpmw.ExtractAPIKeyMW(httpmw.ExtractAPIKeyConfig{
 		DB:                            options.Database,
@@ -1249,12 +1306,20 @@ func New(options *Options) *API {
 
 	// OAuth2 metadata endpoint for RFC 8414 discovery
 	r.Route("/.well-known/oauth-authorization-server", func(r chi.Router) {
-		r.Use(httpmw.RequireOAuth2Provider(oauth2ProviderEnabled))
+		r.Use(
+			httpmw.RequireOAuth2Provider(oauth2ProviderEnabled),
+			// Discovery carries no credential, so the limiter keys on the
+			// address rather than a user.
+			httpmw.RateLimitOAuth2(options.LoginRateLimit, time.Minute),
+		)
 		r.Get("/*", api.oauth2AuthorizationServerMetadata())
 	})
 	// OAuth2 protected resource metadata endpoint for RFC 9728 discovery
 	r.Route("/.well-known/oauth-protected-resource", func(r chi.Router) {
-		r.Use(httpmw.RequireOAuth2Provider(oauth2ProviderEnabled))
+		r.Use(
+			httpmw.RequireOAuth2Provider(oauth2ProviderEnabled),
+			httpmw.RateLimitOAuth2(options.LoginRateLimit, time.Minute),
+		)
 		r.Get("/*", api.oauth2ProtectedResourceMetadata())
 	})
 
@@ -1270,56 +1335,49 @@ func New(options *Options) *API {
 			// rejection carries no credential, so it needs none.
 			httpmw.NoStore,
 		)
-		r.Route("/authorize", func(r chi.Router) {
-			r.Use(
-				// Fetch the app as system for the authorize endpoint
-				httpmw.AsAuthzSystem(httpmw.ExtractOAuth2ProviderAppWithOAuth2Errors(options.Database)),
-				apiKeyMiddlewareRedirect,
-			)
-			// GET shows the consent page, POST processes the consent
-			r.Get("/", api.getOAuth2ProviderAppAuthorize())
-			r.Post("/", api.postOAuth2ProviderAppAuthorize())
-		})
-		r.Route("/tokens", func(r chi.Router) {
-			r.Use(
-				// Use OAuth2-compliant error responses for the tokens endpoint
-				httpmw.AsAuthzSystem(httpmw.ExtractOAuth2ProviderAppWithOAuth2Errors(options.Database)),
-			)
-			r.Group(func(r chi.Router) {
-				r.Use(apiKeyMiddleware)
-				// DELETE on /tokens is not part of the OAuth2 spec.  It is our own
-				// route used to revoke permissions from an application.  It is here for
-				// parity with POST on /tokens.
-				r.Delete("/", api.deleteOAuth2ProviderAppTokens())
-			})
-			// The POST /tokens endpoint will be called from an unauthorized client so
-			// we cannot require an API key.
-			r.Post("/", api.postOAuth2ProviderAppToken())
-		})
+		authorize := r.With(
+			httpmw.RateLimitOAuth2(options.LoginRateLimit, time.Minute),
+			// Fetch the app as system for the authorize endpoint
+			httpmw.AsAuthzSystem(httpmw.ExtractOAuth2ProviderAppWithOAuth2Errors(options.Database)),
+			apiKeyMiddlewareRedirect,
+		)
+		// GET shows the consent page, POST processes the consent
+		authorize.Get("/authorize", api.getOAuth2ProviderAppAuthorize())
+		authorize.Post("/authorize", api.postOAuth2ProviderAppAuthorize())
+
+		tokens := r.With(
+			httpmw.RateLimitOAuth2(options.LoginRateLimit, time.Minute),
+			// Use OAuth2-compliant error responses for the tokens endpoint
+			httpmw.AsAuthzSystem(httpmw.ExtractOAuth2ProviderAppWithOAuth2Errors(options.Database)),
+		)
+		// DELETE on /tokens is not part of the OAuth2 spec.  It is our own
+		// route used to revoke permissions from an application.  It is here for
+		// parity with POST on /tokens.
+		tokens.With(apiKeyMiddleware).Delete("/tokens", api.deleteOAuth2ProviderAppTokens())
+		// The POST /tokens endpoint will be called from an unauthorized client so
+		// we cannot require an API key.
+		tokens.Post("/tokens", api.postOAuth2ProviderAppToken())
 
 		// RFC 7009 Token Revocation Endpoint
-		r.Route("/revoke", func(r chi.Router) {
-			r.Use(
-				// RFC 7009 endpoint uses OAuth2 client authentication, not API key
-				httpmw.AsAuthzSystem(httpmw.ExtractOAuth2ProviderAppWithOAuth2Errors(options.Database)),
-			)
-			// POST /revoke is the standard OAuth2 token revocation endpoint per RFC 7009
-			r.Post("/", api.revokeOAuth2Token())
-		})
+		r.With(
+			httpmw.RateLimitOAuth2(options.LoginRateLimit, time.Minute),
+			// RFC 7009 endpoint uses OAuth2 client authentication, not API key
+			httpmw.AsAuthzSystem(httpmw.ExtractOAuth2ProviderAppWithOAuth2Errors(options.Database)),
+		).Post("/revoke", api.revokeOAuth2Token())
 
 		// RFC 7591 Dynamic Client Registration - Public endpoint
-		r.Post("/register", api.postOAuth2ClientRegistration())
+		r.With(httpmw.RateLimitOAuth2(options.LoginRateLimit, time.Minute)).
+			Post("/register", api.postOAuth2ClientRegistration())
 
 		// RFC 7592 Client Configuration Management - Protected by registration access token
-		r.Route("/clients/{client_id}", func(r chi.Router) {
-			r.Use(
-				// Middleware to validate registration access token
-				oauth2provider.RequireRegistrationAccessToken(api.Database),
-			)
-			r.Get("/", api.oauth2ClientConfiguration())          // Read client configuration
-			r.Put("/", api.putOAuth2ClientConfiguration())       // Update client configuration
-			r.Delete("/", api.deleteOAuth2ClientConfiguration()) // Delete client
-		})
+		clients := r.With(
+			httpmw.RateLimitOAuth2(options.LoginRateLimit, time.Minute),
+			// Middleware to validate registration access token
+			oauth2provider.RequireRegistrationAccessToken(api.Database),
+		)
+		clients.Get("/clients/{client_id}", api.oauth2ClientConfiguration())          // Read client configuration
+		clients.Put("/clients/{client_id}", api.putOAuth2ClientConfiguration())       // Update client configuration
+		clients.Delete("/clients/{client_id}", api.deleteOAuth2ClientConfiguration()) // Delete client
 	})
 
 	// Experimental routes are not guaranteed to be stable and may change at any time.
@@ -1336,6 +1394,12 @@ func New(options *Options) *API {
 			r.Use(apiKeyMiddleware)
 			r.Put("/", api.putUserEmailExperimental)
 		})
+		r.Route("/workspaces/{workspace}/app-previews", func(r chi.Router) {
+			r.Use(apiKeyMiddleware, httpmw.ExtractWorkspaceParam(options.Database))
+			r.Post("/address", api.postAppPreviewAddress)
+			r.Post("/sign-in", api.postAppPreviewSignIn)
+			r.Get("/watch", api.watchAppPreview)
+		})
 
 		// NOTE(DanielleMaywood):
 		r.Route("/users/{user}/skills", func(r chi.Router) {
@@ -1351,40 +1415,92 @@ func New(options *Options) *API {
 				r.Delete("/", api.deleteUserSkill)
 			})
 		})
-		// Chat routes are promoted to /api/v2. CODAGT-921 decided a compatibility
-		// window, so these experimental duplicates must remain for one release.
-		// TODO(CODAGT-921): remove after the transition window (tracked in CODAGT-922).
-		r.Route("/users/{user}/ai-provider-keys", func(r chi.Router) {
+		r.Route("/organizations/{organization}/skills", func(r chi.Router) {
 			r.Use(
 				apiKeyMiddleware,
-				httpmw.ExtractUserParam(options.Database),
+				httpmw.ExtractOrganizationParam(options.Database),
 			)
-			api.registerUserAIProviderKeyRoutes(r)
-		})
-		r.Route("/organizations", func(r chi.Router) {
-			r.Use(apiKeyMiddleware)
-			r.Route("/{organization}", func(r chi.Router) {
-				r.Use(httpmw.ExtractOrganizationParam(options.Database))
-				api.registerOrganizationChatRoutes(r, chatAPIPrefixExperimental)
-				r.Route("/members/{user}", func(r chi.Router) {
-					r.Use(httpmw.ExtractOrganizationMemberParam(options.Database))
-					api.registerOrganizationMemberChatRoutes(r)
+			r.Get("/", api.getOrganizationSkills)
+			r.Post("/", api.postOrganizationSkill)
+			r.Route("/{skillName}", func(r chi.Router) {
+				r.With(httpmw.ExtractOrganizationSkillParam(options.Database, api.HTTPAuth.Authorize,
+					policy.ActionRead)).Get("/", api.getOrganizationSkill)
+				// PATCH returns the skill's content, so it requires read like GET.
+				// Readers reach the handlers, where the database wrapper denies
+				// the mutation with 403 rather than concealing the skill.
+				r.With(httpmw.ExtractOrganizationSkillParam(options.Database, api.HTTPAuth.Authorize,
+					policy.ActionRead)).Patch("/", api.patchOrganizationSkill)
+				r.With(httpmw.ExtractOrganizationSkillParam(options.Database, api.HTTPAuth.Authorize,
+					policy.ActionRead, policy.ActionDelete)).Delete("/", api.deleteOrganizationSkill)
+				r.Route("/acl", func(r chi.Router) {
+					r.Use(httpmw.ExtractOrganizationSkillParam(options.Database, api.HTTPAuth.Authorize, policy.ActionShare))
+					r.Get("/", api.getOrganizationSkillACL)
+					r.Patch("/", api.patchOrganizationSkillACL)
+					r.Get("/available", api.getOrganizationSkillACLAvailable)
 				})
 			})
 		})
-		api.registerChatAPIRoutes(r, apiKeyMiddleware, chatAPIPrefixExperimental)
+		api.registerExperimentalChatRoutes(r, apiKeyMiddleware)
+		r.Route("/organizations/{organization}", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				httpmw.ExtractOrganizationParam(options.Database),
+			)
+			api.registerExperimentalOrganizationChatRoutes(r)
+			// These stay outside /skills, where {skillName} would capture them.
+			r.Route("/skill-settings", func(r chi.Router) {
+				r.Get("/", api.getOrganizationSkillSettings)
+				r.Put("/", api.putOrganizationSkillSettings)
+			})
+			r.Route("/members/{user}/skill-preferences", func(r chi.Router) {
+				r.Use(httpmw.ExtractOrganizationMemberParam(options.Database))
+				r.Get("/", api.getOrganizationSkillPreferences)
+				r.Patch("/", api.patchOrganizationSkillPreferences)
+			})
+		})
 
 		r.Route("/mcp", func(r chi.Router) {
-			r.Use(apiKeyMiddleware)
-			api.registerMCPServerOAuth2Routes(r, chatAPIPrefixExperimental)
+			// Providers pin the redirect URI when a session is established,
+			// so the callback URL cannot change for existing sessions without
+			// breaking token refresh and forcing a re-auth.
+			r.With(apiKeyMiddleware).Get("/servers/{mcpServer}/oauth2/callback", api.mcpServerOAuth2Callback)
+			// Authorization servers fetch this client ID metadata document
+			// without a session; the URL is the stored client ID.
+			r.Get("/servers/{mcpServer}/oauth2/client-metadata.json", api.mcpServerOAuth2ClientMetadata)
 			// MCP HTTP transport endpoint with mandatory authentication.
 			r.Route("/http", func(r chi.Router) {
+				r.Use(func(next http.Handler) http.Handler {
+					cfg := apiKeyConfig
+					cfg.ResourceURI = options.AccessURL.JoinPath(mcp.MCPEndpoint).String()
+					cfg.ResourceMetadataURL = options.AccessURL.JoinPath("/.well-known/oauth-protected-resource", mcp.MCPEndpoint).String()
+					canonical := httpmw.ExtractAPIKeyMW(cfg)(next)
+					cfg.ResourceMetadataURL = options.AccessURL.JoinPath("/.well-known/oauth-protected-resource", mcp.MCPEndpoint+"/").String()
+					trailingSlash := httpmw.ExtractAPIKeyMW(cfg)(next)
+					return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+						// Routing normalizes slashes, but OAuth resource identity
+						// must not admit aliases or arbitrary descendant paths.
+						switch r.URL.EscapedPath() {
+						case mcp.MCPEndpoint:
+							canonical.ServeHTTP(rw, r)
+						case mcp.MCPEndpoint + "/":
+							trailingSlash.ServeHTTP(rw, r)
+						default:
+							httpapi.RouteNotFound(rw)
+						}
+					})
+				})
 				r.Use(
 					httpmw.RequireOAuth2Provider(oauth2ProviderEnabled),
 					httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentMCPServerHTTP),
 				)
 				r.Mount("/", api.mcpHTTPHandler())
 			})
+		})
+		r.Route("/experiments/rules", func(r chi.Router) {
+			// Responses contain condition text, so they are never cached.
+			r.Use(apiKeyMiddleware, httpmw.NoStore)
+			r.Get("/", api.experimentRules)
+			r.Put("/{experiment}", api.putExperimentRule)
 		})
 		r.Route("/watch-all-workspacebuilds", func(r chi.Router) {
 			r.Use(
@@ -1416,7 +1532,6 @@ func New(options *Options) *API {
 			r.Get("/regions", api.regions)
 		})
 		r.Route("/derp-map", func(r chi.Router) {
-			// r.Use(apiKeyMiddleware)
 			r.Get("/", api.derpMapUpdates)
 		})
 		r.Route("/deployment", func(r chi.Router) {
@@ -1430,12 +1545,14 @@ func New(options *Options) *API {
 		r.Route("/experiments", func(r chi.Router) {
 			r.Use(apiKeyMiddleware)
 			r.Get("/available", handleExperimentsAvailable)
-			r.Get("/", api.handleExperimentsGet)
+			r.With(httpmw.NoStore).Get("/", api.handleExperimentsGet)
 		})
-		api.registerChatAPIRoutes(r, apiKeyMiddleware, chatAPIPrefixV2)
+		api.registerChatAPIRoutes(r, apiKeyMiddleware)
 		r.Route("/mcp", func(r chi.Router) {
 			r.Use(apiKeyMiddleware)
-			api.registerMCPServerOAuth2Routes(r, chatAPIPrefixV2)
+			// Disconnect stays outside organization routes so former organization
+			// members can delete their stored token after losing config read access.
+			r.Delete("/servers/{mcpServer}/oauth2/disconnect", api.mcpServerOAuth2Disconnect)
 		})
 
 		r.Get("/updatecheck", api.updateCheck)
@@ -1500,7 +1617,7 @@ func New(options *Options) *API {
 				r.Use(
 					httpmw.ExtractOrganizationParam(options.Database),
 				)
-				api.registerOrganizationChatRoutes(r, chatAPIPrefixV2)
+				api.registerOrganizationChatRoutes(r)
 				r.Get("/", api.organization)
 				r.Post("/templateversions", api.postTemplateVersionsByOrganization)
 				r.Route("/templates", func(r chi.Router) {
@@ -1649,16 +1766,20 @@ func New(options *Options) *API {
 				r.Route("/oauth2", func(r chi.Router) {
 					r.Get("/github/device", api.userOAuth2GithubDevice)
 					r.Route("/github", func(r chi.Router) {
+						githubOpts := []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()}
+						if options.GithubOAuth2Config != nil && options.GithubOAuth2Config.DeviceFlowEnabled {
+							githubOpts = append(githubOpts, httpmw.WithOAuth2DeviceFlow())
+						}
 						r.Use(
 							// Github supports PKCE S256
-							httpmw.ExtractOAuth2(options.GithubOAuth2Config, options.HTTPClient, options.DeploymentValues.HTTPCookies, nil, options.GithubOAuth2Config.PKCESupported(), nil, ""),
+							httpmw.ExtractOAuth2(options.GithubOAuth2Config, options.HTTPClient, options.DeploymentValues.HTTPCookies, nil, options.GithubOAuth2Config.PKCESupported(), nil, "", githubOpts...),
 						)
 						r.Get("/callback", api.userOAuth2Github)
 					})
 				})
 				r.Route("/oidc/callback", func(r chi.Router) {
 					r.Use(
-						httpmw.ExtractOAuth2(options.OIDCConfig, options.HTTPClient, options.DeploymentValues.HTTPCookies, oidcAuthURLParams, options.OIDCConfig.PKCESupported(), oidcRedirectAllowedHosts, oidcRedirectDefaultScheme),
+						httpmw.ExtractOAuth2(options.OIDCConfig, options.HTTPClient, options.DeploymentValues.HTTPCookies, oidcAuthURLParams, options.OIDCConfig.PKCESupported(), oidcRedirectAllowedHosts, oidcRedirectDefaultScheme, httpmw.WithOAuth2MergeState()),
 					)
 					r.Get("/", api.userOIDC)
 				})
@@ -1695,7 +1816,6 @@ func New(options *Options) *API {
 						r.Post("/convert-login", api.postConvertLoginType)
 						r.Delete("/", api.deleteUser)
 						r.Get("/", api.userByName)
-						r.Get("/autofill-parameters", api.userAutofillParameters)
 						r.Get("/login-type", api.userLoginType)
 						r.Put("/profile", api.putUserProfile)
 						r.Route("/status", func(r chi.Router) {
@@ -1706,6 +1826,8 @@ func New(options *Options) *API {
 						r.Put("/appearance", api.putUserAppearanceSettings)
 						r.Get("/preferences", api.userPreferenceSettings)
 						r.Put("/preferences", api.putUserPreferenceSettings)
+						r.Get("/workspace-schedule", api.userDefaultWorkspaceSchedule)
+						r.Put("/workspace-schedule", api.putUserDefaultWorkspaceSchedule)
 
 						r.Route("/password", func(r chi.Router) {
 							r.Use(httpmw.RateLimit(options.LoginRateLimit, time.Minute))
@@ -1876,9 +1998,11 @@ func New(options *Options) *API {
 			)
 			r.Get("/", api.workspaceBuild)
 			r.Patch("/cancel", api.patchCancelWorkspaceBuild)
+			r.Post("/debug-events", api.postWorkspaceBuildDebugEvent)
 			r.Get("/logs", api.workspaceBuildLogs)
 			r.Get("/parameters", api.workspaceBuildParameters)
 			r.Get("/resources", api.workspaceBuildResourcesDeprecated)
+			r.Get("/secrets", api.workspaceBuildSecrets)
 			r.Get("/state", api.workspaceBuildState)
 			r.Put("/state", api.workspaceBuildUpdateState)
 			r.Get("/timings", api.workspaceBuildTimings)
@@ -2128,7 +2252,7 @@ func New(options *Options) *API {
 		proxies := []*proxyhealth.ProxyHost{
 			{
 				Host:    api.AccessURL.Host,
-				AppHost: appurl.ConvertAppHostForCSP(api.AccessURL.Host, api.AppHostname),
+				AppHost: appurl.ConvertAppHostForCSP(api.AccessURL.Host, api.subdomainAppHost()),
 			},
 		}
 		if f := api.WorkspaceProxyHostsFn.Load(); f != nil {
@@ -2155,14 +2279,27 @@ func New(options *Options) *API {
 		embedCSPHeaders[httpmw.CSPFrameAncestors] = []string{}
 	}
 	embedCSPMW := httpmw.CSPHeaders(options.Telemetry.Enabled(), cspProxyHosts, embedCSPHeaders)
-	embedHandler := embedCSPMW(compressHandler(httpmw.HSTS(api.SiteHandler, options.StrictTransportSecurityCfg)))
-	r.Get("/agents/{agentId}/embed", embedHandler.ServeHTTP)
-	r.Get("/agents/{agentId}/embed/*", embedHandler.ServeHTTP)
-
 	// Static file handler must be wrapped with HSTS handler if the
 	// StrictTransportSecurityAge is set. We only need to set this header on
 	// static files since it only affects browsers.
-	r.NotFound(cspMW(compressHandler(httpmw.HSTS(api.SiteHandler, options.StrictTransportSecurityCfg))).ServeHTTP)
+	siteHandler := compressHandler(httpmw.HSTS(api.SiteHandler, options.StrictTransportSecurityCfg))
+	pageHandler := cspMW(siteHandler)
+	embedHandler := embedCSPMW(siteHandler)
+	// Routes match on the decoded path, so a path like
+	// "/agents%2Fx%2Fembed%2F..%2F@user/workspace" also arrives here.
+	// Only the embed page itself, as the browser sent it, may be
+	// framed by other origins.
+	embedOrPage := func(rw http.ResponseWriter, r *http.Request) {
+		if isAgentEmbedPagePath(r.URL.EscapedPath()) {
+			embedHandler.ServeHTTP(rw, r)
+			return
+		}
+		pageHandler.ServeHTTP(rw, r)
+	}
+	r.Get("/agents/{agentId}/embed", embedOrPage)
+	r.Get("/agents/{agentId}/embed/*", embedOrPage)
+
+	r.NotFound(pageHandler.ServeHTTP)
 
 	api.RootHandler = r
 
@@ -2175,17 +2312,15 @@ type API struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	// chatFilesRateLimit is shared by the /api/experimental and /api/v2
-	// chat file mounts so the compatibility window does not double the
-	// FilesRateLimit budget.
-	chatFilesRateLimitOnce sync.Once
-	chatFilesRateLimit     func(http.Handler) http.Handler
-
 	// DeploymentID is loaded from the database on startup.
 	DeploymentID string
 
 	*Options
 	mcpHTTPClient *http.Client
+	// previewHosts is how this server hosts agent-authored previews. It is
+	// nil when previewsUnavailable says why not.
+	previewHosts        *previewhost.Hosts
+	previewsUnavailable error
 	// ID is a uniquely generated ID on initialization.
 	// This is used to associate objects with a specific
 	// Coder API instance, like workspace agents to a
@@ -2201,8 +2336,8 @@ type API struct {
 	WebpushDispatcher webpush.Dispatcher
 	QuotaCommitter    atomic.Pointer[proto.QuotaCommitter]
 	AppearanceFetcher atomic.Pointer[appearance.Fetcher]
-	// WorkspaceProxyHostsFn returns the hosts of healthy workspace proxies
-	// for header reasons.
+	// WorkspaceProxyHostsFn returns the hosts of every registered workspace
+	// proxy for header reasons.
 	WorkspaceProxyHostsFn atomic.Pointer[func() []*proxyhealth.ProxyHost]
 	// TemplateScheduleStore is a pointer to an atomic pointer because this is
 	// passed to another struct, and we want them all to be the same reference.
@@ -2229,13 +2364,18 @@ type API struct {
 	// through an in-process aibridge transport instead of calling upstream
 	// providers directly. Registered by coderd at startup once aibridged is
 	// wired in-memory.
-	AIBridgeTransportFactory atomic.Pointer[aibridge.TransportFactory]
+	AIBridgeTransportFactory atomic.Pointer[agplaibridge.TransportFactory]
 	// aiGatewayHandler is the in-memory AI Gateway HTTP handler
 	// (no prefix stripping). Set by RegisterInMemoryAIBridgedHTTPHandler,
 	// used by the enterprise /api/v2/aibridge and /api/v2/ai-gateway
-	// routes (license-gated) which apply their own StripPrefix, and by
-	// the in-memory transport (used by chatd, license-exempt).
+	// routes (license-gated) which apply their own StripPrefix. The
+	// in-memory transport (used by chatd, license-exempt) holds the
+	// daemon directly and bypasses aiGatewayInflight.
 	aiGatewayHandler http.Handler
+	// aiGatewayInflight counts the requests in aiGatewayHandler so that
+	// shutdown can wait for them. Nil until
+	// RegisterInMemoryAIBridgedHTTPHandler.
+	aiGatewayInflight *aibridge.InflightGate
 	// AIGatewayServerMetrics records AI budget cost-control metrics. May be nil.
 	AIGatewayServerMetrics *aibridgedserver.Metrics
 
@@ -2266,6 +2406,10 @@ type API struct {
 	// Experiments contains the list of experiments currently enabled.
 	// This is used to gate features that are not yet ready for production.
 	Experiments codersdk.Experiments
+	// ExperimentEvaluator decides user-scoped experiments per user from
+	// stored rules, falling back to Experiments. Use it instead of
+	// Experiments for every experiment in codersdk.ExperimentsUserScoped.
+	ExperimentEvaluator *experimentrules.Evaluator
 
 	healthCheckGroup    *singleflight.Group[string, *healthsdk.HealthcheckReport]
 	healthCheckCache    atomic.Pointer[healthsdk.HealthcheckReport]
@@ -2277,12 +2421,17 @@ type API struct {
 	workspaceAgentRPCMetrics *WorkspaceAgentRPCMetrics
 	wsWatcher                *httpapi.WSWatcher
 
+	chatWorkspaceUploadsTotal *prometheus.CounterVec
+
 	Acquirer *provisionerdserver.Acquirer
 	// dbRolluper rolls up template usage stats from raw agent and app
 	// stats. This is used to provide insights in the WebUI.
 	dbRolluper *dbrollup.Rolluper
 	// chatDaemon handles background processing of pending chats.
 	chatDaemon *chatd.Server
+	// chatLimits are the deployment chat limits shared by the chat daemon
+	// and the chat HTTP handlers.
+	chatLimits chatd.Limits
 	// gitSyncWorker refreshes stale chat diff statuses in the background.
 	gitSyncWorker *gitsync.Worker
 	// AISeatTracker records AI seat usage.
@@ -2318,6 +2467,15 @@ func chatDaemonPublishDiffStatusChangeFunc(chatDaemon *chatd.Server) gitsync.Pub
 	return chatDaemon.PublishDiffStatusChange
 }
 
+// StopChatAcquisition stops this replica from picking up more chats. Call it
+// when shutdown begins: Close interrupts the chats that the replica runs, and
+// another replica then has to run their current step again.
+func (api *API) StopChatAcquisition() {
+	if api.chatDaemon != nil {
+		api.chatDaemon.StopAcquisition()
+	}
+}
+
 // Close waits for all WebSocket connections to drain before returning.
 func (api *API) Close() error {
 	select {
@@ -2344,7 +2502,9 @@ func (api *API) Close() error {
 	case <-timer.C:
 		api.Logger.Warn(api.ctx, "websocket shutdown timed out after 10 seconds")
 	}
-	api.dbRolluper.Close()
+	if api.dbRolluper != nil {
+		api.dbRolluper.Close()
+	}
 	// chatDiffWorker is unconditionally initialized in New().
 	select {
 	case <-api.gitSyncWorker.Done():
@@ -2398,6 +2558,14 @@ func (api *API) Close() error {
 }
 
 func compressHandler(h http.Handler) http.Handler {
+	return siteCompressor().Handler(h)
+}
+
+// siteCompressor is shared by every API in the process because chi's
+// SetEncoder constructs and discards one encoder per encoding, which costs
+// megabytes for deflate and zstd. The compressor is not modified after
+// construction, and its encoder pools are safe for concurrent use.
+var siteCompressor = sync.OnceValue(func() *middleware.Compressor {
 	level := 5
 	if flag.Lookup("test.v") != nil {
 		level = 1
@@ -2415,9 +2583,8 @@ func compressHandler(h http.Handler) http.Handler {
 			return writeCloser
 		})
 	}
-
-	return cmp.Handler(h)
-}
+	return cmp
+})
 
 type MemoryProvisionerDaemonOption func(*memoryProvisionerDaemonOptions)
 
@@ -2601,6 +2768,30 @@ func ReadExperiments(log slog.Logger, raw []string) codersdk.Experiments {
 		}
 	}
 	return exps
+}
+
+// uuidStringLen is the length of a UUID in its hyphenated form,
+// 32 hex digits and 4 hyphens.
+const uuidStringLen = 36
+
+// isAgentEmbedPagePath reports whether escapedPath is the agents embed
+// page, "/agents/<uuid>/embed" with an optional trailing slash.
+func isAgentEmbedPagePath(escapedPath string) bool {
+	rest, ok := strings.CutPrefix(escapedPath, "/agents/")
+	if !ok {
+		return false
+	}
+	id, tail, ok := strings.Cut(rest, "/")
+	if !ok || (tail != "embed" && tail != "embed/") {
+		return false
+	}
+	// uuid.Parse also accepts braces, a "urn:uuid:" prefix and bare
+	// hex digits. Allow one spelling only, so the exemption stays exact.
+	if len(id) != uuidStringLen {
+		return false
+	}
+	_, err := uuid.Parse(id)
+	return err == nil
 }
 
 var multipleSlashesRe = regexp.MustCompile(`/+`)

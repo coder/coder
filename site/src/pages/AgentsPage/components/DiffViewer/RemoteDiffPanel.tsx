@@ -1,19 +1,23 @@
+import { ArrowLeftIcon, CopyIcon, GitBranchIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { type UseQueryResult, useQuery, useQueryClient } from "react-query";
 import {
-	ArrowLeftIcon,
-	CopyIcon,
-	ExternalLinkIcon,
-	GitBranchIcon,
-} from "lucide-react";
-import { type FC, type RefObject, useEffect, useState } from "react";
-import { useQuery } from "react-query";
-import { chatDiffContents } from "#/api/queries/chats";
+	cachedChat,
+	chatDiffContents,
+	invalidateChatDiffContents,
+} from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
+import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
+import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { CheckIcon } from "#/components/AnimatedIcons/Check";
+import { Button } from "#/components/Button/Button";
+import { CopiedStatus } from "#/components/CopyButton/CopyButton";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useClipboard } from "#/hooks/useClipboard";
 import { parsePullRequestUrl } from "../../utils/pullRequest";
 import type { ChatMessageInputRef } from "../AgentChatInput";
@@ -28,28 +32,118 @@ export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
 // Branch copy button
 // -------------------------------------------------------------------
 
-const BranchCopyButton: FC<{ branch: string }> = ({ branch }) => {
+const BranchCopyButton: React.FC<{ branch: string }> = ({ branch }) => {
 	const { copyToClipboard, showCopiedSuccess } = useClipboard();
 	return (
-		<Tooltip>
-			<TooltipTrigger asChild>
-				<button
-					type="button"
-					onClick={() => copyToClipboard(branch)}
-					aria-label={`Copy branch name: ${branch}`}
-					className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0.5 text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content-primary"
-				>
-					{showCopiedSuccess ? (
-						<CheckIcon className="size-3" />
-					) : (
-						<CopyIcon className="size-3" />
-					)}
-				</button>
-			</TooltipTrigger>
-			<TooltipContent side="bottom">
-				{showCopiedSuccess ? "Copied" : "Copy branch name"}
-			</TooltipContent>
-		</Tooltip>
+		<>
+			<Tooltip>
+				<TooltipTrigger asChild>
+					<button
+						type="button"
+						onClick={() => copyToClipboard(branch)}
+						aria-label={`Copy branch name: ${branch}`}
+						className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm bg-transparent p-0.5 text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content-primary"
+					>
+						{showCopiedSuccess ? (
+							<CheckIcon className="size-3" />
+						) : (
+							<CopyIcon className="size-3" />
+						)}
+					</button>
+				</TooltipTrigger>
+				<TooltipContent side="bottom">
+					{showCopiedSuccess ? "Copied" : "Copy branch name"}
+				</TooltipContent>
+			</Tooltip>
+			<CopiedStatus show={showCopiedSuccess} />
+		</>
+	);
+};
+
+// -------------------------------------------------------------------
+// External auth prompt
+// -------------------------------------------------------------------
+
+const ExternalAuthRequiredAlert: React.FC<{
+	chatId: string;
+	auth: TypesGen.ChatDiffExternalAuth;
+}> = ({ chatId, auth }) => {
+	const { user } = useAuthenticated();
+	// Diffs use the chat owner's provider link, so only the owner can fix it.
+	const canAuthenticate =
+		useQuery(cachedChat(chatId)).data?.owner_id === user.id;
+	const queryClient = useQueryClient();
+	const [isAwaitingLogin, setIsAwaitingLogin] = useState(false);
+	const refetchDiffs = useEffectEvent(() => {
+		void invalidateChatDiffContents(queryClient, chatId);
+	});
+
+	// Window-focus refetching is disabled app-wide, so refetch every ref's
+	// diff whenever the user returns after opening the login popup. The
+	// alert unmounts once the diff no longer needs authentication.
+	useEffect(() => {
+		if (!isAwaitingLogin) {
+			return;
+		}
+		window.addEventListener("focus", refetchDiffs);
+		return () => window.removeEventListener("focus", refetchDiffs);
+	}, [isAwaitingLogin]);
+
+	return (
+		<Alert
+			severity="warning"
+			actions={
+				canAuthenticate && (
+					<Button
+						size="sm"
+						onClick={() => {
+							window.open(
+								auth.authenticate_url,
+								"_blank",
+								"width=900,height=600",
+							);
+							setIsAwaitingLogin(true);
+						}}
+					>
+						Log in with {auth.display_name}
+					</Button>
+				)
+			}
+		>
+			<AlertTitle>{auth.display_name} authentication required</AlertTitle>
+			<AlertDescription>
+				{canAuthenticate
+					? `Your ${auth.display_name} account is not linked, or its authorization expired or was revoked. Log in to view this diff.`
+					: `The chat owner must log in with ${auth.display_name} before this diff can be shown.`}
+			</AlertDescription>
+		</Alert>
+	);
+};
+
+// -------------------------------------------------------------------
+// External auth gate
+// -------------------------------------------------------------------
+
+/**
+ * Renders children unless the diff needs the chat owner to authenticate
+ * with the git provider, in which case it shows the login prompt and any
+ * error from refetching the diff.
+ */
+const ExternalAuthGate: React.FC<
+	React.PropsWithChildren<{
+		chatId: string;
+		query: UseQueryResult<TypesGen.ChatDiffContents>;
+	}>
+> = ({ chatId, query, children }) => {
+	const auth = query.data?.external_auth_required;
+	if (!auth) {
+		return children;
+	}
+	return (
+		<div className="flex flex-col gap-3 p-3">
+			{query.isError && <ErrorAlert error={query.error} />}
+			<ExternalAuthRequiredAlert chatId={chatId} auth={auth} />
+		</div>
 	);
 };
 
@@ -57,27 +151,32 @@ const BranchCopyButton: FC<{ branch: string }> = ({ branch }) => {
 // Main component
 // -------------------------------------------------------------------
 
-interface RemoteDiffPanelProps {
+type RemoteDiffPanelProps = {
 	chatId: string;
-	isExpanded?: boolean;
-	chatInputRef?: RefObject<ChatMessageInputRef | null>;
+	isExpanded: boolean;
+	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 	diffStyle: DiffStyle;
 	diffStatus?: TypesGen.ChatDiffStatus;
-}
+	remoteRef?: TypesGen.DiffStatusRef;
+};
 
-export const RemoteDiffPanel: FC<RemoteDiffPanelProps> = ({
+export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 	chatId,
 	isExpanded,
 	chatInputRef,
 	diffStyle,
 	diffStatus,
+	remoteRef,
 }) => {
 	// ---------------------------------------------------------------
 	// Data fetching
 	// ---------------------------------------------------------------
+	// A ref without a PR URL still has a fetchable branch diff.
+	const hasPrUrl = Boolean(diffStatus?.url);
+	const hasRefSelector = remoteRef !== undefined;
 	const diffContentsQuery = useQuery({
-		...chatDiffContents(chatId),
-		enabled: Boolean(diffStatus?.url),
+		...chatDiffContents(chatId, remoteRef),
+		enabled: hasPrUrl || hasRefSelector,
 	});
 
 	const diffContent = diffContentsQuery.data?.diff;
@@ -109,16 +208,17 @@ export const RemoteDiffPanel: FC<RemoteDiffPanelProps> = ({
 	const pullRequestUrl = diffStatus?.url;
 	const parsedPr = pullRequestUrl ? parsePullRequestUrl(pullRequestUrl) : null;
 	const baseBranch = diffStatus?.base_branch;
-	const headBranch = diffStatus?.head_branch;
+	// A cleared PR clears head_branch but keeps git_branch.
+	const headBranch = diffStatus?.head_branch || diffStatus?.git_branch;
 
 	// ---------------------------------------------------------------
 	// Render
 	// ---------------------------------------------------------------
 	return (
 		<div className="flex h-full flex-col">
-			{/* Compact PR sub-header */}
-			{pullRequestUrl && (
-				<div className="flex shrink-0 items-center gap-2 border-0 border-b border-solid border-border-default px-3 py-1.5">
+			{/* Compact PR/branch sub-header */}
+			{(pullRequestUrl || baseBranch || headBranch) && (
+				<div className="flex shrink-0 items-center gap-2 px-3 py-1.5">
 					<div className="flex min-w-0 items-center gap-1.5 text-[13px] text-content-secondary">
 						{baseBranch || headBranch ? (
 							<>
@@ -142,35 +242,28 @@ export const RemoteDiffPanel: FC<RemoteDiffPanelProps> = ({
 							<span className="truncate">{pullRequestUrl}</span>
 						)}
 					</div>
-					<div className="ml-auto flex shrink-0 items-center gap-1.5">
+					<div className="ml-auto flex shrink-0">
 						{diffStatus?.additions || diffStatus?.deletions ? (
 							<DiffStatBadge
 								additions={diffStatus.additions}
 								deletions={diffStatus.deletions}
 							/>
 						) : null}
-						<a
-							href={pullRequestUrl}
-							target="_blank"
-							rel="noreferrer"
-							className="inline-flex items-center gap-1 rounded-sm border border-solid border-border-default px-2 text-[13px] font-medium leading-5 text-content-primary no-underline transition-colors hover:bg-surface-secondary"
-						>
-							View PR
-							<ExternalLinkIcon className="size-3" />
-						</a>
 					</div>
 				</div>
 			)}
-			<CommentableDiffViewer
-				parsedFiles={parsedFiles}
-				isExpanded={isExpanded}
-				diffStyle={diffStyle}
-				isLoading={diffContentsQuery.isLoading}
-				error={diffContentsQuery.isError ? diffContentsQuery.error : undefined}
-				chatInputRef={chatInputRef}
-				scrollToFile={scrollTarget}
-				onScrollToFileComplete={handleScrollComplete}
-			/>
+			<ExternalAuthGate chatId={chatId} query={diffContentsQuery}>
+				<CommentableDiffViewer
+					parsedFiles={parsedFiles}
+					isExpanded={isExpanded}
+					diffStyle={diffStyle}
+					isLoading={diffContentsQuery.isLoading}
+					error={diffContentsQuery.error}
+					chatInputRef={chatInputRef}
+					scrollToFile={scrollTarget}
+					onScrollToFileComplete={handleScrollComplete}
+				/>
+			</ExternalAuthGate>
 		</div>
 	);
 };

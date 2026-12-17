@@ -1,16 +1,23 @@
-import type { FC } from "react";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useDeploymentConfig } from "#/modules/management/DeploymentConfigProvider";
 import { pageTitle } from "#/utils/page";
 import { NetworkSettingsPageView } from "./NetworkSettingsPageView";
 
-const NetworkSettingsPage: FC = () => {
+const NetworkSettingsPage: React.FC = () => {
 	const { deploymentConfig } = useDeploymentConfig();
+	const { entitlements } = useDashboard();
+	const { permissions } = useAuthenticated();
 
 	return (
 		<>
-			<title>{pageTitle("Network Settings")}</title>
+			<title>{pageTitle("Network settings")}</title>
 
-			<NetworkSettingsPageView options={deploymentConfig.options} />
+			<NetworkSettingsPageView
+				options={deploymentConfig.options}
+				hasLicense={entitlements.has_license}
+				canViewPremium={permissions.viewAllLicenses}
+			/>
 		</>
 	);
 };

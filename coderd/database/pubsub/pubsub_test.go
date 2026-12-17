@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/healthcheck/health"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -30,21 +32,20 @@ func TestPGPubsub_Metrics(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	uut, err := pubsub.New(ctx, logger, db, connectionURL)
+	uut, err := pubsub.New(ctx, logger, db, connectionURL, pubsub.NewMetrics(registry))
 	require.NoError(t, err)
 	defer uut.Close()
 
-	err = registry.Register(uut)
-	require.NoError(t, err)
-
-	// each Gather measures pubsub latency by publishing a message & subscribing to it
-	var gatherCount float64
+	// Counters use lower-bound assertions because the exact values depend on
+	// live traffic timing. The precise probe-exclusion behavior is covered by
+	// TestMetrics_CountersExcludeLatencyChannel.
+	const backend = "postgres"
+	positive := func(in float64) bool { return in > 0 }
 
 	metrics, err := registry.Gather()
-	gatherCount++
 	require.NoError(t, err)
-	require.True(t, testutil.PromGaugeHasValue(t, metrics, 0, "coder_pubsub_current_events"))
-	require.True(t, testutil.PromGaugeHasValue(t, metrics, 0, "coder_pubsub_current_subscribers"))
+	require.True(t, testutil.PromGaugeHasValue(t, metrics, 0, "coder_pubsub_current_events", backend))
+	require.True(t, testutil.PromGaugeHasValue(t, metrics, 0, "coder_pubsub_current_subscribers", backend))
 
 	event := "test"
 	data := "testing"
@@ -61,22 +62,20 @@ func TestPGPubsub_Metrics(t *testing.T) {
 	_ = testutil.TryReceive(ctx, t, messageChannel)
 
 	require.Eventually(t, func() bool {
-		latencyBytes := gatherCount * pubsub.LatencyMessageLength
 		metrics, err = registry.Gather()
-		gatherCount++
 		assert.NoError(t, err)
-		return testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_current_events") &&
-			testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_current_subscribers") &&
-			testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_connected") &&
-			testutil.PromCounterHasValue(t, metrics, gatherCount, "coder_pubsub_publishes_total", "true") &&
-			testutil.PromCounterHasValue(t, metrics, gatherCount, "coder_pubsub_subscribes_total", "true") &&
-			testutil.PromCounterHasValue(t, metrics, gatherCount, "coder_pubsub_messages_total", "normal") &&
-			testutil.PromCounterHasValue(t, metrics, float64(len(data))+latencyBytes, "coder_pubsub_received_bytes_total") &&
-			testutil.PromCounterHasValue(t, metrics, float64(len(data))+latencyBytes, "coder_pubsub_published_bytes_total") &&
-			testutil.PromGaugeAssertion(t, metrics, func(in float64) bool { return in > 0 }, "coder_pubsub_send_latency_seconds") &&
-			testutil.PromGaugeAssertion(t, metrics, func(in float64) bool { return in > 0 }, "coder_pubsub_receive_latency_seconds") &&
-			testutil.PromCounterHasValue(t, metrics, gatherCount, "coder_pubsub_latency_measures_total") &&
-			!testutil.PromCounterGathered(t, metrics, "coder_pubsub_latency_measure_errs_total")
+		return testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_current_events", backend) &&
+			testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_current_subscribers", backend) &&
+			testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_connected", backend) &&
+			testutil.PromCounterAssertion(t, metrics, positive, "coder_pubsub_publishes_total", backend, "true") &&
+			testutil.PromCounterAssertion(t, metrics, positive, "coder_pubsub_subscribes_total", backend, "true") &&
+			testutil.PromCounterAssertion(t, metrics, positive, "coder_pubsub_messages_total", backend, "normal") &&
+			testutil.PromCounterAssertion(t, metrics, positive, "coder_pubsub_received_bytes_total", backend) &&
+			testutil.PromCounterAssertion(t, metrics, positive, "coder_pubsub_published_bytes_total", backend) &&
+			testutil.PromHistogramSampleCount(t, metrics, "coder_pubsub_send_duration_seconds", backend) > 0 &&
+			testutil.PromHistogramSampleCount(t, metrics, "coder_pubsub_receive_duration_seconds", backend) > 0 &&
+			testutil.PromCounterAssertion(t, metrics, positive, "coder_pubsub_latency_measures_total", backend) &&
+			testutil.PromCounterHasValue(t, metrics, 0, "coder_pubsub_latency_measure_errs_total", backend)
 	}, testutil.WaitShort, testutil.IntervalFast)
 
 	colossalSize := 7600
@@ -98,24 +97,39 @@ func TestPGPubsub_Metrics(t *testing.T) {
 	_ = testutil.TryReceive(ctx, t, messageChannel)
 
 	require.Eventually(t, func() bool {
-		latencyBytes := gatherCount * pubsub.LatencyMessageLength
 		metrics, err = registry.Gather()
-		gatherCount++
 		assert.NoError(t, err)
-		return testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_current_events") &&
-			testutil.PromGaugeHasValue(t, metrics, 2, "coder_pubsub_current_subscribers") &&
-			testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_connected") &&
-			testutil.PromCounterHasValue(t, metrics, 1+gatherCount, "coder_pubsub_publishes_total", "true") &&
-			testutil.PromCounterHasValue(t, metrics, 1+gatherCount, "coder_pubsub_subscribes_total", "true") &&
-			testutil.PromCounterHasValue(t, metrics, gatherCount, "coder_pubsub_messages_total", "normal") &&
-			testutil.PromCounterHasValue(t, metrics, 1, "coder_pubsub_messages_total", "colossal") &&
-			testutil.PromCounterHasValue(t, metrics, float64(colossalSize+len(data))+latencyBytes, "coder_pubsub_received_bytes_total") &&
-			testutil.PromCounterHasValue(t, metrics, float64(colossalSize+len(data))+latencyBytes, "coder_pubsub_published_bytes_total") &&
-			testutil.PromGaugeAssertion(t, metrics, func(in float64) bool { return in > 0 }, "coder_pubsub_send_latency_seconds") &&
-			testutil.PromGaugeAssertion(t, metrics, func(in float64) bool { return in > 0 }, "coder_pubsub_receive_latency_seconds") &&
-			testutil.PromCounterHasValue(t, metrics, gatherCount, "coder_pubsub_latency_measures_total") &&
-			!testutil.PromCounterGathered(t, metrics, "coder_pubsub_latency_measure_errs_total")
+		return testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_current_events", backend) &&
+			testutil.PromGaugeHasValue(t, metrics, 2, "coder_pubsub_current_subscribers", backend) &&
+			testutil.PromGaugeHasValue(t, metrics, 1, "coder_pubsub_connected", backend) &&
+			testutil.PromCounterHasValue(t, metrics, 1, "coder_pubsub_messages_total", backend, "colossal")
 	}, testutil.WaitShort, testutil.IntervalFast)
+}
+
+func TestPGPubsub_HealthReport(t *testing.T) {
+	t.Parallel()
+
+	logger := testutil.Logger(t)
+	connectionURL, err := dbtestutil.Open(t)
+	require.NoError(t, err)
+	db, err := sql.Open("postgres", connectionURL)
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	uut, err := pubsub.New(ctx, logger, db, connectionURL, nil)
+	require.NoError(t, err)
+
+	report := uut.HealthReport(ctx)
+	assert.Equal(t, pubsub.BackendPostgres, report.Backend)
+	assert.Equal(t, health.SeverityOK, report.Severity)
+	assert.Empty(t, report.Warnings)
+
+	require.NoError(t, uut.Close())
+	report = uut.HealthReport(ctx)
+	assert.Equal(t, health.SeverityWarning, report.Severity)
+	require.Len(t, report.Warnings, 1)
+	assert.Equal(t, health.CodePubsubNotConnected, report.Warnings[0].Code)
 }
 
 func TestPGPubsubDriver(t *testing.T) {
@@ -133,7 +147,7 @@ func TestPGPubsubDriver(t *testing.T) {
 	db, err := sql.Open("postgres", connectionURL)
 	require.NoError(t, err)
 	defer db.Close()
-	pubber, err := pubsub.New(ctx, logger, db, connectionURL)
+	pubber, err := pubsub.New(ctx, logger, db, connectionURL, nil)
 	require.NoError(t, err)
 	defer pubber.Close()
 
@@ -144,7 +158,7 @@ func TestPGPubsubDriver(t *testing.T) {
 	require.NoError(t, err)
 	tcdb := sql.OpenDB(tconn)
 	defer tcdb.Close()
-	subber, err := pubsub.New(ctx, logger, tcdb, connectionURL)
+	subber, err := pubsub.New(ctx, logger, tcdb, connectionURL, nil)
 	require.NoError(t, err)
 	defer subber.Close()
 
@@ -174,7 +188,12 @@ func TestPGPubsubDriver(t *testing.T) {
 	// the pq.Listener should reconnect and repopulate it's listeners
 	// so old subscriptions should still work
 	err = firstConn.Close()
-	require.NoError(t, err)
+	// Close tells Postgres to hang up before it closes the socket. The
+	// pq.Listener closes the same socket when it sees the hangup, and can
+	// get there first.
+	if err != nil {
+		require.ErrorIs(t, err, net.ErrClosed)
+	}
 
 	// wait for the reconnect
 	_ = testutil.TryReceive(ctx, t, subDriver.Connections)

@@ -78,7 +78,7 @@ export const OSS: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		await expect(canvas.getByText("Audit Logging")).toBeVisible();
+		await expect(canvas.getByText("Audit logging")).toBeVisible();
 		await expect(
 			canvas.getByRole("link", { name: "Start trial for free" }),
 		).toHaveAttribute("href", "/deployment/premium");
@@ -109,17 +109,5 @@ export const OSSWithoutLicenseAccess: Story = {
 		await expect(
 			canvas.queryByRole("link", { name: "Start trial for free" }),
 		).not.toBeInTheDocument();
-	},
-};
-
-export const Entitled: Story = {
-	args: { featureAuditLogEnabled: true },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-		await expect(canvas.getByText("Audit Logs Retention")).toBeVisible();
 	},
 };

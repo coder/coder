@@ -1,4 +1,3 @@
-import type { FC } from "react";
 import type { WorkspaceResource } from "#/api/typesGenerated";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Link } from "#/components/Link/Link";
@@ -6,14 +5,14 @@ import { useProxy } from "#/contexts/ProxyContext";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { docs } from "#/utils/docs";
 
-interface WildcardHostnameWarningProps {
+type WildcardHostnameWarningProps = {
 	// If resources are provided, show template-focused warning
 	resources?: WorkspaceResource[];
-}
+};
 
-export const WildcardHostnameWarning: FC<WildcardHostnameWarningProps> = ({
-	resources,
-}) => {
+export const WildcardHostnameWarning: React.FC<
+	WildcardHostnameWarningProps
+> = ({ resources }) => {
 	const { proxy } = useProxy();
 	const { permissions } = useAuthenticated();
 
@@ -42,7 +41,7 @@ export const WildcardHostnameWarning: FC<WildcardHostnameWarningProps> = ({
 			prominent
 			className={
 				hasResources
-					? "rounded-none border-0 border-l-2 border-l-warning border-b-divider"
+					? "rounded-none border-0 border-l-2 border-l-border-warning border-b-border"
 					: undefined
 			}
 		>
@@ -65,7 +64,7 @@ export const WildcardHostnameWarning: FC<WildcardHostnameWarningProps> = ({
 							flag when starting the Coder server.
 						</>
 					) : (
-						", which requires a Coder deployment with a Wildcard Access URL configured. Please contact your administrator."
+						", which requires a Coder deployment with a wildcard access URL configured. Please contact your administrator."
 					)}
 				</div>
 				<div className="pt-2">

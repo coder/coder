@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ChevronRightIcon, InfoIcon, LoaderIcon } from "lucide-react";
-import { type FC, useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
 	AgentFirewallLog,
 	AIBridgeAgenticAction,
@@ -17,10 +17,10 @@ import { StatusIndicatorDot } from "#/components/StatusIndicator/StatusIndicator
 import {
 	Tooltip,
 	TooltipContent,
-	TooltipProvider,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { docs } from "#/utils/docs";
+import { clampContent } from "#/utils/text";
 import { JsonPrettyPrinter } from "../../JsonPrettyPrinter";
 import { AgenticLoopTable } from "./AgenticLoopTable";
 import { HighlightText } from "./HighlightText";
@@ -32,7 +32,11 @@ import {
 } from "./sessionSearch";
 import { ToolCallTable } from "./ToolCallTable";
 
-interface ExpandableTextProps {
+// Threads repeat the same toggles, so each toggle's name ends with the start of
+// the text it belongs to.
+const TOGGLE_CONTEXT_MAX_CHARS = 40;
+
+type ExpandableTextProps = {
 	maxHeight: number;
 	text: string;
 	className?: string;
@@ -43,21 +47,21 @@ interface ExpandableTextProps {
 	 * the reason it surfaced is visible. Explicit user toggles still win.
 	 */
 	expandToMatch?: boolean;
-}
+};
 
-const ExpandableText: FC<ExpandableTextProps> = ({
+const ExpandableText: React.FC<ExpandableTextProps> = ({
 	maxHeight,
 	text,
 	className,
 	highlight,
 	expandToMatch = false,
 }) => {
-	const contentRef = useRef<HTMLParagraphElement>(null);
+	const contentRef = useRef<HTMLQuoteElement>(null);
 	// Only user toggles are stored, so expansion follows the search.
 	const [userToggled, setUserToggled] = useState<boolean | null>(null);
 	const isExpanded = userToggled ?? expandToMatch;
 
-	// The paragraph always renders its full text, so one scrollHeight
+	// The quote always renders its full text, so one scrollHeight
 	// measurement suffices for the collapse toggle.
 	const [fullHeight, setFullHeight] = useState(0);
 	useEffect(() => {
@@ -65,6 +69,7 @@ const ExpandableText: FC<ExpandableTextProps> = ({
 		if (!el) return;
 
 		const measure = () => setFullHeight(el.scrollHeight);
+		// oxlint-disable-next-line react-you-might-not-need-an-effect/no-initialize-state -- The ref is null during render, so the height can only be measured after mount.
 		measure();
 
 		const observer = new ResizeObserver(measure);
@@ -74,10 +79,13 @@ const ExpandableText: FC<ExpandableTextProps> = ({
 	}, []);
 
 	const isExpandable = fullHeight > maxHeight;
+	const toggleLabel = isExpanded ? "Collapse" : "Show more";
 
 	return (
 		<div className="relative">
-			<p
+			{/* Prompt and thinking text is verbatim user or model output, so it is
+				quoted as written instead of parsed into lists or headings. */}
+			<blockquote
 				ref={contentRef}
 				style={
 					isExpandable && !isExpanded
@@ -89,7 +97,7 @@ const ExpandableText: FC<ExpandableTextProps> = ({
 				className={cn(className, "overflow-hidden", isExpanded && "pb-9")}
 			>
 				<HighlightText text={text} highlight={highlight ?? ""} />
-			</p>
+			</blockquote>
 			{isExpandable && (
 				<div
 					className={cn(
@@ -101,9 +109,11 @@ const ExpandableText: FC<ExpandableTextProps> = ({
 						size="sm"
 						variant="outline"
 						className="bg-surface-primary shadow-xs"
+						aria-label={`${toggleLabel}: ${clampContent(text, TOGGLE_CONTEXT_MAX_CHARS)}`}
+						aria-expanded={isExpanded}
 						onClick={() => setUserToggled((prev) => !(prev ?? expandToMatch))}
 					>
-						{isExpanded ? "Collapse" : "Show more"}
+						{toggleLabel}
 					</Button>
 				</div>
 			)}
@@ -111,46 +121,59 @@ const ExpandableText: FC<ExpandableTextProps> = ({
 	);
 };
 
-interface CollapseButtonProps {
+type CollapseButtonProps = {
 	isOpen: boolean;
+	/** Heading level tells screen readers how deep the toggle is nested. */
+	heading: "h3" | "h4";
+	panelId: string;
+	accessibleNameSuffix?: string;
 	onClick: () => void;
 	children: React.ReactNode;
 	className?: string;
-}
+};
 
-const CollapseButton: FC<CollapseButtonProps> = ({
+const CollapseButton: React.FC<CollapseButtonProps> = ({
 	isOpen,
+	heading: Heading,
+	panelId,
+	accessibleNameSuffix,
 	onClick,
 	children,
 }) => (
-	<Button
-		type="button"
-		variant="subtle"
-		onClick={onClick}
-		className="border-none bg-transparent text-content-secondary flex items-center"
-		size="sm"
-	>
-		<ChevronRightIcon
-			className={cn(
-				"mr-4 transition-transform size-3.5",
-				isOpen && "rotate-90",
+	<Heading className="m-0">
+		<Button
+			type="button"
+			variant="subtle"
+			onClick={onClick}
+			aria-expanded={isOpen}
+			aria-controls={isOpen ? panelId : undefined}
+			className="border-none bg-transparent text-content-secondary flex items-center"
+			size="sm"
+		>
+			<ChevronRightIcon
+				className={cn(
+					"mr-4 transition-transform size-3.5",
+					isOpen && "rotate-90",
+				)}
+			/>
+			{children}
+			{accessibleNameSuffix && (
+				<span className="sr-only">{accessibleNameSuffix}</span>
 			)}
-		/>
-		<span className="sr-only">({isOpen ? "Hide" : "Show more"})</span>
-		{children}
-	</Button>
+		</Button>
+	</Heading>
 );
 
 // Wraps content with a visual left-bracket connector: two rounded corner lines
 // that flank the content row, creating an indented visual grouping.
-interface BracketConnectorProps {
+type BracketConnectorProps = {
 	children: React.ReactNode;
 	contentClassName?: string;
 	firstRowHeight?: "2rem" | "60px";
 	hideBottomLine?: boolean;
-}
+};
 
-const BracketConnector: FC<BracketConnectorProps> = ({
+const BracketConnector: React.FC<BracketConnectorProps> = ({
 	children,
 	contentClassName,
 	firstRowHeight = "2rem",
@@ -164,11 +187,11 @@ const BracketConnector: FC<BracketConnectorProps> = ({
 				: "grid-rows-[2rem_auto]",
 		)}
 	>
-		<div className="row-start-1 col-start-2 border-0 border-b border-l border-solid rounded-bl-lg">
+		<div className="row-start-1 col-start-2 border-b border-l border-border-control rounded-bl-lg">
 			{/* top rounded line */}
 		</div>
 		{!hideBottomLine && (
-			<div className="row-start-2 col-start-2 border-0 border-t border-l border-solid rounded-tl-lg -mt-px">
+			<div className="row-start-2 col-start-2 border-t border-l border-border-control rounded-tl-lg -mt-px">
 				{/* bottom rounded line */}
 			</div>
 		)}
@@ -178,11 +201,11 @@ const BracketConnector: FC<BracketConnectorProps> = ({
 	</div>
 );
 
-interface ThinkingBlockProps {
+type ThinkingBlockProps = {
 	text: string;
-}
+};
 
-const ThinkingBlock: FC<ThinkingBlockProps> = ({ text }) => (
+const ThinkingBlock: React.FC<ThinkingBlockProps> = ({ text }) => (
 	<BracketConnector contentClassName="mt-5 pl-2 pr-4 text-sm text-content-secondary">
 		<div className="flex items-center">
 			<LoaderIcon className="size-icon-xs text-content-secondary" />
@@ -196,58 +219,62 @@ const ThinkingBlock: FC<ThinkingBlockProps> = ({ text }) => (
 	</BracketConnector>
 );
 
-interface ToolCallBlockProps {
+type ToolCallBlockProps = {
 	tool: string;
 	serverURL: string;
 	input: string;
-	inputTokens: number;
-	outputTokens: number;
 	timestamp: Date;
-	tokenUsageMetadata?: Record<string, unknown>;
 	expandedByDefault?: boolean;
 	/** The active query, used to bold matches in the tool name and input. */
 	highlight: string;
-}
+	/** 1-based number among the loop's tool calls, which names the toggle. */
+	number: number;
+};
 
-const ToolCallBlock: FC<ToolCallBlockProps> = ({
+const ToolCallBlock: React.FC<ToolCallBlockProps> = ({
 	tool,
 	serverURL,
 	input,
-	inputTokens,
-	outputTokens,
 	timestamp,
-	tokenUsageMetadata,
 	expandedByDefault = false,
 	highlight,
+	number,
 }) => {
 	// Only user toggles are stored, so a later search match still reveals it.
 	const [userToggled, setUserToggled] = useState<boolean | null>(null);
 	const isOpen = userToggled ?? expandedByDefault;
+	const panelId = useId();
 
 	return (
-		<BracketConnector contentClassName="mt-2 mr-4 border border-solid rounded-md overflow-x-auto">
+		<BracketConnector contentClassName="mt-2 mr-4 border border-border-control rounded-md overflow-x-auto">
 			<div className="flex items-center">
 				<CollapseButton
 					isOpen={isOpen}
+					heading="h4"
+					panelId={panelId}
+					accessibleNameSuffix={String(number)}
 					onClick={() => setUserToggled((prev) => !(prev ?? expandedByDefault))}
 				>
 					<span className="text-sm font-normal">Tool call</span>
-					<Badge size="xs" className="font-mono ml-1">
+					<Badge size="sm" className="font-mono ml-1">
 						<HighlightText text={tool} highlight={highlight} />
 					</Badge>
 				</CollapseButton>
 			</div>
 			{isOpen && (
-				<>
+				<div id={panelId}>
 					<ToolCallTable
 						className="mt-2 ml-5 mr-4 lg:w-1/2 overflow-x-auto"
 						timestamp={timestamp}
 						serverURL={serverURL}
-						inputTokens={inputTokens}
-						outputTokens={outputTokens}
-						tokenUsageMetadata={tokenUsageMetadata}
 					/>
-					<pre className="flex gap-4 bg-surface-secondary rounded-md m-4 p-4 text-sm font-mono text-content-primary overflow-x-auto m-0">
+					<pre
+						// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users scroll long input from here.
+						tabIndex={0}
+						role="region"
+						aria-label={`${tool} input`}
+						className="flex gap-4 bg-surface-secondary rounded-md m-4 p-4 text-sm font-mono text-content-primary overflow-x-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+					>
 						<span>
 							<HighlightText text={tool} highlight={highlight} />
 						</span>
@@ -255,13 +282,13 @@ const ToolCallBlock: FC<ToolCallBlockProps> = ({
 							<JsonPrettyPrinter input={input} />
 						</span>
 					</pre>
-				</>
+				</div>
 			)}
 		</BracketConnector>
 	);
 };
 
-interface AgenticActionItemProps {
+type AgenticActionItemProps = {
 	action: AIBridgeAgenticAction;
 	/**
 	 * When set with entries, only these tool calls render, and they start
@@ -272,12 +299,15 @@ interface AgenticActionItemProps {
 	matchedToolCallIds?: Set<string>;
 	/** The active query, used to bold matches in the tool calls. */
 	highlight: string;
-}
+	/** Each tool call's 1-based number in the whole loop, by ID. */
+	toolCallNumbers: Map<string, number>;
+};
 
-const AgenticActionItem: FC<AgenticActionItemProps> = ({
+const AgenticActionItem: React.FC<AgenticActionItemProps> = ({
 	action,
 	matchedToolCallIds,
 	highlight,
+	toolCallNumbers,
 }) => {
 	const visibleToolCalls = matchedToolCallIds?.size
 		? action.tool_calls.filter((tool_call) =>
@@ -299,19 +329,17 @@ const AgenticActionItem: FC<AgenticActionItemProps> = ({
 					tool={tool_call.tool}
 					serverURL={tool_call.server_url}
 					input={tool_call.input}
-					inputTokens={action.token_usage.input_tokens}
-					outputTokens={action.token_usage.output_tokens}
-					tokenUsageMetadata={tool_call.metadata}
 					timestamp={new Date(tool_call.created_at)}
 					expandedByDefault={(matchedToolCallIds?.size ?? 0) > 0}
 					highlight={highlight}
+					number={toolCallNumbers.get(tool_call.id) ?? 0}
 				/>
 			))}
 		</>
 	);
 };
 
-interface ThreadItemProps {
+type ThreadItemProps = {
 	thread: AIBridgeThread;
 	initiator: MinimalUser;
 	/**
@@ -329,9 +357,9 @@ interface ThreadItemProps {
 	matchedToolCallIds?: Set<string>;
 	/** The active query, used to bold matching prompt and tool text. */
 	highlight: string;
-}
+};
 
-const ThreadItem: FC<ThreadItemProps> = ({
+const ThreadItem: React.FC<ThreadItemProps> = ({
 	thread,
 	initiator,
 	searchPromptMatch,
@@ -342,6 +370,7 @@ const ThreadItem: FC<ThreadItemProps> = ({
 	// Only user toggles are stored, so the loop follows the search.
 	const [userToggled, setUserToggled] = useState<boolean | null>(null);
 	const agenticLoopOpen = userToggled ?? searchToolMatch;
+	const agenticLoopPanelId = useId();
 
 	const toggleAgenticLoop = () =>
 		setUserToggled((prev) => !(prev ?? searchToolMatch));
@@ -356,55 +385,44 @@ const ThreadItem: FC<ThreadItemProps> = ({
 		(count, action) => count + action.tool_calls.length,
 		0,
 	);
+	const toolCallNumbers = new Map(
+		thread.agentic_actions
+			.flatMap((action) => action.tool_calls)
+			.map((toolCall, i) => [toolCall.id, i + 1] as const),
+	);
 
 	return (
-		<>
-			<div className="border border-solid rounded-md flex flex-col items-start w-full lg:w-auto lg:flex-row gap-6 p-2">
-				{/* left column: avatar and username */}
-				<div className="flex flex-row items-center gap-1">
-					<Avatar
-						src={initiator.avatar_url}
-						fallback={initiator.name ?? initiator.username}
-						size="sm"
-						className="shrink-0"
-					/>
-					<span className="text-sm text-content-secondary font-normal py-1">
-						{initiator.username}
-					</span>
-				</div>
-
-				{/* center column: prompt */}
+		<li>
+			<div className="border border-border-control rounded-md flex flex-col items-start w-full lg:w-auto lg:flex-row gap-6 p-2">
 				<div className="flex flex-col gap-1 mb-2 min-w-0 flex-1 w-full">
 					{thread.prompt && (
 						<>
 							<div className="text-sm text-content-secondary font-normal my-1 flex items-center gap-1">
 								Prompt
-								<TooltipProvider>
-									<Tooltip>
-										<TooltipTrigger asChild>
-											<InfoIcon className="size-icon-xs p-0.5 text-content-secondary" />
-										</TooltipTrigger>
-										<TooltipContent
-											className="max-w-96 text-sm font-normal"
-											align="start"
-											side="top"
+								<Tooltip interactive>
+									<TooltipTrigger aria-label="About prompt attribution">
+										<InfoIcon className="size-icon-xs p-0.5 text-content-secondary" />
+									</TooltipTrigger>
+									<TooltipContent
+										className="max-w-[min(24rem,var(--radix-popper-available-width))] text-sm font-normal"
+										align="start"
+										side="top"
+									>
+										<p className="text-content-secondary m-0 mb-1">
+											Prompt origin cannot be reliably determined. This may have
+											been authored by a human or generated by an agent.{" "}
+										</p>
+										<Link
+											href={docs(
+												"/ai-governance/capture/ai-sessions#human-vs-agent-attribution",
+											)}
+											target="_blank"
+											className="text-sm"
 										>
-											<p className="text-content-secondary m-0 mb-1">
-												Prompt origin cannot be reliably determined. This may
-												have been authored by a human or generated by an agent.{" "}
-											</p>
-											<Link
-												href={docs(
-													"/ai-coder/ai-gateway/audit#human-vs-agent-attribution",
-												)}
-												target="_blank"
-												className="text-sm"
-											>
-												Learn about human vs. agent attribution
-											</Link>
-										</TooltipContent>
-									</Tooltip>
-								</TooltipProvider>
+											Learn about human vs. agent attribution
+										</Link>
+									</TooltipContent>
+								</Tooltip>
 							</div>
 							<ExpandableText
 								maxHeight={200}
@@ -416,27 +434,49 @@ const ThreadItem: FC<ThreadItemProps> = ({
 						</>
 					)}
 				</div>
-				{/* right column: details */}
-				<PromptTable
-					className="lg:max-w-64 shrink-0 w-full lg:w-auto"
-					timestamp={new Date(thread.started_at)}
-					model={thread.model}
-					inputTokens={thread.token_usage.input_tokens}
-					outputTokens={thread.token_usage.output_tokens}
-					tokenUsageMetadata={thread.token_usage.metadata}
-				/>
+				<div className="flex flex-col gap-1 lg:max-w-64 min-w-0 shrink-0 w-full lg:w-auto">
+					<div className="flex items-center gap-1">
+						<Avatar
+							src={initiator.avatar_url}
+							fallback={initiator.name ?? initiator.username}
+							size="sm"
+							className="shrink-0"
+						/>
+						<span className="min-w-0 break-all text-sm text-content-secondary font-normal py-1">
+							{initiator.username}
+						</span>
+					</div>
+					<PromptTable
+						timestamp={new Date(thread.started_at)}
+						model={thread.model}
+						pricedModel={thread.priced_model}
+						inputTokens={thread.token_usage.input_tokens}
+						outputTokens={thread.token_usage.output_tokens}
+						cacheReadTokens={thread.token_usage.cache_read_input_tokens}
+						cacheWriteTokens={thread.token_usage.cache_write_input_tokens}
+						costMicros={thread.token_usage.cost_micros}
+						hasUnpricedUsage={thread.token_usage.has_unpriced_usage}
+						tokenUsageMetadata={thread.token_usage.metadata}
+					/>
+				</div>
 			</div>
 
 			{hasAgenticLoop ? (
 				<BracketConnector
 					firstRowHeight="60px"
-					contentClassName="border border-dashed rounded-md my-4"
+					contentClassName="border border-dashed border-border-control rounded-md my-4"
 				>
 					{/* Agentic loop */}
 					<div className="flex flex-col lg:flex-row lg:items-center justify-between">
 						<div>
 							<CollapseButton
 								isOpen={agenticLoopOpen}
+								heading="h3"
+								panelId={agenticLoopPanelId}
+								accessibleNameSuffix={
+									thread.prompt &&
+									`for prompt: ${clampContent(thread.prompt, TOGGLE_CONTEXT_MAX_CHARS)}`
+								}
 								onClick={toggleAgenticLoop}
 							>
 								<span className="text-sm font-normal">Agentic loop</span>
@@ -453,9 +493,9 @@ const ThreadItem: FC<ThreadItemProps> = ({
 					</div>
 
 					{agenticLoopOpen && (
-						<>
+						<div id={agenticLoopPanelId}>
 							{/* the little top rounded line above the thinking block */}
-							<div className="border-0 border-t border-r border-solid rounded-tr-lg w-[calc(1rem+1px)] h-[20px]">
+							<div className="border-t border-r border-border-control rounded-tr-lg w-4.25 h-5">
 								{/* we need the 1px extra to line up with the left border on the other lines */}
 							</div>
 
@@ -466,31 +506,32 @@ const ThreadItem: FC<ThreadItemProps> = ({
 									action={action}
 									matchedToolCallIds={matchedToolCallIds}
 									highlight={highlight}
+									toolCallNumbers={toolCallNumbers}
 								/>
 							))}
 
 							{/* Agentic loop completed */}
 							<BracketConnector contentClassName="py-4 -my-px" hideBottomLine>
-								<div className="flex flex-row items-center ml-2">
+								<div className="flex items-center ml-2">
 									<StatusIndicatorDot variant="success" />
 									<span className="text-content-success font-normal ml-2 text-sm py-1">
 										Agentic loop completed
 									</span>
 								</div>
 							</BracketConnector>
-						</>
+						</div>
 					)}
 				</BracketConnector>
 			) : (
 				// Spacer to create visual gap between threads. Hidden on the
-				// last thread via the wrapper div's :last-child selector.
+				// last thread via the list's :last-child selector.
 				<div className="h-4 thread-gap" />
 			)}
-		</>
+		</li>
 	);
 };
 
-interface SessionTimelineProps {
+type SessionTimelineProps = {
 	initiator: MinimalUser;
 	threads: readonly AIBridgeThread[];
 	/**
@@ -507,9 +548,9 @@ interface SessionTimelineProps {
 	hasNextPage: boolean;
 	isFetchingNextPage: boolean;
 	onFetchNextPage: () => void;
-}
+};
 
-export const SessionTimeline: FC<SessionTimelineProps> = ({
+export const SessionTimeline: React.FC<SessionTimelineProps> = ({
 	initiator,
 	threads,
 	networkCallSummary,
@@ -520,6 +561,7 @@ export const SessionTimeline: FC<SessionTimelineProps> = ({
 	onFetchNextPage,
 }) => {
 	const sentinelRef = useRef<HTMLDivElement>(null);
+	const threadsHeadingId = useId();
 
 	const isSearching = searchQuery.trim() !== "";
 
@@ -584,65 +626,63 @@ export const SessionTimeline: FC<SessionTimelineProps> = ({
 				</div>
 
 				{/* row 2: vertical line */}
-				<div className="row-start-2 col-start-3 border-0 border-l border-solid">
+				<div className="row-start-2 col-start-3 border-l border-border-control">
 					{/* vertical line */}
 				</div>
 
 				{/* row 3: sized intentionally to create the visual space above the timeline border */}
-				<div className="row-start-3 col-start-3 border-0 border-l border-t border-solid h-6">
+				<div className="row-start-3 col-start-3 border-l border-t border-border-control h-6">
 					{/* vertical line */}
 				</div>
 
 				{/* row 3/4: AI Governance tooltip */}
 				<div className="row-start-3 col-start-5 row-span-2 flex items-center text-sm text-content-secondary font-normal px-2 pt-1">
 					AI Governance
-					<TooltipProvider>
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<InfoIcon className="size-icon-sm p-0.5 ml-1" />
-							</TooltipTrigger>
-							<TooltipContent
-								className="max-w-80 text-sm font-normal"
-								align="end"
-								side="top"
-							>
-								<div className="text-content-secondary mb-1">
-									Controls and logs AI tooling so AI use stays secure,
-									compliant, and visible.
-								</div>
-								<div>
-									<Link
-										href={docs("/ai-coder/ai-governance")}
-										target="_blank"
-										className="text-sm"
-									>
-										More about AI Governance
-									</Link>
-								</div>
-							</TooltipContent>
-						</Tooltip>
-					</TooltipProvider>
+					<Tooltip interactive>
+						<TooltipTrigger aria-label="About AI Governance">
+							<InfoIcon className="size-icon-sm p-0.5 ml-1" />
+						</TooltipTrigger>
+						<TooltipContent
+							className="max-w-[min(20rem,var(--radix-popper-available-width))] text-sm font-normal"
+							align="end"
+							side="top"
+						>
+							<div className="text-content-secondary mb-1">
+								Controls and logs AI tooling so AI use stays secure, compliant,
+								and visible.
+							</div>
+							<div>
+								<Link
+									href={docs("/ai-governance")}
+									target="_blank"
+									className="text-sm"
+								>
+									More about AI Governance
+								</Link>
+							</div>
+						</TooltipContent>
+					</Tooltip>
 				</div>
 
 				{/* row 4:  */}
-				<div className="row-start-4 col-start-1 border-0 border-l border-t border-dashed border-surface-green rounded-tl-lg size-4">
+				<div className="row-start-4 col-start-1 border-l border-t border-dashed border-surface-green rounded-tl-lg size-4">
 					{/* top left rounded corner */}
 				</div>
-				<div className="row-start-4 col-start-2 border-0 border-t border-dashed border-surface-green">
+				<div className="row-start-4 col-start-2 border-t border-dashed border-surface-green">
 					{/* horizontal border */}
 				</div>
-				<div className="row-start-4 col-start-3 border-0 border-l border-solid">
+				<div className="row-start-4 col-start-3 border-l border-border-control">
 					{/* vertical line */}
 				</div>
-				<div className="row-start-4 col-start-4 border-0 border-t border-dashed border-surface-green">
+				<div className="row-start-4 col-start-4 border-t border-dashed border-surface-green">
 					{/* horizontal border */}
 				</div>
-				<div className="row-start-4 col-start-6 border-0 border-r border-t border-dashed border-surface-green rounded-tr-lg size-4">
+				<div className="row-start-4 col-start-6 border-r border-t border-dashed border-surface-green rounded-tr-lg size-4">
 					{/* top right rounded corner */}
 				</div>
 
 				{/* row 5: threads */}
-				<div className="row-start-5 col-start-1 border-0 border-l border-dashed border-surface-green">
+				<div className="row-start-5 col-start-1 border-l border-dashed border-surface-green">
 					{/* left vertical line */}
 				</div>
 				<div className="row-start-5 col-start-2 col-span-4">
@@ -659,8 +699,15 @@ export const SessionTimeline: FC<SessionTimelineProps> = ({
 							/>
 						</div>
 					)}
-					{/* threads */}
-					<div className="[&>.thread-gap:last-child]:hidden">
+					{/* Gives the loop and tool call headings a parent section in the
+					    page outline. */}
+					<h2 id={threadsHeadingId} className="sr-only">
+						Threads
+					</h2>
+					<ol
+						aria-labelledby={threadsHeadingId}
+						className="list-none m-0 p-0 [&>li:last-child>.thread-gap]:hidden"
+					>
 						{threadItems.map(({ thread, classification }) => (
 							<ThreadItem
 								key={thread.id}
@@ -672,7 +719,7 @@ export const SessionTimeline: FC<SessionTimelineProps> = ({
 								highlight={searchQuery}
 							/>
 						))}
-					</div>
+					</ol>
 					{isSearching && !hasAnyMatches ? (
 						<p
 							className="m-0 py-4 text-sm font-normal text-content-secondary"
@@ -702,24 +749,24 @@ export const SessionTimeline: FC<SessionTimelineProps> = ({
 						</div>
 					)}
 				</div>
-				<div className="row-start-5 col-start-6 border-0 border-r border-dashed border-surface-green">
+				<div className="row-start-5 col-start-6 border-r border-dashed border-surface-green">
 					{/* right vertical line */}
 				</div>
 
 				{/* row 6: more design and session end */}
-				<div className="row-start-6 col-start-1 border-0 border-l border-b border-dashed border-surface-green rounded-bl-lg size-4">
+				<div className="row-start-6 col-start-1 border-l border-b border-dashed border-surface-green rounded-bl-lg size-4">
 					{/* bottom left rounded corner */}
 				</div>
-				<div className="row-start-6 col-start-2 border-0 border-b border-dashed border-surface-green">
+				<div className="row-start-6 col-start-2 border-b border-dashed border-surface-green">
 					{/* horizontal line */}
 				</div>
-				<div className="row-start-6 col-start-3 border-0 border-l border-solid">
+				<div className="row-start-6 col-start-3 border-l border-border-control">
 					{/* vertical line */}
 				</div>
-				<div className="row-start-6 col-start-4 col-span-2 border-0 border-b border-dashed border-surface-green">
+				<div className="row-start-6 col-start-4 col-span-2 border-b border-dashed border-surface-green">
 					{/* horizontal line */}
 				</div>
-				<div className="row-start-6 col-start-6 border-0 border-r border-b border-dashed border-surface-green rounded-br-lg size-4">
+				<div className="row-start-6 col-start-6 border-r border-b border-dashed border-surface-green rounded-br-lg size-4">
 					{/* bottom right rounded corner */}
 				</div>
 
@@ -730,7 +777,7 @@ export const SessionTimeline: FC<SessionTimelineProps> = ({
 				{!hasNextPage && !isFetchingNextPage && (
 					<>
 						{/* row 7: sized intentionally to create the visual space below the timeline border */}
-						<div className="row-start-7 col-start-3 border-0 border-l border-t border-solid h-4">
+						<div className="row-start-7 col-start-3 border-l border-t border-border-control h-4">
 							{/* vertical line */}
 						</div>
 

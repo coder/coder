@@ -1,5 +1,4 @@
 import { cn } from "cn";
-import type { FC } from "react";
 import { useQuery } from "react-query";
 import { templateBuilderBases } from "#/api/queries/templateBuilder";
 import type {
@@ -15,12 +14,12 @@ import type { ConfigurationFieldDefinition } from "./ConfigurationField";
 import { defaultPlaceholder } from "./defaultPlaceholder";
 import { TemplateConfiguration } from "./TemplateConfiguration";
 
-interface BaseTemplateParametersStepProps {
+type BaseTemplateParametersStepProps = {
 	baseId: string;
 	values: Record<string, string>;
 	onChangeValues: (values: Record<string, string>) => void;
 	showErrors?: boolean;
-}
+};
 
 function detailsUrl(baseId: string): string {
 	return `https://registry.coder.com/templates/${baseId}`;
@@ -95,7 +94,7 @@ export function baseParametersComplete(
 	});
 }
 
-export const BaseTemplateParametersStep: FC<
+export const BaseTemplateParametersStep: React.FC<
 	BaseTemplateParametersStepProps
 > = ({ baseId, values, onChangeValues, showErrors = false }) => {
 	const { data } = useQuery(templateBuilderBases());
@@ -127,7 +126,7 @@ export const BaseTemplateParametersStep: FC<
 			</TemplateBuilderSubtitle>
 
 			<TemplateConfiguration
-				name={base?.name ?? "Base Template"}
+				name={base?.name ?? "Base template"}
 				description={base?.description ?? ""}
 				iconUrl={base?.icon}
 				detailsUrl={detailsUrl(baseId)}
@@ -138,13 +137,15 @@ export const BaseTemplateParametersStep: FC<
 						<MemoizedMarkdown
 							className={cn(
 								"text-xs font-normal",
-								"[&_h2]:mt-6 [&_h2]:text-base [&_h2]:font-semibold",
-								"[&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold",
+								"[&_h4]:mt-6 [&_h4]:text-base [&_h4]:font-semibold",
+								"[&_h5]:mt-2 [&_h5]:mb-1 [&_h5]:text-sm [&_h5]:font-semibold",
 								"[&_p]:mb-3 [&_p]:text-content-secondary",
 								"[&_li]:text-content-secondary",
 								"[&_a]:font-normal",
 								"[&_code]:text-[length:inherit]",
 							)}
+							// README sections start at h2; nest them under the base template's h3.
+							components={{ h2: "h4", h3: "h5" }}
 						>
 							{prerequisites}
 						</MemoizedMarkdown>

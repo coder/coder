@@ -70,6 +70,7 @@ func (r *RootCmd) scaletestCmd() *serpent.Command {
 			r.scaletestNotifications(),
 			r.scaletestSMTP(),
 			r.scaletestPrebuilds(),
+			r.scaletestAIGateway(),
 			r.scaletestBridge(),
 			r.scaletestChat(),
 			r.scaletestLLMMock(),
@@ -741,9 +742,9 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 			client.HTTPClient = &http.Client{
 				Transport: &codersdk.HeaderTransport{
 					Transport: http.DefaultTransport,
-					Header: map[string][]string{
+					Provider: codersdk.StaticHeaderProvider{Header: http.Header{
 						codersdk.BypassRatelimitHeader: {"true"},
-					},
+					}},
 				},
 			}
 
@@ -1205,7 +1206,7 @@ func (r *RootCmd) scaletestCreateWorkspaces() *serpent.Command {
 		{
 			Flag:        "connect-url",
 			Env:         "CODER_SCALETEST_CONNECT_URL",
-			Description: "URL to connect to inside the the workspace over WireGuard. " + "If not specified, no connections will be made over WireGuard.",
+			Description: "URL to connect to inside the workspace over WireGuard. " + "If not specified, no connections will be made over WireGuard.",
 			Value:       serpent.StringOf(&connectURL),
 		},
 		{
@@ -2514,7 +2515,8 @@ func createWorkspaceAppConfig(client *codersdk.Client, appHost, app string, work
 
 		c.URL = fmt.Sprintf("%s://%s", client.URL.Scheme, strings.Replace(appHost, "*", agent.Apps[i].SubdomainName, 1))
 	} else {
-		c.URL = fmt.Sprintf("%s/@%s/%s.%s/apps/%s", client.URL.String(), workspace.OwnerName, workspace.Name, agent.Name, agent.Apps[i].Slug)
+		// Dial the canonical app root so proxies need not redirect the handshake.
+		c.URL = fmt.Sprintf("%s/@%s/%s.%s/apps/%s/", client.URL.String(), workspace.OwnerName, workspace.Name, agent.Name, agent.Apps[i].Slug)
 	}
 
 	return c, nil

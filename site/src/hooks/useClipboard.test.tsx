@@ -12,7 +12,8 @@
 
 import { renderHook } from "@testing-library/react";
 import { act } from "react";
-import { toast } from "sonner";
+import { toast } from "#/components/Toaster/toast";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
 	COPY_FAILED_MESSAGE,
 	HTTP_FALLBACK_DATA_ID,
@@ -186,17 +187,9 @@ describe.each(secureContextValues)("useClipboard - secure: %j", (isSecure) => {
 		result: RenderResult,
 		textToCopy: string,
 	): Promise<void> => {
-		await act(() => result.current.copyToClipboard(textToCopy));
+		const copied = await act(() => result.current.copyToClipboard(textToCopy));
+		expect(copied).toBe(true);
 		expect(result.current.showCopiedSuccess).toBe(true);
-
-		// Because of timing trickery, any timeouts for flipping the copy status
-		// back to false will usually trigger before any test cases calling this
-		// assert function can complete. This will never be an issue in the real
-		// world, but it will kick up 'act' warnings in the console, which makes
-		// tests more annoying. Getting around that by waiting for all timeouts to
-		// wrap up, but note that the value of showCopiedSuccess will become false
-		// after runAllTimersAsync finishes
-		await act(() => vi.runAllTimersAsync());
 
 		const clipboardText = getClipboardText();
 		expect(clipboardText).toEqual(textToCopy);
@@ -208,12 +201,29 @@ describe.each(secureContextValues)("useClipboard - secure: %j", (isSecure) => {
 		await assertClipboardUpdateLifecycle(result, textToCopy);
 	});
 
-	it("Should indicate to components not to show successful copy after a set period of time", async () => {
-		const textToCopy = "cats";
-		const { result } = renderUseClipboard();
-		await assertClipboardUpdateLifecycle(result, textToCopy);
-		expect(result.current.showCopiedSuccess).toBe(false);
-	});
+	it.each([false, true])(
+		"Finishes the fallback after unmount without leaking timers (failure: %s)",
+		async (shouldFail) => {
+			const write = createDeferred<undefined>();
+			vi.spyOn(mockClipboard, "writeText").mockReturnValueOnce(write.promise);
+			const onError = vi.fn();
+			const { result, unmount } = renderUseClipboard({ onError });
+			setSimulateFailure(shouldFail);
+			const copy = result.current.copyToClipboard("cats");
+
+			unmount();
+			await act(async () => {
+				write.reject(new Error("Clipboard unavailable"));
+				await copy;
+			});
+
+			expect(getClipboardText()).toBe(shouldFail ? "" : "cats");
+			expect(onError).toHaveBeenCalledTimes(shouldFail ? 1 : 0);
+			// Flush jsdom's zero-delay select events from the fallback input.
+			act(() => vi.advanceTimersByTime(0));
+			expect(vi.getTimerCount()).toBe(0);
+		},
+	);
 
 	it("Should notify the user of an error using the provided callback", async () => {
 		const textToCopy = "birds";
@@ -221,7 +231,8 @@ describe.each(secureContextValues)("useClipboard - secure: %j", (isSecure) => {
 		const { result } = renderUseClipboard({ onError });
 
 		setSimulateFailure(true);
-		await act(() => result.current.copyToClipboard(textToCopy));
+		const copied = await act(() => result.current.copyToClipboard(textToCopy));
+		expect(copied).toBe(false);
 		expect(onError).toBeCalled();
 	});
 
@@ -324,7 +335,7 @@ describe.each(secureContextValues)("useClipboard - secure: %j", (isSecure) => {
 				act(async () => {
 					await result.current.readFromClipboard();
 				}),
-			).rejects.toThrow();
+			).rejects.toThrow("Failed to read from clipboard");
 		} else {
 			// Insecure contexts cannot read the system clipboard, so paste falls
 			// back to the last value copied within Coder.

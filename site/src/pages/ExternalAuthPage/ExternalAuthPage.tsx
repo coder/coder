@@ -1,8 +1,8 @@
 import { isAxiosError } from "axios";
-import type { FC } from "react";
 import { useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { useParams, useSearchParams } from "react-router";
+import { encodePathSegment } from "#/api/api";
 import type { ApiErrorResponse } from "#/api/errors";
 import {
 	exchangeExternalAuthDevice,
@@ -19,7 +19,7 @@ import { Welcome } from "#/components/Welcome/Welcome";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import ExternalAuthPageView from "./ExternalAuthPageView";
 
-const ExternalAuthPage: FC = () => {
+const ExternalAuthPage: React.FC = () => {
 	const { provider } = useParams() as { provider: string };
 	const [searchParams] = useSearchParams();
 	const { permissions } = useAuthenticated();
@@ -113,7 +113,7 @@ const ExternalAuthPage: FC = () => {
 						variant="outline"
 						onClick={() => {
 							// Redirect to the auth flow again. *crosses fingers*
-							location.href = `/external-auth/${provider}/callback`;
+							location.href = `/external-auth/${encodePathSegment(provider)}/callback`;
 						}}
 					>
 						Retry
@@ -121,7 +121,7 @@ const ExternalAuthPage: FC = () => {
 				</SignInLayout>
 			);
 		}
-		location.href = `/external-auth/${provider}/callback`;
+		location.href = `/external-auth/${encodePathSegment(provider)}/callback`;
 		return null;
 	}
 

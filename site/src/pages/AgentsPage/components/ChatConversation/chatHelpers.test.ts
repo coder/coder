@@ -7,6 +7,7 @@ import {
 } from "#/testHelpers/chatEntities";
 import {
 	extractContextUsageFromMessage,
+	getCompactDisabledReason,
 	getLatestContextUsage,
 	getParentChatID,
 	getWorkspaceAgent,
@@ -53,25 +54,60 @@ describe("extractContextUsageFromMessage", () => {
 		expect(result!.usedTokens).toBe(50);
 	});
 
-	it("sums all token components into usedTokens", () => {
-		const msg = {
-			...MockChatMessage,
+	it.each<{
+		shape: string;
+		usage: TypesGen.ChatMessageUsage;
+		usedTokens: number;
+	}>([
+		// Usage values recorded from real provider responses.
+		{
+			shape: "reasoning inside output",
 			usage: {
-				input_tokens: 10,
-				output_tokens: 20,
-				reasoning_tokens: 5,
-				cache_creation_tokens: 3,
-				cache_read_tokens: 2,
+				input_tokens: 110,
+				output_tokens: 334,
+				reasoning_tokens: 256,
+				cache_read_tokens: 5632,
 			},
-		};
-		const result = extractContextUsageFromMessage(msg);
-		expect(result).not.toBeNull();
-		expect(result!.usedTokens).toBe(10 + 20 + 5 + 3 + 2);
-		expect(result!.inputTokens).toBe(10);
-		expect(result!.outputTokens).toBe(20);
-		expect(result!.reasoningTokens).toBe(5);
-		expect(result!.cacheCreationTokens).toBe(3);
-		expect(result!.cacheReadTokens).toBe(2);
+			usedTokens: 110 + 334 + 5632,
+		},
+		{
+			shape: "cache creation present",
+			usage: {
+				input_tokens: 3,
+				output_tokens: 120,
+				cache_read_tokens: 7736,
+				cache_creation_tokens: 129,
+			},
+			usedTokens: 3 + 120 + 7736 + 129,
+		},
+		{
+			shape: "no cache fields",
+			usage: { input_tokens: 4220, output_tokens: 41 },
+			usedTokens: 4220 + 41,
+		},
+	])(
+		"sums input, output and cache tokens with $shape",
+		({ usage, usedTokens }) => {
+			const result = extractContextUsageFromMessage({
+				...MockChatMessage,
+				usage,
+			});
+			expect(result?.usedTokens).toBe(usedTokens);
+			expect(result?.inputTokens).toBe(usage.input_tokens);
+			expect(result?.outputTokens).toBe(usage.output_tokens);
+			expect(result?.reasoningTokens).toBe(usage.reasoning_tokens);
+			expect(result?.cacheReadTokens).toBe(usage.cache_read_tokens);
+			expect(result?.cacheCreationTokens).toBe(usage.cache_creation_tokens);
+		},
+	);
+
+	it("does not count reasoning tokens reported alone", () => {
+		const result = extractContextUsageFromMessage({
+			...MockChatMessage,
+			usage: { reasoning_tokens: 256, context_limit: 128000 },
+		});
+		expect(result?.usedTokens).toBeUndefined();
+		expect(result?.reasoningTokens).toBe(256);
 	});
 
 	it("includes contextLimitTokens when context_limit is set", () => {
@@ -87,6 +123,90 @@ describe("extractContextUsageFromMessage", () => {
 		expect(result).not.toBeNull();
 		expect(result!.usedTokens).toBeUndefined();
 		expect(result!.contextLimitTokens).toBe(4096);
+	});
+});
+
+describe("getCompactDisabledReason", () => {
+	const mockReply: TypesGen.ChatMessage = {
+		...MockChatMessage,
+		id: 2,
+		role: "assistant",
+	};
+
+	it.each<[TypesGen.ChatStatus, string]>([
+		["paused", "Finish editing the queued message first."],
+		["requires_action", "Waiting for a tool result."],
+	])("uses the %s reason even when the chat is busy", (chatStatus, reason) => {
+		expect(
+			getCompactDisabledReason({
+				chatStatus,
+				isBusy: true,
+				messages: [mockReply],
+				hasMoreMessages: false,
+			}),
+		).toBe(reason);
+	});
+
+	it("allows compaction when a reply follows the summary", () => {
+		expect(
+			getCompactDisabledReason({
+				chatStatus: "waiting",
+				isBusy: false,
+				messages: [MockChatCompactionMessage, { ...mockReply, id: 4 }],
+				hasMoreMessages: false,
+			}),
+		).toBeUndefined();
+	});
+
+	it("does not compact across a visible context clear even with older pages", () => {
+		expect(
+			getCompactDisabledReason({
+				chatStatus: "error",
+				isBusy: false,
+				messages: [
+					mockReply,
+					{
+						...mockReply,
+						id: 3,
+						content: [{ type: "tool-call", tool_name: "chat_cleared" }],
+					},
+				],
+				hasMoreMessages: true,
+			}),
+		).toBe("No new replies to summarize.");
+	});
+
+	it.each([
+		{
+			name: "waits for the stream to confirm a pending send after the request settles",
+			messages: [
+				mockReply,
+				{ ...MockChatMessage, id: Number.MAX_SAFE_INTEGER },
+			],
+			hasMoreMessages: false,
+			reason: "Wait until the chat is idle.",
+		},
+		{
+			name: "disables compaction when the full history has no reply",
+			messages: [MockChatMessage],
+			hasMoreMessages: false,
+			reason: "No new replies to summarize.",
+		},
+		{
+			name: "allows compaction when a reply may be on an older page",
+			messages: [MockChatMessage],
+			hasMoreMessages: true,
+			reason: undefined,
+		},
+	])("$name", ({ messages, hasMoreMessages, reason }) => {
+		expect(
+			getCompactDisabledReason({
+				chatStatus: "waiting",
+				isBusy: false,
+				messages,
+				hasMoreMessages,
+			}),
+		).toBe(reason);
 	});
 });
 

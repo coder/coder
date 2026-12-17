@@ -70,7 +70,9 @@ func NewTunnel(
 	if err != nil {
 		return nil, err
 	}
-	uCtx, uCancel := context.WithCancel(ctx)
+	// The updater exists to send updates to the manager, so it stops when
+	// sending does.
+	uCtx, uCancel := context.WithCancel(s.sendCtx)
 	t := &Tunnel{
 		//nolint:govet // safe to copy the locks here because we haven't started the speaker
 		speaker:         *(s),
@@ -106,7 +108,8 @@ func (t *Tunnel) requestLoop() {
 		if req.msg.Rpc != nil && req.msg.Rpc.MsgId != 0 {
 			t.handleRPC(req)
 			if _, ok := req.msg.GetMsg().(*ManagerMessage_Stop); ok {
-				close(t.sendCh)
+				// The writer exits after the Stop response. Do not close
+				// sendCh: other goroutines may still be sending.
 				return
 			}
 			continue
@@ -529,7 +532,12 @@ func (u *updater) convertAgentsLocked(agents []*agentWithPing) []*Agent {
 		}
 		if u.conn != nil {
 			diags := u.conn.GetPeerDiagnostics(agent.ID)
-			protoAgent.LastHandshake = timestamppb.New(diags.LastWireguardHandshake)
+			// Clients read an unset timestamp as no handshake yet. The zero
+			// time would encode as year 1, which the Windows client shows as
+			// connecting.
+			if !diags.LastWireguardHandshake.IsZero() {
+				protoAgent.LastHandshake = timestamppb.New(diags.LastWireguardHandshake)
+			}
 		}
 		out = append(out, protoAgent)
 	}
@@ -557,6 +565,8 @@ func (u *updater) stop() error {
 		return nil
 	}
 	err := u.conn.Close()
+	// Cancel after closing so logs the conn emits while closing reach the
+	// manager.
 	u.cancel()
 	u.conn = nil
 	return err
