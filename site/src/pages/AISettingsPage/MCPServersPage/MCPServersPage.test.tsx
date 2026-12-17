@@ -168,17 +168,17 @@ describe("MCPServersPage", () => {
 			screen.getByRole("combobox", { name: /authentication method/i }),
 		);
 		await screen.findByRole("listbox");
-		expect(
-			screen.queryByRole("option", { name: "User OIDC identity" }),
-		).toBeNull();
-		await user.keyboard("{Escape}");
+		await user.keyboard("User OIDC{Enter}");
 		await user.type(screen.getByLabelText(/display name/i), " v2");
 		await user.click(screen.getByRole("button", { name: "Update server" }));
 		await waitFor(() =>
 			expect(updateServer).toHaveBeenCalledWith(
 				MockOrganization2.id,
 				MockOrganization2MCPServer.id,
-				expect.objectContaining({ display_name: "GitHub v2" }),
+				expect.objectContaining({
+					display_name: "GitHub v2",
+					auth_type: "none",
+				}),
 			),
 		);
 	});

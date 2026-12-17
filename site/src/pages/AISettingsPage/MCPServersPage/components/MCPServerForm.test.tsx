@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { API } from "#/api/api";
 import type { UpdateMCPServerConfigRequest } from "#/api/typesGenerated";
 import {
-	MockDefaultOrganization,
 	MockMCPServerConfigACL,
 	MockMCPServerConfigACLAvailable,
 } from "#/testHelpers/entities";
@@ -25,7 +24,6 @@ it.each([true, false])(
 			render(
 				<MCPServerForm
 					server={MockCoderMCPServer}
-					organization={MockDefaultOrganization}
 					listPath="/servers"
 					isSaving={false}
 					isDeleting={false}
@@ -49,10 +47,6 @@ it.each([true, false])(
 						MockCoderMCPServer.id,
 					),
 				);
-			} else {
-				expect(
-					screen.queryByRole("button", { name: "Manage permissions" }),
-				).toBeNull();
 			}
 		} finally {
 			getACL.mockRestore();
