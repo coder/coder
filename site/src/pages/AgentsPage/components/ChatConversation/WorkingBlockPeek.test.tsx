@@ -12,6 +12,7 @@ import {
 import type { TimelineRow } from "./timelineRows";
 import type { MergedTool } from "./types";
 import {
+	getPeekAdvance,
 	getPeekRows,
 	type PeekRow,
 	WorkingBlockPeek,
@@ -83,6 +84,38 @@ describe("getPeekRows", () => {
 		);
 
 		expect(rows).toBeUndefined();
+	});
+});
+
+// Space-separated step ids, oldest first; T is Thinking.
+const mockPeek = (ids: string): PeekRow[] =>
+	ids
+		.split(" ")
+		.filter(Boolean)
+		.map((id) =>
+			id === "T" ? { type: "thinking", key: "live-activity" } : mockStep(id),
+		);
+
+describe("getPeekAdvance", () => {
+	it.each([
+		["the first row arrives", "", "a", 0],
+		["a second row arrives", "a", "a b", 0],
+		["a third row arrives", "a b", "a b c", 0],
+		["two rows arrive after two", "a b", "a b c d", 1],
+		["two rows arrive after three", "a b c", "a b c d e", 2],
+		["a row arrives above Thinking", "a b T", "a b c T", 1],
+		["a row replaces Thinking", "a b c T", "a b c d", 0],
+		["Thinking leaves", "a b c T", "a b c", 0],
+		["two rows merge", "a b c d e f g h", "a b c d e fg h", 0],
+		["two rows merge as one arrives", "a b c d e f g h", "a b c d e fg h i", 1],
+		["a row resolves to nothing", "a b c d e", "a b d e", 0],
+		["older rows load", "c d e", "a b c d e", 0],
+		["older rows load above Thinking", "c d T", "a b c d T", 0],
+		["an older row loads under three", "b", "a b", 0],
+		["the rows stay", "a b c d", "a b c d", 0],
+		["no row stays", "a b T", "c d T", 0],
+	])("%s: %j to %j advances %i", (_, previous, next, advance) => {
+		expect(getPeekAdvance(mockPeek(previous), mockPeek(next))).toBe(advance);
 	});
 });
 

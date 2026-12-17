@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useState } from "react";
 import { useQuery } from "react-query";
 import { preferenceSettings } from "#/api/queries/users";
 import { ToolCall } from "../ChatElements/tools/ToolCall";
@@ -106,19 +107,55 @@ export const getPeekRows = (
 export const getVisiblePeekRows = (rows: readonly PeekRow[]) =>
 	Math.min(rows.length, VISIBLE_ROWS);
 
+const slotOf = (index: number, count: number) =>
+	index - Math.max(0, count - VISIBLE_ROWS);
+
+/**
+ * How many slots the peek's rows moved up between two renders: how far the
+ * newest step present in both moved up. Thinking does not count, since it
+ * stays the last row as steps arrive above it. Zero when no step stays, and
+ * never negative, so merges, prepends and rows that leave snap into place.
+ */
+export const getPeekAdvance = (
+	previous: readonly PeekRow[],
+	next: readonly PeekRow[],
+): number => {
+	const nextIndexes = new Map(next.map((row, index) => [row.key, index]));
+	for (let index = previous.length - 1; index >= 0; index--) {
+		const row = previous[index];
+		const nextIndex = nextIndexes.get(row.key);
+		if (row.type === "step" && nextIndex !== undefined) {
+			return Math.max(
+				0,
+				slotOf(index, previous.length) - slotOf(nextIndex, next.length),
+			);
+		}
+	}
+	return 0;
+};
+
 type WorkingBlockPeekProps = {
 	rows: readonly PeekRow[];
 };
 
 /**
- * A block's newest rows, one line each, newest at the bottom. Rows sit at
- * their ordinals on one track, so rows that arrive together move as one and a
- * row that mounts lands in place. Older history that prepends rows shifts
- * every ordinal, so the track is keyed by the block's first row and remounts
- * in place.
+ * A block's newest rows, one line each, newest at the bottom. Rows are laid
+ * out in flow, so they never overlap; when rows arrive, the outer layer slides
+ * them up by the slots they advanced, and every other change snaps into
+ * place.
  */
 export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 	const preferences = useQuery(preferenceSettings()).data;
+	const [motion, setMotion] = useState({ rows, advanced: 0 });
+	if (
+		rows.length !== motion.rows.length ||
+		rows.some((row, index) => row.key !== motion.rows[index].key)
+	) {
+		setMotion({
+			rows,
+			advanced: motion.advanced + getPeekAdvance(motion.rows, rows),
+		});
+	}
 	const visibleRows = getVisiblePeekRows(rows);
 	const first = rows.length - visibleRows;
 	// The rows that slide out above stay mounted for the slide.
@@ -143,28 +180,27 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 				style={{ height }}
 			>
 				<div className="absolute top-1.5 right-0 bottom-0 left-2 border-l">
-					<ToolCall.OneLine>
-						<ul
-							key={rows[0].key}
-							aria-label="Newest steps"
-							className={cn("m-0 list-none p-0 transition-transform", MOTION)}
-							style={{
-								transform: `translateY(${spacing(-first * ROW_PITCH)})`,
-							}}
-						>
-							{rows.slice(start).map((row, index) => {
-								const ordinal = start + index;
-								return (
+					{/* The outer layer eases each advance; the inner one jumps by
+					the same amount, so the rows start where they were. */}
+					<div
+						className={cn("transition-transform", MOTION)}
+						style={{
+							transform: `translateY(${spacing(-motion.advanced * ROW_PITCH)})`,
+						}}
+					>
+						<ToolCall.OneLine>
+							<ul
+								aria-label="Newest steps"
+								className="m-0 flex list-none flex-col gap-2 p-0 pl-4"
+								style={{
+									transform: `translateY(${spacing((motion.advanced - (first - start)) * ROW_PITCH)})`,
+								}}
+							>
+								{rows.slice(start).map((row, index) => (
 									<li
 										key={row.key}
-										aria-hidden={ordinal < first || undefined}
-										className={cn(
-											"absolute top-0 right-0 left-4 h-6 transition-transform",
-											MOTION,
-										)}
-										style={{
-											transform: `translateY(${spacing(ordinal * ROW_PITCH)})`,
-										}}
+										aria-hidden={start + index < first || undefined}
+										className="h-6"
 									>
 										{row.type === "step" ? (
 											<StepRow
@@ -179,10 +215,10 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 											<LiveActivitySlot interrupting={false} />
 										)}
 									</li>
-								);
-							})}
-						</ul>
-					</ToolCall.OneLine>
+								))}
+							</ul>
+						</ToolCall.OneLine>
+					</div>
 				</div>
 			</div>
 		</div>
