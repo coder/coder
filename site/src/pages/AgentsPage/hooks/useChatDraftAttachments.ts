@@ -41,6 +41,7 @@ type DraftAttachmentView = {
 	clientId: string;
 	file: File;
 	fileId?: string;
+	storedMediaType?: string;
 	status: DraftUploadStatus;
 	error?: string;
 	draftWarning?: string;
@@ -55,6 +56,7 @@ type UploadRegistrySnapshot = {
 	chatId: string;
 	file: File;
 	fileId?: string;
+	storedMediaType?: string;
 	status: DraftUploadStatus;
 	error?: string;
 	draftWarning?: string;
@@ -71,6 +73,7 @@ type UploadRegistryEntry = {
 	generation: number;
 	status: DraftUploadStatus;
 	fileId?: string;
+	storedMediaType?: string;
 	error?: string;
 	draftWarning?: string;
 	removed: boolean;
@@ -144,6 +147,7 @@ const snapshotFromEntry = (
 	chatId: entry.chatId,
 	file: entry.file,
 	fileId: entry.fileId,
+	storedMediaType: entry.storedMediaType,
 	status: entry.status,
 	error: entry.error,
 	draftWarning: entry.draftWarning,
@@ -233,6 +237,7 @@ const persistUploadedRecord = (
 		status: "uploaded",
 		clientId: entry.clientId,
 		fileId: entry.fileId,
+		storedMediaType: entry.storedMediaType,
 		fileName: entry.file.name,
 		fileType: entry.file.type,
 		lastModified: entry.file.lastModified,
@@ -267,6 +272,7 @@ const beginUpload = (entry: UploadRegistryEntry) => {
 			}
 			entry.status = "uploaded";
 			entry.fileId = result.id;
+			entry.storedMediaType = result.media_type;
 			entry.error = undefined;
 			persistUploadedRecord(entry, generation);
 			if (isRasterImageMediaType(entry.file.type)) {
@@ -307,6 +313,8 @@ const viewsFromRestored = (
 			clientId: record.clientId,
 			file,
 			fileId,
+			storedMediaType:
+				record.status === "uploaded" ? record.storedMediaType : undefined,
 			status,
 			...computePreview(file, status, fileId),
 		};
@@ -318,6 +326,7 @@ const viewFromSnapshot = (
 	clientId: snapshot.clientId,
 	file: snapshot.file,
 	fileId: snapshot.fileId,
+	storedMediaType: snapshot.storedMediaType,
 	status: snapshot.status,
 	error: snapshot.error,
 	draftWarning: snapshot.draftWarning,
@@ -356,6 +365,7 @@ const applySnapshot = (
 			...view,
 			file: snapshot.file,
 			fileId: snapshot.fileId,
+			storedMediaType: snapshot.storedMediaType,
 			status: snapshot.status,
 			error: snapshot.error,
 			draftWarning: snapshot.draftWarning,
@@ -809,6 +819,7 @@ export function useChatDraftAttachments(
 		uploadStates.set(view.file, {
 			status: view.status,
 			fileId: view.fileId,
+			storedMediaType: view.storedMediaType,
 			error: view.error,
 			draftWarning: view.draftWarning,
 		});

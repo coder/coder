@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { API } from "#/api/api";
 import { MaxChatFileSizeBytes } from "#/api/typesGenerated";
 import type { UploadState } from "../components/AgentChatInput";
+import { asOptionalString } from "../components/ChatElements/runtimeTypeUtils";
 import {
 	getChatFileURL,
 	isRasterImageMediaType,
@@ -27,6 +28,7 @@ export const persistedAttachmentsStorageKey = "agents.persisted-attachments";
  */
 type PersistedAttachment = {
 	fileId: string;
+	storedMediaType?: string;
 	fileName: string;
 	fileType: string;
 	lastModified: number;
@@ -90,7 +92,11 @@ function restorePersistedAttachments(
 				lastModified: p.lastModified,
 			});
 			attachments.push(file);
-			uploadStates.set(file, { status: "uploaded", fileId: p.fileId });
+			uploadStates.set(file, {
+				status: "uploaded",
+				fileId: p.fileId,
+				storedMediaType: asOptionalString(p.storedMediaType),
+			});
 			if (isRasterImageMediaType(p.fileType)) {
 				previewUrls.set(file, getChatFileURL(p.fileId));
 			}
@@ -105,10 +111,16 @@ function restorePersistedAttachments(
 	}
 }
 
+type UploadWithFileId = UploadState & { fileId: string };
+
+function hasFileId(upload: UploadState): upload is UploadWithFileId {
+	return Boolean(upload.fileId);
+}
+
 function addPersistedAttachment(
 	storageKey: string,
 	file: File,
-	fileId: string,
+	upload: UploadWithFileId,
 	organizationId: string,
 ) {
 	const stored = localStorage.getItem(storageKey);
@@ -119,7 +131,8 @@ function addPersistedAttachment(
 		persisted = [];
 	}
 	persisted.push({
-		fileId,
+		fileId: upload.fileId,
+		storedMediaType: upload.storedMediaType,
 		fileName: file.name,
 		fileType: file.type,
 		lastModified: file.lastModified,
@@ -230,8 +243,8 @@ export function useFileAttachments(
 			return;
 		}
 		setUploadStates((prev) => new Map(prev).set(file, state));
-		if (persist && state.status === "uploaded" && state.fileId) {
-			addPersistedAttachment(storageKey, file, state.fileId, uploadOrgId);
+		if (persist && state.status === "uploaded" && hasFileId(state)) {
+			addPersistedAttachment(storageKey, file, state, uploadOrgId);
 		}
 	};
 
@@ -248,7 +261,6 @@ export function useFileAttachments(
 
 		const uploadOrgId = organizationId;
 		const uploadEpoch = adoptionEpochRef.current;
-		const isImage = isRasterImageMediaType(file.type);
 
 		setUploadStates((prev) => new Map(prev).set(file, { status: "uploading" }));
 		void (async () => {
@@ -257,8 +269,9 @@ export function useFileAttachments(
 				commitUploadOutcome(file, uploadOrgId, uploadEpoch, {
 					status: "uploaded",
 					fileId: result.id,
+					storedMediaType: result.media_type,
 				});
-				if (isImage) {
+				if (isRasterImageMediaType(file.type)) {
 					// Pre-warm the HTTP cache so the timeline can
 					// render the image instantly after send. Text
 					// content is already local in the composer.

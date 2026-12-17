@@ -37,6 +37,8 @@ export type ModelSelectorOption = {
 	contextLimit?: number;
 	reasoningEffortDefault?: string;
 	reasoningEfforts?: readonly string[];
+	/** Only false says that the model takes no images; unset says nothing. */
+	imageInput?: boolean;
 };
 
 type ModelSelectorProps = {

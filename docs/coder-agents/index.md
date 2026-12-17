@@ -162,6 +162,9 @@ Any other file the provider rejects reaches the model as a short note that names
 For example, the Azure OpenAI and Google providers reject PDFs, and the Google provider rejects GIF images.
 An image also reaches a model that takes no images as that note.
 For how Coder decides whether a model takes images, refer to [General options](./models.md#general-options).
+The chat input doesn't send a message that has an image attachment while the selected model takes no images.
+To send the message, remove the image attachments or select another model.
+The chat input still saves an edit to a queued message that has an image attachment.
 
 The agent can also attach files to its messages (for example, with the `attach_file` tool).
 After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.

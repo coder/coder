@@ -278,6 +278,7 @@ export const getModelOptionsFromModels = (
 			...(contextLimit !== undefined ? { contextLimit } : {}),
 			...(reasoningEffortDefault ? { reasoningEffortDefault } : {}),
 			...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
+			imageInput: model.image_input,
 		});
 	}
 

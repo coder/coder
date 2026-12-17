@@ -612,6 +612,38 @@ export const AttachmentsOnly: Story = {
 	})(),
 };
 
+export const ImageForModelWithoutImageInput: Story = {
+	args: (() => {
+		const file = createMockFile("screenshot.png", "image/png");
+		return {
+			modelOptions: [
+				{
+					...defaultModelOptions[0],
+					model: "gpt-oss-120b",
+					displayName: "gpt-oss-120b",
+					imageInput: false,
+				},
+			],
+			attachments: [file],
+			uploadStates: new Map<File, UploadState>([
+				[file, { status: "uploaded", fileId: "f-image" }],
+			]),
+			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
+			onAttach: fn(),
+			onRemoveAttachment: fn(),
+			initialValue: "What does this error mean?",
+		};
+	})(),
+};
+
+export const ImageForModelWithoutImageInputAndWarning: Story = {
+	args: {
+		...ImageForModelWithoutImageInput.args,
+		warning:
+			"Use caution before running this prompt. Malicious content could trick Coder Agents into attempting harmful actions or sharing your data.",
+	},
+};
+
 const LARGE_PASTE_MARKER = "__PASTE_MARKER_TEST__";
 
 const largePasteText = Array.from({ length: 12 }, (_, i) =>

@@ -271,3 +271,37 @@ describe("useFileAttachments org scoping", () => {
 		);
 	});
 });
+
+describe("useFileAttachments uploads", () => {
+	beforeEach(() => {
+		localStorage.clear();
+	});
+
+	it("keeps the media type the server stored through a restore", async () => {
+		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
+			id: "file-typed",
+			media_type: "image/png",
+		});
+		const { result, unmount } = renderAttachments({ orgId: "org-a" });
+		await waitFor(() => {
+			expect(result.current.organizationAdopted).toBe(true);
+		});
+		const file = new File(["png"], "screenshot");
+		act(() => {
+			result.current.startUpload(file);
+		});
+		await waitFor(() => {
+			expect(result.current.uploadStates.get(file)?.storedMediaType).toBe(
+				"image/png",
+			);
+		});
+		unmount();
+
+		const restored = renderAttachments({ orgId: "org-a" });
+		await waitFor(() => {
+			expect([...restored.result.current.uploadStates.values()]).toMatchObject([
+				{ fileId: "file-typed", storedMediaType: "image/png" },
+			]);
+		});
+	});
+});
