@@ -1097,12 +1097,6 @@ const WebSearchRenderer: React.FC<ToolRendererProps> = (props) =>
 		<GenericToolRenderer {...props} />
 	);
 
-const OpenPreviewRenderer: React.FC<ToolRendererProps> = (props) => (
-	<ToolCall.PolicyBadge>
-		<OpenPreviewTool {...props} />
-	</ToolCall.PolicyBadge>
-);
-
 // ---------------------------------------------------------------------------
 // Renderer lookup map for tool names and specialized renderers.
 // ---------------------------------------------------------------------------
@@ -1140,7 +1134,7 @@ export const toolRenderers: Record<string, React.FC<ToolRendererProps>> = {
 	advisor: AdvisorRenderer,
 	computer: ComputerRenderer,
 	web_search: WebSearchRenderer,
-	open_preview: OpenPreviewRenderer,
+	open_preview: OpenPreviewTool,
 };
 
 // Exported so tests can assert cross-cutting affordances across every
