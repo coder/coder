@@ -118,9 +118,9 @@ const StoryChatPageInput: React.FC<{
 			onDeleteQueuedMessage={fn()}
 			onPromoteQueuedMessage={fn()}
 			onInterrupt={onInterrupt ?? fn()}
-			onCompact={fn()}
+			compaction={{ onCompact: fn(), isButtonPending: false }}
 			isInputDisabled={false}
-			isSendPending={false}
+			isSubmissionPending={false}
 			isInterruptPending={false}
 			hasModelOptions
 			selectedModel="model-config-1"
@@ -599,9 +599,9 @@ const CompactionChatPageInput: React.FC = () => {
 				onDeleteQueuedMessage={fn()}
 				onPromoteQueuedMessage={fn()}
 				onInterrupt={fn()}
-				onCompact={fn()}
+				compaction={{ onCompact: fn(), isButtonPending: false }}
 				isInputDisabled={false}
-				isSendPending={false}
+				isSubmissionPending={false}
 				isInterruptPending={false}
 				hasModelOptions={false}
 				selectedModel={MockChat.last_model_config_id}

@@ -161,7 +161,7 @@ describe("getCompactDisabledReason", () => {
 	it("does not compact across a visible context clear even with older pages", () => {
 		expect(
 			getCompactDisabledReason({
-				chatStatus: "waiting",
+				chatStatus: "error",
 				isBusy: false,
 				messages: [
 					mockReply,
@@ -173,7 +173,7 @@ describe("getCompactDisabledReason", () => {
 				],
 				hasMoreMessages: true,
 			}),
-		).toBe("Nothing to compact yet.");
+		).toBe("No new replies to summarize.");
 	});
 
 	it.each([
@@ -190,7 +190,7 @@ describe("getCompactDisabledReason", () => {
 			name: "disables compaction when the full history has no reply",
 			messages: [MockChatMessage],
 			hasMoreMessages: false,
-			reason: "Nothing to compact yet.",
+			reason: "No new replies to summarize.",
 		},
 		{
 			name: "allows compaction when a reply may be on an older page",

@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "react-query";
+import {
+	mutationOptions,
+	type QueryClient,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
 import { useOutletContext, useParams } from "react-router";
 import type { UrlTransform } from "streamdown";
 import { getErrorMessage, getErrorStatus, isApiError } from "#/api/errors";
@@ -63,6 +69,7 @@ import {
 } from "../components/ChatConversation/chatError";
 import { getWorkspaceAgent } from "../components/ChatConversation/chatHelpers";
 import {
+	type ChatStore,
 	selectChatStatus,
 	selectHasMoreMessages,
 	selectMessagesByID,
@@ -131,6 +138,28 @@ const reportQueuedEditError = async (
 		);
 		throw error;
 	}
+};
+
+const chatCompactionOptions = (
+	queryClient: QueryClient,
+	chatId: string,
+	store: ChatStore,
+) => {
+	const options = compactChat(queryClient, chatId);
+	return mutationOptions({
+		...options,
+		onMutate: (_source: "button" | "command") =>
+			store.getSnapshot().clientError,
+		onSuccess: (_chat, _source, previousError) => {
+			options.onSuccess();
+			// A different request may have failed while compaction was in flight.
+			if (store.getSnapshot().clientError === previousError) {
+				store.clearClientError();
+			}
+		},
+		onError: (error) =>
+			toast.error(getErrorMessage(error, "Failed to compact chat.")),
+	});
 };
 
 const AgentChatPage: React.FC = () => {
@@ -403,20 +432,12 @@ const AgentChatPage: React.FC = () => {
 		clearChatErrorReason,
 		aiGatewayDisabled,
 	});
-	const compactMutationOptions = compactChat(queryClient, agentId);
-	const compactMutation = useMutation({
-		...compactMutationOptions,
-		onMutate: () => store.getSnapshot().clientError,
-		onSuccess: (_chat, _variables, previousError) => {
-			compactMutationOptions.onSuccess();
-			// A different request may have failed while compaction was in flight.
-			if (store.getSnapshot().clientError === previousError) {
-				store.clearClientError();
-			}
-		},
-		onError: (error) =>
-			toast.error(getErrorMessage(error, "Failed to compact chat.")),
-	});
+	const {
+		isPending: isCompactPending,
+		variables: compactSource,
+		mutate: requestCompact,
+		mutateAsync: requestCompactAsync,
+	} = useMutation(chatCompactionOptions(queryClient, agentId, store));
 	const liveChatStatus =
 		useChatSelector(store, selectChatStatus) ?? chat?.status ?? null;
 	const hasMoreMessages = useChatSelector(store, selectHasMoreMessages);
@@ -514,13 +535,14 @@ const AgentChatPage: React.FC = () => {
 		hasConfiguredModels,
 		hasUserFixableModelProviders,
 	});
-	const isSubmissionPending =
-		isSendPending ||
-		isEditPending ||
-		isSaveQueuedPending ||
-		isInterruptPending ||
-		compactMutation.isPending ||
-		isClearPending;
+	const isSubmissionPending = [
+		isSendPending,
+		isEditPending,
+		isSaveQueuedPending,
+		isInterruptPending,
+		isCompactPending,
+		isClearPending,
+	].some(Boolean);
 	const isChatSettingsPending =
 		isUpdateChatPlanModePending || isUpdateChatWorkspacePending;
 	const isInputDisabled =
@@ -566,7 +588,7 @@ const AgentChatPage: React.FC = () => {
 		setChatErrorReason(agentId, reason);
 	};
 
-	const onInterrupt = () => {
+	const handleInterrupt = () => {
 		if (isInterruptPending) {
 			return;
 		}
@@ -767,7 +789,7 @@ const AgentChatPage: React.FC = () => {
 				)
 			: [],
 		workspaceSkills: chatWorkspaceSkills,
-		compact: compactMutation.mutateAsync,
+		compact: () => requestCompactAsync("command"),
 		clearChatContext,
 		store,
 		agentId,
@@ -906,7 +928,13 @@ const AgentChatPage: React.FC = () => {
 					debugLoggingEnabled={debugLoggingEnabled}
 					openPreviewEnabled={experiments.includes("open-preview")}
 					gitWatcher={gitWatcher}
-					turnActions={{ onInterrupt, onCompact: compactMutation.mutate }}
+					turnActions={{
+						onInterrupt: handleInterrupt,
+						compaction: {
+							onCompact: () => requestCompact("button"),
+							isButtonPending: isCompactPending && compactSource === "button",
+						},
+					}}
 					handleDeleteQueuedMessage={handleDeleteQueuedMessage}
 					handlePromoteQueuedMessage={handlePromoteQueuedMessage}
 					handleEditQueuedMessage={handleEditQueuedMessage}

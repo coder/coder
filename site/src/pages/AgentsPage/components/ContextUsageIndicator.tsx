@@ -260,6 +260,34 @@ const ContextHarnessSection: React.FC<{
 	</ContextResourceAccordion>
 );
 
+type ContextRefreshActionProps = {
+	// Re-pin the chat to the latest workspace context when it changes or reports an error.
+	onRefreshContext?: () => void;
+	isRefreshingContext?: boolean;
+};
+
+const ContextRefreshAction: React.FC<ContextRefreshActionProps> = ({
+	onRefreshContext,
+	isRefreshingContext,
+}) => {
+	if (!onRefreshContext) {
+		return null;
+	}
+	return (
+		<ContextAlertActions>
+			<Button
+				size="xs"
+				disabled={isRefreshingContext}
+				onClick={onRefreshContext}
+				variant="outline"
+			>
+				<Spinner size="sm" loading={isRefreshingContext} />
+				Refresh context
+			</Button>
+		</ContextAlertActions>
+	);
+};
+
 type ContextCompactionActionProps = {
 	// Omit to hide Compact now. Pass compactDisabledReason with the callback to show it disabled.
 	onCompact?: () => void;
@@ -304,14 +332,19 @@ const ContextCompactionAction: React.FC<ContextCompactionActionProps> = ({
 };
 
 export const ContextUsageIndicator: React.FC<
-	ContextCompactionActionProps & {
-		usage: AgentContextUsage;
-		onRefreshContext?: () => void;
-		onManageServers?: () => void;
-		isRefreshingContext?: boolean;
-	}
-> = ({ usage, onManageServers, ...actions }) => {
-	const { onRefreshContext, isRefreshingContext, ...compactAction } = actions;
+	ContextCompactionActionProps &
+		ContextRefreshActionProps & {
+			usage: AgentContextUsage;
+			onManageServers?: () => void;
+		}
+> = ({
+	usage,
+	onManageServers,
+	onRefreshContext,
+	isRefreshingContext,
+	onCompact,
+	compactDisabledReason,
+}) => {
 	const usedTokens = hasFiniteTokenValue(usage.usedTokens)
 		? usage.usedTokens
 		: undefined;
@@ -740,24 +773,18 @@ export const ContextUsageIndicator: React.FC<
 								{hasContextError
 									? contextError
 									: "The workspace context changed since this chat was pinned."}
-								{onRefreshContext && (
-									<ContextAlertActions>
-										<Button
-											size="xs"
-											disabled={isRefreshingContext}
-											onClick={() => onRefreshContext()}
-											variant="outline"
-										>
-											<Spinner size="sm" loading={isRefreshingContext} />
-											Refresh context
-										</Button>
-									</ContextAlertActions>
-								)}
+								<ContextRefreshAction
+									onRefreshContext={onRefreshContext}
+									isRefreshingContext={isRefreshingContext}
+								/>
 							</ContextAlertDescription>
 						</ContextAlert>
 					</div>
 				)}
-				<ContextCompactionAction {...compactAction} />
+				<ContextCompactionAction
+					onCompact={onCompact}
+					compactDisabledReason={compactDisabledReason}
+				/>
 			</PopoverContent>
 		</Popover>
 	);

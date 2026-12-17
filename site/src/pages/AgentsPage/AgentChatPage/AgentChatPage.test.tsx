@@ -887,6 +887,9 @@ describe("AgentChatPage", () => {
 		await compactNow(page);
 		expect(compact).toHaveBeenCalledTimes(1);
 		await page.user.keyboard("{Escape}");
+		expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+		await page.user.click(page.composer());
+		await page.user.keyboard("{Enter}");
 
 		response.resolve(mockRunningChat);
 		await waitFor(() => expect(page.queryClient.isMutating()).toBe(0));
@@ -1009,7 +1012,12 @@ describe("AgentChatPage", () => {
 			chat_id: MockChat.id,
 			status: { status: "running" },
 		});
-		await page.user.click(screen.getByRole("button", { name: "Compact now" }));
+		const compactButton = screen.getByRole("button", { name: "Compact now" });
+		expect(compactButton.ariaDisabled).toBe("true");
+		expect(compactButton).toHaveAccessibleDescription(
+			"Wait until the chat is idle.",
+		);
+		await page.user.click(compactButton);
 		expect(compact).not.toHaveBeenCalled();
 
 		await page.publish({

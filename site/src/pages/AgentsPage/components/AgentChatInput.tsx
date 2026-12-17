@@ -140,6 +140,7 @@ type AgentChatInputProps = {
 	isDisabled: boolean;
 	isReadOnly?: boolean;
 	isLoading: boolean;
+	showSendSpinner?: boolean;
 	// Locks the editor while isLoading. Set it when the caller does not
 	// clear the composer at submit, so text typed during the request would
 	// join the sent text.
@@ -314,6 +315,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	isReadOnly = false,
 	lockWhileLoading = false,
 	isLoading,
+	showSendSpinner = isLoading,
 	inputRef,
 	initialValue,
 	initialEditorState,
@@ -1469,7 +1471,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 								canSend={canSend}
 								offersSendAfterTurn={offersSendAfterTurn}
 								isRecording={speech.isRecording}
-								isSending={isLoading && !isInterruptPending}
+								isSending={showSendSpinner && !isInterruptPending}
 								onSend={handleSubmit}
 								onSendAfterTurn={handleSubmitAfterTurn}
 								onAcceptRecording={handleAcceptRecording}

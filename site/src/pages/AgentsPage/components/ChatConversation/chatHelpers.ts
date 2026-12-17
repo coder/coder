@@ -93,16 +93,17 @@ export const getCompactDisabledReason = ({
 	) {
 		return "Wait until the chat is idle.";
 	}
+	const noReplies = "No new replies to summarize.";
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const message = messages[i];
 		if (findContextBoundary(message)) {
-			return "Nothing to compact yet.";
+			return noReplies;
 		}
 		if (message.role === "assistant") {
 			return undefined;
 		}
 	}
-	return hasMoreMessages ? undefined : "Nothing to compact yet.";
+	return hasMoreMessages ? undefined : noReplies;
 };
 
 export const getLatestContextUsage = (

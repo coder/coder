@@ -147,9 +147,9 @@ const renderChatPageInput = (
 				onDeleteQueuedMessage={vi.fn()}
 				onPromoteQueuedMessage={vi.fn()}
 				onInterrupt={vi.fn()}
-				onCompact={vi.fn()}
+				compaction={{ onCompact: vi.fn(), isButtonPending: false }}
 				isInputDisabled={false}
-				isSendPending={false}
+				isSubmissionPending={false}
 				isInterruptPending={false}
 				hasModelOptions
 				selectedModel="model-config-1"

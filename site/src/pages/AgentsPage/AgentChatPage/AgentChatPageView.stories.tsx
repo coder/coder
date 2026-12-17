@@ -198,7 +198,10 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 		debugLoggingEnabled: false,
 		openPreviewEnabled: false,
 		gitWatcher: buildGitWatcher(),
-		turnActions: { onInterrupt: fn(), onCompact: fn() },
+		turnActions: {
+			onInterrupt: fn(),
+			compaction: { onCompact: fn(), isButtonPending: false },
+		},
 		handleDeleteQueuedMessage: fn(),
 		handlePromoteQueuedMessage: fn(),
 		handleEditQueuedMessage: fn(),
@@ -1306,6 +1309,20 @@ const openContextUsage: Story["play"] = async ({ canvasElement }) => {
 export const ContextUsageWhileEditingHistory: Story = {
 	...EditingMessage,
 	play: openContextUsage,
+};
+
+export const CompactNowPending: Story = {
+	render: () => (
+		<StoryAgentChatPageView
+			store={buildStoreWithMessages(editingMessages.slice(0, 2))}
+			editing={{ editorInitialValue: "Keep this draft" }}
+			isSubmissionPending
+			turnActions={{
+				onInterrupt: fn(),
+				compaction: { onCompact: fn(), isButtonPending: true },
+			}}
+		/>
+	),
 };
 
 export const ContextUsageWhileWaitingForTool: Story = {

@@ -123,26 +123,27 @@ export const ChatModelAutomaticCompactionDisabled: Story = {
 	},
 };
 
-export const AutomaticCompactionDisabledOrganizationOverrideNotLoaded: Story = {
-	args: {
-		onCompact: fn(),
-		usage: {
-			usedTokens: 64_000,
-			contextLimitTokens: 128_000,
-			compactionThreshold: {
-				percent: 100,
-				source: "user",
-				organizationOverrideNotLoaded: true,
+export const ChatModelAutomaticCompactionDisabledOrganizationOverrideNotLoaded: Story =
+	{
+		args: {
+			onCompact: fn(),
+			usage: {
+				usedTokens: 64_000,
+				contextLimitTokens: 128_000,
+				compactionThreshold: {
+					percent: 100,
+					source: "user",
+					organizationOverrideNotLoaded: true,
+				},
 			},
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /Context usage 50%/i }),
-		);
-	},
-};
+		play: async ({ canvasElement }) => {
+			const canvas = within(canvasElement);
+			await userEvent.click(
+				canvas.getByRole("button", { name: /Context usage 50%/i }),
+			);
+		},
+	};
 
 export const ChatModelCompactionBinding: Story = {
 	args: {

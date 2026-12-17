@@ -327,10 +327,13 @@ type ChatPageInputProps = {
 	onEditQueuedMessage?: (id: number) => void;
 	onEndQueuedMessageEdit?: (id: number) => Promise<void>;
 	onInterrupt: () => void;
-	onCompact: () => void;
+	compaction: {
+		onCompact: () => void;
+		isButtonPending: boolean;
+	};
 	isInputDisabled: boolean;
 	isReadOnly: boolean;
-	isSendPending: boolean;
+	isSubmissionPending: boolean;
 	isInterruptPending: boolean;
 	hasModelOptions: boolean;
 	selectedModel: string;
@@ -376,22 +379,24 @@ type ChatPageInputProps = {
 	folder?: string;
 };
 
-const useChatCompaction = ({
+const useChatCompactionProps = ({
 	chat,
 	modelCatalog,
 	store,
 	chatStatus,
-	isBusy,
+	isSubmissionPending,
+	hasStreamState,
 	isInputDisabled,
 	isEditing,
 	onCompact,
 	messages,
 }: Pick<
 	ChatPageInputProps,
-	"chat" | "modelCatalog" | "store" | "isInputDisabled" | "onCompact"
+	"chat" | "modelCatalog" | "store" | "isInputDisabled" | "isSubmissionPending"
 > & {
+	onCompact: () => void;
 	chatStatus: TypesGen.ChatStatus;
-	isBusy: boolean;
+	hasStreamState: boolean;
 	isEditing: boolean;
 	messages: readonly TypesGen.ChatMessage[];
 }) => {
@@ -417,7 +422,7 @@ const useChatCompaction = ({
 		onCompact,
 		compactDisabledReason: getCompactDisabledReason({
 			chatStatus,
-			isBusy,
+			isBusy: isSubmissionPending || hasStreamState,
 			messages,
 			hasMoreMessages,
 		}),
@@ -434,10 +439,10 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	onEditQueuedMessage,
 	onEndQueuedMessageEdit,
 	onInterrupt,
-	onCompact,
+	compaction,
 	isInputDisabled,
 	isReadOnly,
-	isSendPending,
+	isSubmissionPending,
 	isInterruptPending,
 	hasModelOptions,
 	selectedModel,
@@ -517,15 +522,16 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		promptsData?.prompts.map((prompt) => prompt.text) ?? [];
 
 	const isEditing = editingTarget !== null;
-	const { compactionThreshold, ...compactAction } = useChatCompaction({
+	const { compactionThreshold, ...compactAction } = useChatCompactionProps({
 		chat,
 		modelCatalog,
 		store,
 		chatStatus,
-		isBusy: isSendPending || hasStreamState,
+		isSubmissionPending,
+		hasStreamState,
 		isInputDisabled,
 		isEditing,
-		onCompact,
+		onCompact: compaction.onCompact,
 		messages,
 	});
 	const model = modelOptions.find((option) => option.id === selectedModel);
@@ -688,7 +694,7 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		// settles and restore it on failure. Defer cleanup until the
 		// submission resolves so a failed edit keeps its uploads and
 		// attachments for retry.
-		if (isSendPending) {
+		if (isSubmissionPending) {
 			return;
 		}
 		wasEditingRef.current = false;
@@ -696,7 +702,7 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		resetEditWorkspaceUploads();
 	}, [
 		isEditing,
-		isSendPending,
+		isSubmissionPending,
 		resetEditAttachments,
 		resetEditWorkspaceUploads,
 	]);
@@ -899,7 +905,8 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 			onCancelEdit={onCancelEdit}
 			userPromptHistory={userPromptHistory}
 			isDisabled={isInputDisabled}
-			isLoading={isSendPending}
+			isLoading={isSubmissionPending}
+			showSendSpinner={isSubmissionPending && !compaction.isButtonPending}
 			isStreaming={isStreaming}
 			onInterrupt={onInterrupt}
 			isInterruptPending={isInterruptPending || chatStatus === "interrupting"}
