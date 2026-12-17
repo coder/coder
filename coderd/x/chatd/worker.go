@@ -84,15 +84,33 @@ func (w *chatWorker) Start(ctx context.Context) error {
 	w.wakeCh = wakeCh
 
 	manager.start()
+	// Share one initial read instead of opening separate connections for
+	// acquisition, archival and automations on an empty deployment. Only
+	// the startup passes use this snapshot; subsequent wakes and ticks
+	// always check for work. On error, run all the usual startup passes.
+	startup := sync.OnceValue(func() database.GetChatWorkerStartupStateRow {
+		state, err := w.opts.Store.GetChatWorkerStartupState(workerCtx)
+		if workerCtx.Err() != nil {
+			return database.GetChatWorkerStartupStateRow{}
+		}
+		if err != nil {
+			return database.GetChatWorkerStartupStateRow{HasChats: true, HasAutomations: true}
+		}
+		return state
+	})
 	w.wg.Go(func() {
+		// Ownership hints received during the read are already queued.
+		if startup().HasChats {
+			wake(wakeCh)
+		}
 		w.acquisitionLoop(workerCtx, workerID, manager, wakeCh)
 	})
 	w.wg.Go(func() {
-		w.archiveLoop(workerCtx)
+		w.archiveLoop(workerCtx, startup())
 	})
 	if w.server.automationsEnabled != nil {
 		w.wg.Go(func() {
-			w.automationLoop(workerCtx)
+			w.automationLoop(workerCtx, startup())
 		})
 	}
 	if w.opts.CapacityMetrics != nil {
@@ -100,7 +118,6 @@ func (w *chatWorker) Start(ctx context.Context) error {
 			w.capacityMetricsLoop(workerCtx)
 		})
 	}
-	wake(wakeCh)
 	return nil
 }
 

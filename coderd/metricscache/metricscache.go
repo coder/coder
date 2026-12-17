@@ -19,7 +19,9 @@ import (
 	"github.com/coder/retry"
 )
 
-// Cache holds the template metrics.
+// Cache holds template metrics and deployment stats. The zero value
+// reports unavailable metrics and does not run any refreshers.
+//
 // The aggregation queries responsible for these values can take up to a minute
 // on large deployments. Even in small deployments, aggregation queries can
 // take a few hundred milliseconds, which would ruin page load times and
@@ -219,6 +221,9 @@ func (c *Cache) run(ctx context.Context, name string, interval time.Duration, re
 }
 
 func (c *Cache) Close() error {
+	if c.cancel == nil {
+		return nil
+	}
 	c.cancel()
 	<-c.done
 	return nil

@@ -12,6 +12,9 @@ SELECT *
 FROM chat_automation_mcp_subscriptions
 WHERE automation_id = ANY(@automation_ids::uuid[]);
 
+-- name: HasChatAutomationMCPSubscriptions :one
+SELECT EXISTS (SELECT 1 FROM chat_automation_mcp_subscriptions);
+
 -- name: ClaimDueChatAutomationMCPPolls :many
 -- Leases due active poll subscriptions of enabled automations with fewer
 -- than @max_pending undelivered inbox rows by moving next_poll_at to

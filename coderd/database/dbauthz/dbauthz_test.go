@@ -848,6 +848,11 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chat.ID).Return(rows, nil).AnyTimes()
 		check.Args(chat.ID).Asserts(chat, policy.ActionRead).Returns(rows)
 	}))
+	s.Run("GetChatWorkerStartupState", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		row := testutil.Fake(s.T(), faker, database.GetChatWorkerStartupStateRow{})
+		dbm.EXPECT().GetChatWorkerStartupState(gomock.Any()).Return(row, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceChat, policy.ActionUpdate, rbac.ResourceChatAutomation, policy.ActionRead).Returns(row)
+	}))
 	s.Run("GetChatWorkerAcquisitionCandidates", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		arg := database.GetChatWorkerAcquisitionCandidatesParams{
 			StaleSeconds: 30,
@@ -1466,6 +1471,10 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().GetChatAutomationByID(gomock.Any(), automation.ID).Return(automation, nil).AnyTimes()
 		dbm.EXPECT().UpdateChatAutomationEnabled(gomock.Any(), arg).Return(automation, nil).AnyTimes()
 		check.Args(arg).Asserts(automation, policy.ActionUpdate).Returns(automation)
+	}))
+	s.Run("HasChatAutomationMCPSubscriptions", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().HasChatAutomationMCPSubscriptions(gomock.Any()).Return(true, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceChatAutomation, policy.ActionRead).Returns(true)
 	}))
 	s.Run("ClaimDueChatAutomationMCPPolls", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.ClaimDueChatAutomationMCPPollsParams{Now: dbtime.Now()}

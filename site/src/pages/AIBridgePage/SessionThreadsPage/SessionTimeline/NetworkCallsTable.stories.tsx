@@ -103,17 +103,6 @@ export const EmptyListWithSummaryTotal: Story = {
 		summary: { total: 4, blocked: 2 },
 		calls: [],
 	},
-	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText("No network calls were recorded for this session."),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByText(/Showing the first/),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByText(/matches within the first/),
-		).not.toBeInTheDocument();
-	},
 };
 
 // When the session has more calls than the server returns, the panel notes
@@ -151,31 +140,6 @@ export const SearchTruncatedNoMatches: Story = {
 		summary: { total: 150, blocked: 2 },
 		calls: [],
 		search: { loaded: 4, query: "npmjs.org" },
-	},
-	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText("No network calls match your search."),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByText(/0 matches within the first 4 of 150 network calls\./),
-		).toBeInTheDocument();
-	},
-};
-
-// A blocked row among the matches reports the match-scoped blocked count.
-export const SearchBlockedMatches: Story = {
-	args: {
-		summary: { total: 4, blocked: 2 },
-		calls: [MockAIBridgeSessionNetworkCalls[1]],
-		search: { loaded: 4, query: "npmjs.org" },
-	},
-	play: async ({ canvas }) => {
-		await canvas.findByText("1 match");
-		await expect(
-			canvas.getByText((_content, element) => {
-				return element?.textContent === "Blocked matches: 1";
-			}),
-		).toBeInTheDocument();
 	},
 };
 

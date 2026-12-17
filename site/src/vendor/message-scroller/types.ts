@@ -117,8 +117,12 @@ type MessageScrollerContentProps = React.ComponentProps<"div"> & {
 type MessageScrollerItemProps = React.ComponentProps<"div"> & {
   // Stable row id for scrollToMessage, visibility, and prepend preservation.
   messageId?: string
-  // Marks a turn boundary that newly appended anchors and last-anchor restore use.
-  scrollAnchor?: boolean
+  // LOCAL CHANGE: transcript order for pins that can arrive out of order.
+  pinOrder?: number
+  // LOCAL CHANGE: all truthy anchors support restore.
+  // By default true and "pending" pin even from history, "follow" pins while
+  // following and "replacement" can only inherit a pending pin.
+  scrollAnchor?: boolean | "pending" | "follow" | "replacement"
 }
 
 // State passed to MessageScrollerButton's render prop.
@@ -165,7 +169,8 @@ type MessageScrollerVisibilityStore = {
 type MessageScrollerRegisterMessage = (
   messageId: string,
   element: HTMLElement | null,
-  removedElement?: HTMLElement | null
+  removedElement?: HTMLElement | null,
+  pinOrder?: number // LOCAL CHANGE
 ) => void
 
 // LOCAL CHANGE
@@ -175,11 +180,26 @@ type MessageScrollerUserLayoutIntentOptions = {
   revealEnd: boolean
 }
 
+/** LOCAL CHANGE: a pan that might scroll the viewport or a nested row. */
+type DiagonalGesture = {
+  deltaY: number
+  target: { element: HTMLElement; top: number } | null
+}
+
 // Internal context wiring the parts together. Not part of the public API.
 type MessageScrollerContextValue = {
+  anchorOffset: number // LOCAL CHANGE: scroll margin plus previous item peek.
+  onViewportFocus: (focusVisible: boolean) => void // LOCAL CHANGE
+  onViewportBlur: () => void // LOCAL CHANGE
+  onViewportScrollEnd: () => void // LOCAL CHANGE
+  diagonalGestureRef: React.RefObject<DiagonalGesture | null> // LOCAL CHANGE
   handleContentChange: () => void
   handleResize: () => void
   observeVisibility: () => void
+  // LOCAL CHANGE: finish with a messageId or undefined to cancel. With pinOrder,
+  // a request cannot rewind past a row already followed. Navigation, transcript
+  // focus, a new request or a pending prompt supersedes it.
+  preparePin: () => (messageId: string | undefined) => void
   preserveScrollOnPrependRef: React.RefObject<boolean>
   // LOCAL CHANGE
   resetBrowserScrollAnchor: () => void
@@ -194,12 +214,13 @@ type MessageScrollerContextValue = {
   setSpacerElement: (element: HTMLDivElement | null) => void
   setViewportElement: (element: HTMLDivElement | null) => void
   stateStore: MessageScrollerStore<MessageScrollerScrollable>
-  syncAfterScroll: () => void
+  syncAfterScroll: (towardEnd: boolean) => void // LOCAL CHANGE
   // LOCAL CHANGE
   syncAfterScrollbarPress: (pressScrollTop: number) => void
   unobserveVisibility: () => void
-  // LOCAL CHANGE: returns whether a sync at the end may resume following.
-  userScrollIntent: () => boolean
+  // LOCAL CHANGE: releases the hold. Returns whether to sync at the end
+  // or, for a scrollbar press, whether to catch up on release.
+  userScrollIntent: (intent: "up" | "down" | "scrollbar") => boolean
   // LOCAL CHANGE
   userLayoutIntent: (
     target: Element,
@@ -239,6 +260,7 @@ export {
 }
 
 export type {
+  DiagonalGesture, // LOCAL CHANGE
   MessageScrollerButtonDirection,
   MessageScrollerButtonProps,
   MessageScrollerButtonRenderState,

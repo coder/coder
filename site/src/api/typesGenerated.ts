@@ -3092,6 +3092,25 @@ export interface ChatDiffContents {
 	readonly branch?: string;
 	readonly pull_request_url?: string;
 	readonly diff?: string;
+	/**
+	 * ExternalAuthRequired is set when the diff cannot be fetched because
+	 * the chat owner has no usable token for the git provider, either
+	 * because the account was never linked or because the provider
+	 * rejected the stored token. The owner must authenticate.
+	 */
+	readonly external_auth_required?: ChatDiffExternalAuth;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatDiffExternalAuth identifies the external auth provider that the chat
+ * owner must authenticate with to view a chat diff.
+ */
+export interface ChatDiffExternalAuth {
+	readonly provider_id: string;
+	readonly display_name: string;
+	readonly display_icon: string;
+	readonly authenticate_url: string;
 }
 
 // From codersdk/chats.go
@@ -13437,6 +13456,15 @@ export interface Workspace {
 	 */
 	readonly is_prebuild: boolean;
 	readonly shared_with?: readonly SharedWorkspaceActor[];
+	/**
+	 * Whether the fields that need the workspace's template are populated.
+	 * It is false when the requester can't read the template, the template
+	 * is deleted, or `include_related` leaves out `template`. Most of those
+	 * fields then hold zero values, `ttl_ms` is omitted, and `outdated` is
+	 * false because it can't be determined. `template_name`,
+	 * `template_display_name`, and `template_icon` are always populated.
+	 */
+	readonly template_loaded: boolean;
 }
 
 // From codersdk/workspaces.go

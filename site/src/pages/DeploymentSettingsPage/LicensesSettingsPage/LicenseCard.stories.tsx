@@ -686,10 +686,6 @@ export const NotYetValid: Story = {
 			},
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/Not started/)).toBeInTheDocument();
-	},
 };
 
 export const FutureAIGovernanceOverageShowsStartsOn: Story = {

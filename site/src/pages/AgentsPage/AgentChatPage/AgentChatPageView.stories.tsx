@@ -897,6 +897,14 @@ const buildStoreWithMessages = (
 	return store;
 };
 
+const scrollToHistory: Story["play"] = async ({ canvasElement }) => {
+	const viewport = getViewport(within(canvasElement));
+	await settleScroller();
+	fireEvent.wheel(viewport, { deltaY: -500 });
+	scrollTo(viewport, 0);
+	await settleScroller();
+};
+
 const embeddedViewportStore = buildStoreWithMessages(
 	buildLongConversation(AGENT_ID, 40),
 );
@@ -911,6 +919,7 @@ export const EmbeddedViewport: Story = {
 		),
 	],
 	render: () => <StoryAgentChatPageView store={embeddedViewportStore} />,
+	play: scrollToHistory,
 };
 
 const overviewCardStore = buildStoreWithMessages(
@@ -1437,6 +1446,22 @@ export const UserPromptsRenderOnce: Story = {
 	},
 };
 
+/** The reader can jump to an error below the visible transcript. */
+export const ErrorBelowViewport: Story = {
+	decorators: scrollStoryDecorators,
+	render: () => (
+		<StoryAgentChatPageView
+			chat={{ status: "error" }}
+			store={buildStoreWithMessages(
+				buildLongConversation(AGENT_ID, 20),
+				"error",
+			)}
+			persistedError={{ kind: "generic", message: "Message rejected." }}
+		/>
+	),
+	play: scrollToHistory,
+};
+
 const startEdgeStore = buildStoreWithMessages(
 	buildLongConversation(AGENT_ID, 40).slice(1),
 );
@@ -1506,12 +1531,7 @@ export const ReachingTheStartLoadsEarlierMessages: Story = {
 	},
 };
 
-/**
- * Stream completion must not yank the transcript to the oldest message. The
- * live assistant row is replaced by its durable row (a remount, not an
- * in-place reconciliation), and the only anchored row is the active turn's
- * prompt, so the scroller has no unhandled historical anchor to jump to.
- */
+/** Saving a streamed reply must not jump back to the oldest message. */
 export const StreamCompletionKeepsViewportPosition: Story = {
 	parameters: { pixel: { exclude: true } },
 	decorators: scrollStoryDecorators,

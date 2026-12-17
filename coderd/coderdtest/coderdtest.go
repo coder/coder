@@ -169,9 +169,12 @@ type Options struct {
 	IncludeProvisionerDaemon bool
 	// ChatWorkerDisabled skips starting the chat daemon's background
 	// worker. Used in tests.
-	ChatWorkerDisabled          bool
-	ProvisionerDaemonVersion    string
-	ProvisionerDaemonTags       map[string]string
+	ChatWorkerDisabled       bool
+	ProvisionerDaemonVersion string
+	ProvisionerDaemonTags    map[string]string
+	// BackgroundStats starts the metrics cache and usage rolluper as in
+	// production. Setting either refresh interval also enables them.
+	BackgroundStats             bool
 	MetricsCacheRefreshInterval time.Duration
 	AgentStatsRefreshInterval   time.Duration
 	DeploymentValues            *codersdk.DeploymentValues
@@ -684,6 +687,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			BaseDERPMap:                        derpMap,
 			DERPMapUpdateFrequency:             150 * time.Millisecond,
 			CoordinatorResumeTokenProvider:     options.CoordinatorResumeTokenProvider,
+			SkipBackgroundStats:                !options.BackgroundStats && options.MetricsCacheRefreshInterval == 0 && options.AgentStatsRefreshInterval == 0,
 			MetricsCacheRefreshInterval:        options.MetricsCacheRefreshInterval,
 			AgentStatsRefreshInterval:          options.AgentStatsRefreshInterval,
 			DeploymentValues:                   options.DeploymentValues,
