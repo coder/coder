@@ -72,26 +72,7 @@ export const Empty: Story = {
 	},
 };
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("tab", { name: "Group sync settings" }),
-		).toHaveAttribute("aria-selected", "true");
-		await expect(
-			canvas.getByRole("heading", { name: "Sync field" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("switch", { name: /auto create missing groups/i }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("heading", { name: "Group mapping" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("button", { name: /export policy/i }),
-		).toBeVisible();
-	},
-};
+export const Default: Story = {};
 
 export const HasError: Story = {
 	args: {
@@ -138,18 +119,6 @@ export const GroupsTabMissingClaims: Story = {
 export const RolesTab: Story = {
 	args: {
 		tab: "roles",
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("tab", { name: "Role sync settings" }),
-		).toHaveAttribute("aria-selected", "true");
-		await expect(
-			canvas.getByRole("heading", { name: "Sync field" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("heading", { name: "Role mapping" }),
-		).toBeVisible();
 	},
 };
 

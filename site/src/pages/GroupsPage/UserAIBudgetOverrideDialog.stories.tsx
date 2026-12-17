@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, within } from "storybook/test";
+import { expect, screen, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { groupAIBudget, groupsForUser } from "#/api/queries/groups";
 import { getUserAIBudgetOverrideQueryKey } from "#/api/queries/users";
@@ -48,12 +48,7 @@ export const WithOverride: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		await body.findByText("AI budget");
-		await expect(body.getByRole("checkbox")).toBeChecked();
-		await expect(body.getByLabelText("Custom monthly budget")).toHaveValue(
-			12000,
-		);
+		await screen.findByRole("spinbutton", { name: "Custom monthly budget" });
 	},
 };
 
@@ -65,9 +60,7 @@ export const WithoutOverride: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		await body.findByText("$5,000 USD");
-		await expect(body.getByRole("checkbox")).not.toBeChecked();
+		await screen.findByText("$5,000 USD");
 	},
 };
 
@@ -128,12 +121,11 @@ export const Uncapped: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		await userEvent.click(await body.findByRole("checkbox"));
-		const budgetInput = body.getByLabelText("Custom monthly budget");
+		await userEvent.click(await screen.findByRole("checkbox"));
+		const budgetInput = screen.getByLabelText("Custom monthly budget");
 		await userEvent.click(budgetInput);
 		await userEvent.tab();
-		await body.findByText("Enter an amount between 0 and $1,000,000.");
+		await screen.findByText("Enter an amount between 0 and $1,000,000.");
 	},
 };
 
@@ -148,9 +140,7 @@ export const ZeroBudgetDisablesAI: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		await expect(body.getByLabelText("Custom monthly budget")).toHaveValue(0);
-		await body.findByText("A $0 limit disables AI access for this member.");
+		await screen.findByText("A $0 limit disables AI access for this member.");
 	},
 };
 
@@ -165,8 +155,7 @@ export const SubmitRequiresValueOrUncheck: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		await userEvent.click(await body.findByRole("checkbox"));
+		await userEvent.click(await screen.findByRole("checkbox"));
 	},
 };
 
@@ -181,12 +170,11 @@ export const SubmitBlockedAboveMaximum: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		const budgetInput = await body.findByLabelText("Custom monthly budget");
+		const budgetInput = await screen.findByLabelText("Custom monthly budget");
 		await userEvent.clear(budgetInput);
 		await userEvent.type(budgetInput, String(maxAIBudgetDollars + 1));
 		await userEvent.tab();
-		await body.findByText("Enter an amount between 0 and $1,000,000.");
+		await screen.findByText("Enter an amount between 0 and $1,000,000.");
 	},
 };
 

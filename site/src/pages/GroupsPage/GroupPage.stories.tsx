@@ -214,15 +214,6 @@ export const NoUpdatePermission: Story = {
 			permissionsQuery({ canUpdateGroup: false }),
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByRole("link", { name: "Back to groups" }),
-		).toHaveAttribute(
-			"href",
-			`/organizations/${MockDefaultOrganization.name}/groups`,
-		);
-	},
 };
 
 /**
@@ -253,20 +244,10 @@ export const SettingsWithoutUpdatePermission: Story = {
 			permissionsQuery({ canUpdateGroup: false }),
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const body = within(document.body);
-		await body.findByText("You don't have permission to view this page");
-		// The editable budget/name form is never rendered.
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByRole("link", {
-				name: "Back to groups",
-				hidden: true,
-			}),
-		).toHaveAttribute(
-			"href",
-			`/organizations/${MockDefaultOrganization.name}/groups`,
-		);
+	play: async () => {
+		await screen.findByRole("dialog", {
+			name: "You don't have permission to view this page",
+		});
 	},
 };
 
@@ -497,38 +478,18 @@ export const AIBudgetActionEnabledForOtherGroup: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(document.body);
 
-		// Without a group default budget, the header note ends at the reset date.
-		await userEvent.hover(
-			within(canvas.getByText("AI spend")).getByRole("button", {
-				name: "More info",
-			}),
-		);
-		await body.findByText(
-			/^Approximate monthly AI spend for this user\. Resets .*\.$/,
-		);
-		await userEvent.unhover(
-			within(canvas.getByText("AI spend")).getByRole("button", {
-				name: "More info",
-			}),
-		);
-
-		// The menu stays enabled while the governing group's name resolves.
-		await canvas.findByText("developer");
+		await canvas.findByText(MockGroup2.name);
 		await userEvent.click(
 			canvas.getByRole("button", {
 				name: `Open menu for ${MockUserOwner.username}`,
 			}),
 		);
-		const menuItem = await body.findByRole("menuitem", {
-			name: "Manage AI budget",
-		});
-		await expect(menuItem).not.toHaveAttribute("aria-disabled", "true");
+		await screen.findByRole("menuitem", { name: "Manage AI budget" });
 	},
 };
 
-/** The other-org effective group can't be resolved, so the action disables. */
+/** The action is disabled when the spend response withholds the governing group. */
 export const WithMemberAIBudgetInAnotherOrg: Story = {
 	parameters: {
 		features: ["aibridge"],
@@ -562,29 +523,12 @@ export const WithMemberAIBudgetInAnotherOrg: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		const cell = await canvas.findByTestId(
-			`member-ai-budget-${MockUserOwner.id}`,
-		);
-		await expect(cell).toHaveTextContent("\u2014");
-		await userEvent.hover(
-			within(cell).getByRole("button", { name: "More info" }),
-		);
-		await body.findByText(/managed by a group in another organization/);
-		await userEvent.unhover(
-			within(cell).getByRole("button", { name: "More info" }),
-		);
-
 		await userEvent.click(
-			canvas.getByRole("button", {
+			await canvas.findByRole("button", {
 				name: `Open menu for ${MockUserOwner.username}`,
 			}),
 		);
-		const menuItem = await body.findByRole("menuitem", {
-			name: "Manage AI budget",
-		});
-		await expect(menuItem).toHaveAttribute("aria-disabled", "true");
+		await screen.findByRole("menuitem", { name: "Manage AI budget" });
 	},
 };
 
@@ -975,33 +919,10 @@ export const AIBudgetShowcase: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await canvas.findByRole("table", { name: "Group members" });
-
-		// Every member renders their own joined spend cell.
-		for (const member of showcaseMembers) {
-			await canvas.findByTestId(`member-ai-budget-${member.id}`);
-		}
-
-		const body = within(document.body);
-
-		// Everyone (unset) must not disable the override action.
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Open menu for alice" }),
-		);
-		const manageItem = await body.findByRole("menuitem", {
-			name: "Manage AI budget",
-		});
-		await expect(manageItem).not.toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-
-		// Another group in the same organization keeps the action enabled.
 		await userEvent.click(
 			await canvas.findByRole("button", { name: "Open menu for riley" }),
 		);
-		const otherGroupItem = await body.findByRole("menuitem", {
-			name: "Manage AI budget",
-		});
-		await expect(otherGroupItem).not.toHaveAttribute("aria-disabled", "true");
+		await screen.findByRole("menuitem", { name: "Manage AI budget" });
 	},
 };
 

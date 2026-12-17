@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { getWorkspaceResolveAutostartQueryKey } from "#/api/queries/workspaceQuota";
 import type { Workspace } from "#/api/typesGenerated";
 import type { WorkspacePermissions } from "#/modules/workspaces/permissions";
@@ -153,7 +153,8 @@ export const StartupScriptFailed: Story = {
 
 	play: async () => {
 		await userEvent.click(screen.getByTestId("warning-notifications"));
-		await screen.findByRole("dialog");
+		const dialog = await screen.findByRole("dialog");
+		await within(dialog).findByText("A startup script has failed");
 	},
 };
 
