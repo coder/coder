@@ -243,9 +243,13 @@ runs:
         else
           make test
         fi
+        if [[ $GITHUB_JOB == test-go-pg-17 && $CLONE_TRIAL == true ]]; then
+          python3 -I .github/scripts/fastclone-report.py
+          bash .github/scripts/fastclone-pairs.sh
+        fi
 
     - name: Verify fastclone markers and report clone costs
-      if: always() && inputs.fastclone == 'true'
+      if: always() && inputs.fastclone == 'true' && github.job != 'test-go-pg-17'
       shell: bash
       env:
         NATIVE_PG: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
