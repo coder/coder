@@ -389,6 +389,9 @@ const AgentCreateAutomationPage = lazy(
 			"./pages/AgentsPage/AgentCreateAutomationPage/AgentCreateAutomationPage"
 		),
 );
+const AgentEditAutomationPage = lazy(
+	() => import("./pages/AgentsPage/AgentEditAutomationPage"),
+);
 const AgentCreatePage = lazy(
 	() => import("./pages/AgentsPage/AgentCreatePage/AgentCreatePage"),
 );
@@ -901,6 +904,10 @@ export const router = createBrowserRouter(
 					<Route
 						path="automations/new"
 						element={<AgentCreateAutomationPage />}
+					/>
+					<Route
+						path="automations/:organizationId/:automationId/edit"
+						element={<AgentEditAutomationPage />}
 					/>
 					<Route path="settings" element={<AgentSettingsLayout />}>
 						<Route index element={<AgentSettingsGeneralPage />} />

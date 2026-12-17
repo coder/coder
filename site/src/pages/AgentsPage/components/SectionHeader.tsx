@@ -1,4 +1,4 @@
-export type SectionHeaderLevel = "page" | "section";
+export type SectionHeaderLevel = "title" | "page" | "section";
 
 type SectionHeaderProps = {
 	label: React.ReactNode;
@@ -17,11 +17,13 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
 	action,
 	level = "page",
 }) => {
-	const Heading = level === "section" ? "h3" : "h2";
+	const Heading = level === "title" ? "h1" : level === "section" ? "h3" : "h2";
 	const headingClass =
-		level === "section"
-			? "m-0 text-sm font-medium text-content-primary"
-			: "m-0 text-lg font-medium text-content-primary";
+		level === "title"
+			? "m-0 text-2xl font-semibold text-content-primary"
+			: level === "section"
+				? "m-0 text-sm font-medium text-content-primary"
+				: "m-0 text-lg font-medium text-content-primary";
 	const descriptionClass =
 		level === "section"
 			? "m-0 mt-0.5 text-xs text-content-secondary"

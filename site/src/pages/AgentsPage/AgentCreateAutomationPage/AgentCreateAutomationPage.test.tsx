@@ -32,6 +32,7 @@ import {
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import AgentEditAutomationPage from "../AgentEditAutomationPage";
 import AgentCreateAutomationPage from "./AgentCreateAutomationPage";
 
 vi.mock("../components/AgentPageHeader", () => ({
@@ -73,6 +74,10 @@ const renderPage = (enabled = true) =>
 		route: "/agents/automations/new",
 		extraRoutes: [
 			{
+				path: "/agents/automations/:organizationId/:automationId/edit",
+				element: <AgentEditAutomationPage />,
+			},
+			{
 				path: "/agents/automations",
 				element: <Link to="/agents/automations/new">Create automation</Link>,
 			},
@@ -100,10 +105,10 @@ const renderPage = (enabled = true) =>
 const select = async (
 	user: ReturnType<typeof userEvent.setup>,
 	label: string,
-	option: string,
+	option: string | RegExp,
 ) => {
 	await user.click(screen.getByLabelText(new RegExp(`^${label}\\b`)));
-	if (label === "Time zone") {
+	if (label === "Time zone" && typeof option === "string") {
 		await user.click(
 			screen.getByRole("combobox", { name: "Search time zone" }),
 		);
@@ -118,12 +123,15 @@ const fillDetails = async (user: ReturnType<typeof userEvent.setup>) => {
 	await user.paste("Summarize changes.");
 };
 const chooseModel = (user: ReturnType<typeof userEvent.setup>) =>
-	select(user, "Model", "GPT-5 (OpenAI)");
+	select(user, "Model", /^GPT-5\b/);
 const submit = (user: ReturnType<typeof userEvent.setup>) =>
 	user.click(screen.getByRole("button", { name: "Create automation" }));
 
 beforeEach(() => {
 	server.use(
+		http.get(`${endpoint}/:automationId`, () =>
+			HttpResponse.json(MockNewChatAutomation),
+		),
 		http.get(modelsEndpoint, ({ params }) =>
 			HttpResponse.json<OrganizationChatModelsResponse>({
 				...mockModelCatalog,
@@ -173,7 +181,6 @@ it("creates a fully configured schedule and invalidates only its organization's 
 	await user.paste(` ${name} `);
 	await user.click(screen.getByRole("textbox", { name: /^Prompt\b/ }));
 	await user.paste("  Preserve prompt spacing.\n");
-	await user.click(screen.getByRole("switch", { name: "Enabled" }));
 	await user.clear(screen.getByRole("textbox", { name: /^Cron schedule\b/ }));
 	await user.paste("30 8 * * 1");
 	await select(user, "Time zone", "America/New_York");
@@ -187,7 +194,6 @@ it("creates a fully configured schedule and invalidates only its organization's 
 				req: {
 					name,
 					prompt: "  Preserve prompt spacing.\n",
-					enabled: false,
 					target_mode: "new_chat",
 					schedule_cron: "30 8 * * 1",
 					schedule_time_zone: "America/New_York",
@@ -208,14 +214,11 @@ it("creates a fully configured schedule and invalidates only its organization's 
 			?.isInvalidated,
 	).toBe(false);
 	await waitFor(() =>
-		expect(
-			screen.getByRole("region", { name: "Automation created" }),
-		).toHaveFocus(),
+		expect(router.state.location.pathname).toBe(
+			`/agents/automations/${MockNewChatAutomation.organization_id}/${MockNewChatAutomation.id}/edit`,
+		),
 	);
-	await user.click(screen.getByRole("link", { name: "View automations" }));
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe("/agents/automations"),
-	);
+	expect(router.state.historyAction).toBe("REPLACE");
 }, 10_000);
 
 it.each(["existing_chat", "new_chat"] as const)(
@@ -251,7 +254,6 @@ it.each(["existing_chat", "new_chat"] as const)(
 				{
 					name: "Daily report",
 					prompt: "Summarize changes.",
-					enabled: true,
 					target_mode: target,
 					schedule_cron: "0 9 * * 1-5",
 					schedule_time_zone: "UTC",
@@ -295,20 +297,16 @@ it("clears organization-scoped selections without discarding the automation draf
 			name: new RegExp(MockOrganization2.display_name),
 		}),
 	);
-	await submit(user);
-	await waitFor(() =>
-		expect(
-			screen.getByRole("button", { name: /^Existing chat\b/ }),
-		).toHaveFocus(),
-	);
+	expect(
+		screen.getByRole("button", { name: "Create automation" }),
+	).toBeDisabled();
 	expect(requests).toEqual([]);
 	await select(user, "Target mode", "Start a new chat");
-	await submit(user);
-	await waitFor(() =>
-		expect(screen.getByRole("button", { name: /^Model\b/ })).toHaveFocus(),
-	);
+	expect(
+		screen.getByRole("button", { name: "Create automation" }),
+	).toBeDisabled();
 	expect(requests).toEqual([]);
-	await select(user, "Model", "Second organization model (OpenAI)");
+	await select(user, "Model", /^Second organization model/);
 	await submit(user);
 	await waitFor(() =>
 		expect(requests).toEqual([
@@ -317,7 +315,6 @@ it("clears organization-scoped selections without discarding the automation draf
 				req: {
 					name: "Daily report",
 					prompt: "Summarize changes.",
-					enabled: true,
 					target_mode: "new_chat",
 					schedule_cron: "0 9 * * 1-5",
 					schedule_time_zone: "UTC",
@@ -360,7 +357,7 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 		).toBe("success"),
 	);
 	await chooseModel(user);
-	await select(user, "Model", "gpt-5 (OpenAI)");
+	await select(user, "Model", /^gpt-5\b/);
 	await act(() =>
 		queryClient.invalidateQueries({
 			queryKey: organizationChatModelsKey(MockDefaultOrganization.id),
@@ -372,7 +369,6 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 			{
 				name: "Daily report",
 				prompt: "Summarize changes.",
-				enabled: true,
 				target_mode: "new_chat",
 				schedule_cron: "0 9 * * 1-5",
 				schedule_time_zone: "UTC",
@@ -413,10 +409,9 @@ it.each([
 		await user.clear(screen.getByRole("textbox", { name: /^Prompt\b/ }));
 		await user.paste(prompt);
 		await chooseModel(user);
-		await submit(user);
-		await waitFor(() =>
-			expect(screen.getByRole("textbox", { name: /^Prompt\b/ })).toHaveFocus(),
-		);
+		expect(
+			screen.getByRole("button", { name: "Create automation" }),
+		).toBeDisabled();
 		expect(requests).toEqual([]);
 		await user.clear(screen.getByRole("textbox", { name: /^Prompt\b/ }));
 		await user.paste(correctedPrompt);
@@ -454,16 +449,16 @@ it("focuses validation errors and retries with the corrected draft", async () =>
 	renderPage();
 	await user.click(await screen.findByRole("textbox", { name: /^Name\b/ }));
 	await user.paste(" ");
-	await submit(user);
-	await waitFor(() =>
-		expect(screen.getByRole("textbox", { name: /^Name\b/ })).toHaveFocus(),
-	);
+	expect(
+		screen.getByRole("button", { name: "Create automation" }),
+	).toBeDisabled();
 	expect(requests).toEqual([]);
 	await user.clear(screen.getByRole("textbox", { name: /^Name\b/ }));
 	await fillDetails(user);
 	await chooseModel(user);
 	await user.clear(screen.getByRole("textbox", { name: /^Cron schedule\b/ }));
 	await user.paste("* * * * *");
+	await user.click(screen.getByText("Trigger"));
 	await submit(user);
 	await waitFor(() =>
 		expect(
@@ -500,21 +495,16 @@ it("prevents duplicate creation and navigation while a request is pending", asyn
 		);
 		await waitFor(() => expect(requests).toHaveLength(1));
 		await user.click(screen.getByRole("button", { name: "Cancel" }));
-		await user.click(screen.getByRole("link", { name: "Automations" }));
+		await user.click(screen.getByRole("link", { name: "Back to automations" }));
 		const dialog = await screen.findByRole("dialog", {
 			name: "Creating automation",
 		});
 		await user.click(within(dialog).getByRole("button", { name: "Leave" }));
 		expect(router.state.location.pathname).toBe("/agents/automations/new");
 		expect(requests).toHaveLength(1);
-		await user.click(within(dialog).getByRole("button", { name: "Stay" }));
 		response.resolve(undefined);
-		await user.click(
-			await screen.findByRole("link", { name: "View automations" }),
-		);
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/agents/automations"),
-		);
+		await screen.findByRole("switch", { name: "Enable" });
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	} finally {
 		response.resolve(undefined);
 	}
@@ -592,7 +582,6 @@ it("loads later chat pages and selects only an owned active root chat in the sel
 			{
 				name: "Daily report",
 				prompt: "Summarize changes.",
-				enabled: true,
 				target_mode: "existing_chat",
 				schedule_cron: "0 9 * * 1-5",
 				schedule_time_zone: "UTC",
@@ -626,4 +615,55 @@ it("redirects without loading resources when the experiment is off", async () =>
 	const { router } = renderPage(false);
 	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
 	expect(requested).not.toHaveBeenCalled();
+});
+
+it("opens the created automation and disables it", async () => {
+	const user = userEvent.setup();
+	const path = `/api/experimental/organizations/${MockChatAutomation.organization_id}/chats/automations/${MockChatAutomation.id}`;
+	let automation = MockChatAutomation;
+	let body: unknown;
+	server.use(
+		http.post(endpoint, () => HttpResponse.json(automation, { status: 201 })),
+		http.get(path, () => HttpResponse.json(automation)),
+		http.patch(path, async ({ request }) => {
+			body = await request.json();
+			automation = { ...automation, enabled: false };
+			return HttpResponse.json(automation);
+		}),
+	);
+	renderPage();
+	await fillDetails(user);
+	await chooseModel(user);
+	await submit(user);
+	const toggle = await screen.findByRole("switch", { name: "Enable" });
+	expect(screen.getByRole("textbox", { name: /^Name/ })).toHaveValue(
+		automation.name,
+	);
+	expect(screen.getByRole("textbox", { name: /^Prompt/ })).toHaveValue(
+		automation.prompt,
+	);
+	expect(
+		screen.getByRole("textbox", { name: /^Cron schedule/ }),
+	).toBeDisabled();
+	expect(
+		screen.getByRole("heading", { name: automation.name }),
+	).toBeInTheDocument();
+	const save = screen.getByRole("button", { name: "Save changes" });
+	expect(save).toBeDisabled();
+	await user.click(toggle);
+	expect(save).toBeEnabled();
+	await user.click(screen.getByRole("link", { name: "Back to automations" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Leave this page?",
+	});
+	await user.click(within(dialog).getByRole("button", { name: "Stay" }));
+	expect(toggle).not.toBeChecked();
+	await user.click(toggle);
+	expect(save).toBeDisabled();
+	await user.click(toggle);
+	expect(body).toBeUndefined();
+	await user.click(save);
+	await waitFor(() => expect(body).toEqual({ enabled: false }));
+	expect(save).toBeDisabled();
+	expect(toggle).not.toBeChecked();
 });

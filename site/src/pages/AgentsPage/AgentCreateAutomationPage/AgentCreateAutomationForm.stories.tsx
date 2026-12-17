@@ -52,7 +52,6 @@ const AutomationFormStory: React.FC<AutomationFormStoryProps> = ({
 			prompt:
 				"Summarize the open pull requests and highlight anything blocked.",
 			target_mode: "new_chat",
-			enabled: true,
 			schedule_cron: "0 9 * * 1-5",
 			schedule_time_zone: "UTC",
 			target_chat_id: "",
@@ -82,6 +81,7 @@ const meta = {
 		hasMoreChats: false,
 		loadingMoreChats: false,
 		onLoadMoreChats: fn(),
+		resourcesValid: true,
 		isPending: false,
 		submitError: undefined,
 		onCancel: fn(),
@@ -113,7 +113,7 @@ export const ScheduleExistingChat: Story = {
 export const ModelPickerOpen: Story = {
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: /^Model\b/ }),
+			within(canvasElement).getByRole("combobox", { name: /^Model\b/ }),
 		);
 	},
 };
@@ -142,6 +142,7 @@ export const ChatPickerOpen: Story = {
 export const LoadingModels: Story = {
 	args: {
 		modelOptions: [],
+		resourcesValid: false,
 		loadingModels: true,
 		initialValues: { new_chat_model_config_id: "" },
 	},
@@ -150,13 +151,9 @@ export const LoadingModels: Story = {
 export const EmptyResources: Story = {
 	args: {
 		modelOptions: [],
+		resourcesValid: false,
 		projects: [],
 		initialValues: { new_chat_model_config_id: "", project_id: "" },
-	},
-	play: async ({ canvasElement }) => {
-		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: /^Model\b/ }),
-		);
 	},
 };
 

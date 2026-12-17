@@ -51,6 +51,7 @@ import {
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
 import { SectionHeader } from "../components/SectionHeader";
+import { editAutomationPath } from "../utils/automationRoutes";
 
 const automationOwnerName = (owner: ChatAutomation["owner"]) =>
 	owner.name || owner.username || "Unknown";
@@ -178,6 +179,7 @@ export const AgentAutomationsPageView: React.FC<
 	return (
 		<div className="flex flex-col gap-8">
 			<SectionHeader
+				level="title"
 				label="Automations"
 				description="Manage automations for your agents."
 				badge={<Badge variant="purple">Experimental</Badge>}
@@ -391,9 +393,11 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 									</Link>
 								</DropdownMenuItem>
 							)}
-						<DropdownMenuItem disabled>
-							<PencilIcon />
-							Edit
+						<DropdownMenuItem asChild>
+							<Link to={editAutomationPath(automation)}>
+								<PencilIcon />
+								Edit
+							</Link>
 						</DropdownMenuItem>
 						<DropdownMenuSeparator />
 						<DropdownMenuItem

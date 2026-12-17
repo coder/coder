@@ -64,6 +64,7 @@ import AgentAutomationsPage from "./AgentAutomationsPage/AgentAutomationsPage";
 import AgentChatPage from "./AgentChatPage/AgentChatPage";
 import AgentCreateAutomationPage from "./AgentCreateAutomationPage/AgentCreateAutomationPage";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
+import AgentEditAutomationPage from "./AgentEditAutomationPage";
 import AgentSettingsCompactionPage from "./AgentSettingsPage/AgentSettingsCompactionPage/AgentSettingsCompactionPage";
 import AgentSettingsGeneralPage from "./AgentSettingsPage/AgentSettingsGeneralPage/AgentSettingsGeneralPage";
 import AgentSettingsLayout from "./AgentSettingsPage/AgentSettingsLayout";
@@ -185,6 +186,10 @@ const agentsRouting = {
 		},
 		{ path: "projects", element: <ProjectsPage /> },
 		{ path: "automations", element: <AgentAutomationsPage /> },
+		{
+			path: "automations/:organizationId/:automationId/edit",
+			element: <AgentEditAutomationPage />,
+		},
 		{ path: "automations/new", element: <AgentCreateAutomationPage /> },
 		{ path: "projects/:projectId", element: <AgentCreatePage /> },
 		{ path: ":agentId", element: <div /> },
@@ -506,6 +511,9 @@ const mockCreatedAutomation: TypesGen.ChatAutomation = {
 export const CreateAutomationSaved: Story = {
 	...CreateAutomationDefault,
 	beforeEach: () => {
+		spyOn(API.experimental, "getChatAutomation").mockResolvedValue(
+			mockCreatedAutomation,
+		);
 		spyOn(API.experimental, "createChatAutomation").mockResolvedValue(
 			mockCreatedAutomation,
 		);
@@ -520,14 +528,14 @@ export const CreateAutomationSaved: Story = {
 			canvas.getByRole("textbox", { name: /^Prompt\b/ }),
 			mockCreatedAutomation.prompt,
 		);
-		await userEvent.click(canvas.getByRole("button", { name: /^Model\b/ }));
+		await userEvent.click(canvas.getByRole("combobox", { name: /^Model\b/ }));
 		await userEvent.click(
 			await screen.findByRole("option", { name: /gpt-5/i }),
 		);
 		await userEvent.click(
 			canvas.getByRole("button", { name: "Create automation" }),
 		);
-		await canvas.findByRole("region", { name: "Automation created" });
+		await canvas.findByRole("switch", { name: "Enable" });
 	},
 };
 
@@ -548,7 +556,7 @@ export const CreateAutomationPendingNavigation: Story = {
 			canvas.getByRole("textbox", { name: /^Prompt\b/ }),
 			"Summarize the open pull requests.",
 		);
-		await userEvent.click(canvas.getByRole("button", { name: /^Model\b/ }));
+		await userEvent.click(canvas.getByRole("combobox", { name: /^Model\b/ }));
 		await userEvent.click(
 			await screen.findByRole("option", { name: /gpt-5/i }),
 		);

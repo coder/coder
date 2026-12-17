@@ -1,20 +1,17 @@
 import cronstrue from "cronstrue";
 import type { FormikProps } from "formik";
+import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type {
 	Chat,
+	ChatAutomation,
 	ChatProject,
 	CreateChatAutomationRequest,
 	Organization,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
-import {
-	Form,
-	FormFields,
-	FormFooter,
-	FormSection,
-} from "#/components/Form/Form";
+import { Form, FormFields, FormFooter } from "#/components/Form/Form";
 import { FormField } from "#/components/FormField/FormField";
 import { OrganizationAutocomplete } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import {
@@ -25,20 +22,25 @@ import {
 	SelectValue,
 } from "#/components/Select/Select";
 import { Spinner } from "#/components/Spinner/Spinner";
-import { Switch } from "#/components/Switch/Switch";
 import { Textarea } from "#/components/Textarea/Textarea";
-import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
+import {
+	ModelSelector,
+	type ModelSelectorOption,
+} from "#/modules/aiModels/ModelSelector";
 import { getFormHelpers } from "#/utils/formUtils";
 import { timeZones } from "#/utils/timeZones";
 import { AutomationSearchField } from "./AutomationSearchField";
 
 /** Unselected optional string fields use empty strings for controlled inputs. */
-export type CreateAutomationFormValues =
-	Required<CreateChatAutomationRequest> & {
-		organization_id: string;
-	};
+export type CreateAutomationFormValues = Required<
+	Omit<CreateChatAutomationRequest, "enabled">
+> & {
+	organization_id: string;
+	enabled?: boolean;
+};
 
 type AgentCreateAutomationFormProps = {
+	automation?: ChatAutomation;
 	form: FormikProps<CreateAutomationFormValues>;
 	organizations: readonly Organization[];
 	modelOptions: readonly ModelSelectorOption[];
@@ -51,6 +53,7 @@ type AgentCreateAutomationFormProps = {
 	loadingMoreChats: boolean;
 	onLoadMoreChats: () => void;
 	isPending: boolean;
+	resourcesValid: boolean;
 	submitError: unknown;
 	onCancel: () => void;
 };
@@ -59,6 +62,7 @@ type AgentCreateAutomationFormProps = {
 export const AgentCreateAutomationForm: React.FC<
 	AgentCreateAutomationFormProps
 > = ({
+	automation,
 	form,
 	organizations,
 	modelOptions,
@@ -71,9 +75,11 @@ export const AgentCreateAutomationForm: React.FC<
 	loadingMoreChats,
 	onLoadMoreChats,
 	isPending,
+	resourcesValid,
 	submitError,
 	onCancel,
 }: AgentCreateAutomationFormProps) => {
+	const fieldsDisabled = isPending || Boolean(automation);
 	const formRef = useRef<HTMLFormElement>(null);
 	const errorRef = useRef<HTMLDivElement>(null);
 	const focusedSubmit = useRef(0);
@@ -89,6 +95,8 @@ export const AgentCreateAutomationForm: React.FC<
 		const target =
 			formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
 			errorRef.current;
+		const section = target?.closest("details");
+		if (section) section.open = true;
 		target?.focus();
 	}, [form.isSubmitting, form.isValidating, form.submitCount]);
 	const getField = getFormHelpers<CreateAutomationFormValues>(
@@ -102,105 +110,97 @@ export const AgentCreateAutomationForm: React.FC<
 			direction="vertical"
 			noValidate
 			onSubmit={form.handleSubmit}
-			className="gap-10"
+			className="gap-6 rounded-lg border border-border p-4 sm:p-6 md:gap-6"
 		>
 			{Boolean(submitError) && (
 				<div ref={errorRef} tabIndex={-1}>
 					<ErrorAlert error={submitError} showDebugDetail={false} />
 				</div>
 			)}
-			<FormSection
-				title="Basic details"
-				description="Name the automation and choose what it sends."
-			>
-				<FormFields>
-					<FormField
-						field={getField("organization_id")}
-						label="Organization"
-						required
-						control={(control) => (
-							<OrganizationAutocomplete
-								{...control}
-								required
-								value={
-									organizations.find(
-										(org) => org.id === form.values.organization_id,
-									) ?? null
-								}
-								options={organizations}
-								onChange={(org) => {
-									if (!org || org.id === form.values.organization_id) return;
-									void form.setValues({
-										...form.values,
-										organization_id: org.id,
-										new_chat_model_config_id: "",
-										project_id: "",
-										target_chat_id: "",
-									});
-								}}
-								disabled={isPending}
-							/>
-						)}
-					/>
-					<FormField
-						field={getField("name", {
-							maxLength: 128,
-							measureLength: (value) => Array.from(value.trim()).length,
-						})}
-						label="Name"
-						required
-						placeholder="Weekly update"
-						disabled={isPending}
-					/>
-					<FormField
-						field={getField("prompt")}
-						label="Prompt"
-						required
-						control={(control) => (
-							<Textarea
-								{...form.getFieldProps("prompt")}
-								{...control}
-								rows={5}
-								required
-								placeholder="What should the agent do?"
-								disabled={isPending}
-							/>
-						)}
-					/>
-					<FormField
-						field={getField("enabled")}
-						label="Enabled"
-						description="Create the automation in the enabled state."
-						control={(control) => (
-							<Switch
-								{...control}
-								checked={form.values.enabled}
-								onCheckedChange={(enabled) => {
-									void form.setFieldValue("enabled", enabled);
-								}}
-								disabled={isPending}
-							/>
-						)}
-					/>
-				</FormFields>
-			</FormSection>
-
-			<ScheduleSection form={form} getField={getField} isPending={isPending} />
-
-			<TargetSection
-				form={form}
-				getField={getField}
-				modelOptions={modelOptions}
-				projects={projects}
-				chats={chats}
-				loadingModels={loadingModels}
-				loadingProjects={loadingProjects}
-				loadingChats={loadingChats}
-				hasMoreChats={hasMoreChats}
-				loadingMoreChats={loadingMoreChats}
-				onLoadMoreChats={onLoadMoreChats}
-				isPending={isPending}
+			<FormField
+				field={getField("name", {
+					maxLength: 128,
+					measureLength: (value) => Array.from(value.trim()).length,
+				})}
+				label="Name"
+				required
+				placeholder="Weekly update"
+				disabled={fieldsDisabled}
 			/>
+			<FormField
+				field={getField("prompt")}
+				label="Prompt"
+				required
+				control={(control) => (
+					<Textarea
+						{...form.getFieldProps("prompt")}
+						{...control}
+						rows={5}
+						required
+						placeholder="What should the agent do?"
+						disabled={fieldsDisabled}
+					/>
+				)}
+			/>
+
+			<div className="w-full max-w-72">
+				<FormField
+					field={getField("organization_id")}
+					label="Organization"
+					required
+					control={(control) => (
+						<OrganizationAutocomplete
+							{...control}
+							required
+							value={
+								organizations.find(
+									(org) => org.id === form.values.organization_id,
+								) ?? null
+							}
+							options={organizations}
+							onChange={(org) => {
+								if (!org || org.id === form.values.organization_id) return;
+								void form.setValues({
+									...form.values,
+									organization_id: org.id,
+									new_chat_model_config_id: "",
+									project_id: "",
+									target_chat_id: "",
+								});
+							}}
+							disabled={fieldsDisabled}
+						/>
+					)}
+				/>
+			</div>
+			<div className="divide-y divide-border rounded-lg border border-border">
+				{automation?.kind === "mcp_event" ? (
+					<AutomationFormSection title="Trigger" description="MCP event">
+						<span>{automation.event?.event_name || "Event unavailable"}</span>
+					</AutomationFormSection>
+				) : (
+					<ScheduleSection
+						form={form}
+						getField={getField}
+						disabled={fieldsDisabled}
+					/>
+				)}
+				<TargetSection
+					automation={automation}
+					form={form}
+					getField={getField}
+					modelOptions={modelOptions}
+					projects={projects}
+					chats={chats}
+					loadingModels={loadingModels}
+					loadingProjects={loadingProjects}
+					loadingChats={loadingChats}
+					hasMoreChats={hasMoreChats}
+					loadingMoreChats={loadingMoreChats}
+					onLoadMoreChats={onLoadMoreChats}
+					disabled={fieldsDisabled}
+				/>
+			</div>
 			<FormFooter>
 				<Button
 					type="button"
@@ -210,26 +210,27 @@ export const AgentCreateAutomationForm: React.FC<
 				>
 					Cancel
 				</Button>
-				<Button type="submit" disabled={isPending}>
+				<Button
+					type="submit"
+					disabled={isPending || !form.isValid || !resourcesValid}
+				>
 					<Spinner loading={isPending} />
-					Create automation
+					{automation ? "Save changes" : "Create automation"}
 				</Button>
 			</FormFooter>
 		</Form>
 	);
 };
 
-type SectionProps = Pick<
-	AgentCreateAutomationFormProps,
-	"form" | "isPending"
-> & {
+type SectionProps = Pick<AgentCreateAutomationFormProps, "form"> & {
+	disabled: boolean;
 	getField: ReturnType<typeof getFormHelpers<CreateAutomationFormValues>>;
 };
 
 const ScheduleSection: React.FC<SectionProps> = ({
 	form,
 	getField,
-	isPending,
+	disabled,
 }) => {
 	let cronHint: string;
 	try {
@@ -239,18 +240,17 @@ const ScheduleSection: React.FC<SectionProps> = ({
 	}
 
 	return (
-		<FormSection
-			title="Schedule"
-			description="Choose when the automation runs."
+		<AutomationFormSection
+			title="Trigger"
+			description="Use five cron fields (minute, hour, day of month, month, day of week). Runs must be at least five minutes apart."
 		>
-			<FormFields>
+			<div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
 				<FormField
 					field={getField("schedule_cron", { helperText: cronHint })}
 					label="Cron schedule"
 					required
 					placeholder="0 9 * * 1-5"
-					description="Five fields: minute, hour, day of month, month, day of week. Runs must be at least five minutes apart."
-					disabled={isPending}
+					disabled={disabled}
 				/>
 				<AutomationSearchField
 					field={getField("schedule_time_zone")}
@@ -263,16 +263,17 @@ const ScheduleSection: React.FC<SectionProps> = ({
 					options={timeZones.map((zone) => ({ value: zone, label: zone }))}
 					placeholder="Select time zone"
 					emptyMessage="No time zones found."
-					disabled={isPending}
+					disabled={disabled}
 				/>
-			</FormFields>
-		</FormSection>
+			</div>
+		</AutomationFormSection>
 	);
 };
 
 type TargetSectionProps = SectionProps &
 	Pick<
 		AgentCreateAutomationFormProps,
+		| "automation"
 		| "modelOptions"
 		| "projects"
 		| "chats"
@@ -285,6 +286,7 @@ type TargetSectionProps = SectionProps &
 	>;
 
 const TargetSection: React.FC<TargetSectionProps> = ({
+	automation,
 	form,
 	getField,
 	modelOptions,
@@ -296,10 +298,10 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 	hasMoreChats,
 	loadingMoreChats,
 	onLoadMoreChats,
-	isPending,
+	disabled,
 }) => {
 	return (
-		<FormSection
+		<AutomationFormSection
 			title="Target"
 			description="Choose where each run sends the prompt."
 		>
@@ -315,7 +317,7 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 							) => {
 								void form.setFieldValue("target_mode", value);
 							}}
-							disabled={isPending}
+							disabled={disabled}
 						>
 							<SelectTrigger {...control}>
 								<SelectValue />
@@ -331,22 +333,32 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 				/>
 				{form.values.target_mode === "new_chat" ? (
 					<>
-						<AutomationSearchField
+						<FormField
 							field={getField("new_chat_model_config_id")}
 							label="Model"
 							required
-							value={form.values.new_chat_model_config_id}
-							onChange={(value) => {
-								void form.setFieldValue("new_chat_model_config_id", value);
-							}}
-							options={modelOptions.map((model) => ({
-								value: model.id,
-								label: `${model.displayName} (${model.providerLabel || model.provider})`,
-							}))}
-							placeholder="Select model"
-							emptyMessage="No models available."
-							disabled={isPending}
-							loading={loadingModels}
+							control={(control) => (
+								<ModelSelector
+									{...control}
+									triggerAriaLabel="Model"
+									options={modelOptions}
+									value={form.values.new_chat_model_config_id}
+									onValueChange={(value) => {
+										void form.setFieldValue("new_chat_model_config_id", value);
+									}}
+									disabled={disabled || loadingModels}
+									placeholder={
+										loadingModels
+											? "Loading models…"
+											: automation
+												? "Saved model unavailable"
+												: modelOptions.length === 0
+													? "No models available."
+													: "Select model"
+									}
+									className="h-10 w-full shrink-0 justify-between gap-2 rounded-md border border-solid border-border bg-transparent pl-3 pr-1.5 text-sm font-medium text-content-primary not-aria-disabled:hover:bg-surface-secondary [&>svg]:size-icon-sm!"
+								/>
+							)}
 						/>
 						<AutomationSearchField
 							field={getField("project_id")}
@@ -362,7 +374,7 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 							placeholder="Select project"
 							noneLabel="None"
 							emptyMessage="No projects found."
-							disabled={isPending}
+							disabled={disabled}
 							loading={loadingProjects}
 						/>
 					</>
@@ -376,15 +388,24 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 							onChange={(value) => {
 								void form.setFieldValue("target_chat_id", value);
 							}}
-							options={chats.map((chat) => ({
-								value: chat.id,
-								label: chat.title || "Untitled chat",
-							}))}
+							options={
+								automation?.target_chat
+									? [
+											{
+												value: automation.target_chat.id,
+												label: automation.target_chat.title || "Untitled chat",
+											},
+										]
+									: chats.map((chat) => ({
+											value: chat.id,
+											label: chat.title || "Untitled chat",
+										}))
+							}
 							placeholder="Select chat"
 							emptyMessage="No active chats found."
-							disabled={isPending}
+							disabled={disabled}
 							loading={loadingChats}
-							hasMore={hasMoreChats}
+							hasMore={!automation && hasMoreChats}
 							loadingMore={loadingMoreChats}
 							onLoadMore={onLoadMoreChats}
 						/>
@@ -395,6 +416,32 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 					</>
 				)}
 			</FormFields>
-		</FormSection>
+		</AutomationFormSection>
 	);
 };
+
+type AutomationFormSectionProps = {
+	title: string;
+	description: string;
+	children: React.ReactNode;
+};
+
+const AutomationFormSection: React.FC<AutomationFormSectionProps> = ({
+	title,
+	description,
+	children,
+}) => (
+	<details open className="group">
+		<summary className="flex cursor-pointer list-none items-start gap-2 p-4 [&::-webkit-details-marker]:hidden">
+			<ChevronRightIcon
+				aria-hidden="true"
+				className="mt-0.5 size-4 shrink-0 group-open:rotate-90"
+			/>
+			<span className="flex min-w-0 flex-col gap-1 text-sm">
+				<span className="font-medium">{title}</span>
+				<span className="text-content-secondary">{description}</span>
+			</span>
+		</summary>
+		<div className="px-4 pb-4 sm:pl-10">{children}</div>
+	</details>
+);

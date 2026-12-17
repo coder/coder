@@ -1,5 +1,6 @@
 import { type FormikProps, useFormik } from "formik";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeftIcon } from "lucide-react";
+import { useRef, useState } from "react";
 import {
 	useInfiniteQuery,
 	useMutation,
@@ -21,11 +22,11 @@ import type {
 	Organization,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
+import { Switch } from "#/components/Switch/Switch";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import {
@@ -36,6 +37,7 @@ import { pageTitle } from "#/utils/page";
 import { timeZones } from "#/utils/timeZones";
 import { AgentPageHeader } from "../components/AgentPageHeader";
 import { SectionHeader } from "../components/SectionHeader";
+import { editAutomationPath } from "../utils/automationRoutes";
 import { resolveModelSelector } from "../utils/modelOptions";
 import {
 	AgentCreateAutomationForm,
@@ -83,7 +85,8 @@ const validate = (values: CreateAutomationFormValues) => {
 	return errors;
 };
 
-const useAutomationResources = (
+/** Loads the choices used to display automation settings. */
+export const useAutomationResources = (
 	values: CreateAutomationFormValues,
 	enabled: boolean,
 ) => {
@@ -178,7 +181,7 @@ const AgentCreateAutomationPage: React.FC = () => {
 	const submissionInFlight = useRef(false);
 	const [submitError, setSubmitError] = useState<ApiErrorResponse>();
 	const [created, setCreated] = useState<ChatAutomation>();
-	const successRef = useRef<HTMLElement>(null);
+
 	const form = useFormik<CreateAutomationFormValues>({
 		initialValues: {
 			organization_id:
@@ -186,13 +189,13 @@ const AgentCreateAutomationPage: React.FC = () => {
 			name: "",
 			prompt: "",
 			target_mode: "new_chat",
-			enabled: true,
 			schedule_cron: "0 9 * * 1-5",
 			schedule_time_zone: "UTC",
 			target_chat_id: "",
 			new_chat_model_config_id: "",
 			project_id: "",
 		},
+		validateOnMount: true,
 		validate,
 		onSubmit: (values, helpers) => {
 			if (submissionInFlight.current) {
@@ -212,7 +215,6 @@ const AgentCreateAutomationPage: React.FC = () => {
 			const req: CreateChatAutomationRequest = {
 				name: values.name.trim(),
 				prompt: values.prompt,
-				enabled: values.enabled,
 				target_mode: values.target_mode,
 				schedule_cron: values.schedule_cron.trim(),
 				schedule_time_zone: values.schedule_time_zone,
@@ -271,57 +273,46 @@ const AgentCreateAutomationPage: React.FC = () => {
 		return <Navigate to="/agents" replace />;
 	}
 
+	if (created) return <Navigate to={editAutomationPath(created)} replace />;
 	return (
 		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
 			<title>{pageTitle("Create automation", "Agents")}</title>
 			<AgentPageHeader
 				mobileBack={{ to: "/agents/automations", label: "Automations" }}
 			/>
-			<div className="p-4 pt-8 pb-12">
-				{created ? (
-					<section
-						ref={successRef}
-						tabIndex={-1}
-						aria-label="Automation created"
-						className="mx-auto flex w-full max-w-2xl flex-col gap-6"
-					>
-						<SectionHeader
-							label="Automation created"
-							description={`${created.name} has been saved.`}
-						/>
-						<Button asChild className="self-start">
-							<Link to="/agents/automations">View automations</Link>
-						</Button>
-					</section>
-				) : (
-					<AutomationSetupSection
-						form={form}
-						organizations={organizations}
-						resources={resources}
-						isPending={isPending}
-						submitError={submitError}
-					/>
-				)}
+			<div className="p-4 pt-8 pb-12 sm:pt-10">
+				<AutomationSetupSection
+					resourcesValid={
+						Object.keys(
+							validateResources(form.values, resources, Boolean(organization)),
+						).length === 0
+					}
+					form={form}
+					organizations={organizations}
+					resources={resources}
+					isPending={isPending}
+					submitError={submitError}
+				/>
 			</div>
-			<AutomationLeaveDialog
-				isPending={isPending}
-				isDirty={form.dirty}
-				isCreated={Boolean(created)}
-				successRef={successRef}
-			/>
+			<AutomationLeaveDialog isPending={isPending} isDirty={form.dirty} />
 		</ScrollArea>
 	);
 };
 
 type AutomationSetupSectionProps = {
+	automation?: ChatAutomation;
+	resourcesValid: boolean;
 	form: FormikProps<CreateAutomationFormValues>;
 	organizations: readonly Organization[];
 	resources: ReturnType<typeof useAutomationResources>;
 	isPending: boolean;
-	submitError: ApiErrorResponse | undefined;
+	submitError: unknown;
 };
 
-const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
+/** Shared create and edit layout for automation settings. */
+export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
+	automation,
+	resourcesValid,
 	form,
 	organizations,
 	resources,
@@ -340,26 +331,56 @@ const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 	} = resources;
 
 	return (
-		<section className="mx-auto flex w-full max-w-2xl flex-col gap-8">
-			<SectionHeader
-				label="Create automation"
-				description="Configure a scheduled prompt for an agent."
-				badge={<Badge variant="purple">Experimental</Badge>}
-			/>
-			<p className="m-0 text-sm text-content-secondary">
-				Enabled automations run on their schedule, not immediately when saved.
-				Runs may be skipped if the chat worker is unavailable or the chat is
-				busy.
-			</p>
-			{organizations.length === 0 ? (
-				<div className="flex flex-col items-start gap-4">
-					<p className="m-0 text-sm text-content-secondary">
-						You need access to an organization to create an automation.
-					</p>
-					<Button asChild variant="outline">
-						<Link to="/agents/automations">Back to automations</Link>
-					</Button>
-				</div>
+		<section className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+			<Button
+				asChild
+				variant="subtle"
+				className="-ml-3 hidden self-start sm:inline-flex"
+			>
+				<Link to="/agents/automations">
+					<ArrowLeftIcon />
+					Back to automations
+				</Link>
+			</Button>
+			<div className="sm:pb-6">
+				<SectionHeader
+					level="title"
+					label={
+						automation ? (
+							<span className="wrap-anywhere">{automation.name}</span>
+						) : (
+							"Create automation"
+						)
+					}
+					action={
+						automation && (
+							<label
+								htmlFor="automation-enabled"
+								className="ml-auto flex shrink-0 items-center gap-2 self-center text-sm font-medium"
+							>
+								<Switch
+									id="automation-enabled"
+									checked={form.values.enabled}
+									disabled={isPending}
+									onCheckedChange={(value) =>
+										void form.setFieldValue("enabled", value)
+									}
+								/>
+								Enable
+							</label>
+						)
+					}
+					description={
+						automation
+							? undefined
+							: "New automations are enabled by default and run on their schedule. Runs may be skipped if the chat worker is unavailable or the chat is busy."
+					}
+				/>
+			</div>
+			{!automation && organizations.length === 0 ? (
+				<p className="m-0 text-sm text-content-secondary">
+					You need access to an organization to create an automation.
+				</p>
 			) : (
 				<>
 					{resourceQueries.map(({ name, query }) =>
@@ -381,6 +402,8 @@ const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 						) : null,
 					)}
 					<AgentCreateAutomationForm
+						automation={automation}
+						resourcesValid={resourcesValid}
 						form={form}
 						organizations={organizations}
 						modelOptions={modelOptions}
@@ -403,35 +426,32 @@ const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 };
 
 type AutomationLeaveDialogProps = {
+	editing?: boolean;
 	isPending: boolean;
 	isDirty: boolean;
-	isCreated: boolean;
-	successRef: React.RefObject<HTMLElement | null>;
 };
 
-const AutomationLeaveDialog: React.FC<AutomationLeaveDialogProps> = ({
+/** Protects drafts and pending saves during navigation. */
+export const AutomationLeaveDialog: React.FC<AutomationLeaveDialogProps> = ({
+	editing,
 	isPending,
 	isDirty,
-	isCreated,
-	successRef,
 }) => {
 	const leaveTriggerRef = useRef<HTMLElement | null>(null);
-	const leavePrompt = useUnsavedChangesPrompt(
-		isPending || (!isCreated && isDirty),
-	);
-	useEffect(() => {
-		if (isCreated && !leavePrompt.isOpen) {
-			successRef.current?.focus();
-		}
-	}, [isCreated, leavePrompt.isOpen, successRef]);
-
+	const leavePrompt = useUnsavedChangesPrompt(isPending || isDirty);
 	return (
 		<ConfirmDialog
 			open={leavePrompt.isOpen}
-			title={isPending ? "Creating automation" : "Leave this page?"}
+			title={
+				isPending
+					? editing
+						? "Saving automation"
+						: "Creating automation"
+					: "Leave this page?"
+			}
 			description={
 				isPending
-					? "Wait for creation to finish before leaving so you can confirm whether the automation was saved."
+					? "Wait for the automation to finish saving before leaving."
 					: "Your automation has not been saved. Leave anyway?"
 			}
 			hideCancel={false}
@@ -447,10 +467,8 @@ const AutomationLeaveDialog: React.FC<AutomationLeaveDialogProps> = ({
 						: null;
 			}}
 			onCloseAutoFocus={(event) => {
-				const target = leaveTriggerRef.current?.isConnected
-					? leaveTriggerRef.current
-					: successRef.current;
-				if (target) {
+				const target = leaveTriggerRef.current;
+				if (target?.isConnected) {
 					event.preventDefault();
 					target.focus();
 				}

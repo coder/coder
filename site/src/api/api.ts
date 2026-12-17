@@ -3463,6 +3463,30 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	getChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.get<TypesGen.ChatAutomation>(
+			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations/${encodeURIComponent(automationId)}`,
+			{ signal },
+		);
+		return response.data;
+	};
+
+	updateChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+		req: TypesGen.UpdateChatAutomationRequest,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.patch<TypesGen.ChatAutomation>(
+			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations/${encodeURIComponent(automationId)}`,
+			req,
+		);
+		return response.data;
+	};
+
 	deleteChatAutomation = async (
 		organizationId: string,
 		automationId: string,

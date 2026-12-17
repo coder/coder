@@ -17,6 +17,18 @@ export const chatAutomations = (organizationId: string) =>
 			API.experimental.getChatAutomations(organizationId, signal),
 	});
 
+/** Shares the organization list key prefix so writes invalidate both views. */
+const chatAutomationKey = (organizationId: string, id: string) =>
+	[...chatAutomationsKey(organizationId), id] as const;
+
+/** Fetches an automation with cancellation when the editor closes. */
+export const chatAutomation = (organizationId: string, id: string) =>
+	queryOptions({
+		queryKey: chatAutomationKey(organizationId, id),
+		queryFn: ({ signal }) =>
+			API.experimental.getChatAutomation(organizationId, id, signal),
+	});
+
 /** Invalidates only the owning organization's list after successful creation. */
 export const createChatAutomation = (queryClient: QueryClient) =>
 	mutationOptions({
@@ -47,4 +59,24 @@ export const deleteChatAutomation = (queryClient: QueryClient) =>
 			queryClient.invalidateQueries({
 				queryKey: chatAutomationsKey(automation.organization_id),
 			}),
+	});
+
+/** Refresh the list and editor after changing an automation's status. */
+export const updateChatAutomation = (
+	queryClient: QueryClient,
+	organizationId: string,
+	id: string,
+) =>
+	mutationOptions({
+		mutationFn: (enabled: boolean) =>
+			API.experimental.updateChatAutomation(organizationId, id, { enabled }),
+		onSuccess: (automation) => {
+			queryClient.setQueryData(
+				chatAutomationKey(organizationId, id),
+				automation,
+			);
+			return queryClient.invalidateQueries({
+				queryKey: chatAutomationsKey(organizationId),
+			});
+		},
 	});
