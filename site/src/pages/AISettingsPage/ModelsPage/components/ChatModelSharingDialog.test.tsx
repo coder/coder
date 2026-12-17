@@ -12,9 +12,8 @@ import type {
 } from "#/api/typesGenerated";
 import {
 	MockChatModelACL,
-	MockChatModelACLAvailable,
+	MockDefaultOrganization,
 	MockGroup,
-	MockOrganization,
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
@@ -24,6 +23,7 @@ import {
 	renderComponent,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { mockGPT5 } from "../testFixtures";
 import { ChatModelSharingDialog } from "./ChatModelSharingDialog";
 import * as stories from "./ChatModelSharingDialog.stories";
 
@@ -35,19 +35,26 @@ const {
 } = composeStories(stories);
 
 const mockModelProps = {
-	organizationId: MockOrganization.id,
-	modelId: "model-1",
-	modelName: "GPT-5",
+	organizationId: MockDefaultOrganization.id,
+	modelId: mockGPT5.id,
+	modelName: mockGPT5.display_name,
 };
 
 const aclPath = "/api/v2/organizations/:organization/chats/models/:model/acl";
 
-const mockDialogApi = ({ failFirstSave = false } = {}) => {
+const mockLegacyPrincipalRequests = () => {
+	const getMembers = vi
+		.spyOn(API, "getOrganizationPaginatedMembers")
+		.mockRejectedValue(new Error("Legacy member discovery must not be called"));
+	const getGroups = vi
+		.spyOn(API, "getGroupsByOrganization")
+		.mockRejectedValue(new Error("Legacy group discovery must not be called"));
+	return { getMembers, getGroups };
+};
+
+const recordACLUpdates = ({ failFirstSave = false } = {}) => {
 	const updates: unknown[] = [];
-	const getMembers = vi.spyOn(API, "getOrganizationPaginatedMembers");
-	const getGroups = vi.spyOn(API, "getGroupsByOrganization");
 	server.use(
-		http.get(aclPath, () => HttpResponse.json(MockChatModelACL)),
 		http.patch<PathParams, UpdateChatModelACLRequest>(
 			aclPath,
 			async ({ params, request }) => {
@@ -62,10 +69,10 @@ const mockDialogApi = ({ failFirstSave = false } = {}) => {
 			},
 		),
 	);
-	return { updates, getMembers, getGroups };
+	return updates;
 };
 
-const ReopenableDialog: React.FC = () => {
+const SharingDialogWithOpenToggle: React.FC = () => {
 	const [open, setOpen] = useState(true);
 	return (
 		<>
@@ -91,20 +98,8 @@ describe("ChatModelSharingDialog", () => {
 			users: [],
 			groups: [{ ...MockGroup, role: "read" }],
 		};
-		const updates: unknown[] = [];
-		server.use(
-			http.get(aclPath, () => HttpResponse.json(acl)),
-			http.get(`${aclPath}/available`, () =>
-				HttpResponse.json(MockChatModelACLAvailable),
-			),
-			http.patch<PathParams, UpdateChatModelACLRequest>(
-				aclPath,
-				async ({ params, request }) => {
-					updates.push({ ...params, body: await request.json() });
-					return new HttpResponse(null, { status: 204 });
-				},
-			),
-		);
+		const updates = recordACLUpdates();
+		server.use(http.get(aclPath, () => HttpResponse.json(acl)));
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
 		renderComponent(
@@ -112,9 +107,7 @@ describe("ChatModelSharingDialog", () => {
 				<ChatModelSharingDialog
 					open
 					onOpenChange={onOpenChange}
-					organizationId={MockOrganization.id}
-					modelId="model-1"
-					modelName="GPT-5"
+					{...mockModelProps}
 				/>
 			</QueryClientProvider>,
 		);
@@ -146,8 +139,8 @@ describe("ChatModelSharingDialog", () => {
 		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 		expect(updates).toStrictEqual([
 			{
-				organization: MockOrganization.id,
-				model: "model-1",
+				organization: mockModelProps.organizationId,
+				model: mockModelProps.modelId,
 				body: {
 					user_roles: { [MockUserOwner.id]: "read" },
 					group_roles: { [MockGroup.id]: "" },
@@ -157,12 +150,10 @@ describe("ChatModelSharingDialog", () => {
 	});
 
 	it("saves the first group on an empty ACL without legacy discovery", async () => {
-		const { getMembers, getGroups, updates } = mockDialogApi();
+		const { getMembers, getGroups } = mockLegacyPrincipalRequests();
+		const updates = recordACLUpdates();
 		server.use(
 			http.get(aclPath, () => HttpResponse.json({ users: [], groups: [] })),
-			http.get(`${aclPath}/available`, () =>
-				HttpResponse.json(MockChatModelACLAvailable),
-			),
 		);
 		const user = userEvent.setup();
 		const onOpenChange = vi.fn();
@@ -186,8 +177,8 @@ describe("ChatModelSharingDialog", () => {
 		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 		expect(updates).toStrictEqual([
 			{
-				organization: MockOrganization.id,
-				model: "model-1",
+				organization: mockModelProps.organizationId,
+				model: mockModelProps.modelId,
 				body: { group_roles: { [MockGroup.id]: "read" } },
 			},
 		]);
@@ -196,7 +187,7 @@ describe("ChatModelSharingDialog", () => {
 	});
 
 	it("allows removing and saving existing ACL entries when candidate discovery fails", async () => {
-		const { updates } = mockDialogApi();
+		const updates = recordACLUpdates();
 		server.use(
 			http.get(`${aclPath}/available`, () =>
 				HttpResponse.json(
@@ -224,15 +215,16 @@ describe("ChatModelSharingDialog", () => {
 		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 		expect(updates).toStrictEqual([
 			{
-				organization: MockOrganization.id,
-				model: "model-1",
+				organization: mockModelProps.organizationId,
+				model: mockModelProps.modelId,
 				body: { group_roles: { [MockGroup.id]: "" } },
 			},
 		]);
 	});
 
 	it("discards canceled edits and saves against the refreshed ACL without legacy discovery", async () => {
-		const { getMembers, getGroups, updates } = mockDialogApi();
+		const { getMembers, getGroups } = mockLegacyPrincipalRequests();
+		const updates = recordACLUpdates();
 		let currentACL: ChatModelACL = MockChatModelACL;
 		let aclRequests = 0;
 		server.use(
@@ -242,7 +234,7 @@ describe("ChatModelSharingDialog", () => {
 			}),
 		);
 		const user = userEvent.setup();
-		render(<ReopenableDialog />);
+		render(<SharingDialogWithOpenToggle />);
 		await user.click(
 			await screen.findByRole("button", {
 				name: `Remove ${MockUserMember.username}`,
@@ -261,8 +253,8 @@ describe("ChatModelSharingDialog", () => {
 		await waitFor(() =>
 			expect(updates).toStrictEqual([
 				{
-					organization: MockOrganization.id,
-					model: "model-1",
+					organization: mockModelProps.organizationId,
+					model: mockModelProps.modelId,
 					body: { user_roles: { [MockUserOwner.id]: "" } },
 				},
 			]),
@@ -272,7 +264,7 @@ describe("ChatModelSharingDialog", () => {
 	});
 
 	it("retries the same draft and closes only after a successful save", async () => {
-		const { updates } = mockDialogApi({ failFirstSave: true });
+		const updates = recordACLUpdates({ failFirstSave: true });
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
 		render(
@@ -294,8 +286,8 @@ describe("ChatModelSharingDialog", () => {
 			expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false),
 		);
 		const removal = {
-			organization: MockOrganization.id,
-			model: "model-1",
+			organization: mockModelProps.organizationId,
+			model: mockModelProps.modelId,
 			body: { group_roles: { [MockGroup.id]: "" } },
 		};
 		expect(updates).toStrictEqual([removal, removal]);
