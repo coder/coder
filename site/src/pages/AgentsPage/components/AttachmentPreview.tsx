@@ -118,6 +118,20 @@ export const AttachmentPreview: React.FC<{
 		}
 	};
 
+	const handleTextPreview = async (
+		file: File,
+		fileId: string | undefined,
+		trigger: HTMLButtonElement,
+	) => {
+		const content = await loadTextAttachmentContent(
+			textContents?.get(file),
+			fileId,
+		);
+		if (content !== undefined) {
+			onTextPreview(content, file.name, file.type, trigger);
+		}
+	};
+
 	const draftWarnings = Array.from(
 		new Set(
 			attachments.flatMap((file) => {
@@ -167,20 +181,9 @@ export const AttachmentPreview: React.FC<{
 									aria-label={`View ${file.name}`}
 									className="flex h-16 w-28 flex-col items-start justify-start overflow-hidden rounded-md bg-surface-tertiary p-2 text-left transition-colors hover:bg-surface-quaternary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
 									data-attachment-preview
-									onClick={async ({ currentTarget }) => {
-										const nextContent = await loadTextAttachmentContent(
-											textContent,
-											textFileId,
-										);
-										if (nextContent !== undefined) {
-											onTextPreview(
-												nextContent,
-												file.name,
-												file.type,
-												currentTarget,
-											);
-										}
-									}}
+									onClick={({ currentTarget }) =>
+										handleTextPreview(file, textFileId, currentTarget)
+									}
 								>
 									<span className="line-clamp-3 w-full font-mono text-2xs text-content-secondary">
 										{formatTextAttachmentPreview(textContent ?? "")}
