@@ -1,8 +1,8 @@
 title: IDEs
-path: ../ides.md
+path: ./index.md
 children:
   - folder: vscode-based
-  - folder: web-ides
+  - folder: web
   - folder: jetbrains
   - title: Zed
     path: ./zed.md

@@ -1,5 +1,5 @@
 title: Personalize your workspace
-path: ../personalize.md
+path: ./index.md
 children:
   - title: Dotfiles
     path: ./workspace-dotfiles.md

@@ -205,4 +205,4 @@ For every flag, refer to the [`coder create` reference](../../reference/cli/crea
 
 - [Connect to a workspace](../workspace-access/index.md)
 - [Workspace schedules](./workspace-scheduling.md)
-- [How workspaces work](../workspace-lifecycle.md)
+- [How workspaces work](../how-workspaces-work.md)

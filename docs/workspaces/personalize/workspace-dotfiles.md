@@ -24,7 +24,7 @@ If your template doesn't prompt for a dotfiles repo, ask your template administr
 ## Personalize script
 
 Templates can run a `~/personalize` script on startup, which you can fill with commands that customize your workspace.
-Use it to reinstall tools that don't [survive a restart](../cli-tools.md#find-out-which-directories-survive-a-restart).
+Use it to reinstall tools that don't [survive a restart](../cli-tools/index.md#find-out-which-directories-survive-a-restart).
 
 The script can run `coder dotfiles <repo>`, or you can inline commands like these:
 

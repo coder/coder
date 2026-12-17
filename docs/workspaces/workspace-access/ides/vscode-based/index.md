@@ -68,7 +68,14 @@ Buttons for other editors appear only when your template includes them, so ask y
 
 ## Editor guides
 
-The [VS Code](./vscode-based/vscode.md) page documents the Coder extension's telemetry, support bundles, and connection timeouts.
+The [VS Code](./vscode.md) page documents the Coder extension's telemetry, support bundles, and connection timeouts.
 They apply in every editor on this page, except where the VS Code page notes a difference.
 
-<children></children>
+<div class="cards">
+
+- [Visual Studio Code](./vscode.md): Develop in your Coder workspace remotely with VS Code, using the desktop app or the browser.
+- [Grok Build](./grok-build.md): Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.
+- [Devin Desktop](./devin-desktop.md): Access your Coder workspace with Devin Desktop (formerly Windsurf), the AI-powered code editor, over SSH.
+- [Antigravity](./antigravity.md): Access your Coder workspace with the Antigravity agentic code editor over SSH.
+
+</div>

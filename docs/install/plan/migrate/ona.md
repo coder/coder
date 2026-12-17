@@ -45,7 +45,7 @@ The sections that follow cover each area in detail.
 | [Runner](https://ona.com/docs/ona/runners/overview) (AWS or GCP)                   | The infrastructure a template provisions, plus [provisioners](../../operate/provisioners/index.md) that run Terraform                                                                              |
 | Environment class                                                                  | A template [parameter](../../../templates/extending-templates/parameters/index.md) for instance size                                                                                               |
 | [Project](https://ona.com/docs/ona/projects/overview)                              | A [template](../../../templates/index.md), with one [workspace preset](../../../templates/extending-templates/parameters/workspace-presets.md) per repository                                      |
-| Environment                                                                        | [Workspace](../../../workspaces/workspace-management.md)                                                                                                                                           |
+| Environment                                                                        | [Workspace](../../../workspaces/manage/index.md)                                                                                                                                                   |
 | `devcontainer.json`                                                                | [Dev Containers integration](../../../admin/integrations/devcontainers/integration.md) or [Envbuilder](../../../admin/integrations/devcontainers/envbuilder/index.md)                              |
 | Tasks and services in `.ona/config.yaml`                                           | Dev container lifecycle commands, [`coder_script`, and `coder_app`](../../../templates/extending-templates/index.md)                                                                               |
 | [Prebuilds](https://ona.com/docs/ona/projects/prebuilds) and warm pools            | [Envbuilder caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md) and [prebuilt workspaces](../../../templates/extending-templates/prebuilt-workspaces.md) |
@@ -294,7 +294,7 @@ Recreate each Ona policy in your inventory with the matching Coder setting.
 
 | Ona policy                                                                                           | Coder setting                                                                                                                                                                                               |
 |------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [Auto-stop timeout](https://ona.com/docs/ona/organizations/policies/environment-timeout)             | [Autostop and activity detection](../../../workspaces/workspace-management/workspace-scheduling.md), with defaults set in [template scheduling](../../../templates/managing-templates/schedule.md)          |
+| [Auto-stop timeout](https://ona.com/docs/ona/organizations/policies/environment-timeout)             | [Autostop and activity detection](../../../workspaces/manage/workspace-scheduling.md), with defaults set in [template scheduling](../../../templates/managing-templates/schedule.md)                        |
 | [Maximum environment lifetime](https://ona.com/docs/ona/organizations/policies/environment-lifetime) | [Autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) (Premium)                                                                                                    |
 | [Archive timing and auto-delete](https://ona.com/docs/ona/environments/archive-auto-delete)          | [Dormancy threshold](../../../templates/managing-templates/schedule.md#dormancy-threshold) and [dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-auto-deletion) (Premium) |
 | Environment limits                                                                                   | [Quotas](../../../admin/users/quotas.md) (Premium), which limit workspaces by a per-group budget                                                                                                            |
@@ -311,9 +311,9 @@ Ona connects editors to environments over SSH.
 Coder does the same, so developers keep the editors they use today:
 
 - [Visual Studio Code](../../../workspaces/workspace-access/ides/vscode-based/vscode.md), through the Coder extension.
-- [Grok Build](../../../workspaces/workspace-access/ides/vscode-based/cursor.md) (formerly Cursor), through the [Cursor module](https://registry.coder.com/modules/coder/cursor).
+- [Grok Build](../../../workspaces/workspace-access/ides/vscode-based/grok-build.md) (formerly Cursor), through the [Cursor module](https://registry.coder.com/modules/coder/cursor).
 - [JetBrains IDEs](../../../workspaces/workspace-access/ides/jetbrains/index.md), through JetBrains Toolbox.
-- [VS Code in the browser](../../../workspaces/workspace-access/ides/web-ides.md), through code-server or VS Code Web.
+- [VS Code in the browser](../../../workspaces/workspace-access/ides/web/index.md), through code-server or VS Code Web.
 - [Zed](../../../workspaces/workspace-access/ides/zed.md) and other SSH editors, after developers run `coder config-ssh`.
 
 Developers can keep their Ona dotfiles repository.

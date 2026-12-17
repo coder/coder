@@ -31,7 +31,7 @@ Substitute the usernames, group names, and template to match your use case.
 
 - A running Coder deployment with workspace sharing enabled.
   Sharing is on by default for open source software (OSS).
-  Premium deployments might require [admin configuration](../../workspaces/shared-workspaces.md#policies).
+  Premium deployments might require [admin configuration](../../workspaces/share.md#policies).
 - The [Coder CLI](../../install/index.md) installed and authenticated.
 - An account with the `Owner` or `User Admin` role.
 - [OpenID Connect (OIDC) authentication](./oidc-auth/index.md) configured so shared users log in with their corporate single sign-on (SSO) identity.
@@ -53,7 +53,7 @@ coder users create \
 ```
 
 Git in the workspace uses the service account's identity and credentials for every shared user.
-To set up repository access and let users commit as themselves, refer to [Git identity and credentials](../../workspaces/shared-workspaces.md#git-identity-and-credentials).
+To set up repository access and let users commit as themselves, refer to [Git identity and credentials](../../workspaces/share.md#git-identity-and-credentials).
 
 ## 2. Generate an API token for the service account
 
@@ -89,7 +89,7 @@ coder create oncall-sre/oncall-workspace \
 > [!TIP]
 > Design a dedicated template for the workspace with the tools your team needs pre-installed (for example, monitoring dashboards for on-call, test runners for QA).
 > Set `subdomain = true` on workspace apps so that shared users can access web-based tools without a 404.
-> See [Access workspace apps in shared workspaces](../../workspaces/shared-workspaces.md#access-workspace-apps-in-shared-workspaces).
+> See [Access workspace apps in shared workspaces](../../workspaces/share.md#access-workspace-apps-in-shared-workspaces).
 
 ## 4. Share the workspace
 
@@ -196,7 +196,7 @@ If your identity provider manages group membership (for example, an `sre-oncall`
 ## Find shared workspaces
 
 Shared users find the workspace on their **Workspaces** page or with `coder list`.
-Refer to [Find shared workspaces](../../workspaces/shared-workspaces.md#find-shared-workspaces).
+Refer to [Find shared workspaces](../../workspaces/share.md#find-shared-workspaces).
 
 ## Troubleshooting
 
@@ -219,7 +219,7 @@ See [Troubleshooting group sync](./idp-sync.md#troubleshooting-grouproleorganiza
 
 ## Next steps
 
-- [Shared Workspaces](../../workspaces/shared-workspaces.md): full reference for workspace sharing features and UI
+- [Shared Workspaces](../../workspaces/share.md): full reference for workspace sharing features and UI
 - [IdP Sync](./idp-sync.md): group, role, and organization sync configuration
 - [Configuring Okta](./oidc-auth/configuring-okta.md): Okta-specific OIDC setup with custom claims and scopes
 - [Security Best Practices](../security/security-best-practices.md): deployment-wide security hardening

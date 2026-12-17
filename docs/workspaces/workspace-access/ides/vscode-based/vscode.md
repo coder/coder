@@ -4,8 +4,8 @@ description: Develop in your Coder workspace remotely with VS Code, using the de
 ---
 
 You can develop in your Coder workspace remotely with [VS Code](https://code.visualstudio.com/download) on your computer.
-VS Code Desktop connects to the workspace with the Coder extension, which the [VS Code-based editors](../vscode-based.md) page shows how to install and use.
-To use VS Code in the browser instead, refer to [code-server](../web-ides/code-server.md), which also compares code-server with VS Code Web.
+VS Code Desktop connects to the workspace with the Coder extension, which the [VS Code-based editors](./index.md) page shows how to install and use.
+To use VS Code in the browser instead, refer to [code-server](../web/code-server.md), which also compares code-server with VS Code Web.
 
 To route VS Code's AI model requests through AI Governance, refer to the [VS Code client setup](../../../../ai-governance/connect/clients/vscode.md).
 

@@ -22,11 +22,11 @@ If your team uses Devin Desktop regularly, ask your template administrator to ad
 
 ## Connect to a workspace
 
-1. [Install the Coder extension](../vscode-based.md#install-the-coder-extension).
+1. [Install the Coder extension](./index.md#install-the-coder-extension).
 
    ![Coder extension in Devin Desktop](../../../../images/user-guides/ides/windsurf-coder-extension.png)
 
-1. [Open a workspace](../vscode-based.md#open-a-workspace) from the dashboard or with **Coder: Open Workspace**.
+1. [Open a workspace](./index.md#open-a-workspace) from the dashboard or with **Coder: Open Workspace**.
 
    After you sign in, Devin Desktop prompts you to open a workspace.
 

@@ -129,7 +129,7 @@ Combine it with the template update policy, so those workspaces start on the act
 Without a Premium license, ask users to turn on automatic updates for their workspaces.
 In the workspace's **Settings** > **General** page, the user sets **Update Policy** to **Always**.
 The workspace then updates to the active version whenever it starts.
-Refer to [Automatic updates](../../workspaces/workspace-management.md#automatic-updates).
+Refer to [Automatic updates](../../workspaces/manage/update.md#turn-on-automatic-updates).
 
 ## Step 4: Update existing workspaces
 
@@ -158,7 +158,7 @@ The `select` filter skips dormant workspaces, like the dashboard.
 Without it, `coder update` activates and starts each dormant workspace.
 
 `coder list` ignores `--search` when you also pass `--all`, so the command uses `--search` alone.
-Refer to [Update workspaces](../../workspaces/workspace-management.md#update-workspaces) for the other `coder update` options.
+Refer to [Update workspaces](../../workspaces/manage/update.md) for the other `coder update` options.
 
 ### Dashboard
 
@@ -251,6 +251,6 @@ If you change an image without a new template version, [invalidate the prebuilds
 
 - [Image management](./image-management.md)
 - [Change management](./change-management.md)
-- [Bulk operations](../../workspaces/workspace-management.md#bulk-operations)
+- [Bulk operations](../../workspaces/manage/find-and-organize.md#apply-bulk-actions)
 - [Workspace scheduling](./schedule.md)
 - [Template updates and the prebuilt workspace lifecycle](../extending-templates/prebuilt-workspaces.md#template-updates-and-the-prebuilt-workspace-lifecycle)

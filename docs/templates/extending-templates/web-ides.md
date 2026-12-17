@@ -366,7 +366,7 @@ module "antigravity" {
 }
 ```
 
-For how users connect with these editors, refer to [VS Code-based editors](../../workspaces/workspace-access/ides/vscode-based.md).
+For how users connect with these editors, refer to [VS Code-based editors](../../workspaces/workspace-access/ides/vscode-based/index.md).
 
 <a id="adding-extensions-to-custom-images"></a>
 

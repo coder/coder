@@ -80,7 +80,7 @@ The `coder` CLI accepts a workspace in the form `[owner/]workspace[.agent]`:
 
 A name without an owner only matches your own workspaces.
 To connect to a workspace that someone shared with you, include the owner.
-For more about sharing, refer to [Shared workspaces](../shared-workspaces.md).
+For more about sharing, refer to [Shared workspaces](../share.md).
 
 `coder ssh` also accepts the `agent.workspace.owner` order that Coder Desktop hostnames use, for example `coder ssh main.her-workspace.alice`.
 
@@ -258,7 +258,7 @@ While the session is open, Coder extends your workspace's stop time, even if the
 Close SSH sessions when you finish, so that the workspace can stop on schedule.
 
 A process that you leave running after you disconnect, for example in a detached `tmux` session, doesn't count as activity.
-For details, refer to [Activity detection](../workspace-management/workspace-scheduling.md#activity-detection).
+For details, refer to [Activity detection](../manage/workspace-scheduling.md#activity-detection).
 
 ## Troubleshooting
 
@@ -291,7 +291,7 @@ coder ping my-workspace
 ```
 
 To check your local network, run `coder netcheck`.
-For more checks, refer to [Troubleshoot workspaces](../troubleshooting.md).
+For more checks, refer to [Troubleshoot workspaces](../troubleshoot.md).
 
 ## Learn more
 

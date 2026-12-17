@@ -1,5 +1,5 @@
 title: Manage workspaces
-path: ../workspace-management.md
+path: ./index.md
 children:
   - title: Create a workspace
     path: ./create.md

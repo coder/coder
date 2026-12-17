@@ -396,7 +396,7 @@ When you're ready for other people to use it:
 1. Have each teammate launch their own workspace from your template.
 
    Everyone in the organization can use the template by default.
-   Refer to [Workspace management](../workspaces/workspace-management.md).
+   Refer to [Workspace management](../workspaces/manage/index.md).
 
 ## Learn more
 

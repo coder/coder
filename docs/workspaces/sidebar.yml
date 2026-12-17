@@ -2,13 +2,13 @@ title: Workspaces
 path: ./index.md
 children:
   - title: How workspaces work
-    path: ./workspace-lifecycle.md
-  - folder: workspace-management
+    path: ./how-workspaces-work.md
+  - folder: manage
   - folder: workspace-access
   - folder: personalize
   - folder: cli-tools
   - title: Shared workspaces
-    path: ./shared-workspaces.md
+    path: ./share.md
   - folder: devcontainers
   - title: Troubleshoot workspaces
-    path: ./troubleshooting.md
+    path: ./troubleshoot.md

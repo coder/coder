@@ -64,9 +64,7 @@ export const WorkspaceSharingPageView: React.FC<
 				<SettingsHeaderTitle>Sharing</SettingsHeaderTitle>
 				<SettingsHeaderDescription>
 					Share this workspace with other users and groups.{" "}
-					<SettingsHeaderDocsLink
-						href={docs("/workspaces/shared-workspaces")}
-					/>
+					<SettingsHeaderDocsLink href={docs("/workspaces/share")} />
 				</SettingsHeaderDescription>
 			</SettingsHeader>
 

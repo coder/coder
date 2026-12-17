@@ -114,7 +114,7 @@ Environment variables that the template sets take precedence over `git config`.
 To keep your Git configuration across rebuilds, store it in your [dotfiles](./workspace-dotfiles.md).
 
 In a shared workspace, Git uses the owner's identity and credentials.
-Refer to [Shared workspaces](../shared-workspaces.md#git-identity-and-credentials).
+Refer to [Shared workspaces](../share.md#git-identity-and-credentials).
 
 <a id="cloning-git-repositories"></a>
 
@@ -128,7 +128,7 @@ git clone https://github.com/org/repo.git
 ```
 
 Clone into your home directory so that the repository survives a restart.
-To find out which directories persist, refer to [Use CLI tools in your workspace](../cli-tools.md#find-out-which-directories-survive-a-restart).
+To find out which directories persist, refer to [Use CLI tools in your workspace](../cli-tools/index.md#find-out-which-directories-survive-a-restart).
 
 To have every new workspace clone a repository, ask your template administrator to [add the Git Clone module](../../templates/extending-templates/modules.md#clone-a-git-repository).
 

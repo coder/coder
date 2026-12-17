@@ -9,7 +9,7 @@ Scheduling helps minimize cloud costs without sacrificing the availability of yo
 You can configure each workspace to automatically start in the morning, and automatically stop once you log off.
 Coder also stops a workspace after a period of inactivity, which your template administrator configures.
 
-To learn more about workspace statuses, refer to [How workspaces work](../workspace-lifecycle.md).
+To learn more about workspace statuses, refer to [How workspaces work](../how-workspaces-work.md).
 
 ## Where to find the schedule settings
 

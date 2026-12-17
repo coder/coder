@@ -18,9 +18,9 @@ If your team uses Antigravity regularly, ask your template administrator to add 
 
 ## Connect to a workspace
 
-1. [Install the Coder extension](../vscode-based.md#install-the-coder-extension).
+1. [Install the Coder extension](./index.md#install-the-coder-extension).
 
-1. [Open a workspace](../vscode-based.md#open-a-workspace) from the dashboard or with **Coder: Open Workspace**.
+1. [Open a workspace](./index.md#open-a-workspace) from the dashboard or with **Coder: Open Workspace**.
 
    After you sign in, Antigravity prompts you to open a workspace.
 

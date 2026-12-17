@@ -11,7 +11,7 @@ If your deployment connects to GitHub through external authentication, `gh` can 
 - Your deployment has a GitHub external authentication provider.
   If it doesn't, ask your Coder administrator to [configure one](../../admin/external-auth.md#github), or sign in with `gh auth login` instead.
 - `gh` installed in your workspace.
-  To keep a tool you install yourself after a restart, refer to [Find out which directories survive a restart](../cli-tools.md#find-out-which-directories-survive-a-restart).
+  To keep a tool you install yourself after a restart, refer to [Find out which directories survive a restart](./index.md#find-out-which-directories-survive-a-restart).
 
 ## Link your GitHub account
 
@@ -93,6 +93,6 @@ coder external-auth access-token <provider-id>
 
 ## Learn more
 
-- [Use CLI tools in your workspace](../cli-tools.md)
+- [Use CLI tools in your workspace](./index.md)
 - [`coder external-auth access-token`](../../reference/cli/external-auth/access-token.md)
 - [GitHub CLI manual](https://cli.github.com/manual/)

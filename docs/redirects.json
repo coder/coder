@@ -269,7 +269,7 @@
   },
   {
     "source": "ides/web-ides",
-    "destination": "workspaces/workspace-access/ides/web-ides"
+    "destination": "workspaces/workspace-access/ides/web"
   },
   {
     "source": "ides/fleet",
@@ -1631,11 +1631,11 @@
   },
   {
     "source": "workspaces/workspace-scheduling",
-    "destination": "workspaces/workspace-management/workspace-scheduling"
+    "destination": "workspaces/manage/workspace-scheduling"
   },
   {
     "source": "user-guides/workspace-scheduling",
-    "destination": "workspaces/workspace-management/workspace-scheduling"
+    "destination": "workspaces/manage/workspace-scheduling"
   },
   {
     "source": "workspaces/workspace-access/vscode",
@@ -1647,11 +1647,11 @@
   },
   {
     "source": "workspaces/workspace-access/cursor",
-    "destination": "workspaces/workspace-access/ides/vscode-based/cursor"
+    "destination": "workspaces/workspace-access/ides/vscode-based/grok-build"
   },
   {
     "source": "user-guides/workspace-access/cursor",
-    "destination": "workspaces/workspace-access/ides/vscode-based/cursor"
+    "destination": "workspaces/workspace-access/ides/vscode-based/grok-build"
   },
   {
     "source": "workspaces/workspace-access/devin-desktop",
@@ -1671,19 +1671,19 @@
   },
   {
     "source": "workspaces/workspace-access/web-ides",
-    "destination": "workspaces/workspace-access/ides/web-ides"
+    "destination": "workspaces/workspace-access/ides/web"
   },
   {
     "source": "user-guides/workspace-access/web-ides",
-    "destination": "workspaces/workspace-access/ides/web-ides"
+    "destination": "workspaces/workspace-access/ides/web"
   },
   {
     "source": "workspaces/workspace-access/code-server",
-    "destination": "workspaces/workspace-access/ides/web-ides/code-server"
+    "destination": "workspaces/workspace-access/ides/web/code-server"
   },
   {
     "source": "user-guides/workspace-access/code-server",
-    "destination": "workspaces/workspace-access/ides/web-ides/code-server"
+    "destination": "workspaces/workspace-access/ides/web/code-server"
   },
   {
     "source": "workspaces/workspace-access/jetbrains/toolbox",
@@ -1743,11 +1743,11 @@
   },
   {
     "source": "workspaces/workspace-access/filebrowser",
-    "destination": "workspaces/workspace-access/ides/web-ides#file-browser"
+    "destination": "workspaces/workspace-access/ides/web#file-browser"
   },
   {
     "source": "user-guides/workspace-access/filebrowser",
-    "destination": "workspaces/workspace-access/ides/web-ides#file-browser"
+    "destination": "workspaces/workspace-access/ides/web#file-browser"
   },
   {
     "source": "workspaces/cloning-git-repositories",
@@ -1784,6 +1784,30 @@
   {
     "source": "user-guides/desktop/*",
     "destination": "workspaces/workspace-access/desktop/*"
+  },
+  {
+    "source": "workspaces/workspace-management",
+    "destination": "workspaces/manage"
+  },
+  {
+    "source": "user-guides/workspace-management",
+    "destination": "workspaces/manage"
+  },
+  {
+    "source": "workspaces/workspace-lifecycle",
+    "destination": "workspaces/how-workspaces-work"
+  },
+  {
+    "source": "user-guides/workspace-lifecycle",
+    "destination": "workspaces/how-workspaces-work"
+  },
+  {
+    "source": "workspaces/shared-workspaces",
+    "destination": "workspaces/share"
+  },
+  {
+    "source": "user-guides/shared-workspaces",
+    "destination": "workspaces/share"
   },
   {
     "source": "user-guides",

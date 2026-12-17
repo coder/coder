@@ -39,7 +39,7 @@ For any information not strictly contained in these sections, refer to our [freq
 
 ### Workspace
 
-- A [workspace](../workspaces/workspace-management.md) is the environment that a developer works in.
+- A [workspace](../workspaces/manage/index.md) is the environment that a developer works in.
   Developers on a team each work from their own workspace and can use [multiple IDEs](../workspaces/workspace-access/index.md).
 - Managed by: Developers
 

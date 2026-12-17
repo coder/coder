@@ -19,7 +19,7 @@ Coder doesn't show a persistence indicator, so check your workspace:
   A separately mounted volume, such as `/home/coder`, survives a restart.
   Files on the root filesystem, often an `overlay` mount, don't.
 - On the workspace page, open the **Resources** panel and select a resource.
-  Templates can label volumes with [resource metadata](../templates/extending-templates/resource-metadata.md), such as the directory that a volume holds.
+  Templates can label volumes with [resource metadata](../../templates/extending-templates/resource-metadata.md), such as the directory that a volume holds.
 
 When you restart from the dashboard, the confirmation dialog warns that restarting stops all running processes and will **delete non-persistent data**.
 
@@ -27,9 +27,9 @@ To keep a tool after a restart, install it in one of these places:
 
 - Under your home directory, for example in `~/.local/bin`.
 - From your dotfiles install script, or from the `~/personalize` script if your template runs it, so it reinstalls on every start.
-  Refer to [Dotfiles](./personalize/workspace-dotfiles.md).
+  Refer to [Dotfiles](../personalize/workspace-dotfiles.md).
 - In the workspace image.
-  Ask your template administrator to add it, as described in [Resource persistence](../templates/extending-templates/resource-persistence.md).
+  Ask your template administrator to add it, as described in [Resource persistence](../../templates/extending-templates/resource-persistence.md).
 
 Tools that you install with `apt` or into `/usr/local` disappear on restart unless the image includes them.
 
@@ -55,15 +55,15 @@ To complete a browser callback sign-in:
 1. Reload the `localhost` page in your browser.
 
 Some IDEs forward the port for you.
-For other ways to forward a port, refer to [Ports and port forwarding](./workspace-access/port-forwarding.md#forward-a-sign-in-callback-port).
+For other ways to forward a port, refer to [Ports and port forwarding](../workspace-access/port-forwarding.md#forward-a-sign-in-callback-port).
 
 ## Store tokens as user secrets
 
 A tool that saves its sign-in outside your home directory loses it on every rebuild.
-Instead of signing in again, store the tool's token as a [user secret](./personalize/user-secrets.md).
+Instead of signing in again, store the tool's token as a [user secret](../personalize/user-secrets.md).
 Coder injects each secret into every workspace you own as an environment variable, a file, or both.
 
-For an example, refer to [Claude Code](./cli-tools/claude-code.md#use-a-long-lived-token).
+For an example, refer to [Claude Code](./claude-code.md#use-a-long-lived-token).
 
 ## Use your Git host account
 
@@ -78,11 +78,18 @@ coder external-auth access-token <provider-id>
 The command prints the token and exits with code `0`.
 If you haven't linked your account yet, it prints the URL to link it and exits with code `1`.
 
-For details, refer to [Git authentication and repositories](./personalize/git.md) and [GitHub CLI](./cli-tools/github-cli.md).
+For details, refer to [Git authentication and repositories](../personalize/git.md) and [GitHub CLI](./github-cli.md).
 
 ## Install packages on a restricted network
 
 Some deployments proxy package registries, such as npm, PyPI, or Docker Hub, or have no internet access at all.
 If an install command can't reach a registry, ask your template administrator or platform team which mirror to use.
 
-<children></children>
+## Tool guides
+
+<div class="cards">
+
+- [Claude Code](./claude-code.md): Sign in to Claude Code in your Coder workspace with your Claude subscription, and show workspace status in Claude Code.
+- [GitHub CLI](./github-cli.md): Use the GitHub CLI in a Coder workspace with the GitHub token from Coder external authentication.
+
+</div>

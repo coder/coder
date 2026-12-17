@@ -13,7 +13,7 @@ The stop ends every running process, closes your sessions, and destroys the work
 Files stored on ephemeral resources are lost, while files on persistent resources, such as a home volume, stay.
 The template decides which resources persist, so ask your template administrator which directories survive a restart.
 
-To learn more, refer to [How workspaces work](../workspace-lifecycle.md#workspace-ephemerality) and [Use CLI tools in your workspace](../cli-tools.md).
+To learn more, refer to [How workspaces work](../how-workspaces-work.md#workspace-ephemerality) and [Use CLI tools in your workspace](../cli-tools/index.md).
 
 <a id="starting-and-stopping-workspaces"></a>
 

@@ -22,12 +22,12 @@ To run Grok Build Cloud Agents in your Coder workspaces, refer to [Agent Relay f
 Complete these steps in the IDE window of the Grok Build desktop app, not in the Agents Window.
 To open the IDE, select **IDE** in the top right of the Agents Window, or run **Open IDE** from the Command Palette.
 
-1. [Install the Coder extension](../vscode-based.md#install-the-coder-extension).
+1. [Install the Coder extension](./index.md#install-the-coder-extension).
 
    The Coder extension uses the **Remote - SSH** extension to connect.
    You can find it in the **Extension Pack** tab of the Coder extension.
 
-1. [Open a workspace](../vscode-based.md#open-a-workspace) from the dashboard or with **Coder: Open Workspace**.
+1. [Open a workspace](./index.md#open-a-workspace) from the dashboard or with **Coder: Open Workspace**.
 
 In Grok Build, the remote server lifetime setting is `remote.SSH.serverShutdownTimeout`.
 For how the Coder extension sets it, refer to [Reconnection settings](./vscode.md#reconnection-settings).

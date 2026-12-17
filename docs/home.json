@@ -134,7 +134,7 @@
 				},
 				"/workspaces/workspace-access/port-forwarding",
 				"/workspaces/workspace-access/web-terminal",
-				"/workspaces/workspace-access/ides/web-ides/code-server"
+				"/workspaces/workspace-access/ides/web/code-server"
 			]
 		},
 		{
@@ -173,7 +173,7 @@
 				},
 				{
 					"name": "Grok Build",
-					"href": "/workspaces/workspace-access/ides/vscode-based/cursor",
+					"href": "/workspaces/workspace-access/ides/vscode-based/grok-build",
 					"logo": "cursor"
 				},
 				{

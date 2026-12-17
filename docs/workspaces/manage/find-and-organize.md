@@ -30,7 +30,7 @@ Coder supports these filters:
   Accepts multiple values and matches any of them, for example, `template:docker template:kubernetes` or `template:docker,kubernetes`.
 - `status` - Status of the workspace, for example, `status:failed`.
   Accepts multiple values and matches any of them, for example, `status:running status:stopped` or `status:running,stopped`.
-  For the list of statuses, refer to [Workspace statuses](../workspace-lifecycle.md#workspace-statuses).
+  For the list of statuses, refer to [Workspace statuses](../how-workspaces-work.md#workspace-statuses).
 - `outdated` - Workspaces on an outdated template version, for example, `outdated:true`.
 - `dormant` - Workspaces in the dormant state, for example, `dormant:true`.
 - `has-agent` - Only applies to workspaces in the start transition.

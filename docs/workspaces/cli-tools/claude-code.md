@@ -21,7 +21,7 @@ You can authenticate in one of two ways:
   Refer to Anthropic's [authentication documentation](https://code.claude.com/docs/en/authentication#log-in-to-claude-code) for the account types.
 - Claude Code installed in your workspace.
   Your template can install it with the [Claude Code module](https://registry.coder.com/modules/coder/claude-code), or you can [install it yourself](https://code.claude.com/docs/en/setup).
-  To keep a tool you install yourself after a restart, refer to [Find out which directories survive a restart](../cli-tools.md#find-out-which-directories-survive-a-restart).
+  To keep a tool you install yourself after a restart, refer to [Find out which directories survive a restart](./index.md#find-out-which-directories-survive-a-restart).
 - A terminal in your workspace, such as [`coder ssh`](../workspace-access/ssh.md), the [web terminal](../workspace-access/web-terminal.md), or your IDE's terminal.
 
 ## Use a long-lived token
@@ -137,7 +137,7 @@ That address points to a port in the workspace, such as `http://localhost:39437/
 Claude Code picks a new port for each sign-in.
 
 If the `localhost` page fails to load after you approve access, forward that port to your local machine and reload the page.
-Refer to [Forward a localhost sign-in port](../cli-tools.md#forward-a-localhost-sign-in-port).
+Refer to [Forward a localhost sign-in port](./index.md#forward-a-localhost-sign-in-port).
 
 ## Show workspace status in Claude Code
 

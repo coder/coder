@@ -25,12 +25,12 @@ Other common causes:
 
 - **The template changed and needs new parameter values.**
   Update the workspace and enter the values.
-  Refer to [Update a workspace](./workspace-management/update.md).
+  Refer to [Update a workspace](./manage/update.md).
 - **Your organization's quota doesn't cover the workspace.**
   Stop or delete another workspace, or ask your administrator about your quota.
 - **The workspace is dormant.**
   Select **Activate** on the workspace page before you start it.
-  Refer to [Workspace schedules](./workspace-management/workspace-scheduling.md).
+  Refer to [Workspace schedules](./manage/workspace-scheduling.md).
 
 ## The workspace is running, but the agent isn't connected
 
@@ -46,7 +46,7 @@ The workspace page shows the agent's state in the **Resources** panel, with a wa
    A failed script usually means the template or your [dotfiles](./personalize/workspace-dotfiles.md) ran a command that failed.
 1. If the agent never connects, restart the workspace.
 
-   Refer to [Start, stop, and restart](./workspace-management/start-stop-restart.md).
+   Refer to [Start, stop, and restart](./manage/start-stop-restart.md).
 
 To list your workspaces whose agents aren't healthy, use the `healthy:false` filter on the **Workspaces** page or run `coder list --search healthy:false`.
 
@@ -80,10 +80,10 @@ Coder stops a workspace automatically for these reasons:
 - The template's autostop requirement stopped it during your quiet hours.
 - The workspace became dormant after a long time without use.
 
-To see which settings apply and what counts as activity, refer to [Workspace schedules](./workspace-management/workspace-scheduling.md).
+To see which settings apply and what counts as activity, refer to [Workspace schedules](./manage/workspace-scheduling.md).
 
 Files outside the persistent parts of the workspace don't survive a stop.
-To check which directories persist, refer to [Use CLI tools in your workspace](./cli-tools.md).
+To check which directories persist, refer to [Use CLI tools in your workspace](./cli-tools/index.md).
 
 ## Find the workspace logs
 
@@ -114,5 +114,5 @@ For what it contains, refer to [Generate a support bundle](../support/support-bu
 
 ## Learn more
 
-- [How workspaces work](./workspace-lifecycle.md)
+- [How workspaces work](./how-workspaces-work.md)
 - [Troubleshooting dev containers](./devcontainers/troubleshooting-dev-containers.md)

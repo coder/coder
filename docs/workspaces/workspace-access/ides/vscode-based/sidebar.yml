@@ -1,10 +1,10 @@
 title: VS Code-based editors
-path: ../vscode-based.md
+path: ./index.md
 children:
   - title: Visual Studio Code
     path: ./vscode.md
   - title: Grok Build
-    path: ./cursor.md
+    path: ./grok-build.md
   - title: Devin Desktop
     path: ./devin-desktop.md
   - title: Antigravity

@@ -9,7 +9,7 @@ Coder creates them with Terraform, manages them through the Coder control plane,
 When you stop or delete a workspace, Terraform stops or deletes its resources again.
 
 This page explains how workspaces move through this lifecycle.
-To automate when workspaces start and stop, refer to [Workspace schedules](./workspace-management/workspace-scheduling.md).
+To automate when workspaces start and stop, refer to [Workspace schedules](./manage/workspace-scheduling.md).
 
 ## Workspace ephemerality
 
@@ -19,7 +19,7 @@ All resources are destroyed when a workspace is deleted.
 
 The template decides which resources persist.
 Files that you keep on a persistent resource, such as a home volume, survive a restart, and files elsewhere don't.
-To find out which directories persist in your workspace, refer to [Use CLI tools in your workspace](./cli-tools.md).
+To find out which directories persist in your workspace, refer to [Use CLI tools in your workspace](./cli-tools/index.md).
 
 Template administrators can learn more about resource configuration in [Resource persistence](../templates/extending-templates/resource-persistence.md).
 
@@ -52,7 +52,7 @@ To find workspaces with unhealthy agents, use the `healthy:false` filter on the 
 ## Workspace creation
 
 Workspaces are created from [templates](../templates/index.md) via the CLI, API, or dashboard.
-To create one, refer to [Create a workspace](./workspace-management/create.md).
+To create one, refer to [Create a workspace](./manage/create.md).
 
 By default, there is no limit on the number of workspaces a user can create, regardless of the template's resource demands.
 On Premium deployments, administrators can use [quotas](../admin/users/quotas.md) to limit each user's workspace spend in each organization, which prevents over provisioning and controls costs.
@@ -71,27 +71,27 @@ These can configure tools, service connections, or personalization with [dotfile
 For complex initialization with multiple dependent scripts, refer to [Workspace startup coordination](../templates/startup-coordination/index.md).
 
 Once these steps complete, your workspace is in the `running` status.
-You can [connect to it](./workspace-access/index.md), [stop it](./workspace-management/start-stop-restart.md) when you're away, or [delete it](./workspace-management/rename-or-delete.md) once it's no longer in use.
+You can [connect to it](./workspace-access/index.md), [stop it](./manage/start-stop-restart.md) when you're away, or [delete it](./manage/rename-or-delete.md) once it's no longer in use.
 
 <a id="stopping-workspaces"></a>
 
 ## Stop workspaces
 
-To stop a workspace, or to learn when Coder stops one for you, refer to [Stop a workspace](./workspace-management/start-stop-restart.md#stop-a-workspace).
+To stop a workspace, or to learn when Coder stops one for you, refer to [Stop a workspace](./manage/start-stop-restart.md#stop-a-workspace).
 
 <a id="deleting-workspaces"></a>
 
 ## Delete workspaces
 
-To delete a workspace, refer to [Delete a workspace](./workspace-management/rename-or-delete.md#delete-a-workspace).
+To delete a workspace, refer to [Delete a workspace](./manage/rename-or-delete.md#delete-a-workspace).
 
 ### Orphan resources
 
-To delete a broken workspace without destroying its resources, refer to [Delete a workspace without its resources](./workspace-management/rename-or-delete.md#delete-a-workspace-without-its-resources).
+To delete a broken workspace without destroying its resources, refer to [Delete a workspace without its resources](./manage/rename-or-delete.md#delete-a-workspace-without-its-resources).
 
 ## Broken workspace states
 
-To fix a workspace whose build failed or whose agent is unhealthy, refer to [Troubleshoot workspaces](./troubleshooting.md).
+To fix a workspace whose build failed or whose agent is unhealthy, refer to [Troubleshoot workspaces](./troubleshoot.md).
 
 ## Workspace build times
 
@@ -106,6 +106,6 @@ To learn how administrators shorten build times, refer to [Speed up your workspa
 
 ## Learn more
 
-- [Create a workspace](./workspace-management/create.md)
+- [Create a workspace](./manage/create.md)
 - [Connect to a workspace](./workspace-access/index.md)
-- [Workspace schedules](./workspace-management/workspace-scheduling.md)
+- [Workspace schedules](./manage/workspace-scheduling.md)
