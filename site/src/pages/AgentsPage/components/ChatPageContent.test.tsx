@@ -895,6 +895,7 @@ describe("ChatPageInput", () => {
 		const user = userEvent.setup();
 		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
 			id: "file-1",
+			media_type: "image/png",
 		});
 		const firstSend = createDeferred<undefined>();
 		const onSend = vi
@@ -928,8 +929,8 @@ describe("ChatPageInput", () => {
 	it("keeps an attachment added while a send is pending", async () => {
 		const user = userEvent.setup();
 		vi.spyOn(API.experimental, "uploadChatFile")
-			.mockResolvedValueOnce({ id: "file-1" })
-			.mockResolvedValueOnce({ id: "file-2" });
+			.mockResolvedValueOnce({ id: "file-1", media_type: "image/png" })
+			.mockResolvedValueOnce({ id: "file-2", media_type: "image/png" });
 		const firstSend = createDeferred<undefined>();
 		const onSend = vi
 			.fn()

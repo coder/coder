@@ -101,7 +101,7 @@ jobs:
             echo
             echo "These are customer-visible cost numbers taken from upstream data, so this PR is never merged automatically. The summary above lists what moved; check the diff for exact figures before approving."
             echo
-            echo "The summary does not cover the capability file. It sets which reasoning efforts Coder Agents offers and sends for a model, one model per line, so read its diff too."
+            echo "The summary does not cover the capability file. It sets which reasoning efforts Coder Agents offers and sends for a model, and whether it sends the model images, one model per line, so read its diff too."
             echo
             echo "Opened automatically by the [aigateway-prices-refresh workflow](${RUN_URL})."
           } > "${RUNNER_TEMP}/body.md"

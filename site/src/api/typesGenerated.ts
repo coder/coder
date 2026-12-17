@@ -12745,6 +12745,11 @@ export interface UpdateWorkspaceTTLRequest {
  */
 export interface UploadChatFileResponse {
 	readonly id: string;
+	/**
+	 * The type the file is stored with. Coder works it out from the file's
+	 * bytes and name, so it can differ from the Content-Type of the upload.
+	 */
+	readonly media_type: string;
 }
 
 // From codersdk/chats.go

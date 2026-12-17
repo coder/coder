@@ -468,6 +468,7 @@ describe("useFileAttachments persistence", () => {
 		const { API } = await import("#/api/api");
 		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
 			id: "new-file-id",
+			media_type: "image/png",
 		});
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
 
@@ -591,6 +592,7 @@ describe("useFileAttachments persistence", () => {
 		const { API } = await import("#/api/api");
 		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
 			id: "new-file-id",
+			media_type: "image/png",
 		});
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
 
@@ -671,6 +673,7 @@ describe("useFileAttachments processResizes", () => {
 		vi.spyOn(resize, "resizeImageToMaxBytes").mockResolvedValue(replacement);
 		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
 			id: "file-id",
+			media_type: "image/webp",
 		});
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
 
@@ -703,6 +706,7 @@ describe("useFileAttachments processResizes", () => {
 		vi.spyOn(resize, "resizeImageToMaxBytes").mockResolvedValue(null);
 		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
 			id: "file-id",
+			media_type: "image/webp",
 		});
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
 
