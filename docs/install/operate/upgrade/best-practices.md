@@ -56,7 +56,7 @@ For production deployments running multiple replicas (HA), active connections fr
 1. **Scale back:**
    Once the upgrade is healthy, scale back to your desired replica count.
 
-## Follow the upgrade in the `coderd` logs
+## Monitor database migrations in the `coderd` logs
 
 Starting with Coder v2.40.0, `coderd` logs database migration progress and outcomes during startup.
 You can collect these logs with your existing logging configuration and tools.
