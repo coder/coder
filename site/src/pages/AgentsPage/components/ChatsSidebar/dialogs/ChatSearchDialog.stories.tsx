@@ -544,6 +544,11 @@ export const PunctuationOnlyTextHidesIndexingNote: Story = {
 };
 
 export const CombinedFilterAndText: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChats").mockImplementation(async (request) =>
+			request?.q === 'has_unread:true search:"Fix"' ? mockChats : [],
+		);
+	},
 	play: async () => {
 		const body = within(document.body);
 		const searchInput = body.getByRole("combobox", { name: "Search chats" });
