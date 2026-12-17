@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import dayjs, { type Dayjs } from "dayjs";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import {
 	type CreateUserSecretRequest,
@@ -16,12 +17,7 @@ import {
 } from "#/testHelpers/entities";
 import { SecretsPageView } from "./SecretsPageView";
 
-// Keep the relative timestamps stable across Pixel runs.
-const updatedAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
-const visibleSecrets = MockUserSecrets.slice(0, 4).map((secret) => ({
-	...secret,
-	updated_at: updatedAt,
-}));
+const visibleSecrets = MockUserSecrets.slice(0, 4);
 const PLACEHOLDER_INPUT = "placeholder input";
 
 const meta: Meta<typeof SecretsPageView> = {
@@ -29,6 +25,15 @@ const meta: Meta<typeof SecretsPageView> = {
 	component: SecretsPageView,
 	// TODO: Stories in this file fail when pixel runs their play functions. Fix them and remove the exclude.
 	parameters: { pixel: { exclude: true } },
+	beforeEach: () => {
+		// Keep relative dates stable without freezing browser interaction timers.
+		const now = dayjs("2026-05-10T12:00:00Z");
+		const fromNow = spyOn<Dayjs, "fromNow">(dayjs.prototype, "fromNow");
+		fromNow.mockImplementation(function (this: Dayjs, withoutSuffix) {
+			return this.from(now, withoutSuffix);
+		});
+		return () => fromNow.mockRestore();
+	},
 	args: {
 		secrets: visibleSecrets,
 		filePathEnabled: true,
@@ -525,7 +530,7 @@ const fileOnlySecret = findVisibleSecretByName("config-json");
 const dualTargetSecret = findVisibleSecretByName("SERVICE_API_KEY");
 const filePathDisabledSecrets = [
 	...visibleSecrets,
-	{ ...MockDisabledFileOnlyUserSecret, updated_at: updatedAt },
+	MockDisabledFileOnlyUserSecret,
 ];
 
 export const FilePathDisabledStatusAndCreate: Story = {
