@@ -107,14 +107,13 @@ export const getPeekRows = (
 export const getVisiblePeekRows = (rows: readonly PeekRow[]) =>
 	Math.min(rows.length, VISIBLE_ROWS);
 
-const slotOf = (index: number, count: number) =>
-	index - Math.max(0, count - VISIBLE_ROWS);
+const firstShown = (count: number) => Math.max(0, count - VISIBLE_ROWS);
 
 /**
- * How many slots the peek's rows moved up between two renders: how far the
- * newest step present in both moved up. Thinking does not count, since it
- * stays the last row as steps arrive above it. Zero when no step stays, and
- * never negative, so merges, prepends and rows that leave snap into place.
+ * How many rows arrivals pushed out of the top of the peek between two
+ * renders. The arrivals are the net rows gained after the newest step present
+ * in both, Thinking included; with no such step there are none. Removals,
+ * merges and prepends arrive nothing, so they snap.
  */
 export const getPeekAdvance = (
 	previous: readonly PeekRow[],
@@ -125,9 +124,10 @@ export const getPeekAdvance = (
 		const row = previous[index];
 		const nextIndex = nextIndexes.get(row.key);
 		if (row.type === "step" && nextIndex !== undefined) {
+			const arrived = next.length - nextIndex - (previous.length - index);
 			return Math.max(
 				0,
-				slotOf(index, previous.length) - slotOf(nextIndex, next.length),
+				firstShown(next.length) - firstShown(next.length - arrived),
 			);
 		}
 	}
