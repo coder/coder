@@ -247,6 +247,12 @@ const TemplateSettingsPage = lazy(
 			"./pages/TemplateSettingsPage/TemplateGeneralSettingsPage/TemplateSettingsPage"
 		),
 );
+const TemplateFoundationPage = lazy(
+	() =>
+		import(
+			"./pages/TemplateSettingsPage/TemplateFoundationPage/TemplateFoundationPage"
+		),
+);
 const LicensesSettingsPage = lazy(
 	() =>
 		import(
@@ -591,6 +597,7 @@ const templateRouter = () => {
 					<Route path="variables" element={<TemplateVariablesPage />} />
 					<Route path="parameters" element={<TemplateParametersPage />} />
 					<Route path="schedule" element={<TemplateSchedulePage />} />
+					<Route path="foundation" element={<TemplateFoundationPage />} />
 				</Route>
 
 				<Route path="versions">

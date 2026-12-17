@@ -8,6 +8,7 @@ import type { TemplateVersionFiles } from "#/utils/templateVersion";
 import {
 	MockOrganization,
 	MockProvisionerJob,
+	MockTemplate,
 	MockUserOwner,
 } from "./entities";
 
@@ -247,6 +248,12 @@ export const MockNeverAppliedFoundation: TypesGen.Foundation = {
 	applied_build_id: undefined,
 	state_build_id: undefined,
 	outputs: undefined,
+};
+
+/** MockTemplate, attached to MockFoundation. */
+export const MockAttachedTemplate: TypesGen.Template = {
+	...MockTemplate,
+	foundation_id: MockFoundation.id,
 };
 
 /** A second foundation of the organization, as the list route returns it. */

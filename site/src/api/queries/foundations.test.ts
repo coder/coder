@@ -1,15 +1,19 @@
 import { MutationObserver, QueryClient } from "react-query";
 import { API } from "#/api/api";
+import type { Template } from "#/api/typesGenerated";
 import {
 	MockOrganization,
 	MockOrganization2,
+	mockApiError,
 	mockAxiosError,
 } from "#/testHelpers/entities";
 import {
+	MockAttachedTemplate,
 	MockFoundation,
 	MockFoundationApplyBuild,
 	MockFoundationPlanBuild,
 	MockFoundationVersion,
+	MockNetworkFoundation,
 } from "#/testHelpers/foundations";
 import {
 	cancelFoundationBuild,
@@ -26,7 +30,13 @@ import {
 	latestFoundationBuildsKey,
 	pushFoundationVersion,
 	updateFoundation,
+	updateTemplateFoundation,
 } from "./foundations";
+import {
+	getTemplatesQueryKey,
+	templateByNameKey,
+	templateKey,
+} from "./templates";
 
 describe("createFoundation", () => {
 	afterEach(() => {
@@ -314,4 +324,75 @@ describe("foundation build mutations", () => {
 
 		expectBuildsInvalidated(queryClient);
 	});
+});
+
+describe("updateTemplateFoundation", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each<[string, () => Promise<Template>]>([
+		["is made", () => Promise.resolve(MockAttachedTemplate)],
+		[
+			"is refused",
+			() =>
+				Promise.reject(mockApiError({ message: "Outputs would be dropped." })),
+		],
+	])(
+		"reads the template and both foundations again when the change %s",
+		async (_, response) => {
+			const queryClient = new QueryClient({
+				defaultOptions: { queries: { retry: false } },
+			});
+			const organization = MockAttachedTemplate.organization_name;
+			const changed: [readonly unknown[], unknown][] = [
+				[
+					templateByNameKey("default", MockAttachedTemplate.name),
+					MockAttachedTemplate,
+				],
+				[templateKey(MockAttachedTemplate.id), MockAttachedTemplate],
+				[getTemplatesQueryKey(), [MockAttachedTemplate]],
+				[foundationKey(organization, MockFoundation.id), MockFoundation],
+				[foundationKey("default", MockFoundation.name), MockFoundation],
+				[
+					foundationKey(organization, MockNetworkFoundation.id),
+					MockNetworkFoundation,
+				],
+			];
+			const unchanged: [readonly unknown[], unknown][] = [
+				[
+					foundationKey(organization, "test-foundation-other"),
+					{ ...MockFoundation, id: "test-foundation-other" },
+				],
+				[
+					foundationBuildKey(organization, MockFoundation.id, "12"),
+					MockFoundationApplyBuild,
+				],
+			];
+			for (const [key, data] of [...changed, ...unchanged]) {
+				queryClient.setQueryData(key, data);
+			}
+			vi.spyOn(API.experimental, "updateTemplateFoundation").mockImplementation(
+				response,
+			);
+
+			await Promise.allSettled([
+				new MutationObserver(
+					queryClient,
+					updateTemplateFoundation(queryClient),
+				).mutate({
+					template: MockAttachedTemplate,
+					templateOrganization: "default",
+					foundationId: MockNetworkFoundation.id,
+				}),
+			]);
+
+			for (const [key] of changed) {
+				expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+			}
+			for (const [key] of unchanged) {
+				expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+			}
+		},
+	);
 });

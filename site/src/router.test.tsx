@@ -23,32 +23,38 @@ it("redirects the old personal skills settings path to the skills page", async (
 	expect(memoryRouter.state.location.pathname).toBe("/agents/settings/skills");
 });
 
-it("makes no foundation request with the foundations experiment off", async () => {
-	const foundationRequests: string[] = [];
-	const recordRequest = ({ request }: { request: Request }) => {
-		const { pathname } = new URL(request.url);
-		if (pathname.includes("/foundations")) {
-			foundationRequests.push(pathname);
-		}
-	};
-	server.use(
-		http.get(
-			"/api/experimental/organizations/:organization/foundations/:foundation",
-			() => HttpResponse.json({ message: "Not found." }, { status: 404 }),
-		),
-	);
-	server.events.on("request:start", recordRequest);
-
-	try {
-		renderWithRouter(
-			createMemoryRouter(router.routes, {
-				initialEntries: ["/foundations/my-organization/shared-services"],
-			}),
+it.each([
+	"/foundations/my-organization/shared-services",
+	"/templates/test-template/settings/foundation",
+])(
+	"makes no foundation request with the foundations experiment off at %s",
+	async (path) => {
+		const foundationRequests: string[] = [];
+		const recordRequest = ({ request }: { request: Request }) => {
+			const { pathname } = new URL(request.url);
+			if (pathname.includes("/foundations")) {
+				foundationRequests.push(pathname);
+			}
+		};
+		server.use(
+			http.get(
+				"/api/experimental/organizations/:organization/foundations/:foundation",
+				() => HttpResponse.json({ message: "Not found." }, { status: 404 }),
+			),
 		);
-		await screen.findByText("404");
-	} finally {
-		server.events.removeListener("request:start", recordRequest);
-	}
+		server.events.on("request:start", recordRequest);
 
-	expect(foundationRequests).toEqual([]);
-});
+		try {
+			renderWithRouter(
+				createMemoryRouter(router.routes, {
+					initialEntries: [path],
+				}),
+			);
+			await screen.findByText("404");
+		} finally {
+			server.events.removeListener("request:start", recordRequest);
+		}
+
+		expect(foundationRequests).toEqual([]);
+	},
+);

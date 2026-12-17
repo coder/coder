@@ -23,7 +23,8 @@ import type {
 import { delay } from "#/utils/delay";
 import { getTemplateVersionFiles } from "#/utils/templateVersion";
 
-const templateKey = (templateId: string) => ["template", templateId];
+/** The key of a template read by its ID. */
+export const templateKey = (templateId: string) => ["template", templateId];
 const templateListsKey = ["templates", "list"] as const;
 
 export const template = (templateId: string) => {

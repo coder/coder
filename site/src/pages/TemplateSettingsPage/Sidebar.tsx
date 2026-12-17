@@ -2,10 +2,14 @@ import {
 	Sidebar as BaseSidebar,
 	SettingsSidebarNavItem,
 } from "#/components/Sidebar/Sidebar";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { isFoundationsExperimentOn } from "#/modules/permissions/foundations";
 
 export const Sidebar: React.FC<{ canUpdateTemplate: boolean }> = ({
 	canUpdateTemplate,
 }) => {
+	const { experiments } = useDashboard();
+
 	return (
 		<BaseSidebar>
 			<div className="flex flex-col gap-1">
@@ -28,6 +32,11 @@ export const Sidebar: React.FC<{ canUpdateTemplate: boolean }> = ({
 				{canUpdateTemplate && (
 					<SettingsSidebarNavItem href="schedule">
 						Schedule
+					</SettingsSidebarNavItem>
+				)}
+				{canUpdateTemplate && isFoundationsExperimentOn(experiments) && (
+					<SettingsSidebarNavItem href="foundation">
+						Foundation
 					</SettingsSidebarNavItem>
 				)}
 			</div>

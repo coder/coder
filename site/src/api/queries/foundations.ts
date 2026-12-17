@@ -13,12 +13,18 @@ import type {
 	DeleteFoundationOptions,
 	Foundation,
 	FoundationBuild,
+	Template,
 	UpdateFoundationRequest,
 } from "#/api/typesGenerated";
 import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildStatus";
 import type { FileTree } from "#/utils/filetree";
 import type { TarReader } from "#/utils/tar";
 import { generateVersionFiles } from "#/utils/templateVersion";
+import {
+	invalidateTemplateListQueries,
+	templateByNameKey,
+	templateKey,
+} from "./templates";
 
 const buildPollInterval = 5_000;
 const overviewBuildsPollInterval = 30_000;
@@ -68,6 +74,8 @@ export const foundationKey = (organization: string, foundation: string) =>
 /**
  * Reads a foundation. When its in-progress build changed since the last
  * read, its build lists are read again.
+ *
+ * @param foundation Can be the foundation's name or ID
  */
 export const foundation = (
 	queryClient: QueryClient,
@@ -510,4 +518,65 @@ export const foundationVersion = (
 		queryKey: foundationVersionKey(organization, foundation, version),
 		queryFn: () =>
 			API.experimental.getFoundationVersion(organization, foundation, version),
+	});
+
+/** A change of the foundation that a template is attached to. */
+type UpdateTemplateFoundationVariables = {
+	template: Template;
+	/**
+	 * The organization segment of the template's query key: the URL's, or
+	 * "default".
+	 */
+	templateOrganization: string;
+	/** The foundation to attach the template to; undefined detaches it. */
+	foundationId: string | undefined;
+	force?: boolean;
+};
+
+/**
+ * Attaches a template to a foundation, switches it to another one, or
+ * detaches it. Whether or not the change is made, the template and both
+ * foundations are read again: every entry of a foundation read by its name
+ * or its ID, but not its builds or versions.
+ */
+export const updateTemplateFoundation = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: ({
+			template,
+			foundationId,
+			force,
+		}: UpdateTemplateFoundationVariables) =>
+			foundationId === undefined
+				? API.experimental.deleteTemplateFoundation(template.id, { force })
+				: API.experimental.updateTemplateFoundation(template.id, {
+						foundation_id: foundationId,
+						force,
+					}),
+		onSettled: async (
+			_data,
+			_error,
+			{ templateOrganization, template, foundationId },
+		) => {
+			const foundationIds = [template.foundation_id, foundationId].filter(
+				(id) => id !== undefined,
+			);
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: templateByNameKey(templateOrganization, template.name),
+				}),
+				queryClient.invalidateQueries({ queryKey: templateKey(template.id) }),
+				invalidateTemplateListQueries(queryClient),
+				queryClient.invalidateQueries({
+					queryKey: [...foundationsKey, "foundation"],
+					predicate: ({ queryKey }) => {
+						const [, , , foundation, ...rest] = queryKey;
+						const data = queryClient.getQueryData<Foundation>(queryKey);
+						return (
+							rest.length === 0 &&
+							foundationIds.some((id) => id === foundation || id === data?.id)
+						);
+					},
+				}),
+			]);
+		},
 	});
