@@ -32,6 +32,9 @@ type Runner struct {
 
 	// workspace name to workspace
 	workspaces map[string]*workspace
+	// expectedNames is fixed before the watcher starts so it can ignore
+	// workspaces the user already owned, such as when the user is reused.
+	expectedNames map[string]struct{}
 }
 
 type workspace struct {
@@ -114,6 +117,17 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 	defer clients.Closer.Close()
 	logger.Info(ctx, "connected to workspace updates stream")
 
+	workspaceNames := make([]string, 0, r.cfg.WorkspaceCount)
+	r.expectedNames = make(map[string]struct{}, r.cfg.WorkspaceCount)
+	for range r.cfg.WorkspaceCount {
+		workspaceName, err := loadtestutil.GenerateWorkspaceName(id)
+		if err != nil {
+			return xerrors.Errorf("generate random name for workspace: %w", err)
+		}
+		workspaceNames = append(workspaceNames, workspaceName)
+		r.expectedNames[workspaceName] = struct{}{}
+	}
+
 	watchCtx, cancelWatch := context.WithCancel(ctx)
 	defer cancelWatch()
 
@@ -127,11 +141,7 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 	r.cfg.DialBarrier.Wait()
 
 	r.workspacebuildRunners = make([]*workspacebuild.Runner, 0, r.cfg.WorkspaceCount)
-	for i := range r.cfg.WorkspaceCount {
-		workspaceName, err := loadtestutil.GenerateWorkspaceName(id)
-		if err != nil {
-			return xerrors.Errorf("generate random name for workspace: %w", err)
-		}
+	for i, workspaceName := range workspaceNames {
 		workspaceBuildConfig := r.cfg.Workspace
 		workspaceBuildConfig.OrganizationID = r.cfg.User.OrganizationID
 		workspaceBuildConfig.UserID = newUser.ID.String()
@@ -236,6 +246,9 @@ func (r *Runner) watchWorkspaceUpdates(ctx context.Context, clients *tailnet.Con
 		recvTime := time.Now()
 
 		for _, ws := range update.UpsertedWorkspaces {
+			if _, ok := r.expectedNames[ws.Name]; !ok {
+				continue
+			}
 			seenWorkspaces[ws.Name] = recvTime
 		}
 
