@@ -56,9 +56,9 @@ Check the connection between your machine and the workspace with the Coder CLI:
 
 1. Run `coder ping <workspace>`.
 
-   The output shows whether the connection is direct (peer-to-peer) or relayed through a DERP server, and the round-trip latency.
+   The output shows whether the connection is direct (peer-to-peer) or relayed through a Designated Encrypted Relay for Packets (DERP) server, and the round-trip latency.
    A relayed connection works, but it's slower than a direct one.
-1. Run `coder netcheck` to print network information about the DERP servers and STUN that your machine can reach.
+1. Run `coder netcheck` to print a report on your machine's network, including which DERP servers it can reach.
 1. Run `coder speedtest <workspace>` to measure throughput to the workspace.
 
 Share the output with your platform team if the connection stays relayed or slow.

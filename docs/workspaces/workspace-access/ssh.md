@@ -51,15 +51,15 @@ coder ssh my-workspace -- ls -la
 
 These flags cover most needs:
 
-| Flag                     | What it does                                                                                                    |
-|--------------------------|-----------------------------------------------------------------------------------------------------------------|
-| `-A`, `--forward-agent`  | Forwards the SSH agent from `$SSH_AUTH_SOCK`, so the workspace can use your local SSH keys.                     |
-| `-G`, `--forward-gpg`    | Forwards your local GPG agent. Needs `gpg` and `gpgconf` on both machines. Not supported on Windows workspaces. |
-| `-R`, `--remote-forward` | Forwards a workspace port back to your local machine, in the form `remote_port:local_address:local_port`.       |
-| `-e`, `--env`            | Sets environment variables for the session, for example `-e KEY1=value1,KEY2=value2`.                           |
-| `-t`, `--tty`            | Requests a pseudo-terminal for a command session. Interactive shells get one by default.                        |
-| `--wait`, `--no-wait`    | Waits, or doesn't wait, for the startup script to finish before connecting.                                     |
-| `--disable-autostart`    | Doesn't start a stopped workspace.                                                                              |
+| Flag                     | What it does                                                                                                                        |
+|--------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| `-A`, `--forward-agent`  | Forwards the SSH agent from `$SSH_AUTH_SOCK`, so the workspace can use your local SSH keys.                                         |
+| `-G`, `--forward-gpg`    | Forwards your local GNU Privacy Guard (GPG) agent. Needs `gpg` and `gpgconf` on both machines. Not supported on Windows workspaces. |
+| `-R`, `--remote-forward` | Forwards a workspace port back to your local machine, in the form `remote_port:local_address:local_port`.                           |
+| `-e`, `--env`            | Sets environment variables for the session, for example `-e KEY1=value1,KEY2=value2`.                                               |
+| `-t`, `--tty`            | Requests a pseudo-terminal for a command session. Interactive shells get one by default.                                            |
+| `--wait`, `--no-wait`    | Waits, or doesn't wait, for the startup script to finish before connecting.                                                         |
+| `--disable-autostart`    | Doesn't start a stopped workspace.                                                                                                  |
 
 For every flag, refer to the [`coder ssh` reference](../../reference/cli/ssh.md).
 

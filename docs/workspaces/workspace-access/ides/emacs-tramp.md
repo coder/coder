@@ -3,8 +3,8 @@ title: Emacs TRAMP
 description: Use Emacs TRAMP to edit files and run commands in your Coder workspace over SSH.
 ---
 
-[Emacs TRAMP](https://www.emacswiki.org/emacs/TrampMode) is the Emacs built-in mode for editing files on a remote machine.
-It connects to your workspace over SSH, using the SSH configuration that the Coder CLI writes.
+With [TRAMP](https://www.gnu.org/software/tramp/) (Transparent Remote Access, Multiple Protocols), you edit files in your workspace from Emacs on your computer.
+TRAMP connects to your workspace over SSH, using the SSH configuration that the Coder CLI writes.
 
 <a id="connecting-to-a-workspace"></a>
 

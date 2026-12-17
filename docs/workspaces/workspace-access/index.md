@@ -11,19 +11,19 @@ Your template decides which apps appear on the workspace page, so start with the
 
 ## Choose a method
 
-| Tool                                                                       | Runs where                                  | Needs                                                           | Page                                              |
-|----------------------------------------------------------------------------|---------------------------------------------|-----------------------------------------------------------------|---------------------------------------------------|
-| Coder Desktop                                                              | Your computer (macOS or Windows)            | The Coder Desktop app and administrator rights on your computer | [Coder Desktop](./desktop/index.md)               |
-| SSH                                                                        | Your terminal                               | The `coder` CLI                                                 | [SSH](./ssh.md)                                   |
-| Web terminal                                                               | Your browser                                | Nothing                                                         | [Web terminal](./web-terminal.md)                 |
-| VS Code and VS Code-based editors (Grok Build, Devin Desktop, Antigravity) | Your computer                               | The editor and the Coder extension                              | [VS Code-based editors](./ides/vscode-based.md)   |
-| Web-based editors (code-server, VS Code Web, Jupyter, and more)            | Your browser                                | An app for the editor in your template                          | [Web-based editors](./ides/web-ides.md)           |
-| JetBrains IDEs                                                             | Your computer                               | JetBrains Toolbox and the Coder provider                        | [JetBrains IDEs](./ides/jetbrains/index.md)       |
-| Zed                                                                        | Your computer                               | Zed and the `coder` CLI                                         | [Zed](./ides/zed.md)                              |
-| Emacs TRAMP                                                                | Your computer                               | Emacs and SSH configured with `coder config-ssh`                | [Emacs TRAMP](./ides/emacs-tramp.md)              |
-| Agent apps (Claude Desktop)                                                | Your computer                               | The agent app and the `coder` CLI, signed in                    | [Agent apps](./agent-apps.md)                     |
-| Remote desktop                                                             | An RDP, DCV, or VNC client, or your browser | Remote desktop support in your template                         | [Remote desktop](./remote-desktops.md)            |
-| Ports                                                                      | Your browser or local tools                 | Coder Desktop, the `coder` CLI, or the dashboard                | [Ports and port forwarding](./port-forwarding.md) |
+| Tool                                                                       | Runs where                                                                                              | Needs                                                           | Page                                              |
+|----------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------|---------------------------------------------------|
+| Coder Desktop                                                              | Your computer (macOS or Windows)                                                                        | The Coder Desktop app and administrator rights on your computer | [Coder Desktop](./desktop/index.md)               |
+| SSH                                                                        | Your terminal                                                                                           | The `coder` CLI                                                 | [SSH](./ssh.md)                                   |
+| Web terminal                                                               | Your browser                                                                                            | Nothing                                                         | [Web terminal](./web-terminal.md)                 |
+| VS Code and VS Code-based editors (Grok Build, Devin Desktop, Antigravity) | Your computer                                                                                           | The editor and the Coder extension                              | [VS Code-based editors](./ides/vscode-based.md)   |
+| Web-based editors (code-server, VS Code Web, Jupyter, and more)            | Your browser                                                                                            | An app for the editor in your template                          | [Web-based editors](./ides/web-ides.md)           |
+| JetBrains IDEs                                                             | Your computer                                                                                           | JetBrains Toolbox and the Coder provider                        | [JetBrains IDEs](./ides/jetbrains/index.md)       |
+| Zed                                                                        | Your computer                                                                                           | Zed and the `coder` CLI                                         | [Zed](./ides/zed.md)                              |
+| Emacs TRAMP                                                                | Your computer                                                                                           | Emacs and SSH configured with `coder config-ssh`                | [Emacs TRAMP](./ides/emacs-tramp.md)              |
+| Agent apps (Claude Desktop)                                                | Your computer                                                                                           | The agent app and the `coder` CLI, signed in                    | [Agent apps](./agent-apps.md)                     |
+| Remote desktop                                                             | A Remote Desktop Protocol (RDP), Amazon DCV, or Virtual Network Computing (VNC) client, or your browser | Remote desktop support in your template                         | [Remote desktop](./remote-desktops.md)            |
+| Ports                                                                      | Your browser or local tools                                                                             | Coder Desktop, the `coder` CLI, or the dashboard                | [Ports and port forwarding](./port-forwarding.md) |
 
 Deployment operators can learn how connection types affect performance in [Plan your deployment](../../install/plan/index.md).
 
@@ -88,8 +88,8 @@ Refer to [JetBrains IDEs](./ides/jetbrains/index.md).
 
 ## Agent apps
 
-[Agent apps](./agent-apps.md) are desktop AI apps that connect to your workspaces through the `coder` CLI.
-For example, when the `coder` CLI is installed and signed in, your running workspaces appear in [Claude Desktop](./agent-apps/claude-desktop.md).
+Some apps on your computer, such as [Claude Desktop](./agent-apps/claude-desktop.md), can work in your workspaces when the `coder` CLI is installed and signed in.
+Refer to [Agent apps](./agent-apps.md).
 
 <a id="remote-desktops"></a>
 

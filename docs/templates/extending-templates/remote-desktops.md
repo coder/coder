@@ -8,7 +8,7 @@ Developers connect with the steps in [Remote desktop](../../workspaces/workspace
 
 ## Windows RDP in the browser
 
-The [Windows RDP](https://registry.coder.com/modules/windows-rdp) module adds a button that opens an RDP session in the browser.
+The [Windows RDP](https://registry.coder.com/modules/windows-rdp) module adds a button that opens a Remote Desktop Protocol (RDP) session in the browser.
 It also turns off RDP over User Datagram Protocol (UDP), which some versions of Windows don't handle correctly through Coder Connect.
 For setup, refer to the module's page in the Coder Registry.
 
@@ -43,7 +43,7 @@ For setup, refer to the module's page in the Coder Registry.
 
 ## VNC
 
-A VNC connection needs a VNC server in the workspace.
+A Virtual Network Computing (VNC) connection needs a VNC server in the workspace.
 Installation steps depend on your workspace's operating system, platform, and build system.
 
 The [enterprise-desktop](https://github.com/coder/images/tree/main/images/desktop) image is a starting point for a Docker-based workspace with:

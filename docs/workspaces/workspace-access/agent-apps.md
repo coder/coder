@@ -3,11 +3,11 @@ title: Agent apps
 description: Use desktop AI agent apps with your Coder workspaces.
 ---
 
-Agent apps are desktop AI apps that run on your local machine and connect to your Coder workspaces through the Coder CLI.
+Use the apps in this group on your computer to work in your Coder workspaces.
 
-| App                                              | What it does with Coder                                                |
-|--------------------------------------------------|------------------------------------------------------------------------|
-| [Claude Desktop](./agent-apps/claude-desktop.md) | Lists your running workspaces so you can connect to them from the app. |
+| App                                              | What you do with it in Coder                     |
+|--------------------------------------------------|--------------------------------------------------|
+| [Claude Desktop](./agent-apps/claude-desktop.md) | Connect to your running workspaces from the app. |
 
 Before you set up an agent app:
 
