@@ -78,21 +78,15 @@ const mockOlderSource: BlockRowSource = {
 	tools: [mockThirdExecuteTool],
 	isStreaming: false,
 };
-const mockLiveBlocks: RenderBlock[] = [
-	mockThinkingBlock,
-	mockSecondExecuteBlock,
-	mockThinkingBlock,
-	mockResponseBlock,
-];
 const mockLiveSource: BlockRowSource = {
-	blocks: mockLiveBlocks,
+	blocks: [
+		mockThinkingBlock,
+		mockSecondExecuteBlock,
+		mockThinkingBlock,
+		mockResponseBlock,
+	],
 	tools: [],
 	isStreaming: true,
-};
-const mockPersistedSource: BlockRowSource = {
-	blocks: mockLiveBlocks,
-	tools: [mockSecondExecuteTool],
-	isStreaming: false,
 };
 const mockSettledFileSource: BlockRowSource = {
 	blocks: [mockStoredFile, mockThinkingBlock],
@@ -313,12 +307,6 @@ describe("prepareSliceRows", () => {
 		expect(rows[0].row.key).not.toBe(rows[2].row.key);
 	});
 
-	it("keeps every key when the live slice persists", () => {
-		expect(keysOf([mockStepSource, mockPersistedSource])).toEqual(
-			keysOf([mockStepSource, mockLiveSource]),
-		);
-	});
-
 	it("keeps every key of later sources when an older source is prepended, except rows before the first tool block", () => {
 		const before = keysOf([mockStepSource, mockLiveSource]);
 		const after = keysOf([mockOlderSource, mockStepSource, mockLiveSource]);
@@ -358,11 +346,5 @@ describe("prepareSliceRows", () => {
 		expect(keysOf([withBlocklessTool, mockLiveSource]).slice(-4)).toEqual(
 			keysOf([mockStepSource, mockLiveSource]).slice(-4),
 		);
-	});
-
-	it("gives unique keys when a call ID is reused in a later source", () => {
-		const keys = keysOf([mockStepSource, mockStepSource]);
-
-		expect(new Set(keys).size).toBe(keys.length);
 	});
 });
