@@ -13273,6 +13273,24 @@ func (q *sqlQuerier) GetChatWorkerAcquisitionCandidates(ctx context.Context, arg
 	return items, nil
 }
 
+const getChatWorkerStartupState = `-- name: GetChatWorkerStartupState :one
+SELECT
+    EXISTS (SELECT 1 FROM chats) AS has_chats,
+    EXISTS (SELECT 1 FROM chat_automations) AS has_automations
+`
+
+type GetChatWorkerStartupStateRow struct {
+	HasChats       bool `db:"has_chats" json:"has_chats"`
+	HasAutomations bool `db:"has_automations" json:"has_automations"`
+}
+
+func (q *sqlQuerier) GetChatWorkerStartupState(ctx context.Context) (GetChatWorkerStartupStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getChatWorkerStartupState)
+	var i GetChatWorkerStartupStateRow
+	err := row.Scan(&i.HasChats, &i.HasAutomations)
+	return i, err
+}
+
 const getChats = `-- name: GetChats :many
 WITH cursor_chat AS (
     SELECT
