@@ -343,11 +343,11 @@ Replace them with the literal meaning.
 > Coder ships with a default template out of the box.
 
 The rule covers developer idiom too.
-"Spin up a workspace" becomes "create a workspace," "tear down the deployment" becomes "delete the deployment," and "stand up a cluster" becomes "deploy a cluster."
+"Spin up a workspace" becomes "create a workspace," "tear down the deployment" becomes "delete the deployment," "stand up a cluster" becomes "deploy a cluster," and "from scratch" becomes "from the beginning."
 The figurative forms are so common in developer conversation that they no longer register as figurative, but they translate as badly as any other idiom.
 
-*Documentation-only.
-Planned Vale rule `Coder.Idioms`.*
+*Enforced by `Coder.Idioms` at `suggestion` severity, for the idioms this section names.
+No list of idioms is complete, so reviewers still check for the ones the rule misses.*
 
 ### Latin abbreviations
 
