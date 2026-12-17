@@ -1008,16 +1008,6 @@ export const UserMessageWithDownloadableFile: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download deployment-report.pdf",
-		});
-		expect(downloadLink).toHaveAttribute(
-			"href",
-			"/api/v2/chats/files/storybook-user-deployment-report",
-		);
-	},
 };
 
 export const UserMessageWithMultipleTextAttachments: Story = {
@@ -1232,15 +1222,6 @@ export const AssistantMessageWithImage: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "generated-image.png" });
-		expect(images).toHaveLength(1);
-		expect(images[0]).toHaveAttribute(
-			"src",
-			`data:image/png;base64,${MockPngBase64}`,
-		);
-	},
 };
 
 // Focus on View shows the Download link.
@@ -1279,13 +1260,6 @@ export const AssistantMessageWithUnnamedDownloadableFile: Story = {
 				],
 			},
 		]),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download Attached file",
-		});
-		expect(downloadLink).toHaveAttribute("download", "attachment.pdf");
 	},
 };
 

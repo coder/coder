@@ -7,8 +7,7 @@ import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import * as stories from "./AgentSettingsGeneralPageView.stories";
 
-const { TogglesSendShortcut, ShowsChatDebugLoggingToggle } =
-	composeStories(stories);
+const { Default, ShowsChatDebugLoggingToggle } = composeStories(stories);
 
 describe("AgentSettingsGeneralPageView", () => {
 	afterEach(() => {
@@ -28,7 +27,7 @@ describe("AgentSettingsGeneralPageView", () => {
 		);
 
 		const user = userEvent.setup();
-		render(<TogglesSendShortcut />);
+		render(<Default />);
 
 		const toggle = await screen.findByRole("switch", {
 			name: "Require Cmd/Ctrl+Enter to send messages",
