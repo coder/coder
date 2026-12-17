@@ -8,16 +8,19 @@ import (
 	"regexp"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/cli/cliui"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/coder/v2/testutil/expecter"
+	"github.com/coder/quartz"
 	"github.com/coder/serpent"
 )
 
@@ -161,6 +164,55 @@ func TestProvisionerJob(t *testing.T) {
 				}, testutil.IntervalFast)
 			})
 		}
+	})
+
+	t.Run("FetchesOnlyWhileQueued", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		mClock := quartz.NewMock(t)
+		tickerTrap := mClock.Trap().NewTicker()
+		defer tickerTrap.Close()
+
+		var job atomic.Pointer[codersdk.ProvisionerJob]
+		job.Store(&codersdk.ProvisionerJob{Status: codersdk.ProvisionerJobPending})
+		fetched := make(chan struct{}, 8)
+		logs := make(chan codersdk.ProvisionerJobLog)
+		done := make(chan error, 1)
+		go func() {
+			done <- cliui.ProvisionerJob(ctx, io.Discard, cliui.ProvisionerJobOptions{
+				FetchInterval: time.Second,
+				Clock:         mClock,
+				Fetch: func() (codersdk.ProvisionerJob, error) {
+					current := *job.Load()
+					fetched <- struct{}{}
+					return current, nil
+				},
+				Logs: func() (<-chan codersdk.ProvisionerJobLog, io.Closer, error) {
+					return logs, closeFunc(func() error { return nil }), nil
+				},
+			})
+		}()
+		tickerTrap.MustWait(ctx).MustRelease(ctx)
+		testutil.TryReceive(ctx, t, fetched)
+
+		mClock.Advance(time.Second).MustWait(ctx)
+		testutil.TryReceive(ctx, t, fetched)
+
+		startedAt := dbtime.Now()
+		job.Store(&codersdk.ProvisionerJob{Status: codersdk.ProvisionerJobRunning, StartedAt: &startedAt})
+		mClock.Advance(time.Second).MustWait(ctx)
+		testutil.TryReceive(ctx, t, fetched)
+
+		// The loop takes this log only after it has handled the fetch above.
+		testutil.RequireSend(ctx, t, logs, codersdk.ProvisionerJobLog{Output: "building"})
+		_, polling := mClock.Peek()
+		require.False(t, polling, "the job has started, so nothing is left to poll for")
+
+		completedAt := dbtime.Now()
+		job.Store(&codersdk.ProvisionerJob{Status: codersdk.ProvisionerJobSucceeded, StartedAt: &startedAt, CompletedAt: &completedAt})
+		close(logs)
+		require.NoError(t, testutil.TryReceive(ctx, t, done))
 	})
 
 	// This cannot be ran in parallel because it uses a signal.
