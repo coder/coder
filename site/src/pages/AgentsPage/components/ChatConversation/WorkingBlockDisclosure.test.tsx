@@ -1,9 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { useState } from "react";
-import { QueryClientProvider } from "react-query";
-import { defaultUrlTransform } from "streamdown";
-import { preferenceSettingsKey } from "#/api/queries/users";
 import {
 	flushLayout,
 	history,
@@ -18,68 +15,14 @@ import {
 	viewport,
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
-import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { MessageScroller, useMessageScroller } from "#/vendor/message-scroller";
 import { DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK } from "#/vendor/message-scroller/types";
-import {
-	FIXTURE_NOW,
-	MockCollapsedStepsPreferences,
-	MockWorkingBlock,
-} from "./storyFixtures";
+import { FIXTURE_NOW, MockWorkingBlock } from "./storyFixtures";
 import {
 	didPrependIntoBlock,
 	formatLiveElapsed,
 	WorkingBlockDisclosure,
 } from "./WorkingBlockDisclosure";
-import { getPeekRows } from "./WorkingBlockPeek";
-import type { WorkingBlock } from "./workingBlockGrouping";
-
-const mockLiveBlock: WorkingBlock = {
-	...MockWorkingBlock,
-	state: "working",
-	endedAt: undefined,
-	slices: [
-		{ rowIndex: 0, pieceRange: { start: 0, end: 1 }, key: "live-assistant" },
-	],
-};
-
-const mockPeekRows = getPeekRows(
-	mockLiveBlock,
-	[{ type: "live", key: "live-assistant" }],
-	{
-		blocks: [{ type: "tool", id: "read" }],
-		tools: [
-			{
-				id: "read",
-				name: "read_file",
-				args: { path: "src/main.ts" },
-				status: "completed",
-				isError: false,
-			},
-		],
-		status: { phase: "idle", hasAccumulatedOutput: false },
-	},
-	() => ({
-		organizationId: "organization-id",
-		subagentTitles: new Map(),
-		subagentVariants: new Map(),
-		urlTransform: defaultUrlTransform,
-		mcpServers: [],
-		hasUserResponseAfterAskQuestion: false,
-	}),
-);
-
-const createPreferencesClient = () => {
-	const queryClient = createTestQueryClient();
-	queryClient.setQueryDefaults(preferenceSettingsKey, {
-		staleTime: Number.POSITIVE_INFINITY,
-	});
-	queryClient.setQueryData(
-		preferenceSettingsKey,
-		MockCollapsedStepsPreferences,
-	);
-	return queryClient;
-};
 
 const ControlledDisclosure = (
 	props: Partial<React.ComponentProps<typeof WorkingBlockDisclosure>>,
@@ -148,33 +91,24 @@ type BlockRowProps = {
 	expandedHeight: number;
 	defaultExpanded?: boolean;
 	width?: number;
-	/** Shows a live block's peek while it is collapsed. */
-	peeking?: boolean;
 };
 
 const BlockRow: React.FC<BlockRowProps> = ({
 	expandedHeight,
 	defaultExpanded = false,
 	width,
-	peeking = false,
 }) => {
 	const [expanded, setExpanded] = useState(defaultExpanded);
-	const [queryClient] = useState(createPreferencesClient);
-	const showsPeek = peeking && !expanded;
 	return (
 		<MessageScroller.Item
 			messageId="block"
-			data-height={expanded ? expandedHeight : showsPeek ? 72 : 40}
+			data-height={expanded ? expandedHeight : 40}
 			data-width={width}
 		>
-			<QueryClientProvider client={queryClient}>
-				<ControlledDisclosure
-					block={peeking ? mockLiveBlock : MockWorkingBlock}
-					peekRows={showsPeek ? mockPeekRows : undefined}
-					expanded={expanded}
-					onExpandedChange={setExpanded}
-				/>
-			</QueryClientProvider>
+			<ControlledDisclosure
+				expanded={expanded}
+				onExpandedChange={setExpanded}
+			/>
 		</MessageScroller.Item>
 	);
 };
@@ -217,25 +151,18 @@ const RevealTranscript: React.FC<RevealTranscriptProps> = ({
 describe("WorkingBlockDisclosure in a MessageScroller", () => {
 	setupMessageScrollerLayout();
 
-	it.each([
-		["its summary", false, () => summaryButton()],
-		// The peek unmounts as the block expands.
-		["its peek", true, () => screen.getByText("Read main.ts")],
-	] as const)(
-		"scrolls to the end of a block that expands past the view from %s",
-		async (_name, peeking, target) => {
-			const user = userEvent.setup();
-			renderTranscript([
-				history,
-				<BlockRow key="block" expandedHeight={300} peeking={peeking} />,
-				row("answer", 100),
-			]);
+	it("scrolls to the end of a block that expands past the view", async () => {
+		const user = userEvent.setup();
+		renderTranscript([
+			history,
+			<BlockRow key="block" expandedHeight={300} />,
+			row("answer", 100),
+		]);
 
-			await user.click(target());
+		await user.click(summaryButton());
 
-			expect(await visibleRowsAfterLayout()).toEqual(["history-9", "block"]);
-		},
-	);
+		expect(await visibleRowsAfterLayout()).toEqual(["history-9", "block"]);
+	});
 
 	it("drops the reveal margin when jumping to the bottom without a pinned prompt", async () => {
 		const user = userEvent.setup();
