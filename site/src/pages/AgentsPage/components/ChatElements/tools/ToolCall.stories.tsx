@@ -96,19 +96,27 @@ export const Collapsible: Story = {
 	},
 };
 
-// The detail stays visible while the collapsed row hides its body.
+// The detail stays visible whether or not the row shows its body.
 export const RowWithDetail: Story = {
 	render: () => (
-		<ToolCall.Row
-			status="completed"
-			hasContent
-			iconName="spawn_agent"
-			label="Spawned Workspace diagnostics"
-			detail={
-				<div className="mt-1.5 rounded-md border p-3">Recording preview</div>
-			}
-		>
-			<div className="mt-1.5 rounded-md border p-3">Subagent prompt</div>
-		</ToolCall.Row>
+		<div className="flex flex-col gap-2">
+			{[false, true].map((expanded) => (
+				<ToolCall.Row
+					key={String(expanded)}
+					status="completed"
+					hasContent
+					defaultExpanded={expanded}
+					iconName="spawn_agent"
+					label="Spawned Workspace diagnostics"
+					detail={
+						<div className="mt-1.5 rounded-md border p-3">
+							Recording preview
+						</div>
+					}
+				>
+					<div className="mt-1.5 rounded-md border p-3">Subagent prompt</div>
+				</ToolCall.Row>
+			))}
+		</div>
 	),
 };
