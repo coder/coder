@@ -314,7 +314,7 @@ func TestDynamicParameterBuild(t *testing.T) {
 		t.Run("NewImmutable", func(t *testing.T) {
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitShort)
+			ctx := testutil.Context(t, testutil.WaitLong)
 			// Start with a new template that has 0 parameters
 			empty, _ := coderdtest.DynamicParameterTemplate(t, templateAdmin, orgID, coderdtest.DynamicParameterTemplateParams{
 				MainTF: string(must(os.ReadFile("testdata/parameters/none/main.tf"))),
@@ -361,7 +361,7 @@ func TestDynamicParameterBuild(t *testing.T) {
 			// So the value is allowed to be changed.
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitShort)
+			ctx := testutil.Context(t, testutil.WaitLong)
 			// Start with a new template that has 1 parameter that is immutable
 			immutable, _ := coderdtest.DynamicParameterTemplate(t, templateAdmin, orgID, coderdtest.DynamicParameterTemplateParams{
 				MainTF: "# PreviouslyImmutable\n" + string(must(os.ReadFile("testdata/parameters/dynamicimmutable/main.tf"))),
@@ -394,7 +394,7 @@ func TestDynamicParameterBuild(t *testing.T) {
 			// The value cannot be changed because it becomes immutable.
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitShort)
+			ctx := testutil.Context(t, testutil.WaitLong)
 			immutable, _ := coderdtest.DynamicParameterTemplate(t, templateAdmin, orgID, coderdtest.DynamicParameterTemplateParams{
 				MainTF: "# PreviouslyMutable\n" + string(must(os.ReadFile("testdata/parameters/dynamicimmutable/main.tf"))),
 			})

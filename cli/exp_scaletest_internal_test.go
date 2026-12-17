@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"net/url"
 	"testing"
 	"time"
 
@@ -14,6 +15,19 @@ import (
 	"github.com/coder/coder/v2/scaletest/notifications"
 	"github.com/coder/coder/v2/testutil"
 )
+
+func TestScaleTestWorkspaceTrafficPathApp(t *testing.T) {
+	t.Parallel()
+
+	proxy := codersdk.New(&url.URL{Scheme: "https", Host: "proxy.example.com"})
+	ws := codersdk.Workspace{OwnerName: "owner", Name: "workspace"}
+	agent := codersdk.WorkspaceAgent{Name: "main", Apps: []codersdk.WorkspaceApp{{Slug: "wsec"}}}
+
+	app, err := createWorkspaceAppConfig(proxy, "", "wsec", ws, agent)
+	require.NoError(t, err)
+	// The WebSocket handshake must target the app root without a redirect.
+	require.Equal(t, "https://proxy.example.com/@owner/workspace.main/apps/wsec/", app.URL)
+}
 
 // TestComputeNotificationLatencies verifies that every recorded receipt produces
 // its own latency sample measured against the batch trigger time, and that

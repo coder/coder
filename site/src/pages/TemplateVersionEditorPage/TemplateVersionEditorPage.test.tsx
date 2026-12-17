@@ -3,7 +3,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { QueryClient } from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import * as apiModule from "#/api/api";
 import { templateVersionVariablesKey } from "#/api/queries/templates";
 import type { TemplateVersion } from "#/api/typesGenerated";

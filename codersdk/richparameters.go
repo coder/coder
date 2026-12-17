@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
-	"tailscale.com/types/ptr"
 
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/terraform-provider-coder/v2/provider"
@@ -82,7 +81,7 @@ func validateBuildParameter(richParameter TemplateVersionParameter, buildParamet
 	}
 
 	if lastBuildParameter != nil {
-		previous = ptr.To(lastBuildParameter.Value)
+		previous = new(lastBuildParameter.Value)
 	}
 
 	if richParameter.Required && current == "" {

@@ -99,6 +99,16 @@ Combine low-level scopes when no composite scope matches the task.
 
 The `resource:*` form grants every action on that resource, including actions not listed on this page.
 
+### `ai_model_config`
+
+| Scope                    | Description                                                                   |
+|--------------------------|-------------------------------------------------------------------------------|
+| `ai_model_config:*`      | Every action on `ai_model_config`, including actions not listed on this page. |
+| `ai_model_config:create` | Create an AI Governance model.                                                |
+| `ai_model_config:delete` | Delete an AI Governance model.                                                |
+| `ai_model_config:read`   | Read AI Governance models and their configuration.                            |
+| `ai_model_config:update` | Update an AI Governance model and its configuration.                          |
+
 ### `ai_provider`
 
 | Scope                     | Description                                                               |
@@ -163,6 +173,22 @@ The `resource:*` form grants every action on that resource, including actions no
 | `file:*`      | Every action on `file`, including actions not listed on this page. |
 | `file:create` | Create a file.                                                     |
 | `file:read`   | Read files.                                                        |
+
+### `group`
+
+| Scope          | Description                                                         |
+|----------------|---------------------------------------------------------------------|
+| `group:*`      | Every action on `group`, including actions not listed on this page. |
+| `group:create` | Create a group.                                                     |
+| `group:delete` | Delete a group.                                                     |
+| `group:read`   | Read groups.                                                        |
+| `group:update` | Update a group.                                                     |
+
+### `group_member`
+
+| Scope               | Description         |
+|---------------------|---------------------|
+| `group_member:read` | Read group members. |
 
 ### `inbox_notification`
 

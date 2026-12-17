@@ -240,6 +240,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 									<CommandItem
 										value="__unset__"
 										aria-selected={!value}
+										aria-current={!value}
 										onSelect={() => {
 											onValueChange("");
 											handleOpenChange(false);
@@ -412,6 +413,7 @@ const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 		<CommandItem
 			value={option.id}
 			aria-selected={isSelected}
+			aria-current={isSelected}
 			onSelect={onSelect}
 			className={cn(
 				"gap-2 px-2 py-1 font-medium text-content-secondary data-[selected=true]:bg-surface-tertiary",
@@ -421,7 +423,7 @@ const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 			<span className="min-w-0 truncate text-left text-xs leading-4.5 text-content-secondary">
 				{option.displayName}
 			</span>
-			{option.contextLimit != null && option.contextLimit > 0 && (
+			{option.contextLimit !== undefined && option.contextLimit > 0 && (
 				<span className="shrink-0 truncate text-left text-xs leading-4.5 text-content-secondary">
 					({formatContextLimit(option.contextLimit)})
 				</span>

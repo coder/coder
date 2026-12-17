@@ -240,11 +240,13 @@ func TestPreviewSymlinkedParent(t *testing.T) {
 	writeFiles(t, other, map[string]string{"page.html": "other page", "site/index.html": "other site"})
 	require.NoError(t, os.Symlink(actual, link))
 
-	handler := agentpreview.NewAPI().Routes()
+	ctx := testutil.Context(t, testutil.WaitShort)
+	srv, site, conn := startWatch(ctx, t, filepath.Join(link, "site"))
+	initial := readWatchEvent(ctx, t, conn)
+	require.Equal(t, filepath.Join(link, "site"), site.Path)
+	handler := srv.Config.Handler
 	page := publish(t, handler, filepath.Join(link, "page.html"))
 	require.Equal(t, filepath.Join(link, "page.html"), page.Path)
-	site := publish(t, handler, filepath.Join(link, "site"))
-	require.Equal(t, filepath.Join(link, "site"), site.Path)
 
 	require.NoError(t, os.Remove(link))
 	require.NoError(t, os.Symlink(other, link))
@@ -254,6 +256,12 @@ func TestPreviewSymlinkedParent(t *testing.T) {
 		require.Equal(t, http.StatusOK, response.Code)
 		require.Equal(t, body, response.Body.String())
 	}
+
+	rebound := readWatchEvent(ctx, t, conn)
+	require.NotEqual(t, initial.Revision, rebound.Revision)
+	requireIgnoredWrite(ctx, t, srv, string(site.ID), filepath.Join(actual, "site/index.html"), "stale")
+	writeFile(t, filepath.Join(other, "site/index.html"), "updated")
+	require.NotEqual(t, rebound.Revision, readWatchEvent(ctx, t, conn).Revision)
 }
 
 func TestPreviewInvalidPublications(t *testing.T) {

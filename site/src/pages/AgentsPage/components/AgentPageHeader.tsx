@@ -4,7 +4,7 @@ import {
 	BellIcon,
 	BellOffIcon,
 	EllipsisIcon,
-	PanelLeftIcon,
+	FoldersIcon,
 	SettingsIcon,
 	Volume2Icon,
 	VolumeOffIcon,
@@ -30,8 +30,11 @@ import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
 import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
+import { LeftSidebarToggle } from "./ChatsSidebar/LeftSidebarToggle";
+import { normalizeLocationSearch } from "./ChatsSidebar/locationSearch";
 
 type AgentPageHeaderProps = {
 	children?: React.ReactNode;
@@ -60,6 +63,9 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 	const { isSidebarCollapsed, onExpandSidebar } =
 		useOutletContext<AgentsPageOutletContext>();
 	const location = useLocation();
+	// Projects need an organization, as in the sidebar.
+	const { organizations } = useDashboard();
+	const chatProjectsEnabled = organizations.length > 0;
 
 	const [internalChimeEnabled, setInternalChimeEnabled] =
 		useState(getChimeEnabled);
@@ -98,7 +104,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 	return (
 		<div
 			className={cn(
-				"order-first flex shrink-0 items-center gap-2 sm:order-0 sm:px-4 sm:py-0.5",
+				"order-first flex shrink-0 items-center gap-2 sm:order-0 sm:px-4 sm:py-1",
 				mobileBack?.alignWithChatTopBar
 					? "px-4 py-1.5"
 					: "pl-4 pr-2 pt-3 pb-0.5",
@@ -126,15 +132,11 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 				</div>
 			)}
 			{isSidebarCollapsed && (
-				<Button
-					variant="subtle"
-					size="icon"
-					onClick={onExpandSidebar}
-					aria-label="Expand sidebar"
-					className="pointer-events-auto hidden size-7 min-w-0 shrink-0 sm:inline-flex"
-				>
-					<PanelLeftIcon />
-				</Button>
+				<LeftSidebarToggle
+					isOpen={false}
+					onToggle={onExpandSidebar}
+					className="pointer-events-auto hidden sm:inline-flex"
+				/>
 			)}
 			<div className="min-w-0 flex-1" />
 			{children && isDesktop && (
@@ -159,6 +161,20 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 						align="end"
 						className="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-sm"
 					>
+						{/* The sidebar's Projects item hides on a small screen. */}
+						{chatProjectsEnabled && (
+							<DropdownMenuItem asChild>
+								<Link
+									to={{
+										pathname: "/agents/projects",
+										search: normalizeLocationSearch(location.search),
+									}}
+								>
+									<FoldersIcon className="size-icon-sm" />
+									Projects
+								</Link>
+							</DropdownMenuItem>
+						)}
 						<DropdownMenuItem asChild>
 							<Link
 								to="/agents/settings"

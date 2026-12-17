@@ -28,16 +28,25 @@ import type { MessageAttachment } from "./messageHelpers";
 
 type AttachmentFile = MessageAttachment["file"];
 
-/** A card's viewer, which puts focus back on the card when it closes. */
-const useAttachmentViewer = () => {
+/**
+ * A file's viewer, which puts focus back on the control that opened it when
+ * it closes.
+ */
+export const useAttachmentViewer = (
+	onViewingChange?: (open: boolean) => void,
+) => {
 	const [isViewing, setIsViewing] = useState(false);
 	const { rememberTrigger, restoreFocus } = useDialogFocusReturn();
-	const close = () => setIsViewing(false);
+	const close = () => {
+		setIsViewing(false);
+		onViewingChange?.(false);
+	};
 	return {
 		isViewing,
 		open: (event: React.MouseEvent<HTMLButtonElement>) => {
 			rememberTrigger(event);
 			setIsViewing(true);
+			onViewingChange?.(true);
 		},
 		close,
 		dialogProps: { onClose: close, onCloseAutoFocus: restoreFocus },
@@ -137,7 +146,8 @@ type TextAttachmentDialogProps = AttachmentDialogProps & {
 	content: string | undefined;
 };
 
-const TextAttachmentDialog: React.FC<TextAttachmentDialogProps> = ({
+/** The text preview, titled with the file's name. */
+export const TextAttachmentDialog: React.FC<TextAttachmentDialogProps> = ({
 	file,
 	content,
 	...dialogProps
@@ -233,57 +243,78 @@ type StoredTextAttachmentCardProps = AttachmentCardProps & { fileId: string };
  * The text endpoint's error bodies stay unparsed strings, which
  * getErrorStatus does not read.
  */
-export const isExpiredFileError = (error: unknown) =>
+const isExpiredFileError = (error: unknown) =>
 	isAxiosError(error) && error.response?.status === 404;
 
 /** A text-preview file's stored ID; undefined for inline text and other media types. */
 export const getStoredTextFileId = (file: AttachmentFile) =>
 	isTextPreviewAttachmentMediaType(file.media_type) ? file.file_id : undefined;
 
+/**
+ * A stored text file's preview. The text loads when the file is first viewed,
+ * and a load that fails closes the viewer. Inside a FileProbeProvider a 404
+ * marks the file expired for the whole timeline.
+ */
+export const useStoredTextPreview = (
+	fileId: string,
+	onViewingChange?: (open: boolean) => void,
+) => {
+	const viewer = useAttachmentViewer(onViewingChange);
+	const { hasExpired, markExpired } = useFileProbes();
+	const textQuery = useQuery(chatFileText(fileId));
+
+	return {
+		viewer,
+		content: textQuery.data,
+		isLoading: textQuery.isLoading,
+		isExpired: hasExpired(fileId) || isExpiredFileError(textQuery.error),
+		loadError: textQuery.isError
+			? getTextAttachmentErrorMessage(textQuery.error)
+			: null,
+		view: (event: React.MouseEvent<HTMLButtonElement>) => {
+			// The preview opens before the text loads, so no other file
+			// can open a second one meanwhile.
+			viewer.open(event);
+			if (textQuery.data !== undefined) {
+				return;
+			}
+			void textQuery.refetch().then(({ isError, error }) => {
+				if (isError) {
+					viewer.close();
+				}
+				if (isExpiredFileError(error)) {
+					markExpired(fileId);
+				}
+			});
+		},
+	};
+};
+
 const StoredTextAttachmentCard: React.FC<StoredTextAttachmentCardProps> = ({
 	attachment: { file, href },
 	fileId,
 }) => {
-	const viewer = useAttachmentViewer();
-	const { hasExpired, markExpired } = useFileProbes();
-	const textQuery = useQuery(chatFileText(fileId));
-	const loadError = textQuery.isError
-		? getTextAttachmentErrorMessage(textQuery.error)
-		: null;
+	const { viewer, content, isLoading, isExpired, loadError, view } =
+		useStoredTextPreview(fileId);
 
 	return (
 		<>
 			<ViewableFileCard
 				file={file}
 				href={href}
-				expired={hasExpired(fileId) || isExpiredFileError(textQuery.error)}
+				expired={isExpired}
 				tile={
-					textQuery.isLoading ? (
+					isLoading ? (
 						<Spinner size="sm" loading className="text-content-secondary" />
 					) : undefined
 				}
-				status={textQuery.isLoading ? "Loading file" : loadError}
-				onView={(event) => {
-					// The preview opens before the text loads, so no other file
-					// can open a second one meanwhile.
-					viewer.open(event);
-					if (textQuery.data !== undefined) {
-						return;
-					}
-					void textQuery.refetch().then(({ isError, error }) => {
-						if (isError) {
-							viewer.close();
-						}
-						if (isExpiredFileError(error)) {
-							markExpired(fileId);
-						}
-					});
-				}}
+				status={isLoading ? "Loading file" : loadError}
+				onView={view}
 			/>
 			{viewer.isViewing && (
 				<TextAttachmentDialog
 					file={file}
-					content={textQuery.data}
+					content={content}
 					{...viewer.dialogProps}
 				/>
 			)}

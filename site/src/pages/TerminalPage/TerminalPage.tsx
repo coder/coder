@@ -19,11 +19,17 @@ import {
 } from "#/modules/terminal/WorkspaceTerminal";
 import { WorkspaceTerminalAlerts } from "#/modules/terminal/WorkspaceTerminalAlerts";
 import themes from "#/theme";
+import { isFramed } from "#/utils/frame";
 import { pageTitle } from "#/utils/page";
 import { openMaybePortForwardedURL } from "#/utils/portForward";
 import { generateConnectionSessionId, generateUUID } from "#/utils/random";
 import { getMatchingAgentOrFirst } from "#/utils/workspace";
 import { TerminalCommandConsentDialog } from "./TerminalCommandConsentDialog";
+
+// The user may not see the consent dialog in a frame, so a framed
+// page never takes a command from the link.
+const commandFromLink = (searchParams: URLSearchParams): string | undefined =>
+	isFramed() ? undefined : searchParams.get("command") || undefined;
 
 const TerminalPage: React.FC = () => {
 	// Maybe one day we'll support a light themed terminal, but terminal coloring
@@ -38,6 +44,7 @@ const TerminalPage: React.FC = () => {
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
+	const [exitCode, setExitCode] = useState<number>();
 	const [commandConfirmed, setCommandConfirmed] = useState(false);
 	const [searchParams] = useSearchParams();
 	const isDebugging = searchParams.has("debug");
@@ -49,7 +56,7 @@ const TerminalPage: React.FC = () => {
 	// terminal session. Unlike the reconnection token, it is not persisted in
 	// the URL: a new page load (including a reload) is a new session.
 	const [sessionId] = useState(() => generateConnectionSessionId());
-	const command = searchParams.get("command") || undefined;
+	const command = commandFromLink(searchParams);
 	const appSlug = searchParams.get("app") || undefined;
 	const containerName = searchParams.get("container") || undefined;
 	const containerUser = searchParams.get("container_user") || undefined;
@@ -161,6 +168,15 @@ const TerminalPage: React.FC = () => {
 		);
 	}, [navigate, reconnectionToken, searchParams]);
 
+	// A restart runs a ?command= command again, so it needs confirming again.
+	const restartSession = () => {
+		const nextSearchParams = new URLSearchParams(searchParams);
+		nextSearchParams.set("reconnect", generateUUID());
+		navigate({ search: nextSearchParams.toString() }, { replace: true });
+		setCommandConfirmed(false);
+		setConnectionStatus("initializing");
+	};
+
 	// Use the app's icon as the page icon, so a PWA installed from an
 	// app's terminal page carries the app's icon. Chrome keeps using the
 	// static icons from index.html over an icon added later, so take them
@@ -198,13 +214,6 @@ const TerminalPage: React.FC = () => {
 			)}
 
 			<div className="flex flex-col h-screen" data-status={connectionStatus}>
-				<WorkspaceTerminalAlerts
-					agent={workspaceAgent}
-					status={connectionStatus}
-					onAlertChange={() => {
-						terminalRef.current?.refit();
-					}}
-				/>
 				<WorkspaceTerminal
 					ref={terminalRef}
 					agentId={workspaceAgent?.id}
@@ -213,6 +222,7 @@ const TerminalPage: React.FC = () => {
 					containerName={containerName}
 					containerUser={containerUser}
 					onStatusChange={setConnectionStatus}
+					onExit={setExitCode}
 					onError={handleTerminalError}
 					reconnectionToken={reconnectionToken}
 					sessionId={sessionId}
@@ -229,6 +239,15 @@ const TerminalPage: React.FC = () => {
 					}
 					errorMessage={terminalErrorMessage}
 					testId="terminal"
+				/>
+				<WorkspaceTerminalAlerts
+					agent={workspaceAgent}
+					status={connectionStatus}
+					exitCode={exitCode}
+					onRestart={restartSession}
+					onAlertChange={() => {
+						terminalRef.current?.refit();
+					}}
 				/>
 			</div>
 

@@ -9,12 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/coderd/rbac/rolestore"
 )
 
@@ -26,7 +26,7 @@ func TestGroupsAuth(t *testing.T) {
 	store, _ := dbtestutil.NewDB(t)
 	db := dbauthz.New(store, authz, slogtest.Make(t, &slogtest.Options{
 		IgnoreErrors: true,
-	}), coderdtest.AccessControlStorePointer())
+	}), rbactest.AccessControlStorePointer())
 
 	ownerCtx := dbauthz.As(context.Background(), rbac.Subject{
 		ID:     "owner",

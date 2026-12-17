@@ -1,10 +1,12 @@
 ---
 title: Upgrade from ESR 2.34 to 2.40
+description: A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.34 to 2.40.
 ---
 
 ## Guide overview
 
-Coder provides Extended Support Releases (ESR) twice a year. This guide walks through upgrading from Coder 2.34 ESR to Coder 2.40 ESR.
+Coder provides Extended Support Releases (ESR) twice a year.
+This guide explains how to upgrade from Coder 2.34 ESR to Coder 2.40 ESR.
 
 Read more about the [ESR release process](../../../reference/releases.md#extended-support-release) and how Coder supports it.
 

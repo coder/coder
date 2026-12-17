@@ -11,6 +11,7 @@ import {
 	useDeleteConfirmation,
 } from "#/components/Dialog/DeleteDialog/DeleteConfirmationField";
 import { Link } from "#/components/Link/Link";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { docs } from "#/utils/docs";
 
 const warnBoxClassName =
@@ -34,8 +35,15 @@ export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 	onCloseAutoFocus,
 }) => {
 	const orphanId = useId();
+	const { user } = useAuthenticated();
 
-	const confirmation = useDeleteConfirmation(workspace.name, isOpen);
+	// Another user's workspace is named as owner/name so it cannot be confused
+	// with a similarly named workspace of the current user.
+	const confirmationName =
+		workspace.owner_id === user.id
+			? workspace.name
+			: `${workspace.owner_name}/${workspace.name}`;
+	const confirmation = useDeleteConfirmation(confirmationName, isOpen);
 	const [orphanWorkspace, setOrphanWorkspace] =
 		useState<CreateWorkspaceBuildRequest["orphan"]>(false);
 	const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
@@ -85,7 +93,7 @@ export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 					<div className="flex items-center justify-between rounded-md border p-4 mb-5 leading-snug">
 						<div>
 							<p className="m-0 text-base font-semibold text-content-primary">
-								{workspace.name}
+								{confirmationName}
 							</p>
 							<p className="m-0 text-xs text-content-secondary">workspace</p>
 						</div>
@@ -99,7 +107,7 @@ export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 
 					<p>Deleting this workspace is irreversible!</p>
 					<p>
-						Type &ldquo;<strong>{workspace.name}</strong>&rdquo; below to
+						Type &ldquo;<strong>{confirmationName}</strong>&rdquo; below to
 						confirm:
 					</p>
 

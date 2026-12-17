@@ -51,7 +51,9 @@ type Compressor struct {
 	logger slog.Logger
 	// The mapping of encoder names to encoder functions.
 	encoders map[string]EncoderFunc
-	// The mapping of pooled encoders to pools.
+	// The mapping of encoder names to pools of used encoders that support
+	// Reset. Pools start empty so no encoder is allocated until a file is
+	// compressed.
 	pooledEncoders map[string]*sync.Pool
 	// The list of encoders in order of decreasing precedence.
 	encodingPrecedence []string
@@ -141,25 +143,11 @@ func (c *Compressor) SetEncoder(encoding string, fn EncoderFunc) {
 		panic("attempted to set a nil encoder function")
 	}
 
-	// If we are adding a new encoder that is already registered, we have to
-	// clear that one out first.
-	delete(c.pooledEncoders, encoding)
-	delete(c.encoders, encoding)
-
-	// If the encoder supports Resetting (IoReseterWriter), then it can be pooled.
-	encoder := fn(io.Discard, c.level)
-	if _, ok := encoder.(ioResetterWriter); ok {
-		pool := &sync.Pool{
-			New: func() interface{} {
-				return fn(io.Discard, c.level)
-			},
-		}
-		c.pooledEncoders[encoding] = pool
-	}
-	// If the encoder is not in the pooledEncoders, add it to the normal encoders.
-	if _, ok := c.pooledEncoders[encoding]; !ok {
-		c.encoders[encoding] = fn
-	}
+	// Encoders are created on first use rather than here, because some, such
+	// as deflate and zstd, allocate megabytes of state when constructed.
+	// Replacing an encoder also discards any pooled instances of the old one.
+	c.encoders[encoding] = fn
+	c.pooledEncoders[encoding] = &sync.Pool{}
 
 	for i, v := range c.encodingPrecedence {
 		if v == encoding {
@@ -362,21 +350,24 @@ func (c *Compressor) selectEncoder(h http.Header) string {
 
 // getEncoder returns a writer that encodes and writes to the provided writer, and a cleanup func.
 func (c *Compressor) getEncoder(name string, w io.Writer) (io.WriteCloser, func()) {
-	if pool, ok := c.pooledEncoders[name]; ok {
-		encoder, typeOK := pool.Get().(ioResetterWriter)
-		if !typeOK {
-			return nil, nil
-		}
-		cleanup := func() {
-			pool.Put(encoder)
-		}
-		encoder.Reset(w)
-		return encoder, cleanup
+	fn, ok := c.encoders[name]
+	if !ok {
+		return nil, nil
 	}
-	if fn, ok := c.encoders[name]; ok {
-		return fn(w, c.level), func() {}
+	pool := c.pooledEncoders[name]
+	if pooled, pooledOK := pool.Get().(ioResetterWriter); pooledOK {
+		pooled.Reset(w)
+		return pooled, func() { pool.Put(pooled) }
 	}
-	return nil, nil
+	encoder := fn(w, c.level)
+	if encoder == nil {
+		return nil, nil
+	}
+	// If the encoder supports Reset, it can be pooled for reuse.
+	if resetter, resetterOK := encoder.(ioResetterWriter); resetterOK {
+		return encoder, func() { pool.Put(resetter) }
+	}
+	return encoder, func() {}
 }
 
 func matchAcceptEncoding(accepted []string, encoding string) bool {

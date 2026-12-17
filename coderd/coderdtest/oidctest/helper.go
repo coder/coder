@@ -107,7 +107,7 @@ func (h *LoginHelper) ForceRefresh(t *testing.T, db database.Store, user *coders
 	// uses the original claims for the original oauth token.
 	h.fake.UpdateRefreshClaims(link.OAuthRefreshToken, idToken)
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		require.True(t, h.fake.RefreshUsed(link.OAuthRefreshToken), "refresh token must be used, but has not. Did you forget to call the returned function from this call?")
 	})
 

@@ -57,6 +57,12 @@ const stoppedWorkspace = { ...MockStoppedWorkspace, name: "stopped" };
 const pendingWorkspace = { ...MockPendingWorkspace, name: "pending" };
 const runningWorkspace = { ...MockWorkspace, name: "running" };
 const deletingWorkspace = { ...MockDeletingWorkspace, name: "deleting" };
+const templateInaccessibleWorkspace = {
+	...MockStoppedWorkspace,
+	id: "ws-template-inaccessible",
+	name: "template-inaccessible",
+	template_loaded: false,
+};
 const mockCancelableWorkspace = {
 	...MockStartingWorkspace,
 	template_allow_user_cancel_workspace_jobs: true,
@@ -107,7 +113,13 @@ describe("WorkspacesPageView", () => {
 	it.each([
 		[
 			"mixed eligibility",
-			[stoppedWorkspace, pendingWorkspace, runningWorkspace, deletingWorkspace],
+			[
+				stoppedWorkspace,
+				pendingWorkspace,
+				runningWorkspace,
+				deletingWorkspace,
+				templateInaccessibleWorkspace,
+			],
 		],
 		["all eligible", [stoppedWorkspace, runningWorkspace]],
 	])(
@@ -289,6 +301,27 @@ describe("WorkspacesPageView", () => {
 		);
 	});
 
+	it("does not open a workspace whose template is inaccessible", async () => {
+		const user = userEvent.setup();
+		const { router } = renderWithAuth(
+			<WorkspacesPageView
+				{...defaultProps}
+				workspaces={[templateInaccessibleWorkspace]}
+				count={1}
+			/>,
+			{
+				path: "/workspaces",
+				route: "/workspaces",
+				extraRoutes: [{ path: "/@:owner/:workspace", element: null }],
+			},
+		);
+
+		await user.click(
+			await screen.findByText(templateInaccessibleWorkspace.name),
+		);
+		expect(router.state.location.pathname).toBe("/workspaces");
+	});
+
 	it("restarts a running workspace from the overflow menu", async () => {
 		const user = userEvent.setup();
 		const restartSpy = vi
@@ -376,6 +409,20 @@ describe("WorkspacesPageView", () => {
 		await user.keyboard("{Escape}");
 
 		await waitFor(() => expect(trigger).toHaveFocus());
+	});
+
+	it("does not fetch template versions while the change version dialog is closed", async () => {
+		const getTemplateVersions = vi.spyOn(API, "getTemplateVersions");
+		renderWithAuth(
+			<WorkspacesPageView
+				{...defaultProps}
+				workspaces={[MockWorkspace]}
+				count={1}
+			/>,
+		);
+
+		await screen.findByRole("button", { name: "Workspace actions" });
+		expect(getTemplateVersions).not.toHaveBeenCalled();
 	});
 
 	it("returns focus to the overflow menu trigger when the update parameters dialog closes", async () => {

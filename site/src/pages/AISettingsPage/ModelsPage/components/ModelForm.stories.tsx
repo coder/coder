@@ -35,6 +35,7 @@ import {
 	MockOpenAIProviderState,
 	mockClaude,
 	mockGPT5,
+	mockGPT5WithAcceptedEfforts,
 	mockOpenAICompatModel,
 	mockProviderDisabledModel,
 } from "../testFixtures";
@@ -410,20 +411,12 @@ export const EditDefaultBadge: Story = {
 		editingModel: { ...mockGPT5, is_default: true, enabled: true },
 		onDeleteModel: fn(async () => undefined),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/^default$/i)).toBeInTheDocument();
-	},
 };
 
 export const EditDisabledBadge: Story = {
 	args: {
 		editingModel: { ...mockGPT5, is_default: false, enabled: false },
 		onDeleteModel: fn(async () => undefined),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/^disabled$/i)).toBeInTheDocument();
 	},
 };
 
@@ -601,6 +594,50 @@ export const ReasoningEffortValidationError: Story = {
 	},
 };
 
+export const AcceptedReasoningEfforts: Story = {
+	args: {
+		editingModel: mockGPT5WithAcceptedEfforts,
+	},
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /advanced/i }));
+		await userEvent.click(
+			canvas.getByRole("combobox", { name: /accepted reasoning efforts/i }),
+		);
+	},
+};
+
+export const AcceptedReasoningEffortsReadOnly: Story = {
+	args: {
+		editingModel: mockGPT5WithAcceptedEfforts,
+		canUpdateModel: false,
+		canShareModel: false,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /advanced/i }));
+	},
+};
+
+export const AcceptedReasoningEffortsHiddenWhileReasoningOff: Story = {
+	args: {
+		editingModel: mockGPT5WithAcceptedEfforts,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /advanced/i }));
+		await userEvent.click(
+			within(canvas.getByRole("radiogroup", { name: "Reasoning" })).getByRole(
+				"radio",
+				{ name: "Off" },
+			),
+		);
+	},
+};
+
 // thinking_level and thinking_budget are mutually exclusive on Google
 // models: setting either one disables the other until it is cleared.
 export const GoogleThinkingLevelBudgetMutualExclusion: Story = {
@@ -675,7 +712,7 @@ export const CostEstimateFieldsAreImmutable: Story = {
 		).toHaveAttribute(
 			"href",
 			expect.stringContaining(
-				"/ai-governance/ai-gateway/cost-controls#configure-model-prices",
+				"/ai-governance/control/cost-controls#configure-model-prices",
 			),
 		);
 

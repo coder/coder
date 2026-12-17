@@ -1,0 +1,29 @@
+title: Platform controls
+path: ./index.md
+children:
+  - title: Template optimization
+    path: ./template-optimization.md
+  - title: Organization scope
+    path: ./organizations.md
+  - title: Network isolation
+    path: ./agent-isolation.md
+  - title: MCP servers
+    path: ./mcp-servers.md
+  - title: Spend management
+    path: ./spend-management.md
+  - title: Git providers
+    path: ./git-providers.md
+  - title: Conversation data retention
+    path: ./chat-retention.md
+  - title: Chat debug data retention
+    path: ./chat-debug-retention.md
+  - title: Conversation auto-archive
+    path: ./chat-auto-archive.md
+  - title: Advisor
+    path: ./advisor.md
+  - title: Virtual desktop
+    path: ./virtual-desktop.md
+  - title: Chat debug logging
+    path: ./chat-debug-logging.md
+  - title: OpenTelemetry tracing
+    path: ./opentelemetry-tracing.md

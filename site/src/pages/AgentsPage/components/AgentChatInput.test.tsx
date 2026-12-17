@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -10,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { createMemoryRouter, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import { API } from "#/api/api";
 import {
 	organizationSkillPreferencesKey,
@@ -45,6 +46,7 @@ import {
 import type * as speechRecognition from "../hooks/useSpeechRecognition";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { AgentChatInput, type ChatMessageInputRef } from "./AgentChatInput";
+import * as stories from "./AgentChatInput.stories";
 
 vi.mock("#/modules/dashboard/useDashboard", () => ({
 	useDashboard: () => ({
@@ -151,6 +153,9 @@ const mockNotionMCP: TypesGen.MCPServerConfig = {
 
 const mockMCPServers = [mockSentryMCP, mockLinearMCP, mockGitHubMCP];
 const mockSelectedMCPServerIds = mockMCPServers.map((server) => server.id);
+
+const { UncheckSelectedWorkspaceFromPicker, LongWorkspaceNameMobile } =
+	composeStories(stories);
 
 const renderInput = (children: React.ReactNode) => {
 	return render(<AppProviders>{children}</AppProviders>, {
@@ -528,6 +533,38 @@ describe("AgentChatInput", () => {
 		expect(
 			screen.getByRole("button", { name: "Attach workspace" }),
 		).toHaveFocus();
+	});
+
+	it("marks only the attached workspace as current in the workspace picker", async () => {
+		const user = userEvent.setup();
+		stubViewport(true, belowMdViewportMediaQuery);
+		const mockOtherWorkspace = {
+			...MockWorkspace,
+			id: "other-workspace-id",
+			name: "other-workspace",
+		};
+		renderInput(
+			<AgentChatInput
+				{...inputProps}
+				workspaceOptions={[MockWorkspace, mockOtherWorkspace]}
+				selectedWorkspaceId={mockOtherWorkspace.id}
+				onWorkspaceChange={vi.fn()}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "More options" }));
+		await user.click(
+			await screen.findByRole("button", { name: "Attach workspace" }),
+		);
+
+		const chosen = await screen.findByRole("option", {
+			name: mockOtherWorkspace.name,
+		});
+		expect(chosen).toHaveAttribute("aria-selected", "true");
+		expect(chosen).toHaveAttribute("aria-current", "true");
+		const other = screen.getByRole("option", { name: MockWorkspace.name });
+		expect(other).toHaveAttribute("aria-selected", "false");
+		expect(other).toHaveAttribute("aria-current", "false");
 	});
 
 	it("enables an unselected MCP server from the MCP servers submenu", async () => {
@@ -1602,5 +1639,59 @@ describe("AgentChatInput", () => {
 		for (const name of mobileDropdownVariables) {
 			expect(document.documentElement.style.getPropertyValue(name)).toBe("");
 		}
+	});
+
+	it("detaches a linked workspace from the workspace menu even when input is disabled", async () => {
+		const user = userEvent.setup();
+		const onWorkspaceChange = vi.fn();
+
+		renderInput(
+			<UncheckSelectedWorkspaceFromPicker
+				onWorkspaceChange={onWorkspaceChange}
+			/>,
+		);
+
+		await user.click(
+			screen.getByRole("button", {
+				name: `${MockWorkspace.name} workspace menu`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Detach workspace" }),
+		);
+		expect(onWorkspaceChange).toHaveBeenCalledWith(null);
+	});
+
+	it("returns focus to the editor on one outside click and lets the user reopen the overflow menu to detach", async () => {
+		const user = userEvent.setup();
+		const onWorkspaceChange = vi.fn();
+		// Each badge fills the available width, forcing both into overflow.
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(0, 0, 120, 28),
+		);
+
+		renderInput(
+			<LongWorkspaceNameMobile onWorkspaceChange={onWorkspaceChange} />,
+		);
+
+		const overflowPill = await screen.findByRole("button", {
+			name: /more item/,
+		});
+		const openWorkspaceMenu = async () => {
+			await user.click(overflowPill);
+			const popover = await screen.findByRole("dialog", {
+				name: "More chat tools",
+			});
+			await user.click(
+				within(popover).getByRole("button", { name: /workspace menu/ }),
+			);
+			return screen.findByRole("menuitem", { name: "Detach workspace" });
+		};
+		const editor = screen.getByRole("textbox", { name: "Chat message" });
+		await openWorkspaceMenu();
+		await user.click(editor);
+		expect(editor).toHaveFocus();
+		await user.click(await openWorkspaceMenu());
+		expect(onWorkspaceChange).toHaveBeenCalledWith(null);
 	});
 });

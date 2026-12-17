@@ -1,9 +1,22 @@
 import { CheckIcon, FolderInputIcon, FolderMinusIcon } from "lucide-react";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "react-query";
+import {
+	MutationObserver,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
 import { getErrorMessage } from "#/api/errors";
-import { chatProjects } from "#/api/queries/chatProjects";
-import { moveChatToProject } from "#/api/queries/chats";
+import {
+	chatProjectSummaries,
+	chatProjects,
+	pinChatProject,
+} from "#/api/queries/chatProjects";
+import {
+	chatEntityKey,
+	findChatInListCaches,
+	moveChatToProject,
+} from "#/api/queries/chats";
 import type { Chat } from "#/api/typesGenerated";
 import type {
 	ContextMenuItem,
@@ -22,15 +35,72 @@ import type {
 import { toast } from "#/components/Toaster/toast";
 import { ChatProjectIcon } from "./ChatProjectIcon";
 
+const latestMoveByChat = new Map<string, symbol>();
+
 /**
- * Moves a chat and reports a failure. The error handling is a mutation
- * option, so the rollback and the toast still run after the menu unmounts.
+ * Moves a chat and reports the result. The callbacks are mutation options, so
+ * the rollback and the toasts still run after the menu unmounts.
  */
 export const useMoveChatToProject = () => {
 	const queryClient = useQueryClient();
 	const options = moveChatToProject(queryClient);
 	return useMutation({
 		...options,
+		onMutate: async (variables: Parameters<typeof options.onMutate>[0]) => {
+			const move = Symbol();
+			latestMoveByChat.set(variables.chatId, move);
+			const chat =
+				findChatInListCaches(queryClient, variables.chatId) ??
+				queryClient.getQueryData<Chat>(chatEntityKey(variables.chatId));
+			const wasChatPinned = (chat?.pin_order ?? 0) > 0;
+			return { ...(await options.onMutate(variables)), move, wasChatPinned };
+		},
+		onSuccess: (_data, { chatId, projectId }, context) => {
+			const isLatestMove = () => latestMoveByChat.get(chatId) === context?.move;
+			if (!projectId || !context || context.wasChatPinned || !isLatestMove()) {
+				return;
+			}
+			void queryClient.ensureQueryData(chatProjectSummaries()).then(
+				(summaries) => {
+					const isUnpinned = (id: string) =>
+						summaries.find((summary) => summary.project_id === id)?.pinned ===
+						false;
+					const project = queryClient
+						.getQueryData(chatProjects().queryKey)
+						?.find((p) => p.id === projectId);
+					if (
+						!project ||
+						!isLatestMove() ||
+						!isUnpinned(projectId) ||
+						(context.previousProjectId && isUnpinned(context.previousProjectId))
+					) {
+						return;
+					}
+					toast.info(`Chat moved to ${project.name}.`, {
+						description:
+							"It appears in the sidebar only while the project is pinned.",
+						action: {
+							label: "Pin project",
+							onClick: () => {
+								const pin = new MutationObserver(
+									queryClient,
+									pinChatProject(queryClient),
+								);
+								pin
+									.mutate({ project })
+									.catch((error: unknown) => {
+										toast.error(
+											getErrorMessage(error, "Failed to pin project."),
+										);
+									})
+									.finally(() => pin.reset());
+							},
+						},
+					});
+				},
+				() => {},
+			);
+		},
 		onError: (error, variables, context) => {
 			options.onError(error, variables, context);
 			toast.error(getErrorMessage(error, "Failed to move chat."));

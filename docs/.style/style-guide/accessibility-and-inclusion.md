@@ -13,6 +13,21 @@ They also cover plain English for international readers, page descriptions, and 
 > Color contrast and other rendered-output accessibility concerns belong to the docs site theme, not to prose conventions.
 > The Coder docs team tracks color-contrast conformance separately.
 
+## Do not assume the reader's abilities
+
+Never assume what the reader can do: their sight, their mobility, how comfortable they are with a technology, or how hard a procedure is for them.
+The rules on this page and the following rules apply the principle to specific cases:
+
+- [Directional language](#directional-language), for readers who don't see the page layout.
+- [Input-device-agnostic language](#input-device-agnostic-language), for readers who don't use a mouse.
+- [Alt text for images](#alt-text-for-images), for readers who don't see images.
+- [Don't assume simplicity or difficulty](./word-choice.md#dont-assume-simplicity-or-difficulty), for comfort and difficulty.
+
+When no specific rule covers a case, apply the principle directly.
+
+*Documentation-only.
+No Vale rule.*
+
 ## Heading structure and placement
 
 Each page has exactly one H1.
@@ -328,11 +343,11 @@ Replace them with the literal meaning.
 > Coder ships with a default template out of the box.
 
 The rule covers developer idiom too.
-"Spin up a workspace" becomes "create a workspace," "tear down the deployment" becomes "delete the deployment," and "stand up a cluster" becomes "deploy a cluster."
+"Spin up a workspace" becomes "create a workspace," "tear down the deployment" becomes "delete the deployment," "stand up a cluster" becomes "deploy a cluster," and "from scratch" becomes "from the beginning."
 The figurative forms are so common in developer conversation that they no longer register as figurative, but they translate as badly as any other idiom.
 
-*Documentation-only.
-Planned Vale rule `Coder.Idioms`.*
+*Enforced by `Coder.Idioms` at `suggestion` severity, for the idioms this section names.
+No list of idioms is complete, so reviewers still check for the ones the rule misses.*
 
 ### Latin abbreviations
 
@@ -488,7 +503,7 @@ A page's H1 and its sidebar title serve different jobs and may diverge.
   Refer to [Declare audience and scope up front](./audience-and-scope.md#declare-audience-and-scope-up-front) for how the H1 names the outcome.
 - The **sidebar title** is a navigation label.
   It fits the limited horizontal space of the sidebar and reads fast when the reader is scanning a tree of dozens of pages.
-  The Coder docs site reads the sidebar title from the `title` field of the page's route in the sidebar sources under [`docs/manifest/`](../../manifest/index.yml).
+  The Coder docs site reads the sidebar title from the `title` field of the page's route in the `sidebar.yml` files under [`docs/`](../../sidebar.yml).
 
 The two must each stand alone, but they don't need to be identical.
 Breadcrumb depth already supplies one layer of context.
@@ -503,6 +518,10 @@ When the H1 and the sidebar title coincide (common for short-titled pages), that
 When they diverge, the divergence is intentional and serves the reader.
 The same pattern is common in mature docs sites.
 AWS, Microsoft Learn, and GitHub Docs all pair task-focused H1s with shorter noun-focused sidebar titles.
+
+Sibling sidebar titles, the entries under the same parent, share one grammatical shape.
+Use all nouns, such as `Rancher`, `OpenShift`, and `Air-gapped K3s`, or all tasks, not a mix.
+A reader scanning the tree compares siblings, and a mixed list reads as unrelated pages.
 
 **Do**:
 
@@ -531,13 +550,15 @@ No Vale rule.*
 ## Page descriptions
 
 Each page declares a description that appears in search engine results, in social-media previews, and in screen-reader page summaries.
-The Coder docs site reads descriptions from `docs/manifest.json`, not from YAML front matter inside the Markdown file.
-That file is compiled from the sidebar sources under [`docs/manifest/`](../../manifest/index.yml), where each route maps a page to a `title` and a `description`:
+Each page declares its description in its YAML front matter, the block at the top of the Markdown file.
+The build copies that description into [`docs/manifest.json`](../../manifest.json), which the site reads.
+The `sidebar.yml` in the page's folder, such as [`docs/sidebar.yml`](../../sidebar.yml) at the root, maps the page to its `title` and `path`, and does not set a description:
 
-```yaml
-- title: Configure your workspace
-  description: Configure SSH access, environment variables, and autostart for a Coder workspace.
-  path: ./admin/workspaces/configure.md
+```markdown
+---
+title: Configure your workspace
+description: Configure SSH access, environment variables, and autostart for a Coder workspace.
+---
 ```
 
 A good description:
@@ -550,24 +571,30 @@ A good description:
 
 **Do**:
 
-```yaml
+```markdown
+---
 description: Configure SSH access, environment variables, and autostart for a Coder workspace.
+---
 ```
 
 **Don't**:
 
-```yaml
+```markdown
+---
 description: Workspace configuration
+---
 ```
 
-```yaml
+```markdown
+---
 description: The best, fastest, most reliable way to configure everything you need to know about Coder workspaces.
+---
 ```
 
 The short description tells the reader nothing.
 The marketing description doesn't survive truncation and adds no information.
 
-If a page doesn't yet have a description in the sidebar sources, add one in the same PR that touches the page.
+If a page doesn't yet have a description in its front matter, add one in the same PR that touches the page.
 
 *Enforced by `scripts/docsmanifestgen` (`make lint/docs-manifest`) for the trailing period only.
 No Vale rule.*

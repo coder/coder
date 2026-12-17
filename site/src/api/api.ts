@@ -124,6 +124,22 @@ export const watchChatDesktop = (chatId: string): WebSocket => {
 	return socket;
 };
 
+export const watchAppPreview = (
+	workspaceId: string,
+	agentName: string,
+	previewSlug: string,
+): OneWayWebSocket<TypesGen.AppPreviewWatchEvent> => {
+	const token = API.getSessionToken();
+	return new OneWayWebSocket({
+		apiRoute: `/api/experimental/workspaces/${encodePathSegment(workspaceId)}/app-previews/watch`,
+		searchParams: {
+			agent_name: agentName,
+			preview_slug: previewSlug,
+			...(token ? { [SessionTokenCookie]: token } : {}),
+		},
+	});
+};
+
 export const watchAgentContainers = (
 	agentId: string,
 ): OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse> => {
@@ -1704,6 +1720,28 @@ class ApiMethods {
 			data,
 		);
 
+		return response.data;
+	};
+
+	getUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.get<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+			);
+		return response.data;
+	};
+
+	updateUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+		data: TypesGen.UpdateUserDefaultWorkspaceScheduleRequest,
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.put<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+				data,
+			);
 		return response.data;
 	};
 
@@ -3393,6 +3431,7 @@ class ExperimentalApiMethods {
 			offset?: number;
 			q?: string;
 			project_id?: string;
+			exclude_own_project_chats?: boolean;
 		},
 		signal?: AbortSignal,
 	): Promise<TypesGen.Chat[]> => {
@@ -3407,6 +3446,39 @@ class ExperimentalApiMethods {
 			"/api/experimental/chats/projects",
 		);
 		return response.data;
+	};
+
+	getChatProjectSummaries = async (): Promise<
+		TypesGen.ChatProjectSummary[]
+	> => {
+		const response = await this.axios.get<TypesGen.ChatProjectSummary[]>(
+			"/api/experimental/chats/projects/summaries",
+		);
+		return response.data;
+	};
+
+	pinChatProject = async (
+		organizationId: string,
+		projectId: string,
+	): Promise<void> => {
+		await this.axios.put(
+			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}/pin`,
+		);
+	};
+
+	reorderChatProjectPins = async (
+		req: TypesGen.ReorderChatProjectPinsRequest,
+	): Promise<void> => {
+		await this.axios.put("/api/experimental/chats/projects/pins/order", req);
+	};
+
+	unpinChatProject = async (
+		organizationId: string,
+		projectId: string,
+	): Promise<void> => {
+		await this.axios.delete(
+			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}/pin`,
+		);
 	};
 
 	createChatProject = async (
@@ -4494,6 +4566,30 @@ class ExperimentalApiMethods {
 			await this.axios.delete<TypesGen.MCPServerOAuth2DisconnectResponse>(
 				mcpServerOAuth2DisconnectPath(id),
 			);
+		return response.data;
+	};
+
+	/** Returns where a preview loads, without signing in. */
+	getPreviewAddress = async (
+		workspaceId: string,
+		req: TypesGen.AppPreviewSignInRequest,
+	): Promise<TypesGen.AppPreviewSignInResponse> => {
+		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
+			`/api/experimental/workspaces/${workspaceId}/app-previews/address`,
+			req,
+		);
+		return response.data;
+	};
+
+	/** Returns a preview URL that carries a short-lived sign-in token. */
+	signInToPreview = async (
+		workspaceId: string,
+		req: TypesGen.AppPreviewSignInRequest,
+	): Promise<TypesGen.AppPreviewSignInResponse> => {
+		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
+			`/api/experimental/workspaces/${workspaceId}/app-previews/sign-in`,
+			req,
+		);
 		return response.data;
 	};
 }

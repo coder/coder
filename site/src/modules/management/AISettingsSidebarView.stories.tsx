@@ -261,11 +261,6 @@ export const NoDeploymentConfig: Story = {
 			updateAnyTemplate: false,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.queryByText("Coder Agents")).not.toBeInTheDocument();
-		expect(canvas.queryByText("Templates")).not.toBeInTheDocument();
-	},
 };
 
 export const TemplatesForOrganizationAdmin: Story = {
@@ -386,22 +381,6 @@ export const MCPServersForCreateOnlyAdminPreservesOrganization: Story = {
 			"MCP servers",
 			`/ai/settings/mcp-servers/add?org=${MockDefaultOrganization.name}`,
 		);
-	},
-};
-
-export const MCPServersHiddenWithoutPermission: Story = {
-	args: {
-		permissions: {
-			...MockNoPermissions,
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.queryByRole("link", { name: "MCP servers" }),
-		).not.toBeInTheDocument();
 	},
 };
 

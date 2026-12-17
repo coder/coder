@@ -1,7 +1,6 @@
 ---
 title: Organizations - best practices
----
-
+description: Best practices for structuring and using Coder organizations effectively.
 ---
 
 Coder [Organizations](organizations.md) allow administrators finer control over groups, templates, workspaces, and provisioners within their Coder deployment.

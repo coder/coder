@@ -2963,6 +2963,125 @@ func TestActiveServer_InterruptionBehavior(t *testing.T) {
 		require.False(t, reasoningParts[0].CompletedAt.IsZero())
 		require.False(t, reasoningParts[0].CompletedAt.Before(*reasoningParts[0].CreatedAt))
 	})
+
+	t.Run("anthropic provider tool result stays in assistant message", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, ps := dbtestutil.NewDB(t)
+		requests := newAnthropicRequestRecorder()
+		var requestCount atomic.Int32
+		anthropicURL := chattest.NewAnthropic(t, func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
+			requests.record(req)
+			if !req.Stream {
+				return chattest.AnthropicNonStreamingResponse("title")
+			}
+			if requestCount.Add(1) != 1 {
+				return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunks("follow-up done")...)
+			}
+			all := anthropicWebSearchPairChunks("srvtoolu_ws_int", `{"query":"coder"}`, "partial search answer", "end_turn")
+			partial := all[:len(all)-3]
+			chunks := make(chan chattest.AnthropicChunk, len(partial))
+			go func() {
+				defer close(chunks)
+				for _, chunk := range partial {
+					chunks <- chunk
+				}
+				<-req.Context().Done()
+			}()
+			return chattest.AnthropicResponse{StreamingChunks: chunks}
+		})
+		user, org, model := seedAnthropicChatDependencies(t, db, anthropicURL)
+		model = enableAnthropicWebSearchForTest(t, db, model)
+
+		server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, anthropicURL, chattest.WithPreservePath()))
+		})
+		chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, model.ID, "search for coder")
+
+		// Wait until chatloop has buffered the text part after the provider
+		// call and result so the interrupt snapshots all three parts.
+		_, liveEvents, cancelLive, ok := server.Subscribe(ctx, chat.ID, nil, 0, 0)
+		require.True(t, ok)
+		defer cancelLive()
+		textStreamed := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case event, eventsOK := <-liveEvents:
+					if !eventsOK {
+						return
+					}
+					if event.Type == codersdk.ChatStreamEventTypeMessagePart &&
+						event.MessagePart != nil &&
+						event.MessagePart.Role == codersdk.ChatMessageRoleAssistant &&
+						event.MessagePart.Part.Type == codersdk.ChatMessagePartTypeText &&
+						strings.Contains(event.MessagePart.Part.Text, "partial search answer") {
+						close(textStreamed)
+						return
+					}
+				}
+			}
+		}()
+		testutil.TryReceive(ctx, t, textStreamed)
+
+		_, _, err := server.InterruptChat(ctx, chat)
+		require.NoError(t, err)
+		waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+		messages := chatMessages(ctx, t, db, chat.ID)
+		var assistantMsgs []database.ChatMessage
+		for _, msg := range messages {
+			require.NotEqual(t, database.ChatMessageRoleTool, msg.Role)
+			if msg.Role == database.ChatMessageRoleAssistant {
+				assistantMsgs = append(assistantMsgs, msg)
+			}
+		}
+		require.Len(t, assistantMsgs, 1)
+		storedParts, err := chatprompt.ParseContent(assistantMsgs[0])
+		require.NoError(t, err)
+		callIdx, resultIdx, textIdx := -1, -1, -1
+		for i, part := range storedParts {
+			switch part.Type {
+			case codersdk.ChatMessagePartTypeToolCall:
+				if part.ToolCallID == "srvtoolu_ws_int" {
+					require.True(t, part.ProviderExecuted)
+					callIdx = i
+				}
+			case codersdk.ChatMessagePartTypeToolResult:
+				if part.ToolCallID == "srvtoolu_ws_int" {
+					require.True(t, part.ProviderExecuted)
+					resultIdx = i
+				}
+			case codersdk.ChatMessagePartTypeText:
+				if part.Text == "partial search answer" {
+					textIdx = i
+				}
+			}
+		}
+		require.GreaterOrEqual(t, callIdx, 0, "expected provider tool call in assistant message")
+		require.Greater(t, resultIdx, callIdx, "expected provider tool result after call in assistant message")
+		require.Greater(t, textIdx, resultIdx, "expected text after provider tool result in assistant message")
+
+		_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
+			ChatID:    chat.ID,
+			CreatedBy: user.ID,
+			Content:   []codersdk.ChatMessagePart{codersdk.ChatMessageText("follow up")},
+		})
+		require.NoError(t, err)
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			return requestCount.Load() >= 2
+		}, testutil.IntervalFast)
+		waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+		generationRequests := filterAnthropicStreamingRequests(requests.all())
+		require.Len(t, generationRequests, 2)
+		replayBody := anthropicRequestBody(t, generationRequests[1])
+		require.Contains(t, replayBody, "web_search_tool_result")
+		require.Contains(t, replayBody, "encrypted-coder")
+	})
 }
 
 func TestActiveServer_DynamicToolsAndStopAfterToolBehavior(t *testing.T) {
@@ -4016,6 +4135,39 @@ func filterMessageEvents(events []codersdk.ChatStreamEvent) []codersdk.ChatStrea
 	})
 }
 
+// startupGateStore holds the real agent's ready report until the workspace
+// tool has observed startup, even if the setup script finishes immediately.
+type startupGateStore struct {
+	database.Store
+	starting      <-chan struct{}
+	release       func()
+	readyObserved atomic.Bool
+}
+
+func (s *startupGateStore) UpdateWorkspaceAgentLifecycleStateByID(ctx context.Context, arg database.UpdateWorkspaceAgentLifecycleStateByIDParams) error {
+	if arg.LifecycleState == database.WorkspaceAgentLifecycleStateReady {
+		select {
+		case <-s.starting:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return s.Store.UpdateWorkspaceAgentLifecycleStateByID(ctx, arg)
+}
+
+func (s *startupGateStore) GetWorkspaceAgentLifecycleStateByID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceAgentLifecycleStateByIDRow, error) {
+	row, err := s.Store.GetWorkspaceAgentLifecycleStateByID(ctx, id)
+	if err == nil {
+		switch row.LifecycleState {
+		case database.WorkspaceAgentLifecycleStateStarting:
+			s.release()
+		case database.WorkspaceAgentLifecycleStateReady:
+			s.readyObserved.Store(true)
+		}
+	}
+	return row, err
+}
+
 func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	t.Parallel()
 
@@ -4030,7 +4182,13 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	deploymentValues := coderdtest.DeploymentValues(t)
 	// Keep the seeded published snapshot independent of agent discovery.
 	deploymentValues.DisableWorkspaceAgentContextSync = true
+	db, ps := dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
+	starting := make(chan struct{})
+	gate := &startupGateStore{Store: db, starting: starting, release: sync.OnceFunc(func() { close(starting) })}
+	defer gate.release()
 	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		Database:                 gate,
+		ReplicaSyncPubsub:        ps,
 		DeploymentValues:         deploymentValues,
 		IncludeProvisionerDaemon: true,
 	})
@@ -4039,9 +4197,7 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	expClient := codersdk.NewExperimentalClient(client)
 
 	agentToken := uuid.NewString()
-	// Add a startup script so the agent spends time in the
-	// "starting" lifecycle state. This lets us verify that
-	// create_workspace waits for scripts to finish.
+	// Exercise real script execution. The gate controls readiness.
 	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
 		Parse:          echo.ParseComplete,
 		ProvisionPlan:  echo.PlanComplete,
@@ -4049,7 +4205,7 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 		ProvisionGraph: echo.ProvisionGraphWithAgent(agentToken, func(g *proto.GraphComplete) {
 			g.Resources[0].Agents[0].Scripts = []*proto.Script{{
 				DisplayName: "setup",
-				Script:      "sleep 5",
+				Script:      "echo setup",
 				RunOnStart:  true,
 			}}
 		}),
@@ -4081,6 +4237,9 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 			return chattest.OpenAIStreamingResponse(
 				chattest.OpenAIToolCallChunk("create_workspace", createWorkspaceArgs),
 			)
+		}
+		if !gate.readyObserved.Load() {
+			t.Error("create_workspace continued before observing the ready agent")
 		}
 		return chattest.OpenAIStreamingResponse(
 			chattest.OpenAITextChunks("Workspace created and ready.")...,
@@ -6057,11 +6216,12 @@ func TestActiveServer_CompactionModelOverride(t *testing.T) {
 				Max:     &effort,
 			},
 		})
-		require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+		_, err := db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
 			OrganizationID: overrideModel.OrganizationID,
 			Context:        string(codersdk.ChatModelOverrideContextCompaction),
 			ModelConfigID:  overrideModel.ID,
-		}))
+		})
+		require.NoError(t, err)
 		return overrideModel
 	}
 
@@ -7255,6 +7415,161 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 				require.False(t, msg.RuntimeMs.Valid)
 			}
 		}
+	})
+
+	// Models Google's OpenAI-compatible stream: each parallel tool call
+	// arrives whole in its own chunk with tool_calls[].index omitted via
+	// OmitIndex, ending in finish_reason "stop".
+	t.Run("parallel tool calls without stream index", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, ps := dbtestutil.NewDB(t)
+		calls := []struct {
+			id     string
+			path   string
+			output string
+		}{
+			{id: "call_6886726613787760133", path: "/tmp/paris.txt", output: "paris contents"},
+			{id: "call_6886726613787759528", path: "/tmp/tokyo.txt", output: "tokyo contents"},
+			{id: "call_6886726613787761809", path: "/tmp/lima.txt", output: "lima contents"},
+		}
+		callIDs := make([]string, 0, len(calls))
+		wantArgs := make(map[string]string, len(calls))
+		wantOutputs := make(map[string]string, len(calls))
+		chunks := make([]chattest.OpenAIChunk, 0, len(calls)+1)
+		for _, call := range calls {
+			callIDs = append(callIDs, call.id)
+			wantArgs[call.id] = `{"path":"` + call.path + `"}`
+			wantOutputs[call.id] = call.output
+			chunk := chattest.OpenAIToolCallChunk("read_file", wantArgs[call.id])
+			chunk.ID = "gemini-parallel"
+			chunk.Choices[0].ToolCalls[0].ID = call.id
+			chunk.Choices[0].ToolCalls[0].OmitIndex = true
+			// Confirm OmitIndex keeps the index field off the wire, since
+			// chattest encodes index 0 by default.
+			wireToolCalls, err := json.Marshal(chunk.Choices[0].ToolCalls)
+			require.NoError(t, err)
+			require.NotContains(t, string(wireToolCalls), `"index"`)
+			chunks = append(chunks, chunk)
+		}
+		chunks = append(chunks, chattest.OpenAIChunk{
+			ID:      "gemini-parallel",
+			Object:  "chat.completion.chunk",
+			Created: chunks[0].Created,
+			Model:   chunks[0].Model,
+			Choices: []chattest.OpenAIChunkChoice{{Index: 0, FinishReason: "stop"}},
+		})
+		var streamedCallCount atomic.Int32
+		var secondRawBody []byte
+		var callsMu sync.Mutex
+		openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+			if !req.Stream {
+				return chattest.OpenAINonStreamingResponse("title")
+			}
+			if streamedCallCount.Add(1) == 1 {
+				return chattest.OpenAIStreamingResponse(chunks...)
+			}
+			callsMu.Lock()
+			if secondRawBody == nil {
+				secondRawBody = append([]byte(nil), req.RawBody...)
+			}
+			callsMu.Unlock()
+			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
+		})
+		user, org, model := seedChatDependenciesWithProvider(t, db, "google", openAIURL)
+		ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+
+		ctrl := gomock.NewController(t)
+		mockConn := agentconnmock.NewMockAgentConn(ctrl)
+		setupToolExecutionAgentConn(t, mockConn)
+		for _, call := range calls {
+			mockConn.EXPECT().ReadFileLines(gomock.Any(), call.path, int64(1), int64(0), gomock.Any()).
+				Return(workspacesdk.ReadFileLinesResponse{Success: true, Content: call.output, FileSize: int64(len(call.output)), TotalLines: 1, LinesRead: 1}, nil).
+				Times(1)
+		}
+
+		server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+			cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				if agentID != dbAgent.ID {
+					return nil, nil, xerrors.Errorf("agent id: got %s, want %s", agentID, dbAgent.ID)
+				}
+				return mockConn, func() {}, nil
+			}
+		})
+		chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+			OrganizationID: org.ID,
+			OwnerID:        user.ID,
+			WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+			AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
+			Title:          "parallel-unindexed",
+			ModelConfigID:  model.ID,
+			InitialUserContent: []codersdk.ChatMessagePart{
+				codersdk.ChatMessageText("read three files"),
+			},
+		})
+		require.NoError(t, err)
+		waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+		gotCalls := map[string]string{}
+		var gotResults []string
+		for _, part := range chatToolParts(ctx, t, db, chat.ID) {
+			switch part.Type {
+			case codersdk.ChatMessagePartTypeToolCall:
+				gotCalls[part.ToolCallID] = string(part.Args)
+			case codersdk.ChatMessagePartTypeToolResult:
+				require.False(t, part.IsError, "tool result for %s: %s", part.ToolCallID, part.Result)
+				gotResults = append(gotResults, part.ToolCallID)
+			}
+		}
+		require.Len(t, gotCalls, len(callIDs))
+		for id, args := range wantArgs {
+			require.JSONEq(t, args, gotCalls[id], id)
+		}
+		require.ElementsMatch(t, callIDs, gotResults)
+
+		callsMu.Lock()
+		body := secondRawBody
+		callsMu.Unlock()
+		require.NotNil(t, body, "the model must be called again with the tool results")
+		require.NotContains(t, string(body), "not valid JSON")
+		var replay struct {
+			Messages []struct {
+				Role       string `json:"role"`
+				Content    string `json:"content"`
+				ToolCallID string `json:"tool_call_id"`
+				ToolCalls  []struct {
+					ID       string `json:"id"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"messages"`
+		}
+		require.NoError(t, json.Unmarshal(body, &replay))
+		replayedCalls := map[string]string{}
+		var replayedResults []string
+		for _, msg := range replay.Messages {
+			for _, call := range msg.ToolCalls {
+				require.Equal(t, "read_file", call.Function.Name)
+				replayedCalls[call.ID] = call.Function.Arguments
+			}
+			if msg.Role == "tool" {
+				var output struct {
+					Content string `json:"content"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(msg.Content), &output), msg.ToolCallID)
+				require.Equal(t, wantOutputs[msg.ToolCallID], output.Content, msg.ToolCallID)
+				replayedResults = append(replayedResults, msg.ToolCallID)
+			}
+		}
+		require.Len(t, replayedCalls, len(callIDs))
+		for id, args := range wantArgs {
+			require.JSONEq(t, args, replayedCalls[id], id)
+		}
+		require.ElementsMatch(t, callIDs, replayedResults)
 	})
 }
 
@@ -10397,11 +10712,12 @@ func TestComputerUseSubagentToolsAndModel(t *testing.T) {
 		Model:          computerUseModelName,
 		OrganizationID: org.ID,
 	})
-	require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+	_, err := db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
 		OrganizationID: org.ID,
 		Context:        string(codersdk.ChatModelOverrideContextComputerUse),
 		ModelConfigID:  computerUseModel.ID,
-	}))
+	})
+	require.NoError(t, err)
 
 	// Build workspace + agent records so getWorkspaceConn can
 	// resolve the agent for the computer use child.

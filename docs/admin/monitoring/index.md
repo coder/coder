@@ -1,5 +1,7 @@
 ---
 title: Monitor Coder
+description: Monitor your Coder deployment with logs, metrics, health checks, and alerting best practices.
+icon_path: ./images/icons/speed.svg
 ---
 
 Coder exposes logs, metrics, health checks, connection logs, and notifications so you can monitor the control plane, provisioners, and workspaces with the tools you already use.

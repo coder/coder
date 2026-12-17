@@ -1284,6 +1284,63 @@ func TestTurnWorkspaceContextGetWorkspaceConnLazyValidationSwitchesWorkspaceAgen
 	require.Equal(t, currentAgent, gotAgent)
 }
 
+func TestTurnWorkspaceContextGetPreviewWorkspaceAgentClearedDuringDial(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	db := dbmock.NewMockStore(ctrl)
+	workspace := database.Workspace{ID: uuid.New(), Name: "dev", OwnerID: uuid.New(), OwnerUsername: "testuser"}
+	workspaceID := workspace.ID
+	db.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(workspace, nil).AnyTimes()
+	agent := database.WorkspaceAgent{ID: uuid.New(), Name: "main"}
+	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agent.ID).Return(agent, nil).AnyTimes()
+	db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
+		Return([]database.WorkspaceAgent{agent}, nil).AnyTimes()
+
+	conn := agentconnmock.NewMockAgentConn(ctrl)
+	conn.EXPECT().SetExtraHeaders(gomock.Any()).AnyTimes()
+
+	chat := database.Chat{
+		ID:          uuid.New(),
+		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
+		AgentID:     uuid.NullUUID{UUID: agent.ID, Valid: true},
+	}
+	currentChat := chat
+	workspaceCtx := &turnWorkspaceContext{
+		chatStateMu:      &sync.Mutex{},
+		currentChat:      &currentChat,
+		loadChatSnapshot: func(context.Context, uuid.UUID) (database.Chat, error) { return chat, nil },
+	}
+	workspaceCtx.server = &Server{
+		db:                             db,
+		clock:                          quartz.NewReal(),
+		agentInactiveDisconnectTimeout: 30 * time.Second,
+		dialTimeout:                    30 * time.Second,
+		agentConnFn: func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			workspaceCtx.clearCachedWorkspaceState()
+			return conn, func() {}, nil
+		},
+	}
+	t.Cleanup(workspaceCtx.close)
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	preview, err := workspaceCtx.getPreviewWorkspace(ctx)
+	require.NoError(t, err)
+	require.Same(t, conn, preview.Conn)
+	require.Equal(t, agent, preview.Agent)
+	require.Equal(t, workspaceID, preview.WorkspaceID)
+	require.Equal(t, workspace.Name, preview.WorkspaceName)
+	require.Equal(t, workspace.OwnerID, preview.OwnerID)
+	require.Equal(t, workspace.OwnerUsername, preview.OwnerUsername)
+
+	// The second call hits the cache, which must hold the same agent.
+	preview, err = workspaceCtx.getPreviewWorkspace(ctx)
+	require.NoError(t, err)
+	require.Same(t, conn, preview.Conn)
+	require.Equal(t, agent, preview.Agent)
+	require.Equal(t, workspaceID, preview.WorkspaceID)
+}
+
 func TestTurnWorkspaceContextGetWorkspaceConnFastFailsWithoutCurrentAgent(t *testing.T) {
 	t.Parallel()
 
@@ -2138,10 +2195,7 @@ func TestLoadPersonalSkillBody(t *testing.T) {
 
 		got, err := server.loadPersonalSkillBody(context.Background(), userID, "personal-review", skillLoaderModel)
 		require.NoError(t, err)
-		require.Equal(t, "personal-review", got.Name)
-		require.Equal(t, "Personal review process", got.Description)
-		require.Equal(t, skillspkg.SourcePersonal, got.Source)
-		require.Contains(t, got.Body, "Updated instructions.")
+		require.Contains(t, got, "Updated instructions.")
 	})
 
 	t.Run("DeletedSkill", func(t *testing.T) {
@@ -2249,7 +2303,7 @@ func TestLoadPersonalSkillBody(t *testing.T) {
 		_, err := server.loadPersonalSkillBody(context.Background(), userID, "broken-skill", skillLoaderModel)
 
 		require.ErrorContains(t, err, "parse personal skill body")
-		require.ErrorIs(t, err, skillspkg.ErrSkillBodyRequired)
+		require.ErrorIs(t, err, codersdk.ErrSkillBodyRequired)
 		entries := sink.Entries(func(e slog.SinkEntry) bool {
 			return e.Level == slog.LevelError && e.Message == "parse personal skill body failed"
 		})
@@ -2330,8 +2384,7 @@ func TestLoadOrganizationSkillBody(t *testing.T) {
 
 	got, err := server.loadOrganizationSkillBody(ctx, subject(member.ID), member.ID, org.ID, "team-review", skillLoaderModel)
 	require.NoError(t, err)
-	require.Equal(t, skillspkg.SourceOrganization, got.Source)
-	require.Equal(t, "Team instructions.", got.Body)
+	require.Equal(t, "Team instructions.", got)
 	_, err = server.loadOrganizationSkillBody(ctx, subject(outsider.ID), outsider.ID, org.ID, "opted-out-review", skillLoaderModel)
 	require.NoError(t, err)
 
@@ -2388,15 +2441,14 @@ func TestLoadProjectSkillBody(t *testing.T) {
 	chatdCtx := dbauthz.AsChatd(ctx)
 	got, err := server.loadProjectSkillBody(chatdCtx, project.ID, "project-review", skillLoaderModel)
 	require.NoError(t, err)
-	require.Equal(t, skillspkg.SourceProject, got.Source)
-	require.Equal(t, "Project instructions.", got.Body)
+	require.Equal(t, "Project instructions.", got)
 
 	// A skill that is not model-invocable loads only for user invocations.
 	_, err = server.loadProjectSkillBody(chatdCtx, project.ID, "manual-review", skillLoaderModel)
 	require.ErrorIs(t, err, skillspkg.ErrSkillNotFound)
 	got, err = server.loadProjectSkillBody(chatdCtx, project.ID, "manual-review", skillLoaderUser)
 	require.NoError(t, err)
-	require.Equal(t, "Project instructions.", got.Body)
+	require.Equal(t, "Project instructions.", got)
 
 	for _, tc := range []struct {
 		name      string
@@ -3571,7 +3623,7 @@ func TestGetWorkspaceConnBumpsWorkspaceUsage(t *testing.T) {
 		OwnerID:        user.ID,
 		OrganizationID: org.ID,
 		TemplateID:     tmpl.ID,
-		Ttl:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
+		TTL:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
 	})
 	pj := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
 		OrganizationID: org.ID,
