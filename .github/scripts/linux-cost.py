@@ -1,3 +1,4 @@
+import glob
 import hashlib
 import json
 import os
@@ -29,11 +30,12 @@ if __name__ == '__main__':
         started = time.monotonic()
         proc = subprocess.Popen(['make', sys.argv[1]], env=dict(os.environ, COST_GRAPH=str(graph), GOTMPDIR=tmp))
         while proc.poll() is None:
-            for path in pathlib.Path(tmp).glob('go-build*/b*/*.test'):
-                try:
-                    sizes[str(path)] = max(sizes.get(str(path), 0), path.stat().st_size)
-                except FileNotFoundError:
-                    pass
+            try:
+                for path in glob.iglob(tmp + '/go-build*/b*/*.test'):
+                    sizes[path] = max(sizes.get(path, 0), os.stat(path).st_size)
+            except OSError:
+                # Go removes build directories while we sample them.
+                pass
             time.sleep(0.4)
         used = resource.getrusage(resource.RUSAGE_CHILDREN)
         print(f'::notice::make wall={time.monotonic()-started:.2f} cpu={used.ru_utime+used.ru_stime:.1f}')
