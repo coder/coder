@@ -805,6 +805,27 @@ func TestNew(t *testing.T) {
 		require.NotNil(t, srv)
 	})
 
+	t.Run("CoderAccessURLUnicodeHostname", func(t *testing.T) {
+		t.Parallel()
+
+		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(gateway.Close)
+		_, port, err := net.SplitHostPort(gateway.Listener.Addr().String())
+		require.NoError(t, err)
+
+		// The fullwidth 'l' in the Coder access URL maps to localhost when dialing.
+		srv := newTestProxy(t, withCoderAccessURL("http://\uff4cocalhost:"+port))
+		client := newProxyClient(t, srv, makeProxyAuthHeader("token"), getProxyCertPool(t), false)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost/", nil)
+		require.NoError(t, err)
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	})
+
 	t.Run("SuccessWithUpstreamProxy", func(t *testing.T) {
 		t.Parallel()
 
