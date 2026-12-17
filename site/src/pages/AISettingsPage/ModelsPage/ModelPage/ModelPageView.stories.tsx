@@ -12,8 +12,8 @@ import {
 	mockClaude,
 	mockGPT5,
 } from "../testFixtures";
-import type { ConfigurationEditing } from "./components/ModelConfigurationPanel";
 import type { ModelPriceEditing } from "./components/ModelPricingSection";
+import type { ConfigurationEditing } from "./configurationRequests";
 import ModelPageView from "./ModelPageView";
 
 const mockPriceEditing: ModelPriceEditing = {
@@ -97,6 +97,17 @@ export const ProviderDeleted: Story = {
 		model: {
 			...mockAIModel,
 			provider: { ...mockAIModel.provider, deleted: true },
+		},
+	},
+};
+
+// The alert leaves out the step for deleting the default.
+export const ProviderDeletedWithoutDefault: Story = {
+	args: {
+		model: {
+			...mockAIModel,
+			provider: { ...mockAIModel.provider, deleted: true },
+			coder_agents_configurations: [{ ...mockGPT5, is_default: false }],
 		},
 	},
 };
@@ -275,6 +286,42 @@ export const InvalidConfiguration: Story = {
 		await userEvent.clear(contextLimit);
 		await userEvent.type(contextLimit, "lots");
 		await userEvent.tab();
+	},
+};
+
+// The update API can't clear either value, so the panel asks to keep them.
+export const ClearedSavedConfigurationValues: Story = {
+	args: { configurationEditing: mockConfigurationEditing },
+	play: async () => {
+		await openConfiguration("GPT-5");
+		const form = screen.getByRole("form", { name: "GPT-5" });
+		await userEvent.clear(within(form).getByLabelText("Display name"));
+		await userEvent.click(
+			within(form).getByRole("button", { name: /Advanced/ }),
+		);
+		await userEvent.clear(within(form).getByLabelText(/Compression threshold/));
+		await userEvent.tab();
+	},
+};
+
+// Duplicate and Manage permissions wait for the save like the other actions.
+export const ConfigurationMenuWhileSaving: Story = {
+	args: {
+		configurationEditing: {
+			...mockConfigurationEditing,
+			onUpdate: fn(() => new Promise<never>(() => {})),
+		},
+	},
+	play: async () => {
+		await openConfiguration("GPT-5");
+		const form = screen.getByRole("form", { name: "GPT-5" });
+		const contextLimit = within(form).getByLabelText(/Context limit/);
+		await userEvent.clear(contextLimit);
+		await userEvent.type(contextLimit, "64000");
+		await userEvent.click(
+			within(form).getByRole("button", { name: "Save configuration" }),
+		);
+		await openConfigurationMenu("GPT-5");
 	},
 };
 

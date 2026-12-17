@@ -10,13 +10,13 @@ import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import NotFoundPage from "#/pages/NotFoundPage/NotFoundPage";
 import { pageTitle } from "#/utils/page";
 import { ModelFormBackLink } from "../components/ModelFormHeader";
-import type { ConfigurationEditing } from "./components/ModelConfigurationPanel";
 import { ModelConfigurationsSection } from "./components/ModelConfigurationsSection";
 import { ModelDetailsSection } from "./components/ModelDetailsSection";
 import {
 	type ModelPriceEditing,
 	ModelPricingSection,
 } from "./components/ModelPricingSection";
+import type { ConfigurationEditing } from "./configurationRequests";
 import { getModelPricing } from "./modelPricing";
 
 type LoadedModelPageProps = {
@@ -103,9 +103,11 @@ const LoadedModelPage: React.FC<LoadedModelPageProps> = ({
 						<Alert severity="warning">
 							<AlertTitle>Provider deleted</AlertTitle>
 							<AlertDescription>
-								The provider connected to this model has been deleted. To delete
-								the organization's default configuration, first set another
-								default from the Coder Agents page.
+								The provider connected to this model has been deleted.
+								{model.coder_agents_configurations.some(
+									(configuration) => configuration.is_default,
+								) &&
+									" To delete the organization's default configuration, first set another default from the Coder Agents page."}
 							</AlertDescription>
 						</Alert>
 					)}
