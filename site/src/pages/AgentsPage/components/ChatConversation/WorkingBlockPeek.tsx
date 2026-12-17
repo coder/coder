@@ -3,7 +3,8 @@ import { useState } from "react";
 import { useQuery } from "react-query";
 import { preferenceSettings } from "#/api/queries/users";
 import { ToolCall } from "../ChatElements/tools/ToolCall";
-import { isStepRow, prepareBlockRows, type StepBlockRow } from "./blockRows";
+import { LiveActivitySlot } from "./AssistantOutput";
+import { isStepRow, prepareSliceRows, type StepBlockRow } from "./blockRows";
 import type { LiveStatusModel } from "./liveStatusModel";
 import {
 	getBlockRowEnvironment,
@@ -13,11 +14,7 @@ import {
 import { shouldShowGenericThinking } from "./streamingActivity";
 import type { TimelineRow } from "./timelineRows";
 import type { MergedTool, RenderBlock } from "./types";
-import {
-	getSliceContent,
-	type RowSlice,
-	type WorkingBlock,
-} from "./workingBlockGrouping";
+import { getSliceContent, type WorkingBlock } from "./workingBlockGrouping";
 
 // Spacing units, which size the expanded block's rows.
 const ROW_HEIGHT = 6;
@@ -35,19 +32,35 @@ type LiveContent = {
 	status: LiveStatusModel;
 };
 
-type PeekRow = {
-	row: StepBlockRow;
-	environment: StepListEnvironment;
-	isStreaming: boolean;
-};
+// Content keys all contain a colon, so this key is never a content key.
+const THINKING_KEY = "live-activity";
 
-const preparePeekRows = (
-	slices: readonly Required<RowSlice>[],
+/** A row of a block's peek: one of its steps, or the live turn's Thinking. */
+export type PeekRow =
+	| {
+			type: "step";
+			key: string;
+			row: StepBlockRow;
+			environment: StepListEnvironment;
+			isStreaming: boolean;
+	  }
+	| { type: "thinking"; key: typeof THINKING_KEY };
+
+/**
+ * The newest step rows of a working block, each with what `environmentOf`
+ * gives its timeline row, then Thinking while the live row shows it, or
+ * undefined when there is no row.
+ */
+export const getPeekRows = (
+	block: WorkingBlock,
 	rows: readonly TimelineRow[],
 	live: LiveContent,
 	environmentOf: (row: TimelineRow) => StepListEnvironment,
-): PeekRow[] => {
-	const sources = slices.map(({ rowIndex, pieceRange }) => {
+): readonly PeekRow[] | undefined => {
+	if (block.state !== "working") {
+		return undefined;
+	}
+	const sources = block.slices.map(({ rowIndex, pieceRange }) => {
 		const timelineRow = rows[rowIndex];
 		const content =
 			timelineRow.type === "live" ? live : timelineRow.entry.parsed;
@@ -63,41 +76,29 @@ const preparePeekRows = (
 			tools,
 			timelineRow,
 			isStreaming: liveStatus?.phase === "streaming",
-			showsActivity:
+			showsThinking:
 				liveStatus !== undefined &&
 				shouldShowGenericThinking({ liveStatus, blocks, tools }),
 		};
 	});
-	return prepareBlockRows(sources)
-		.flatMap(({ source, row }) =>
+	const peekRows: PeekRow[] = prepareSliceRows(sources).flatMap(
+		({ source, row }): PeekRow[] =>
 			isStepRow(row)
 				? [
 						{
+							type: "step",
+							key: row.key,
 							row,
 							environment: environmentOf(source.timelineRow),
 							isStreaming: source.isStreaming,
 						},
 					]
 				: [],
-		)
-		.slice(-PEEK_ROWS);
-};
-
-/**
- * The newest step rows of a working block, each with what `environmentOf`
- * gives its timeline row, or undefined when it has none.
- */
-export const getPeekRows = (
-	block: WorkingBlock,
-	rows: readonly TimelineRow[],
-	live: LiveContent,
-	environmentOf: (row: TimelineRow) => StepListEnvironment,
-): readonly PeekRow[] | undefined => {
-	if (block.state !== "working") {
-		return undefined;
+	);
+	if (sources.at(-1)?.showsThinking) {
+		peekRows.push({ type: "thinking", key: THINKING_KEY });
 	}
-	const peekRows = preparePeekRows(block.slices, rows, live, environmentOf);
-	return peekRows.length > 0 ? peekRows : undefined;
+	return peekRows.length > 0 ? peekRows.slice(-PEEK_ROWS) : undefined;
 };
 
 type WorkingBlockPeekProps = {
@@ -115,7 +116,7 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({
 	onExpand,
 }) => {
 	const preferences = useQuery(preferenceSettings()).data;
-	const [initialKeys] = useState(() => new Set(rows.map(({ row }) => row.key)));
+	const [initialKeys] = useState(() => new Set(rows.map((row) => row.key)));
 	const visibleRows = Math.min(rows.length, VISIBLE_ROWS);
 	const firstSlot = visibleRows - rows.length;
 	return (
@@ -138,7 +139,7 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({
 		>
 			<div className="absolute top-1.5 right-0 bottom-0 left-2 border-l">
 				<ToolCall.OneLine>
-					{rows.map(({ row, environment, isStreaming }, index) => {
+					{rows.map((row, index) => {
 						const slot = firstSlot + index;
 						return (
 							<div
@@ -158,14 +159,18 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({
 											"animate-in slide-in-from-bottom-8 duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:animate-none",
 									)}
 								>
-									<StepRow
-										row={row}
-										environment={getBlockRowEnvironment(
-											environment,
-											isStreaming,
-											preferences,
-										)}
-									/>
+									{row.type === "step" ? (
+										<StepRow
+											row={row.row}
+											environment={getBlockRowEnvironment(
+												row.environment,
+												row.isStreaming,
+												preferences,
+											)}
+										/>
+									) : (
+										<LiveActivitySlot interrupting={false} />
+									)}
 								</div>
 							</div>
 						);

@@ -43,28 +43,13 @@ const peekRowsOf = (
 	);
 
 describe("getPeekRows", () => {
-	it.each(["execute", "read_file"])(
-		"starts a new Thinking row after each %s call",
-		(name) => {
-			const first = peekRowsOf(
-				[{ type: "tool", id: "a" }],
-				[mockTool("a", name)],
-			);
-			const second = peekRowsOf(
-				[
-					{ type: "tool", id: "a" },
-					{ type: "tool", id: "b" },
-				],
-				[mockTool("a", name), mockTool("b", name)],
-			);
-
-			expect([first?.at(-1)?.row.type, second?.at(-1)?.row.type]).toEqual([
-				"activity",
-				"activity",
-			]);
-			expect(second?.at(-1)?.row.key).not.toBe(first?.at(-1)?.row.key);
-		},
-	);
+	it("ends with Thinking while the live row shows it", () => {
+		expect(
+			peekRowsOf([{ type: "tool", id: "a" }], [mockTool("a", "execute")])?.map(
+				(row) => row.type,
+			),
+		).toEqual(["step", "thinking"]);
+	});
 
 	it("leaves out a working block with no step to show", () => {
 		expect(

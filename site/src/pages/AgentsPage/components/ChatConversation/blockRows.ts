@@ -18,6 +18,22 @@ type CallRow =
  */
 export type BlockRow = (ContentRow | CallRow) & { key: string };
 
+/** A reasoning, read, or tool row: a step of the agent's work. */
+export type StepBlockRow = Extract<
+	BlockRow,
+	{ type: "thinking" | "reads" | "tool" }
+>;
+
+export const isStepRow = (row: BlockRow): row is StepBlockRow =>
+	row.type === "thinking" || row.type === "reads" || row.type === "tool";
+
+/** The blocks and tools of a message, or of one slice of it. */
+export type BlockRowSource = {
+	blocks: readonly RenderBlock[];
+	tools: readonly MergedTool[];
+	isStreaming: boolean;
+};
+
 /**
  * Share one key sequence across a working block's slices in display order.
  * Repeated call and file IDs get distinct keys. A read group uses its first
@@ -147,4 +163,24 @@ export const prepareBlockRows = (
 		rows.push({ type: "tool", key: keys.call(tool.id), tool });
 	}
 	return rows;
+};
+
+/**
+ * Prepares consecutive sources, such as a working block's slices in order,
+ * each with its own streaming flag, in one walk. Keys depend on the sequence
+ * of blocks, not on where sources split, except inside a run of reads that
+ * would group. Prepending a source changes only the keys of rows before the
+ * first tool block, and of calls, files and rows after calls whose IDs it
+ * reuses.
+ */
+export const prepareSliceRows = <Source extends BlockRowSource>(
+	sources: readonly Source[],
+): { source: Source; row: BlockRow }[] => {
+	const keys = createRowKeys();
+	return sources.flatMap((source) =>
+		prepareBlockRows(source.blocks, source.tools, source, keys).map((row) => ({
+			source,
+			row,
+		})),
+	);
 };

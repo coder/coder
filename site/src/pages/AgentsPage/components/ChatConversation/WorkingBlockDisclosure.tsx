@@ -4,7 +4,7 @@ import { useTime } from "#/hooks/useTime";
 import { humanDurationShort } from "#/utils/time";
 import { useMessageScrollerUserLayoutIntent } from "#/vendor/message-scroller";
 import { ToolCall } from "../ChatElements/tools/ToolCall";
-import { WorkingBlockPeek } from "./WorkingBlockPeek";
+import { type PeekRow, WorkingBlockPeek } from "./WorkingBlockPeek";
 import type { WorkingBlock } from "./workingBlockGrouping";
 
 /**
@@ -161,7 +161,7 @@ type WorkingBlockDisclosureProps = {
 	block: WorkingBlock;
 	expanded: boolean;
 	onExpandedChange: (expanded: boolean) => void;
-	peekRows?: React.ComponentProps<typeof WorkingBlockPeek>["rows"];
+	peekRows?: readonly PeekRow[];
 	children: React.ReactNode;
 };
 
