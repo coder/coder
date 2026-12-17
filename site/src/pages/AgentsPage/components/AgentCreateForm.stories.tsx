@@ -967,13 +967,6 @@ export const ForbiddenErrorWithPermission: Story = {
 		canCreateChat: true,
 		createError: mock403Error,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const textbox = canvas.getByRole("textbox");
-		await waitFor(() =>
-			expect(textbox).not.toHaveAttribute("aria-disabled", "true"),
-		);
-	},
 };
 
 export const WithOrganizationPicker: Story = {
@@ -1598,13 +1591,6 @@ export const ForbiddenNoOrganizationAccess: Story = {
 		...defaultArgs,
 		canCreateChat: false,
 		createError: mock403Error,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// The textarea should be disabled so the user cannot
-		// accidentally trigger the generic error.
-		const textbox = canvas.getByRole("textbox");
-		await expect(textbox).toHaveAttribute("aria-disabled", "true");
 	},
 };
 

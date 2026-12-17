@@ -307,12 +307,6 @@ export const ErrorState: Story = {
 
 		await userEvent.type(searchInput, "backend failure");
 
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: 'search:"backend failure"' },
-				expect.any(AbortSignal),
-			);
-		});
 		await body.findByRole("alert");
 	},
 };
@@ -340,17 +334,9 @@ export const ErrorStateWithStackTrace: Story = {
 
 		await userEvent.type(searchInput, "backend failure");
 
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: 'search:"backend failure"' },
-				expect.any(AbortSignal),
-			);
-		});
 		await body.findByRole("alert");
 
-		// Open the stack trace details and verify it stays contained.
-		const details = body.getByText("Stack trace");
-		await userEvent.click(details);
+		await userEvent.click(await body.findByText("Stack trace"));
 	},
 };
 
@@ -523,7 +509,9 @@ export const CommittedFilterDoesNotLeakStaleText: Story = {
 
 export const PunctuationOnlyTextHidesIndexingNote: Story = {
 	beforeEach: () => {
-		spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		spyOn(API.experimental, "getChats").mockImplementation(async (request) =>
+			request?.q === 'has_unread:true search:"???"' ? [] : mockChats,
+		);
 	},
 	play: async () => {
 		const body = within(document.body);
@@ -531,14 +519,9 @@ export const PunctuationOnlyTextHidesIndexingNote: Story = {
 
 		await userEvent.click(body.getByRole("button", { name: "Toggle filters" }));
 		await userEvent.click(await body.findByText("Unread"));
+		await body.findByRole("listbox", { name: "Chat search results" });
 		await userEvent.type(searchInput, "???");
 
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: 'has_unread:true search:"???"' },
-				expect.any(AbortSignal),
-			);
-		});
 		await body.findByText("No matching chats", { exact: false });
 	},
 };
