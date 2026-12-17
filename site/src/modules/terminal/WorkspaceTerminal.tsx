@@ -15,7 +15,7 @@ import {
 	ContextMenuTrigger,
 } from "#/components/ContextMenu/ContextMenu";
 import { toast } from "#/components/Toaster/toast";
-import { useClipboard } from "#/hooks/useClipboard";
+import { type UseClipboardResult, useClipboard } from "#/hooks/useClipboard";
 import { isMac } from "#/utils/platform";
 import type {
 	TerminalAppearance,
@@ -55,22 +55,15 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	testId,
 }) => {
 	const scopeId = useId();
+	// One clipboard instance, so Paste on insecure origins can fall back to
+	// the text the terminal last copied.
+	const clipboard = useClipboard();
 	const { wrapperRef, websocketRef, terminal, refit } = useXterm({
 		appearance,
 		events,
 		isVisible,
+		copyToClipboard: clipboard.copyToClipboard,
 	});
-	useTerminalConnection({
-		terminal,
-		refit,
-		websocketRef,
-		connection,
-		events,
-		isVisible,
-		loading,
-		errorMessage,
-	});
-	useContentReady(terminal, events.onContentReady);
 
 	useImperativeHandle(
 		ref,
@@ -93,6 +86,18 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			cancelAnimationFrame(frame);
 		};
 	}, [terminal, isVisible, autoFocus, loading]);
+
+	useContentReady(terminal, events.onContentReady);
+	useTerminalConnection({
+		terminal,
+		refit,
+		websocketRef,
+		connection,
+		events,
+		isVisible,
+		loading,
+		errorMessage,
+	});
 
 	const terminalScopeSelector = `[data-terminal-scope="${scopeId}"]`;
 
@@ -124,7 +129,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 					background-color: hsl(var(--surface-scrollbar));
 				}
 			`}</style>
-			<TerminalContextMenu terminal={terminal}>
+			<TerminalContextMenu terminal={terminal} clipboard={clipboard}>
 				<div
 					className={cn(
 						"workspace-terminal size-full flex-1 min-h-0 overflow-hidden bg-surface-tertiary",
@@ -176,14 +181,16 @@ const useContentReady = (
 
 type TerminalContextMenuProps = {
 	terminal: Terminal | undefined;
+	clipboard: UseClipboardResult;
 	children: React.ReactNode;
 };
 
 const TerminalContextMenu: React.FC<TerminalContextMenuProps> = ({
 	terminal,
+	clipboard,
 	children,
 }) => {
-	const { copyToClipboard, readFromClipboard } = useClipboard();
+	const { copyToClipboard, readFromClipboard } = clipboard;
 	const [hasSelection, setHasSelection] = useState(false);
 	const handleOpenChange = (open: boolean) => {
 		if (open) {

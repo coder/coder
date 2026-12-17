@@ -12,7 +12,6 @@ import {
 	useState,
 } from "react";
 import type { Websocket } from "websocket-ts";
-import { useClipboard } from "#/hooks/useClipboard";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "#/theme/constants";
 import { isMac } from "#/utils/platform";
 import { encodeTerminalPayload } from "#/utils/terminal";
@@ -25,6 +24,7 @@ type UseXtermOptions = {
 	appearance: TerminalAppearance;
 	events: TerminalEvents;
 	isVisible: boolean;
+	copyToClipboard: (text: string) => Promise<boolean>;
 };
 
 /**
@@ -36,18 +36,17 @@ export const useXterm = ({
 	appearance,
 	events,
 	isVisible,
+	copyToClipboard,
 }: UseXtermOptions) => {
 	const {
 		fontFamily = DEFAULT_TERMINAL_FONT_FAMILY,
 		fontSize = DEFAULT_TERMINAL_FONT_SIZE,
 		renderer,
-		backgroundColor,
 	} = appearance;
 	const wrapperRef = useRef<HTMLDivElement>(null);
 	const fitAddonRef = useRef<FitAddon | undefined>(undefined);
 	const websocketRef = useRef<Websocket | undefined>(undefined);
 	const [terminal, setTerminal] = useState<Terminal>();
-	const { copyToClipboard } = useClipboard();
 	const handleOpenLink = useEffectEvent((uri: string) => {
 		if (events.onOpenLink) {
 			events.onOpenLink(uri);
@@ -113,7 +112,6 @@ export const useXterm = ({
 			disableStdin: false,
 			fontFamily,
 			fontSize,
-			...(backgroundColor ? { theme: { background: backgroundColor } } : {}),
 		});
 
 		if (renderer === "webgl") {
@@ -245,15 +243,7 @@ export const useXterm = ({
 			// xterm queues its initial viewport synchronization in a timer.
 			window.setTimeout(() => nextTerminal.dispose(), 0);
 		};
-	}, [
-		isVisible,
-		copyToClipboard,
-		refit,
-		renderer,
-		fontFamily,
-		fontSize,
-		backgroundColor,
-	]);
+	}, [isVisible, copyToClipboard, refit, renderer, fontFamily, fontSize]);
 
 	useEffect(() => {
 		if (!isVisible) {

@@ -130,7 +130,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	const appearanceSettingsQuery = useQuery(
 		appearanceSettings(metadata.userAppearance),
 	);
-	const terminalConfig = getTerminalConfig(
+	const { baseUrl, ...terminalAppearance } = getTerminalConfig(
 		config.data,
 		appearanceSettingsQuery.data,
 		proxy.preferredPathAppURL,
@@ -175,9 +175,9 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 							reconnectionToken,
 							sessionId,
 							initialCommand,
-							baseUrl: terminalConfig.baseUrl,
+							baseUrl,
 						}}
-						appearance={terminalConfig}
+						appearance={terminalAppearance}
 						events={{
 							onStatusChange: handleStatusChange,
 							onExit: setExitCode,

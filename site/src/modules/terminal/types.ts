@@ -30,10 +30,12 @@ export type TerminalAppearance = {
 	fontFamily?: string;
 	fontSize?: number;
 	renderer?: string;
-	backgroundColor?: string;
 };
 
-/** Callbacks a terminal reports to its owner. */
+/**
+ * Callbacks are read when an event fires, so passing new functions does not
+ * recreate the terminal or reconnect.
+ */
 export type TerminalEvents = {
 	onStatusChange?: (status: ConnectionStatus) => void;
 	/**

@@ -208,7 +208,7 @@ const TerminalPage: React.FC = () => {
 	const appearanceSettingsQuery = useQuery(
 		appearanceSettings(metadata.userAppearance),
 	);
-	const terminalConfig = getTerminalConfig(
+	const { baseUrl, ...terminalAppearance } = getTerminalConfig(
 		config.data,
 		appearanceSettingsQuery.data,
 		proxy.preferredPathAppURL,
@@ -269,9 +269,9 @@ const TerminalPage: React.FC = () => {
 						containerUser,
 						reconnectionToken,
 						sessionId,
-						baseUrl: terminalConfig.baseUrl,
+						baseUrl,
 					}}
-					appearance={terminalConfig}
+					appearance={terminalAppearance}
 					events={{
 						onStatusChange: setConnectionStatus,
 						onExit: setExitCode,
