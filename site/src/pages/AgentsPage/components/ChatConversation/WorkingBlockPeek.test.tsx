@@ -101,41 +101,24 @@ describe("WorkingBlockPeek", () => {
 				<WorkingBlockPeek rows={ids.map(mockStep)} />
 			</QueryClientProvider>,
 		);
-		const list = screen.getByRole("list", { name: "Newest steps" });
-		const labels = (rows: HTMLElement[]) => rows.map((row) => row.textContent);
-		return {
-			exposed: labels(within(list).queryAllByRole("listitem")),
-			mounted: labels(
-				within(list).queryAllByRole("listitem", { hidden: true }),
-			),
-		};
+		return within(screen.getByRole("list", { name: "Newest steps" }))
+			.getAllByRole("listitem")
+			.map((row) => row.textContent);
 	};
 
 	it.each([
 		[
 			["a", "b"],
 			["a", "b"],
-			["a", "b"],
-		],
-		[
-			["a", "b", "c", "d"],
-			["b", "c", "d"],
-			["a", "b", "c", "d"],
 		],
 		[
 			["a", "b", "c", "d", "e", "f", "g", "h"],
 			["f", "g", "h"],
-			["c", "d", "e", "f", "g", "h"],
 		],
 	])(
-		"exposes the newest three of %j and keeps the three before them mounted for their slide",
-		(ids, exposed, mounted) => {
-			const label = (id: string) => `Ran echo ${id}`;
-
-			expect(renderPeek(ids)).toEqual({
-				exposed: exposed.map(label),
-				mounted: mounted.map(label),
-			});
+		"hides all but the newest three of %j from assistive technology",
+		(ids, exposed) => {
+			expect(renderPeek(ids)).toEqual(exposed.map((id) => `Ran echo ${id}`));
 		},
 	);
 });

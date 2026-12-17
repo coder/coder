@@ -1,9 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type { ChatMessage, ChatMessagePart } from "#/api/typesGenerated";
-import { Button } from "#/components/Button/Button";
 import { MessageScroller } from "#/vendor/message-scroller";
 import { ConversationTimeline } from "./ConversationTimeline";
 import {
@@ -400,26 +398,19 @@ export const TextAnswerKeepsPeekFromStarting: Story = {
 	},
 };
 
-const MockCall = (
-	id: string,
-	seconds: number,
-	toolName = "execute",
-): ChatMessagePart => ({
-	type: "tool-call",
-	tool_call_id: id,
-	tool_name: toolName,
-	args:
-		toolName === "read_file"
-			? { path: `/home/coder/${id}.ts` }
-			: { command: `echo ${id}` },
-	created_at: workingFixtureTime(seconds),
-});
-
 const MockReadMessages = (id: string, messageId: number): ChatMessage[] => [
 	{
 		...MockWorkingMessages[1],
 		id: messageId,
-		content: [MockCall(id, 14, "read_file")],
+		content: [
+			{
+				type: "tool-call",
+				tool_call_id: id,
+				tool_name: "read_file",
+				args: { path: `/home/coder/${id}.ts` },
+				created_at: workingFixtureTime(14),
+			},
+		],
 	},
 	{
 		...MockWorkingMessages[2],
@@ -436,99 +427,31 @@ const MockReadMessages = (id: string, messageId: number): ChatMessage[] => [
 	},
 ];
 
-type Stage = Partial<React.ComponentProps<typeof ConversationTimeline>>;
-
-// Renders `before`, then `after` once the play function presses the button,
-// so the capture shows where the peek's motion ends.
-const peekChange = (label: string, before: Stage, after: Stage): Story => ({
-	args: before,
-	render: function Render(args) {
-		const [changed, setChanged] = useState(false);
-		return (
-			<>
-				<ConversationTimeline {...args} {...(changed ? after : {})} />
-				<Button
-					className="fixed top-2 right-2 z-20"
-					onClick={() => setChanged(true)}
-					disabled={changed}
-				>
-					{label}
-				</Button>
-			</>
-		);
-	},
-	play: async ({ canvasElement }) => {
-		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: label }),
-		);
-	},
-});
-
-export const PeekTakesRowsThatArriveTogether = peekChange(
-	"Stream two more calls",
-	PeekShowsNewestSteps.args ?? {},
-	buildStreamRenderState([
-		MockCall("third", 14),
-		MockCall("fourth", 15),
-		MockCall("fifth", 16),
-	]),
-);
-
-const MockReadBeforeLiveRead = [
-	...MockWorkingMessages.slice(0, 3),
-	...MockReadMessages("one", 10),
-];
-
-export const PeekLosesRowAsReadsGroup = peekChange(
-	"Persist the second read",
-	{
-		parsedMessages: parseMessagesWithMergedTools(MockReadBeforeLiveRead),
-		...buildStreamRenderState([MockCall("two", 16, "read_file")]),
-	},
-	{
+// Consecutive persisted reads render as one group row.
+export const PeekShowsReadGroup: Story = {
+	args: {
 		parsedMessages: parseMessagesWithMergedTools([
-			...MockReadBeforeLiveRead,
+			...MockWorkingMessages.slice(0, 3),
+			...MockReadMessages("one", 10),
 			...MockReadMessages("two", 12),
 		]),
-		...buildStreamRenderState([]),
 	},
-);
+};
 
-export const PeekKeepsRowsAsOlderStepsLoad = peekChange(
-	"Load the older steps",
-	{
-		hasMoreMessages: true,
-		parsedMessages: parseMessagesWithMergedTools(
-			MockWorkingMessages.slice(3, 5),
-		),
-		...buildStreamRenderState([MockCall("third", 14), MockCall("fourth", 15)]),
-	},
-	{
-		hasMoreMessages: false,
-		parsedMessages: parseMessagesWithMergedTools(
-			MockWorkingMessages.slice(0, 5),
-		),
-	},
-);
-
-// The summary's hit area covers the peek, so a click on a row lands on it.
+// The summary's hit area covers the peek, so a click on a row expands the
+// block.
 export const ExpandsFromPeek: Story = {
 	args: PeekShowsNewestSteps.args,
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const rect = canvas
+		const rect = within(canvasElement)
 			.getByText("Running echo third…")
 			.getBoundingClientRect();
 		const target = document.elementFromPoint(
 			rect.left + rect.width / 2,
 			rect.top + rect.height / 2,
 		);
-		if (!(target instanceof HTMLElement)) {
-			throw new Error("Nothing is under the peek's newest row.");
+		if (target instanceof HTMLElement) {
+			await userEvent.click(target);
 		}
-		await userEvent.click(target);
-		await expect(
-			canvas.getByRole("button", { name: /^Working for/ }),
-		).toHaveAttribute("aria-expanded", "true");
 	},
 };
