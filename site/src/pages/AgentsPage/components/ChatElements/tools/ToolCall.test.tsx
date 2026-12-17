@@ -425,3 +425,32 @@ describe("ToolCall.Root disclosure", () => {
 		).toHaveAttribute("aria-expanded", "false");
 	});
 });
+
+describe("ToolCall.OneLine", () => {
+	it("leaves nothing focusable and mounts none of a row's parts", async () => {
+		const user = userEvent.setup();
+		const mounted = vi.fn();
+		const Part: React.FC<{ name: string }> = ({ name }) => {
+			mounted(name);
+			return null;
+		};
+		render(
+			<ToolCall.OneLine>
+				<ToolCall.Row
+					status="completed"
+					hasContent
+					alwaysButton
+					label="Ran tests"
+					actions={<Part name="actions" />}
+					detail={<Part name="detail" />}
+				>
+					<Part name="body" />
+				</ToolCall.Row>
+			</ToolCall.OneLine>,
+		);
+
+		await user.tab();
+		expect(document.body).toHaveFocus();
+		expect(mounted).not.toHaveBeenCalled();
+	});
+});
