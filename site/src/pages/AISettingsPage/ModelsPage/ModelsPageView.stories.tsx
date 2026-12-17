@@ -19,6 +19,11 @@ import {
 	MockDisabledProviderState,
 	MockModelAIProviders,
 	MockOpenAIProviderState,
+	mockAIModelGPT5,
+	mockAIModelNoGateway,
+	mockAIModelProviderDeleted,
+	mockAIModelProviderDisabled,
+	mockAIModelTwoAgentConfigs,
 	mockBedrockClaude,
 	mockClaude,
 	mockDisabledModel,
@@ -66,6 +71,8 @@ const meta: Meta<typeof ModelsPageView> = {
 			mockGPT5,
 			mockSecondOrganizationClaude,
 		],
+		isAdminView: false,
+		aiModels: [],
 		providerStates: [
 			MockOpenAIProviderState,
 			MockAnthropicProviderStateInTwoOrganizations,
@@ -233,5 +240,36 @@ const manyModels: ChatModel[] = Array.from({ length: 23 }, (_, i) => ({
 export const Paginated: Story = {
 	args: {
 		models: manyModels,
+	},
+};
+
+export const AdminView: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [
+			mockAIModelGPT5,
+			mockAIModelProviderDeleted,
+			mockAIModelProviderDisabled,
+			mockAIModelNoGateway,
+			mockAIModelTwoAgentConfigs,
+		],
+	},
+};
+
+export const AdminEmpty: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [],
+	},
+};
+
+export const AdminNoMatchingModels: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [mockAIModelGPT5, mockAIModelNoGateway],
+		filter: filterFor("no-such-model"),
 	},
 };

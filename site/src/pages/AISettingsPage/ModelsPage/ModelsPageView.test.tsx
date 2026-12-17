@@ -24,7 +24,9 @@ import {
 	mockSecondOrganizationClaude,
 } from "./testFixtures";
 
-const ModelsPageViewWithFilter: React.FC = () => {
+const ModelsPageViewWithFilter: React.FC<
+	Partial<React.ComponentProps<typeof ModelsPageView>>
+> = (overrides) => {
 	const [searchParams, setSearchParams] = useSearchParams();
 	const filter = useFilter({
 		searchParams,
@@ -45,6 +47,8 @@ const ModelsPageViewWithFilter: React.FC = () => {
 				mockBedrockClaude,
 				mockSecondOrganizationClaude,
 			]}
+			isAdminView={false}
+			aiModels={[]}
 			providerStates={[
 				MockOpenAIProviderState,
 				MockAnthropicProviderStateInTwoOrganizations,
@@ -64,11 +68,15 @@ const ModelsPageViewWithFilter: React.FC = () => {
 			}
 			organizationFilterMatchesNone={false}
 			addModelOrganization={MockDefaultOrganization}
+			{...overrides}
 		/>
 	);
 };
 
-const renderModelsPageView = (initialEntry = "/ai/settings/models") => {
+const renderModelsPageView = (
+	initialEntry = "/ai/settings/models",
+	overrides: Partial<React.ComponentProps<typeof ModelsPageView>> = {},
+) => {
 	const element = (
 		<OrganizationModelsContext.Provider
 			value={{
@@ -78,7 +86,7 @@ const renderModelsPageView = (initialEntry = "/ai/settings/models") => {
 				requestedOrganizationDenied: false,
 			}}
 		>
-			<ModelsPageViewWithFilter />
+			<ModelsPageViewWithFilter {...overrides} />
 		</OrganizationModelsContext.Provider>
 	);
 

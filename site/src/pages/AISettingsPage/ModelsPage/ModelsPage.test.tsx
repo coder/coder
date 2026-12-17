@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import {
 	MockBuildInfo,
 	MockDefaultOrganization,
 	MockEntitlements,
+	MockEntitlementsWithAIBridge,
 	MockNoOrganizationPermissions,
 	MockOrganization2,
 	MockOrganizationPermissions,
@@ -22,6 +23,9 @@ import {
 	MockAnthropicProviderState,
 	MockModelAIProviders,
 	MockOpenAIProviderState,
+	mockAIModelConfigsDisabled,
+	mockAIModelGPT5,
+	mockAIModelNoGateway,
 	mockClaude,
 	mockGPT5,
 	mockSecondOrganizationClaude,
@@ -48,17 +52,24 @@ const mockChatModelsByOrganization: Record<
 	},
 };
 
+/** Full permissions without AI Governance access, so the page lists Coder Agents models. */
+const MockMemberPermissions: OrganizationPermissions = {
+	...MockOrganizationPermissions,
+	viewAIModelConfigs: false,
+};
+
 const renderModelsPage = (
 	initialEntry = "/ai/settings/models",
 	permissionsByOrganization: Record<string, OrganizationPermissions> = {
-		[MockDefaultOrganization.id]: MockOrganizationPermissions,
-		[MockOrganization2.id]: MockOrganizationPermissions,
+		[MockDefaultOrganization.id]: MockMemberPermissions,
+		[MockOrganization2.id]: MockMemberPermissions,
 	},
+	entitlements = MockEntitlements,
 ) => {
 	const element = (
 		<DashboardContext.Provider
 			value={{
-				entitlements: MockEntitlements,
+				entitlements,
 				experiments: [],
 				appearance: MockAppearanceConfig,
 				buildInfo: MockBuildInfo,
@@ -146,6 +157,66 @@ describe("ModelsPage", () => {
 				MockOrganization2.id,
 			]),
 		);
+	});
+
+	it("lists AI Governance models for organization admins", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
+			mockAIModelGPT5,
+			mockAIModelNoGateway,
+			mockAIModelConfigsDisabled,
+		]);
+		renderModelsPage(
+			"/ai/settings/models",
+			{
+				[MockDefaultOrganization.id]: MockOrganizationPermissions,
+				[MockOrganization2.id]: MockOrganizationPermissions,
+			},
+			MockEntitlementsWithAIBridge,
+		);
+
+		await waitFor(() =>
+			expect(API.experimental.getAIModels).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+			),
+		);
+		const cellTexts = async (name: RegExp) =>
+			within(await screen.findByRole("row", { name }))
+				.getAllByRole("cell")
+				.map((cell) => cell.textContent);
+		expect(
+			screen.getAllByRole("columnheader").map((header) => header.textContent),
+		).toEqual(expect.arrayContaining(["AI Gateway", "Coder Agents"]));
+		// AI Gateway, then the Coder Agents configuration count.
+		expect((await cellTexts(/GPT-5/)).slice(-2)).toEqual(["Configured", "1"]);
+		expect((await cellTexts(/GPT-4o \(no gateway\)/)).slice(-2)).toEqual([
+			"Not configured",
+			"1",
+		]);
+		// The name cell shows Default for the default configuration's model and
+		// Disabled when every configuration is disabled.
+		expect((await cellTexts(/GPT-5/))[0]).toContain("Default");
+		expect((await cellTexts(/GPT-4o mini/))[0]).toContain("Disabled");
+	});
+
+	it("lists Coder Agents models for organization admins without the AI Governance license", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
+			mockAIModelGPT5,
+		]);
+		renderModelsPage("/ai/settings/models", {
+			[MockDefaultOrganization.id]: MockOrganizationPermissions,
+			[MockOrganization2.id]: MockOrganizationPermissions,
+		});
+
+		await waitFor(() =>
+			expect(fetchedOrganizationIDs()).toEqual([MockDefaultOrganization.id]),
+		);
+		expect(API.experimental.getAIModels).not.toHaveBeenCalled();
 	});
 
 	it.each([
