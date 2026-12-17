@@ -36,6 +36,7 @@ import {
 import {
 	AssistantMessageActions,
 	MessageActionBar,
+	type TurnFooter,
 	TurnTimestamp,
 	UserMessageActions,
 } from "./MessageActions";
@@ -46,13 +47,16 @@ import {
 	type MessageAttachment,
 } from "./messageHelpers";
 import { TurnAttachments } from "./TurnAttachments";
-import { assignTimelineRows, type TimelineMessageRow } from "./timelineRows";
+import {
+	assignTimelineRows,
+	type TimelineMessageRow,
+	type TimelineRow,
+} from "./timelineRows";
 import type {
 	MergedTool,
 	ParsedMessageContent,
 	ParsedMessageEntry,
 	RenderBlock,
-	SourceLink,
 	StreamState,
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
@@ -138,9 +142,7 @@ const ChatMessageItem = memo<{
 	editingMessageId?: number | null;
 	isAfterEditingMessage?: boolean;
 	turnAttachments?: readonly MessageAttachment[];
-	turnSources?: SourceLink[];
-	turnCompletedAt?: string;
-	isLatestCompletedTurn?: boolean;
+	turnFooter?: TurnFooter;
 	hasActiveStream?: boolean;
 	isAwaitingFirstStreamChunk?: boolean;
 	isLastMessage?: boolean;
@@ -176,9 +178,7 @@ const ChatMessageItem = memo<{
 		editingMessageId,
 		isAfterEditingMessage = false,
 		turnAttachments,
-		turnSources,
-		turnCompletedAt,
-		isLatestCompletedTurn,
+		turnFooter,
 		hasActiveStream = false,
 		isAwaitingFirstStreamChunk = false,
 		isLastMessage = false,
@@ -376,9 +376,7 @@ const ChatMessageItem = memo<{
 					<AssistantMessageActions
 						copyText={copyText}
 						turnAttachments={sliceTurnAttachments}
-						sources={hideSliceActions ? undefined : turnSources}
-						turnCompletedAt={hideSliceActions ? undefined : turnCompletedAt}
-						isLatestCompletedTurn={isLatestCompletedTurn}
+						footer={hideSliceActions ? undefined : turnFooter}
 						keepsSpacing={
 							Boolean(displayState?.needsAssistantBottomSpacer) &&
 							!isLastMessage
@@ -389,6 +387,58 @@ const ChatMessageItem = memo<{
 		);
 	},
 );
+
+type TurnPills = ReturnType<typeof getTurnPillsByRow>;
+
+const getRowTurnPills = (turnPills: TurnPills, rowKey: string) => {
+	const completedAt = turnPills.completedAtByRow.get(rowKey);
+	const turnFooter: TurnFooter = {
+		sources: turnPills.sourcesByRow.get(rowKey),
+		timestamp:
+			completedAt === undefined
+				? undefined
+				: {
+						completedAt,
+						alwaysVisible: rowKey === turnPills.latestCompletedRowKey,
+					},
+	};
+	return {
+		turnAttachments: turnPills.attachmentsByRow.get(rowKey),
+		turnFooter,
+	};
+};
+
+/** A turn's pills and timestamp when its pill row ends inside the block. */
+const WorkingBlockActions: React.FC<{
+	block: WorkingBlock;
+	rows: readonly TimelineRow[];
+	turnPills: TurnPills;
+}> = ({ block, rows, turnPills }) => {
+	const attachments = getBlockTurnAttachments(
+		block,
+		rows,
+		turnPills.attachmentsByRow,
+	);
+	const sources = getBlockSources(block, rows, turnPills.sourcesByRow);
+	const rowKey = getBlockTurnRowKey(block, rows, turnPills.completedAtByRow);
+	const completedAt =
+		rowKey === undefined ? undefined : turnPills.completedAtByRow.get(rowKey);
+	if (!attachments && sources.length === 0 && !completedAt) {
+		return null;
+	}
+	return (
+		<MessageActionBar>
+			{attachments && <TurnAttachments attachments={attachments} />}
+			{sources.length > 0 && <WebSearchSources sources={sources} />}
+			{completedAt && (
+				<TurnTimestamp
+					completedAt={completedAt}
+					alwaysVisible={rowKey === turnPills.latestCompletedRowKey}
+				/>
+			)}
+		</MessageActionBar>
+	);
+};
 
 type ConversationTimelineProps = {
 	hasMoreMessages: boolean;
@@ -515,12 +565,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const liveTools = showsStreamOutput ? streamTools : [];
 
 		const collapseSteps = Boolean(preferences.data?.collapse_assistant_steps);
-		const {
-			attachmentsByRow: turnAttachmentsByRow,
-			sourcesByRow: turnSourcesByRow,
-			completedAtByRow: turnCompletedAtByRow,
-			latestCompletedRowKey,
-		} = getTurnPillsByRow(renderRows, {
+		const turnPills = getTurnPillsByRow(renderRows, {
 			hidesAttachmentRows: collapseSteps,
 			isChatActive,
 			isCompacting: liveTools.some((tool) => tool.name === "chat_summarized"),
@@ -710,16 +755,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 					isAfterEditingMessage={
 						!inWorkingBlock && afterEditingMessageIds.has(message.id)
 					}
-					turnAttachments={
-						inWorkingBlock ? undefined : turnAttachmentsByRow.get(row.key)
-					}
-					turnSources={
-						inWorkingBlock ? undefined : turnSourcesByRow.get(row.key)
-					}
-					turnCompletedAt={
-						inWorkingBlock ? undefined : turnCompletedAtByRow.get(row.key)
-					}
-					isLatestCompletedTurn={row.key === latestCompletedRowKey}
+					{...(inWorkingBlock ? {} : getRowTurnPills(turnPills, row.key))}
 					hasActiveStream={hasActiveStream}
 					isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
 					isLastMessage={row.isLastMessage}
@@ -755,28 +791,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 								firstRow.type === "message" &&
 								afterEditingMessageIds.has(firstRow.entry.message.id);
 
-							const blockAttachments = getBlockTurnAttachments(
-								block,
-								renderRows,
-								turnAttachmentsByRow,
-							);
-
-							const blockSources = getBlockSources(
-								block,
-								renderRows,
-								turnSourcesByRow,
-							);
-
-							const blockTurnRowKey = getBlockTurnRowKey(
-								block,
-								renderRows,
-								turnCompletedAtByRow,
-							);
-							const blockCompletedAt =
-								blockTurnRowKey === undefined
-									? undefined
-									: turnCompletedAtByRow.get(blockTurnRowKey);
-
 							return (
 								<MessageScroller.Item
 									key={itemKey}
@@ -807,26 +821,11 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 												renderSlice(slice, { inWorkingBlock: true }),
 											)}
 									</WorkingBlockDisclosure>
-									{(blockAttachments ||
-										blockSources.length > 0 ||
-										blockCompletedAt) && (
-										<MessageActionBar>
-											{blockAttachments && (
-												<TurnAttachments attachments={blockAttachments} />
-											)}
-											{blockSources.length > 0 && (
-												<WebSearchSources sources={blockSources} />
-											)}
-											{blockCompletedAt && (
-												<TurnTimestamp
-													completedAt={blockCompletedAt}
-													alwaysVisible={
-														blockTurnRowKey === latestCompletedRowKey
-													}
-												/>
-											)}
-										</MessageActionBar>
-									)}
+									<WorkingBlockActions
+										block={block}
+										rows={renderRows}
+										turnPills={turnPills}
+									/>
 								</MessageScroller.Item>
 							);
 						}

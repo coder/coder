@@ -190,12 +190,16 @@ const formatTurnTimestamp = (date: Dayjs, now: Dayjs): string => {
 	);
 };
 
+/** The pills and timestamp that close a completed turn. */
+export type TurnFooter = {
+	sources?: SourceLink[];
+	timestamp?: TurnTimestampProps;
+};
+
 type AssistantMessageActionsProps = {
 	copyText?: string;
 	turnAttachments?: readonly MessageAttachment[];
-	sources?: SourceLink[];
-	turnCompletedAt?: string;
-	isLatestCompletedTurn?: boolean;
+	footer?: TurnFooter;
 	keepsSpacing: boolean;
 };
 
@@ -205,19 +209,12 @@ type AssistantMessageActionsProps = {
  */
 export const AssistantMessageActions: React.FC<
 	AssistantMessageActionsProps
-> = ({
-	copyText,
-	turnAttachments,
-	sources,
-	turnCompletedAt,
-	isLatestCompletedTurn = false,
-	keepsSpacing,
-}) => {
+> = ({ copyText, turnAttachments, footer, keepsSpacing }) => {
 	if (
 		copyText === undefined &&
 		turnAttachments === undefined &&
-		!sources?.length &&
-		turnCompletedAt === undefined
+		!footer?.sources?.length &&
+		footer?.timestamp === undefined
 	) {
 		return keepsSpacing ? (
 			<div className="min-h-6" data-testid="assistant-bottom-spacer" />
@@ -235,13 +232,8 @@ export const AssistantMessageActions: React.FC<
 				/>
 			)}
 			{turnAttachments && <TurnAttachments attachments={turnAttachments} />}
-			{sources && <WebSearchSources sources={sources} />}
-			{turnCompletedAt && (
-				<TurnTimestamp
-					completedAt={turnCompletedAt}
-					alwaysVisible={isLatestCompletedTurn}
-				/>
-			)}
+			{footer?.sources && <WebSearchSources sources={footer.sources} />}
+			{footer?.timestamp && <TurnTimestamp {...footer.timestamp} />}
 		</MessageActionBar>
 	);
 };

@@ -417,32 +417,19 @@ export const getTurnPillsByRow = (
 			continue;
 		}
 
-		const attachments: MessageAttachment[] = [];
-		const sources = new Map<string, SourceLink>();
-		for (const row of turnRows) {
-			attachments.push(...getMessageFileAttachments(row.entry.message));
-			for (const source of row.entry.parsed.sources) {
-				const previous = sources.get(source.url);
-				if (
-					!previous ||
-					((!previous.title || previous.title === previous.url) && source.title)
-				) {
-					sources.set(source.url, source);
-				}
-			}
-		}
-
-		const rowKey = turnRows[pillRowIndex].key;
-		completedAtByRow.set(
-			rowKey,
-			turnRows[pillRowIndex].entry.message.created_at,
+		const attachments = turnRows.flatMap((row) =>
+			getMessageFileAttachments(row.entry.message),
 		);
-		latestCompletedRowKey = rowKey;
+		const sources = dedupeTurnSources(turnRows);
+
+		const pillRow = turnRows[pillRowIndex];
+		completedAtByRow.set(pillRow.key, pillRow.entry.message.created_at);
+		latestCompletedRowKey = pillRow.key;
 		if (attachments.length > 0) {
-			attachmentsByRow.set(rowKey, attachments);
+			attachmentsByRow.set(pillRow.key, attachments);
 		}
-		if (sources.size > 0) {
-			sourcesByRow.set(rowKey, [...sources.values()]);
+		if (sources.length > 0) {
+			sourcesByRow.set(pillRow.key, sources);
 		}
 	}
 	return {
@@ -451,6 +438,25 @@ export const getTurnPillsByRow = (
 		completedAtByRow,
 		latestCompletedRowKey,
 	};
+};
+
+/** One source per URL, preferring a real title over a bare URL. */
+const dedupeTurnSources = (
+	turnRows: readonly TimelineMessageRow[],
+): SourceLink[] => {
+	const sources = new Map<string, SourceLink>();
+	for (const row of turnRows) {
+		for (const source of row.entry.parsed.sources) {
+			const previous = sources.get(source.url);
+			if (
+				!previous ||
+				((!previous.title || previous.title === previous.url) && source.title)
+			) {
+				sources.set(source.url, source);
+			}
+		}
+	}
+	return [...sources.values()];
 };
 
 const sliceEndsRow = (
