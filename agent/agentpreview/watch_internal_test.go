@@ -49,12 +49,11 @@ func TestWatchRevisionSpacing(t *testing.T) {
 		requireFlushAfter(t, pending, clock, watchDebounce)
 	})
 
-	t.Run("WriteDuringSlowRegistration", func(t *testing.T) {
+	t.Run("WriteDuringRegistration", func(t *testing.T) {
 		t.Parallel()
 		w, pending, clock := setup(t)
-		ctx := testutil.Context(t, testutil.WaitShort)
-		clock.Advance(2 * watchMinInterval).MustWait(ctx)
 		pending.add(false)
+		ctx := testutil.Context(t, testutil.WaitShort)
 		clock.Advance(watchDebounce).MustWait(ctx)
 		w.publish(false, pending)
 		require.Nil(t, pending.flushAt)
@@ -153,12 +152,12 @@ func TestWatchTreeResyncAfterSlowRegistration(t *testing.T) {
 
 	dir := filepath.Join(testutil.TempDirResolved(t), "dist")
 	clock := quartz.NewMock(t)
-	checkLink := clock.Trap().NewTimer("agentpreview", "checkLink")
+	checkLink := clock.Trap().NewTimer("agentpreview", "check_link")
 	w, events := startWatchTree(t, clock, dir)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	// A missing root arms a recheck just before publication. Hold it
-	// there so registration consumes a full interval on the mock clock.
+	// A missing root arms a recheck after registration. Hold it for one
+	// mock-clock interval before publishing the revision.
 	func() {
 		defer checkLink.Close()
 		call := checkLink.MustWait(ctx)
