@@ -189,11 +189,6 @@ export const AgentAutomationsPageView: React.FC<
 				}
 			/>
 			<div className="flex flex-col gap-4">
-				<p className="m-0 text-sm text-content-secondary">
-					This preview supports viewing and deleting automations. Creation,
-					editing, manual runs, and enabling or disabling automations are not
-					available yet.
-				</p>
 				{loadErrors.map(({ organization, error, isRetrying }) => (
 					<div key={organization.id} className="flex flex-col gap-2">
 						<p className="m-0 text-sm text-content-secondary">
