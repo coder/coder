@@ -2,17 +2,25 @@ import { ChevronLeftIcon } from "lucide-react";
 import { Link as RouterLink } from "react-router";
 import type { FoundationBuild } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
+import { Link } from "#/components/Link/Link";
+import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { FoundationBuildStatusBadge } from "#/modules/foundations/FoundationBuildStatusBadge";
 import { foundationBuildDuration } from "#/modules/foundations/foundationBuildDuration";
 import { foundationBuildName } from "#/modules/foundations/foundationBuildName";
 import { foundationVersionLabel } from "#/modules/foundations/foundationVersions";
-import { linkToFoundationBuilds } from "#/modules/navigation";
+import type { QueryRead } from "#/modules/foundations/queryRead";
+import {
+	linkToFoundationBuild,
+	linkToFoundationBuilds,
+} from "#/modules/navigation";
 import { timeFrom } from "#/utils/time";
 
 type FoundationBuildHeaderProps = {
 	organizationName: string;
 	foundationName: string;
 	build: FoundationBuild;
+	/** For an Apply or Destroy: the read of the Plan it runs. */
+	reviewedPlan: QueryRead<FoundationBuild> | undefined;
 	actions: React.ReactNode;
 	now: Date;
 };
@@ -22,6 +30,7 @@ export const FoundationBuildHeader: React.FC<FoundationBuildHeaderProps> = ({
 	organizationName,
 	foundationName,
 	build,
+	reviewedPlan,
 	actions,
 	now,
 }) => {
@@ -45,8 +54,21 @@ export const FoundationBuildHeader: React.FC<FoundationBuildHeaderProps> = ({
 					<FoundationBuildStatusBadge status={build.job.status} />
 				</div>
 				<div className="flex flex-wrap items-center gap-x-2 text-sm text-content-secondary">
+					{reviewedPlan && (
+						<>
+							<span>
+								Runs{" "}
+								<ReviewedPlanLink
+									organizationName={organizationName}
+									foundationName={foundationName}
+									reviewedPlan={reviewedPlan}
+								/>
+							</span>
+							<span aria-hidden="true">·</span>
+						</>
+					)}
 					<span>
-						Version{" "}
+						{reviewedPlan ? "version" : "Version"}{" "}
 						<span className="font-mono text-content-primary">
 							{foundationVersionLabel({ name: build.foundation_version_name })}
 						</span>
@@ -70,4 +92,39 @@ export const FoundationBuildHeader: React.FC<FoundationBuildHeaderProps> = ({
 			{actions}
 		</div>
 	);
+};
+
+type ReviewedPlanLinkProps = {
+	organizationName: string;
+	foundationName: string;
+	reviewedPlan: QueryRead<FoundationBuild>;
+};
+
+const ReviewedPlanLink: React.FC<ReviewedPlanLinkProps> = ({
+	organizationName,
+	foundationName,
+	reviewedPlan,
+}) => {
+	if (reviewedPlan.data) {
+		return (
+			<Link
+				asChild
+				className="pl-0 font-semibold text-content-primary visited:text-content-primary"
+			>
+				<RouterLink
+					to={linkToFoundationBuild(
+						organizationName,
+						foundationName,
+						reviewedPlan.data.build_number,
+					)}
+				>
+					{foundationBuildName(reviewedPlan.data)}
+				</RouterLink>
+			</Link>
+		);
+	}
+	if (reviewedPlan.error) {
+		return "Unknown";
+	}
+	return <Skeleton variant="text" className="inline-block" width={80} />;
 };

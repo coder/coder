@@ -21,13 +21,13 @@ import { changedOutputs, outputChangeLabel, planCounts } from "./planSummary";
 type PlanChangesProps = {
 	plan: FoundationBuild;
 	/** Whether to list the workspaces that a succeeded Plan may affect. */
-	showsWorkspaces: boolean;
+	showWorkspaces: boolean;
 };
 
 /** What a Plan changes: its resource counts, its diff, and its outputs. */
 export const PlanChanges: React.FC<PlanChangesProps> = ({
 	plan,
-	showsWorkspaces,
+	showWorkspaces,
 }) => {
 	const summary = plan.plan_summary;
 	if (!summary) {
@@ -85,7 +85,7 @@ export const PlanChanges: React.FC<PlanChangesProps> = ({
 				</section>
 			)}
 
-			{showsWorkspaces && plan.job.status === "succeeded" && templates && (
+			{showWorkspaces && plan.job.status === "succeeded" && templates && (
 				<section className="flex flex-col gap-4">
 					<SectionHeading
 						as="h3"

@@ -8,6 +8,7 @@ import { foundationBuildName } from "#/modules/foundations/foundationBuildName";
 import { foundationBuildStatusText } from "#/modules/foundations/foundationBuildStatus";
 import { foundationVersionLabel } from "#/modules/foundations/foundationVersions";
 import type { QueryRead } from "#/modules/foundations/queryRead";
+import { StateNote } from "#/modules/foundations/StateNote";
 import type {
 	OverviewBanner,
 	UnappliedVersionPlanState,
@@ -130,16 +131,6 @@ const OverviewBannerAlert: React.FC<OverviewBannerAlertProps> = ({
 				</Alert>
 			);
 	}
-};
-
-const StateNote: React.FC = () => {
-	return (
-		<p className="m-0 mt-2 text-content-secondary">
-			The newest apply or destroy left no state, or its Terraform was killed. If
-			Terraform created resources that the state lacks, import them and push the
-			state before the next apply.
-		</p>
-	);
 };
 
 type InProgressStatusProps = {

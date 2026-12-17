@@ -1,10 +1,17 @@
+import { Link as RouterLink } from "react-router";
 import type { FoundationBuild } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { foundationBuildName } from "#/modules/foundations/foundationBuildName";
 import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildStatus";
+import type { QueryRead } from "#/modules/foundations/queryRead";
+import { linkToFoundationBuild } from "#/modules/navigation";
 
 type BuildActionsProps = {
+	organizationName: string;
+	foundationName: string;
 	build: FoundationBuild;
+	reviewedPlan: QueryRead<FoundationBuild> | undefined;
 	canCancel: boolean;
 	isCanceling: boolean;
 	onCancel: () => void;
@@ -17,7 +24,10 @@ type BuildActionsProps = {
 
 /** The buttons of a build's page; nothing when no action applies. */
 export const BuildActions: React.FC<BuildActionsProps> = ({
+	organizationName,
+	foundationName,
 	build,
+	reviewedPlan,
 	canCancel,
 	isCanceling,
 	onCancel,
@@ -37,13 +47,27 @@ export const BuildActions: React.FC<BuildActionsProps> = ({
 		(status === "running" || status === "canceling");
 	const showPlanAgain =
 		canPlanAgain && isPlan && !isActiveFoundationBuild(build);
+	const plan = reviewedPlan?.data;
 
-	if (!showCancel && !showForceCancel && !showPlanAgain) {
+	if (!showCancel && !showForceCancel && !showPlanAgain && !plan) {
 		return null;
 	}
 
 	return (
 		<div className="flex gap-2">
+			{plan && (
+				<Button asChild variant="outline">
+					<RouterLink
+						to={linkToFoundationBuild(
+							organizationName,
+							foundationName,
+							plan.build_number,
+						)}
+					>
+						View {foundationBuildName(plan)}
+					</RouterLink>
+				</Button>
+			)}
 			{showCancel && (
 				<Button variant="outline" disabled={isCanceling} onClick={onCancel}>
 					<Spinner loading={isCanceling} />

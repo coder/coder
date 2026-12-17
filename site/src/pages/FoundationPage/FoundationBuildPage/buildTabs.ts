@@ -2,13 +2,18 @@ import type { FoundationBuild } from "#/api/typesGenerated";
 import { isActiveFoundationBuild } from "#/modules/foundations/foundationBuildStatus";
 
 /** A sub-tab of a build's page, as the `tab` search parameter names it. */
-export type FoundationBuildTab = "changes" | "files" | "logs";
+export type FoundationBuildTab = "changes" | "files" | "logs" | "outputs";
 
 /** The sub-tabs of a build's page, in order. */
 export const foundationBuildTabs = (
 	build: FoundationBuild,
 ): readonly FoundationBuildTab[] => {
-	return build.action === "plan" ? ["changes", "files", "logs"] : ["logs"];
+	if (build.action === "plan") {
+		return ["changes", "files", "logs"];
+	}
+	return build.action === "apply" && build.job.status === "succeeded"
+		? ["logs", "changes", "outputs"]
+		: ["logs", "changes"];
 };
 
 /**

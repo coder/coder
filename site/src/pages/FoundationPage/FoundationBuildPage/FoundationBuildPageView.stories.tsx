@@ -7,10 +7,10 @@ import {
 import { foundationBuildKey, foundationKey } from "#/api/queries/foundations";
 import { templateFilesKey } from "#/api/queries/templates";
 import type {
+	Foundation,
 	FoundationBuild,
 	FoundationPlanReview,
 } from "#/api/typesGenerated";
-import type { FoundationPermissions } from "#/modules/permissions/foundations";
 import FoundationLayout from "#/pages/FoundationPage/FoundationLayout";
 import {
 	MockOrganization,
@@ -22,6 +22,7 @@ import {
 	MockFoundation,
 	MockFoundationApplyBuild,
 	MockFoundationApplyLogs,
+	MockFoundationDestroyLogs,
 	MockFoundationDestroyPlanBuild,
 	MockFoundationFiles,
 	MockFoundationPermissions,
@@ -41,13 +42,6 @@ const now = new Date("2026-12-16T12:00:00Z");
 const organization = MockOrganization.name;
 const name = MockFoundation.name;
 
-const mockPermissions: FoundationPermissions = {
-	canUpdateFoundation: true,
-	canApplyFoundation: true,
-	canDeleteFoundation: true,
-	canAttachFoundation: true,
-};
-
 const meta: Meta<typeof FoundationBuildPageView> = {
 	title: "pages/FoundationPage/FoundationBuildPageView",
 	component: FoundationBuildPageView,
@@ -55,9 +49,11 @@ const meta: Meta<typeof FoundationBuildPageView> = {
 	args: {
 		organizationName: organization,
 		foundationName: name,
+		foundation: MockFoundation,
 		builds: [],
 		error: undefined,
 		version: { data: MockFoundationVersion, error: null },
+		reviewedPlan: undefined,
 		logsFailed: false,
 		tabs: ["changes", "files", "logs"],
 		tab: "changes",
@@ -76,6 +72,10 @@ const meta: Meta<typeof FoundationBuildPageView> = {
 		queries: [
 			{ key: foundationKey(organization, name), data: MockFoundation },
 			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "14"),
+				data: MockFoundationPlanBuild,
+			},
 		],
 		reactRouter: reactRouterParameters({
 			location: {
@@ -140,74 +140,6 @@ export const QueuedPlan: Story = {
 	},
 };
 
-const cancelingApply: FoundationBuild = {
-	...MockFoundationApplyBuild,
-	id: "test-foundation-build-15",
-	build_number: 15,
-	foundation_version_id: MockFoundationVersion.id,
-	foundation_version_name: MockFoundationVersion.name,
-	plan_build_id: MockFoundationPlanBuild.id,
-	created_at: "2026-12-16T11:59:58Z",
-	last_heartbeat_at: "2026-12-16T11:59:50Z",
-	job: {
-		...MockFoundationApplyBuild.job,
-		status: "canceling",
-		started_at: "2026-12-16T11:59:58Z",
-		completed_at: undefined,
-	},
-};
-
-export const CancelingApply: Story = {
-	args: {
-		build: cancelingApply,
-		tabs: ["logs"],
-		tab: "logs",
-		logs: MockFoundationApplyLogs.slice(0, 2),
-	},
-	parameters: {
-		queries: [
-			{ key: foundationKey(organization, name), data: MockFoundation },
-			{ key: foundationPermissionsKey, data: mockPermissions },
-			{
-				key: foundationBuildKey(organization, name, "15"),
-				data: cancelingApply,
-			},
-		],
-		reactRouter: {
-			location: {
-				pathParams: { organization, foundation: name, buildNumber: "15" },
-			},
-		},
-	},
-};
-
-export const ForceCancelDialog: Story = {
-	args: CancelingApply.args,
-	parameters: CancelingApply.parameters,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			await canvas.findByRole("button", { name: "Force cancel" }),
-		);
-	},
-};
-
-export const SucceededApply: Story = {
-	args: {
-		build: {
-			...cancelingApply,
-			job: {
-				...cancelingApply.job,
-				status: "succeeded",
-				completed_at: "2026-12-16T11:59:59Z",
-			},
-		},
-		tabs: ["logs"],
-		tab: "logs",
-		logs: MockFoundationApplyLogs,
-	},
-};
-
 export const SucceededPlan: Story = {
 	args: {
 		build: MockFoundationPlanBuild,
@@ -225,6 +157,10 @@ export const PlanFiles: Story = {
 		queries: [
 			{ key: foundationKey(organization, name), data: MockFoundation },
 			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "14"),
+				data: MockFoundationPlanBuild,
+			},
 			{
 				key: templateFilesKey(MockFoundationVersion.file_id),
 				data: MockFoundationFiles,
@@ -375,6 +311,21 @@ export const DestroyPlan: Story = {
 		build: MockFoundationDestroyPlanBuild,
 		logs: MockFoundationPlanLogs,
 	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "17"),
+				data: MockFoundationDestroyPlanBuild,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "17" },
+			},
+		},
+	},
 };
 
 export const PlanChangingOutputs: Story = {
@@ -412,5 +363,446 @@ export const PlanChangingOutputs: Story = {
 			},
 		},
 		logs: MockFoundationPlanLogs,
+	},
+};
+
+const mockCancelingApply: FoundationBuild = {
+	...MockFoundationRunningApplyBuild,
+	job: { ...MockFoundationRunningApplyBuild.job, status: "canceling" },
+};
+
+export const CancelingApply: Story = {
+	args: {
+		build: mockCancelingApply,
+		reviewedPlan: { data: MockFoundationPlanBuild, error: null },
+		tabs: ["logs", "changes"],
+		tab: "logs",
+		logs: MockFoundationApplyLogs.slice(0, 2),
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockCancelingApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+export const ForceCancelDialog: Story = {
+	args: {
+		build: mockCancelingApply,
+		reviewedPlan: { data: MockFoundationPlanBuild, error: null },
+		tabs: ["logs", "changes"],
+		tab: "logs",
+		logs: MockFoundationApplyLogs.slice(0, 2),
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockCancelingApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "Force cancel" }),
+		);
+	},
+};
+
+const mockSucceededApply: FoundationBuild = {
+	...MockFoundationRunningApplyBuild,
+	has_state: true,
+	updated_at: "2026-12-16T11:59:08Z",
+	job: {
+		...MockFoundationRunningApplyBuild.job,
+		status: "succeeded",
+		completed_at: "2026-12-16T11:59:08Z",
+	},
+	outputs: MockFoundation.outputs,
+};
+
+export const SucceededApply: Story = {
+	args: {
+		build: mockSucceededApply,
+		builds: [mockSucceededApply],
+		reviewedPlan: { data: MockFoundationPlanBuild, error: null },
+		tabs: ["logs", "changes", "outputs"],
+		tab: "logs",
+		logs: MockFoundationApplyLogs,
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockSucceededApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+export const SucceededApplyChanges: Story = {
+	args: {
+		build: mockSucceededApply,
+		builds: [mockSucceededApply],
+		reviewedPlan: { data: MockFoundationPlanBuild, error: null },
+		tabs: ["logs", "changes", "outputs"],
+		tab: "changes",
+		logs: MockFoundationApplyLogs,
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockSucceededApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+export const SucceededApplyOutputs: Story = {
+	args: {
+		build: mockSucceededApply,
+		builds: [mockSucceededApply],
+		reviewedPlan: { data: MockFoundationPlanBuild, error: null },
+		tabs: ["logs", "changes", "outputs"],
+		tab: "outputs",
+		logs: MockFoundationApplyLogs,
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockSucceededApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+const mockFirstPlan: FoundationBuild = {
+	...MockFoundationPlanBuild,
+	id: "test-foundation-build-11",
+	build_number: 11,
+	foundation_version_id: MockFoundationApplyBuild.foundation_version_id,
+	foundation_version_name: MockFoundationApplyBuild.foundation_version_name,
+};
+
+const mockFoundationWithNewerApply: Foundation = {
+	...MockFoundation,
+	applied_build_id: mockSucceededApply.id,
+};
+
+export const OlderSucceededApply: Story = {
+	args: {
+		build: MockFoundationApplyBuild,
+		builds: [
+			mockSucceededApply,
+			MockFoundationPlanBuild,
+			MockFoundationApplyBuild,
+		],
+		foundation: mockFoundationWithNewerApply,
+		reviewedPlan: { data: mockFirstPlan, error: null },
+		tabs: ["logs", "changes", "outputs"],
+		tab: "logs",
+		logs: MockFoundationApplyLogs,
+	},
+	parameters: {
+		queries: [
+			{
+				key: foundationKey(organization, name),
+				data: mockFoundationWithNewerApply,
+			},
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "12"),
+				data: MockFoundationApplyBuild,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "12" },
+			},
+		},
+	},
+};
+
+const mockOutputsPlan: FoundationBuild = {
+	...MockFoundationPlanBuild,
+	plan_summary: {
+		resource_changes: [
+			{ address: "kubernetes_service.mirror", actions: ["create"] },
+		],
+		output_changes: [
+			{
+				name: "mirror_endpoint",
+				actions: ["create"],
+				after_unknown: true,
+				sensitive: false,
+			},
+			{
+				name: "registry_token",
+				actions: ["update"],
+				after_unknown: false,
+				sensitive: true,
+			},
+		],
+	},
+};
+
+export const ApplyChangingOutputs: Story = {
+	args: {
+		build: mockSucceededApply,
+		builds: [mockSucceededApply],
+		reviewedPlan: { data: mockOutputsPlan, error: null },
+		tabs: ["logs", "changes", "outputs"],
+		tab: "logs",
+		logs: MockFoundationApplyLogs,
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockSucceededApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+const mockFailedApply: FoundationBuild = {
+	...MockFoundationRunningApplyBuild,
+	updated_at: "2026-12-16T11:59:40Z",
+	job: {
+		...MockFoundationRunningApplyBuild.job,
+		status: "failed",
+		error: "Terraform was killed.",
+		error_code: "TERRAFORM_KILLED",
+		completed_at: "2026-12-16T11:59:40Z",
+	},
+};
+
+const mockFailedFoundation: Foundation = {
+	...MockFoundation,
+	status: "failed",
+	state_may_be_incomplete: true,
+};
+
+export const FailedApply: Story = {
+	args: {
+		build: mockFailedApply,
+		builds: [mockFailedApply],
+		foundation: mockFailedFoundation,
+		reviewedPlan: { data: MockFoundationPlanBuild, error: null },
+		tabs: ["logs", "changes"],
+		tab: "logs",
+		logs: MockFoundationApplyLogs.slice(0, 2),
+	},
+	parameters: {
+		queries: [
+			{
+				key: foundationKey(organization, name),
+				data: mockFailedFoundation,
+			},
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockFailedApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+const mockCanceledApply: FoundationBuild = {
+	...MockFoundationRunningApplyBuild,
+	last_heartbeat_at: undefined,
+	updated_at: "2026-12-16T11:59:10Z",
+	job: {
+		...MockFoundationRunningApplyBuild.job,
+		status: "canceled",
+		worker_id: undefined,
+		worker_name: undefined,
+		started_at: undefined,
+		completed_at: "2026-12-16T11:59:10Z",
+	},
+};
+
+export const CanceledApplyThatNeverRan: Story = {
+	args: {
+		build: mockCanceledApply,
+		builds: [mockCanceledApply],
+		reviewedPlan: { data: MockFoundationPlanBuild, error: null },
+		tabs: ["logs", "changes"],
+		tab: "logs",
+		logs: [],
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockCanceledApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+const mockSucceededDestroy: FoundationBuild = {
+	...mockSucceededApply,
+	id: "test-foundation-build-18",
+	build_number: 18,
+	action: "destroy",
+	plan_build_id: MockFoundationDestroyPlanBuild.id,
+	created_at: "2026-12-16T11:59:20Z",
+	updated_at: "2026-12-16T11:59:26Z",
+	last_heartbeat_at: "2026-12-16T11:59:26Z",
+	job: {
+		...mockSucceededApply.job,
+		created_at: "2026-12-16T11:59:20Z",
+		started_at: "2026-12-16T11:59:21Z",
+		completed_at: "2026-12-16T11:59:26Z",
+	},
+	outputs: undefined,
+};
+
+const mockDestroyedFoundation: Foundation = {
+	...MockFoundation,
+	status: "destroyed",
+	applied_build_id: undefined,
+	outputs: undefined,
+};
+
+export const SucceededDestroy: Story = {
+	args: {
+		build: mockSucceededDestroy,
+		builds: [mockSucceededDestroy],
+		foundation: mockDestroyedFoundation,
+		reviewedPlan: { data: MockFoundationDestroyPlanBuild, error: null },
+		tabs: ["logs", "changes"],
+		tab: "logs",
+		logs: MockFoundationDestroyLogs,
+	},
+	parameters: {
+		queries: [
+			{
+				key: foundationKey(organization, name),
+				data: mockDestroyedFoundation,
+			},
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "18"),
+				data: mockSucceededDestroy,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "18" },
+			},
+		},
+	},
+};
+
+export const ReviewedPlanLoading: Story = {
+	args: {
+		...SucceededApplyChanges.args,
+		reviewedPlan: { data: undefined, error: null },
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockSucceededApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
+	},
+};
+
+export const ReviewedPlanLoadError: Story = {
+	args: {
+		build: mockSucceededApply,
+		builds: [mockSucceededApply],
+		reviewedPlan: {
+			data: undefined,
+			error: new Error("Unable to read the reviewed plan."),
+		},
+		tabs: ["logs", "changes", "outputs"],
+		tab: "changes",
+		logs: MockFoundationApplyLogs,
+	},
+	parameters: {
+		queries: [
+			{ key: foundationKey(organization, name), data: MockFoundation },
+			{ key: foundationPermissionsKey, data: MockFoundationPermissions },
+			{
+				key: foundationBuildKey(organization, name, "15"),
+				data: mockSucceededApply,
+			},
+		],
+		reactRouter: {
+			location: {
+				pathParams: { organization, foundation: name, buildNumber: "15" },
+			},
+		},
 	},
 };

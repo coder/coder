@@ -501,3 +501,40 @@ export const MockFoundationDestroyPlanBuild: TypesGen.FoundationBuild = {
 		"Plan: 0 to add, 0 to change, 2 to destroy.",
 	].join("\n"),
 };
+
+export const MockFoundationDestroyLogs: TypesGen.ProvisionerJobLog[] = [
+	{
+		id: 1,
+		created_at: "2026-12-16T11:59:40Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Setting up",
+		output: "",
+	},
+	{
+		id: 2,
+		created_at: "2026-12-16T11:59:42Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Destroying foundation",
+		output:
+			"kubernetes_network_policy.egress: Destroying... [id=coder-workspaces/workspace-egress]",
+	},
+	{
+		id: 3,
+		created_at: "2026-12-16T11:59:43Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Destroying foundation",
+		output:
+			"kubernetes_namespace.workspaces: Destroying... [id=coder-workspaces]",
+	},
+	{
+		id: 4,
+		created_at: "2026-12-16T11:59:44Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Destroying foundation",
+		output: "Destroy complete! Resources: 2 destroyed.",
+	},
+];

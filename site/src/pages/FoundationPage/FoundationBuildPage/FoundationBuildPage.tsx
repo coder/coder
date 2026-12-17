@@ -53,6 +53,16 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 	const buildsQuery = useQuery(
 		latestFoundationBuilds(organization, foundationName),
 	);
+	const reviewedPlanId = build?.plan_build_id;
+	const reviewedPlanQuery = useQuery({
+		...foundationBuild(
+			queryClient,
+			organization,
+			foundationName,
+			reviewedPlanId ?? "",
+		),
+		enabled: Boolean(reviewedPlanId),
+	});
 	const { logs, hasFailed: logsFailed } = useFoundationBuildLogs(
 		organization,
 		foundationName,
@@ -98,10 +108,12 @@ const FoundationBuildPage: React.FC<FoundationBuildPageProps> = ({
 			<FoundationBuildPageView
 				organizationName={organization}
 				foundationName={foundationName}
+				foundation={foundation}
 				build={build}
 				builds={buildsQuery.data}
-				error={buildQuery.error ?? buildsQuery.error}
+				error={buildQuery.error ?? reviewedPlanQuery.error ?? buildsQuery.error}
 				version={versionQuery}
+				reviewedPlan={reviewedPlanId ? reviewedPlanQuery : undefined}
 				logs={logs}
 				logsFailed={logsFailed}
 				tabs={foundationBuildTabs(build)}
