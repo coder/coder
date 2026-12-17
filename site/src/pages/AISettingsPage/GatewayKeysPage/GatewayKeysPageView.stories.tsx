@@ -8,10 +8,12 @@ import {
 import { docs } from "#/utils/docs";
 import { GatewayKeysPageView } from "./GatewayKeysPageView";
 
+const pixelCapture = { pixel: { exclude: false } };
+
 const meta: Meta<typeof GatewayKeysPageView> = {
 	title: "pages/AISettingsPage/GatewayKeysPageView",
 	component: GatewayKeysPageView,
-	// TODO: Stories in this file fail when pixel runs their play functions. Fix them and remove the exclude.
+	// TODO: Move the remaining play assertions to Vitest before enabling Pixel capture.
 	parameters: { pixel: { exclude: true } },
 	args: {
 		keys: MockAIGatewayKeys,
@@ -27,9 +29,13 @@ const meta: Meta<typeof GatewayKeysPageView> = {
 export default meta;
 type Story = StoryObj<typeof GatewayKeysPageView>;
 
-export const Default: Story = {};
+export const Default: Story = {
+	// Relative timestamps in the key rows make this frame depend on the clock.
+	parameters: { pixel: { exclude: true } },
+};
 
 export const Loading: Story = {
+	parameters: pixelCapture,
 	args: {
 		isLoading: true,
 		keys: [],
@@ -51,7 +57,7 @@ export const Empty: Story = {
 };
 
 export const LoadError: Story = {
-	parameters: { pixel: { exclude: false } },
+	parameters: pixelCapture,
 	args: {
 		keys: [],
 		error: mockApiError({ message: "Failed to load AI Gateway keys" }),
@@ -78,7 +84,7 @@ export const Paywall: Story = {
 };
 
 export const PaywallWithoutLicenseAccess: Story = {
-	parameters: { pixel: { exclude: false } },
+	parameters: pixelCapture,
 	args: {
 		...Paywall.args,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
