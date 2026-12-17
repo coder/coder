@@ -2,7 +2,7 @@ import { composeStories } from "@storybook/react-vite";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import type * as TypesGen from "#/api/typesGenerated";
 import {
@@ -33,16 +33,6 @@ const {
 	CostEstimateCatalogOnlyWhenNotEntitled,
 	CostEstimateError,
 } = composeStories(stories);
-
-let aibridgeEntitled = true;
-
-vi.mock("#/modules/dashboard/useFeatureVisibility", () => ({
-	useFeatureVisibility: () => ({ aibridge: aibridgeEntitled }),
-}));
-
-beforeEach(() => {
-	aibridgeEntitled = true;
-});
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -336,6 +326,7 @@ describe("ModelForm", () => {
 
 		await user.click(screen.getByRole("button", { name: /cost estimate/i }));
 		const price = await screen.findByLabelText(/^input$/i);
+		expect(price).toHaveValue("1.25");
 		const docs = screen.getByRole("link", { name: /configure model prices/i });
 		docs.focus();
 		await user.tab();
@@ -350,8 +341,9 @@ describe("ModelForm", () => {
 	});
 
 	it("updates catalog prices immediately without live requests when unentitled", async () => {
-		aibridgeEntitled = false;
-		const getPrices = vi.spyOn(API.experimental, "getAIModelPrices");
+		const getPrices = vi
+			.spyOn(API.experimental, "getAIModelPrices")
+			.mockResolvedValue([]);
 		const user = userEvent.setup();
 		render(<CostEstimateCatalogOnlyWhenNotEntitled />);
 
