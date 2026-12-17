@@ -166,6 +166,9 @@ After a turn ends, an **Attachments** button at the end of the turn opens a list
 In that list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
 The chat's [overview card](#chat-overview) lists the files attached across the chat.
 
+When you preview an attachment, press the left or right arrow key to open the previous or next preview.
+Navigation wraps at both ends of the current list and skips files you can only download.
+
 ### Chat overview
 
 A chat has an overview card.

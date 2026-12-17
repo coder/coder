@@ -11,9 +11,9 @@ import {
 	getTextAttachmentErrorMessage,
 } from "../../utils/fetchTextAttachment";
 import { ImageThumbnail } from "../AttachmentPreview";
+import { attachmentDialogProps } from "../attachmentDialog";
 import { ImageLightbox } from "../ImageLightbox";
 import { TextPreviewDialog } from "../TextPreviewDialog";
-import { useDialogFocusReturn } from "../useDialogFocusReturn";
 import {
 	FileCard,
 	FileCardDetails,
@@ -35,21 +35,21 @@ type AttachmentFile = MessageAttachment["file"];
 export const useAttachmentViewer = (
 	onViewingChange?: (open: boolean) => void,
 ) => {
-	const [isViewing, setIsViewing] = useState(false);
-	const { rememberTrigger, restoreFocus } = useDialogFocusReturn();
+	const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 	const close = () => {
-		setIsViewing(false);
+		setTrigger(null);
 		onViewingChange?.(false);
 	};
 	return {
-		isViewing,
+		isViewing: trigger !== null,
 		open: (event: React.MouseEvent<HTMLButtonElement>) => {
-			rememberTrigger(event);
-			setIsViewing(true);
+			setTrigger(event.currentTarget);
 			onViewingChange?.(true);
 		},
 		close,
-		dialogProps: { onClose: close, onCloseAutoFocus: restoreFocus },
+		dialogProps: trigger
+			? attachmentDialogProps(trigger, close)
+			: { onClose: close },
 	};
 };
 
@@ -106,6 +106,7 @@ const ViewableFileCard: React.FC<ViewableFileCardProps> = ({
 				aria-labelledby={`${nameId} ${statusId}`}
 				aria-disabled={expired || undefined}
 				className="flex h-full min-w-0 flex-1 items-center gap-3 bg-transparent py-2 pl-3 text-left focus-visible:outline-hidden aria-disabled:cursor-default"
+				data-attachment-preview={expired ? undefined : true}
 				onClick={expired ? undefined : onView}
 			>
 				<FileCardDetails

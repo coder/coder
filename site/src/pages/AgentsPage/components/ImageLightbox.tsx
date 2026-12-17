@@ -4,19 +4,15 @@ type ImageLightboxProps = {
 	src: string;
 	onClose: () => void;
 	onCloseAutoFocus?: (event: Event) => void;
+	onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
 };
 
 export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 	src,
-	onClose,
-	onCloseAutoFocus,
+	...dialogProps
 }) => {
 	return (
-		<Lightbox
-			title="Image preview"
-			onClose={onClose}
-			onCloseAutoFocus={onCloseAutoFocus}
-		>
+		<Lightbox title="Image preview" {...dialogProps}>
 			<img
 				src={src}
 				alt="Attachment preview"

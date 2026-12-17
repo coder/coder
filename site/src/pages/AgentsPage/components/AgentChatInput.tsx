@@ -84,6 +84,7 @@ import {
 	isUploadInProgress,
 	type UploadState,
 } from "./AttachmentPreview";
+import { attachmentDialogProps } from "./attachmentDialog";
 import { isPendingRowID } from "./ChatConversation/chatStore";
 import type { EditingTarget } from "./ChatConversation/types";
 import {
@@ -429,13 +430,15 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 			document.removeEventListener("pointerdown", handlePointerDown, true);
 		};
 	}, []);
-	const [previewImage, setPreviewImage] = useState<string | null>(null);
-	const [previewText, setPreviewText] = useState<string | null>(null);
-	const [previewTextFileName, setPreviewTextFileName] = useState<string | null>(
-		null,
-	);
-	const [previewTextMediaType, setPreviewTextMediaType] = useState<
-		string | null
+	const [preview, setPreview] = useState<
+		| { src: string; trigger: HTMLButtonElement }
+		| {
+				content: string;
+				fileName: string;
+				mediaType: string;
+				trigger: HTMLButtonElement;
+		  }
+		| null
 	>(null);
 	const [plusMenuOpen, setPlusMenuOpen] = useState(false);
 	const [plusMenuView, setPlusMenuView] = useState<"main" | PlusMenuSubmenu>(
@@ -705,13 +708,12 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 		content: string,
 		fileName: string,
 		mediaType: string,
+		trigger: HTMLButtonElement,
 	) => {
 		if (onTextPreview) {
 			onTextPreview(content, fileName, mediaType);
 		} else {
-			setPreviewText(content);
-			setPreviewTextFileName(fileName);
-			setPreviewTextMediaType(mediaType);
+			setPreview({ content, fileName, mediaType, trigger });
 		}
 	};
 
@@ -1129,7 +1131,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 						onRemove={onRemoveAttachment}
 						uploadStates={uploadStates}
 						previewUrls={previewUrls}
-						onPreview={setPreviewImage}
+						onPreview={(src, trigger) => setPreview({ src, trigger })}
 						textContents={textContents}
 						onTextPreview={handleTextPreview}
 						onInlineText={handleInlineText}
@@ -1512,24 +1514,20 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	return (
 		<>
 			{content}
-			{previewImage && (
-				<ImageLightbox
-					src={previewImage}
-					onClose={() => setPreviewImage(null)}
-				/>
-			)}
-			{previewText !== null && (
-				<TextPreviewDialog
-					content={previewText}
-					fileName={previewTextFileName ?? undefined}
-					mediaType={previewTextMediaType ?? undefined}
-					onClose={() => {
-						setPreviewText(null);
-						setPreviewTextFileName(null);
-						setPreviewTextMediaType(null);
-					}}
-				/>
-			)}
+			{preview &&
+				("src" in preview ? (
+					<ImageLightbox
+						src={preview.src}
+						{...attachmentDialogProps(preview.trigger, () => setPreview(null))}
+					/>
+				) : (
+					<TextPreviewDialog
+						content={preview.content}
+						fileName={preview.fileName}
+						mediaType={preview.mediaType}
+						{...attachmentDialogProps(preview.trigger, () => setPreview(null))}
+					/>
+				))}
 		</>
 	);
 };

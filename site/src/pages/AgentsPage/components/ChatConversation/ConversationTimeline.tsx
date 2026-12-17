@@ -11,6 +11,7 @@ import {
 	useMessageScroller,
 	useMessageScrollerContext,
 } from "#/vendor/message-scroller";
+import { attachmentDialogProps } from "../attachmentDialog";
 import { ConversationItem } from "../ChatElements/Conversation";
 import { Message, MessageContent } from "../ChatElements/Message";
 import { Response } from "../ChatElements/Response";
@@ -19,7 +20,6 @@ import WebSearchSources from "../ChatElements/tools/WebSearchSources";
 import { ImageLightbox } from "../ImageLightbox";
 import { LightboxHost, useLightbox } from "../LightboxHost";
 import { TextPreviewDialog } from "../TextPreviewDialog";
-import { returnFocusTo } from "../useDialogFocusReturn";
 import { AssistantOutput } from "./AssistantOutput";
 import type { PreviewTextAttachment } from "./AttachmentBlocks";
 import { isActiveChatStatus, isPendingRowID } from "./chatStore";
@@ -197,13 +197,8 @@ const ChatMessageItem = memo<{
 
 		const { openLightbox } = useLightbox();
 		const openImagePreview = (src: string, trigger: HTMLButtonElement) => {
-			const onCloseAutoFocus = returnFocusTo(trigger);
 			openLightbox((close) => (
-				<ImageLightbox
-					src={src}
-					onClose={close}
-					onCloseAutoFocus={onCloseAutoFocus}
-				/>
+				<ImageLightbox src={src} {...attachmentDialogProps(trigger, close)} />
 			));
 		};
 
@@ -211,14 +206,12 @@ const ChatMessageItem = memo<{
 			{ content, fileName, mediaType }: PreviewTextAttachment,
 			trigger: HTMLButtonElement,
 		) => {
-			const onCloseAutoFocus = returnFocusTo(trigger);
 			openLightbox((close) => (
 				<TextPreviewDialog
 					content={content}
 					fileName={fileName}
 					mediaType={mediaType}
-					onClose={close}
-					onCloseAutoFocus={onCloseAutoFocus}
+					{...attachmentDialogProps(trigger, close)}
 				/>
 			));
 		};
@@ -295,6 +288,7 @@ const ChatMessageItem = memo<{
 
 		return (
 			<div
+				data-attachment-group
 				data-testid={`chat-message-${renderKey}${inWorkingBlock && !coversRow ? "-work" : ""}`}
 				className={cn(
 					isAfterEditingMessage && "opacity-40 pointer-events-none",

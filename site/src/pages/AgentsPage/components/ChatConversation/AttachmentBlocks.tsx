@@ -320,6 +320,7 @@ const InlineTextAttachmentButton: React.FC<{
 	return (
 		<button
 			type="button"
+			data-attachment-preview
 			aria-label={
 				fileName !== "Pasted text" ? `View ${fileName}` : "View text attachment"
 			}
@@ -520,6 +521,7 @@ const RemoteImageBlock: React.FC<{
 	return (
 		<button
 			type="button"
+			data-attachment-preview
 			aria-label={`View ${displayName}`}
 			className="inline-block rounded-md bg-transparent p-0"
 			onClick={(event) => {

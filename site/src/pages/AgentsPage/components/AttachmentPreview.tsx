@@ -53,9 +53,14 @@ export const AttachmentPreview: React.FC<{
 	onRemove: (attachment: number | File) => void;
 	uploadStates?: Map<File, UploadState>;
 	previewUrls?: Map<File, string>;
-	onPreview: (url: string) => void;
+	onPreview: (url: string, trigger: HTMLButtonElement) => void;
 	textContents?: Map<File, string>;
-	onTextPreview: (content: string, fileName: string, mediaType: string) => void;
+	onTextPreview: (
+		content: string,
+		fileName: string,
+		mediaType: string,
+		trigger: HTMLButtonElement,
+	) => void;
 	onInlineText: (file: File, content?: string) => void;
 }> = ({
 	attachments,
@@ -124,7 +129,10 @@ export const AttachmentPreview: React.FC<{
 
 	return (
 		<div className="border-b border-border/50">
-			<div className="flex gap-2 overflow-x-auto px-3 py-2">
+			<div
+				data-attachment-group
+				className="flex gap-2 overflow-x-auto px-3 py-2"
+			>
 				{attachments.map((file, index) => {
 					const uploadState = uploadStates?.get(file);
 					const previewUrl = previewUrls?.get(file) ?? "";
@@ -146,7 +154,10 @@ export const AttachmentPreview: React.FC<{
 								<button
 									type="button"
 									className="bg-transparent p-0 cursor-pointer transition-opacity hover:opacity-80"
-									onClick={() => onPreview(previewUrl)}
+									data-attachment-preview
+									onClick={(event) =>
+										onPreview(previewUrl, event.currentTarget)
+									}
 								>
 									<ImageThumbnail previewUrl={previewUrl} alt={file.name} />
 								</button>
@@ -155,13 +166,19 @@ export const AttachmentPreview: React.FC<{
 									type="button"
 									aria-label={`View ${file.name}`}
 									className="flex h-16 w-28 flex-col items-start justify-start overflow-hidden rounded-md bg-surface-tertiary p-2 text-left transition-colors hover:bg-surface-quaternary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
-									onClick={async () => {
+									data-attachment-preview
+									onClick={async ({ currentTarget }) => {
 										const nextContent = await loadTextAttachmentContent(
 											textContent,
 											textFileId,
 										);
 										if (nextContent !== undefined) {
-											onTextPreview(nextContent, file.name, file.type);
+											onTextPreview(
+												nextContent,
+												file.name,
+												file.type,
+												currentTarget,
+											);
 										}
 									}}
 								>

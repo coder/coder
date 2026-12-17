@@ -128,6 +128,23 @@ describe("ChatAttachments", () => {
 		expect(requestedFileIds).toEqual([]);
 	});
 
+	it("cycles through previews in both directions and focuses the last viewed card", async () => {
+		const user = userEvent.setup();
+		const requests = recordFileRequests(() => HttpResponse.text("# Plan"));
+		renderAttachments();
+		const pasted = screen.getByRole("button", {
+			name: "Pasted text View file",
+		});
+		const image = screen.getByRole("button", {
+			name: "dashboard.png View file",
+		});
+		await user.click(pasted);
+		await user.keyboard("{ArrowLeft}");
+		await waitFor(() => expect(requests).toEqual(["plan-file"]));
+		await user.keyboard("{ArrowRight}{ArrowRight}{Escape}");
+		await waitFor(() => expect(image).toHaveFocus());
+	});
+
 	it("returns focus to an image card once its preview closes", async () => {
 		const user = userEvent.setup();
 		renderAttachments();

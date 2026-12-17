@@ -370,6 +370,7 @@ const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = ({
 					<button
 						type="button"
 						aria-label={`View ${name}`}
+						data-attachment-preview
 						onClick={viewer.open}
 						className={cn(
 							"block size-full cursor-pointer overflow-hidden rounded-md border border-border-secondary bg-surface-secondary",

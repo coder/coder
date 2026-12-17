@@ -78,7 +78,7 @@ export const ChatAttachments: React.FC<ChatAttachmentsProps> = ({
 				}
 			/>
 			{/* Stays mounted while loading so the open trigger's aria-controls resolves. */}
-			<CollapsibleContent className="flex flex-col gap-3">
+			<CollapsibleContent data-attachment-group className="flex flex-col gap-3">
 				<AttachmentGroup
 					label="From the agent"
 					attachments={kept.filter(({ role }) => role !== "user")}

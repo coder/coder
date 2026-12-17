@@ -235,6 +235,7 @@ const AttachmentRowName: React.FC<AttachmentRowNameProps> = ({
 					type="button"
 					aria-disabled={isExpired || undefined}
 					aria-describedby={statusText ? statusId : undefined}
+					data-attachment-preview={isExpired ? undefined : true}
 					onClick={isExpired ? undefined : onView}
 					className={rowControlClassName}
 				>

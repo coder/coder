@@ -8,6 +8,7 @@ type LightboxProps = {
 	 * event.preventDefault(), and a Lightbox has no Trigger, so focus would
 	 * otherwise fall to the page body. */
 	onCloseAutoFocus?: (event: Event) => void;
+	onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
 	children: React.ReactNode;
 };
 
@@ -21,6 +22,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
 	title,
 	onClose,
 	onCloseAutoFocus,
+	onKeyDown,
 	children,
 }) => {
 	return (
@@ -29,6 +31,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
 				className="max-h-[85vh] max-w-[90vw] w-fit border-0 bg-transparent p-0 shadow-none"
 				aria-describedby={undefined}
 				onCloseAutoFocus={onCloseAutoFocus}
+				onKeyDown={onKeyDown}
 			>
 				<DialogTitle className="sr-only">{title}</DialogTitle>
 				{children}
