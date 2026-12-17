@@ -45,7 +45,7 @@ const renderView = (
 						isCheckingPermissions={false}
 						permissionsError={null}
 						onRetryPermissions={vi.fn()}
-						onUpdateSettled={vi.fn()}
+						onFocusLost={vi.fn()}
 					/>
 				</MemoryRouter>
 			</ThemeOverride>

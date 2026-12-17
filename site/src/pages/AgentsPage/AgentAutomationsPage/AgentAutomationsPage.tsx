@@ -97,13 +97,7 @@ const AgentAutomationsPage: React.FC = () => {
 						isCheckingPermissions={permissionsQuery.isFetching}
 						permissionsError={permissionsQuery.error}
 						onRetryPermissions={() => void permissionsQuery.refetch()}
-						onUpdateSettled={() => {
-							requestAnimationFrame(() => {
-								if (document.activeElement === document.body) {
-									focusFallbackRef.current?.focus();
-								}
-							});
-						}}
+						onFocusLost={() => focusFallbackRef.current?.focus()}
 						isLoading={automationQueries.some((query) => query.isLoading)}
 						loadErrors={loadErrors}
 						onRetry={(organizationId) => {

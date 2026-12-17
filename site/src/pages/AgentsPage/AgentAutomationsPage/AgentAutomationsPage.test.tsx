@@ -1,9 +1,14 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { type QueryClient, QueryClientProvider } from "react-query";
+import {
+	defaultScheduler,
+	notifyManager,
+	type QueryClient,
+	QueryClientProvider,
+} from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { chatAutomationsKey } from "#/api/queries/chatAutomations";
 import { chatListFamilyKey, chatPromptsKey } from "#/api/queries/chats";
 import type {
@@ -904,9 +909,96 @@ it.each([
 	},
 );
 
-it("returns focus to Automations if a status filter removes the toggled row", async () => {
+it.each([
+	{
+		scenario: "with immediate rendering",
+		deferNotifications: false,
+		moveFocus: false,
+	},
+	{
+		scenario: "with deferred rendering",
+		deferNotifications: true,
+		moveFocus: false,
+	},
+	{
+		scenario: "after focus moves to the filter",
+		deferNotifications: true,
+		moveFocus: true,
+	},
+])(
+	"preserves focus when a status update removes the row $scenario",
+	async ({ deferNotifications, moveFocus }) => {
+		const user = userEvent.setup();
+		const mockUpdatedAutomation = { ...MockChatAutomation, enabled: false };
+		let current: ChatAutomation = MockChatAutomation;
+		server.use(
+			http.get(endpoint, ({ params }) =>
+				HttpResponse.json(
+					params.organizationId === MockDefaultOrganization.id ? [current] : [],
+				),
+			),
+			http.patch(`${endpoint}/:automationId`, () => {
+				current = mockUpdatedAutomation;
+				return HttpResponse.json(mockUpdatedAutomation);
+			}),
+		);
+		const { checked, queryClient } = renderPage();
+		await waitFor(() =>
+			expect(
+				checked.some((checks) => `${MockChatAutomation.id}:run` in checks),
+			).toBe(true),
+		);
+		const filter = screen.getByRole("combobox", {
+			name: /Search and filter automations/,
+		});
+		await user.type(filter, "status:enabled{Enter}");
+		await user.click(
+			screen.getByRole("button", {
+				name: `More actions for ${MockChatAutomation.name}`,
+			}),
+		);
+		const notifications: Array<() => void> = [];
+		if (deferNotifications) {
+			notifyManager.setScheduler((callback) => notifications.push(callback));
+			onTestFinished(() => notifyManager.setScheduler(defaultScheduler));
+		}
+		await user.click(screen.getByRole("menuitem", { name: "Disable" }));
+		if (deferNotifications) {
+			await waitFor(() => {
+				expect(
+					queryClient.getQueryData(
+						chatAutomationsKey(MockDefaultOrganization.id),
+					),
+				).toEqual([mockUpdatedAutomation]);
+				expect(queryClient.isMutating()).toBe(0);
+			});
+			// A request can settle a frame before React receives its cache notification.
+			await act(async () => {
+				await new Promise<void>((resolve) =>
+					requestAnimationFrame(() => resolve()),
+				);
+			});
+			if (moveFocus) {
+				await user.click(filter);
+				await user.keyboard("{Escape}");
+			}
+			notifyManager.setScheduler(defaultScheduler);
+			await act(async () => {
+				for (const notify of notifications) notify();
+			});
+		}
+		await waitFor(() =>
+			expect(
+				moveFocus
+					? filter
+					: screen.getByRole("region", { name: "Automations" }),
+			).toHaveFocus(),
+		);
+	},
+);
+
+it("returns focus to Automations when a refetch removes the row with its menu open", async () => {
 	const user = userEvent.setup();
-	const mockUpdatedAutomation = { ...MockChatAutomation, enabled: false };
 	let current: ChatAutomation = MockChatAutomation;
 	server.use(
 		http.get(endpoint, ({ params }) =>
@@ -914,17 +1006,11 @@ it("returns focus to Automations if a status filter removes the toggled row", as
 				params.organizationId === MockDefaultOrganization.id ? [current] : [],
 			),
 		),
-		http.patch(`${endpoint}/:automationId`, () => {
-			current = mockUpdatedAutomation;
-			return HttpResponse.json(mockUpdatedAutomation);
-		}),
 	);
-	const { checked } = renderPage();
-	await waitFor(() =>
-		expect(
-			checked.some((checks) => `${MockChatAutomation.id}:run` in checks),
-		).toBe(true),
-	);
+	const { queryClient } = renderPage();
+	await screen.findByRole("button", {
+		name: `More actions for ${MockChatAutomation.name}`,
+	});
 	await user.type(
 		screen.getByRole("combobox", { name: /Search and filter automations/ }),
 		"status:enabled{Enter}",
@@ -934,7 +1020,15 @@ it("returns focus to Automations if a status filter removes the toggled row", as
 			name: `More actions for ${MockChatAutomation.name}`,
 		}),
 	);
-	await user.click(screen.getByRole("menuitem", { name: "Disable" }));
+	await user.keyboard("{Home}");
+	expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveFocus();
+	current = { ...MockChatAutomation, enabled: false };
+	await act(async () => {
+		await queryClient.invalidateQueries({
+			queryKey: chatAutomationsKey(MockDefaultOrganization.id),
+			exact: true,
+		});
+	});
 	await waitFor(() =>
 		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
 	);
