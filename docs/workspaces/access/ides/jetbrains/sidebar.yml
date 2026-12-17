@@ -1,0 +1,5 @@
+title: JetBrains IDEs
+path: ./index.md
+children:
+  - title: JetBrains Gateway
+    path: ./gateway.md

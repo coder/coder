@@ -144,7 +144,7 @@ export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 											virtual machines will not be destroyed.{" "}
 											<Link
 												href={docs(
-													"/workspaces/workspace-management#workspace-resources",
+													"/workspaces/manage/page-tour#resources-panel",
 												)}
 												target="_blank"
 												rel="noreferrer"

@@ -3,6 +3,8 @@ path: ./index.md
 children:
   - title: Appearance
     path: ./appearance.md
+  - title: Web terminal
+    path: ./web-terminal.md
   - title: Configuration reference
     path: ./configuration-reference.md
   - title: Telemetry

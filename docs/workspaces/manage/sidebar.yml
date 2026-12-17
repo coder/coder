@@ -1,0 +1,17 @@
+title: Manage workspaces
+path: ./index.md
+children:
+  - title: Create a workspace
+    path: ./create.md
+  - title: Find and organize workspaces
+    path: ./find-and-organize.md
+  - title: Start, stop, and restart
+    path: ./start-stop-restart.md
+  - title: Update a workspace
+    path: ./update.md
+  - title: Rename or delete a workspace
+    path: ./rename-or-delete.md
+  - title: Workspace schedules
+    path: ./schedule.md
+  - title: Workspace page tour
+    path: ./page-tour.md
