@@ -101,9 +101,7 @@ const WorkspaceSchedulePage: React.FC = () => {
 						claimed. For prebuilt workspace specific scheduling refer to the{" "}
 						<Link
 							title="Prebuilt workspaces scheduling"
-							href={docs(
-								"/templates/extending-templates/prebuilt-workspaces#scheduling",
-							)}
+							href={docs("/templates/extend/prebuilt-workspaces#scheduling")}
 							target="_blank"
 							rel="noreferrer"
 						>

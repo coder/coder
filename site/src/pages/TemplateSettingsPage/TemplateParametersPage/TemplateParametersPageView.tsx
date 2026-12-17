@@ -107,9 +107,7 @@ export const TemplateParametersPageView: React.FC<
 					</StackLabelHelperText>
 					<Link
 						className="self-start text-xs"
-						href={docs(
-							"/templates/extending-templates/parameters/compatibility-mode",
-						)}
+						href={docs("/templates/extend/parameters/compatibility-mode")}
 						target="_blank"
 						rel="noreferrer"
 					>

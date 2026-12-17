@@ -19,7 +19,7 @@ Templates can prompt you for your dotfiles repo URL when you create a workspace,
 
 ![Dotfiles in workspace creation](../../images/user-guides/dotfiles-module.png)
 
-If your template doesn't prompt for a dotfiles repo, ask your template administrator to [add the dotfiles module](../../templates/extending-templates/modules.md#personalize-workspaces-with-dotfiles).
+If your template doesn't prompt for a dotfiles repo, ask your template administrator to [add the dotfiles module](../../templates/extend/modules.md#personalize-workspaces-with-dotfiles).
 
 ## Personalize script
 
@@ -35,7 +35,7 @@ sudo apt update
 sudo apt install -y neovim fish cargo
 ```
 
-The script can read the [environment variables the agent sets](../../templates/extending-templates/environment-variables.md#variables-the-agent-sets) to adapt to the workspace it runs in.
+The script can read the [environment variables the agent sets](../../templates/extend/agents/environment-variables.md#variables-the-agent-sets) to adapt to the workspace it runs in.
 For example, this script installs the Go language server only in workspaces created from the `go` template, which provides the Go toolchain:
 
 ```sh
@@ -45,7 +45,7 @@ if [ "$CODER_WORKSPACE_TEMPLATE_NAME" = "go" ]; then
 fi
 ```
 
-If your template doesn't run `~/personalize`, ask your template administrator to [add the personalize module](../../templates/extending-templates/modules.md#personalize-workspaces-with-dotfiles).
+If your template doesn't run `~/personalize`, ask your template administrator to [add the personalize module](../../templates/extend/modules.md#personalize-workspaces-with-dotfiles).
 
 ## Setup script support
 

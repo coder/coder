@@ -114,6 +114,11 @@
 							"title": "Mirror the registry",
 							"description": "Use JFrog Artifactory to mirror the Coder Registry for air-gapped deployments.",
 							"path": "./install/prepare/registry-mirror.md"
+						},
+						{
+							"title": "JetBrains IDEs in an air-gapped environment",
+							"description": "Configure JetBrains IDEs to work in air-gapped Coder deployments without internet access.",
+							"path": "./install/prepare/jetbrains-airgapped.md"
 						}
 					]
 				},
@@ -327,264 +332,348 @@
 			"icon_path": "./images/icons/picture.svg",
 			"children": [
 				{
-					"title": "Creating templates",
+					"title": "How templates work",
+					"description": "Understand how Coder runs template Terraform, when it evaluates each part of a template, and how the workspace agent starts and authenticates.",
+					"path": "./templates/how-templates-work.md"
+				},
+				{
+					"title": "Create a template",
 					"description": "Create a Coder template with Terraform to define the infrastructure for your workspaces.",
-					"path": "./templates/creating-templates.md"
+					"path": "./templates/create.md"
 				},
 				{
-					"title": "Write a template from scratch",
-					"description": "Learn how to write a Coder template from scratch with Terraform, step by step.",
-					"path": "./templates/template-from-scratch.md"
+					"title": "Write your first template",
+					"description": "Learn how to write a Coder template in Terraform that provisions a workspace as a Docker container.",
+					"path": "./templates/write.md"
 				},
 				{
-					"title": "Work with templates",
-					"description": "Learn how to edit, version, and manage Coder templates, along with recommended best practices.",
-					"path": "./templates/managing-templates/index.md",
-					"children": [
-						{
-							"title": "Image management",
-							"description": "Learn how to build and manage the container images that back your Coder templates.",
-							"path": "./templates/managing-templates/image-management.md"
-						},
-						{
-							"title": "Speed up template builds",
-							"description": "Speed up Coder template builds and workspace startup with practical optimizations.",
-							"path": "./templates/managing-templates/speed-up-templates.md"
-						},
-						{
-							"title": "Security updates",
-							"description": "Roll out a patched image to every new and existing workspace by publishing a template version and updating outdated workspaces.",
-							"path": "./templates/managing-templates/roll-out-security-updates.md"
-						},
-						{
-							"title": "Change management",
-							"description": "Manage Coder template changes with source control, versioning, and CI/CD publishing.",
-							"path": "./templates/managing-templates/change-management.md"
-						},
-						{
-							"title": "Envbuilder",
-							"description": "Use Envbuilder to shift workspace environment definitions from templates into your Git repositories.",
-							"path": "./templates/managing-templates/envbuilder.md"
-						},
-						{
-							"title": "Template dependencies",
-							"description": "Manage provider and module dependencies in your Coder templates to keep builds reproducible.",
-							"path": "./templates/managing-templates/dependencies.md"
-						},
-						{
-							"title": "Workspace scheduling",
-							"description": "Configure template settings that control how workspaces autostart, autostop, and stay available.",
-							"path": "./templates/managing-templates/schedule.md"
-						},
-						{
-							"title": "External workspaces",
-							"description": "Connect externally managed servers and machines to Coder as external workspaces.",
-							"path": "./templates/managing-templates/external-workspaces.md",
-							"state": ["premium", "early access"]
-						}
-					]
+					"title": "Starter templates",
+					"description": "Learn where Coder starter templates come from, how the example templates, bundled starters, template builder bases, and Coder Registry templates differ, and how to turn one into your own template.",
+					"path": "./templates/starters.md"
 				},
 				{
 					"title": "Extend templates",
-					"description": "Extend your Coder templates with parameters, metadata, web IDEs, Docker, and more.",
-					"path": "./templates/extending-templates/index.md",
+					"description": "Extend your Coder templates with agents, parameters, apps, resources, credentials, containers, and more.",
+					"path": "./templates/extend/index.md",
 					"children": [
 						{
-							"title": "Agent metadata",
-							"description": "Display real-time metrics from the workspace agent, such as CPU, memory, and disk usage.",
-							"path": "./templates/extending-templates/agent-metadata.md"
+							"title": "Agents and startup",
+							"description": "Configure the workspace agent, its environment, its startup and shutdown scripts, and what it reports to the dashboard.",
+							"path": "./templates/extend/agents/index.md",
+							"children": [
+								{
+									"title": "Environment variables",
+									"description": "Inject environment variables into Coder workspaces using the coder_env Terraform resource.",
+									"path": "./templates/extend/agents/environment-variables.md"
+								},
+								{
+									"title": "Agent metadata",
+									"description": "Display real-time metrics from the workspace agent, such as CPU, memory, and disk usage.",
+									"path": "./templates/extend/agents/agent-metadata.md"
+								},
+								{
+									"title": "Script ordering",
+									"description": "Declare startup and shutdown script dependencies in Terraform, including ordering across modules and required outcomes.",
+									"path": "./templates/extend/agents/script-ordering.md",
+									"state": ["beta"]
+								},
+								{
+									"title": "Workspace startup coordination",
+									"description": "Coordinate units of work within startup scripts using experimental coder exp sync commands.",
+									"path": "./templates/extend/agents/startup-coordination/index.md",
+									"state": ["early access"],
+									"children": [
+										{
+											"title": "Usage",
+											"description": "Declare units and dependencies with coder exp sync to coordinate your workspace startup scripts.",
+											"path": "./templates/extend/agents/startup-coordination/usage.md"
+										},
+										{
+											"title": "Troubleshooting",
+											"description": "Diagnose and resolve common problems with workspace startup coordination and coder exp sync.",
+											"path": "./templates/extend/agents/startup-coordination/troubleshoot.md"
+										},
+										{
+											"title": "Examples",
+											"description": "A complete, production-ready example of coordinating workspace startup scripts with sync units.",
+											"path": "./templates/extend/agents/startup-coordination/example.md"
+										}
+									]
+								},
+								{
+									"title": "Resource monitoring",
+									"description": "Monitor workspace resource usage and alert on thresholds from the Coder dashboard.",
+									"path": "./templates/extend/agents/resource-monitoring.md"
+								},
+								{
+									"title": "Improve agent resiliency",
+									"description": "Improve workspace agent resiliency by tuning child process CPU and out-of-memory priority.",
+									"path": "./templates/extend/agents/process-priority.md"
+								},
+								{
+									"title": "Workspace process logging",
+									"description": "Log all system-level process activity inside workspaces for security and auditing.",
+									"path": "./templates/extend/agents/process-logging.md",
+									"state": ["premium"]
+								}
+							]
 						},
 						{
 							"title": "Parameters",
 							"description": "Prompt users for values, such as a region or instance size, to customize each workspace.",
-							"path": "./templates/extending-templates/parameters/index.md",
+							"path": "./templates/extend/parameters/index.md",
 							"children": [
 								{
 									"title": "Form types and styling",
 									"description": "Choose the input control for each parameter, such as a dropdown, slider, multi-select, or text area.",
-									"path": "./templates/extending-templates/parameters/form-types.md"
+									"path": "./templates/extend/parameters/form-types.md"
 								},
 								{
 									"title": "Validation",
 									"description": "Constrain parameter values with ranges, regular expressions, and rules that depend on other parameters.",
-									"path": "./templates/extending-templates/parameters/validation.md"
+									"path": "./templates/extend/parameters/validation.md"
 								},
 								{
 									"title": "Conditional parameters",
 									"description": "Show, hide, or change parameters based on the user's other selections in the workspace creation form.",
-									"path": "./templates/extending-templates/parameters/conditional-parameters.md"
+									"path": "./templates/extend/parameters/conditional-parameters.md"
 								},
 								{
 									"title": "Identity-aware parameters",
 									"description": "Change parameters based on the roles and groups of the user creating the workspace.",
-									"path": "./templates/extending-templates/parameters/identity-aware-parameters.md",
+									"path": "./templates/extend/parameters/identity-aware-parameters.md",
 									"state": ["premium"]
 								},
 								{
 									"title": "Workspace presets",
 									"description": "Bundle commonly used parameter values into a single option in the workspace creation form.",
-									"path": "./templates/extending-templates/parameters/workspace-presets.md"
+									"path": "./templates/extend/parameters/workspace-presets.md"
 								},
 								{
 									"title": "Compatibility mode",
 									"description": "Find templates that use the deprecated classic parameter flow and upgrade them.",
-									"path": "./templates/extending-templates/parameters/compatibility-mode.md"
+									"path": "./templates/extend/parameters/compatibility-mode.md"
 								},
 								{
 									"title": "Troubleshooting",
 									"description": "Diagnose and resolve common problems with parameter forms.",
-									"path": "./templates/extending-templates/parameters/troubleshooting.md"
+									"path": "./templates/extend/parameters/troubleshoot.md"
 								}
 							]
-						},
-						{
-							"title": "Prebuilt workspaces",
-							"description": "Pre-provision a ready-to-deploy workspace with a defined set of parameters.",
-							"path": "./templates/extending-templates/prebuilt-workspaces.md",
-							"state": ["premium"]
-						},
-						{
-							"title": "Icons",
-							"description": "Customize your Coder templates and resources with built-in or custom icons.",
-							"path": "./templates/extending-templates/icons.md"
-						},
-						{
-							"title": "Resource metadata",
-							"description": "Expose key workspace resource information to your users in the Coder dashboard with metadata.",
-							"path": "./templates/extending-templates/resource-metadata.md"
-						},
-						{
-							"title": "Resource monitoring",
-							"description": "Monitor workspace resource usage and alert on thresholds from the Coder dashboard.",
-							"path": "./templates/extending-templates/resource-monitoring.md"
-						},
-						{
-							"title": "UI resource ordering",
-							"description": "Control the order that resources and parameters appear in the workspace creation UI.",
-							"path": "./templates/extending-templates/resource-ordering.md"
-						},
-						{
-							"title": "Resource persistence",
-							"description": "Control which workspace resources persist across restarts and which are recreated on each build.",
-							"path": "./templates/extending-templates/resource-persistence.md"
-						},
-						{
-							"title": "Environment variables",
-							"description": "Inject environment variables into Coder workspaces using the coder_env Terraform resource.",
-							"path": "./templates/extending-templates/environment-variables.md"
 						},
 						{
 							"title": "Terraform template-wide variables",
 							"description": "Use Terraform template-wide variables to parameterize and manage your Coder templates.",
-							"path": "./templates/extending-templates/variables.md"
+							"path": "./templates/extend/variables.md"
 						},
 						{
-							"title": "Reuse template code",
-							"description": "Reuse Terraform code across your Coder templates with shared, versioned modules.",
-							"path": "./templates/extending-templates/modules.md"
+							"title": "Apps and ports",
+							"description": "Add app buttons to workspaces with coder_app, hide built-in apps, and set the port sharing and CORS behavior for a template.",
+							"path": "./templates/extend/apps/index.md",
+							"children": [
+								{
+									"title": "Web IDEs in templates",
+									"description": "Add and configure web IDEs in your Coder templates as coder_app resources.",
+									"path": "./templates/extend/apps/web-ides.md"
+								},
+								{
+									"title": "Pre-install JetBrains IDEs",
+									"description": "Pre-install JetBrains IDE backends in your template for faster first-time connections.",
+									"path": "./templates/extend/apps/jetbrains-preinstall.md"
+								},
+								{
+									"title": "Remote desktops in templates",
+									"description": "Add RDP, Amazon DCV, and VNC desktop access to your templates with Coder Registry modules.",
+									"path": "./templates/extend/apps/remote-desktops.md"
+								}
+							]
 						},
 						{
-							"title": "Web IDEs in templates",
-							"description": "Add and configure web IDEs in your Coder templates as coder_app resources.",
-							"path": "./templates/extending-templates/web-ides.md"
+							"title": "Resources",
+							"description": "Control how the infrastructure resources in your template appear in the dashboard and which ones persist across restarts.",
+							"path": "./templates/extend/resources/index.md",
+							"children": [
+								{
+									"title": "Resource metadata",
+									"description": "Expose key workspace resource information to your users in the Coder dashboard with metadata.",
+									"path": "./templates/extend/resources/resource-metadata.md"
+								},
+								{
+									"title": "Resource persistence",
+									"description": "Control which workspace resources persist across restarts and which are recreated on each build.",
+									"path": "./templates/extend/resources/resource-persistence.md"
+								},
+								{
+									"title": "UI resource ordering",
+									"description": "Control the order that resources and parameters appear in the workspace creation UI.",
+									"path": "./templates/extend/resources/resource-ordering.md"
+								},
+								{
+									"title": "Icons",
+									"description": "Customize your Coder templates and resources with built-in or custom icons.",
+									"path": "./templates/extend/resources/icons.md"
+								}
+							]
 						},
 						{
-							"title": "Remote desktops in templates",
-							"description": "Add RDP, Amazon DCV, and VNC desktop access to your templates with Coder Registry modules.",
-							"path": "./templates/extending-templates/remote-desktops.md"
+							"title": "Authentication and secrets",
+							"description": "Give your template the credentials it needs to provision infrastructure and to reach other services from the workspace.",
+							"path": "./templates/extend/auth/index.md",
+							"children": [
+								{
+									"title": "Provider authentication",
+									"description": "Authenticate the Coder control plane to cloud provider APIs so it can provision workspaces.",
+									"path": "./templates/extend/auth/provider-authentication.md"
+								},
+								{
+									"title": "External authentication",
+									"description": "Require users to link Git providers and other OAuth 2.0 services in your template, and use their tokens in the workspace.",
+									"path": "./templates/extend/auth/external-auth.md"
+								},
+								{
+									"title": "Secrets",
+									"description": "Learn the recommended ways to get secrets into your Coder workspaces securely.",
+									"path": "./templates/extend/auth/secrets.md"
+								}
+							]
 						},
 						{
-							"title": "Pre-install JetBrains IDEs",
-							"description": "Pre-install JetBrains IDE backends in your template for faster first-time connections.",
-							"path": "./templates/extending-templates/jetbrains-preinstall.md"
-						},
-						{
-							"title": "JetBrains IDEs in an air-gapped environment",
-							"description": "Configure JetBrains IDEs to work in air-gapped Coder deployments without internet access.",
-							"path": "./templates/extending-templates/jetbrains-airgapped.md"
-						},
-						{
-							"title": "Docker in workspaces",
-							"description": "Run Docker inside container-based Coder workspaces using several supported approaches.",
-							"path": "./templates/extending-templates/docker-in-workspaces.md"
+							"title": "Containers",
+							"description": "Run Docker and dev containers inside your Coder workspaces.",
+							"path": "./templates/extend/containers/index.md",
+							"children": [
+								{
+									"title": "Docker in workspaces",
+									"description": "Run Docker inside container-based Coder workspaces using several supported approaches.",
+									"path": "./templates/extend/containers/docker-in-workspaces.md"
+								},
+								{
+									"title": "Dev Containers",
+									"description": "Configure your templates to run dev containers with the Dev Containers integration.",
+									"path": "./templates/extend/containers/devcontainers/index.md",
+									"children": [
+										{
+											"title": "Configure a template for Dev Containers",
+											"description": "Configure a Coder template for native dev containers backed by Docker.",
+											"path": "./templates/extend/containers/devcontainers/integration.md"
+										},
+										{
+											"title": "Envbuilder",
+											"description": "Use Envbuilder to build dev containers from a repository without requiring Docker.",
+											"path": "./templates/extend/containers/devcontainers/envbuilder/index.md",
+											"children": [
+												{
+													"title": "Add an Envbuilder template",
+													"description": "Add an Envbuilder-compatible template so users can build dev containers from a repository.",
+													"path": "./templates/extend/containers/devcontainers/envbuilder/add-envbuilder.md"
+												},
+												{
+													"title": "Security and caching",
+													"description": "Configure Envbuilder registry authentication and layer caching for faster, secure builds.",
+													"path": "./templates/extend/containers/devcontainers/envbuilder/envbuilder-security-caching.md"
+												},
+												{
+													"title": "Releases and known issues",
+													"description": "Learn about Envbuilder's release channels and current known issues before you deploy it.",
+													"path": "./templates/extend/containers/devcontainers/envbuilder/envbuilder-releases-known-issues.md"
+												}
+											]
+										}
+									]
+								}
+							]
 						},
 						{
 							"title": "Workspace tags",
 							"description": "Route workspace builds to specific provisioners using workspace tags and parameters.",
-							"path": "./templates/extending-templates/workspace-tags.md"
+							"path": "./templates/extend/workspace-tags.md"
 						},
 						{
-							"title": "Provider authentication",
-							"description": "Authenticate the Coder control plane to cloud provider APIs so it can provision workspaces.",
-							"path": "./templates/extending-templates/provider-authentication.md"
+							"title": "Reuse template code",
+							"description": "Reuse Terraform code across your Coder templates with shared, versioned modules.",
+							"path": "./templates/extend/modules.md"
 						},
 						{
-							"title": "Dev Containers",
-							"description": "Extend your Coder templates with containerized dev container development environments.",
-							"path": "./templates/extending-templates/devcontainers.md"
-						},
-						{
-							"title": "Improve agent resiliency",
-							"description": "Improve workspace agent resiliency by tuning child process CPU and out-of-memory priority.",
-							"path": "./templates/extending-templates/process-priority.md"
-						},
-						{
-							"title": "Workspace process logging",
-							"description": "Log all system-level process activity inside workspaces for security and auditing.",
-							"path": "./templates/extending-templates/process-logging.md",
+							"title": "Prebuilt workspaces",
+							"description": "Pre-provision a ready-to-deploy workspace with a defined set of parameters.",
+							"path": "./templates/extend/prebuilt-workspaces.md",
 							"state": ["premium"]
-						},
-						{
-							"title": "Script ordering",
-							"description": "Declare startup and shutdown script dependencies in Terraform, including ordering across modules and required outcomes.",
-							"path": "./templates/extending-templates/script-ordering.md",
-							"state": ["beta"]
-						},
-						{
-							"title": "Workspace startup coordination",
-							"description": "Coordinate units of work within startup scripts using experimental coder exp sync commands.",
-							"path": "./templates/startup-coordination/index.md",
-							"state": ["early access"],
-							"children": [
-								{
-									"title": "Usage",
-									"description": "Declare units and dependencies with coder exp sync to coordinate your workspace startup scripts.",
-									"path": "./templates/startup-coordination/usage.md"
-								},
-								{
-									"title": "Troubleshooting",
-									"description": "Diagnose and resolve common problems with workspace startup coordination and coder exp sync.",
-									"path": "./templates/startup-coordination/troubleshooting.md"
-								},
-								{
-									"title": "Examples",
-									"description": "A complete, production-ready example of coordinating workspace startup scripts with sync units.",
-									"path": "./templates/startup-coordination/example.md"
-								}
-							]
 						}
 					]
 				},
 				{
-					"title": "Open in Coder",
-					"description": "Add an Open in Coder button to your repositories and wikis so users can create workspaces fast.",
-					"path": "./templates/open-in-coder.md"
+					"title": "Manage templates",
+					"description": "Edit, version, and roll out Coder templates, and control who can use them.",
+					"path": "./templates/manage/index.md",
+					"children": [
+						{
+							"title": "Template settings",
+							"description": "Reference for every template setting in the Coder dashboard, with its CLI flag, default, Premium status, and effect on existing workspaces.",
+							"path": "./templates/manage/settings.md"
+						},
+						{
+							"title": "Template versions",
+							"description": "Push and promote template versions, roll back, archive versions you no longer need, deprecate a template, and delete a template safely.",
+							"path": "./templates/manage/versions.md"
+						},
+						{
+							"title": "Permissions",
+							"description": "Control which users and groups can use, edit, and administer each Coder template.",
+							"path": "./templates/manage/permissions.md",
+							"state": ["premium"]
+						},
+						{
+							"title": "Workspace scheduling",
+							"description": "Configure template settings that control how workspaces autostart, autostop, and stay available.",
+							"path": "./templates/manage/schedule.md"
+						},
+						{
+							"title": "Manage templates as code",
+							"description": "Keep Coder templates in source control, and test and publish them from CI/CD pipelines.",
+							"path": "./templates/manage/change-management.md"
+						},
+						{
+							"title": "Image management",
+							"description": "Learn how to build and manage the container images that back your Coder templates.",
+							"path": "./templates/manage/image-management.md"
+						},
+						{
+							"title": "Speed up templates and workspaces",
+							"description": "Speed up Coder template builds and workspace startup with practical optimizations.",
+							"path": "./templates/manage/speed-up.md"
+						},
+						{
+							"title": "Security updates",
+							"description": "Roll out a patched image to every new and existing workspace by publishing a template version and updating outdated workspaces.",
+							"path": "./templates/manage/roll-out-security-updates.md"
+						},
+						{
+							"title": "Template dependencies",
+							"description": "Manage provider and module dependencies in your Coder templates to keep builds reproducible.",
+							"path": "./templates/manage/dependencies.md"
+						},
+						{
+							"title": "Open in Coder",
+							"description": "Add an Open in Coder button to your repositories and wikis so users can create workspaces fast.",
+							"path": "./templates/manage/open-in-coder.md"
+						},
+						{
+							"title": "External workspaces",
+							"description": "Connect externally managed servers and machines to Coder as external workspaces.",
+							"path": "./templates/manage/external-workspaces.md",
+							"state": ["premium", "early access"]
+						}
+					]
 				},
 				{
-					"title": "Permissions",
-					"description": "Control which users and groups can use, edit, and administer each Coder template.",
-					"path": "./templates/template-permissions.md",
-					"state": ["premium"]
-				},
-				{
-					"title": "Test templates through CI/CD",
-					"description": "Test and publish your Coder templates automatically through a CI/CD pipeline.",
-					"path": "./templates/testing-templates.md"
+					"title": "Templates for AI agents",
+					"description": "Find the template steps for running AI coding agents in Coder workspaces, from Coder Agents and Agent Relay to sandboxing and AI Gateway.",
+					"path": "./templates/ai-agents.md"
 				},
 				{
 					"title": "Troubleshoot templates",
 					"description": "Troubleshoot common Coder template problems, from failed builds to misconfigured workspaces.",
-					"path": "./templates/troubleshooting.md"
+					"path": "./templates/troubleshoot.md"
 				}
 			]
 		},
@@ -1354,6 +1443,12 @@
 							"title": "Data retention",
 							"description": "Configure retention policies that automatically purge old records from Coder database tables.",
 							"path": "./admin/setup/data-retention.md"
+						},
+						{
+							"title": "Quiet hours",
+							"description": "Set the default quiet hours for every user, and control whether users can set their own.",
+							"path": "./admin/setup/quiet-hours.md",
+							"state": ["premium"]
 						}
 					]
 				},
@@ -1543,40 +1638,6 @@
 							]
 						},
 						{
-							"title": "Dev Containers",
-							"description": "Configure dev container support in your templates using either Docker or Envbuilder.",
-							"path": "./admin/integrations/devcontainers/index.md",
-							"children": [
-								{
-									"title": "Configure a template for Dev Containers",
-									"description": "Configure a Coder template for native dev containers backed by Docker.",
-									"path": "./admin/integrations/devcontainers/integration.md"
-								},
-								{
-									"title": "Envbuilder",
-									"description": "Use Envbuilder to build dev containers from a repository without requiring Docker.",
-									"path": "./admin/integrations/devcontainers/envbuilder/index.md",
-									"children": [
-										{
-											"title": "Add an Envbuilder template",
-											"description": "Add an Envbuilder-compatible template so users can build dev containers from a repository.",
-											"path": "./admin/integrations/devcontainers/envbuilder/add-envbuilder.md"
-										},
-										{
-											"title": "Security and caching",
-											"description": "Configure Envbuilder registry authentication and layer caching for faster, secure builds.",
-											"path": "./admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md"
-										},
-										{
-											"title": "Releases and known issues",
-											"description": "Learn about Envbuilder's release channels and current known issues before you deploy it.",
-											"path": "./admin/integrations/devcontainers/envbuilder/envbuilder-releases-known-issues.md"
-										}
-									]
-								}
-							]
-						},
-						{
 							"title": "Coder Desktop",
 							"description": "Configure Coder Desktop on managed devices with mobile device management (MDM) or group policy.",
 							"path": "./admin/integrations/coder-desktop.md"
@@ -1712,11 +1773,6 @@
 							"description": "Track user and administrator actions across your Coder deployment with audit logs.",
 							"path": "./admin/security/audit-logs.md",
 							"state": ["premium"]
-						},
-						{
-							"title": "Secrets",
-							"description": "Learn the recommended ways to get secrets into your Coder workspaces securely.",
-							"path": "./admin/security/secrets.md"
 						},
 						{
 							"title": "Database encryption",

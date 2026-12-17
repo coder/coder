@@ -7,6 +7,7 @@ icon_path: ./images/icons/lock.svg
 <children></children>
 
 For other security tips, visit our guide to [security best practices](security-best-practices.md).
+To get secrets into workspaces, refer to [Secrets](../../templates/extend/auth/secrets.md) in the templates documentation.
 
 ## Security Advisories
 

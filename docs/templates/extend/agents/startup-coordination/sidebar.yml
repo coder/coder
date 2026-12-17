@@ -1,0 +1,9 @@
+title: Workspace startup coordination
+path: ./index.md
+children:
+  - title: Usage
+    path: ./usage.md
+  - title: Troubleshooting
+    path: ./troubleshoot.md
+  - title: Examples
+    path: ./example.md

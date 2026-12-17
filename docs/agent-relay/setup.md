@@ -248,7 +248,7 @@ Agent Relay hands a workspace to the provider as soon as its build succeeds, and
 Without an ordering rule, the agent can run commands while your startup scripts are still cloning repositories or installing tools.
 
 To make the worker wait, put the setup that sessions need in `coder_script` resources or modules.
-Then add a [`coder_script_order`](../templates/extending-templates/script-ordering.md) rule that runs the Agent Relay module after them:
+Then add a [`coder_script_order`](../templates/extend/agents/script-ordering.md) rule that runs the Agent Relay module after them:
 
 ```tf
 resource "coder_script" "setup" {
@@ -482,7 +482,7 @@ Keep these Coder settings in mind for relay templates:
   Without that item, the template's autostop schedule stops relay workspaces at the deadline, even in the middle of a session.
   Refer to [Keep attached workspaces running](#keep-attached-workspaces-running).
 - **Stopped workspaces**: Agent Relay doesn't delete stopped workspaces.
-  They remain until someone deletes them or [dormancy auto-deletion](../templates/managing-templates/schedule.md) removes them.
+  They remain until someone deletes them or [dormancy auto-deletion](../templates/manage/schedule.md) removes them.
 - **Quotas**: Relay builds count against the session owner's [quota](../admin/users/quotas.md).
   Refer to the template recommendations above.
 - **Deleted work**: Agent Relay deletes the workspace when the session ends.

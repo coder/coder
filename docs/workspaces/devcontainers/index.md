@@ -8,12 +8,12 @@ icon_path: ./images/icons/container.svg
 Coder's Dev Containers integration uses the [`@devcontainers/cli`](https://github.com/devcontainers/cli) and [Docker](https://www.docker.com) to seamlessly build and run these containers, with management in your dashboard.
 
 This guide covers the Dev Containers integration.
-For workspaces without Docker, administrators can configure [Envbuilder](../../admin/integrations/devcontainers/envbuilder/index.md) instead, which builds the workspace image itself from your dev container configuration.
+For workspaces without Docker, administrators can configure [Envbuilder](../../templates/extend/containers/devcontainers/envbuilder/index.md) instead, which builds the workspace image itself from your dev container configuration.
 
 > [!WARNING]
 > Envbuilder is in **maintenance mode** with no new features planned.
 >
-> The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../../admin/integrations/devcontainers/integration.md).
+> The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../../templates/extend/containers/devcontainers/integration.md).
 > To find the best approach for your deployment, ask in the [Coder Discord server](https://discord.gg/coder).
 
 <!-- Separate the alerts so they render as two blocks. -->
@@ -33,7 +33,7 @@ For workspaces without Docker, administrators can configure [Envbuilder](../../a
 Dev Containers integration is enabled by default.
 Your workspace needs Docker (via Docker-in-Docker or a mounted socket) and the devcontainers CLI.
 Most templates with Dev Containers support include both.
-See [Configure a template for dev containers](../../admin/integrations/devcontainers/integration.md) for setup details.
+For setup details, refer to [Configure a template for Dev Containers](../../templates/extend/containers/devcontainers/integration.md).
 
 ## Features
 
@@ -41,7 +41,7 @@ See [Configure a template for dev containers](../../admin/integrations/devcontai
 - Seamless container startup during workspace initialization
 - Change detection with outdated status indicator
 - On-demand container rebuild via dashboard button
-- Template-defined apps, scripts, and environment variables via Terraform (see [limitations](../../admin/integrations/devcontainers/integration.md#interaction-with-devcontainerjson-customizations))
+- Template-defined apps, scripts, and environment variables via Terraform (refer to [Interaction with devcontainer.json customizations](../../templates/extend/containers/devcontainers/integration.md#interaction-with-devcontainerjson-customizations))
 - Integrated IDE experience with VS Code
 - Direct SSH access to containers
 - Automatic port detection

@@ -3,8 +3,6 @@ path: ./index.md
 children:
   - title: Audit logs
     path: ./audit-logs.md
-  - title: Secrets
-    path: ./secrets.md
   - title: Database encryption
     path: ./database-encryption.md
   - title: Incident response

@@ -210,7 +210,7 @@ const TestHelpPopover: React.FC = () => {
 				<br />
 				<Link
 					size="sm"
-					href={docs("/templates/open-in-coder")}
+					href={docs("/templates/manage/open-in-coder")}
 					target="_blank"
 					rel="noreferrer"
 				>

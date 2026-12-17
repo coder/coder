@@ -1,7 +1,7 @@
 [
   {
     "source": "admin/templates/extending-templates/dynamic-parameters",
-    "destination": "templates/extending-templates/parameters"
+    "destination": "templates/extend/parameters"
   },
   {
     "source": "about/screenshots",
@@ -81,7 +81,7 @@
   },
   {
     "source": "templates/creating",
-    "destination": "templates/creating-templates"
+    "destination": "templates/create"
   },
   {
     "source": "start/coder-tour",
@@ -173,95 +173,95 @@
   },
   {
     "source": "templates/tutorial",
-    "destination": "templates/template-from-scratch"
+    "destination": "templates/write"
   },
   {
     "source": "templates/tour",
-    "destination": "templates/template-from-scratch"
+    "destination": "templates/write"
   },
   {
     "source": "templates/best-practices",
-    "destination": "templates/managing-templates"
+    "destination": "templates/manage"
   },
   {
     "source": "templates/dependencies",
-    "destination": "templates/managing-templates/dependencies"
+    "destination": "templates/manage/dependencies"
   },
   {
     "source": "templates/change-management",
-    "destination": "templates/managing-templates/change-management"
+    "destination": "templates/manage/change-management"
   },
   {
     "source": "templates/authentication",
-    "destination": "templates/extending-templates/provider-authentication"
+    "destination": "templates/extend/auth/provider-authentication"
   },
   {
     "source": "templates/resource-persistence",
-    "destination": "templates/extending-templates"
+    "destination": "templates/extend"
   },
   {
     "source": "templates/modules",
-    "destination": "templates/extending-templates/modules"
+    "destination": "templates/extend/modules"
   },
   {
     "source": "templates/customizing",
-    "destination": "templates/extending-templates"
+    "destination": "templates/extend"
   },
   {
     "source": "templates/agent-metadata",
-    "destination": "templates/extending-templates/agent-metadata"
+    "destination": "templates/extend/agents/agent-metadata"
   },
   {
     "source": "templates/resource-metadata",
-    "destination": "templates/extending-templates/resource-metadata"
+    "destination": "templates/extend/resources/resource-metadata"
   },
   {
     "source": "templates/resource-ordering",
-    "destination": "templates/extending-templates/resource-ordering"
+    "destination": "templates/extend/resources/resource-ordering"
   },
   {
     "source": "templates/parameters",
-    "destination": "templates/extending-templates/parameters"
+    "destination": "templates/extend/parameters"
   },
   {
     "source": "templates/variables",
-    "destination": "templates/extending-templates/variables"
+    "destination": "templates/extend/variables"
   },
   {
     "source": "templates/workspace-tags",
-    "destination": "templates/extending-templates/workspace-tags"
+    "destination": "templates/extend/workspace-tags"
   },
   {
     "source": "templates/configuration",
-    "destination": "templates/managing-templates"
+    "destination": "templates/manage"
   },
   {
     "source": "templates/general-settings",
-    "destination": "templates/managing-templates"
+    "destination": "templates/manage"
   },
   {
     "source": "templates/permissions",
-    "destination": "templates/template-permissions"
+    "destination": "templates/manage/permissions"
   },
   {
     "source": "templates/schedule",
-    "destination": "templates/managing-templates/schedule"
+    "destination": "templates/manage/schedule"
   },
   {
     "source": "templates/docker-in-workspaces",
-    "destination": "templates/extending-templates/docker-in-workspaces"
+    "destination": "templates/extend/containers/docker-in-workspaces"
   },
   {
     "source": "templates/dev-containers",
-    "destination": "admin/integrations/devcontainers"
+    "destination": "templates/extend/containers/devcontainers"
   },
   {
     "source": "templates/process-logging",
-    "destination": "templates/extending-templates/process-logging"
+    "destination": "templates/extend/agents/process-logging"
   },
   {
     "source": "templates/icons",
-    "destination": "templates/extending-templates/icons"
+    "destination": "templates/extend/resources/icons"
   },
   {
     "source": "ides",
@@ -301,7 +301,7 @@
   },
   {
     "source": "secrets",
-    "destination": "admin/security/secrets"
+    "destination": "templates/extend/auth/secrets"
   },
   {
     "source": "admin/auth",
@@ -317,7 +317,7 @@
   },
   {
     "source": "admin/rbac",
-    "destination": "templates/template-permissions"
+    "destination": "templates/manage/permissions"
   },
   {
     "source": "admin/configure",
@@ -365,7 +365,7 @@
   },
   {
     "source": "templates/docker-in-docker",
-    "destination": "templates/extending-templates/docker-in-workspaces"
+    "destination": "templates/extend/containers/docker-in-workspaces"
   },
   {
     "source": "admin/app-logs",
@@ -481,19 +481,19 @@
   },
   {
     "source": "admin/templates/managing-templates/devcontainers",
-    "destination": "admin/integrations/devcontainers"
+    "destination": "templates/extend/containers/devcontainers"
   },
   {
     "source": "admin/templates/managing-templates/devcontainers/add-devcontainer",
-    "destination": "admin/integrations/devcontainers/envbuilder/add-envbuilder"
+    "destination": "templates/extend/containers/devcontainers/envbuilder/add-envbuilder"
   },
   {
     "source": "admin/templates/managing-templates/devcontainers/devcontainer-security-caching",
-    "destination": "admin/integrations/devcontainers/envbuilder/envbuilder-security-caching"
+    "destination": "templates/extend/containers/devcontainers/envbuilder/envbuilder-security-caching"
   },
   {
     "source": "admin/templates/managing-templates/devcontainers/devcontainer-releases-known-issues",
-    "destination": "admin/integrations/devcontainers/envbuilder/envbuilder-releases-known-issues"
+    "destination": "templates/extend/containers/devcontainers/envbuilder/envbuilder-releases-known-issues"
   },
   {
     "source": "ai-coder/agent-boundary",
@@ -1543,11 +1543,167 @@
   },
   {
     "source": "tutorials/template-from-scratch",
-    "destination": "templates/template-from-scratch"
+    "destination": "templates/write"
   },
   {
     "source": "tutorials/testing-templates",
-    "destination": "templates/testing-templates"
+    "destination": "templates/manage/change-management#test-templates-in-ci"
+  },
+  {
+    "source": "admin/templates/extending-templates/environment-variables",
+    "destination": "templates/extend/agents/environment-variables"
+  },
+  {
+    "source": "admin/templates/extending-templates/agent-metadata",
+    "destination": "templates/extend/agents/agent-metadata"
+  },
+  {
+    "source": "admin/templates/extending-templates/script-ordering",
+    "destination": "templates/extend/agents/script-ordering"
+  },
+  {
+    "source": "admin/templates/extending-templates/resource-monitoring",
+    "destination": "templates/extend/agents/resource-monitoring"
+  },
+  {
+    "source": "admin/templates/extending-templates/process-priority",
+    "destination": "templates/extend/agents/process-priority"
+  },
+  {
+    "source": "admin/templates/extending-templates/process-logging",
+    "destination": "templates/extend/agents/process-logging"
+  },
+  {
+    "source": "admin/templates/startup-coordination",
+    "destination": "templates/extend/agents/startup-coordination"
+  },
+  {
+    "source": "admin/templates/startup-coordination/usage",
+    "destination": "templates/extend/agents/startup-coordination/usage"
+  },
+  {
+    "source": "admin/templates/startup-coordination/troubleshooting",
+    "destination": "templates/extend/agents/startup-coordination/troubleshoot"
+  },
+  {
+    "source": "admin/templates/startup-coordination/example",
+    "destination": "templates/extend/agents/startup-coordination/example"
+  },
+  {
+    "source": "admin/templates/extending-templates/web-ides",
+    "destination": "templates/extend/apps/web-ides"
+  },
+  {
+    "source": "admin/templates/extending-templates/jetbrains-preinstall",
+    "destination": "templates/extend/apps/jetbrains-preinstall"
+  },
+  {
+    "source": "admin/templates/extending-templates/remote-desktops",
+    "destination": "templates/extend/apps/remote-desktops"
+  },
+  {
+    "source": "admin/templates/extending-templates/resource-metadata",
+    "destination": "templates/extend/resources/resource-metadata"
+  },
+  {
+    "source": "admin/templates/extending-templates/resource-persistence",
+    "destination": "templates/extend/resources/resource-persistence"
+  },
+  {
+    "source": "admin/templates/extending-templates/resource-ordering",
+    "destination": "templates/extend/resources/resource-ordering"
+  },
+  {
+    "source": "admin/templates/extending-templates/icons",
+    "destination": "templates/extend/resources/icons"
+  },
+  {
+    "source": "admin/templates/extending-templates/provider-authentication",
+    "destination": "templates/extend/auth/provider-authentication"
+  },
+  {
+    "source": "admin/templates/extending-templates/docker-in-workspaces",
+    "destination": "templates/extend/containers/docker-in-workspaces"
+  },
+  {
+    "source": "admin/templates/template-permissions",
+    "destination": "templates/manage/permissions"
+  },
+  {
+    "source": "admin/templates/open-in-coder",
+    "destination": "templates/manage/open-in-coder"
+  },
+  {
+    "source": "admin/templates/extending-templates/external-auth",
+    "destination": "templates/extend/auth/external-auth"
+  },
+  {
+    "source": "admin/templates/extending-templates/jetbrains-airgapped",
+    "destination": "install/prepare/jetbrains-airgapped"
+  },
+  {
+    "source": "admin/templates/extending-templates/devcontainers",
+    "destination": "templates/extend/containers/devcontainers"
+  },
+  {
+    "source": "admin/templates/managing-templates/envbuilder",
+    "destination": "templates/extend/containers/devcontainers/envbuilder"
+  },
+  {
+    "source": "admin/templates/testing-templates",
+    "destination": "templates/manage/change-management#test-templates-in-ci"
+  },
+  {
+    "source": "admin/templates/extending-templates/agents/startup-coordination/troubleshooting",
+    "destination": "templates/extend/agents/startup-coordination/troubleshoot"
+  },
+  {
+    "source": "admin/templates/extending-templates",
+    "destination": "templates/extend"
+  },
+  {
+    "source": "admin/templates/extending-templates/parameters/troubleshooting",
+    "destination": "templates/extend/parameters/troubleshoot"
+  },
+  {
+    "source": "admin/templates/managing-templates",
+    "destination": "templates/manage"
+  },
+  {
+    "source": "admin/templates/managing-templates/template-permissions",
+    "destination": "templates/manage/permissions"
+  },
+  {
+    "source": "admin/templates/creating-templates",
+    "destination": "templates/create"
+  },
+  {
+    "source": "admin/templates/troubleshooting",
+    "destination": "templates/troubleshoot"
+  },
+  {
+    "source": "admin/templates/extending-templates/sandbox-agents",
+    "destination": "ai-governance/control/sandbox-agents"
+  },
+  {
+    "source": "admin/templates/extending-templates/*",
+    "destination": "templates/extend/*"
+  },
+  {
+    "source": "admin/templates/managing-templates/speed-up-templates",
+    "destination": "templates/manage/speed-up"
+  },
+  {
+    "source": "admin/templates/managing-templates/*",
+    "destination": "templates/manage/*"
+  },
+  {
+    "source": "admin/templates/template-from-scratch",
+    "destination": "templates/write"
+  },
+  {
+    "source": "admin/templates/starter-templates",
+    "destination": "templates/starters"
   },
   {
     "source": "admin/templates/*",
@@ -1571,7 +1727,7 @@
   },
   {
     "source": "tutorials/best-practices/speed-up-templates",
-    "destination": "templates/managing-templates/speed-up-templates"
+    "destination": "templates/manage/speed-up"
   },
   {
     "source": "tutorials/cloning-git-repositories",
@@ -1827,7 +1983,7 @@
   },
   {
     "source": "workspaces/speed-up-templates",
-    "destination": "templates/managing-templates/speed-up-templates"
+    "destination": "templates/manage/speed-up"
   },
   {
     "source": "workspaces/workspace-access/claude-desktop",
@@ -1980,5 +2136,185 @@
   {
     "source": "templates/extending-templates/sandbox-agents",
     "destination": "ai-governance/control/sandbox-agents"
+  },
+  {
+    "source": "templates/extending-templates/environment-variables",
+    "destination": "templates/extend/agents/environment-variables"
+  },
+  {
+    "source": "templates/extending-templates/agent-metadata",
+    "destination": "templates/extend/agents/agent-metadata"
+  },
+  {
+    "source": "templates/extending-templates/script-ordering",
+    "destination": "templates/extend/agents/script-ordering"
+  },
+  {
+    "source": "templates/extending-templates/resource-monitoring",
+    "destination": "templates/extend/agents/resource-monitoring"
+  },
+  {
+    "source": "templates/extending-templates/process-priority",
+    "destination": "templates/extend/agents/process-priority"
+  },
+  {
+    "source": "templates/extending-templates/process-logging",
+    "destination": "templates/extend/agents/process-logging"
+  },
+  {
+    "source": "templates/startup-coordination",
+    "destination": "templates/extend/agents/startup-coordination"
+  },
+  {
+    "source": "templates/startup-coordination/usage",
+    "destination": "templates/extend/agents/startup-coordination/usage"
+  },
+  {
+    "source": "templates/startup-coordination/troubleshooting",
+    "destination": "templates/extend/agents/startup-coordination/troubleshoot"
+  },
+  {
+    "source": "templates/startup-coordination/example",
+    "destination": "templates/extend/agents/startup-coordination/example"
+  },
+  {
+    "source": "templates/extending-templates/web-ides",
+    "destination": "templates/extend/apps/web-ides"
+  },
+  {
+    "source": "templates/extending-templates/jetbrains-preinstall",
+    "destination": "templates/extend/apps/jetbrains-preinstall"
+  },
+  {
+    "source": "templates/extending-templates/remote-desktops",
+    "destination": "templates/extend/apps/remote-desktops"
+  },
+  {
+    "source": "templates/extending-templates/resource-metadata",
+    "destination": "templates/extend/resources/resource-metadata"
+  },
+  {
+    "source": "templates/extending-templates/resource-persistence",
+    "destination": "templates/extend/resources/resource-persistence"
+  },
+  {
+    "source": "templates/extending-templates/resource-ordering",
+    "destination": "templates/extend/resources/resource-ordering"
+  },
+  {
+    "source": "templates/extending-templates/icons",
+    "destination": "templates/extend/resources/icons"
+  },
+  {
+    "source": "templates/extending-templates/provider-authentication",
+    "destination": "templates/extend/auth/provider-authentication"
+  },
+  {
+    "source": "templates/extending-templates/docker-in-workspaces",
+    "destination": "templates/extend/containers/docker-in-workspaces"
+  },
+  {
+    "source": "templates/template-permissions",
+    "destination": "templates/manage/permissions"
+  },
+  {
+    "source": "templates/open-in-coder",
+    "destination": "templates/manage/open-in-coder"
+  },
+  {
+    "source": "templates/extending-templates/external-auth",
+    "destination": "templates/extend/auth/external-auth"
+  },
+  {
+    "source": "admin/integrations/devcontainers",
+    "destination": "templates/extend/containers/devcontainers"
+  },
+  {
+    "source": "admin/integrations/devcontainers/integration",
+    "destination": "templates/extend/containers/devcontainers/integration"
+  },
+  {
+    "source": "admin/integrations/devcontainers/envbuilder",
+    "destination": "templates/extend/containers/devcontainers/envbuilder"
+  },
+  {
+    "source": "admin/integrations/devcontainers/envbuilder/add-envbuilder",
+    "destination": "templates/extend/containers/devcontainers/envbuilder/add-envbuilder"
+  },
+  {
+    "source": "admin/integrations/devcontainers/envbuilder/envbuilder-security-caching",
+    "destination": "templates/extend/containers/devcontainers/envbuilder/envbuilder-security-caching"
+  },
+  {
+    "source": "admin/integrations/devcontainers/envbuilder/envbuilder-releases-known-issues",
+    "destination": "templates/extend/containers/devcontainers/envbuilder/envbuilder-releases-known-issues"
+  },
+  {
+    "source": "admin/security/secrets",
+    "destination": "templates/extend/auth/secrets"
+  },
+  {
+    "source": "templates/extending-templates/jetbrains-airgapped",
+    "destination": "install/prepare/jetbrains-airgapped"
+  },
+  {
+    "source": "templates/extending-templates/devcontainers",
+    "destination": "templates/extend/containers/devcontainers"
+  },
+  {
+    "source": "templates/managing-templates/envbuilder",
+    "destination": "templates/extend/containers/devcontainers/envbuilder"
+  },
+  {
+    "source": "templates/testing-templates",
+    "destination": "templates/manage/change-management#test-templates-in-ci"
+  },
+  {
+    "source": "templates/extending-templates/agents/startup-coordination/troubleshooting",
+    "destination": "templates/extend/agents/startup-coordination/troubleshoot"
+  },
+  {
+    "source": "templates/extending-templates",
+    "destination": "templates/extend"
+  },
+  {
+    "source": "templates/extending-templates/parameters/troubleshooting",
+    "destination": "templates/extend/parameters/troubleshoot"
+  },
+  {
+    "source": "templates/extending-templates/*",
+    "destination": "templates/extend/*"
+  },
+  {
+    "source": "templates/managing-templates",
+    "destination": "templates/manage"
+  },
+  {
+    "source": "templates/managing-templates/template-permissions",
+    "destination": "templates/manage/permissions"
+  },
+  {
+    "source": "templates/managing-templates/speed-up-templates",
+    "destination": "templates/manage/speed-up"
+  },
+  {
+    "source": "templates/managing-templates/*",
+    "destination": "templates/manage/*"
+  },
+  {
+    "source": "templates/creating-templates",
+    "destination": "templates/create"
+  },
+  {
+    "source": "templates/troubleshooting",
+    "destination": "templates/troubleshoot"
+  },
+  {
+    "source": "templates/template-from-scratch",
+    "destination": "templates/write"
+  },
+  {
+    "source": "templates/starter-templates",
+    "destination": "templates/starters"
   }
 ]

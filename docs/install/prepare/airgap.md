@@ -277,7 +277,7 @@ For complete instructions to set up the mirror, refer to [Mirror the Coder Regis
 To use Coder modules in offline installations, you can either:
 
 - [Mirror the Coder Registry with JFrog Artifactory](./registry-mirror.md) (recommended)
-- [Manually publish modules to Artifactory or use a private git repository](../../templates/extending-templates/modules.md#offline-installations)
+- [Manually publish modules to Artifactory or use a private git repository](../../templates/extend/modules.md#offline-installations)
 
 ## Firewall exceptions
 
@@ -300,7 +300,7 @@ The hosts or nodes that run workspaces also need access to the registry that hos
 
 ## JetBrains IDEs
 
-Gateway, JetBrains' remote development product that works with Coder, [has documented offline deployment steps.](../../templates/extending-templates/jetbrains-airgapped.md)
+Gateway, JetBrains' remote development product that works with Coder, [has documented offline deployment steps.](jetbrains-airgapped.md)
 
 ## Microsoft VS Code Remote - SSH
 
@@ -312,5 +312,5 @@ Installation of the [Visual Studio Code Remote - SSH extension](https://code.vis
 
 ## Next steps
 
-- [Create your first template](../../templates/template-from-scratch.md)
+- [Create your first template](../../templates/write.md)
 - [Control plane configuration](../../admin/setup/index.md)

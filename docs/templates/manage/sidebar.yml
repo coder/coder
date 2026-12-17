@@ -1,0 +1,25 @@
+title: Manage templates
+path: ./index.md
+children:
+  - title: Template settings
+    path: ./settings.md
+  - title: Template versions
+    path: ./versions.md
+  - title: Permissions
+    path: ./permissions.md
+  - title: Workspace scheduling
+    path: ./schedule.md
+  - title: Manage templates as code
+    path: ./change-management.md
+  - title: Image management
+    path: ./image-management.md
+  - title: Speed up templates and workspaces
+    path: ./speed-up.md
+  - title: Security updates
+    path: ./roll-out-security-updates.md
+  - title: Template dependencies
+    path: ./dependencies.md
+  - title: Open in Coder
+    path: ./open-in-coder.md
+  - title: External workspaces
+    path: ./external-workspaces.md

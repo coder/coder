@@ -105,7 +105,7 @@ const ErrorScriptAlert: React.FC = () => {
 			<Link
 				title="startup script has exited with an error"
 				href={docs(
-					"/templates/troubleshooting#startup-script-exited-with-an-error",
+					"/templates/troubleshoot#startup-script-exited-with-an-error",
 				)}
 				target="_blank"
 				rel="noreferrer"
@@ -116,7 +116,7 @@ const ErrorScriptAlert: React.FC = () => {
 			, we recommend reloading this session and{" "}
 			<Link
 				title=" debugging the startup script"
-				href={docs("/templates/troubleshooting#startup-script-issues")}
+				href={docs("/templates/troubleshoot#startup-script-issues")}
 				target="_blank"
 				rel="noreferrer"
 			>
@@ -125,9 +125,7 @@ const ErrorScriptAlert: React.FC = () => {
 			because{" "}
 			<Link
 				title="your workspace may be incomplete."
-				href={docs(
-					"/templates/troubleshooting#your-workspace-may-be-incomplete",
-				)}
+				href={docs("/templates/troubleshoot#your-workspace-may-be-incomplete")}
 				target="_blank"
 				rel="noreferrer"
 			>
@@ -148,9 +146,7 @@ const LoadingScriptsAlert: React.FC = () => {
 			but{" "}
 			<Link
 				title="your workspace may be incomplete."
-				href={docs(
-					"/templates/troubleshooting#your-workspace-may-be-incomplete",
-				)}
+				href={docs("/templates/troubleshoot#your-workspace-may-be-incomplete")}
 				target="_blank"
 				rel="noreferrer"
 			>

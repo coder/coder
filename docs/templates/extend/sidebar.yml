@@ -1,0 +1,17 @@
+title: Extend templates
+path: ./index.md
+children:
+  - folder: agents
+  - folder: parameters
+  - title: Terraform template-wide variables
+    path: ./variables.md
+  - folder: apps
+  - folder: resources
+  - folder: auth
+  - folder: containers
+  - title: Workspace tags
+    path: ./workspace-tags.md
+  - title: Reuse template code
+    path: ./modules.md
+  - title: Prebuilt workspaces
+    path: ./prebuilt-workspaces.md

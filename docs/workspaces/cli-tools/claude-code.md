@@ -114,7 +114,7 @@ Then check that Claude Code uses the token:
 A user secret overrides an environment variable with the same name that the template sets.
 
 <a id="set-the-token-in-a-template"></a>
-To give every user of a template access without personal subscriptions, ask your template administrator to [set up organization credentials](../../templates/extending-templates/modules.md#authenticate-claude-code-for-every-user).
+To give every user of a template access without personal subscriptions, ask your template administrator to [set up organization credentials](../../templates/extend/modules.md#authenticate-claude-code-for-every-user).
 
 ## Sign in interactively
 
@@ -191,7 +191,7 @@ The plugin works with Claude Code only, version 2.1.287 or later.
 1. Start a new Claude Code session, or run `/reload-plugins` in the current one.
 
 Visit the [plugin's README](https://github.com/coder/skills/tree/main/plugins/coder-workspace-status) for everything it shows and the data it reads.
-To install the plugin in every workspace a template creates, ask your template administrator to [install it from a script](../../templates/extending-templates/modules.md#install-the-claude-code-workspace-status-plugin).
+To install the plugin in every workspace a template creates, ask your template administrator to [install it from a script](../../templates/extend/modules.md#install-the-claude-code-workspace-status-plugin).
 
 ## Troubleshooting
 

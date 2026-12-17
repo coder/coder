@@ -152,4 +152,4 @@ Gateway installs the IDE in the workspace under `~/.cache/JetBrains/RemoteDev/di
 
 ## Use an existing JetBrains installation in the workspace
 
-To make the IDE start faster on first connection, ask your template administrator to [pre-install the JetBrains IDE backend](../../../../templates/extending-templates/jetbrains-preinstall.md) in your template.
+To make the IDE start faster on first connection, ask your template administrator to [pre-install the JetBrains IDE backend](../../../../templates/extend/apps/jetbrains-preinstall.md) in your template.

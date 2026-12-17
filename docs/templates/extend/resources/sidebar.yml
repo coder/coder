@@ -1,0 +1,11 @@
+title: Resources
+path: ./index.md
+children:
+  - title: Resource metadata
+    path: ./resource-metadata.md
+  - title: Resource persistence
+    path: ./resource-persistence.md
+  - title: UI resource ordering
+    path: ./resource-ordering.md
+  - title: Icons
+    path: ./icons.md

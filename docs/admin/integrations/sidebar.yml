@@ -20,7 +20,6 @@ children:
   - title: HashiCorp Vault
     path: ./vault.md
   - folder: oauth2-provider
-  - folder: devcontainers
   - title: Coder Desktop
     path: ./coder-desktop.md
   - title: Nix(OS)

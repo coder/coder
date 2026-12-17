@@ -8,7 +8,7 @@ It's built on VS Code, so it connects to your workspace with the Coder extension
 
 <a id="template-configuration"></a>
 
-If your team uses Antigravity regularly, ask your template administrator to add the [Antigravity module](https://registry.coder.com/modules/coder/antigravity) to your template, as shown in [Desktop IDE buttons](../../../../templates/extending-templates/web-ides.md#desktop-ide-buttons).
+If your team uses Antigravity regularly, ask your template administrator to add the [Antigravity module](https://registry.coder.com/modules/coder/antigravity) to your template, as shown in [Desktop IDE buttons](../../../../templates/extend/apps/web-ides.md#desktop-ide-buttons).
 
 ## Install Antigravity
 

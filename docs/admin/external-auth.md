@@ -61,25 +61,12 @@ The override is intended to be used when the access URL is internal and either:
 
 Ultimately, the user must end up on the same domain they were on when the authentication flow was initiated.
 
-### Add an authentication button to the workspace template
+<a id="add-an-authentication-button-to-the-workspace-template"></a>
 
-Add the following code to any template to add a button to the workspace setup page which will allow you to authenticate with your provider:
+### Use a provider in a template
 
-```tf
-data "coder_external_auth" "<github|gitlab|azure-devops|bitbucket-cloud|bitbucket-server|other>" {
-    id = "<USER_DEFINED_ID>"
-}
-
-# GitHub Example (CODER_EXTERNAL_AUTH_0_ID="primary-github")
-# makes a GitHub authentication token available at data.coder_external_auth.github.access_token
-data "coder_external_auth" "github" {
-   id = "primary-github"
-}
-
-```
-
-Inside your Terraform code, you now have access to authentication variables.
-Reference the documentation for your chosen provider for more information on how to supply it with a token.
+To let users authenticate with a provider when they create a workspace, declare the provider in the template with the `coder_external_auth` data source and the provider's ID.
+For examples, optional providers, and how to use the token in the workspace, refer to [External authentication](../templates/extend/auth/external-auth.md) in the templates documentation.
 
 ### Workspace CLI
 
@@ -104,16 +91,8 @@ When using SSH URLs (like `git@github.com:organization/repo.git`), Coder uses SS
 For Git operations over HTTPS, Coder automatically injects an external auth provider token.
 This works through Git's `GIT_ASKPASS` mechanism, which Coder configures in each workspace.
 
-`GIT_ASKPASS` tells Coder which Git host the operation is for, but never which provider to use.
-Coder resolves the provider in two steps:
-
-1. Coder considers only the providers the workspace's template declares with `data "coder_external_auth"`, and selects the one whose `CODER_EXTERNAL_AUTH_<N>_REGEX` matches the host.
-1. If every declared provider is configured and none match the host, Coder matches the host against all deployment providers.
-
-   This includes the case where the template declares no providers at all.
-   This fallback keeps hosts that the template never declares, such as an unrelated Git server, reachable from the workspace.
-
-Because the first step is scoped to the template, two workspaces built from different templates receive their own template's token for the same Git host, regardless of the order the providers appear in the deployment configuration.
+When several providers serve the same Git host, the providers that the workspace's template declares decide which token Git receives.
+For the rules, refer to [Token selection for Git](../templates/extend/auth/external-auth.md#token-selection-for-git).
 
 To use OAuth tokens for Git authentication over HTTPS:
 
@@ -399,7 +378,7 @@ CODER_EXTERNAL_AUTH_1_VALIDATE_URL="https://github.example.com/api/v3/user"
 
 ### When Coder can't resolve a single provider
 
-When several providers serve the same Git host, HTTPS Git operations resolve the provider from the workspace template's declared providers, as described in [OAuth (external auth)](#oauth-external-auth).
+When several providers serve the same Git host, HTTPS Git operations resolve the provider from the workspace template's declared providers, as described in [Token selection for Git](../templates/extend/auth/external-auth.md#token-selection-for-git).
 Coder stops in two cases rather than pick a provider the template didn't ask for.
 In both, the request fails and `coder gitaskpass` prints a warning and falls back to Git's own credential behavior, so the Git operation prompts for credentials or fails instead of using an unexpected token.
 

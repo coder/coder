@@ -74,30 +74,8 @@ If your app name, agent name, workspace name and username exceed 63 characters i
 
 ### From a coder_app resource
 
-One way to port forward is to configure a `coder_app` resource in the workspace's template.
-This approach shows a visual application icon in the dashboard.
-See the following `coder_app` example for a Node React app and note the `subdomain` and `share` settings:
-
-```tf
-# node app
-resource "coder_app" "node-react-app" {
-  agent_id  = coder_agent.dev.id
-  slug      = "node-react-app"
-  icon      = "https://upload.wikimedia.org/wikipedia/commons/a/a7/React-icon.svg"
-  url       = "http://localhost:3000"
-  subdomain = true
-  share     = "authenticated"
-
-  healthcheck {
-    url       = "http://localhost:3000/healthz"
-    interval  = 10
-    threshold = 30
-  }
-
-}
-```
-
-Valid `share` values include `owner` - private to the user, `authenticated` - accessible by any user authenticated to the Coder deployment, and `public` - accessible by users outside of the Coder deployment.
+Template authors can add a forwarded port to the workspace page as an app with a `coder_app` resource.
+For an example and the sharing options, refer to [Expose an app with coder_app](../../templates/extend/apps/index.md#expose-an-app-with-coder_app).
 
 ![Port forwarding from an app in the UI](../../images/networking/portforwarddashboard.png)
 
@@ -137,11 +115,9 @@ The `share` attribute on `coder_app` resource uses a different method of authent
 > Configuring port sharing level is a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-Premium-licensed template admins can control the maximum port sharing level for workspaces under a given template in the template settings.
-By default, the maximum sharing level is set to `Owner`, meaning port sharing is disabled for end-users.
-OSS deployments allow all workspaces to share ports at all levels, including `organization`.
-
-![Max port sharing level in the UI](../../images/networking/portsharingmax.png)
+Template admins set the maximum port sharing level for the workspaces of each template.
+Deployments without a Premium license allow sharing at every level.
+For the levels and the steps, refer to [Set the maximum port sharing level](../../templates/extend/apps/index.md#set-the-maximum-port-sharing-level).
 
 <a id="configuring-port-protocol"></a>
 
@@ -208,7 +184,7 @@ It has two values:
 - `Passthru`: Coder bypasses its built-in CORS protection and passes the application's own CORS headers through to the browser.
 
 Passthru reduces protection against cross-origin requests, so only use it for applications that handle CORS correctly.
-For more about managing template settings, refer to [Managing templates](../../templates/managing-templates/index.md).
+To change the setting, refer to [Set the CORS behavior](../../templates/extend/apps/index.md#set-the-cors-behavior).
 
 #### Allowed by default
 

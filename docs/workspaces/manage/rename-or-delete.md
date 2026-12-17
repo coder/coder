@@ -10,7 +10,7 @@ Rename a workspace to give it a clearer name, or delete it when you no longer ne
 Renaming is off by default.
 A template administrator turns it on per template after checking that a rename won't destroy any resources.
 If the template doesn't allow renames, the **Name** field in the workspace settings is disabled.
-To ask for it, point your template administrator to [Workspace renaming](../../templates/managing-templates/index.md#workspace-renaming).
+To ask for it, point your template administrator to [Workspace renaming](../../templates/manage/index.md#workspace-renaming).
 
 The new name must follow the [workspace name rules](./create.md#workspace-name-rules-and-restrictions).
 

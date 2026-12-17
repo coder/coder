@@ -88,7 +88,7 @@ const TemplateFilesPage: React.FC = () => {
 						</Button>
 						<Button asChild size="sm" variant="outline">
 							<a
-								href={docs("/templates/creating-templates")}
+								href={docs("/templates/create")}
 								target="_blank"
 								rel="noopener noreferrer"
 								className="flex items-center"

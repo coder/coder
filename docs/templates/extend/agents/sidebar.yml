@@ -1,0 +1,16 @@
+title: Agents and startup
+path: ./index.md
+children:
+  - title: Environment variables
+    path: ./environment-variables.md
+  - title: Agent metadata
+    path: ./agent-metadata.md
+  - title: Script ordering
+    path: ./script-ordering.md
+  - folder: startup-coordination
+  - title: Resource monitoring
+    path: ./resource-monitoring.md
+  - title: Improve agent resiliency
+    path: ./process-priority.md
+  - title: Workspace process logging
+    path: ./process-logging.md

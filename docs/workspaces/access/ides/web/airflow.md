@@ -7,7 +7,7 @@ Use the web interface of [Apache Airflow](https://airflow.apache.org/) to build 
 When your template includes it, Airflow appears as a button on the workspace page.
 To open it, select its button.
 
-If your workspace page has no Airflow button, ask your template administrator to add it by following [Airflow](../../../../templates/extending-templates/web-ides.md#airflow).
+If your workspace page has no Airflow button, ask your template administrator to add it by following [Airflow](../../../../templates/extend/apps/web-ides.md#airflow).
 
 ![Airflow in Coder](../../../../images/airflow-port-forward.png)
 

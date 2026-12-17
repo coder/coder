@@ -241,7 +241,7 @@ export const WorkspaceParametersPageView: React.FC<
 								These are the settings used by your template. Immutable
 								parameters cannot be modified once the workspace is created.
 								<Link
-									href={docs("/templates/extending-templates/parameters")}
+									href={docs("/templates/extend/parameters")}
 									target="_blank"
 									rel="noreferrer"
 								>

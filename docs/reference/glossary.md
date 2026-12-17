@@ -78,7 +78,7 @@ Refer to [Audit logs](../admin/security/audit-logs.md).
 ### Autostop requirement
 
 A template or deployment setting that forcibly stops workspaces on a recurring cadence, for example to apply updates.
-Refer to [Workspace scheduling](../templates/managing-templates/schedule.md).
+Refer to [Workspace scheduling](../templates/manage/schedule.md).
 
 ## B
 
@@ -98,7 +98,7 @@ A Coder workspace is a cloud development environment (CDE).
 ### Change management
 
 The GitOps flow that stores templates in Git and pushes them through continuous integration and continuous delivery (CI/CD) with `coder templates push`.
-Refer to [Change management](../templates/managing-templates/change-management.md).
+Refer to [Change management](../templates/manage/change-management.md).
 
 ### code-server
 
@@ -180,7 +180,7 @@ Refer to the [`coder_script` resource](https://registry.terraform.io/providers/c
 ### `coder_script_order`
 
 The Terraform data source that declares dependencies between startup or shutdown scripts within one workspace agent or dev container sub-agent.
-Refer to [Order startup and shutdown scripts](../templates/extending-templates/script-ordering.md).
+Refer to [Order startup and shutdown scripts](../templates/extend/agents/script-ordering.md).
 
 ### `coderd`
 
@@ -256,19 +256,19 @@ Refer to [Networking](../admin/networking/index.md).
 
 An environment that conforms to the [Development Container Specification](https://containers.dev/) and is defined by a `devcontainer.json` file.
 `Dev Containers` is the Coder feature that runs dev containers inside a workspace.
-Refer to [Dev containers](../templates/extending-templates/devcontainers.md).
+Refer to [Dev containers](../templates/extend/containers/devcontainers/index.md).
 
 ### `display_apps`
 
 A field on `coder_agent` that toggles the built-in agent apps, such as `vscode`, `vscode_insiders`, `web_terminal`, `ssh_helper`, and `port_forwarding_helper`.
 The enabled apps appear as buttons in the row on the workspace page.
-Refer to [Web IDEs](../templates/extending-templates/web-ides.md).
+Refer to [Web IDEs](../templates/extend/apps/web-ides.md).
 
 ### Dormancy
 
 Automatic cleanup of workspaces that stay inactive past a threshold, up to and including deletion.
 This is a Premium feature.
-Refer to [Workspace scheduling](../templates/managing-templates/schedule.md).
+Refer to [Workspace scheduling](../templates/manage/schedule.md).
 
 ### Dotfiles
 
@@ -286,16 +286,16 @@ Refer to [Parameters](#parameters).
 > [!WARNING]
 > Envbuilder is in **maintenance mode** with no new features planned.
 >
-> The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../admin/integrations/devcontainers/integration.md).
+> The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../templates/extend/containers/devcontainers/integration.md).
 > To find the best approach for your deployment, ask in the [Coder Discord server](https://discord.gg/coder).
 
 The Coder-built tool that constructs a workspace image from a `devcontainer.json` file without requiring Docker inside the workspace.
-Refer to [Envbuilder](../admin/integrations/devcontainers/envbuilder/index.md) and the [`envbuilder` repository](https://github.com/coder/envbuilder).
+Refer to [Envbuilder](../templates/extend/containers/devcontainers/envbuilder/index.md) and the [`envbuilder` repository](https://github.com/coder/envbuilder).
 
 ### Ephemeral resource
 
 A resource that is destroyed when the workspace stops and recreated on the next start.
-Refer to [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Refer to [Resource persistence](../templates/extend/resources/resource-persistence.md).
 
 ### External authentication
 
@@ -311,7 +311,7 @@ Refer to [External provisioners](../install/operate/provisioners/index.md).
 
 A workspace that runs on infrastructure Coder did not provision, connected to Coder through an agent.
 This is a Premium feature in early access.
-Refer to [External workspaces](../templates/managing-templates/external-workspaces.md).
+Refer to [External workspaces](../templates/manage/external-workspaces.md).
 
 ## F
 
@@ -378,7 +378,7 @@ Refer to [MCP server](../mcp-server.md).
 
 A reusable Terraform building block that a template composes in.
 Coder publishes modules in the [Coder Registry](https://registry.coder.com/).
-Refer to [Modules](../templates/extending-templates/modules.md).
+Refer to [Modules](../templates/extend/modules.md).
 
 ## O
 
@@ -416,7 +416,7 @@ Refer to [Groups and roles](../admin/users/groups-roles.md).
 
 Template inputs that a user sets when they create or update a workspace, with conditional visibility, identity-aware values, and validation.
 Previously, the conditional and identity-aware capabilities were called dynamic parameters.
-Refer to [Parameters](../templates/extending-templates/parameters/index.md).
+Refer to [Parameters](../templates/extend/parameters/index.md).
 
 ### Peripheral resource
 
@@ -425,7 +425,7 @@ A supporting resource, such as a disk or network object, that a computational re
 ### Persistent resource
 
 A resource that stays provisioned when the workspace stops, so its state survives a restart.
-Refer to [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Refer to [Resource persistence](../templates/extend/resources/resource-persistence.md).
 
 ### Personal access token
 
@@ -441,7 +441,7 @@ Refer to [Port forwarding](../workspaces/access/port-forwarding.md).
 
 A pool of workspaces provisioned ahead of time and ready to claim, which cuts the time to first launch.
 This is a Premium feature.
-Refer to [Prebuilt workspaces](../templates/extending-templates/prebuilt-workspaces.md).
+Refer to [Prebuilt workspaces](../templates/extend/prebuilt-workspaces.md).
 
 ### Premium
 
@@ -496,7 +496,7 @@ Refer to [Releases](./releases.md).
 ### Resource
 
 Any Terraform resource created by a template build, whether or not it runs a workspace agent.
-Refer to [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Refer to [Resource persistence](../templates/extend/resources/resource-persistence.md).
 
 ### Resource quota
 
@@ -541,7 +541,7 @@ Refer to [OIDC authentication](../admin/users/oidc-auth/index.md).
 ### Starter template
 
 A curated example template that ships with Coder for a common platform, such as Docker, Kubernetes, AWS, GCP, or Azure.
-Refer to [Create templates](../templates/creating-templates.md).
+Refer to [Create templates](../templates/create.md).
 
 ### STUN
 
@@ -560,7 +560,7 @@ Refer to [Coder Agents architecture](../coder-agents/architecture.md).
 The nested workspace agent that Coder runs for a dev container inside a parent workspace, so you can connect to the dev container directly.
 This is a Coder term, not part of the Development Container Specification.
 Not to be confused with a [Coder Agents sub-agent](#sub-agent-coder-agents).
-Refer to [Dev containers](../admin/integrations/devcontainers/integration.md).
+Refer to [Dev containers](../templates/extend/containers/devcontainers/integration.md).
 
 ### Subdomain apps
 
@@ -596,7 +596,7 @@ Refer to [Templates](../templates/index.md).
 ### Template hardening
 
 Terraform patterns, such as `prevent_destroy` and `ignore_changes`, that protect persistent resources from accidental destruction.
-Refer to [Resource persistence](../templates/extending-templates/resource-persistence.md).
+Refer to [Resource persistence](../templates/extend/resources/resource-persistence.md).
 
 ### Template usage insights
 
@@ -607,7 +607,7 @@ Refer to the [Insights API](./api/insights.md).
 
 An immutable snapshot of a template.
 Workspaces are pinned to a version, and admins can push new versions.
-Refer to [Manage templates](../templates/managing-templates/index.md).
+Refer to [Manage templates](../templates/manage/index.md).
 
 ### Terraform
 
@@ -647,7 +647,7 @@ Refer to [Workspace scheduling](../workspaces/manage/schedule.md).
 
 A record of the processes executed inside workspaces.
 This is a Premium feature.
-Refer to [Process logging](../templates/extending-templates/process-logging.md).
+Refer to [Process logging](../templates/extend/agents/process-logging.md).
 
 ### Workspace proxy
 

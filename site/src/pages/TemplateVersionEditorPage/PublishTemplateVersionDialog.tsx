@@ -134,9 +134,7 @@ export const PublishTemplateVersionDialog: React.FC<
 										<br />
 										<Link
 											size="sm"
-											href={docs(
-												"/templates/managing-templates#template-update-policies",
-											)}
+											href={docs("/templates/manage#template-update-policies")}
 											target="_blank"
 											rel="noreferrer"
 										>

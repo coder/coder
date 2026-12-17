@@ -54,7 +54,7 @@ For the most recent queries and payloads, we recommend checking the relevant doc
 
 ### Templates
 
-- [Manage templates via Terraform or CLI](../templates/managing-templates/change-management.md): Store all templates in git and update them in continuous integration and continuous delivery (CI/CD) pipelines.
+- [Manage templates via Terraform or CLI](../templates/manage/change-management.md): Store all templates in git and update them in continuous integration and continuous delivery (CI/CD) pipelines.
 
 ### Workspace agents
 

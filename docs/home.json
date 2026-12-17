@@ -46,7 +46,7 @@
 		},
 		{
 			"title": "Docker in workspaces",
-			"href": "/templates/extending-templates/docker-in-workspaces"
+			"href": "/templates/extend/containers/docker-in-workspaces"
 		},
 		{
 			"title": "Reset a password",
@@ -97,18 +97,18 @@
 			"links": [
 				{
 					"title": "Create a template",
-					"href": "/templates/creating-templates"
+					"href": "/templates/create"
 				},
 				{
 					"title": "Extend templates",
-					"href": "/templates/extending-templates"
+					"href": "/templates/extend"
 				},
-				"/templates/extending-templates/parameters",
-				"/templates/extending-templates/prebuilt-workspaces",
-				"/templates/extending-templates/devcontainers",
+				"/templates/extend/parameters",
+				"/templates/extend/prebuilt-workspaces",
+				"/templates/extend/containers/devcontainers",
 				{
 					"title": "Manage templates",
-					"href": "/templates/managing-templates"
+					"href": "/templates/manage"
 				}
 			]
 		},

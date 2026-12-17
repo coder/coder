@@ -94,7 +94,7 @@ Each parameter is either mutable or immutable:
 - You can't change an immutable parameter after you create the workspace.
   To use another value, create a new workspace.
 
-To learn how template administrators define parameters, refer to [Parameters](../../templates/extending-templates/parameters/index.md).
+To learn how template administrators define parameters, refer to [Parameters](../../templates/extend/parameters/index.md).
 
 ## Pick a preset
 
@@ -114,7 +114,7 @@ When you create a workspace with that preset, Coder can give you one of those wo
 The workspace gets the name you entered and belongs to you.
 It works like any other new workspace, but it's ready sooner.
 
-To set up prebuilt workspaces, ask your template administrator to follow [Prebuilt workspaces](../../templates/extending-templates/prebuilt-workspaces.md).
+To set up prebuilt workspaces, ask your template administrator to follow [Prebuilt workspaces](../../templates/extend/prebuilt-workspaces.md).
 
 ## Duplicate a workspace
 
@@ -164,7 +164,7 @@ First, Coder shows a **Warning: Automatic workspace creation** dialog that lists
 Select **Confirm and create** only if you trust the link.
 If the template needs an external authentication provider that you haven't connected, Coder turns off automatic creation and shows the form instead.
 
-To learn how to build these links, refer to [Open in Coder](../../templates/open-in-coder.md).
+To learn how to build these links, refer to [Open in Coder](../../templates/manage/open-in-coder.md).
 
 ## `coder create` flags
 

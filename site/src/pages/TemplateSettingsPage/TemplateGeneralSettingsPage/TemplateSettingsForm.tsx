@@ -366,7 +366,7 @@ export const TemplateSettingsForm: React.FC<TemplateSettingsFormProps> = ({
 									<Link
 										className="text-xs"
 										href={docs(
-											"/templates/extending-templates/resource-persistence",
+											"/templates/extend/resources/resource-persistence",
 										)}
 										target="_blank"
 										rel="noreferrer"
