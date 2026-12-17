@@ -29,7 +29,6 @@ import {
 	updateChatPlanMode,
 	updateChatWorkspace,
 	updateInfiniteChatsCache,
-	userChatDebugLogging,
 } from "#/api/queries/chats";
 import {
 	organizationSkillPreferences,
@@ -198,7 +197,6 @@ const AgentChatPage: React.FC = () => {
 		...chatProviderConfigs(),
 		enabled: permissions.editDeploymentConfig,
 	});
-	const userDebugLoggingQuery = useQuery(userChatDebugLogging());
 	// The timeline folds steps by preference, so a cold load waits for it here
 	// rather than painting rows unfolded and then collapsing them.
 	const preferencesQuery = useQuery(preferenceSettings());
@@ -211,9 +209,6 @@ const AgentChatPage: React.FC = () => {
 			organization.id === chatOrganizationId && organization.is_default,
 	);
 	const desktopEnabled = experiments.includes("chat-virtual-desktop");
-	const debugLoggingEnabled = Boolean(
-		userDebugLoggingQuery.data?.debug_logging_enabled,
-	);
 
 	// MCP server selection state.
 	const mcpServers = mcpServersQuery.data ?? [];
@@ -902,7 +897,6 @@ const AgentChatPage: React.FC = () => {
 					isWorkspaceLoading={isUpdateChatWorkspacePending}
 					showSidebarPanel={showSidebarPanel}
 					onSetShowSidebarPanel={handleSetShowSidebarPanel}
-					debugLoggingEnabled={debugLoggingEnabled}
 					openPreviewEnabled={experiments.includes("open-preview")}
 					gitWatcher={gitWatcher}
 					handleInterrupt={handleInterrupt}

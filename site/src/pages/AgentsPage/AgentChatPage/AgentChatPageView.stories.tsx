@@ -191,7 +191,6 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 		isInterruptPending: false,
 		showSidebarPanel: false,
 		onSetShowSidebarPanel: fn(),
-		debugLoggingEnabled: false,
 		openPreviewEnabled: false,
 		gitWatcher: buildGitWatcher(),
 		handleInterrupt: fn(),
@@ -2037,7 +2036,6 @@ export const NoBrowserTabForAppOnNonBoundAgent: Story = {
 const renderWithSingletonSupport = () => (
 	<StoryAgentChatPageView
 		showSidebarPanel
-		debugLoggingEnabled
 		workspace={MockWorkspace}
 		workspaceAgent={mockAgentWithBrowserApp}
 		desktopChatId={AGENT_ID}
@@ -2181,7 +2179,6 @@ export const DoesNotPersistSingletonTabsForArchivedChat: Story = {
 			showSidebarPanel
 			chat={{ archived: true }}
 			isInputDisabled
-			debugLoggingEnabled
 			workspace={MockWorkspace}
 			workspaceAgent={mockAgentWithBrowserApp}
 			desktopChatId={AGENT_ID}
@@ -2213,7 +2210,7 @@ export const RestoresPersistedSingletonPanel: Story = {
 };
 
 export const HidesUnsupportedSingletonPanels: Story = {
-	beforeEach: () => seedVisibleSingletonTabs(["browser", "desktop", "debug"]),
+	beforeEach: () => seedVisibleSingletonTabs(["browser", "desktop"]),
 	render: () => (
 		<StoryAgentChatPageView
 			showSidebarPanel
@@ -2231,12 +2228,12 @@ export const HidesUnsupportedSingletonPanels: Story = {
 
 		await openAddPanelMenu(canvas);
 		await body.findByText("New terminal");
-		for (const label of ["Browser", "Desktop", "Debug"]) {
+		for (const label of ["Browser", "Desktop"]) {
 			expect(body.queryByRole("menuitemcheckbox", { name: label })).toBeNull();
 		}
 
 		expect(localStorage.getItem(singletonTabsStorageKey)).toBe(
-			'["browser","desktop","debug"]',
+			'["browser","desktop"]',
 		);
 	},
 };
