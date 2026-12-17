@@ -58,7 +58,7 @@ import type {
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
 import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
-import { getPeekRows } from "./WorkingBlockPeek";
+import { getPeekRows, getVisiblePeekRows } from "./WorkingBlockPeek";
 import {
 	getBlockSources,
 	getBlockTurnAttachments,
@@ -647,17 +647,26 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			return { ...item, itemKey, expansionKeys, expanded, peekRows };
 		});
 
-		// Removing an item or a peek, as when a turn's blocks merge at its end,
-		// can shrink the timeline. The scroller's resize observers wait a frame,
-		// so the layout effect syncs before paint rather than painting a clamped
-		// scroll position. An append cannot shrink it, and while following the
-		// end, handleResize scrolls there, away from a newly sent prompt.
+		// Removing an item, as when a turn's blocks merge at its end, or a row
+		// of a peek can shrink the timeline. The scroller's resize observers
+		// wait a frame, so the layout effect syncs before paint rather than
+		// painting a clamped scroll position. An append cannot shrink it, and
+		// while following the end, handleResize scrolls there, away from a
+		// newly sent prompt. A peek contributes a key per row it shows, so it
+		// removes a key exactly when it shrinks.
 		const itemKeys = items.flatMap((item) => {
 			if (item.type === "slice") {
 				return [item.slice.key];
 			}
 			const { itemKey, peekRows } = item;
-			return peekRows ? [itemKey, `${itemKey}:peek`] : [itemKey];
+			const peekSlots = peekRows ? getVisiblePeekRows(peekRows) : 0;
+			return [
+				itemKey,
+				...Array.from(
+					{ length: peekSlots },
+					(_, slot) => `${itemKey}:peek:${slot}`,
+				),
+			];
 		});
 		useLayoutEffect(() => {
 			const keys = new Set(itemKeys);

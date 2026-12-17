@@ -1512,12 +1512,64 @@ describe("ConversationTimeline working block peek in a MessageScroller", () => {
 		expect(committedScrollTops).toEqual([anchoredScrollTop]);
 	});
 
+	it("keeps the anchored prompt in place in the commit where its block's peek loses a row", async () => {
+		const { rerenderStage, messages, committedScrollTops } =
+			await renderPeekingTurn();
+		const call = (id: string): ChatMessagePart => ({
+			type: "tool-call",
+			tool_call_id: id,
+			tool_name: "read_file",
+			args: { path: `/home/coder/${id}.ts` },
+			created_at: workingFixtureTime(6),
+		});
+		const read = (id: string, messageId: number): ChatMessage[] => [
+			{
+				...MockChatMessage,
+				id: messageId,
+				role: "assistant",
+				content: [call(id)],
+			},
+			{
+				...MockChatMessage,
+				id: messageId + 1,
+				role: "tool",
+				content: [
+					{
+						type: "tool-result",
+						tool_call_id: id,
+						tool_name: "read_file",
+						result: { content: id },
+					},
+				],
+			},
+		];
+		blockHeight = 134;
+		rerenderStage({
+			messages: [...messages, ...read("one", 30)],
+			chatStatus: "running",
+			...buildStreamRenderState([call("two")]),
+		});
+		await flushLayout();
+		const anchoredScrollTop = viewport().scrollTop;
+		committedScrollTops.length = 0;
+
+		// The persisted read joins the one before it in a group.
+		blockHeight = 102;
+		rerenderStage({
+			messages: [...messages, ...read("one", 30), ...read("two", 32)],
+			chatStatus: "running",
+		});
+
+		expect(committedScrollTops).toEqual([anchoredScrollTop]);
+	});
+
 	it("reveals a block that expands from its peek", async () => {
 		const user = userEvent.setup();
 		await renderPeekingTurn();
 
 		blockHeight = 300;
-		await user.click(screen.getByText("Running echo next…"));
+		// The summary's hit area covers the peek.
+		await user.click(screen.getByRole("button", { name: /^Working for/ }));
 
 		expect(await visibleRowsAfterLayout()).toEqual([
 			`message:${mockSplitTurn[0].id}`,

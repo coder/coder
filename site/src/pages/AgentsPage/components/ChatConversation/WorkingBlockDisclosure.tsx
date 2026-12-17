@@ -1,8 +1,7 @@
 import { ListTreeIcon } from "lucide-react";
-import { Component, useRef } from "react";
+import { Component } from "react";
 import { useTime } from "#/hooks/useTime";
 import { humanDurationShort } from "#/utils/time";
-import { useMessageScrollerUserLayoutIntent } from "#/vendor/message-scroller";
 import { ToolCall } from "../ChatElements/tools/ToolCall";
 import { type PeekRow, WorkingBlockPeek } from "./WorkingBlockPeek";
 import type { WorkingBlock } from "./workingBlockGrouping";
@@ -175,28 +174,21 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 	peekRows,
 	children,
 }) => {
-	const rootRef = useRef<HTMLDivElement>(null);
-	const userLayoutIntent = useMessageScrollerUserLayoutIntent();
 	const isLive = block.state !== "complete";
-	// The peek unmounts as the block expands, so the root is the toggled
-	// element.
-	const expandFromPeek = () => {
-		if (rootRef.current) {
-			userLayoutIntent(rootRef.current, { revealEnd: true });
-		}
-		onExpandedChange(true);
-	};
 
 	return (
 		<ToolCall.Root
-			ref={rootRef}
+			// While the peek shows, the summary's hit area covers it.
+			className={peekRows && "relative"}
 			status={isLive ? "running" : "completed"}
 			hasContent
 			expanded={expanded}
 			onExpandedChange={onExpandedChange}
 			revealEndOnExpand
 		>
-			<ToolCall.HeaderButton>
+			<ToolCall.HeaderButton
+				className={peekRows && "peer/summary after:absolute after:inset-0"}
+			>
 				<ToolCall.LeadingIcon>
 					<ListTreeIcon className="size-4 shrink-0 stroke-[1.5] text-current" />
 				</ToolCall.LeadingIcon>
@@ -207,9 +199,7 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 				)}
 				<ToolCall.Chevron />
 			</ToolCall.HeaderButton>
-			{peekRows && (
-				<WorkingBlockPeek rows={peekRows} onExpand={expandFromPeek} />
-			)}
+			{peekRows && <WorkingBlockPeek rows={peekRows} />}
 			<ToolCall.Content>
 				<WorkingBlockContent memberIds={block.memberIds}>
 					{children}
