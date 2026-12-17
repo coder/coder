@@ -52,9 +52,10 @@ type previewWatch struct {
 	subscribers int
 	idleSince   time.Time
 
-	stop chan struct{}
-	done chan struct{}
-	err  error // Set before done closes.
+	clock quartz.Clock
+	stop  chan struct{}
+	done  chan struct{}
+	err   error // Set before done closes.
 
 	mu      sync.Mutex
 	event   codersdk.AppPreviewWatchEvent
@@ -164,6 +165,7 @@ func (api *API) acquireWatch(id appurl.PreviewID, logger slog.Logger) (*previewW
 	}
 	w := &previewWatch{
 		subscribers: 1,
+		clock:       quartz.NewReal(),
 		stop:        make(chan struct{}),
 		done:        make(chan struct{}),
 		changed:     make(chan struct{}),
@@ -244,6 +246,7 @@ func (w *previewWatch) run(p preview, logger slog.Logger) error {
 	}
 }
 
+// publish broadcasts a new revision and updates the pending change schedule.
 func (w *previewWatch) publish(truncated bool, pending *pendingChange) {
 	w.mu.Lock()
 	initial := w.event.Revision == ""
@@ -252,12 +255,12 @@ func (w *previewWatch) publish(truncated bool, pending *pendingChange) {
 	w.changed = make(chan struct{})
 	w.mu.Unlock()
 
-	// Only changes reload the preview. The first revision is a baseline.
+	// The first revision of a new watcher does not delay its first change.
 	if !initial {
 		pending.earliest = pending.clock.Now().Add(watchMinInterval)
 	}
 
-	// The revision covers writes during registration, but not a changed tree.
+	// A revision covers pending writes, but a changed tree still needs a resync.
 	if pending.needsResync {
 		pending.add(true)
 	} else {
@@ -280,7 +283,7 @@ func (c *pendingChange) add(resync bool) {
 		c.deadline = c.clock.Now().Add(watchMaxWait)
 	}
 	delay := min(watchDebounce, c.clock.Until(c.deadline))
-	c.flushAt = c.clock.NewTimer(max(c.clock.Until(c.earliest), delay)).C
+	c.flushAt = c.clock.NewTimer(max(c.clock.Until(c.earliest), delay), "agentpreview", "flush").C
 }
 
 func resolveWatchRoot(dir string) (string, error) {
@@ -335,7 +338,7 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 		return target != resolved
 	}
 	var checkLink <-chan time.Time
-	pending := pendingChange{clock: quartz.NewReal()}
+	pending := pendingChange{clock: w.clock}
 	for {
 		stop, flush := w.stop, pending.flushAt
 		if registered != nil {
@@ -356,14 +359,14 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 			}
 			// kqueue and indirect symlink chains can miss link replacement events.
 			if resolved != p.dir {
-				checkLink = time.After(watchMinInterval)
+				checkLink = w.clock.NewTimer(watchMinInterval).C
 			}
 			w.publish(truncated, &pending)
 		case <-checkLink:
 			if rootChanged() {
 				pending.add(true)
 			} else {
-				checkLink = time.After(watchMinInterval)
+				checkLink = w.clock.NewTimer(watchMinInterval).C
 			}
 		case event, ok := <-watcher.Events:
 			if !ok {
