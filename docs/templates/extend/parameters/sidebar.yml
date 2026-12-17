@@ -14,4 +14,4 @@ children:
   - title: Compatibility mode
     path: ./compatibility-mode.md
   - title: Troubleshooting
-    path: ./troubleshooting.md
+    path: ./troubleshoot.md

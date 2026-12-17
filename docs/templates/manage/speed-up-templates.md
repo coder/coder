@@ -82,7 +82,7 @@ EKS Auto Mode and Karpenter don't use Auto Scaling groups, so set capacity throu
 
 A scale-down to zero terminates nodes that still run workspaces or prebuilt workspaces.
 Schedule it after your workspaces auto-stop, or keep a minimum above zero.
-Prebuilt workspaces don't auto-stop, so lower their pool first with [prebuild scheduling](../extending-templates/prebuilt-workspaces.md#scheduling).
+Prebuilt workspaces don't auto-stop, so lower their pool first with [prebuild scheduling](../extend/prebuilt-workspaces.md#scheduling).
 
 Other ways to keep capacity ready:
 
@@ -116,7 +116,7 @@ For a full example, refer to the [Plain Sandbox (Kubernetes)](https://registry.c
 
 ## Use prebuilt workspaces
 
-[Prebuilt workspaces](../extending-templates/prebuilt-workspaces.md), also known as *prebuilds*, keep a pool of ready workspaces for each preset, so a user claims one instead of waiting for a build.
+[Prebuilt workspaces](../extend/prebuilt-workspaces.md), also known as *prebuilds*, keep a pool of ready workspaces for each preset, so a user claims one instead of waiting for a build.
 A prebuild runs the startup scripts before the claim, so it can also do work that changes too often for the image, such as cloning a large repository or installing a tool that updates daily.
 
 ![When the template uses the owner name, a claim replaces the Pod and reinstalls tools, so the workspace is ready in 10.5&nbsp;seconds. When the claim keeps the same Pod and disk, the workspace is ready in 1.8&nbsp;seconds.](../../images/best-practice/prebuilds-standard-vs-optimized.png)
@@ -124,7 +124,7 @@ A prebuild runs the startup scripts before the claim, so it can also do work tha
 To keep a claim fast:
 
 - Name resources by the workspace ID, not the owner, and ignore changes to owner-specific values, so the claim doesn't replace the Pod.
-  For details, refer to [Prevent resource replacement](../extending-templates/prebuilt-workspaces.md#prevent-resource-replacement).
+  For details, refer to [Prevent resource replacement](../extend/prebuilt-workspaces.md#prevent-resource-replacement).
 - Clone repositories and build caches on the persistent disk in a startup script, so the prebuild does the work.
 - Make startup scripts skip work that's already done, such as a tool that's already installed.
 - Compare the workspace's Pod before and after a claim to confirm that it wasn't replaced.
@@ -201,7 +201,7 @@ Builds on a provisioner with the same operating system and architecture as the i
 Terraform still asks the provider registry which versions are available.
 If `terraform init` fails with that lock file, for example because the provisioner's provider mirror no longer offers those versions, the build retries with the template's own lock file, or without one, and logs a warning.
 If the warning appears on every build, push a new template version and update workspaces to it.
-Coder doesn't reuse the lock file when [module caching](../extending-templates/modules.md#module-caching) is disabled for the template or the deployment.
+Coder doesn't reuse the lock file when [module caching](../extend/modules.md#module-caching) is disabled for the template or the deployment.
 Committing your own lock file also pins provider versions across template pushes.
 
 To use `terraform init` to build the static provider version list:

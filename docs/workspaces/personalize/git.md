@@ -178,7 +178,7 @@ git clone https://github.com/org/repo.git
 Clone into your home directory so that the repository survives a restart.
 To find out which directories persist, refer to [Use CLI tools in your workspace](../cli-tools/index.md#find-out-which-directories-survive-a-restart).
 
-To have every new workspace clone a repository, ask your template administrator to [add the Git Clone module](../../templates/extending-templates/modules.md#clone-a-git-repository).
+To have every new workspace clone a repository, ask your template administrator to [add the Git Clone module](../../templates/extend/modules.md#clone-a-git-repository).
 
 ## Learn more
 

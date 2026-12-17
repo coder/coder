@@ -9,7 +9,7 @@ Confirm that the template uses version [2.5.3](https://github.com/coder/terrafor
 
 Turning off [compatibility mode](./compatibility-mode.md) on an existing template requires administrators to publish a new template version.
 This will resolve the necessary template metadata to render the form.
-To publish one without editing the template's Terraform, [refresh the template data](../../managing-templates/index.md#refresh-template-data).
+To publish one without editing the template's Terraform, [refresh the template data](../../manage/index.md#refresh-template-data).
 
 ## Template variables not showing up
 
@@ -48,7 +48,7 @@ Module 'jetbrains' in file "main.tf:149,1-19" cannot be resolved. This module wi
 This happens for template versions published before Coder started archiving modules for parameter evaluation.
 **Workspace builds still succeed**, since without a cached archive Terraform fetches modules from their original sources during the build.
 Only the form's ability to evaluate module-backed parameter values is affected.
-To fix it, [publish a new template version](../../managing-templates/index.md#refresh-template-data), which re-runs `terraform init` and populates the archive for that version.
+To fix it, [publish a new template version](../../manage/index.md#refresh-template-data), which re-runs `terraform init` and populates the archive for that version.
 
 This archive is the same one Coder reuses across workspace builds to avoid re-downloading modules.
 Refer to [module caching](../modules.md#module-caching) for how to disable that behavior for a template.
@@ -111,7 +111,7 @@ To unblock workspaces that are already affected, publish a template version that
 ## Values from data sources are stale or placeholders
 
 Coder reads Terraform `data` sources when it imports a template version, and the parameter form uses those stored results.
-If options that come from a `data` source are out of date, [refresh the template data](../../managing-templates/index.md#refresh-template-data) to import them again.
+If options that come from a `data` source are out of date, [refresh the template data](../../manage/index.md#refresh-template-data) to import them again.
 
 A template import has no workspace and no workspace owner.
 During the import, `data.coder_workspace_owner` returns placeholder values, such as `default` for `name`, and its `groups` list contains only `Everyone`.

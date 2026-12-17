@@ -21,7 +21,7 @@ For each template:
 
 1. Publish a new template version so Coder can resolve the parameter metadata.
 
-   If you don't need to change the Terraform, [refresh the template data](../../managing-templates/index.md#refresh-template-data) to publish a new version from the existing source files.
+   If you don't need to change the Terraform, [refresh the template data](../../manage/index.md#refresh-template-data) to publish a new version from the existing source files.
 
 1. Open the workspace creation form and confirm the parameters render as expected.
 
@@ -35,7 +35,7 @@ curl -X PATCH "$CODER_URL/api/v2/templates/$TEMPLATE_ID" \
   -d '{"use_classic_parameter_flow": false}'
 ```
 
-If the form looks the same after the switch, refer to the [troubleshooting docs on parameters looking the same after you turn off compatibility mode](./troubleshooting.md#parameters-look-the-same-after-you-turn-off-compatibility-mode).
+If the form looks the same after the switch, refer to the [troubleshooting docs on parameters looking the same after you turn off compatibility mode](./troubleshoot.md#parameters-look-the-same-after-you-turn-off-compatibility-mode).
 
 ## Revert to compatibility mode
 

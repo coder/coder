@@ -67,8 +67,8 @@ Make the profile an immutable parameter, with `mutable = false`.
 Coder rejects any later build that changes an immutable parameter, so a workspace keeps the profile it was created with until you delete it.
 Neither the agent nor the user can loosen the sandbox with a workspace update or restart.
 
-Add one [preset](../../templates/extending-templates/parameters/workspace-presets.md) for each profile, and make the strictest one the default.
-A preset sets the profile when the workspace is created, and can keep a pool of [prebuilt workspaces](../../templates/extending-templates/prebuilt-workspaces.md) for each profile.
+Add one [preset](../../templates/extend/parameters/workspace-presets.md) for each profile, and make the strictest one the default.
+A preset sets the profile when the workspace is created, and can keep a pool of [prebuilt workspaces](../../templates/extend/prebuilt-workspaces.md) for each profile.
 Because the preset sets every immutable parameter, a claimed prebuild never changes its profile.
 
 ```tf
@@ -113,7 +113,7 @@ The [Plain Sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs
 Coder Agents chooses the preset and parameter values when it calls `create_workspace`, so a parameter alone lets the agent pick a looser profile.
 To decide the profile for the agent:
 
-- **Limit options by group**: with [identity-aware parameters](../../templates/extending-templates/parameters/identity-aware-parameters.md), show a profile only to members of a group, such as `data.coder_workspace_owner.me.groups`.
+- **Limit options by group**: with [identity-aware parameters](../../templates/extend/parameters/identity-aware-parameters.md), show a profile only to members of a group, such as `data.coder_workspace_owner.me.groups`.
   Coder rejects values that aren't in the owner's options.
   If prebuilds use a limited profile, add the `prebuilds` user to the group.
 - **Use one template for each profile**: give agents only the strict templates.
@@ -134,7 +134,7 @@ Kernel isolation gives each workspace its own kernel, or a kernel in user space,
 | [Kata Containers](https://katacontainers.io/)                                       | Each Pod runs in a small VM with its own kernel, with a hypervisor such as QEMU or Cloud Hypervisor.                               | Needs bare metal or nested virtualization, which many managed nodes don't have. Uses more memory for each Pod.                            |
 | [Nitro Sandboxes](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing.html) | Each Pod runs in its own Firecracker VM on the AWS Nitro hypervisor, with the `isolated-sandbox` RuntimeClass.                     | EKS only. Built into EKS Auto Mode; managed node groups need a custom Amazon Machine Image (AMI). No GPUs, and a fixed size for each Pod. |
 
-[Sysbox](../../templates/extending-templates/containers/docker-in-workspaces.md#sysbox-container-runtime) isn't kernel isolation.
+[Sysbox](../../templates/extend/containers/docker-in-workspaces.md#sysbox-container-runtime) isn't kernel isolation.
 It runs Docker and systemd in the workspace without a privileged container, by mapping root in the workspace to an unprivileged user on the node, but every system call still goes to the node's kernel.
 Use it when agents need Docker, and add gVisor or Kata if they also need kernel isolation.
 For what its user namespaces cover, refer to [Sysbox security](https://github.com/nestybox/sysbox/blob/master/docs/user-guide/security.md).
@@ -154,10 +154,10 @@ resource "kubernetes_pod_v1" "workspace" {
 ```
 
 The RuntimeClass name is whatever the cluster administrator created, such as `gvisor`, `kata-qemu`, or `isolated-sandbox`.
-To let users pick a runtime, set `runtime_class_name` from a [parameter](../../templates/extending-templates/parameters/index.md).
+To let users pick a runtime, set `runtime_class_name` from a [parameter](../../templates/extend/parameters/index.md).
 To run sandboxed Pods on their own nodes, add a node selector and a [toleration](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/) for a tainted node pool.
 
-[Workspace process logging](../../templates/extending-templates/agents/process-logging.md) runs a privileged eBPF sidecar in the workspace Pod.
+[Workspace process logging](../../templates/extend/agents/process-logging.md) runs a privileged eBPF sidecar in the workspace Pod.
 With gVisor, Kata, or Nitro Sandboxes, that sidecar runs inside the sandbox too, so test process logging with your runtime before you rely on it.
 
 Examples and references:
@@ -257,17 +257,17 @@ An AI agent that reads this token can use it to get:
 
 - The workspace owner's Git SSH key.
 - The owner's tokens for each [external auth](../../admin/external-auth.md) provider that the owner has linked.
-- The [user secrets](../../workspaces/personalize/user-secrets.md) and [workspace secrets](../../templates/extending-templates/auth/secrets.md#workspace-secrets) that Coder injects into the workspace.
+- The [user secrets](../../workspaces/personalize/user-secrets.md) and [workspace secrets](../../templates/extend/auth/secrets.md#workspace-secrets) that Coder injects into the workspace.
 
 So the identity that owns the workspace sets the blast radius.
 To limit what an agent can read:
 
-| Method                                                                                 | How it works                                                                                                                        | Tradeoffs                                                                                                                                                                       |
-|----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [API key scopes](../../admin/users/sessions-tokens.md#api-key-scopes)                  | Give the agent a token with only the scopes it needs, instead of the owner's session token.                                         | Available in Coder. You pick the scopes for each task, and a scope that's too narrow fails the task.                                                                            |
-| [AI Gateway](../connect/ai-gateway.md)                                                 | The agent calls model providers through Coder with a Coder token, so the provider API keys stay on the server.                      | Coder Premium. The agent still needs a Coder token to authenticate, so pair it with a scoped token or a service account.                                                        |
-| [Service accounts](../../admin/users/headless-auth.md)                                 | Run autonomous agents as a headless user with no linked external auth, no personal secrets, and only the template access they need. | Coder Premium. Work isn't tied to the person who asked for it, so set a [Git identity](../../coder-agents/platform-controls/template-optimization.md#git-identity) for commits. |
-| [Dynamic secrets](../../templates/extending-templates/auth/secrets.md#dynamic-secrets) | Create a short-lived credential or cloud identity for each workspace in the template, tied to the workspace lifecycle.              | A leaked credential expires on its own. Needs a secrets manager or cloud identity setup for each provider.                                                                      |
+| Method                                                                    | How it works                                                                                                                        | Tradeoffs                                                                                                                                                                       |
+|---------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [API key scopes](../../admin/users/sessions-tokens.md#api-key-scopes)     | Give the agent a token with only the scopes it needs, instead of the owner's session token.                                         | Available in Coder. You pick the scopes for each task, and a scope that's too narrow fails the task.                                                                            |
+| [AI Gateway](../connect/ai-gateway.md)                                    | The agent calls model providers through Coder with a Coder token, so the provider API keys stay on the server.                      | Coder Premium. The agent still needs a Coder token to authenticate, so pair it with a scoped token or a service account.                                                        |
+| [Service accounts](../../admin/users/headless-auth.md)                    | Run autonomous agents as a headless user with no linked external auth, no personal secrets, and only the template access they need. | Coder Premium. Work isn't tied to the person who asked for it, so set a [Git identity](../../coder-agents/platform-controls/template-optimization.md#git-identity) for commits. |
+| [Dynamic secrets](../../templates/extend/auth/secrets.md#dynamic-secrets) | Create a short-lived credential or cloud identity for each workspace in the template, tied to the workspace lifecycle.              | A leaked credential expires on its own. Needs a secrets manager or cloud identity setup for each provider.                                                                      |
 
 ### Scope the workspace agent token
 
@@ -281,7 +281,7 @@ resource "coder_agent" "main" {
 }
 ```
 
-The tradeoff is that Git over SSH and Git credentials from external auth stop working in the workspace, so give the agent its own Git credential, such as a [dynamic secret](../../templates/extending-templates/auth/secrets.md#dynamic-secrets).
+The tradeoff is that Git over SSH and Git credentials from external auth stop working in the workspace, so give the agent its own Git credential, such as a [dynamic secret](../../templates/extend/auth/secrets.md#dynamic-secrets).
 The scope doesn't affect user secrets and workspace secrets, which Coder still injects.
 To keep those out, run the agent as a [service account](../../admin/users/headless-auth.md) that has none.
 
@@ -402,7 +402,7 @@ Examples and references:
 - [Vault JWT module](https://registry.coder.com/modules/coder/vault-jwt): authenticate to Vault with the user's OpenID Connect (OIDC) token instead of a static secret in the workspace.
 - [Scope permissions and credentials](../../coder-agents/platform-controls/template-optimization.md#scope-permissions-and-credentials) and [Git identity](../../coder-agents/platform-controls/template-optimization.md#git-identity): credentials and commit identity for agent templates.
 - [API key scopes reference](../../reference/api-key-scopes.md): each scope and the permissions it grants.
-- [External auth in templates](../../templates/extending-templates/auth/external-auth.md): which providers a template requests, and when the owner links them.
+- [External auth in templates](../../templates/extend/auth/external-auth.md): which providers a template requests, and when the owner links them.
 - [AI Gateway authentication](../connect/auth.md): how clients, gateway keys, and provider keys differ.
 - [Amazon EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html), [GKE Workload Identity Federation](https://cloud.google.com/kubernetes-engine/docs/concepts/workload-identity), and [AKS Workload Identity](https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview): give a workspace Pod a cloud identity without a static key.
 
@@ -414,14 +414,14 @@ If the sandbox takes minutes to start, users run the agent on their own machine 
 
 To see a Kubernetes template go from 98&nbsp;seconds to 1.8&nbsp;seconds, watch [Improving Coder Workspace Startup Times](https://www.youtube.com/watch?v=-xcVJQWVCxs&t=514s).
 
-| Method                                                                            | How it works                                                                                       | Tradeoffs                                                                                 |
-|-----------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|
-| [Prebuilt workspaces](../../templates/extending-templates/prebuilt-workspaces.md) | Coder keeps a pool of ready workspaces for each preset, and a user claims one at create.           | Coder Premium. Idle workspaces cost compute, and a slow claim can cancel out the gain.    |
-| [Speed up templates](../../templates/managing-templates/speed-up-templates.md)    | Find slow steps with the build timeline, and move tools into the image instead of startup scripts. | Available in Coder, with no idle cost. A larger image takes longer to pull on a new node. |
-| [agent-sandbox](https://agent-sandbox.sigs.k8s.io/) warm pools                    | A `SandboxWarmPool` keeps booted sandboxes ready in the cluster.                                   | Another controller to run in the cluster, and idle sandboxes cost compute.                |
+| Method                                                               | How it works                                                                                       | Tradeoffs                                                                                 |
+|----------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|
+| [Prebuilt workspaces](../../templates/extend/prebuilt-workspaces.md) | Coder keeps a pool of ready workspaces for each preset, and a user claims one at create.           | Coder Premium. Idle workspaces cost compute, and a slow claim can cancel out the gain.    |
+| [Speed up templates](../../templates/manage/speed-up-templates.md)   | Find slow steps with the build timeline, and move tools into the image instead of startup scripts. | Available in Coder, with no idle cost. A larger image takes longer to pull on a new node. |
+| [agent-sandbox](https://agent-sandbox.sigs.k8s.io/) warm pools       | A `SandboxWarmPool` keeps booted sandboxes ready in the cluster.                                   | Another controller to run in the cluster, and idle sandboxes cost compute.                |
 
 A claim changes the workspace owner, so a resource that uses the owner's name in an immutable field is replaced at claim, and the claim is slow.
-To keep the claim fast, refer to [Prevent resource replacement](../../templates/extending-templates/prebuilt-workspaces.md#prevent-resource-replacement).
+To keep the claim fast, refer to [Prevent resource replacement](../../templates/extend/prebuilt-workspaces.md#prevent-resource-replacement).
 
 With [sandbox profiles](#define-sandbox-profiles-as-parameters), each profile's preset keeps its own pool of prebuilt workspaces.
 Because the profile is immutable and the preset sets it, the claim keeps the profile the prebuild was built with.
@@ -431,9 +431,9 @@ Examples and references:
 
 - [agent-sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-agent-sandbox) template: prebuilds or agent-sandbox warm pools.
 - [Plain Sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-sandboxed) and [OpenShell (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-openshell) templates: prebuilds, with a speed tuning guide in each README.
-- [Pre-warm Kubernetes nodes](../../templates/managing-templates/speed-up-templates.md#pre-warm-kubernetes-nodes) and [build tools into the image](../../templates/managing-templates/speed-up-templates.md#build-tools-into-the-image): keep nodes ready during working hours, and skip downloads at start.
-- [Prebuilt workspace scheduling](../../templates/extending-templates/prebuilt-workspaces.md#scheduling): scale the pool up during work hours and down at night.
-- [Manage resource quotas](../../templates/extending-templates/prebuilt-workspaces.md#manage-resource-quotas): account for idle prebuilds in user and group quotas.
+- [Pre-warm Kubernetes nodes](../../templates/manage/speed-up-templates.md#pre-warm-kubernetes-nodes) and [build tools into the image](../../templates/manage/speed-up-templates.md#build-tools-into-the-image): keep nodes ready during working hours, and skip downloads at start.
+- [Prebuilt workspace scheduling](../../templates/extend/prebuilt-workspaces.md#scheduling): scale the pool up during work hours and down at night.
+- [Manage resource quotas](../../templates/extend/prebuilt-workspaces.md#manage-resource-quotas): account for idle prebuilds in user and group quotas.
 - [Pre-install tools and dependencies](../../coder-agents/platform-controls/template-optimization.md#pre-install-tools-and-dependencies): bake the agent CLI and language toolchains into the image.
 - [Agent Sandbox on GKE](https://cloud.google.com/kubernetes-engine/docs/how-to/agent-sandbox): Google's guide to run the agent-sandbox controller on GKE with gVisor.
 
@@ -442,17 +442,17 @@ Examples and references:
 A sandbox limits what an agent can do.
 Logs show what it did, so you can tell whether the limits worked.
 
-| Method                                                                                     | Provided by   | What it records                                             |
-|--------------------------------------------------------------------------------------------|---------------|-------------------------------------------------------------|
-| [AI Gateway audit](../capture/ai-sessions.md)                                              | Coder Premium | Prompts, tool calls, and token use for each model request.  |
-| [Workspace process logging](../../templates/extending-templates/agents/process-logging.md) | Coder Premium | Each process started in the workspace container, with eBPF. |
-| [Connection logs](../../admin/monitoring/connection-logs.md)                               | Coder Premium | SSH, app, and port-forward sessions into the workspace.     |
-| [Audit logs](../../admin/security/audit-logs.md)                                           | Coder Premium | Changes to templates, workspaces, users, and tokens.        |
+| Method                                                                        | Provided by   | What it records                                             |
+|-------------------------------------------------------------------------------|---------------|-------------------------------------------------------------|
+| [AI Gateway audit](../capture/ai-sessions.md)                                 | Coder Premium | Prompts, tool calls, and token use for each model request.  |
+| [Workspace process logging](../../templates/extend/agents/process-logging.md) | Coder Premium | Each process started in the workspace container, with eBPF. |
+| [Connection logs](../../admin/monitoring/connection-logs.md)                  | Coder Premium | SSH, app, and port-forward sessions into the workspace.     |
+| [Audit logs](../../admin/security/audit-logs.md)                              | Coder Premium | Changes to templates, workspaces, users, and tokens.        |
 
 ## Learn more
 
 - [AI agent security has to be layered](https://coder.com/blog/ai-agent-security-has-to-be-layered)
-- [Docker in workspaces](../../templates/extending-templates/containers/docker-in-workspaces.md)
+- [Docker in workspaces](../../templates/extend/containers/docker-in-workspaces.md)
 - [Template optimization for Coder Agents](../../coder-agents/platform-controls/template-optimization.md)
 - [AI Gateway](../connect/ai-gateway.md)
 - [Agent Relay](../../agent-relay/index.md)

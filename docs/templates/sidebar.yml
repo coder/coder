@@ -3,15 +3,15 @@ path: ./index.md
 children:
   - title: How templates work
     path: ./how-templates-work.md
-  - title: Creating templates
-    path: ./creating-templates.md
+  - title: Create a template
+    path: ./create.md
   - title: Write a template from scratch
     path: ./template-from-scratch.md
   - title: Starter templates
     path: ./starter-templates.md
-  - folder: extending-templates
-  - folder: managing-templates
+  - folder: extend
+  - folder: manage
   - title: Templates for AI agents
     path: ./ai-agents.md
   - title: Troubleshoot templates
-    path: ./troubleshooting.md
+    path: ./troubleshoot.md

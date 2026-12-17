@@ -77,7 +77,7 @@ If you don't name the template, `coder templates push` uses the folder name.
 
 ### Template builder bases
 
-The [template builder](./creating-templates.md#template-builder) doesn't copy a starter template.
+The [template builder](./create.md#template-builder) doesn't copy a starter template.
 It starts from a base template, renders the base's Terraform with the values that you choose, and adds modules from a catalog.
 Both the bases and the module catalog are compiled into the Coder server, so you can't add your own bases or modules to the builder.
 
@@ -91,7 +91,7 @@ If the starter template has no base, the builder opens without a base selected.
 If the builder is turned off, **Use template** opens a form that creates the template from the bundled starter template's files.
 
 An administrator can turn off the builder.
-Learn more in [Turn off the template builder](./creating-templates.md#turn-off-the-template-builder).
+Learn more in [Turn off the template builder](./create.md#turn-off-the-template-builder).
 
 ### Coder Registry templates
 
@@ -107,19 +107,19 @@ A starter template is a starting point, and you're expected to edit it.
 To turn one into a template that you maintain:
 
 1. Create a template from a starter template with the builder, the dashboard, or `coder templates init`.
-   Learn more in [Create a template](./creating-templates.md).
+   Learn more in [Create a template](./create.md).
 1. Read the template's README and complete its prerequisites, such as cloud credentials for the provisioner.
 1. Change the Terraform to fit your team, for example the image, parameters, and modules.
-   Learn more in [Extend templates](./extending-templates/index.md).
+   Learn more in [Extend templates](./extend/index.md).
 1. Commit the template files to source control and publish new versions from there.
-   Learn more in [Manage templates as code](./managing-templates/change-management.md).
+   Learn more in [Manage templates as code](./manage/change-management.md).
 
 If no starter template fits your infrastructure, [write a template from scratch](./template-from-scratch.md).
 To understand what Coder does with the template's Terraform, read [How templates work](./how-templates-work.md).
 
 ## Learn more
 
-- [Create a template](./creating-templates.md)
+- [Create a template](./create.md)
 - [Write a template from scratch](./template-from-scratch.md)
-- [Manage templates as code](./managing-templates/change-management.md)
-- [Reuse template code with modules](./extending-templates/modules.md)
+- [Manage templates as code](./manage/change-management.md)
+- [Reuse template code with modules](./extend/modules.md)

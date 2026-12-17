@@ -49,7 +49,7 @@ const TemplatePermissionsPage: React.FC = () => {
 					<SettingsHeaderDescription>
 						Manage which members and groups can use this template.{" "}
 						<SettingsHeaderDocsLink
-							href={docs("/templates/managing-templates/template-permissions")}
+							href={docs("/templates/manage/permissions")}
 						/>
 					</SettingsHeaderDescription>
 				</SettingsHeader>

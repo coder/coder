@@ -62,7 +62,7 @@ module "git-clone" {
 }
 ```
 
-You can edit the template in your own editor or in the [template editor UI](../creating-templates.md#web-ui).
+You can edit the template in your own editor or in the [template editor UI](../create.md#web-ui).
 
 To let developers pick the repository when they create a workspace, set the URL from a [template parameter](./parameters/index.md):
 
@@ -99,7 +99,7 @@ For what developers do with these modules, refer to [Dotfiles](../../workspaces/
 ## AI agent modules
 
 A template can install a terminal-based coding agent, such as Claude Code or Codex, in every workspace it creates.
-In the [template builder](../creating-templates.md#template-builder), filter the **Select modules** step by the **AI Agent** category and select the agent.
+In the [template builder](../create.md#template-builder), filter the **Select modules** step by the **AI Agent** category and select the agent.
 To add an agent to a template you edit by hand, add the agent's module to the template's Terraform:
 
 ```tf
@@ -216,15 +216,15 @@ On every subsequent workspace build, Coder provisioners reuse this cached archiv
 This avoids redundant network and disk I/O on each build and prevents build failures caused by a module source being slow or temporarily unavailable.
 
 Coder limits cached module archives to 20&nbsp;MB per template version.
-If your modules exceed this limit, some are skipped and unavailable for [parameter](./parameters/troubleshooting.md#module-not-loaded-errors) evaluation, though builds still fetch the skipped modules directly.
-Template versions published before Coder started archiving modules have no cache at all, which produces the same ["Module not loaded"](./parameters/troubleshooting.md#module-not-loaded-errors) warnings for every module in the workspace creation form.
+If your modules exceed this limit, some are skipped and unavailable for [parameter](./parameters/troubleshoot.md#module-not-loaded-errors) evaluation, though builds still fetch the skipped modules directly.
+Template versions published before Coder started archiving modules have no cache at all, which produces the same ["Module not loaded"](./parameters/troubleshoot.md#module-not-loaded-errors) warnings for every module in the workspace creation form.
 Publishing a new template version fixes this.
 
 To force Coder to re-download modules on every workspace build instead of using the cached archive, select **Disable Terraform module caching** in a template's **Settings** > **General** page, or set `disable_module_cache` to `true` with the [templates API](../../reference/api/templates.md#update-template-settings-by-id).
 
 > [!WARNING]
 > Disabling module caching makes workspace builds slower and less predictable, since Terraform re-resolves and downloads every module on each build.
-> Builds also stop reusing the [provider lock file](../managing-templates/speed-up-templates.md#template-lock-file) that Coder keeps when you publish the template version.
+> Builds also stop reusing the [provider lock file](../manage/speed-up-templates.md#template-lock-file) that Coder keeps when you publish the template version.
 > This isn't recommended for production templates.
 
 ### Module versions in the cache
@@ -240,7 +240,7 @@ As a result, while module caching is on, every build of a template version uses 
 - A template import still downloads every module, so the provisioner needs to reach your module sources when you publish a template version.
 
 To pick up new module code, publish a new template version.
-To publish one without editing the template, [refresh the template data](../managing-templates/index.md#refresh-template-data).
+To publish one without editing the template, [refresh the template data](../manage/index.md#refresh-template-data).
 
 To turn off module caching for every template in the deployment, set [`CODER_PROVISIONER_DISABLE_MODULE_CACHE`](../../reference/cli/server/index.md#--provisioner-disable-module-cache) to `true`.
 Individual templates can't opt back in.

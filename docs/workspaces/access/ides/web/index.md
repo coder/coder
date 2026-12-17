@@ -6,7 +6,7 @@ description: Open web-based editors such as code-server, Jupyter, and RStudio fr
 Web-based editors run inside your workspace and open in a browser tab, so you don't install anything on your computer.
 They're useful on locked-down networks, for data science, and for occasional contributors.
 Your template decides which ones you see: each one appears as a button on the workspace page.
-If an editor on this page is missing from your workspace, ask your template administrator to add it by following [Web IDEs in templates](../../../../templates/extending-templates/apps/web-ides.md).
+If an editor on this page is missing from your workspace, ask your template administrator to add it by following [Web IDEs in templates](../../../../templates/extend/apps/web-ides.md).
 
 ![Row of IDEs](../../../../images/ide-row.png)
 

@@ -545,7 +545,7 @@ export const ClassicParameterFlowTemplateWithUpdatePermission: Story = {
 		expect(docsLink).toHaveAttribute(
 			"href",
 			expect.stringContaining(
-				"/templates/extending-templates/parameters/compatibility-mode",
+				"/templates/extend/parameters/compatibility-mode",
 			),
 		);
 		expect(docsLink).toHaveAttribute("target", "_blank");

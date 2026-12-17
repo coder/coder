@@ -112,7 +112,7 @@ coder list --search user:me
 ![Sharing with a user or group](../images/user-guides/workspace-sharing-shared-view.png)
 
 To open or manage a shared workspace, you also need permission to view its template.
-[Template permissions](../templates/managing-templates/template-permissions.md) can restrict who has it.
+[Template permissions](../templates/manage/permissions.md) can restrict who has it.
 Without it, the workspace still appears on the **Workspaces** page, with a warning icon next to its name, but you can't open, start, or stop it.
 Ask an administrator for access to the template.
 
@@ -130,7 +130,7 @@ This restriction applies even when the user has been granted access through work
 Subdomain-based apps run in an isolated browser security context, so Coder lets other users open them.
 If a shared user sees a 404 page on an app, ask your platform team to serve the app on a subdomain.
 That takes a [wildcard access URL](../admin/networking/wildcard-access-url.md) on the deployment and `subdomain = true` on the app in the template.
-For template examples that set `subdomain`, refer to [Web IDEs in templates](../templates/extending-templates/apps/web-ides.md).
+For template examples that set `subdomain`, refer to [Web IDEs in templates](../templates/extend/apps/web-ides.md).
 
 ### Policies
 
@@ -153,12 +153,12 @@ The **Disabled** policy can also be applied to the entire deployment by [setting
 Git in a shared workspace uses the workspace owner's identity and credentials for every user who connects, including users with only the `use` role.
 Coder resolves each of the following from the workspace owner, not from the user who runs the command:
 
-| What                        | Where it comes from                                                                                                                                                                                                                   | Result for shared users                                                  |
-|-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
-| Commit author and committer | The `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables, if the template [sets them](../templates/extending-templates/agents/environment-variables.md#set-the-git-identity) from `data.coder_workspace_owner.me` at build time | Commits are attributed to the owner                                      |
-| Git over SSH                | The owner's [Coder Git SSH key](../admin/external-auth.md#ssh-authentication), which `coder gitssh` injects through `GIT_SSH_COMMAND`                                                                                                 | Pushes and pulls authenticate as the owner                               |
-| Git over HTTPS              | The owner's [external auth](../admin/external-auth.md#oauth-external-auth) token, which Coder supplies through `GIT_ASKPASS` and `coder external-auth access-token`                                                                   | Git, and any tool that uses the token, acts with the owner's permissions |
-| User secrets                | The owner's [user secrets](./personalize/user-secrets.md)                                                                                                                                                                             | Shared users can read the owner's injected secret values                 |
+| What                        | Where it comes from                                                                                                                                                                                                      | Result for shared users                                                  |
+|-----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
+| Commit author and committer | The `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables, if the template [sets them](../templates/extend/agents/environment-variables.md#set-the-git-identity) from `data.coder_workspace_owner.me` at build time | Commits are attributed to the owner                                      |
+| Git over SSH                | The owner's [Coder Git SSH key](../admin/external-auth.md#ssh-authentication), which `coder gitssh` injects through `GIT_SSH_COMMAND`                                                                                    | Pushes and pulls authenticate as the owner                               |
+| Git over HTTPS              | The owner's [external auth](../admin/external-auth.md#oauth-external-auth) token, which Coder supplies through `GIT_ASKPASS` and `coder external-auth access-token`                                                      | Git, and any tool that uses the token, acts with the owner's permissions |
+| User secrets                | The owner's [user secrets](./personalize/user-secrets.md)                                                                                                                                                                | Shared users can read the owner's injected secret values                 |
 
 ### Security implications
 

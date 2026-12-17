@@ -260,10 +260,10 @@ A CI job has no one to answer prompts, so give each command everything it needs:
   `--use-parameter-defaults` accepts the default of each parameter.
   For a parameter without a default, pass a value with `--parameter name=value` or a YAML file with `--rich-parameter-file`.
 - **Presets**:
-  If the template version has [presets](../extending-templates/parameters/workspace-presets.md) and none of them is the default, `coder create` prompts you to choose one.
+  If the template version has [presets](../extend/parameters/workspace-presets.md) and none of them is the default, `coder create` prompts you to choose one.
   Pass `--preset <name>`, or `--preset none` to skip presets.
 - **External authentication**:
-  If the template requires [external authentication](../extending-templates/auth/external-auth.md), `coder create` prints a link and keeps waiting until the CI user authenticates with the provider.
+  If the template requires [external authentication](../extend/auth/external-auth.md), `coder create` prints a link and keeps waiting until the CI user authenticates with the provider.
   A service account can't sign in to the dashboard to authenticate, so make the `coder_external_auth` data source optional with `optional = true`, or test with a template that doesn't require it.
 - **Organizations**:
   If your deployment has more than one organization, set `CODER_ORGANIZATION` or pass `--org` to each command.

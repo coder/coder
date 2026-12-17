@@ -468,7 +468,7 @@ export const CreateWorkspacePageView: React.FC<
 								<br />
 								<Link
 									size="sm"
-									href={docs("/templates/extending-templates/parameters")}
+									href={docs("/templates/extend/parameters")}
 									target="_blank"
 									rel="noreferrer"
 								>
@@ -509,9 +509,7 @@ export const CreateWorkspacePageView: React.FC<
 								parameters won&apos;t work here until the template is switched
 								to dynamic parameters.{" "}
 								<Link
-									href={docs(
-										"/templates/extending-templates/parameters/compatibility-mode",
-									)}
+									href={docs("/templates/extend/parameters/compatibility-mode")}
 									target="_blank"
 									rel="noreferrer"
 								>
@@ -674,7 +672,7 @@ export const CreateWorkspacePageView: React.FC<
 									These are the settings used by your template. Immutable
 									parameters cannot be modified once the workspace is created.
 									<Link
-										href={docs("/templates/extending-templates/parameters")}
+										href={docs("/templates/extend/parameters")}
 										target="_blank"
 										rel="noreferrer"
 									>

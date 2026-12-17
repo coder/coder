@@ -88,7 +88,7 @@ Setting the following flags as shown disables this logic to simplify troubleshoo
 ## How do I hide some of the default icons in a workspace like VS Code Desktop, Terminal, SSH, Ports?
 
 Add a `display_apps` block to the template's `coder_agent`.
-Refer to [Hide built-in apps with display_apps](../templates/extending-templates/apps/index.md#hide-built-in-apps-with-display_apps).
+Refer to [Hide built-in apps with display_apps](../templates/extend/apps/index.md#hide-built-in-apps-with-display_apps).
 
 ## I want to allow code-server to be accessible by other users in my deployment
 
@@ -133,7 +133,7 @@ Even `coder server` which creates a reverse proxy, will let you use <http://loca
 
 ## I updated a template, and an existing workspace based on that template fails to start
 
-Refer to [A workspace fails to start after a template update](../templates/troubleshooting.md#a-workspace-fails-to-start-after-a-template-update).
+Refer to [A workspace fails to start after a template update](../templates/troubleshoot.md#a-workspace-fails-to-start-after-a-template-update).
 
 ## I'm running coder on a VM with systemd but latest release installed isn't showing up
 
@@ -163,7 +163,7 @@ psql "postgres://coder@localhost:53737/coder?sslmode=disable&password=I2S...pTk"
 ## How to find out Coder's latest Terraform provider version?
 
 The latest version is on the [Coder provider page](https://registry.terraform.io/providers/coder/coder/latest) of the Terraform Registry.
-To update a template to it, refer to [Update the Coder provider](../templates/managing-templates/dependencies.md#update-the-coder-provider).
+To update a template to it, refer to [Update the Coder provider](../templates/manage/dependencies.md#update-the-coder-provider).
 
 ## How can I set up TLS for my deployment and not create a signed certificate?
 
@@ -217,7 +217,7 @@ The updated Caddyfile configuration will look like this:
 ## Can I use local or remote Terraform Modules in Coder templates?
 
 Yes.
-Refer to [Share modules across templates](../templates/extending-templates/modules.md#share-modules-across-templates).
+Refer to [Share modules across templates](../templates/extend/modules.md#share-modules-across-templates).
 
 ## Can I run Coder in an air-gapped or offline mode? (no Internet)?
 
@@ -231,16 +231,16 @@ Coder defaults to Google's STUN servers, so you can either create your STUN serv
 
 ## Create a randomized computer_name for an Azure VM
 
-Refer to [Azure VM names collide](../templates/troubleshooting.md#azure-vm-names-collide).
+Refer to [Azure VM names collide](../templates/troubleshoot.md#azure-vm-names-collide).
 
 ## Do you have example JetBrains Gateway templates?
 
 For how developers connect JetBrains IDEs to workspaces, refer to [JetBrains IDEs](../workspaces/access/ides/jetbrains/index.md).
-To install IDE backends in a template ahead of time, refer to [Pre-install JetBrains IDEs](../templates/extending-templates/apps/jetbrains-preinstall.md).
+To install IDE backends in a template ahead of time, refer to [Pre-install JetBrains IDEs](../templates/extend/apps/jetbrains-preinstall.md).
 
 ## What options do I have for adding VS Code extensions into code-server, VS Code Desktop or Microsoft's Code Server?
 
-To build extensions into a workspace image, refer to [Add VS Code extensions to custom images](../templates/extending-templates/apps/web-ides.md#add-vs-code-extensions-to-custom-images).
+To build extensions into a workspace image, refer to [Add VS Code extensions to custom images](../templates/extend/apps/web-ides.md#add-vs-code-extensions-to-custom-images).
 To host a private extension marketplace, use [code-marketplace](https://github.com/coder/code-marketplace), an open source project from Coder.
 
 ## I want to run Docker for my workspaces but not install Docker Desktop
@@ -279,7 +279,7 @@ Colima will show the path to the docker socket so we have a [community template]
 ## How to make a `coder_app` optional?
 
 Pair a `bool` parameter with the Terraform `count` meta-argument.
-Refer to [Make an app optional](../templates/extending-templates/apps/index.md#make-an-app-optional).
+Refer to [Make an app optional](../templates/extend/apps/index.md#make-an-app-optional).
 
 ## Why am I getting this "remote host doesn't meet VS Code Server's prerequisites" error when opening up VSCode remote in a Linux environment?
 

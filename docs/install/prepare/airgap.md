@@ -277,7 +277,7 @@ For complete instructions to set up the mirror, refer to [Mirror the Coder Regis
 To use Coder modules in offline installations, you can either:
 
 - [Mirror the Coder Registry with JFrog Artifactory](./registry-mirror.md) (recommended)
-- [Manually publish modules to Artifactory or use a private git repository](../../templates/extending-templates/modules.md#offline-installations)
+- [Manually publish modules to Artifactory or use a private git repository](../../templates/extend/modules.md#offline-installations)
 
 ## Firewall exceptions
 

@@ -9,7 +9,7 @@ Use it to reason about build behavior before you write or debug a template.
 ## A template is Terraform that a provisioner runs
 
 A template is a set of Terraform files.
-Each time you publish a change, Coder stores the files as a new [template version](./managing-templates/versions.md).
+Each time you publish a change, Coder stores the files as a new [template version](./manage/versions.md).
 A [provisioner](../install/operate/provisioners/index.md) picks up each job, runs `terraform init` and `terraform plan` against the template version, runs `terraform apply` for workspace builds, and reports the result to the Coder server.
 
 A template uses two kinds of Terraform providers:
@@ -62,7 +62,7 @@ A resource with it is ephemeral: Coder creates it on every start and removes it 
 Most templates keep the home directory volume or disk persistent and make the container or virtual machine (VM) ephemeral.
 
 If an argument of a persistent resource changes between builds, Terraform can replace the resource, and its data with it.
-To avoid this, build names from immutable IDs and follow the practices in [Resource persistence](./extending-templates/resources/resource-persistence.md).
+To avoid this, build names from immutable IDs and follow the practices in [Resource persistence](./extend/resources/resource-persistence.md).
 
 ## When Coder evaluates your template
 
@@ -87,7 +87,7 @@ Your template must plan successfully for both the `start` and the `stop` transit
 When a user fills in the form to create a workspace, the Coder server evaluates the template's parameters again each time a value changes.
 It evaluates them against the user's input, the identity of the workspace owner, and the plan that Coder recorded when it imported the template version.
 The server doesn't run a provisioner for this step.
-Learn more in [How Coder evaluates parameters](./extending-templates/parameters/index.md#how-coder-evaluates-parameters).
+Learn more in [How Coder evaluates parameters](./extend/parameters/index.md#how-coder-evaluates-parameters).
 
 ### Workspace builds
 
@@ -146,7 +146,7 @@ On Linux, the init script does the following:
 The compute resource needs network access to your deployment's [access URL](../admin/setup/index.md#access-url), and `curl`, `wget`, or BusyBox to download the binary.
 The Docker example rewrites `localhost` in the script so that a container can reach a Coder server that runs on the same host.
 
-If the agent doesn't connect, refer to [Troubleshoot templates](./troubleshooting.md).
+If the agent doesn't connect, refer to [Troubleshoot templates](./troubleshoot.md).
 
 ## Agent authentication
 
@@ -224,35 +224,35 @@ For every attribute, refer to the provider's documentation on the Terraform Regi
 
 ### Resources
 
-| Resource               | What it drives                                                                                                      | Learn more                                                                     | Provider docs                                                                                                    |
-|------------------------|---------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
-| `coder_agent`          | The workspace agent: its connection, built-in apps, startup and shutdown scripts, metadata, and resource monitoring | [Agents and startup](./extending-templates/agents/index.md)                    | [coder_agent](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent)                   |
-| `coder_agent_instance` | The instance ID for instance identity authentication                                                                | [The coder_agent_instance resource](#the-coder_agent_instance-resource)        | [coder_agent_instance](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent_instance) |
-| `coder_app`            | Apps that users open from the workspace                                                                             | [Apps and ports](./extending-templates/apps/index.md)                          | [coder_app](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app)                       |
-| `coder_script`         | Scripts that the agent runs on start, on stop, or on a schedule                                                     | [Agents and startup](./extending-templates/agents/index.md)                    | [coder_script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/script)                 |
-| `coder_env`            | Environment variables in the workspace                                                                              | [Environment variables](./extending-templates/agents/environment-variables.md) | [coder_env](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/env)                       |
-| `coder_metadata`       | Details that the dashboard shows for a resource                                                                     | [Resource metadata](./extending-templates/resources/resource-metadata.md)      | [coder_metadata](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/metadata)             |
-| `coder_devcontainer`   | Dev Containers that the agent knows about and tries to start                                                        | [Dev Containers](./extending-templates/containers/devcontainers/index.md)      | [coder_devcontainer](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/devcontainer)     |
-| `coder_external_agent` | An agent that you run on infrastructure that Coder doesn't provision (Premium)                                      | [External workspaces](./managing-templates/external-workspaces.md)             | [coder_external_agent](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/external_agent) |
-| `coder_ai_task`        | Coder Tasks (deprecated)                                                                                            | [Templates for AI agents](./ai-agents.md)                                      | [coder_ai_task](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/ai_task)               |
+| Resource               | What it drives                                                                                                      | Learn more                                                              | Provider docs                                                                                                    |
+|------------------------|---------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| `coder_agent`          | The workspace agent: its connection, built-in apps, startup and shutdown scripts, metadata, and resource monitoring | [Agents and startup](./extend/agents/index.md)                          | [coder_agent](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent)                   |
+| `coder_agent_instance` | The instance ID for instance identity authentication                                                                | [The coder_agent_instance resource](#the-coder_agent_instance-resource) | [coder_agent_instance](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent_instance) |
+| `coder_app`            | Apps that users open from the workspace                                                                             | [Apps and ports](./extend/apps/index.md)                                | [coder_app](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app)                       |
+| `coder_script`         | Scripts that the agent runs on start, on stop, or on a schedule                                                     | [Agents and startup](./extend/agents/index.md)                          | [coder_script](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/script)                 |
+| `coder_env`            | Environment variables in the workspace                                                                              | [Environment variables](./extend/agents/environment-variables.md)       | [coder_env](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/env)                       |
+| `coder_metadata`       | Details that the dashboard shows for a resource                                                                     | [Resource metadata](./extend/resources/resource-metadata.md)            | [coder_metadata](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/metadata)             |
+| `coder_devcontainer`   | Dev Containers that the agent knows about and tries to start                                                        | [Dev Containers](./extend/containers/devcontainers/index.md)            | [coder_devcontainer](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/devcontainer)     |
+| `coder_external_agent` | An agent that you run on infrastructure that Coder doesn't provision (Premium)                                      | [External workspaces](./manage/external-workspaces.md)                  | [coder_external_agent](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/external_agent) |
+| `coder_ai_task`        | Coder Tasks (deprecated)                                                                                            | [Templates for AI agents](./ai-agents.md)                               | [coder_ai_task](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/ai_task)               |
 
 ### Data sources
 
-| Data source              | What it drives                                                                     | Learn more                                                                                 | Provider docs                                                                                                           |
-|--------------------------|------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------|
-| `coder_workspace`        | The build transition, `start_count`, and details about the workspace and prebuilds | [Resource persistence](./extending-templates/resources/resource-persistence.md)            | [coder_workspace](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace)               |
-| `coder_workspace_owner`  | The owner's name, email, groups, roles, and other identity details                 | [Identity-aware parameters](./extending-templates/parameters/identity-aware-parameters.md) | [coder_workspace_owner](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_owner)   |
-| `coder_parameter`        | Options that users set for a workspace                                             | [Parameters](./extending-templates/parameters/index.md)                                    | [coder_parameter](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/parameter)               |
-| `coder_workspace_preset` | Predefined sets of parameter values, and prebuilt workspaces                       | [Workspace presets](./extending-templates/parameters/workspace-presets.md)                 | [coder_workspace_preset](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_preset) |
-| `coder_external_auth`    | External services that users authenticate with before they create a workspace      | [External authentication](./extending-templates/auth/external-auth.md)                     | [coder_external_auth](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/external_auth)       |
-| `coder_workspace_tags`   | Tags that select the provisioners for a workspace's builds                         | [Workspace tags](./extending-templates/workspace-tags.md)                                  | [coder_workspace_tags](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_tags)     |
-| `coder_script_order`     | Ordering constraints between `coder_script` resources                              | [Script ordering](./extending-templates/agents/script-ordering.md)                         | [coder_script_order](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/script_order)         |
-| `coder_provisioner`      | The operating system and architecture of the provisioner that runs the build       | [Write a template from scratch](./template-from-scratch.md)                                | [coder_provisioner](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/provisioner)           |
-| `coder_task`             | Coder Tasks (deprecated)                                                           | [Templates for AI agents](./ai-agents.md)                                                  | [coder_task](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/task)                         |
+| Data source              | What it drives                                                                     | Learn more                                                                    | Provider docs                                                                                                           |
+|--------------------------|------------------------------------------------------------------------------------|-------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------|
+| `coder_workspace`        | The build transition, `start_count`, and details about the workspace and prebuilds | [Resource persistence](./extend/resources/resource-persistence.md)            | [coder_workspace](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace)               |
+| `coder_workspace_owner`  | The owner's name, email, groups, roles, and other identity details                 | [Identity-aware parameters](./extend/parameters/identity-aware-parameters.md) | [coder_workspace_owner](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_owner)   |
+| `coder_parameter`        | Options that users set for a workspace                                             | [Parameters](./extend/parameters/index.md)                                    | [coder_parameter](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/parameter)               |
+| `coder_workspace_preset` | Predefined sets of parameter values, and prebuilt workspaces                       | [Workspace presets](./extend/parameters/workspace-presets.md)                 | [coder_workspace_preset](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_preset) |
+| `coder_external_auth`    | External services that users authenticate with before they create a workspace      | [External authentication](./extend/auth/external-auth.md)                     | [coder_external_auth](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/external_auth)       |
+| `coder_workspace_tags`   | Tags that select the provisioners for a workspace's builds                         | [Workspace tags](./extend/workspace-tags.md)                                  | [coder_workspace_tags](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_tags)     |
+| `coder_script_order`     | Ordering constraints between `coder_script` resources                              | [Script ordering](./extend/agents/script-ordering.md)                         | [coder_script_order](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/script_order)         |
+| `coder_provisioner`      | The operating system and architecture of the provisioner that runs the build       | [Write a template from scratch](./template-from-scratch.md)                   | [coder_provisioner](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/provisioner)           |
+| `coder_task`             | Coder Tasks (deprecated)                                                           | [Templates for AI agents](./ai-agents.md)                                     | [coder_task](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/task)                         |
 
 ## Learn more
 
-- [Create a template](./creating-templates.md)
+- [Create a template](./create.md)
 - [Write a template from scratch](./template-from-scratch.md)
 - [Starter templates](./starter-templates.md)
-- [Extend templates](./extending-templates/index.md)
+- [Extend templates](./extend/index.md)

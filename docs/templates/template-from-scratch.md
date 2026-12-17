@@ -4,7 +4,7 @@ description: Learn how to write a Coder template from scratch with Terraform, st
 ---
 
 > [!TIP]
-> If you want to create a template without writing Terraform, use the [template builder](./creating-templates.md#template-builder) instead.
+> If you want to create a template without writing Terraform, use the [template builder](./create.md#template-builder) instead.
 > The builder guides you through selecting base infrastructure and adding modules through a visual interface.
 
 A template is a common configuration that you use to deploy workspaces.
@@ -166,7 +166,7 @@ resource "coder_agent" "main" {
 
 Because Docker runs on the same machine as the control plane, the Docker provider doesn't need credentials.
 If your workspaces run on a remote host or a cloud platform, the provider for that platform needs credentials.
-Refer to [Provider authentication](./extending-templates/auth/provider-authentication.md).
+Refer to [Provider authentication](./extend/auth/provider-authentication.md).
 
 This template's agent also runs a startup script, sets environment variables, and provides metadata.
 
@@ -183,7 +183,7 @@ This template's agent also runs a startup script, sets environment variables, an
     The `coder_workspace_owner` data source supplies the owner's name and email for these environment variables.
     This way, the owner can make git commits immediately without any manual configuration.
 
-- [`metadata`](./extending-templates/agents/agent-metadata.md) blocks
+- [`metadata`](./extend/agents/agent-metadata.md) blocks
 
   - Your template can use metadata to show information to the workspace owner Coder displays this metadata in the Coder dashboard.
 
@@ -255,7 +255,7 @@ resource "docker_volume" "home_volume" {
 }
 ```
 
-For details, refer to [Resource persistence](./extending-templates/resources/resource-persistence.md).
+For details, refer to [Resource persistence](./extend/resources/resource-persistence.md).
 
 ## 6. Set up the Docker container
 
@@ -405,5 +405,5 @@ You can upload the template through the CLI, or through the Coder dashboard:
 ### Next steps
 
 - [Setting up templates](./index.md)
-- [Customizing templates](./extending-templates/index.md)
-- [Troubleshooting template](./troubleshooting.md)
+- [Customizing templates](./extend/index.md)
+- [Troubleshooting template](./troubleshoot.md)

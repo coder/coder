@@ -13,7 +13,7 @@ However, there are often benefits to running external provisioner daemons:
 
 - **Isolate APIs:**
   Deploy provisioners in isolated environments (on-prem, AWS, Azure) instead of exposing APIs (Docker, Kubernetes, VMware) to the control plane.
-  Refer to [Provider Authentication](../../../templates/extending-templates/auth/provider-authentication.md) for more details.
+  Refer to [Provider Authentication](../../../templates/extend/auth/provider-authentication.md) for more details.
 
 - **Isolate secrets**:
   Keep Coder unaware of cloud secrets, manage/rotate secrets on provisioner servers.
@@ -149,7 +149,7 @@ This can also be done in the UI when building a template:
 ![template tags](../../../images/admin/provisioner-tags.png)
 
 Alternatively, a template can target a provisioner via [workspace tags](../../../../examples/workspace-tags) inside the Terraform.
-Refer to the [workspace tags documentation](../../../templates/extending-templates/workspace-tags.md) for more information.
+Refer to the [workspace tags documentation](../../../templates/extend/workspace-tags.md) for more information.
 
 > [!NOTE]
 > Workspace tags defined with the `coder_workspace_tags` data source template **do not** automatically apply to the template import job!

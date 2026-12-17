@@ -209,7 +209,7 @@ For templates whose cold build approaches the deadline, use prebuilds.
 
 ## Prebuilds
 
-[Prebuilt workspaces](../templates/extending-templates/prebuilt-workspaces.md) are the most reliable way to fit a template inside the build deadline.
+[Prebuilt workspaces](../templates/extend/prebuilt-workspaces.md) are the most reliable way to fit a template inside the build deadline.
 A session claims a workspace that's already running instead of building one.
 Prebuilds require a Premium license.
 

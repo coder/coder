@@ -352,11 +352,11 @@ Operational readiness is crucial because it helps prevent issues that could affe
 ### Template configuration
 
 1. Establish dedicated accounts for users with the _Template Administrator_ role.
-1. Maintain Coder templates using [version control](../../../templates/managing-templates/change-management.md).
+1. Maintain Coder templates using [version control](../../../templates/manage/change-management.md).
 1. Consider implementing a GitOps workflow to automatically push new template versions into Coder from git.
 
    For example, on GitHub, you can use the [Setup Coder](https://github.com/marketplace/actions/setup-coder) action.
-1. Evaluate enabling [automatic template updates](../../../templates/managing-templates/index.md#template-update-policies) upon workspace startup.
+1. Evaluate enabling [automatic template updates](../../../templates/manage/index.md#template-update-policies) upon workspace startup.
 
 ### Observability
 

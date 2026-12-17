@@ -161,7 +161,7 @@ You can add extensions to VS Code in your workspace in several ways:
 1. Use the [public extension marketplaces](#use-the-public-extensions-marketplaces) with Code Web (code-server).
 1. Install an extension [from its `vsix` file at the command line](#install-extensions-using-a-vsix-file-at-the-command-line).
 1. Install an extension [from a marketplace at the command line](#install-from-a-marketplace-at-the-command-line).
-1. Ask your template administrator to [add extensions to the workspace image](../../../../templates/extending-templates/apps/web-ides.md#add-vs-code-extensions-to-custom-images).
+1. Ask your template administrator to [add extensions to the workspace image](../../../../templates/extend/apps/web-ides.md#add-vs-code-extensions-to-custom-images).
 
 <a id="using-the-public-extensions-marketplaces"></a>
 
@@ -180,7 +180,7 @@ The extensions can be from Coder's public marketplace, Eclipse Open VSX's public
 ### Add extensions to custom images
 
 A template administrator can build extensions into your workspace image so that they're installed when the workspace starts.
-For the steps, refer to [Add VS Code extensions to custom images](../../../../templates/extending-templates/apps/web-ides.md#add-vs-code-extensions-to-custom-images).
+For the steps, refer to [Add VS Code extensions to custom images](../../../../templates/extend/apps/web-ides.md#add-vs-code-extensions-to-custom-images).
 
 <a id="installing-extensions-using-its-vsix-file-at-the-command-line"></a>
 

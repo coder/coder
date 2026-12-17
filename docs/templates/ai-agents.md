@@ -17,9 +17,9 @@ This page links them in one place.
 
 ## Agents that run in the workspace
 
-- [AI agent modules](./extending-templates/modules.md#ai-agent-modules): Install Claude Code, Codex, or another terminal-based coding agent in every workspace with a Coder Registry module.
-- [Share a Claude subscription token](./extending-templates/modules.md#share-a-claude-subscription-token): Give every user of a template the same Claude subscription.
-- [Keep workspaces running while coding agents work](./managing-templates/schedule.md#keep-workspaces-running-while-coding-agents-work): Stop autostop from interrupting an agent that's still working.
+- [AI agent modules](./extend/modules.md#ai-agent-modules): Install Claude Code, Codex, or another terminal-based coding agent in every workspace with a Coder Registry module.
+- [Share a Claude subscription token](./extend/modules.md#share-a-claude-subscription-token): Give every user of a template the same Claude subscription.
+- [Keep workspaces running while coding agents work](./manage/schedule.md#keep-workspaces-running-while-coding-agents-work): Stop autostop from interrupting an agent that's still working.
 
 ## Sandbox agents
 
@@ -43,6 +43,6 @@ Agent Relay is a Premium feature.
 
 ## Start workspaces faster
 
-[Prebuilt workspaces](./extending-templates/prebuilt-workspaces.md) keep workspaces ready to claim, so an agent doesn't wait for a full build.
+[Prebuilt workspaces](./extend/prebuilt-workspaces.md) keep workspaces ready to claim, so an agent doesn't wait for a full build.
 Prebuilt workspaces are a Premium feature.
-For other ways to shorten builds, refer to [Speed up template builds](./managing-templates/speed-up-templates.md).
+For other ways to shorten builds, refer to [Speed up template builds](./manage/speed-up-templates.md).

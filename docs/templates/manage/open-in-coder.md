@@ -54,7 +54,7 @@ resource "coder_agent" "dev" {
 > - `/home/coder/coder`
 > - `coder` (relative to the home directory)
 
-If you want the template to support any repository via [parameters](../extending-templates/parameters/index.md)
+If you want the template to support any repository via [parameters](../extend/parameters/index.md)
 
 ```tf
 # Require external authentication to use this template
@@ -122,7 +122,7 @@ The workspace creation URL accepts these search parameters:
 |------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `mode`           | `form` (default) shows the creation form. `auto` creates the workspace without the form, as described in [Security: consent dialog for automatic creation](#security-consent-dialog-for-automatic-creation). `duplicate` is the mode the dashboard uses to duplicate a workspace, and it ignores `preset`. |
 | `name`           | Pre-fills the workspace name.                                                                                                                                                                                                                                                                              |
-| `preset`         | Selects a [workspace preset](../extending-templates/parameters/workspace-presets.md) by name.                                                                                                                                                                                                              |
+| `preset`         | Selects a [workspace preset](../extend/parameters/workspace-presets.md) by name.                                                                                                                                                                                                                           |
 | `version`        | Uses a specific template version ID instead of the active version.                                                                                                                                                                                                                                         |
 | `param.<name>`   | Pre-fills the value of the parameter `<name>`.                                                                                                                                                                                                                                                             |
 | `disable_params` | A comma-separated list of parameter names that users can't change.                                                                                                                                                                                                                                         |

@@ -114,7 +114,7 @@ coder stat
 
 ![Agent metadata in the dashboard](../../images/admin/templates/agent-metadata-ui.png)
 
-To learn how templates define metadata, refer to [Agent metadata](../../templates/extending-templates/agents/agent-metadata.md) and [Resource persistence](../../templates/extending-templates/resources/resource-persistence.md).
+To learn how templates define metadata, refer to [Agent metadata](../../templates/extend/agents/agent-metadata.md) and [Resource persistence](../../templates/extend/resources/resource-persistence.md).
 
 ## Build history
 

@@ -13,7 +13,7 @@ To learn how, read our [installation guides](../../install/index.md).
 
 <children></children>
 
-To configure templates for dev containers, refer to [Dev Containers](../../templates/extending-templates/containers/devcontainers/index.md) in the templates documentation.
+To configure templates for dev containers, refer to [Dev Containers](../../templates/extend/containers/devcontainers/index.md) in the templates documentation.
 
 The following resources can help as you're deploying Coder.
 

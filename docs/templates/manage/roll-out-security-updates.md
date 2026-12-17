@@ -236,16 +236,16 @@ Update these separately:
   Refer to [Rebuild dev containers](../../workspaces/devcontainers/use.md#rebuild-dev-containers).
 - **`envbuilder` caches:** a template that uses a cache repository can start from a previously built image instead of building again.
   Change the base image reference in the dev container configuration, for example to a new digest, so the build doesn't reuse the cached image.
-  Refer to [Layer and image caching](../extending-templates/containers/devcontainers/envbuilder/envbuilder-security-caching.md#layer-and-image-caching) and the [`envbuilder` caching documentation](https://github.com/coder/envbuilder/blob/main/docs/caching.md).
+  Refer to [Layer and image caching](../extend/containers/devcontainers/envbuilder/envbuilder-security-caching.md#layer-and-image-caching) and the [`envbuilder` caching documentation](https://github.com/coder/envbuilder/blob/main/docs/caching.md).
 - **Persistent home volumes:** files in a persistent home directory survive updates.
   A copy of a certificate bundle or a tool installed under the home directory, such as in a language virtual environment, keeps the old version until the user updates it.
 - **Persistent disks and VMs:** templates that keep a VM or its boot disk across stops don't get a new image on start.
   Patch those workspaces with the operating system's package manager, for example in the startup script, or change the template so the boot disk is recreated.
-  Refer to [Resource persistence](../extending-templates/resources/resource-persistence.md).
+  Refer to [Resource persistence](../extend/resources/resource-persistence.md).
 
 Prebuilt workspaces follow the active version.
 When you promote a new version, Coder deletes prebuilt workspaces for older versions and creates new ones on the active version.
-If you change an image without a new template version, [invalidate the prebuilds](../extending-templates/prebuilt-workspaces.md#invalidate-prebuilds) instead.
+If you change an image without a new template version, [invalidate the prebuilds](../extend/prebuilt-workspaces.md#invalidate-prebuilds) instead.
 
 ## Learn more
 
@@ -253,4 +253,4 @@ If you change an image without a new template version, [invalidate the prebuilds
 - [Change management](./change-management.md)
 - [Bulk operations](../../workspaces/manage/find-and-organize.md#apply-bulk-actions)
 - [Workspace scheduling](./schedule.md)
-- [Template updates and the prebuilt workspace lifecycle](../extending-templates/prebuilt-workspaces.md#template-updates-and-the-prebuilt-workspace-lifecycle)
+- [Template updates and the prebuilt workspace lifecycle](../extend/prebuilt-workspaces.md#template-updates-and-the-prebuilt-workspace-lifecycle)

@@ -115,7 +115,7 @@ Because the script checks the exit status itself, it doesn't need `set -e` at th
 If your workspaces are taking longer to start than expected, or longer than desired, you can diagnose which steps have the highest impact in the workspace build timings UI (available in v2.17 and beyond).
 Admins can programmatically pull startup times for individual workspace builds using the [build timings API endpoint](../reference/api/builds.md#get-workspace-build-timings-by-id).
 
-Refer to the [guide on optimizing workspace build times](./managing-templates/speed-up-templates.md) to optimize your templates based on this data.
+Refer to the [guide on optimizing workspace build times](./manage/speed-up-templates.md) to optimize your templates based on this data.
 
 ![Workspace build timings UI](../images/admin/templates/troubleshooting/workspace-build-timings-ui.png)
 
@@ -166,7 +166,7 @@ To fix a tag mismatch:
 
 `coder templates push` reuses the provisioner tags of the active template version when you don't pass `--provisioner-tag`.
 To clear inherited tags, pass `--provisioner-tag="-"`.
-Tags that you set with the [`coder_workspace_tags`](./extending-templates/workspace-tags.md) data source don't apply to the template import job, so set the import job's tags with `--provisioner-tag`.
+Tags that you set with the [`coder_workspace_tags`](./extend/workspace-tags.md) data source don't apply to the template import job, so set the import job's tags with `--provisioner-tag`.
 
 If the message says that provisioners that accept the required tags have not responded for longer than expected, matching provisioners exist but aren't responding.
 Ask your administrator to check them.
@@ -185,10 +185,10 @@ Common causes:
   Allow the provisioner to reach them, or configure a mirror as described in [Air-gapped deployments](../install/prepare/airgap.md) and [Mirror the Coder Registry](../install/prepare/registry-mirror.md).
 - No provider version is available that matches the template.
   Commit a `.terraform.lock.hcl` file to pin provider versions, and make sure your mirror offers those versions.
-  Refer to [Template lock file](./managing-templates/speed-up-templates.md#template-lock-file).
+  Refer to [Template lock file](./manage/speed-up-templates.md#template-lock-file).
 - A module comes from a private Git repository.
   The provisioner needs Git credentials for it.
-  Refer to [Private git repository](./extending-templates/modules.md#private-git-repository).
+  Refer to [Private git repository](./extend/modules.md#private-git-repository).
 
 Coder reuses the provider versions that it selected when you imported the template version.
 If `terraform init` fails with those versions, the build retries without them and logs this warning:
@@ -220,7 +220,7 @@ If the build log shows an authentication or permission error from a cloud provid
 - Every tool that the template runs during the build is installed in the provisioner's image.
   The official Coder image includes Terraform, `bash`, `curl`, `wget`, `git`, `openssl`, and an SSH client, and no cloud command-line tools.
 
-Refer to [Provider authentication](./extending-templates/auth/provider-authentication.md) for how to authenticate the provisioner with each cloud.
+Refer to [Provider authentication](./extend/auth/provider-authentication.md) for how to authenticate the provisioner with each cloud.
 
 ### Build is terminated as hung
 
@@ -236,7 +236,7 @@ To fix it:
 
 1. Check whether the provisioner restarted or was terminated during the build.
 1. If it ran out of memory, raise its memory limit.
-   Refer to [Adjust provisioner CPU/memory](./managing-templates/speed-up-templates.md#adjust-provisioner-cpumemory).
+   Refer to [Adjust provisioner CPU/memory](./manage/speed-up-templates.md#adjust-provisioner-cpumemory).
 1. If you run several built-in provisioners on each Coder server, lower [`CODER_PROVISIONER_DAEMONS`](../reference/cli/server/index.md#--provisioner-daemons) or move builds to [external provisioners](../install/operate/provisioners/index.md).
 
 For problems with the workspace's own Kubernetes pod, such as a pod that stays pending, is evicted, or is OOMKilled, install [Kubernetes event logs](../admin/integrations/kubernetes-logs.md).

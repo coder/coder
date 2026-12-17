@@ -116,4 +116,4 @@ Coder prompts the user who applies the action for confirmation, not the owners o
 
 ![Bulk workspace actions](../../images/user-guides/workspace-bulk-actions.png)
 
-To use bulk update to roll out a patched image to every workspace of a template, refer to [Roll out a security update to every workspace](../../templates/managing-templates/roll-out-security-updates.md).
+To use bulk update to roll out a patched image to every workspace of a template, refer to [Roll out a security update to every workspace](../../templates/manage/roll-out-security-updates.md).

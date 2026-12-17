@@ -131,7 +131,7 @@ coder templates edit universal-template \
 
 ### CI/CD
 
-Follow the [change management](./managing-templates/change-management.md) guide to manage templates via GitOps.
+Follow the [change management](./manage/change-management.md) guide to manage templates via GitOps.
 
 </div>
 
@@ -195,11 +195,11 @@ You can use [any Terraform provider](https://registry.terraform.io) with Coder t
 Refer to the following resources:
 
 - [Tutorial: Create a template from scratch](./template-from-scratch.md)
-- [Extending templates](./extending-templates/index.md): Features and concepts around templates (agents, parameters, variables, and so on)
+- [Extending templates](./extend/index.md): Features and concepts around templates (agents, parameters, variables, and so on)
 - [Coder Registry](https://registry.coder.com/templates): Official and community templates for Coder
 - [Coder Terraform Provider Reference](https://registry.terraform.io/providers/coder/coder)
 
 ### Next steps
 
-- [Extending templates](./extending-templates/index.md)
-- [Managing templates](./managing-templates/index.md)
+- [Extending templates](./extend/index.md)
+- [Managing templates](./manage/index.md)

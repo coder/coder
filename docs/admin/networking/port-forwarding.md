@@ -75,7 +75,7 @@ If your app name, agent name, workspace name and username exceed 63 characters i
 ### From a coder_app resource
 
 Template authors can add a forwarded port to the workspace page as an app with a `coder_app` resource.
-For an example and the sharing options, refer to [Expose an app with coder_app](../../templates/extending-templates/apps/index.md#expose-an-app-with-coder_app).
+For an example and the sharing options, refer to [Expose an app with coder_app](../../templates/extend/apps/index.md#expose-an-app-with-coder_app).
 
 ![Port forwarding from an app in the UI](../../images/networking/portforwarddashboard.png)
 
@@ -117,7 +117,7 @@ The `share` attribute on `coder_app` resource uses a different method of authent
 
 Template admins set the maximum port sharing level for the workspaces of each template.
 Deployments without a Premium license allow sharing at every level.
-For the levels and the steps, refer to [Set the maximum port sharing level](../../templates/extending-templates/apps/index.md#set-the-maximum-port-sharing-level).
+For the levels and the steps, refer to [Set the maximum port sharing level](../../templates/extend/apps/index.md#set-the-maximum-port-sharing-level).
 
 <a id="configuring-port-protocol"></a>
 
@@ -184,7 +184,7 @@ It has two values:
 - `Passthru`: Coder bypasses its built-in CORS protection and passes the application's own CORS headers through to the browser.
 
 Passthru reduces protection against cross-origin requests, so only use it for applications that handle CORS correctly.
-To change the setting, refer to [Set the CORS behavior](../../templates/extending-templates/apps/index.md#set-the-cors-behavior).
+To change the setting, refer to [Set the CORS behavior](../../templates/extend/apps/index.md#set-the-cors-behavior).
 
 #### Allowed by default
 

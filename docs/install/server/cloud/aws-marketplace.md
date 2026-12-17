@@ -22,7 +22,7 @@ You need an EKS cluster that meets the [Kubernetes requirements](../kubernetes/i
    - For the database, use a [managed PostgreSQL service](../kubernetes/index.md#managed-postgresql-recommended) such as Amazon Relational Database Service (RDS) for PostgreSQL.
    - Before you run `helm install`, add the [AWS load balancing settings](../kubernetes/index.md#aws) to your values file to request a Network Load Balancer for Coder.
 
-1. [Create your first template](../../../templates/creating-templates.md#from-a-starter-template).
+1. [Create your first template](../../../templates/create.md#from-a-starter-template).
 
    To run workspaces as pods in the same cluster, start from the Kubernetes starter template.
 

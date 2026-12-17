@@ -59,4 +59,4 @@ The output should look similar to this:
 ## 3. Use the secret in your template
 
 Name the secret in the `image_pull_secrets` block of the workspace pod in your template, then push a new template version.
-For an example, refer to [Pull images from a private registry](../../templates/managing-templates/image-management.md#pull-images-from-a-private-registry).
+For an example, refer to [Pull images from a private registry](../../templates/manage/image-management.md#pull-images-from-a-private-registry).

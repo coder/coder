@@ -46,10 +46,10 @@ More about these settings:
   Refer to [Template update policies](./index.md#template-update-policies) and [Roll out a security update](./roll-out-security-updates.md).
 - **Disable Terraform module caching**:
   While a deployment sets `CODER_PROVISIONER_DISABLE_MODULE_CACHE`, this checkbox is locked on for every template.
-  Refer to [Module caching](../extending-templates/modules.md#module-caching).
+  Refer to [Module caching](../extend/modules.md#module-caching).
 - **Allow users to rename their workspaces.**:
   If the template uses the workspace name in an attribute that Terraform can't change in place, a rename makes Terraform replace that resource on the next build.
-  Refer to [Workspace renaming](./index.md#workspace-renaming) and [Resource persistence](../extending-templates/resources/resource-persistence.md).
+  Refer to [Workspace renaming](./index.md#workspace-renaming) and [Resource persistence](../extend/resources/resource-persistence.md).
 - **Deprecation message**:
   Users can't create new workspaces from a deprecated template.
   Without a Premium license, you can remove an existing message, but you can't set one.
@@ -58,10 +58,10 @@ More about these settings:
   If you lower it to **Owner**, Coder deletes every existing port share on the template's workspaces.
   If you lower it to **Authenticated**, Coder changes existing public port shares to authenticated.
   Without a Premium license, the field is locked and users can share ports at every level.
-  Refer to [Apps and ports](../extending-templates/apps/index.md).
+  Refer to [Apps and ports](../extend/apps/index.md).
 - **CORS behavior**:
   **Passthru** turns off Coder's built-in CORS protection and passes the application's own CORS headers to the browser.
-  Refer to [Apps and ports](../extending-templates/apps/index.md).
+  Refer to [Apps and ports](../extend/apps/index.md).
 
 ## Permissions
 
@@ -73,7 +73,7 @@ The **Permissions** page controls which users and groups can use or administer t
 By default, the organization's `Everyone` group can use the template.
 From the CLI, `coder templates edit --private` removes the `Everyone` group from the template.
 
-Refer to [Template permissions](./template-permissions.md).
+Refer to [Template permissions](./permissions.md).
 
 ## Variables
 
@@ -86,7 +86,7 @@ New workspaces use it right away.
 Existing workspaces stay on their version until they update.
 If the template declares no variables, the page shows **This template does not use managed variables.**
 
-Refer to [Terraform template-wide variables](../extending-templates/variables.md) and [Template versions](./versions.md).
+Refer to [Terraform template-wide variables](../extend/variables.md) and [Template versions](./versions.md).
 
 ## Parameters
 
@@ -95,7 +95,7 @@ Refer to [Terraform template-wide variables](../extending-templates/variables.md
 | **Use parameter compatibility mode for workspace builds** | Makes workspace builds fall back to the older, deprecated parameter flow instead of dynamic parameters. | API and dashboard only | Off            | Applies to workspace builds after you save. | No      |
 | **Refresh template data** (button)                        | Imports the active version's files again and makes the result the active version.                       | Dashboard only         | Not applicable | None until each workspace updates.          | No      |
 
-Refer to [Parameter compatibility mode](../extending-templates/parameters/compatibility-mode.md) and [Refresh template data](./index.md#refresh-template-data).
+Refer to [Parameter compatibility mode](../extend/parameters/compatibility-mode.md) and [Refresh template data](./index.md#refresh-template-data).
 
 ## Schedule
 
@@ -182,15 +182,15 @@ Refer to [Update template settings by ID](../../reference/api/templates.md#updat
 
 The template page has these tabs:
 
-| Tab             | What it shows                                                                                                                                                                                                                            | Who can see it                                                             |
-|-----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| **Docs**        | The `README.md` file of the active version.                                                                                                                                                                                              | Everyone who can use the template                                          |
-| **Source code** | The files of the active version.                                                                                                                                                                                                         | Users who can update the template                                          |
-| **Resources**   | The infrastructure that the active version creates for each workspace.                                                                                                                                                                   | Everyone who can use the template                                          |
-| **Versions**    | Every version that isn't archived. Users who can update the template also get **Promote…** and **Archive…** actions. Refer to [Template versions](./versions.md).                                                                        | Everyone who can use the template                                          |
-| **Embed**       | A builder for an **Open in Coder** button that opens the create workspace page for the template. Refer to [Open in Coder](./open-in-coder.md).                                                                                           | Everyone who can use the template                                          |
-| **Insights**    | Usage of the template's workspaces, such as active users, connection latency, and app and IDE usage.                                                                                                                                     | Users who can update the template or read insights                         |
-| **Prebuilds**   | An **Invalidate now** button that invalidates the active version's presets, so Coder recreates their unclaimed prebuilt workspaces. Refer to [Invalidate prebuilds](../extending-templates/prebuilt-workspaces.md#invalidate-prebuilds). | Users who can update the template, while prebuilt workspaces are turned on |
+| Tab             | What it shows                                                                                                                                                                                                               | Who can see it                                                             |
+|-----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
+| **Docs**        | The `README.md` file of the active version.                                                                                                                                                                                 | Everyone who can use the template                                          |
+| **Source code** | The files of the active version.                                                                                                                                                                                            | Users who can update the template                                          |
+| **Resources**   | The infrastructure that the active version creates for each workspace.                                                                                                                                                      | Everyone who can use the template                                          |
+| **Versions**    | Every version that isn't archived. Users who can update the template also get **Promote…** and **Archive…** actions. Refer to [Template versions](./versions.md).                                                           | Everyone who can use the template                                          |
+| **Embed**       | A builder for an **Open in Coder** button that opens the create workspace page for the template. Refer to [Open in Coder](./open-in-coder.md).                                                                              | Everyone who can use the template                                          |
+| **Insights**    | Usage of the template's workspaces, such as active users, connection latency, and app and IDE usage.                                                                                                                        | Users who can update the template or read insights                         |
+| **Prebuilds**   | An **Invalidate now** button that invalidates the active version's presets, so Coder recreates their unclaimed prebuilt workspaces. Refer to [Invalidate prebuilds](../extend/prebuilt-workspaces.md#invalidate-prebuilds). | Users who can update the template, while prebuilt workspaces are turned on |
 
 The page header shows a **Create workspace** button for users who can create workspaces, unless the template is deprecated.
 

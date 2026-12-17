@@ -206,4 +206,4 @@ Refer to [Create workspace build](../../reference/api/builds.md#create-workspace
 
 </div>
 
-To learn how templates define build options, refer to [Ephemeral parameters](../../templates/extending-templates/parameters/index.md#ephemeral-parameters).
+To learn how templates define build options, refer to [Ephemeral parameters](../../templates/extend/parameters/index.md#ephemeral-parameters).

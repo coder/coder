@@ -52,7 +52,7 @@ If the build fails, the command exits with an error and the active version doesn
 
 </div>
 
-To set Terraform variable values for the version, refer to [Terraform template-wide variables](../extending-templates/variables.md).
+To set Terraform variable values for the version, refer to [Terraform template-wide variables](../extend/variables.md).
 For pipelines that push template versions, refer to [Change management](./change-management.md).
 
 ## Promote a version

@@ -292,7 +292,7 @@ Refer to [Extend workspace deadline by ID](../../reference/api/workspaces.md#ext
 <a id="keep-coding-agents-running"></a>
 
 A template administrator can also add a script to the template that keeps the workspace running while a coding agent such as Claude Code works, with no action from you.
-To set it up, ask your template administrator to follow [Keep workspaces running while coding agents work](../../templates/managing-templates/schedule.md#keep-workspaces-running-while-coding-agents-work).
+To set it up, ask your template administrator to follow [Keep workspaces running while coding agents work](../../templates/manage/schedule.md#keep-workspaces-running-while-coding-agents-work).
 
 ## Autostop requirement
 
@@ -304,7 +304,7 @@ Your template administrator can require workspaces to stop on a regular schedule
 A required stop ignores active connections and activity bumps.
 It happens on the required day, in your timezone, at the start of your [quiet hours](#user-quiet-hours).
 
-To learn how administrators configure it, refer to [Autostop requirement](../../templates/managing-templates/schedule.md#autostop-requirement).
+To learn how administrators configure it, refer to [Autostop requirement](../../templates/manage/schedule.md#autostop-requirement).
 
 ### User quiet hours
 
@@ -393,4 +393,4 @@ Refer to [Update workspace dormancy status by id](../../reference/api/workspaces
 
 Licensed admins can also configure failure cleanup, which stops workspaces that remain in a `failed` state for too long.
 Failure cleanup does not delete workspaces.
-Refer to [failure cleanup](../../templates/managing-templates/schedule.md#failure-cleanup) for details.
+Refer to [failure cleanup](../../templates/manage/schedule.md#failure-cleanup) for details.

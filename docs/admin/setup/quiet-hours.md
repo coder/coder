@@ -8,7 +8,7 @@ state: [premium]
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-Quiet hours set when Coder can stop a workspace for its template's [autostop requirement](../../templates/managing-templates/schedule.md#autostop-requirement).
+Quiet hours set when Coder can stop a workspace for its template's [autostop requirement](../../templates/manage/schedule.md#autostop-requirement).
 Coder stops the workspace at the start of its owner's quiet hours, so that it doesn't stop while they work.
 Users set their own quiet hours in **Account** > **Quiet hours**, as described in [User quiet hours](../../workspaces/manage/schedule.md#user-quiet-hours).
 

@@ -27,7 +27,7 @@ This section covers:
 - [Identity-aware parameters](./identity-aware-parameters.md): Change parameters based on the user's roles and groups.
 - [Workspace presets](./workspace-presets.md): Bundle common parameter values into a single choice.
 - [Compatibility mode](./compatibility-mode.md): Move templates off the deprecated classic parameter flow.
-- [Troubleshooting](./troubleshooting.md): Fix common problems with parameter forms.
+- [Troubleshooting](./troubleshoot.md): Fix common problems with parameter forms.
 
 > [!TIP]
 > You can try most examples in this section in the [Parameters Playground](https://playground.coder.app/parameters).
@@ -93,7 +93,7 @@ terraform {
 ```
 
 If a template's active version was published before Coder supported these features, publish a new version to generate the metadata the form requires.
-To publish one without editing the template's Terraform, [refresh the template data](../../managing-templates/index.md#refresh-template-data).
+To publish one without editing the template's Terraform, [refresh the template data](../../manage/index.md#refresh-template-data).
 
 ## How Coder evaluates parameters
 
@@ -106,7 +106,7 @@ Rendering the form evaluates your parameter expressions against those stored res
 The `coder_workspace_owner` data source is the exception.
 Coder substitutes the identity of the user filling in the form each time it renders, which is what makes [identity-aware parameters](./identity-aware-parameters.md) work.
 
-To pick up a change to any other `data` source, [refresh the template data](../../managing-templates/index.md#refresh-template-data).
+To pick up a change to any other `data` source, [refresh the template data](../../manage/index.md#refresh-template-data).
 This imports the active version's source files again and publishes the result as a new active version.
 
 > [!IMPORTANT]

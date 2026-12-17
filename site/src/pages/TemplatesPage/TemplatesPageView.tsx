@@ -87,7 +87,7 @@ const CompatibilityModeAlert: React.FC<{ templates: readonly Template[] }> = ({
 				settings.{" "}
 				<Link
 					href={docs(
-						"/templates/extending-templates/parameters/compatibility-mode#upgrade-from-parameter-compatibility-mode",
+						"/templates/extend/parameters/compatibility-mode#upgrade-from-parameter-compatibility-mode",
 					)}
 					target="_blank"
 					rel="noreferrer"

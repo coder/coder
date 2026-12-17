@@ -20,7 +20,7 @@ For any information not strictly contained in these sections, refer to our [freq
 
 ### Image
 
-- A [base image](../templates/managing-templates/image-management.md) contains OS-level packages and utilities that the Coder workspace is built on.
+- A [base image](../templates/manage/image-management.md) contains OS-level packages and utilities that the Coder workspace is built on.
   It can be an [example image](https://github.com/coder/images), custom image in your registry, or one from [Docker Hub](https://hub.docker.com/search).
   It is defined in each template.
 - Managed by: Externally to Coder.
@@ -45,7 +45,7 @@ For any information not strictly contained in these sections, refer to our [freq
 
 ### Development containers (dev containers)
 
-- A [Development Container](../templates/extending-templates/containers/devcontainers/index.md) is an open-source specification for defining development environments (called dev containers).
+- A [Development Container](../templates/extend/containers/devcontainers/index.md) is an open-source specification for defining development environments (called dev containers).
   It is generally stored in a version control system (VCS) alongside associated source code.
   It can reference an existing base image, or a custom Dockerfile that will be built on-demand.
 - Managed by: Dev Teams

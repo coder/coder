@@ -127,7 +127,7 @@ Then restart the control plane.
 ### Docker-based workspace is stuck in "Connecting..."
 
 Make sure you have an externally-reachable `CODER_ACCESS_URL` set.
-See [troubleshooting templates](../../templates/troubleshooting.md) for more steps.
+See [troubleshooting templates](../../templates/troubleshoot.md) for more steps.
 
 ### Permission denied while trying to connect to the Docker daemon socket
 

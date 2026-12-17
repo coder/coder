@@ -61,7 +61,7 @@ To try an air-gapped deployment from start to finish on one machine, follow [Ins
 
 At the end of this phase you should be able to reach the Coder access URL, sign in as the first administrator, and see the deployment reported as healthy.
 If you prepared a license and an identity provider application in [Prepare prerequisites](../prepare/index.md), apply them now so that the deployment you validate is the one you intend to run.
-Then [create your first template](../../templates/creating-templates.md#from-a-starter-template) and build a workspace from it to confirm the deployment works end to end.
+Then [create your first template](../../templates/create.md#from-a-starter-template) and build a workspace from it to confirm the deployment works end to end.
 
 In a deployment without internet access, make the providers, modules, and tools your template downloads available inside your network before that first workspace build.
 For example, the Kubernetes starter template installs code-server from the internet when a workspace starts.

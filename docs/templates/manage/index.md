@@ -11,7 +11,7 @@ Developers create workspaces from them.
 
 - [Template settings](./settings.md): Find every template setting, its CLI flag, its default, and whether changing it affects existing workspaces.
 - [Template versions](./versions.md): Publish, promote, archive, and deprecate template versions, and delete templates.
-- [Permissions](./template-permissions.md): Control which users and groups can use, edit, and administer each Coder template.
+- [Permissions](./permissions.md): Control which users and groups can use, edit, and administer each Coder template.
 - [Workspace scheduling](./schedule.md): Configure template settings that control how workspaces autostart, autostop, and stay available.
 - [Manage templates as code](./change-management.md): Keep templates in source control, and test and publish them from CI/CD pipelines.
 - [Image management](./image-management.md): Build and manage the container images that back your Coder templates.
@@ -27,7 +27,7 @@ Developers create workspaces from them.
 
 ## Create templates
 
-To create a template, use the [template builder](../creating-templates.md#template-builder) or start from a [starter template](../starter-templates.md).
+To create a template, use the [template builder](../create.md#template-builder) or start from a [starter template](../starter-templates.md).
 Templates can also be [managed with Git](./change-management.md), so any developer can propose changes to a template.
 
 <a id="editing-templates"></a>
@@ -73,7 +73,7 @@ Coder reads Terraform `data` sources once, when it imports a template version.
 Every workspace built from that version reuses those stored results.
 
 Refreshing imports the active version's source files again and publishes the result as the new active version.
-Use it to pick up changes to a `data` source, or to give an older version the metadata that the [parameter form](../extending-templates/parameters/index.md#how-coder-evaluates-parameters) needs.
+Use it to pick up changes to a `data` source, or to give an older version the metadata that the [parameter form](../extend/parameters/index.md#how-coder-evaluates-parameters) needs.
 
 To refresh a template's data:
 
@@ -113,7 +113,7 @@ Attributes such as a volume name, a disk name, or an instance name usually force
 Labels, tags, and environment variables usually don't.
 
 If a resource would be replaced, reference an immutable identifier instead, such as `data.coder_workspace.me.id`.
-Refer to [Resource persistence](../extending-templates/resources/resource-persistence.md) for the full set of practices.
+Refer to [Resource persistence](../extend/resources/resource-persistence.md) for the full set of practices.
 
 ### Enable renaming for a template
 

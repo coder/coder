@@ -85,9 +85,7 @@ const BuildParametersPopoverContent: React.FC<
 				</HelpPopoverText>
 				<HelpPopoverLinksGroup>
 					<HelpPopoverLink
-						href={docs(
-							"/templates/extending-templates/parameters#ephemeral-parameters",
-						)}
+						href={docs("/templates/extend/parameters#ephemeral-parameters")}
 					>
 						Read the docs
 					</HelpPopoverLink>

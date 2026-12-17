@@ -82,7 +82,7 @@ On such a template:
 - Starting the workspace, from the dashboard, the CLI, or a schedule, updates it to the active version.
 - The **Update policy** setting of the workspace is locked to **Always**, with the message **The template for this workspace requires automatic updates.**
 
-To learn how administrators set this policy, refer to [Template update policies](../../templates/managing-templates/index.md#template-update-policies).
+To learn how administrators set this policy, refer to [Template update policies](../../templates/manage/index.md#template-update-policies).
 
 <a id="automatic-updates"></a>
 

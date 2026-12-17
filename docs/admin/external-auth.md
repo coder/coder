@@ -66,7 +66,7 @@ Ultimately, the user must end up on the same domain they were on when the authen
 ### Use a provider in a template
 
 To let users authenticate with a provider when they create a workspace, declare the provider in the template with the `coder_external_auth` data source and the provider's ID.
-For examples, optional providers, and how to use the token in the workspace, refer to [External authentication](../templates/extending-templates/auth/external-auth.md) in the templates documentation.
+For examples, optional providers, and how to use the token in the workspace, refer to [External authentication](../templates/extend/auth/external-auth.md) in the templates documentation.
 
 ### Workspace CLI
 
@@ -92,7 +92,7 @@ For Git operations over HTTPS, Coder automatically injects an external auth prov
 This works through Git's `GIT_ASKPASS` mechanism, which Coder configures in each workspace.
 
 When several providers serve the same Git host, the providers that the workspace's template declares decide which token Git receives.
-For the rules, refer to [Token selection for Git](../templates/extending-templates/auth/external-auth.md#token-selection-for-git).
+For the rules, refer to [Token selection for Git](../templates/extend/auth/external-auth.md#token-selection-for-git).
 
 To use OAuth tokens for Git authentication over HTTPS:
 
@@ -378,7 +378,7 @@ CODER_EXTERNAL_AUTH_1_VALIDATE_URL="https://github.example.com/api/v3/user"
 
 ### When Coder can't resolve a single provider
 
-When several providers serve the same Git host, HTTPS Git operations resolve the provider from the workspace template's declared providers, as described in [Token selection for Git](../templates/extending-templates/auth/external-auth.md#token-selection-for-git).
+When several providers serve the same Git host, HTTPS Git operations resolve the provider from the workspace template's declared providers, as described in [Token selection for Git](../templates/extend/auth/external-auth.md#token-selection-for-git).
 Coder stops in two cases rather than pick a provider the template didn't ask for.
 In both, the request fails and `coder gitaskpass` prints a warning and falls back to Git's own credential behavior, so the Git operation prompts for credentials or fails instead of using an unexpected token.
 

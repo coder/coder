@@ -24,7 +24,7 @@ Start with one of the following pages, or browse every section from the navigati
 <div class="cards">
 
 - [Connect to a workspace](./workspaces/access/index.md): Connect over SSH, from VS Code or a JetBrains IDE, in code-server or a web terminal, or through forwarded ports.
-- [Docker in workspaces](./templates/extending-templates/containers/docker-in-workspaces.md): Run Docker or Podman inside container-based workspaces with Sysbox, Envbox, rootless Podman, or a privileged sidecar.
+- [Docker in workspaces](./templates/extend/containers/docker-in-workspaces.md): Run Docker or Podman inside container-based workspaces with Sysbox, Envbox, rootless Podman, or a privileged sidecar.
 - [Manage users and sign-in](./admin/users/index.md): Set up single sign-on, reset passwords, and organize users into groups and roles.
 - [Configure the control plane](./admin/setup/index.md): Set the access URL, the wildcard domain for workspace apps, TLS certificates, and a reverse proxy.
 - [Git authentication](./admin/external-auth.md): Connect GitHub, GitLab, Bitbucket, and other OAuth providers so workspaces can clone and push.

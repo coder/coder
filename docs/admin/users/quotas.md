@@ -26,7 +26,7 @@ You grant quota allowances to [groups](./groups-roles.md), and Coder calculates 
 
 Templates set costs with the `daily_cost` attribute of [`coder_metadata`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/metadata).
 Costs belong to resources, so a stopped workspace can cost less than a running one.
-For an example, refer to [Set a daily cost](../../templates/extending-templates/resources/resource-metadata.md#set-a-daily-cost).
+For an example, refer to [Set a daily cost](../../templates/extend/resources/resource-metadata.md#set-a-daily-cost).
 
 <a id="establishing-budgets"></a>
 

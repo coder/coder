@@ -38,4 +38,4 @@ The script waits for `git-clone` to complete before installing dependencies.
 After installation succeeds, it marks `install-dependencies` complete and continues with `npm run build`.
 Other scripts that depend on `install-dependencies` can proceed without waiting for the build to finish.
 
-For more information, refer to the [usage documentation](./usage.md), the [troubleshooting documentation](./troubleshooting.md), or the [examples](./example.md).
+For more information, refer to the [usage documentation](./usage.md), the [troubleshooting documentation](./troubleshoot.md), or the [examples](./example.md).

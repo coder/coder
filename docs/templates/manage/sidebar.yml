@@ -6,7 +6,7 @@ children:
   - title: Template versions
     path: ./versions.md
   - title: Permissions
-    path: ./template-permissions.md
+    path: ./permissions.md
   - title: Workspace scheduling
     path: ./schedule.md
   - title: Manage templates as code
