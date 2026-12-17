@@ -15,12 +15,14 @@ type FocusItem = {
 	isFold: boolean;
 };
 
+/** A timeline item; a block carries the scroller key it renders under. */
+type TimelineItem =
+	| { type: "slice"; slice: RowSlice }
+	| { type: "block"; block: WorkingBlock; itemKey: string };
+
 /** Each item's scroller key and rows, marking ended-turn blocks as folds. */
 export const foldFocusItems = (
-	items: readonly (
-		| { type: "slice"; slice: RowSlice }
-		| { type: "block"; block: WorkingBlock; itemKey: string }
-	)[],
+	items: readonly TimelineItem[],
 	rows: readonly TimelineRow[],
 ): FocusItem[] =>
 	items.map((item) =>
