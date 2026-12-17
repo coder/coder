@@ -23,13 +23,18 @@ const getChart = () => screen.getByRole("group", { name: "Chart" });
 const getPoint = (name: string) => screen.getByRole("img", { name });
 
 describe("ChartActivePoint", () => {
-	it("moves focus from the chart to each new active point", async () => {
+	it("moves focus from the chart to the active point", async () => {
 		const { rerender } = render(<TestChart />);
 		act(() => getChart().focus());
 
 		rerender(<TestChart point="A" />);
 		expect(getPoint("A")).toHaveFocus();
 		await act(async () => rerender(<TestChart point="B" />));
+		expect(getPoint("B")).toHaveFocus();
+
+		// Returning from outside shows the same point, so nothing remounts.
+		act(() => screen.getByRole("button", { name: "Outside" }).focus());
+		act(() => getChart().focus());
 		expect(getPoint("B")).toHaveFocus();
 	});
 

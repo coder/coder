@@ -83,11 +83,16 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
 			<div
 				data-chart={chartId}
 				// Shift+Tab from a point lands on the svg. Keep focus there, not on the
-				// point recharts then shows, until the next key press.
+				// point recharts then shows, until the next key press. Focus from
+				// outside goes to the point already shown, which does not remount.
 				onFocus={(event) => {
 					const from = event.relatedTarget;
-					chartFocusedFromInside.current =
+					const fromInside =
 						from instanceof Node && event.currentTarget.contains(from);
+					chartFocusedFromInside.current = fromInside;
+					if (!fromInside) {
+						focusFromChart(activePoint.current);
+					}
 				}}
 				onKeyDown={() => {
 					chartFocusedFromInside.current = false;
@@ -198,6 +203,13 @@ export const ChartActivePoint: React.FC<ChartActivePointProps> = ({
 	</FocusablePoint>
 );
 
+// Moves focus onto the active point when its chart's svg has it.
+const focusFromChart = (point: SVGGElement | null) => {
+	if (point && document.activeElement === point.ownerSVGElement) {
+		point.focus({ preventScroll: true });
+	}
+};
+
 const FocusablePoint: React.FC<ChartActivePointProps> = ({
 	label,
 	children,
@@ -232,16 +244,10 @@ const FocusablePoint: React.FC<ChartActivePointProps> = ({
 		};
 	}, [activePoint]);
 
-	// Tabbing into the chart focuses its svg, and recharts then shows a point.
-	// Move focus onto it.
+	// Tabbing into the chart focuses its svg, then recharts shows this point.
 	useEffect(() => {
-		const point = ref.current;
-		if (
-			point &&
-			document.activeElement === point.ownerSVGElement &&
-			!chartFocusedFromInside.current
-		) {
-			point.focus({ preventScroll: true });
+		if (!chartFocusedFromInside.current) {
+			focusFromChart(ref.current);
 		}
 	}, [chartFocusedFromInside]);
 
