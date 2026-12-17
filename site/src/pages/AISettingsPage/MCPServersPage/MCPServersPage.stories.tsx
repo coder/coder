@@ -675,7 +675,7 @@ export const AddPickerExcludesNonCreatableOrganizations: Story = {
 	},
 };
 
-export const AddDeepLinkedNonCreatableOrganizationCanSwitch: Story = {
+export const AddDeniedDeepLinkedOrganization: Story = {
 	render: () => <AddMCPServerPage />,
 	parameters: {
 		permissions: {

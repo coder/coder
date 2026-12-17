@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { userEvent, waitForElementToBeRemoved, within } from "storybook/test";
 import type { Organization } from "#/api/typesGenerated";
 import {
 	MockNoOrganizationPermissions,
@@ -277,8 +277,10 @@ export const SearchForOrg: Story = {
 		const searchInput =
 			await globalScreen.findByPlaceholderText("Find organization");
 
+		const filtered = waitForElementToBeRemoved(
+			await globalScreen.findByText("Zeta Org"),
+		);
 		await userEvent.type(searchInput, "ALPHA");
-
-		await globalScreen.findByText("alpha Org");
+		await filtered;
 	},
 };

@@ -37,6 +37,8 @@ const baseArgs: LifecyclePageViewProps = {
 	isSaveDebugLoggingError: false,
 };
 
+const pixelCapture = { pixel: { exclude: false } };
+
 const meta = {
 	title: "pages/AISettingsPage/LifecyclePage/LifecyclePageView",
 	component: LifecyclePageView,
@@ -272,12 +274,14 @@ export const AutostopInputDisabledWhenToggleOff: Story = {
 };
 
 export const AutostopSaveError: Story = {
+	parameters: pixelCapture,
 	args: {
 		isSaveWorkspaceTTLError: true,
 	},
 };
 
 export const AutostopLoadError: Story = {
+	parameters: pixelCapture,
 	args: {
 		workspaceTTLData: undefined,
 		isWorkspaceTTLLoadError: true,
@@ -285,12 +289,14 @@ export const AutostopLoadError: Story = {
 };
 
 export const AutoArchiveSaveError: Story = {
+	parameters: pixelCapture,
 	args: {
 		isSaveAutoArchiveDaysError: true,
 	},
 };
 
 export const AutoArchiveLoadError: Story = {
+	parameters: pixelCapture,
 	args: {
 		autoArchiveDaysData: undefined,
 		isAutoArchiveDaysLoadError: true,
@@ -298,12 +304,14 @@ export const AutoArchiveLoadError: Story = {
 };
 
 export const RetentionSaveError: Story = {
+	parameters: pixelCapture,
 	args: {
 		isSaveRetentionDaysError: true,
 	},
 };
 
 export const RetentionLoadError: Story = {
+	parameters: pixelCapture,
 	args: {
 		retentionDaysData: undefined,
 		isRetentionDaysLoadError: true,
@@ -311,12 +319,14 @@ export const RetentionLoadError: Story = {
 };
 
 export const DebugRetentionSaveError: Story = {
+	parameters: pixelCapture,
 	args: {
 		isSaveDebugRetentionDaysError: true,
 	},
 };
 
 export const DebugRetentionLoadError: Story = {
+	parameters: pixelCapture,
 	args: {
 		debugRetentionDaysData: undefined,
 		isDebugRetentionDaysLoadError: true,
@@ -475,6 +485,7 @@ export const DebugLoggingForcedByDeployment: Story = {
 };
 
 export const DebugLoggingSaveError: Story = {
+	parameters: pixelCapture,
 	args: {
 		debugLoggingData: { allow_users: false, forced_by_deployment: false },
 		isSaveDebugLoggingError: true,
