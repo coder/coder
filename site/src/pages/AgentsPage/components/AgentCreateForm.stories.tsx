@@ -2262,6 +2262,7 @@ export const PrefilledWorkspaceBuildDebug: Story = {
 	beforeEach: () => {
 		spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
 			id: "workspace-build-logs-file",
+			media_type: "text/plain",
 		});
 	},
 };

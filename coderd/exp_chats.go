@@ -7199,7 +7199,7 @@ func (api *API) deleteUserChatCompactionThreshold(rw http.ResponseWriter, r *htt
 }
 
 // @Summary Upload chat file
-// @Description Uploads a file of up to 10 MiB and returns its ID, which you can attach to a chat message as a file part.
+// @Description Uploads a file of up to 10 MiB and returns its ID and stored media type. You can attach the ID to a chat message as a file part.
 // @Description Send the file bytes as the request body, set `Content-Disposition` to carry the file name, and set `organization` to the organization that stores the file.
 // @ID upload-chat-file
 // @Security CoderSessionToken
@@ -7335,7 +7335,8 @@ func (api *API) postChatFile(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.Write(ctx, rw, http.StatusCreated, codersdk.UploadChatFileResponse{
-		ID: chatFile.ID,
+		ID:        chatFile.ID,
+		MediaType: chatFile.Mimetype,
 	})
 }
 

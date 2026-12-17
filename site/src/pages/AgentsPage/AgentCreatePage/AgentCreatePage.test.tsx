@@ -185,7 +185,7 @@ const mockPageQueries = () => {
 	return {
 		uploadChatFile: vi
 			.spyOn(API.experimental, "uploadChatFile")
-			.mockResolvedValue({ id: "uploaded-logs" }),
+			.mockResolvedValue({ id: "uploaded-logs", media_type: "text/plain" }),
 		createChat: vi
 			.spyOn(API.experimental, "createChat")
 			.mockResolvedValue({ ...MockChat, id: "new-chat-id" }),

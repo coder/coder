@@ -1591,7 +1591,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/files?organization=497f6eca-6
 
 `POST /api/v2/chats/files`
 
-Uploads a file of up to 10 MiB and returns its ID, which you can attach to a chat message as a file part.
+Uploads a file of up to 10 MiB and returns its ID and stored media type. You can attach the ID to a chat message as a file part.
 Send the file bytes as the request body, set `Content-Disposition` to carry the file name, and set `organization` to the organization that stores the file.
 
 ### Parameters
@@ -1608,7 +1608,8 @@ Send the file bytes as the request body, set `Content-Disposition` to carry the 
 
 ```json
 {
-  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "media_type": "string"
 }
 ```
 
