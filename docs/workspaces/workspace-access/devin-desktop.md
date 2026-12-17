@@ -10,7 +10,7 @@ If you installed Windsurf before that date, it updated to Devin Desktop automati
 Follow this guide to use Devin Desktop to access your Coder workspaces.
 
 If your team uses Devin Desktop regularly, ask your Coder administrator to add Devin Desktop as a workspace application in your template.
-You can also use the [devin-desktop module](https://registry.coder.com/modules/coder/devin-desktop) to easily add Devin Desktop to your Coder templates.
+You can also use the [devin-desktop module](https://registry.coder.com/modules/coder/devin-desktop) to add Devin Desktop to your Coder templates.
 
 ## Install Devin Desktop
 

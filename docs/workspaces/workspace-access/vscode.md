@@ -4,7 +4,7 @@ description: Develop in your Coder workspace remotely with VS Code, using the de
 ---
 
 You can develop in your Coder workspace remotely with [VS Code](https://code.visualstudio.com/download).
-We support connecting with the desktop client and VS Code in the browser with [code-server](https://github.com/coder/code-server).
+Coder supports connecting with the desktop client and VS Code in the browser with [code-server](https://github.com/coder/code-server).
 Learn more about how VS Code Web and code-server compare in the [code-server doc](./code-server.md).
 
 ## VS Code Desktop
@@ -21,7 +21,7 @@ This automatically installs the [Coder Remote](https://github.com/coder/vscode-c
 
 ### Manual Installation
 
-You can install our extension manually in VS Code using the command palette.
+You can install the Coder extension manually in VS Code using the command palette.
 Launch VS Code Quick Open (Ctrl+P), paste the following command, and press enter.
 
 ```txt

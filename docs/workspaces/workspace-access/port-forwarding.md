@@ -121,6 +121,8 @@ Once a port is shared at either `authenticated` or `public` levels, it will stay
 
 > [!NOTE]
 > The sharing level is limited by the maximum level enforced in the template settings in licensed deployments, and not restricted in open source software (OSS) deployments.
+> When the template's maximum sharing level is `owner`, the open ports panel shows no sharing controls and says that the template doesn't allow sharing ports.
+> A template administrator can raise the level.
 
 This can also be used to change the sharing level of port-based `coder_app`s by entering their port number in the sharable ports UI.
 The `share` attribute on `coder_app` resource uses a different method of authentication and **is not impacted by the template's maximum sharing level**, nor the level of a shared port that points to the app.

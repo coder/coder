@@ -27,7 +27,6 @@ For workspaces without Docker, administrators can configure [Envbuilder](../../a
 
 ## Prerequisites
 
-- Coder version 2.24.0 or later
 - Docker available inside your workspace
 - The `@devcontainers/cli` installed in your workspace
 

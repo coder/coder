@@ -36,11 +36,11 @@ Admins can restrict sharing for the entire deployment, or for each organization 
 
 To share a workspace:
 
-- `coder sharing share <workspace> --user alice`
+- `coder sharing add <workspace> --user alice`
   - Shares the workspace with a single user, `alice`, with `use` permissions
-- `coder sharing share <workspace> --user alice:admin,bob`
+- `coder sharing add <workspace> --user alice:admin,bob`
   - Shares the workspace with two users - `alice` with `admin` permissions, and `bob` with `use` permissions
-- `coder sharing share <workspace> --group contractor`
+- `coder sharing add <workspace> --group contractor`
   - Shares the workspace with `contractor`, which is a group of users
 
 To remove sharing from a workspace:

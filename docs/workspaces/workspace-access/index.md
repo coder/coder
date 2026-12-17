@@ -6,7 +6,7 @@ icon_path: ./images/icons/access.svg
 
 There are many ways to connect to your workspace, the options are only limited by the template configuration.
 
-Deployment operators can learn more about different types of workspace connections and performance in our [networking docs](../../install/plan/index.md).
+Deployment operators can learn more about different types of workspace connections and performance in [Plan your deployment](../../install/plan/index.md).
 
 You can see the primary methods of connecting to your workspace in the workspace dashboard.
 
@@ -147,7 +147,7 @@ To populate missing agent entries:
 ## Visual Studio Code
 
 You can develop in your Coder workspace remotely with [VS Code](https://code.visualstudio.com/download).
-We support connecting with the desktop client and VS Code in the browser with [code-server](#code-server).
+Coder supports connecting with the desktop client and VS Code in the browser with [code-server](#code-server).
 
 ![Demo](https://github.com/coder/vscode-coder/raw/main/media/demo.gif?raw=true)
 
@@ -181,7 +181,8 @@ Read more about [using Claude Desktop with your workspace](./claude-desktop.md).
 
 ## JetBrains IDEs
 
-We support JetBrains IDEs using [Gateway](https://www.jetbrains.com/remote-development/gateway/).
+Coder supports JetBrains IDEs through [JetBrains Toolbox](./jetbrains/toolbox.md).
+[JetBrains Gateway](./jetbrains/gateway.md) is deprecated.
 The following IDEs are supported for remote development:
 
 - IntelliJ IDEA
@@ -192,19 +193,19 @@ The following IDEs are supported for remote development:
 - RubyMine
 - WebStorm
 
-Read our [docs on JetBrains](./jetbrains/index.md) for more information on connecting your JetBrains IDEs.
+Read [JetBrains IDEs](./jetbrains/index.md) for more information on connecting your JetBrains IDEs.
 
 ## code-server
 
-[code-server](https://github.com/coder/code-server) is our supported method of running VS Code in the web browser.
+[code-server](https://github.com/coder/code-server) is the Coder-supported way to run VS Code in the web browser.
 Learn more about [what makes code-server different from VS Code web](./code-server.md) or visit the [documentation for code-server](https://coder.com/docs/code-server).
 
 ![code-server in a workspace](../../images/code-server-ide.png)
 
 ## Other Web IDEs
 
-We support a variety of other browser IDEs and tools to interact with your workspace.
-Each of these can be configured by your template admin using our [Web IDE guides](../../templates/extending-templates/web-ides.md).
+Coder supports other browser IDEs and tools to interact with your workspace.
+Your template admin can add each of them with the [Web IDE guides](../../templates/extending-templates/web-ides.md).
 
 Supported IDEs:
 
@@ -214,8 +215,8 @@ Supported IDEs:
 - Airflow
 - File Browser
 
-Our [Module Registry](https://registry.coder.com/modules) also hosts a variety of tools for extending the capability of your workspace.
-If you have a request for a new IDE or tool, file an issue in our [Modules repo](https://github.com/coder/registry/issues).
+The [Coder Registry](https://registry.coder.com/modules) also hosts tools that extend what your workspace can do.
+To request a new IDE or tool, file an issue in the [Coder Registry repository](https://github.com/coder/registry/issues).
 
 ## Coder Desktop
 
@@ -246,4 +247,5 @@ Read more in the [docs on workspace ports](./port-forwarding.md).
 
 ## Remote Desktops
 
-Coder also supports connecting with a Remote Desktop Protocol (RDP) solution, see our [RDP guide](./remote-desktops.md) for details.
+Coder also supports connecting with a Remote Desktop Protocol (RDP) solution.
+For details, refer to [Remote desktops](./remote-desktops.md).

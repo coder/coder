@@ -8,13 +8,13 @@ Even though this is often a quick step, it can be automated using the [Coder Reg
 
 The first step to enable Coder to clone a repository is to provide authorization.
 This can be achieved by using the Git provider, such as GitHub, as an authentication method.
-If you don't know how to do that, we have written documentation to help you:
+To set it up, refer to:
 
 - [GitHub](../admin/external-auth.md#github)
 - [GitLab self-managed](../admin/external-auth.md#gitlab-self-managed)
 - [Self-managed git providers](../admin/external-auth.md#self-managed-git-providers)
 
-With the authentication in place, it is time to set up the template to use the [Git Clone module](https://registry.coder.com/modules/git-clone) from the [Coder Registry](https://registry.coder.com/) by adding it to our template's Terraform configuration.
+With the authentication in place, it is time to set up the template to use the [Git Clone module](https://registry.coder.com/modules/git-clone) from the [Coder Registry](https://registry.coder.com/) by adding it to the template's Terraform configuration.
 
 ```tf
 module "git-clone" {

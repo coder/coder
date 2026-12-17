@@ -13,23 +13,23 @@ It's common to also connect via web IDEs for uses cases like zero trust networks
 ![Row of IDEs](../../images/ide-row.png)
 
 In Coder, web IDEs are defined as [coder_app](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) resources in the template.
-With our generic model, any web application can be used as a Coder application.
+Any web application can run as a Coder application.
 For example:
 
-To learn more about configuring IDEs in templates, see our docs on [template administration](../../templates/index.md).
+To learn more about configuring IDEs in templates, refer to [Templates](../../templates/index.md).
 
 ![External URLs](../../images/external-apps.png)
 
 ## code-server
 
-[`code-server`](https://github.com/coder/code-server) is our supported method of running VS Code in the web browser.
-You can read more in our [documentation for code-server](https://coder.com/docs/code-server).
+[`code-server`](https://github.com/coder/code-server) is the Coder-supported way to run VS Code in the web browser.
+For more information, refer to the [code-server documentation](https://coder.com/docs/code-server).
 
 ![code-server in a workspace](../../images/code-server-ide.png)
 
 ## VS Code Web
 
-We also support Microsoft's official product for using VS Code in the browser.
+Coder also supports Microsoft's official product for using VS Code in the browser.
 A template administrator can add it by following the [Extending Templates](../../templates/extending-templates/web-ides.md#vs-code-web) guide.
 
 ![VS Code Web in Coder](../../images/vscode-web.gif)

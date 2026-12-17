@@ -13,7 +13,8 @@ To learn more workspace states and schedule, read the [workspace lifecycle](work
 
 ## Where to find the schedule settings
 
-Select any workspace the **Workspaces** tab of the dashboard, then go to **Workspace settings** in the top right.
+Open a workspace from the **Workspaces** tab of the dashboard, then open the **More actions** menu and select **Settings**.
+You can also select the clock icon (**Schedule settings**) in the workspace topbar.
 
 ![Workspace settings location](../images/user-guides/workspace-settings-location.png)
 

@@ -5,9 +5,6 @@ description: Use Coder Desktop to connect to workspaces and sync their code and 
 
 Use Coder Desktop to work on your workspaces and files as though they're on your local area network (LAN).
 
-> [!NOTE]
-> Coder Desktop requires a Coder deployment running [v2.20.0](https://github.com/coder/coder/releases/tag/v2.20.0) or later.
-
 ## Coder Connect
 
 While active, Coder Connect will list the workspaces you own and will configure your system to connect to them over private IPv6 addresses and custom hostnames ending in `.coder`.
@@ -31,9 +28,6 @@ This works for all Transmission Control Protocol (TCP) ports.
 Start a service in your workspace and access it immediately from your local machine at `http://your-workspace.coder:PORT`.
 
 For other port forwarding methods (CLI, dashboard, SSH), see [Workspace Ports](../workspace-access/port-forwarding.md).
-
-> [!NOTE]
-> For Coder versions v2.21.3 and earlier: the Coder IDE extensions for VSCode and JetBrains create their own tunnel and do not utilize the Coder Connect tunnel to connect to workspaces.
 
 ### Ping your workspace
 

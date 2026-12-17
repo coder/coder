@@ -33,8 +33,8 @@ Visit the [API documentation](../reference/api/builds.md#get-workspace-build-tim
 Use the [Observability Helm chart](https://github.com/coder/observability) for a pre-built set of dashboards to monitor your Coder deployments over time.
 It includes pre-configured instances of Grafana, Prometheus, Loki, and Alertmanager to ingest and display key observability data.
 
-We recommend that all administrators deploying on Kubernetes or on an existing Prometheus or Grafana stack set the observability bundle up with the control plane from the start.
-For installation instructions, visit the [observability repository](https://github.com/coder/observability?tab=readme-ov-file#installation), or our [Kubernetes installation guide](../install/server/kubernetes/index.md).
+Administrators deploying on Kubernetes or on an existing Prometheus or Grafana stack should set the observability bundle up with the control plane from the start.
+For installation instructions, visit the [observability repository](https://github.com/coder/observability?tab=readme-ov-file#installation), or the [Kubernetes installation guide](../install/server/kubernetes/index.md).
 
 ### Enable Prometheus metrics for Coder
 
@@ -157,14 +157,14 @@ When all provisioners are busy, workspaces enter a "pending" state until a provi
 Provisioners are queue-based to reduce unpredictable load to the control plane.
 If you require a higher bandwidth of provisioner jobs, you can do so by increasing the [`CODER_PROVISIONER_DAEMONS`](../reference/cli/server/index.md#--provisioner-daemons) config option.
 
-You risk overloading Coder if you use too many built-in provisioners, so we recommend a maximum of five built-in provisioners per `coderd` replica.
-For more than five provisioners, we recommend that you move to [External Provisioners](../install/operate/provisioners/index.md) and also consider [High Availability](../admin/networking/high-availability.md) to run multiple `coderd` replicas.
+You risk overloading Coder if you use too many built-in provisioners, so use at most five built-in provisioners per `coderd` replica.
+For more than five provisioners, move to [External Provisioners](../install/operate/provisioners/index.md) and also consider [High Availability](../admin/networking/high-availability.md) to run multiple `coderd` replicas.
 
 Visit the [CLI documentation](../reference/cli/server/index.md#--provisioner-daemons) for more information about increasing provisioner daemons, configuring external provisioners, and other options.
 
 ### Adjust provisioner CPU/memory
 
-We recommend that you deploy Coder to its own respective Kubernetes cluster, separate from production applications.
+Deploy Coder to its own Kubernetes cluster, separate from production applications.
 Keep in mind that Coder runs development workloads, so the cluster should be deployed as such, without production-level configurations.
 
 If you don't set `coder.resources`, the chart uses 2000m CPU and 4096Mi memory for requests and limits.

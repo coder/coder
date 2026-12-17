@@ -18,19 +18,31 @@ All resources are destroyed when a workspace is deleted.
 
 Template administrators can learn more about resource configuration in the [extending templates docs](../templates/extending-templates/resource-persistence.md).
 
-## Workspace States
+<a id="workspace-states"></a>
 
-Generally, there are 3 states that a workspace can fall into:
+## Workspace statuses
 
-- Running: Started and ready for connections
-- Stopped: Ephemeral resources destroyed, persistent resources idle
-- Deleted: All resources destroyed, and the workspace is marked as deleted with its record and build history kept.
-  Agent logs are subject to the [workspace agent logs retention](../admin/setup/data-retention.md#workspace-agent-logs-behavior) setting.
+A workspace's status comes from its latest build.
+A workspace has one of these statuses:
 
-If some error occurs during the above, a workspace might fall into one of the following broken states:
+| Status      | Meaning                                                                                   |
+|-------------|-------------------------------------------------------------------------------------------|
+| `pending`   | The build is queued and waits for a provisioner.                                          |
+| `starting`  | A start build is running.                                                                 |
+| `running`   | The start build succeeded, and the workspace accepts connections once its agent connects. |
+| `stopping`  | A stop build is running.                                                                  |
+| `stopped`   | Ephemeral resources are destroyed, and persistent resources are idle.                     |
+| `failed`    | The latest build failed.                                                                  |
+| `canceling` | A build is being canceled.                                                                |
+| `canceled`  | A build was canceled before it finished.                                                  |
+| `deleting`  | A delete build is running.                                                                |
+| `deleted`   | All resources are destroyed, and Coder keeps the workspace record and build history.      |
 
-- Failed: Failure during provisioning, no resource consumption
-- Unhealthy: Resources have been provisioned, but the agent can't facilitate connections
+Agent logs of a deleted workspace are subject to the [workspace agent logs retention](../admin/setup/data-retention.md#workspace-agent-logs-behavior) setting.
+
+Healthy and unhealthy aren't statuses.
+They describe the workspace's agents: a running workspace is unhealthy when one of its agents isn't connected or reports a problem.
+To find workspaces with unhealthy agents, use the `healthy:false` filter on the **Workspaces** page.
 
 ## Workspace creation
 
@@ -80,7 +92,7 @@ Learn about configuring workspace dormancy in the template scheduling docs.
 ### Orphan resources
 
 Typically, when a workspace is deleted, all of the workspace's resources are deleted along with it.
-Rarely, one might wish to delete a workspace without deleting its resources, for example, a workspace in a broken state.
+Rarely, you might want to delete a workspace without deleting its resources, for example, a workspace in a broken state.
 Users with the Template Admin role have the option to do so both in the UI, and also in the CLI by running the delete command with the `--orphan` flag.
 This option should be considered cautiously as orphaning might lead to unaccounted cloud resources.
 
@@ -88,15 +100,15 @@ This option should be considered cautiously as orphaning might lead to unaccount
 
 During a workspace start or stop build, one of two errors can lead to a broken state.
 If the call to `terraform apply` fails to correctly provision resources, a workspace build has **failed**.
-If the computational resources fail to connect the agent, a workspace becomes **unhealthy**.
+If the computational resources fail to connect the agent, the workspace's agent becomes **unhealthy**.
 
 A failed workspace is most often caused by misalignment from the definition in your template's Terraform file and the target resources on your infrastructure.
 Unhealthy workspaces are usually caused by a misconfiguration in the agent or workspace startup scripts.
 
 ## Workspace build times
 
-After a successful build, you can see a timing breakdown of the workspace startup process from the dashboard (starting in v2.17).
-We capture and display both time taken to provision the workspace's compute and agent startup steps.
+After a successful build, the dashboard shows a timing breakdown of the workspace startup process.
+The breakdown covers the time taken to provision the workspace's compute and the agent startup steps.
 These include any [`coder_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/script)s such as [dotfiles](./workspace-dotfiles.md) or [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) startups.
 
 ![Workspace build timings UI](../images/admin/templates/troubleshooting/workspace-build-timings-ui.png)

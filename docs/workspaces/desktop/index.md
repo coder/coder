@@ -14,7 +14,6 @@ Connect to workspace services using simple hostnames like `myworkspace.coder`, l
 
 ## What You'll Need
 
-- A Coder deployment running `v2.20.0` or [later](https://github.com/coder/coder/releases/latest)
 - Administrator privileges on your local machine (for virtual private network (VPN) extension installation)
 - Access to your Coder deployment URL
 

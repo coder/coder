@@ -8,7 +8,7 @@ description: Access your Coder workspace with the Antigravity agentic code edito
 Follow this guide to use Antigravity to access your Coder workspaces.
 
 If your team uses Antigravity regularly, ask your Coder administrator to add Antigravity as a workspace application in your template.
-You can also use the [Antigravity module](https://registry.coder.com/modules/coder/antigravity) to easily add Antigravity to your Coder templates.
+You can also use the [Antigravity module](https://registry.coder.com/modules/coder/antigravity) to add Antigravity to your Coder templates.
 
 ## Install Antigravity
 

@@ -29,7 +29,7 @@ Substitute the usernames, group names, and template to match your use case.
 
 ## Prerequisites
 
-- A running Coder deployment (v2.32+) with workspace sharing enabled.
+- A running Coder deployment with workspace sharing enabled.
   Sharing is on by default for open source software (OSS).
   Premium deployments might require [admin configuration](shared-workspaces.md#policies).
 - The [Coder CLI](../install/index.md) installed and authenticated.
@@ -93,10 +93,10 @@ coder create oncall-sre/oncall-workspace \
 
 ## 4. Share the workspace
 
-Use `coder sharing share` to grant access to users who need the workspace:
+Use `coder sharing add` to grant access to users who need the workspace:
 
 ```sh
-coder sharing share oncall-sre/oncall-workspace --user alice
+coder sharing add oncall-sre/oncall-workspace --user alice
 ```
 
 This gives `alice` the default `use` role, which allows connection via SSH and workspace apps, starting and stopping the workspace, and viewing logs and stats.
@@ -104,19 +104,19 @@ This gives `alice` the default `use` role, which allows connection via SSH and w
 To grant `admin` permissions (which includes all `use` permissions as well as renaming, updating, and inviting others to join with the `use` role):
 
 ```sh
-coder sharing share oncall-sre/oncall-workspace --user alice:admin
+coder sharing add oncall-sre/oncall-workspace --user alice:admin
 ```
 
 To share with multiple users at once:
 
 ```sh
-coder sharing share oncall-sre/oncall-workspace --user alice:admin,bob
+coder sharing add oncall-sre/oncall-workspace --user alice:admin,bob
 ```
 
 To share with an entire Coder group:
 
 ```sh
-coder sharing share oncall-sre/oncall-workspace --group sre-oncall
+coder sharing add oncall-sre/oncall-workspace --group sre-oncall
 ```
 
 > [!NOTE]
@@ -132,7 +132,7 @@ When team membership changes, remove outgoing users and add incoming ones:
 coder sharing remove oncall-sre/oncall-workspace --user alice
 
 # Add incoming user
-coder sharing share oncall-sre/oncall-workspace --user carol
+coder sharing add oncall-sre/oncall-workspace --user carol
 ```
 
 > [!IMPORTANT]
@@ -167,7 +167,7 @@ if [ -n "$OUTGOING" ]; then
 fi
 
 echo "Granting access to $INCOMING..."
-coder sharing share "$WORKSPACE" --user "$INCOMING"
+coder sharing add "$WORKSPACE" --user "$INCOMING"
 
 echo "Restarting workspace to apply changes..."
 coder restart "$WORKSPACE" --yes
@@ -185,7 +185,7 @@ If your identity provider manages group membership (for example, an `sre-oncall`
 1. Share the workspace with the group once:
 
    ```sh
-   coder sharing share oncall-sre/oncall-workspace --group sre-oncall
+   coder sharing add oncall-sre/oncall-workspace --group sre-oncall
    ```
 
 1. When your IdP rotates group membership, Coder group membership updates on next login.

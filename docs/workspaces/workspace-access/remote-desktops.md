@@ -82,7 +82,7 @@ Then, connect to your workspace via RDP at `localhost:3399`. ![windows-rdp](../.
 
 ### Browser
 
-Our [RDP Web](https://registry.coder.com/modules/windows-rdp) module in the Coder Registry adds a one-click button to open an RDP session in the browser.
+The [RDP Web](https://registry.coder.com/modules/windows-rdp) module in the Coder Registry adds a one-click button to open an RDP session in the browser.
 This requires just a few lines of Terraform in your template, see the documentation on our registry for setup.
 
 ![Windows RDP Web](../../images/user-guides/remote-desktops/web-rdp-demo.png)
@@ -94,7 +94,7 @@ This requires just a few lines of Terraform in your template, see the documentat
 
 ## Amazon DCV
 
-Our [Amazon DCV Windows](https://registry.coder.com/modules/amazon-dcv-windows) installs and configures the Amazon DCV server for seamless remote desktop access.
+The [Amazon DCV Windows](https://registry.coder.com/modules/amazon-dcv-windows) installs and configures the Amazon DCV server for seamless remote desktop access.
 It allows connecting through the both the [Amazon DCV desktop clients](https://docs.aws.amazon.com/dcv/latest/userguide/using-connecting.html) and a [web browser](https://docs.aws.amazon.com/dcv/latest/userguide/using-connecting-browser-connect.html).
 
 <div class="tabs">
@@ -122,7 +122,7 @@ coder port-forward <workspace-name> --tcp 8443:8443
 
 ### Browser
 
-Our [Amazon DCV Windows](https://registry.coder.com/modules/amazon-dcv-windows) module adds a one-click button to open an Amazon DCV session in the browser.
+The [Amazon DCV Windows](https://registry.coder.com/modules/amazon-dcv-windows) module adds a one-click button to open an Amazon DCV session in the browser.
 This requires just a few lines of Terraform in your template, see the documentation on our registry for setup.
 
 </div>
