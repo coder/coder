@@ -669,7 +669,7 @@ jobs:
           test-timeout: "15m"
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: "1" # Trial: compare uncached runs with main.
+          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           # Only the CLI and Agent are officially supported on macOS; the rest are too flaky.
           test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
           embedded-pg-path: "/tmp/tmpfs/embedded-pg"
@@ -800,7 +800,7 @@ jobs:
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: "1" # Trial: compare uncached runs with main.
+          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           gotestsum-json-file: default
 
       - name: Test with PostgreSQL Database (Windows)
@@ -818,7 +818,7 @@ jobs:
           test-parallelism-tests: "16"
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: "1" # Trial: compare uncached runs with main.
+          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           # Only the CLI and Agent are officially supported on Windows; the rest are too flaky.
           test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
           embedded-pg-path: "R:/temp/embedded-pg"
@@ -930,10 +930,10 @@ jobs:
           # Keep the existing PR parallelism for whole packages so their cache keys still match.
           # The shard runner caps concurrency within each shard separately.
           # See https://github.com/coder/coder/pull/33129 for the tuning rationale.
-          test-parallelism-tests: "3" # Trial: match main.
+          test-parallelism-tests: ${{ github.ref == 'refs/heads/main' && '3' || (github.repository_owner == 'coder' && '16' || '8') }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: "1" # Trial: compare uncached runs with main.
+          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           test-packages: ./...
           gotestsum-json-file: default
 

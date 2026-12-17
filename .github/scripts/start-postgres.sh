@@ -7,7 +7,7 @@ clusters="$RUNNER_TEMP/postgres"
 sockets="$RUNNER_TEMP/pg-sockets"
 log="$RUNNER_TEMP/postgres.log"
 
-# Keep the stock distribution for callers outside the fastclone trial.
+# Use stock PostgreSQL unless the job explicitly opts into disposable clones.
 install_stock() {
 	local arch version sha artifact jar
 	case "$(uname -m)" in
