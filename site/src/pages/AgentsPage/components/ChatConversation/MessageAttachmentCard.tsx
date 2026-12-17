@@ -244,7 +244,7 @@ type StoredTextAttachmentCardProps = AttachmentCardProps & { fileId: string };
  * The text endpoint's error bodies stay unparsed strings, which
  * getErrorStatus does not read.
  */
-export const isExpiredFileError = (error: unknown) =>
+const isExpiredFileError = (error: unknown) =>
 	isAxiosError(error) && error.response?.status === 404;
 
 /** A text-preview file's stored ID; undefined for inline text and other media types. */

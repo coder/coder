@@ -16,8 +16,9 @@ import {
 	renderComponent,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
-import { ChatAttachments } from "./ChatAttachments";
-import { getMessageAttachments } from "./ChatConversation/messageHelpers";
+import { MessageAttachmentCard } from "./MessageAttachmentCard";
+import { getMessageAttachments } from "./messageHelpers";
+import { TurnAttachments } from "./TurnAttachments";
 
 const mockAttachmentMessage: TypesGen.ChatMessage = {
 	...MockChatMessage,
@@ -47,13 +48,17 @@ const mockAttachmentMessage: TypesGen.ChatMessage = {
 const renderAttachments = (queryClient = createTestQueryClient()) =>
 	renderComponent(
 		<QueryClientProvider client={queryClient}>
-			<ChatAttachments
+			{getMessageAttachments([mockAttachmentMessage]).map((attachment) => (
+				<MessageAttachmentCard key={attachment.key} attachment={attachment} />
+			))}
+		</QueryClientProvider>,
+	);
+
+const renderTurnAttachments = () =>
+	renderComponent(
+		<QueryClientProvider client={createTestQueryClient()}>
+			<TurnAttachments
 				attachments={getMessageAttachments([mockAttachmentMessage])}
-				evictedFileIds={new Set()}
-				isLoadingEarlierAttachments={false}
-				earlierAttachmentsError={null}
-				isRetrying={false}
-				onRetry={vi.fn()}
 			/>
 		</QueryClientProvider>,
 	);
@@ -69,7 +74,7 @@ const recordFileRequests = (respond: () => Response | Promise<Response>) => {
 	return requestedFileIds;
 };
 
-describe("ChatAttachments", () => {
+describe("MessageAttachmentCard", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 	});
@@ -128,21 +133,25 @@ describe("ChatAttachments", () => {
 		expect(requestedFileIds).toEqual([]);
 	});
 
-	it("cycles through previews in both directions and focuses the last viewed card", async () => {
+	it("cycles through a turn's previews in both directions and focuses the last viewed card", async () => {
 		const user = userEvent.setup();
 		const requests = recordFileRequests(() => HttpResponse.text("# Plan"));
-		renderAttachments();
-		const pasted = screen.getByRole("button", {
-			name: "Pasted text View file",
-		});
-		const image = screen.getByRole("button", {
-			name: "dashboard.png View file",
-		});
-		await user.click(pasted);
+		renderTurnAttachments();
+		await user.click(screen.getByRole("button", { name: "Attachments (3)" }));
+		await user.click(
+			screen.getByRole("button", { name: "Pasted text View file" }),
+		);
 		await user.keyboard("{ArrowLeft}");
 		await waitFor(() => expect(requests).toEqual(["plan-file"]));
-		await user.keyboard("{ArrowRight}{ArrowRight}{Escape}");
-		await waitFor(() => expect(image).toHaveFocus());
+		await user.keyboard("{ArrowRight}{ArrowRight}");
+		// In the same call as an arrow key, Escape would also close the popover:
+		// it arrives before the next preview has finished opening.
+		await user.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "dashboard.png View file" }),
+			).toHaveFocus(),
+		);
 	});
 
 	it("returns focus to an image card once its preview closes", async () => {
