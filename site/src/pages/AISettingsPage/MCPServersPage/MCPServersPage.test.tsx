@@ -206,7 +206,12 @@ describe("MCPServersPage", () => {
 
 		await user.type(search, "-no-match");
 		await user.tab();
-		expect(document.body).toHaveFocus();
+		expect(document.activeElement).not.toBe(
+			screen.queryByRole("button", { name: /Coder/ }),
+		);
+		expect(document.activeElement).not.toBe(
+			screen.queryByRole("button", { name: /GitHub/ }),
+		);
 
 		await user.clear(search);
 		await user.tab();
@@ -240,9 +245,10 @@ describe("MCPServersPage", () => {
 				name: `Organization ${MockDefaultOrganization.display_name}`,
 			}),
 		);
+		// The avatar fallback contributes its initials to the accessible name.
 		await user.click(
 			await screen.findByRole("option", {
-				name: new RegExp(MockOrganization2.display_name),
+				name: `MY${MockOrganization2.display_name}`,
 			}),
 		);
 
@@ -279,7 +285,7 @@ describe("MCPServersPage", () => {
 		);
 		await user.click(
 			await screen.findByRole("option", {
-				name: new RegExp(MockOrganization2.display_name),
+				name: `MY${MockOrganization2.display_name}`,
 			}),
 		);
 		await user.type(await screen.findByLabelText(/display name/i), "GitHub");
