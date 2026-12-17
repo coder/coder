@@ -23,6 +23,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatmodel"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatutil"
+	"github.com/coder/coder/v2/coderd/x/chatd/modelcaps"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
 	"github.com/coder/coder/v2/codersdk"
 )
@@ -176,16 +177,36 @@ func (r routeMedia) accepts(mediaType string) bool {
 	}
 }
 
+// AcceptsImageInput reports whether a model on an AI provider of the given
+// type takes images as input: the capabilities.image_input override, else
+// what the model capability data says. A model that the data does not
+// describe takes images.
+func AcceptsImageInput(providerType database.AIProviderType, model string, override *bool) bool {
+	if override != nil {
+		return *override
+	}
+	capabilities, _ := modelcaps.Lookup(providerType, model)
+	return capabilities.ImageInput == nil || *capabilities.ImageInput
+}
+
+// routeMedia returns the media that m takes: what its route accepts, without
+// the images when the model takes none.
 func (m Model) routeMedia() routeMedia {
-	return mediaByRoute[mediaRoute{
-		provider:  database.AIProviderType(m.RouteProvider()),
+	providerType := database.AIProviderType(m.RouteProvider())
+	media := mediaByRoute[mediaRoute{
+		provider:  providerType,
 		transport: NormalizeProvider(m.Provider()),
 		responses: m.transport.UsesResponses(),
 	}]
+	if !AcceptsImageInput(providerType, m.ModelID(), m.imageInput) {
+		media.images, media.anyImage, media.imageCapBytes = nil, false, 0
+	}
+	return media
 }
 
-// AcceptsFilePartMediaType reports whether m's route accepts mediaType as a
-// file part, in a user message or in a tool result. Callers replace rejected
+// AcceptsFilePartMediaType reports whether m takes mediaType as a file part,
+// in a user message or in a tool result: its route must accept the type, and
+// an image also needs a model that takes images. Callers replace rejected
 // parts with text, so a false negative costs fidelity while a false positive
 // loses the part or fails the request. Unknown routes therefore accept
 // nothing.
@@ -194,7 +215,7 @@ func (m Model) AcceptsFilePartMediaType(mediaType string) bool {
 }
 
 // InlineImageCapBytes returns the per-image byte cap of m's route, or
-// (0, false) when no documented cap applies.
+// (0, false) when no documented cap applies or m takes no images.
 func (m Model) InlineImageCapBytes() (int, bool) {
 	imageCap := m.routeMedia().imageCapBytes
 	return imageCap, imageCap > 0
@@ -605,8 +626,8 @@ func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) (openAIConf
 // API request. extraHeaders, when non-nil, are sent as additional
 // HTTP headers on every request. httpClient, when non-nil, is used for
 // all provider HTTP requests. callConfig carries the model's client-scoped
-// settings applied here: the transport override, the reasoning mode, and the
-// reasoning override.
+// settings applied here: the transport override, the reasoning mode, the
+// reasoning override, and the image input override.
 func ModelFromConfig(
 	providerHint string,
 	modelName string,
@@ -711,7 +732,11 @@ func ModelFromConfig(
 	if err != nil {
 		return Model{}, xerrors.Errorf("load %s model: %w", provider, err)
 	}
-	return NewModel(model, openAIConfig), nil
+	built := NewModel(model, openAIConfig)
+	if callConfig != nil {
+		built.imageInput = callConfig.Capabilities.ImageInput
+	}
+	return built, nil
 }
 
 func missingProviderAPIKeyError(provider string) error {

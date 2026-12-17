@@ -24849,6 +24849,10 @@ const docTemplate = `{
                     "type": "string",
                     "format": "uuid"
                 },
+                "image_input": {
+                    "description": "Whether the model takes images as input. When false, Coder sends the model\na text note in place of each image.",
+                    "type": "boolean"
+                },
                 "is_default": {
                     "type": "boolean"
                 },
@@ -24973,6 +24977,10 @@ const docTemplate = `{
         "codersdk.ChatModelCapabilities": {
             "type": "object",
             "properties": {
+                "image_input": {
+                    "description": "Whether the model takes images as input. When unset, Coder detects it\nfrom the model identifier.",
+                    "type": "boolean"
+                },
                 "reasoning": {
                     "type": "boolean"
                 },

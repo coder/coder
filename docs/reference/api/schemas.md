@@ -4300,10 +4300,12 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "display_name": "string",
   "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "image_input": true,
   "is_default": true,
   "model": "string",
   "model_config": {
     "capabilities": {
+      "image_input": true,
       "reasoning": true,
       "reasoning_efforts": [
         "string"
@@ -4484,6 +4486,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `display_name`             | string                                                               | false    |              |                                                                                                                                                                                                                    |
 | `enabled`                  | boolean                                                              | false    |              |                                                                                                                                                                                                                    |
 | `id`                       | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `image_input`              | boolean                                                              | false    |              | Whether the model takes images as input. When false, Coder sends the model a text note in place of each image.                                                                                                     |
 | `is_default`               | boolean                                                              | false    |              |                                                                                                                                                                                                                    |
 | `model`                    | string                                                               | false    |              |                                                                                                                                                                                                                    |
 | `model_config`             | [codersdk.ChatModelCallConfig](#codersdkchatmodelcallconfig)         | false    |              |                                                                                                                                                                                                                    |
@@ -4598,6 +4601,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 ```json
 {
   "capabilities": {
+    "image_input": true,
     "reasoning": true,
     "reasoning_efforts": [
       "string"
@@ -4778,6 +4782,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ```json
 {
+  "image_input": true,
   "reasoning": true,
   "reasoning_efforts": [
     "string"
@@ -4789,6 +4794,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 | Name                | Type            | Required | Restrictions | Description                                                                                                                |
 |---------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------|
+| `image_input`       | boolean         | false    |              | Whether the model takes images as input. When unset, Coder detects it from the model identifier.                           |
 | `reasoning`         | boolean         | false    |              |                                                                                                                            |
 | `reasoning_efforts` | array of string | false    |              | Lists the reasoning effort levels the model accepts. When the list is empty, Coder detects them from the model identifier. |
 
@@ -7504,6 +7510,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "model": "string",
   "model_config": {
     "capabilities": {
+      "image_input": true,
       "reasoning": true,
       "reasoning_efforts": [
         "string"
@@ -13594,10 +13601,12 @@ Deprecated: Use `mapping` instead.|
       "display_name": "string",
       "enabled": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "image_input": true,
       "is_default": true,
       "model": "string",
       "model_config": {
         "capabilities": {
+          "image_input": true,
           "reasoning": true,
           "reasoning_efforts": [
             "string"
@@ -18012,6 +18021,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   "model": "string",
   "model_config": {
     "capabilities": {
+      "image_input": true,
       "reasoning": true,
       "reasoning_efforts": [
         "string"

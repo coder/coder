@@ -665,7 +665,9 @@ func TestIsZeroChatModelCallConfigCoversEveryField(t *testing.T) {
 			Default: new("medium"),
 		},
 		Capabilities: codersdk.ChatModelCapabilities{
-			Reasoning: new(true),
+			Reasoning:        new(true),
+			ReasoningEfforts: []string{"high"},
+			ImageInput:       new(false),
 		},
 		OpenAIConfig: &codersdk.ChatModelOpenAIConfig{
 			UseResponsesAPI: new(true),
@@ -678,17 +680,25 @@ func TestIsZeroChatModelCallConfigCoversEveryField(t *testing.T) {
 	require.True(t, isZeroChatModelCallConfig(nil))
 	require.True(t, isZeroChatModelCallConfig(&codersdk.ChatModelCallConfig{}))
 
-	sampledValue := reflect.ValueOf(sampled)
-	for i := 0; i < sampledValue.NumField(); i++ {
-		field := sampledValue.Type().Field(i)
-		require.Falsef(t, sampledValue.Field(i).IsZero(),
-			"field %s needs a non-zero sample value", field.Name)
+	// set returns the field of an empty config that the walk fills in.
+	requireEveryFieldCounts := func(sampledValue reflect.Value, set func(*codersdk.ChatModelCallConfig) reflect.Value) {
+		for i := 0; i < sampledValue.NumField(); i++ {
+			field := sampledValue.Type().Field(i)
+			require.Falsef(t, sampledValue.Field(i).IsZero(),
+				"field %s needs a non-zero sample value", field.Name)
 
-		config := &codersdk.ChatModelCallConfig{}
-		reflect.ValueOf(config).Elem().Field(i).Set(sampledValue.Field(i))
-		require.Falsef(t, isZeroChatModelCallConfig(config),
-			"isZeroChatModelCallConfig ignores field %s", field.Name)
+			config := &codersdk.ChatModelCallConfig{}
+			set(config).Field(i).Set(sampledValue.Field(i))
+			require.Falsef(t, isZeroChatModelCallConfig(config),
+				"isZeroChatModelCallConfig ignores field %s", field.Name)
+		}
 	}
+	requireEveryFieldCounts(reflect.ValueOf(sampled), func(config *codersdk.ChatModelCallConfig) reflect.Value {
+		return reflect.ValueOf(config).Elem()
+	})
+	requireEveryFieldCounts(reflect.ValueOf(sampled.Capabilities), func(config *codersdk.ChatModelCallConfig) reflect.Value {
+		return reflect.ValueOf(&config.Capabilities).Elem()
+	})
 }
 
 func TestMaybeWriteManualTitleTimeoutErr(t *testing.T) {
