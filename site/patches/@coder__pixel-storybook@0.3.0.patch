@@ -1,0 +1,65 @@
+diff --git a/build/shots/utils.js b/build/shots/utils.js
+index ac2fb960b3ff4f21aacbb000d91c922577b7e783..21ab44119183fdc78c72124e2ec999e51898e1c3 100644
+--- a/build/shots/utils.js
++++ b/build/shots/utils.js
+@@ -205,15 +205,13 @@ export const installStorybookRenderListener = async (context) => {
+             }
+             return undefined;
+         };
+-        const attach = () => {
+-            const api = window.__STORYBOOK_PREVIEW__;
+-            if (!api?.channel) {
+-                requestAnimationFrame(attach);
+-                return;
+-            }
++        // Returns whether the listener is attached. It attaches only once.
++        const attach = (api) => {
+             const state = window.__PIXEL__?.render;
+-            if (!state)
+-                return;
++            if (!state || state.apiSeen)
++                return true;
++            if (!api?.channel)
++                return false;
+             state.apiSeen = true;
+             const finalize = (eventName, payload) => {
+                 if (state.status !== "pending")
+@@ -228,8 +226,37 @@ export const installStorybookRenderListener = async (context) => {
+             api.channel.on(events.storyErrored, (p) => finalize("storyErrored", p));
+             api.channel.on(events.storyThrewException, (p) => finalize("storyThrewException", p));
+             api.channel.on(events.playFunctionThrewException, (p) => finalize("playFunctionThrewException", p));
++            return true;
++        };
++        // Attach the moment Storybook publishes its preview, which happens
++        // before the preview can emit any render event. Polling for it with
++        // requestAnimationFrame missed events: Chromium runs no rAF callbacks
++        // while the compositor produces no frames, which happens for seconds
++        // at a time under CI load, but the story keeps loading and rendering
++        // on timers and network callbacks. A story that finished inside such
++        // a stall emitted its terminal event before the listener attached,
++        // and the wait then ran to its full timeout.
++        let preview = window.__STORYBOOK_PREVIEW__;
++        try {
++            Object.defineProperty(window, "__STORYBOOK_PREVIEW__", {
++                configurable: true,
++                enumerable: true,
++                get: () => preview,
++                set: (value) => {
++                    preview = value;
++                    attach(value);
++                },
++            });
++        }
++        catch {
++            // Fall back to polling below.
++        }
++        // Timers keep running when frames stall, unlike rAF.
++        const poll = () => {
++            if (!attach(window.__STORYBOOK_PREVIEW__))
++                setTimeout(poll, 10);
+         };
+-        attach();
++        poll();
+     }, {
+         storyRendered: STORY_RENDERED,
+         storyMissing: STORY_MISSING,

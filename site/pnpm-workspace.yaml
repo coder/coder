@@ -26,6 +26,7 @@ allowBuilds:
   storybook-addon-remix-react-router: false
 
 patchedDependencies:
+  '@coder/pixel-storybook@0.3.0': patches/@coder__pixel-storybook@0.3.0.patch
   cmdk@1.1.1: patches/cmdk@1.1.1.patch
 
 # Oxlint loads these ESLint plugins through jsPlugins, so the eslint peer is not needed.
