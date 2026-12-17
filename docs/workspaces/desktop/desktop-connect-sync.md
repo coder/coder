@@ -7,7 +7,7 @@ Use Coder Desktop to work on your workspaces and files as though they're on your
 
 ## Coder Connect
 
-While active, Coder Connect will list the workspaces you own and will configure your system to connect to them over private IPv6 addresses and custom hostnames ending in `.coder`.
+While active, Coder Connect lists the workspaces you own and configures your system to connect to them over private IPv6 addresses and custom hostnames ending in `.coder`.
 
 ![Coder Desktop list of workspaces](../../images/user-guides/desktop/coder-desktop-workspaces.png)
 
@@ -27,7 +27,7 @@ For example, you can access a web server on port `8080` by visiting `http://your
 This works for all Transmission Control Protocol (TCP) ports.
 Start a service in your workspace and access it immediately from your local machine at `http://your-workspace.coder:PORT`.
 
-For other port forwarding methods (CLI, dashboard, SSH), see [Workspace Ports](../workspace-access/port-forwarding.md).
+For other port forwarding methods (CLI, dashboard, SSH), refer to [Ports and port forwarding](../workspace-access/port-forwarding.md).
 
 ### Ping your workspace
 
@@ -58,7 +58,7 @@ You can work offline, add screenshots to documentation, or use local development
 
 1. Create a new local directory.
 
-   If you select an existing clone of your repository, Desktop will recognize it as conflicting files.
+   If you select an existing clone of your repository, Coder Desktop reports its files as conflicts.
 
 1. In the Coder Desktop app, select **File sync**.
 
@@ -102,7 +102,7 @@ If you encounter a synchronization conflict, delete the conflicting file that co
 Some web applications require a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) to function correctly.
 A browser typically considers an origin secure if the connection is to `localhost`, or over `HTTPS`.
 
-Because Coder Connect uses its own hostnames and does not provide TLS to the browser, Google Chrome and Firefox will not allow any web APIs that require a secure context.
+Because Coder Connect uses its own hostnames and does not provide TLS to the browser, Google Chrome and Firefox block any web APIs that require a secure context.
 Even though the browser displays a warning about an insecure connection without `HTTPS`, the underlying tunnel is encrypted with WireGuard in the same fashion as other Coder workspace connections (for example, `coder port-forward`).
 
 <details><summary>If you require secure context web APIs, identify the workspace hostnames as secure in your browser settings.</summary>
@@ -121,14 +121,14 @@ Even though the browser displays a warning about an insecure connection without 
 
 1. Make sure that the dropdown to the right of the text field is set to **Enabled**.
 
-1. You will be prompted to relaunch Google Chrome at the bottom of the page.
+1. Chrome prompts you to relaunch it at the bottom of the page.
    Select **Relaunch** to restart Google Chrome.
 
-1. On relaunch and subsequent launches, Google Chrome will show a banner stating "You are using an unsupported command-line flag".
+1. On relaunch and subsequent launches, Google Chrome shows a banner stating "You are using an unsupported command-line flag".
 
    This banner can be safely dismissed.
 
-1. Web apps accessed on the configured hostnames and ports will now function correctly in a secure context.
+1. Web apps on the configured hostnames and ports now work in a secure context.
 
 ### Firefox
 
@@ -148,10 +148,8 @@ Even though the browser displays a warning about an insecure connection without 
 
    ![Firefox insecure origin settings](../../images/user-guides/desktop/firefox-insecure-origin.png)
 
-1. Web apps accessed on the configured hostnames will now function correctly in a secure context without requiring a restart.
+1. Web apps on the configured hostnames now work in a secure context, without a restart.
 
 </div>
 
 </details>
-
-We are planning some changes to Coder Desktop that will make accessing secure context web apps easier in future versions.

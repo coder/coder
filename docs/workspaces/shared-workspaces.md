@@ -57,17 +57,6 @@ To show who a workspace is shared with:
 
 - `coder sharing status <workspace>`
 
-To list shared workspaces:
-
-- `coder list --search shared:true`
-- `coder list --search shared_with_user:me`
-- `coder list --search shared_with_user:<user>`
-- `coder list --search shared_with_group:<group>`
-
-To list the workspaces you own together with the ones shared with you, directly or through a group:
-
-- `coder list --search user:me`
-
 For full command details, see [`coder sharing`](../reference/cli/sharing/index.md).
 
 ### UI
@@ -95,10 +84,30 @@ For full command details, see [`coder sharing`](../reference/cli/sharing/index.m
   Refer to [Use a shared workspace](#use-a-shared-workspace).
 
 <a id="using-a-shared-workspace"></a>
+<a id="finding-shared-workspaces"></a>
 
 #### Use a shared workspace
 
 Once a workspace is shared, you can find the shared workspace by filtering for "Shared" in the Workspaces page.
+
+<a id="find-shared-workspaces"></a>
+
+From the CLI, use the sharing filters of `coder list`:
+
+```sh
+# Workspaces you own that are shared, and workspaces shared with you
+coder list --search shared:true
+
+# Workspaces shared with you, or with a specific user
+coder list --search shared_with_user:me
+coder list --search shared_with_user:<user>
+
+# Workspaces shared with a group
+coder list --search shared_with_group:<group>
+
+# Workspaces you own, plus workspaces shared with you directly or through a group
+coder list --search user:me
+```
 
 ![Sharing with a user or group](../images/user-guides/workspace-sharing-shared-view.png)
 
@@ -118,22 +127,9 @@ By default, workspace apps that don't set `subdomain = true` use **path-based ro
 Path-based apps share the same origin as the Coder dashboard, so Coder blocks non-owners from accessing them to prevent [cross-site scripting risks](../admin/security/security-best-practices.md#disable-path-based-apps).
 This restriction applies even when the user has been granted access through workspace sharing.
 
-To allow other users to access workspace apps, configure subdomain-based access:
-
-1. Set a [wildcard access URL](../admin/networking/wildcard-access-url.md) on your deployment (for example, `CODER_WILDCARD_ACCESS_URL=*.coder.example.com`).
-2. Set `subdomain = true` on the workspace app.
-   For example, if you use the [code-server module](https://registry.coder.com/modules/coder/code-server):
-
-   ```tf
-   module "code-server" {
-     source    = "registry.coder.com/coder/code-server/coder"
-     agent_id  = coder_agent.main.id
-     subdomain = true
-     # ...
-   }
-   ```
-
-Subdomain-based apps run in an isolated browser security context, so Coder allows other users to access them without additional configuration.
+Subdomain-based apps run in an isolated browser security context, so Coder lets other users open them.
+If a shared user sees a 404 page on an app, ask your platform team to serve the app on a subdomain.
+That takes a [wildcard access URL](../admin/networking/wildcard-access-url.md) on the deployment and `subdomain = true` on the app in the template.
 
 ### Policies
 
@@ -161,7 +157,7 @@ Coder resolves each of the following from the workspace owner, not from the user
 | Commit author and committer | The `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables, if the template sets them from `data.coder_workspace_owner.me` at build time                        | Commits are attributed to the owner                                      |
 | Git over SSH                | The owner's [Coder Git SSH key](../admin/external-auth.md#ssh-authentication), which `coder gitssh` injects through `GIT_SSH_COMMAND`                               | Pushes and pulls authenticate as the owner                               |
 | Git over HTTPS              | The owner's [external auth](../admin/external-auth.md#oauth-external-auth) token, which Coder supplies through `GIT_ASKPASS` and `coder external-auth access-token` | Git, and any tool that uses the token, acts with the owner's permissions |
-| User secrets                | The owner's [user secrets](./personalize/user-secrets.md)                                                                                                                       | Shared users can read the owner's injected secret values                 |
+| User secrets                | The owner's [user secrets](./personalize/user-secrets.md)                                                                                                           | Shared users can read the owner's injected secret values                 |
 
 ### Security implications
 
@@ -173,16 +169,9 @@ The `use` role grants SSH and terminal access, which is enough to run Git with t
 
 ### Use a service account for shared or long-lived workspaces
 
-To keep personal credentials out of a shared workspace, have a [service account](../admin/users/headless-auth.md) own the workspace instead of a person.
-Git in the workspace then uses the service account's identity and credentials instead of a person's.
-Creating service accounts requires a Premium license.
-
-Service accounts have no email address and can't sign in to the Coder dashboard.
-If the template sets the commit identity from the workspace owner, commits show the service account's name with an empty email address.
-To give the workspace access to repositories, run `coder publickey` as the service account, then add the key to a dedicated machine account on your Git provider.
-Grant that account only the repository access the shared work needs.
-
-For a complete setup, refer to [Persistent shared workspaces with service accounts](./persistent-shared-workspaces.md).
+To keep personal credentials out of a shared workspace, an administrator can have a [service account](../admin/users/headless-auth.md) own the workspace instead of a person.
+Git in the workspace then uses the service account's identity and credentials.
+For the setup, including commit identity and repository access for the service account, refer to [Persistent shared workspaces with service accounts](../admin/users/persistent-shared-workspaces.md).
 
 ### Commit and push as yourself
 

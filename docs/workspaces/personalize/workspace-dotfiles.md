@@ -6,27 +6,27 @@ icon_path: ./images/icons/art-pad.svg
 
 <!-- markdown-link-check-disable -->
 
-Coder offers the `coder dotfiles <repo>` command which simplifies workspace personalization.
-Our behavior is consistent with Codespaces, so [their documentation](https://docs.github.com/en/codespaces/customizing-your-codespace/personalizing-codespaces-for-your-account#dotfiles) explains how it loads your repo.
+The `coder dotfiles <repo>` command applies your dotfiles repository to a workspace.
+It behaves like GitHub Codespaces, so the [Codespaces dotfiles documentation](https://docs.github.com/en/codespaces/customizing-your-codespace/personalizing-codespaces-for-your-account#dotfiles) explains how it loads your repo.
 
 <!-- markdown-link-check-enable -->
 
-You can read more on dotfiles best practices [here](https://dotfiles.github.io).
+For dotfiles best practices, refer to [dotfiles.github.io](https://dotfiles.github.io).
 
 ## From templates
 
-Templates can prompt users for their dotfiles repo URL, which will personalize your workspace automatically.
+Templates can prompt you for your dotfiles repo URL when you create a workspace, and then apply it automatically.
 
 ![Dotfiles in workspace creation](../../images/user-guides/dotfiles-module.png)
 
-> [!NOTE]
-> Template admins: this can be enabled quite easily with a our [dotfiles module](https://registry.coder.com/modules/dotfiles) using just a few lines in the template.
+If your template doesn't prompt for a dotfiles repo, ask your template administrator to [add the dotfiles module](../../templates/extending-templates/modules.md#personalize-workspaces-with-dotfiles).
 
 ## Personalize script
 
-Templates can be configured to support executing a `~/personalize` script on startup which users can populate with commands to customize their workspaces.
+Templates can run a `~/personalize` script on startup, which you can fill with commands that customize your workspace.
+Use it to reinstall tools that don't [survive a restart](../cli-tools.md#find-out-which-directories-survive-a-restart).
 
-You can even fill `personalize` with `coder dotfiles <repo>`, but those looking for a simpler approach can inline commands like so:
+The script can run `coder dotfiles <repo>`, or you can inline commands like these:
 
 ```sh
 #!/bin/bash
@@ -45,8 +45,7 @@ if [ "$CODER_WORKSPACE_TEMPLATE_NAME" = "go" ]; then
 fi
 ```
 
-> [!NOTE]
-> Template admins: refer to [this module](https://registry.coder.com/modules/personalize) to enable the `~/personalize` script on templates.
+If your template doesn't run `~/personalize`, ask your template administrator to [add the personalize module](../../templates/extending-templates/modules.md#personalize-workspaces-with-dotfiles).
 
 ## Setup script support
 

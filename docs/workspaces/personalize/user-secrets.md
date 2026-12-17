@@ -5,6 +5,8 @@ icon_path: ./images/icons/secrets.svg
 ---
 
 User secrets let you store secret values in Coder and make them available in every workspace you own.
+Use them for the tokens that your tools need, so you don't sign in again after every rebuild.
+For an example, refer to [Claude Code](../cli-tools/claude-code.md#use-a-long-lived-token).
 
 ## How user secrets work
 
@@ -215,7 +217,7 @@ coder secret import - --input-format yaml < ./secrets.yaml
 The import is all or nothing and never overwrites existing secrets.
 Keys that are valid environment variable names are injected under the same name.
 Other keys are imported without an environment variable target.
-For details, see [`coder secret import`](../../reference/cli/secret/import.md).
+For details, refer to [`coder secret import`](../../reference/cli/secret/import.md).
 
 ### Create a disabled secret
 
@@ -284,7 +286,7 @@ The list and show commands return secret metadata only.
 They never return the secret value.
 The `coder secret list` table includes an `enabled` column so you can see which secrets are currently injected.
 
-See [How your secrets reach a workspace](#how-your-secrets-reach-a-workspace) for what happens to running workspaces when you delete a secret.
+For what happens to running workspaces when you delete a secret, refer to [How your secrets reach a workspace](#how-your-secrets-reach-a-workspace).
 
 ## Import secrets from a file
 
@@ -315,4 +317,4 @@ They are not injected into workspaces until you add a valid environment variable
 
 To import secrets programmatically, use the [Secrets API](../../reference/api/secrets.md#import-user-secrets-from-a-file).
 
-For full command details, see [`coder secret`](../../reference/cli/secret/index.md) and the [Secrets API reference](../../reference/api/secrets.md).
+For full command details, refer to [`coder secret`](../../reference/cli/secret/index.md) and the [Secrets API reference](../../reference/api/secrets.md).

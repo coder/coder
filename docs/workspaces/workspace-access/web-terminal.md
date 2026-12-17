@@ -3,93 +3,76 @@ title: Web terminal
 description: Use the browser-based web terminal to run commands in your workspace without any local setup.
 ---
 
-The Web Terminal is a browser-based terminal interface that provides instant access to your workspace's shell environment directly from the Coder dashboard.
-It's automatically enabled for all workspaces and requires no additional configuration.
+The web terminal is a browser-based terminal that opens a shell in your workspace from the Coder dashboard.
+It's available in every workspace and needs no setup.
 
 ![Terminal Access](../../images/user-guides/terminal-access.png)
 
-## What the Web Terminal provides
+## What the web terminal provides
 
-The Web Terminal leverages [xterm.js](https://xtermjs.org/), an industry-standard terminal emulator, combined with WebSocket technology to provide a responsive and feature-rich terminal experience in your browser.
+The web terminal uses [xterm.js](https://xtermjs.org/), a widely used terminal emulator, over a WebSocket connection to your workspace.
 
-### Key Features
+### Key features
 
-- **Instant Access**:
+- **Instant access**:
   Select the terminal icon in your workspace to open a shell session
-- **Persistent Sessions**:
-  Sessions are maintained using reconnection tokens, allowing you to resume your terminal even after page refreshes or network interruptions
-- **Full Unicode Support**:
+- **Persistent sessions**:
+  You can resume your terminal after a page refresh or a network interruption
+- **Full Unicode support**:
   Displays international characters and emojis correctly
-- **Clickable Links**:
-  Automatically detects and makes URLs clickable
-- **Copy/Paste Support**:
-  Select text to automatically copy it to your clipboard
-- **Multiple Rendering Options**:
-  Choose between different rendering engines for optimal performance
+- **Clickable links**:
+  Detects URLs and makes them clickable
+- **Copy and paste**:
+  Select text to copy it to your clipboard
 
 <a id="accessing-the-terminal"></a>
 
 ## Access the terminal
 
-### From the Dashboard
+### From the dashboard
 
-1. Navigate to your workspace in the Coder dashboard
-2. Select the **Terminal** button or icon
-3. The terminal will open in a new browser tab or window
+1. Go to your workspace in the Coder dashboard.
+1. Select the **Terminal** button or icon.
 
-The terminal automatically connects to your workspace agent using an optimized WebSocket connection.
+The terminal opens in a new browser tab or window and connects to your workspace agent.
 
-### Direct URL Access
+### Direct URL access
 
-You can also bookmark or share direct terminal URLs:
+You can bookmark or share direct terminal URLs:
 
 ```txt
 https://coder.example.com/@username/workspace-name/terminal
 ```
 
-To access a specific agent in a multi-agent workspace:
+To open a specific agent in a workspace with more than one agent:
 
 ```txt
 https://coder.example.com/@username/workspace-name.agent-name/terminal
 ```
 
-## Architecture
+<a id="architecture"></a>
+<a id="how-it-works"></a>
+<a id="reconnection--persistence"></a>
 
-### How It Works
+## Reconnection and persistence
 
-The Web Terminal creates a persistent connection between your browser and the workspace:
+Your browser connects to the workspace agent through the Coder control plane over a WebSocket.
+The agent runs your shell, for example `bash`, `zsh`, or `fish`, in a pseudo-terminal.
 
-1. **Browser**:
-   Renders the terminal using xterm.js
-2. **WebSocket**:
-   Maintains a persistent, low-latency connection
-3. **Control plane**:
-   Routes traffic between browser and workspace
-4. **Workspace Agent**:
-   Manages the pseudo-terminal (PTY) session
-5. **Shell Process**:
-   Your actual bash/zsh/fish shell
+If the connection drops, the terminal reconnects to the same session:
 
-The connection flow is: Browser ↔ WebSocket ↔ Control plane ↔ Workspace Agent ↔ Shell Process
-
-### Reconnection & Persistence
-
-The terminal uses reconnection tokens to maintain session state:
-
-- Each terminal session has a unique universally unique identifier (UUID)
-- If the connection drops, the same token is used to reconnect
-- The workspace agent buffers output during disconnections
+- The workspace agent buffers output while you're disconnected.
 - Your shell session keeps running while the browser is connected and for about 5&nbsp;minutes after it disconnects, then it ends.
 
 ## Customization
 
 ### Font selection
 
-You can customize the terminal font through your user settings:
+You can change the terminal font in your user settings:
 
-1. Select your avatar in the top-right corner
-2. Select **Account** > **Appearance**
-3. Choose from available fonts:
+1. Select your avatar in the top-right corner.
+1. Select **Account** > **Appearance**.
+1. Choose a font:
    - **Geist Mono** (default)
    - **IBM Plex Mono**
    - **Fira Code** (with ligatures)
@@ -100,40 +83,19 @@ The font change applies immediately to all open terminal sessions.
 
 ### Font size
 
-You can customize the terminal font size through your user settings:
+You can change the terminal font size in your user settings:
 
-1. Select your avatar in the top-right corner
-2. Select **Account** > **Appearance**
-3. Choose your preferred font size
+1. Select your avatar in the top-right corner.
+1. Select **Account** > **Appearance**.
+1. Choose your preferred **Font size**.
 
-### Rendering Engine
+<a id="rendering-engine"></a>
 
-Administrators can configure the terminal renderer for performance optimization:
+### Rendering engine
 
-```yaml
-# In your Coder deployment configuration
-client:
-  webTerminalRenderer: "canvas" # Options: canvas, webgl, dom
-```
+Your administrator can change the renderer that the web terminal uses for the whole deployment, as described in [Web terminal administration](../../admin/setup/web-terminal.md).
 
-Or via environment variable:
-
-```sh
-CODER_WEB_TERMINAL_RENDERER=canvas
-```
-
-**Renderer Options:**
-
-- **`canvas`** (default): Best compatibility, good performance on most systems
-- **`webgl`**:
-  Hardware-accelerated, ideal for high-refresh terminals and complex rendering
-- **`dom`**:
-  Fallback option, useful for accessibility tools or older browsers
-
-> **Note:**
-> The renderer setting is deployment-wide and requires a control plane restart to take effect.
-
-## Keyboard Shortcuts
+## Keyboard shortcuts
 
 The Web Terminal supports standard terminal keybindings:
 
@@ -146,7 +108,9 @@ The Web Terminal supports standard terminal keybindings:
 | `Ctrl+D`                            | Send end of file (EOF) / exit shell |
 | `Ctrl+Z`                            | Suspend process (SIGTSTP)           |
 
-### Copy/Paste Behavior
+<a id="copypaste-behavior"></a>
+
+### Copy and paste behavior
 
 - **Auto-copy**:
   Selecting text automatically copies it to your clipboard
@@ -155,7 +119,7 @@ The Web Terminal supports standard terminal keybindings:
 - **Browser permissions**:
   First paste might prompt for clipboard access
 
-## URL Handling
+## URL handling
 
 The terminal automatically detects URLs and makes them clickable.
 When you select a URL:
@@ -164,11 +128,11 @@ When you select a URL:
 - **Localhost URLs** (for example, `http://localhost:3000`) are automatically port-forwarded through Coder's [port forwarding](./port-forwarding.md) system
 - **Port-forwarded URLs** use your configured workspace proxy
 
-This makes it seamless to open development servers running in your workspace.
+This lets you open development servers that run in your workspace.
 
-## Advanced Usage
+## Advanced usage
 
-### Custom Commands
+### Custom commands
 
 You can open a terminal with a specific command by adding a query parameter:
 
@@ -187,7 +151,7 @@ To run a command from a link, open the link in its own browser tab or window.
 Template-configured apps that use the `command` attribute in [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) are trusted and bypass the confirmation dialog.
 These apps use the `?app=` parameter internally, which resolves the command from the agent's app list.
 
-### Container Selection
+### Container selection
 
 For workspaces with multiple Docker containers, specify which container to connect to:
 
@@ -201,10 +165,10 @@ You can also specify the container user:
 https://coder.example.com/@user/workspace/terminal?container=app&container_user=node
 ```
 
-> **Note:**
+> [!NOTE]
 > This feature only works with Docker containers.
 
-### Debug Mode
+### Debug mode
 
 Enable debug information to monitor connection latency:
 
@@ -214,20 +178,20 @@ https://coder.example.com/@user/workspace/terminal?debug
 
 This displays the current latency to your selected workspace proxy in the bottom-right corner.
 
-## Configuration File Support
+## Configuration file support
 
 The Web Terminal uses xterm.js under the hood, which is configured programmatically rather than through a configuration file.
 However, you can customize various aspects:
 
-### User-Side Customization
+### User-side customization
 
 End-users can customize:
 
-- **Font family** via Settings → Appearance
+- **Font family** in **Account** > **Appearance**
 - **Shell environment** via dotfiles or shell rc files
 - **TERM variable** is automatically set to `xterm-256color`
 
-### Shell Configuration
+### Shell configuration
 
 The terminal respects your shell's configuration files:
 
@@ -242,7 +206,7 @@ export CTERM=xterm-256color
 
 ## Troubleshooting
 
-### Connection Issues
+### Connection issues
 
 If the terminal fails to connect:
 
@@ -255,7 +219,7 @@ If the terminal fails to connect:
 4. **Browser console**:
    Open DevTools to see WebSocket error messages
 
-### Display Issues
+### Display issues
 
 If characters or colors appear incorrect:
 

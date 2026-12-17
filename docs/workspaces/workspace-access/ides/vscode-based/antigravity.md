@@ -4,64 +4,25 @@ description: Access your Coder workspace with the Antigravity agentic code edito
 ---
 
 [Antigravity](https://antigravity.google/) is Google's desktop IDE.
+It's built on VS Code, so it connects to your workspace with the Coder extension.
 
-Follow this guide to use Antigravity to access your Coder workspaces.
+<a id="template-configuration"></a>
 
-If your team uses Antigravity regularly, ask your Coder administrator to add Antigravity as a workspace application in your template.
-You can also use the [Antigravity module](https://registry.coder.com/modules/coder/antigravity) to add Antigravity to your Coder templates.
+If your team uses Antigravity regularly, ask your template administrator to add the [Antigravity module](https://registry.coder.com/modules/coder/antigravity) to your template, as shown in [Desktop IDE buttons](../../../../templates/extending-templates/web-ides.md#desktop-ide-buttons).
 
 ## Install Antigravity
-
-Antigravity connects to your Coder workspaces using the Coder extension:
 
 1. [Install Antigravity](https://antigravity.google/) on your local machine.
 
 1. Open Antigravity and sign in with your Google account.
 
-## Install the Coder extension
+## Connect to a workspace
 
-1. You can install the Coder extension through the Marketplace built in to Antigravity or manually.
+1. [Install the Coder extension](../vscode-based.md#install-the-coder-extension).
 
-   <div class="tabs">
+1. [Open a workspace](../vscode-based.md#open-a-workspace) from the dashboard or with **Coder: Open Workspace**.
 
-   ## Extension Marketplace
+   After you sign in, Antigravity prompts you to open a workspace.
 
-   Search for Coder from the Extensions Pane and select **Install**.
-
-   ## Manually
-
-   1. Download the [latest vscode-coder extension](https://github.com/coder/vscode-coder/releases/latest) `.vsix` file.
-
-   1. Drag the `.vsix` file into the extensions pane of Antigravity.
-
-      Alternatively:
-
-      1. Open the Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> or <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) and search for `vsix`.
-
-      1. Select **Extensions: Install from VSIX** and select the vscode-coder extension you downloaded.
-
-   </div>
-
-## Open a workspace in Antigravity
-
-1. From the Antigravity Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> or <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), enter `coder` and select **Coder: Login**.
-
-1. Follow the prompts to login and copy your session token.
-
-   Paste the session token in the **Coder API Key** dialogue in Antigravity.
-
-1. Antigravity prompts you to open a workspace, or you can use the Command Palette to run **Coder: Open Workspace**.
-
-## Template configuration
-
-Your Coder administrator can add Antigravity as a one-click workspace app using the [Antigravity module](https://registry.coder.com/modules/coder/antigravity) from the Coder registry:
-
-```tf
-module "antigravity" {
-  count    = data.coder_workspace.me.start_count
-  source   = "registry.coder.com/coder/antigravity/coder"
-  version  = "1.0.0"
-  agent_id = coder_agent.example.id
-  folder   = "/home/coder/project"
-}
-```
+Antigravity has no equivalent of the Remote - SSH reconnection settings that the Coder extension sets in VS Code.
+For details, refer to [Reconnection settings](./vscode.md#reconnection-settings).

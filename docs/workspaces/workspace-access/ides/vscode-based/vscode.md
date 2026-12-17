@@ -3,36 +3,43 @@ title: Visual Studio Code
 description: Develop in your Coder workspace remotely with VS Code, using the desktop app or the browser.
 ---
 
-You can develop in your Coder workspace remotely with [VS Code](https://code.visualstudio.com/download).
-Coder supports connecting with the desktop client and VS Code in the browser with [code-server](https://github.com/coder/code-server).
-Learn more about how VS Code Web and code-server compare in the [code-server doc](../web-ides/code-server.md).
+You can develop in your Coder workspace remotely with [VS Code](https://code.visualstudio.com/download) on your computer.
+VS Code Desktop connects to the workspace with the Coder extension, which the [VS Code-based editors](../vscode-based.md) page shows how to install and use.
+To use VS Code in the browser instead, refer to [code-server](../web-ides/code-server.md), which also compares code-server with VS Code Web.
+
+To route VS Code's AI model requests through AI Governance, refer to the [VS Code client setup](../../../../ai-governance/connect/clients/vscode.md).
 
 ## VS Code Desktop
 
-VS Code desktop is a default app for workspaces.
+VS Code Desktop is a default app for workspaces.
 
-Select **VS Code Desktop** in the dashboard to one-click enter a workspace.
-This automatically installs the [Coder Remote](https://github.com/coder/vscode-coder) extension, authenticates with Coder, and connects to the workspace.
+Select **VS Code Desktop** on the workspace page to open the workspace in VS Code.
+This installs the [Coder extension](https://github.com/coder/vscode-coder) if you don't have it, signs in to Coder, and connects to the workspace.
 
 ![Demo](https://github.com/coder/vscode-coder/raw/main/media/demo.gif?raw=true)
 
 > [!NOTE]
-> The `VS Code Desktop` button can be hidden by enabling [Browser-only connections](../../../../admin/networking/index.md#browser-only-connections).
+> The **VS Code Desktop** button is hidden when your administrator turns on [browser-only connections](../../../../admin/networking/index.md#browser-only-connections).
 
-### Manual Installation
+<a id="manual-installation"></a>
 
-You can install the Coder extension manually in VS Code using the command palette.
-Launch VS Code Quick Open (Ctrl+P), paste the following command, and press enter.
+### Install the extension manually
 
-```txt
-ext install coder.coder-remote
-```
+To install the Coder extension from inside VS Code:
 
-Alternatively, manually install the VSIX from the [latest release](https://github.com/coder/vscode-coder/releases/latest).
+1. Open Quick Open (<kbd>Ctrl</kbd>+<kbd>P</kbd> or <kbd>Cmd</kbd>+<kbd>P</kbd>).
+
+1. Paste the following command and press <kbd>Enter</kbd>:
+
+   ```txt
+   ext install coder.coder-remote
+   ```
+
+You can also install the `.vsix` file from the [latest release](https://github.com/coder/vscode-coder/releases/latest).
 
 ## Local telemetry
 
-The Coder Remote extension records local telemetry to help diagnose extension and workspace connection issues.
+The Coder extension records local telemetry to help diagnose extension and workspace connection issues.
 Telemetry is stored on your machine.
 It is not sent to Coder unless you export it or include it in a support bundle and share that file.
 
@@ -51,7 +58,7 @@ It does not intentionally collect source code, terminal contents, tokens, or cre
 ### Tracked activity
 
 The exact events vary by extension version.
-For a comprehensive list of current events, properties, and attributes, see the [extension event reference](https://github.com/coder/vscode-coder/blob/main/src/instrumentation/EVENTS.md).
+For a comprehensive list of current events, properties, and attributes, refer to the [extension event reference](https://github.com/coder/vscode-coder/blob/main/src/instrumentation/EVENTS.md).
 The following categories summarize the diagnostic signals the extension might record:
 
 | Area                           | Examples                                                                                     |
@@ -92,7 +99,7 @@ Learn more about [support bundles](../../../../support/support-bundle.md).
 
 ## Connection timeouts and reconnects
 
-The Coder Remote extension sets SSH keepalive and Remote - SSH reconnection defaults for Coder workspaces.
+The Coder extension sets SSH keepalive and Remote - SSH reconnection defaults for Coder workspaces.
 If your connection drops while the workspace is under heavy load, such as memory pressure, you can relax these settings.
 
 ### SSH keepalives
@@ -149,12 +156,12 @@ To adjust the SSH connection timeout, use `coder.sshConfig`.
 
 ## VS Code extensions
 
-There are multiple ways to add extensions to VS Code Desktop:
+You can add extensions to VS Code in your workspace in several ways:
 
-1. Using the [public extensions marketplaces](#use-the-public-extensions-marketplaces) with Code Web (code-server)
-1. Adding [extensions to custom images](#add-extensions-to-custom-images)
-1. Installing extensions [using its `vsix` file at the command line](#install-extensions-using-a-vsix-file-at-the-command-line)
-1. Installing extensions [from a marketplace using the command line](#install-from-a-marketplace-at-the-command-line)
+1. Use the [public extension marketplaces](#use-the-public-extensions-marketplaces) with Code Web (code-server).
+1. Install an extension [from its `vsix` file at the command line](#install-extensions-using-a-vsix-file-at-the-command-line).
+1. Install an extension [from a marketplace at the command line](#install-from-a-marketplace-at-the-command-line).
+1. Ask your template administrator to [add extensions to the workspace image](../../../../templates/extending-templates/web-ides.md#add-vs-code-extensions-to-custom-images).
 
 <a id="using-the-public-extensions-marketplaces"></a>
 
@@ -170,77 +177,18 @@ The extensions can be from Coder's public marketplace, Eclipse Open VSX's public
 
 <a id="adding-extensions-to-custom-images"></a>
 
+<a id="adding-extensions-to-custom-images"></a>
+
 ### Add extensions to custom images
 
-You can add extensions to a custom image and install them either through Code Web or using the workspace's terminal.
-
-1. Download the extension(s) from the Microsoft public marketplace.
-
-   ![Code Web Extensions](../../../../images/ides/copilot.png)
-
-1. Add the `vsix` extension files to the same folder as your Dockerfile.
-
-   ```sh
-   ~/images/base
-    ➜  ls -l
-    -rw-r--r-- 1 coder coder       0 Aug 1 19:23 Dockerfile
-    -rw-r--r-- 1 coder coder 8925314 Aug 1 19:40 GitHub.copilot.vsix
-   ```
-
-1. In the Dockerfile, add instructions to make a folder and to copy the `vsix` files into the newly created folder.
-
-   ```dockerfile
-   FROM codercom/example-base:ubuntu
-
-   # Run below commands as root user
-   USER root
-
-   # Download and install VS Code extensions into the container
-   RUN mkdir -p /vsix
-   ADD ./GitHub.copilot.vsix /vsix
-
-   USER coder
-   ```
-
-1. Build the custom image, and push it to your image registry.
-
-1. Pass in the image and below command into your template `startup_script` (be sure to update the filename below):
-
-   **Startup Script**
-
-   ```tf
-   resource "coder_agent" "main" {
-     ...
-     startup_script = "code-server --install-extension /vsix/GitHub.copilot.vsix"
-   }
-   ```
-
-   **Image Definition**
-
-   ```tf
-   resource "kubernetes_deployment" "main" {
-     spec {
-       template {
-         spec {
-           container {
-             name   = "dev"
-             image  = "registry.internal/image-name:tag"
-           }
-         }
-       }
-     }
-   }
-   ```
-
-1. Create a workspace using the template.
-
-You will now have access to the extension in your workspace.
+A template administrator can build extensions into your workspace image so that they're installed when the workspace starts.
+For the steps, refer to [Add VS Code extensions to custom images](../../../../templates/extending-templates/web-ides.md#add-vs-code-extensions-to-custom-images).
 
 <a id="installing-extensions-using-its-vsix-file-at-the-command-line"></a>
 
 ### Install extensions using a `vsix` file at the command line
 
-Using the workspace's terminal or the terminal available inside `code-server`, you can install an extension whose files you've downloaded from a marketplace:
+In the workspace terminal or the terminal inside code-server, install an extension from a `.vsix` file that you downloaded from a marketplace:
 
 ```console
 /path/to/code-server --install-extension /vsix/GitHub.copilot.vsix
@@ -250,13 +198,14 @@ Using the workspace's terminal or the terminal available inside `code-server`, y
 
 ### Install from a marketplace at the command line
 
-Using the workspace's terminal or the terminal available inside Code Web (code server), run the following to install an extension (be sure to update the snippets with the name of the extension you want to install):
+In the workspace terminal or the terminal inside code-server, run the following command.
+Replace `GitHub.copilot` with the ID of the extension you want to install.
 
 ```console
 SERVICE_URL=https://extensions.coder.com/api ITEM_URL=https://extensions.coder.com/item /path/to/code-server --install-extension GitHub.copilot
 ```
 
-Alternatively, you can install an extension from Open VSX's public marketplace:
+To install from the Open VSX public marketplace instead, run:
 
 ```console
 SERVICE_URL=https://open-vsx.org/vscode/gallery ITEM_URL=https://open-vsx.org/vscode/item /path/to/code-server --install-extension GitHub.copilot
@@ -266,8 +215,10 @@ SERVICE_URL=https://open-vsx.org/vscode/gallery ITEM_URL=https://open-vsx.org/vs
 
 ### Use VS Code Desktop
 
-For your local VS Code to pickup extension files in your Coder workspace, include this command in your `startup_script`, or run in manually in your workspace terminal:
+For your local VS Code to pick up extension files in your Coder workspace, run this command in your workspace terminal:
 
 ```console
 code --extensions-dir ~/.vscode-server/extensions --install-extension "$extension"
 ```
+
+To run it every time the workspace starts, ask your template administrator to add it to the template's `startup_script`.

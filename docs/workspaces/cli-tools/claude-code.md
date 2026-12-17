@@ -1,10 +1,10 @@
 ---
-title: Sign in to Claude Code with a Claude subscription
-description: Sign in to Claude Code in your Coder workspace with your Claude subscription instead of an API key.
+title: Claude Code
+description: Sign in to Claude Code in your Coder workspace with your Claude subscription, and show workspace status in Claude Code.
 ---
 
 Use your Claude subscription to authenticate [Claude Code](https://code.claude.com/docs/en/overview) in a Coder workspace, instead of an Anthropic API key.
-This guide is for developers who run the Claude Code CLI in a workspace terminal.
+This page is for developers who run the Claude Code CLI in a workspace terminal.
 
 Claude Code in a workspace is the same CLI that you run on your local machine.
 When no other credential is set, Claude Code uses your subscription sign-in.
@@ -12,8 +12,8 @@ Anthropic's [authentication precedence](https://code.claude.com/docs/en/authenti
 
 You can authenticate in one of two ways:
 
-- [Sign in interactively](#sign-in-interactively): Claude Code saves your sign-in in the workspace.
-- [Use a long-lived token](#use-a-long-lived-token): Coder injects a token into your workspaces as an environment variable.
+- [Use a long-lived token](#use-a-long-lived-token) (recommended): store a token as a user secret, and every workspace you own starts with Claude Code signed in.
+- [Sign in interactively](#sign-in-interactively): Claude Code saves your sign-in in the workspace, so you sign in again whenever your home directory is reset.
 
 ## Prerequisites
 
@@ -21,7 +21,75 @@ You can authenticate in one of two ways:
   Refer to Anthropic's [authentication documentation](https://code.claude.com/docs/en/authentication#log-in-to-claude-code) for the account types.
 - Claude Code installed in your workspace.
   Your template can install it with the [Claude Code module](https://registry.coder.com/modules/coder/claude-code), or you can [install it yourself](https://code.claude.com/docs/en/setup).
-- A terminal in your workspace, such as [`coder ssh`](../workspace-access/index.md#configure-ssh), the [web terminal](../workspace-access/web-terminal.md), or your IDE's terminal.
+  To keep a tool you install yourself after a restart, refer to [Find out which directories survive a restart](../cli-tools.md#find-out-which-directories-survive-a-restart).
+- A terminal in your workspace, such as [`coder ssh`](../workspace-access/ssh.md), the [web terminal](../workspace-access/web-terminal.md), or your IDE's terminal.
+
+## Use a long-lived token
+
+A long-lived token lets Claude Code authenticate without a browser.
+Store it as a [user secret](../personalize/user-secrets.md) that sets the `CLAUDE_CODE_OAUTH_TOKEN` environment variable, and Coder injects it into every workspace you own.
+This needs no change to your template.
+
+1. Generate a token with Claude Code, on your local machine or in a workspace:
+
+   ```sh
+   claude setup-token
+   ```
+
+   The command opens the same sign-in flow as `claude auth login` and prints a token when you approve access.
+   Claude Code doesn't save the token.
+   Refer to Anthropic's [long-lived token documentation](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) for its requirements and limits.
+
+1. Copy the token.
+
+Store the token as a user secret that sets `CLAUDE_CODE_OAUTH_TOKEN`:
+
+<div class="tabs">
+
+### Dashboard
+
+1. Select your avatar, then select **Account** > **Secrets**.
+1. Select **Add secret**.
+1. Enter a **Name**, such as `claude-code-oauth-token`.
+1. Enter `CLAUDE_CODE_OAUTH_TOKEN` in **Environment variable**.
+1. Paste the token into **Value**.
+1. Select **Save**.
+
+### CLI
+
+1. Read the token into a shell variable without echoing it:
+
+   ```sh
+   read -rs CLAUDE_TOKEN
+   ```
+
+1. Paste the token and press <kbd>Enter</kbd>.
+1. Create the secret from standard input:
+
+   ```sh
+   printf '%s' "$CLAUDE_TOKEN" | coder secret create claude-code-oauth-token --env CLAUDE_CODE_OAUTH_TOKEN
+   ```
+
+</div>
+
+Then check that Claude Code uses the token:
+
+1. Restart your workspace.
+   Coder injects secrets when a workspace starts.
+1. Confirm that Claude Code reads the token:
+
+   ```sh
+   claude auth status --text
+   ```
+
+   ```text
+   Auth token: CLAUDE_CODE_OAUTH_TOKEN
+   ```
+
+A user secret overrides an environment variable with the same name that the template sets.
+
+<a id="set-the-token-in-a-template"></a>
+To give every user of a template one shared token, ask your template administrator to [set the token in the template](../../templates/extending-templates/modules.md#share-a-claude-subscription-token).
 
 ## Sign in interactively
 
@@ -60,86 +128,45 @@ You can authenticate in one of two ways:
    The output shows `"loggedIn": true` and `"authMethod": "claude.ai"`.
 
 Claude Code saves your sign-in to `~/.claude/.credentials.json` in the workspace.
-If your template does not keep your home directory between workspace restarts, sign in again after each restart, or [use a long-lived token](#use-a-long-lived-token).
+If your template doesn't keep your home directory between workspace restarts, sign in again after each restart, or [use a long-lived token](#use-a-long-lived-token).
 
 ### Forward the sign-in port
 
 When Claude Code can open a browser on your local machine, for example from your IDE's terminal, the sign-in redirects to a `localhost` address instead of showing a code.
 That address points to a port in the workspace, such as `http://localhost:39437/callback`.
 Claude Code picks a new port for each sign-in.
-Some IDEs forward the port for you.
 
-If the `localhost` page fails to load after you approve access:
+If the `localhost` page fails to load after you approve access, forward that port to your local machine and reload the page.
+Refer to [Forward a localhost sign-in port](../cli-tools.md#forward-a-localhost-sign-in-port).
 
-1. Note the port number in the `localhost` address.
-1. On your local machine, forward the port from the workspace and leave the command running:
+## Show workspace status in Claude Code
 
-   ```sh
-   coder port-forward <workspace-name> --tcp <port>
-   ```
+The `coder-workspace-status` plugin shows the status of the workspace Claude Code runs in, right above the prompt.
+The status covers health, startup scripts, autostop, repositories, and ports opened during the session.
+Run `/coder-workspace-status` for a card with links to the dashboard, a browser terminal, and the workspace's apps.
 
-1. Reload the `localhost` page in your browser.
+![Coder workspace status line and the /coder-workspace-status card in Claude Desktop](../../images/user-guides/claude-desktop-coder-workspace-status.png)
 
-You can also forward the port [over SSH](../workspace-access/port-forwarding.md#ssh) with `ssh -L`.
+<small>The status line above the prompt, and the card that `/coder-workspace-status` draws.</small>
 
-## Use a long-lived token
+The plugin works with Claude Code only, version 2.1.287 or later.
 
-A long-lived token lets Claude Code authenticate without a browser, so every workspace you own can start Claude Code already signed in.
-
-1. Generate a token with Claude Code, on your local machine or in a workspace:
+1. In the workspace, where Claude Code runs, add the Coder plugin marketplace:
 
    ```sh
-   claude setup-token
+   claude plugin marketplace add coder/skills
    ```
 
-   The command opens the same sign-in flow as `claude auth login` and prints a token when you approve access.
-   Claude Code does not save the token.
-   Refer to Anthropic's [long-lived token documentation](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) for its requirements and limits.
-
-1. Copy the token.
-1. In the Coder dashboard, select your avatar, then select **Account** > **Secrets**.
-1. Select **Add secret**.
-1. Enter a **Name**, such as `claude-code-oauth-token`.
-1. Paste the token into **Value**.
-1. Enter `CLAUDE_CODE_OAUTH_TOKEN` in **Environment variable**.
-1. Select **Save**.
-1. Restart your workspace.
-1. Confirm that Claude Code reads the token:
+1. Install the plugin:
 
    ```sh
-   claude auth status --text
+   claude plugin install coder-workspace-status@coder-skills
    ```
 
-   ```text
-   Auth token: CLAUDE_CODE_OAUTH_TOKEN
-   ```
+1. Start a new Claude Code session, or run `/reload-plugins` in the current one.
 
-Coder injects the secret into every workspace you own.
-To manage the secret from the CLI instead, refer to [User secrets](../personalize/user-secrets.md).
-
-### Set the token in a template
-
-Template administrators can pass a token to the [Claude Code module](https://registry.coder.com/modules/coder/claude-code) with its `claude_code_oauth_token` input.
-The module sets `CLAUDE_CODE_OAUTH_TOKEN` in every workspace that the template creates, so every user of the template shares the same subscription.
-For a token per user, have each user [store it as a user secret](#use-a-long-lived-token).
-A user secret overrides an environment variable with the same name that the template sets.
-
-```tf
-variable "claude_code_oauth_token" {
-  type      = string
-  sensitive = true
-}
-
-module "claude-code" {
-  source                  = "registry.coder.com/coder/claude-code/coder"
-  version                 = "~> 5.2"
-  agent_id                = coder_agent.main.id
-  claude_code_oauth_token = var.claude_code_oauth_token
-}
-```
-
-Set only one authentication input on the module.
-The module rejects `claude_code_oauth_token` together with `enable_ai_gateway` or `api_key_helper`.
+Visit the [plugin's README](https://github.com/coder/skills/tree/main/plugins/coder-workspace-status) for everything it shows and the data it reads.
+To install the plugin in every workspace a template creates, ask your template administrator to [install it from a script](../../templates/extending-templates/modules.md#install-the-claude-code-workspace-status-plugin).
 
 ## Troubleshooting
 
@@ -180,6 +207,7 @@ When a template enables [AI Gateway](../../ai-governance/connect/clients/claude-
 ## Learn more
 
 - [Authentication](https://code.claude.com/docs/en/authentication) in the Claude Code documentation
-- [Workspace ports](../workspace-access/port-forwarding.md)
+- [Agent Relay for Claude Code](../../agent-relay/claude-code.md): run Claude Code's cloud sessions in Coder workspaces
+- [Claude Code with AI Gateway](../../ai-governance/connect/clients/claude-code.md)
+- [Claude Desktop](../workspace-access/agent-apps/claude-desktop.md): connect to your workspaces from the Claude Desktop app
 - [User secrets](../personalize/user-secrets.md)
-- [Claude Code module](https://registry.coder.com/modules/coder/claude-code) in the Coder Registry

@@ -1,251 +1,107 @@
 ---
 title: Connect to a workspace
-description: Connect to your Coder workspace using SSH, your IDE, a web terminal, remote desktop, and more.
+description: Choose how to connect to your Coder workspace, from SSH and your IDE to a web terminal, remote desktop, and forwarded ports.
 icon_path: ./images/icons/access.svg
 ---
 
-There are many ways to connect to your workspace, the options are only limited by the template configuration.
-
-Deployment operators can learn more about different types of workspace connections and performance in [Plan your deployment](../../install/plan/index.md).
-
-You can see the primary methods of connecting to your workspace in the workspace dashboard.
+Connect to your workspace from your browser, a terminal, or an app on your local machine.
+Your template decides which apps appear on the workspace page, so start with the method that fits your tools.
 
 ![Workspace View](../../images/user-guides/workspace-view-connection-annotated.png)
 
-## Web Terminal
-
-The Web Terminal is a browser-based terminal that provides instant access to your workspace's shell environment.
-It uses [xterm.js](https://xtermjs.org/) and WebSocket technology for a responsive terminal experience with features like persistent sessions, Unicode support, and clickable URLs.
-
-![Terminal Access](../../images/user-guides/terminal-access.png)
-
-Read the complete [Web Terminal documentation](./web-terminal.md) for customization options, keyboard shortcuts, and troubleshooting guides.
-
-## Install the CLI
-
-Download the `coder` CLI for your platform from the [Coder downloads page](https://coder.com/downloads).
-
-On macOS and Linux, you can also install the CLI from your Coder deployment.
-The install script downloads the CLI from your deployment, so it works in air-gapped deployments and installs the same version as your control plane.
-
-1. In the dashboard, open your user menu.
-1. Select **Install CLI**.
-1. Copy the command on the page.
-
-   ![Install Coder binary from your deployment](../../images/install/install_from_deployment.png)
-
-1. Run the command in your terminal.
-
-## SSH
-
-### Through the CLI
-
-Coder will use the optimal path for an SSH connection (determined by your deployment's [networking configuration](../../install/plan/index.md)) when using the CLI:
-
-```console
-coder ssh my-workspace
-```
-
-Or, you can configure plain SSH on your client below.
-
-> [!NOTE]
-> The `coder ssh` command does not have full parity with the standard SSH command.
-> For users who need the full functionality of SSH, use the configuration method below.
-
-<a id="running-remote-commands-with-quoting"></a>
-
-### Run remote commands with quoting
-
-Arguments after `--` are joined with spaces into a single command string before being sent to the workspace agent (per [Request for Comments (RFC) 4254 §6.5](https://www.rfc-editor.org/rfc/rfc4254#section-6.5), which defines the SSH exec request as a single string).
-Your local shell consumes outer quotes before the CLI ever sees the arguments, so inner quoting is not preserved on the wire.
-
-This means a common pattern from interactive shells does not behave as you might expect:
-
-```console
-# Surprising: prints an empty line, NOT "ready"
-coder ssh my-workspace -- bash -c 'echo ready'
-```
-
-The local shell strips the single-quotes, the CLI receives the argv `[bash, -c, echo, ready]`, and the remote agent runs `bash -c echo ready`.
-`echo` gets no arguments and `ready` is bound to `$0`.
-The same caveat applies to plain `ssh user@host -- bash -c '...'`.
-This is SSH protocol semantics, not a `coder ssh` limitation.
-
-For commands that need preserved quoting, use one of these patterns:
-
-**Heredoc via stdin** (recommended for multi-line scripts):
-
-```console
-coder ssh my-workspace -- bash <<'EOF'
-echo ready
-EOF
-```
-
-**A single-argument script payload**:
-
-```console
-coder ssh my-workspace -- /path/to/script.sh
-```
-
-**Exit-code-only probe** (when you only need to know if the command succeeded):
-
-```console
-coder ssh my-workspace -- true && echo "agent is reachable"
-```
-
-### Configure SSH
-
-Coder generates [SSH key pairs](../../admin/security/secrets.md#ssh-keys) for each user to simplify the setup process.
-
-1. Use your terminal to authenticate the CLI with Coder web UI and your workspaces:
-
-   ```sh
-   coder login <accessURL>
-   ```
-
-1. Access Coder via SSH:
-
-   ```sh
-   coder config-ssh
-   ```
-
-1. Run `coder config-ssh --dry-run` if you'd like to see the changes that will be before you proceed:
-
-   ```sh
-   coder config-ssh --dry-run
-   ```
-
-1. Confirm that you want to continue by typing **yes** and pressing enter.
-   If successful, you'll see the following message:
-
-   ```console
-   You should now be able to ssh into your workspace.
-   For example, try running:
-
-   $ ssh <workspace_name>.coder
-   ```
-
-Your workspace is now accessible via `ssh <workspace_name>.coder` (for example, `ssh myEnv.coder` if your workspace is named `myEnv`).
-If your workspace has more than one agent, include the agent and owner: `ssh <agent>.<workspace_name>.<owner>.coder`.
-The **Connect via SSH** button on the workspace page shows the exact command for each agent.
-
-`coder` is the default hostname suffix.
-Your administrator can change it with [`CODER_WORKSPACE_HOSTNAME_SUFFIX`](../../reference/cli/server/index.md#--workspace-hostname-suffix).
-
-> [!TIP]
-> If you use a third-party SSH client that discovers hosts by parsing `~/.ssh/config` (such as the VS Code Remote-SSH sidebar or scripts that enumerate known hosts), run `coder config-ssh --no-wildcard` instead.
-> This generates an individual `Host` entry for each workspace and its known agents rather than a single wildcard block, making your workspaces visible to those tools.
-
-For a stopped workspace, Coder uses agent names from its most recent successful start.
-If that start is unavailable or used a different version from the workspace's current template version, Coder generates only the workspace entry.
-
-To populate missing agent entries:
-
-1. Start the workspace successfully.
-1. Run `coder config-ssh --no-wildcard` again to add the agent entries.
-
-## Visual Studio Code
-
-You can develop in your Coder workspace remotely with [VS Code](https://code.visualstudio.com/download).
-Coder supports connecting with the desktop client and VS Code in the browser with [code-server](#code-server).
-
-![Demo](https://github.com/coder/vscode-coder/raw/main/media/demo.gif?raw=true)
-
-Read more details on [using VS Code in your workspace](./ides/vscode-based/vscode.md).
-
-## Grok Build
-
-[Grok Build](https://grok.com/product/build) (formerly Cursor) is an AI coding app whose desktop app includes an IDE built on VS Code.
-The Grok Build IDE connects using the Coder extension.
-
-Read more about [using Grok Build with your workspace](./ides/vscode-based/cursor.md).
-
-## Devin Desktop
-
-[Devin Desktop](./ides/vscode-based/devin-desktop.md) (formerly Windsurf, formerly Codeium) is Cognition's AI-powered code editor designed for AI-assisted development.
-Devin Desktop connects using the Coder extension.
-
-## Antigravity
-
-[Antigravity](https://antigravity.google/) is Google's desktop IDE.
-Antigravity connects using the Coder extension.
-
-Read more about [using Antigravity with your workspace](./ides/vscode-based/antigravity.md).
-
-## Claude Desktop
-
-[Claude Desktop](https://claude.com/download) is Anthropic's desktop app for Claude.
-Once the Coder CLI is installed and logged in, your running workspaces appear in Claude Desktop.
-
-Read more about [using Claude Desktop with your workspace](./claude-desktop.md).
-
-## JetBrains IDEs
-
-Coder supports JetBrains IDEs through [JetBrains Toolbox](./ides/jetbrains/toolbox.md).
-[JetBrains Gateway](./ides/jetbrains/gateway.md) is deprecated.
-The following IDEs are supported for remote development:
-
-- IntelliJ IDEA
-- CLion
-- GoLand
-- PyCharm
-- Rider
-- RubyMine
-- WebStorm
-
-Read [JetBrains IDEs](./ides/jetbrains/index.md) for more information on connecting your JetBrains IDEs.
-
-## code-server
-
-[code-server](https://github.com/coder/code-server) is the Coder-supported way to run VS Code in the web browser.
-Learn more about [what makes code-server different from VS Code web](./ides/web-ides/code-server.md) or visit the [documentation for code-server](https://coder.com/docs/code-server).
-
-![code-server in a workspace](../../images/code-server-ide.png)
-
-## Other Web IDEs
-
-Coder supports other browser IDEs and tools to interact with your workspace.
-Your template admin can add each of them with the [Web IDE guides](../../templates/extending-templates/web-ides.md).
-
-Supported IDEs:
-
-- VS Code Web
-- JupyterLab
-- RStudio
-- Airflow
-- File Browser
-
-The [Coder Registry](https://registry.coder.com/modules) also hosts tools that extend what your workspace can do.
-To request a new IDE or tool, file an issue in the [Coder Registry repository](https://github.com/coder/registry/issues).
+## Choose a method
+
+| Tool                                                                       | Runs where                                  | Needs                                                           | Page                                              |
+|----------------------------------------------------------------------------|---------------------------------------------|-----------------------------------------------------------------|---------------------------------------------------|
+| Coder Desktop                                                              | Your computer (macOS or Windows)            | The Coder Desktop app and administrator rights on your computer | [Coder Desktop](../desktop/index.md)              |
+| SSH                                                                        | Your terminal                               | The `coder` CLI                                                 | [SSH](./ssh.md)                                   |
+| Web terminal                                                               | Your browser                                | Nothing                                                         | [Web terminal](./web-terminal.md)                 |
+| VS Code and VS Code-based editors (Grok Build, Devin Desktop, Antigravity) | Your computer                               | The editor and the Coder extension                              | [VS Code-based editors](./ides/vscode-based.md)   |
+| Web-based editors (code-server, VS Code Web, Jupyter, and more)            | Your browser                                | An app for the editor in your template                          | [Web-based editors](./ides/web-ides.md)           |
+| JetBrains IDEs                                                             | Your computer                               | JetBrains Toolbox and the Coder provider                        | [JetBrains IDEs](./ides/jetbrains/index.md)       |
+| Zed                                                                        | Your computer                               | Zed and the `coder` CLI                                         | [Zed](./ides/zed.md)                              |
+| Emacs TRAMP                                                                | Your computer                               | Emacs and SSH configured with `coder config-ssh`                | [Emacs TRAMP](./ides/emacs-tramp.md)              |
+| Agent apps (Claude Desktop)                                                | Your computer                               | The agent app and the `coder` CLI, signed in                    | [Agent apps](./agent-apps.md)                     |
+| Remote desktop                                                             | An RDP, DCV, or VNC client, or your browser | Remote desktop support in your template                         | [Remote desktop](./remote-desktops.md)            |
+| Ports                                                                      | Your browser or local tools                 | Coder Desktop, the `coder` CLI, or the dashboard                | [Ports and port forwarding](./port-forwarding.md) |
+
+Deployment operators can learn how connection types affect performance in [Plan your deployment](../../install/plan/index.md).
+
+<a id="coder-desktop"></a>
 
 ## Coder Desktop
 
-[Coder Desktop](../desktop/index.md) is a native application that provides seamless access to your workspaces via a virtual private network (VPN) tunnel.
-With Coder Desktop, you get:
+[Coder Desktop](../desktop/index.md) is a native app that connects your computer to your workspaces through a virtual private network (VPN) tunnel.
+Every workspace gets a hostname, such as `my-workspace.coder`, that works with any SSH client, browser, or IDE, and every port in the workspace is forwarded for you.
+It also syncs files between a local directory and your workspace.
 
-- **Automatic port forwarding**:
-  All workspace ports are available at `workspace-name.coder:PORT` with no manual setup
-- **SSH access**:
-  Connect with `ssh workspace-name.coder` using any SSH client, or `ssh agent-name.workspace-name.owner.coder` for workspaces with more than one agent.
-- **File sync**:
-  Bidirectional file synchronization between local and remote directories
+<a id="install-the-cli"></a>
+<a id="through-the-cli"></a>
+<a id="configure-ssh"></a>
+<a id="run-remote-commands-with-quoting"></a>
+<a id="running-remote-commands-with-quoting"></a>
 
-Coder Desktop is the recommended way to access workspace services for developers who want a seamless, native experience.
+## SSH
 
-## Ports and Port forwarding
+Use `coder ssh` to open a shell from your terminal, or run `coder config-ssh` once to reach every workspace from any SSH client with `ssh my-workspace.coder`.
+SSH also lets you copy files with `scp` and `rsync`.
+To install the CLI and set up SSH, refer to [SSH](./ssh.md).
 
-You can manage listening ports on your workspace page through the listening ports window in the dashboard.
-These ports are often used to run internal services or preview environments.
+## Web terminal
 
-> [!TIP]
-> For automatic access to all ports without manual configuration, use [Coder Desktop](../desktop/index.md).
+The [web terminal](./web-terminal.md) opens a shell in your workspace from the dashboard, with no local setup.
+Select **Terminal** on the workspace page.
 
-You can also [share ports](./port-forwarding.md#share-ports) with other users, or [port-forward](./port-forwarding.md#the-coder-port-forward-command) through the CLI with `coder port-forward`.
-Read more in the [docs on workspace ports](./port-forwarding.md).
+<a id="visual-studio-code"></a>
+<a id="grok-build"></a>
+<a id="devin-desktop"></a>
+<a id="antigravity"></a>
 
-![Open Ports window](../../images/networking/listeningports.png)
+## VS Code and VS Code-based editors
 
-## Remote Desktops
+VS Code and editors built on it, such as Grok Build, Devin Desktop, and Antigravity, connect to your workspace with the Coder extension.
+Refer to [VS Code-based editors](./ides/vscode-based.md).
 
-Coder also supports connecting with a Remote Desktop Protocol (RDP) solution.
-For details, refer to [Remote desktops](./remote-desktops.md).
+<a id="code-server"></a>
+<a id="other-web-ides"></a>
+
+## Web-based editors
+
+Web-based editors, such as code-server, VS Code Web, and JupyterLab, run in your workspace and open in your browser.
+They appear as apps on the workspace page when your template includes them.
+Refer to [Web-based editors](./ides/web-ides.md).
+
+## JetBrains IDEs
+
+JetBrains IDEs, such as IntelliJ IDEA, GoLand, and PyCharm, connect through JetBrains Toolbox.
+Refer to [JetBrains IDEs](./ides/jetbrains/index.md).
+
+## Zed
+
+[Zed](./ides/zed.md) connects to your workspace over SSH.
+
+## Emacs TRAMP
+
+[Emacs TRAMP](./ides/emacs-tramp.md) edits files in your workspace over SSH from Emacs on your computer.
+
+<a id="claude-desktop"></a>
+
+## Agent apps
+
+[Agent apps](./agent-apps.md) are desktop AI apps that connect to your workspaces through the `coder` CLI.
+For example, when the `coder` CLI is installed and signed in, your running workspaces appear in [Claude Desktop](./agent-apps/claude-desktop.md).
+
+<a id="remote-desktops"></a>
+
+## Remote desktop
+
+Connect to a graphical desktop in your workspace with RDP, Amazon DCV, or VNC, from a desktop client or your browser.
+Refer to [Remote desktop](./remote-desktops.md).
+
+<a id="ports-and-port-forwarding"></a>
+
+## Ports
+
+Open web apps and other services that run in your workspace, and share them with others.
+Use Coder Desktop, `coder port-forward`, the **Open ports** button on the workspace page, or SSH.
+Refer to [Ports and port forwarding](./port-forwarding.md).

@@ -3,3 +3,5 @@ path: ../cli-tools.md
 children:
   - title: Claude Code
     path: ./claude-code.md
+  - title: GitHub CLI
+    path: ./github-cli.md

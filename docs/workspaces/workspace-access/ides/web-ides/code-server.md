@@ -4,12 +4,14 @@ description: Access your Coder workspace in the browser with code-server, the VS
 ---
 
 [code-server](https://github.com/coder/code-server) is the Coder-supported way to run VS Code in the web browser.
+If your template includes it, select its button on the workspace page to open it in your browser.
+If you don't see it, ask your template administrator to add it by following [code-server](../../../../templates/extending-templates/web-ides.md#code-server).
 
 ![code-server in a workspace](../../../../images/code-server-ide.png)
 
 ## Differences between code-server and VS Code Web
 
-Some of the key differences between code-server and VS Code Web are:
+The key differences between code-server and VS Code Web are:
 
 | Feature                  | code-server                                                                 | VS Code Web                                                       |
 |--------------------------|-----------------------------------------------------------------------------|-------------------------------------------------------------------|
@@ -29,4 +31,4 @@ Some of the key differences between code-server and VS Code Web are:
 | User settings            | Stored on remote disk                                                       | Stored in browser                                                 |
 | Web views                | Self-contained                                                              | Uses Microsoft CDN                                                |
 
-For more information about code-server, visit the [code-server frequently asked questions (FAQ)](https://coder.com/docs/code-server/FAQ).
+For more information about code-server, refer to the [code-server frequently asked questions (FAQ)](https://coder.com/docs/code-server/FAQ).

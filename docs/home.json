@@ -42,7 +42,7 @@
 	"popular": [
 		{
 			"title": "Connect over SSH",
-			"href": "/workspaces/workspace-access#ssh"
+			"href": "/workspaces/workspace-access/ssh"
 		},
 		{
 			"title": "Docker in workspaces",
@@ -188,7 +188,7 @@
 				},
 				{
 					"name": "SSH",
-					"href": "/workspaces/workspace-access#ssh",
+					"href": "/workspaces/workspace-access/ssh",
 					"icon": "Key"
 				}
 			]

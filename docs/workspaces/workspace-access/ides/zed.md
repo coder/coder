@@ -4,13 +4,18 @@ description: Access your Coder workspace with the Zed collaborative code editor 
 ---
 
 [Zed](https://zed.dev/) is an [open-source](https://github.com/zed-industries/zed) multiplayer code editor from the creators of Atom and Tree-sitter.
+It connects to your workspace over SSH, using the SSH configuration that the Coder CLI writes.
 
-## Use Zed to connect to Coder via SSH
+To route Zed's language model requests through AI Gateway, refer to the [Zed client setup](../../../ai-governance/connect/clients/zed.md).
+
+<a id="use-zed-to-connect-to-coder-via-ssh"></a>
+
+## Connect to a workspace with Zed
 
 Use the Coder CLI to log in and configure SSH, then connect to your workspace with Zed:
 
-1. [Install Zed](https://zed.dev/docs/)
-1. Install Coder CLI:
+1. [Install Zed](https://zed.dev/docs/).
+1. Install the Coder CLI:
 
    <div class="tabs">
 
@@ -38,7 +43,7 @@ Use the Coder CLI to log in and configure SSH, then connect to your workspace wi
 
    </div>
 
-   For more ways to install the CLI, refer to [Install the CLI](../index.md#install-the-cli).
+   For more ways to install the CLI, refer to [Install Coder](../../../install/index.md).
 
 1. Log in to your Coder deployment and authenticate when prompted:
 
@@ -63,4 +68,4 @@ Use the Coder CLI to log in and configure SSH, then connect to your workspace wi
    ![Zed open remote project](../../../images/zed/zed-ssh-open-remote.png)
 
 > [!NOTE]
-> If you have any suggestions or experience any issues, [create a GitHub issue](https://github.com/coder/coder/issues) or share in the [Coder Discord](https://discord.gg/coder).
+> If you have suggestions or run into issues, [create a GitHub issue](https://github.com/coder/coder/issues) or share in the [Coder Discord](https://discord.gg/coder).

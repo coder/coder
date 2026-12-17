@@ -1,0 +1,5 @@
+title: Agent apps
+path: ../agent-apps.md
+children:
+  - title: Claude Desktop
+    path: ./claude-desktop.md

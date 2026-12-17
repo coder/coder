@@ -2,14 +2,13 @@ title: Connect to a workspace
 path: ./index.md
 children:
   - folder: ../desktop
+  - title: SSH
+    path: ./ssh.md
   - title: Web terminal
     path: ./web-terminal.md
   - folder: ides
-  - title: Claude Desktop
-    path: ./claude-desktop.md
-  - title: Remote desktops
+  - folder: agent-apps
+  - title: Remote desktop
     path: ./remote-desktops.md
   - title: Ports and port forwarding
     path: ./port-forwarding.md
-  - title: File browser
-    path: ./filebrowser.md

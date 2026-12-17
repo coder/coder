@@ -9,10 +9,6 @@ children:
   - folder: cli-tools
   - title: Shared workspaces
     path: ./shared-workspaces.md
-  - title: Persistent shared workspaces
-    path: ./persistent-shared-workspaces.md
   - folder: devcontainers
-  - title: Cloning Git repositories
-    path: ./cloning-git-repositories.md
-  - title: Speed up your workspaces
-    path: ./speed-up-templates.md
+  - title: Troubleshoot workspaces
+    path: ./troubleshooting.md

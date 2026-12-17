@@ -10,14 +10,14 @@ Connect to workspace services using simple hostnames like `myworkspace.coder`, l
 > [!TIP]
 > Coder Desktop provides **automatic port forwarding** to every service running in your workspace.
 > Any port your application listens on is instantly accessible at `workspace-name.coder:PORT` with no manual setup required.
-> For a comparison of all port forwarding methods, see [Workspace Ports](../workspace-access/port-forwarding.md).
+> For a comparison of all port forwarding methods, refer to [Ports and port forwarding](../workspace-access/port-forwarding.md).
 
-## What You'll Need
+## What you'll need
 
 - Administrator privileges on your local machine (for virtual private network (VPN) extension installation)
 - Access to your Coder deployment URL
 
-## Quick Start
+## Quick start
 
 1. Install: `brew install --cask coder/coder/coder-desktop` (macOS) or `winget install Coder.CoderDesktop` (Windows)
 1. Open Coder Desktop and approve any system prompts to complete the installation.
@@ -25,7 +25,7 @@ Connect to workspace services using simple hostnames like `myworkspace.coder`, l
 1. Enable "Coder Connect" toggle
 1. Access workspaces at `workspace-name.coder`, or `agent-name.workspace-name.owner.coder` for workspaces with more than one agent.
 
-## How It Works
+## How it works
 
 **Coder Connect**, the primary component of Coder Desktop, creates a secure tunnel to your Coder deployment, allowing you to:
 
@@ -40,7 +40,8 @@ Connect to workspace services using simple hostnames like `myworkspace.coder`, l
 - **Work offline**:
   Edit files locally, sync when reconnected
 
-The VPN extension routes only Coder traffic—your other internet activity remains unchanged.
+The VPN extension routes only Coder traffic.
+Your other internet traffic is unchanged.
 
 ## Installation
 
@@ -50,13 +51,13 @@ The VPN extension routes only Coder traffic—your other internet activity remai
 
 <div class="tabs">
 
-#### Homebrew (Recommended)
+#### Homebrew (recommended)
 
 ```sh
 brew install --cask coder/coder/coder-desktop
 ```
 
-#### Manual Installation
+#### Manual installation
 
 1. Download the latest installer (`.pkg`) from the [Coder downloads page](https://coder.com/downloads)
 1. Run `Coder-Desktop.pkg` and follow the prompts to install
@@ -70,19 +71,19 @@ Coder Desktop requires VPN extension permissions:
 1. In **Network Extensions** settings, enable the Coder Desktop extension
 1. You might need to enter your password to authorize the extension
 
-✅ **Verify Installation**: Coder Desktop should appear in your menu bar
+To verify the installation, check that Coder Desktop appears in your menu bar.
 
 ### Windows
 
 <div class="tabs">
 
-#### WinGet (Recommended)
+#### WinGet (recommended)
 
 ```sh
 winget install Coder.CoderDesktop
 ```
 
-#### Manual Installation
+#### Manual installation
 
 1. Download the latest `CoderDesktop` installer (`.exe`) from the [Coder downloads page](https://coder.com/downloads)
 1. Choose the correct architecture (`x64` or `arm64`) for your system
@@ -95,9 +96,15 @@ winget install Coder.CoderDesktop
 - [.NET Windows Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) (installed automatically if not present)
 - Windows App Runtime SDK (might require manual installation)
 
-✅ **Verify Installation**: Coder Desktop should appear in your system tray (you might need to select **^** to show hidden icons)
+To verify the installation, check that Coder Desktop appears in your system tray.
+You might need to select **^** to show hidden icons.
 
 </div>
+
+<a id="administrator-configuration"></a>
+<a id="disable-automatic-updates"></a>
+
+Your administrator can manage Coder Desktop settings, such as automatic updates, on managed devices, as described in [Coder Desktop administration](../../admin/integrations/coder-desktop.md).
 
 <a id="testing-your-connection"></a>
 
@@ -107,13 +114,13 @@ Once connected, test access to your workspaces:
 
 <div class="tabs">
 
-### SSH Connection
+### SSH connection
 
 ```sh
 ssh your-workspace.coder
 ```
 
-### Ping Test
+### Ping test
 
 ```sh
 # macOS
@@ -123,51 +130,15 @@ ping6 -c 3 your-workspace.coder
 ping -n 3 your-workspace.coder
 ```
 
-### Web Services
+### Web services
 
 Open `http://your-workspace.coder:PORT` in your browser, replacing `PORT` with the specific service port you want to access (for example, 3000 for frontend, 8080 for API)
 
 </div>
 
-## Administrator Configuration
-
-Organizations that manage Coder Desktop deployments can configure the application using mobile device management (MDM) or group policy.
-
-### Disable Automatic Updates
-
-Administrators can disable the built-in auto-updater to manage updates through their own software distribution system.
-
-<div class="tabs">
-
-### macOS
-
-Set the `disableUpdater` preference to `true` using the `defaults` command:
-
-```sh
-defaults write com.coder.Coder-Desktop disableUpdater -bool true
-```
-
-Organization administrators can also enforce this setting across managed devices using MDM (Mobile Device Management) software by deploying a configuration profile that sets this preference.
-
-### Windows
-
-Set the `Updater:Enable` registry value to `0` under `HKEY_LOCAL_MACHINE\SOFTWARE\Coder Desktop\App`:
-
-```ps1
-New-Item -Path "HKLM:\SOFTWARE\Coder Desktop\App" -Force
-New-ItemProperty -Path "HKLM:\SOFTWARE\Coder Desktop\App" -Name "Updater:Enable" -Value 0 -PropertyType DWord -Force
-```
-
-You can also configure a `Updater:ForcedChannel` string value to lock users to a specific update channel (for example, `stable`).
-
-> [!NOTE]
-> For security, updater settings can only be configured at the machine level (`HKLM`), not per-user (`HKCU`).
-
-</div>
-
 ## Troubleshooting
 
-### Connection Issues
+### Connection issues
 
 #### Can't connect to workspace
 
@@ -293,7 +264,7 @@ The Name Resolution Policy Table (NRPT) and adapter checks confirm the system ro
 
 ### Collect logs
 
-When reporting an issue, attach the relevant log files so we can diagnose it faster.
+When you report an issue, attach the relevant log files.
 
 <div class="tabs">
 
@@ -391,7 +362,7 @@ If you encounter issues not covered here:
 
 </div>
 
-## Next Steps
+## Next steps
 
-- [Using Coder Connect and File Sync](./desktop-connect-sync.md)
+- [Coder Connect and file sync](./desktop-connect-sync.md)
 - [Compare port forwarding methods](../workspace-access/port-forwarding.md)

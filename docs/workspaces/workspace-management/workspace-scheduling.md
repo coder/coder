@@ -7,14 +7,14 @@ icon_path: ./images/icons/stopwatch.svg
 Scheduling helps minimize cloud costs without sacrificing the availability of your workspaces.
 
 You can configure each workspace to automatically start in the morning, and automatically stop once you log off.
-Coder also features an inactivity timeout, configured by your template admin, which will stop a workspace when a user's absence is detected.
+Coder also stops a workspace after a period of inactivity, which your template administrator configures.
 
-To learn more workspace states and schedule, read the [workspace lifecycle](../workspace-lifecycle.md) documentation.
+To learn more about workspace statuses, refer to [How workspaces work](../workspace-lifecycle.md).
 
 ## Where to find the schedule settings
 
-Open a workspace from the **Workspaces** tab of the dashboard, then open the **More actions** menu and select **Settings**.
-You can also select the clock icon (**Schedule settings**) in the workspace topbar.
+Open a workspace from the **Workspaces** page, then open the **More actions** menu and select **Settings**.
+You can also select the schedule text next to the clock icon in the workspace topbar.
 
 ![Workspace settings location](../../images/user-guides/workspace-settings-location.png)
 
@@ -61,7 +61,8 @@ Add exclusions before you select the option, because selecting it copies your de
 
 While the option is selected, every change to your default is copied to your existing workspaces, except the excluded ones.
 This also replaces a schedule that you set on one of those workspaces after your last change to the default.
-Clear the option to stop copying. Workspaces keep the schedule they have.
+Clear the option to stop copying.
+Workspaces keep the schedule they have.
 
 Each workspace gets both parts of your default.
 If **Auto-start** is off in your default, autostart turns off on those workspaces.
@@ -70,25 +71,82 @@ A new autostop time takes effect the next time each workspace starts.
 
 ## Autostart
 
-Autostart must be enabled in the template settings by your administrator.
-
-Use autostart to start a workspace at a specified time and which days of the week.
-Also, you can choose your preferred timezone.
-Admins can restrict which days of the week your workspace is allowed to autostart.
+Use autostart to start a workspace at a set time on the days of the week that you choose, in your timezone.
+Your template administrator must allow autostart on the template, and can restrict the days of the week on which workspaces autostart.
+If the template doesn't allow it, the **Schedule** tab says **The template for this workspace does not allow modification of autostart.**
 
 ![Autostart UI](../../images/workspaces/autostart.png)
 
+<div class="tabs">
+
+### Dashboard
+
+1. Open the workspace's **Schedule** settings.
+1. Under **Autostart**, turn on **Enable autostart**.
+1. Set the **Start time** and the **Timezone**.
+1. Under **Days of week**, select the days.
+1. Select **Save**.
+
+### CLI
+
+Run `coder schedule start` with a start time, and optionally the days of the week and a timezone name such as `Europe/Dublin`:
+
+```sh
+coder schedule start my-workspace 9:30AM Mon-Fri Europe/Dublin
+```
+
+To turn autostart off, run `coder schedule start my-workspace manual`.
+To review the schedule, run `coder schedule show my-workspace`.
+Refer to the [`coder schedule start` reference](../../reference/cli/schedule/start.md).
+
+### API
+
+Send `PUT /api/v2/workspaces/{workspace}/autostart` with a cron schedule, for example `{"schedule": "CRON_TZ=Europe/Dublin 30 9 * * 1-5"}`.
+To turn autostart off, send an empty body, `{}`.
+Refer to [Update workspace autostart schedule by ID](../../reference/api/workspaces.md#update-workspace-autostart-schedule-by-id).
+
+</div>
+
 ## Autostop
 
-Use autostop to stop a workspace after a number of hours.
-Autostop won't stop a workspace if you're still using it.
-It will wait for the user to become inactive before checking connections again (1&nbsp;hour by default).
-Template admins can modify this duration with the **activity bump** template setting.
+Use autostop to stop a workspace a number of hours after it starts.
+Autostop won't stop a workspace that you're still using.
+Each time Coder detects activity, it moves the stop time to the activity bump duration from now, 1&nbsp;hour by default.
+Template admins can change this duration with the **activity bump** template setting.
 
-> [!NOTE]
-> Autostop must be enabled on the template prior to workspace creation, it is not applied to existing running workspaces.
+A change to autostop takes effect the next time the workspace starts, not on a running workspace.
 
 ![Autostop UI](../../images/workspaces/autostop.png)
+
+<div class="tabs">
+
+### Dashboard
+
+1. Open the workspace's **Schedule** settings.
+1. Under **Autostop**, turn on **Enable autostop**.
+1. In **Time until shutdown (hours)**, enter the number of hours.
+1. Select **Save**.
+
+### CLI
+
+Run `coder schedule stop` with a duration:
+
+```sh
+coder schedule stop my-workspace 8h
+```
+
+To turn autostop off, run `coder schedule stop my-workspace manual`.
+Refer to the [`coder schedule stop` reference](../../reference/cli/schedule/stop.md).
+
+### API
+
+Send `PUT /api/v2/workspaces/{workspace}/ttl` with the duration in milliseconds, for example `{"ttl_ms": 28800000}` for 8&nbsp;hours.
+To turn autostop off, send `{"ttl_ms": null}`.
+Refer to [Update workspace TTL by ID](../../reference/api/workspaces.md#update-workspace-ttl-by-id).
+
+</div>
+
+If the template doesn't let you change autostop, the **Schedule** tab says **The template for this workspace does not allow modification of autostop.**
 
 ## Activity detection
 
@@ -120,9 +178,9 @@ The following actions do **not** count as workspace activity:
 - Viewing or editing workspace settings
 - Viewing build logs or audit logs
 - Accessing ports through direct URLs without an active session
-- Background agent statistics reporting (note: AI agent _task status_ reporting is different and does count as activity, see above)
+- Background agent statistics reporting, which is different from AI agent task status reporting
 
-To avoid unexpected cloud costs, close your connections, this includes IDE windows, SSH sessions, and others, when you finish using your workspace.
+To avoid unexpected cloud costs, close your connections, such as IDE windows and SSH sessions, when you finish using your workspace.
 
 ### Keep a workspace running without a connection
 
@@ -131,6 +189,12 @@ This includes long-running jobs and coding agents such as Claude Code that run i
 If the workspace has autostop enabled, it stops at its deadline even while the process works.
 
 To keep the workspace running, use one of these options.
+
+#### Extend the deadline from the dashboard
+
+In the workspace topbar, select **Add 1&nbsp;hour to deadline** (+) next to the stop time.
+To stop earlier, select **Subtract 1&nbsp;hour from deadline** (-).
+While you're connected to the workspace, select the clock icon first to show these controls.
 
 #### Extend the deadline from the CLI
 
@@ -150,138 +214,12 @@ The workspace agent token, `CODER_AGENT_TOKEN`, can't call this endpoint.
 
 For a script that keeps extending the deadline while a job runs, refer to [Manually send workspace activity](../../reference/index.md#workspace-agents).
 
-#### Keep coding agents running
+<a id="keep-coding-agents-running"></a>
 
-A template admin can make a workspace stay running while a coding agent works, with no user action.
-The examples in this section do this for Claude Code and Herdr with the [Claude Code](https://registry.coder.com/modules/coder/claude-code) and [Herdr](https://registry.coder.com/modules/gojnimer6553/herdr) registry modules.
+#### Ask for a keep-alive script
 
-Both examples use a startup script that creates a [scoped token](../../admin/users/sessions-tokens.md#api-key-scopes) for the workspace.
-The script uses the owner's session token from the workspace build once, to create a token that can read and update only this workspace.
-The token can't stop or delete the workspace.
-It also installs a `coder-keepalive` helper that moves the deadline to one hour from now when the deadline is closer than 50&nbsp;minutes.
-The helper never shortens the deadline, and it never moves the deadline past the template's maximum workspace runtime.
-
-Add this script to the template:
-
-```tf
-data "coder_workspace" "me" {}
-data "coder_workspace_owner" "me" {}
-
-resource "coder_script" "keepalive" {
-  agent_id     = coder_agent.main.id
-  display_name = "Keep-alive token"
-  run_on_start = true
-  script       = <<-EOT
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    export CODER_URL='${data.coder_workspace.me.access_url}'
-    export CODER_SESSION_TOKEN='${data.coder_workspace_owner.me.session_token}'
-    name='keepalive-${data.coder_workspace.me.id}'
-    dir="$HOME/.config/coder-keepalive"
-    mkdir -p "$dir" "$HOME/.local/bin"
-    chmod 700 "$dir"
-    coder tokens remove "$name" > /dev/null 2>&1 || true
-    echo "$${CODER_URL%/}/api/v2/workspaces/${data.coder_workspace.me.id}" > "$dir/url"
-    (umask 077 && coder tokens create --name "$name" --lifetime 168h \
-      --scope workspace:read --scope workspace:update \
-      --allow 'workspace:${data.coder_workspace.me.id}' > "$dir/token")
-
-    cat > "$HOME/.local/bin/coder-keepalive" << 'HELPER'
-    #!/usr/bin/env bash
-    # Moves the workspace deadline to KEEPALIVE_WINDOW minutes from now when it
-    # is less than KEEPALIVE_WINDOW - 10 minutes away. Never shortens the deadline.
-    # Runs at most once a minute.
-    set -u
-    dir="$HOME/.config/coder-keepalive"
-    token=$(cat "$dir/token" 2> /dev/null) || exit 0
-    now=$(date +%s)
-    last=$(cat "$dir/last" 2> /dev/null || echo 0)
-    [ $((now - last)) -lt 60 ] && exit 0
-    echo "$now" > "$dir/last"
-
-    url=$(cat "$dir/url")
-    ws=$(curl -fsS --max-time 5 -H "Coder-Session-Token: $token" "$url?include_related=latest_build") || exit 0
-    deadline=$(jq -r '.latest_build.deadline // empty' <<< "$ws")
-    max=$(jq -r '.latest_build.max_deadline // empty' <<< "$ws")
-    [ -n "$deadline" ] || exit 0 # Autostop is off.
-
-    target=$((now + $${KEEPALIVE_WINDOW:-60} * 60))
-    [ -n "$max" ] && [ "$(date -d "$max" +%s)" -lt "$target" ] && target=$(date -d "$max" +%s)
-    # The API rejects deadlines less than 30 minutes away.
-    [ $((target - now)) -ge 1800 ] || exit 0
-    [ "$(date -d "$deadline" +%s)" -lt $((target - 600)) ] || exit 0
-
-    curl -fsS --max-time 5 -o /dev/null -X PUT "$url/extend" \
-      -H "Coder-Session-Token: $token" \
-      -d "{\"deadline\": \"$(date -u -d "@$target" +%Y-%m-%dT%H:%M:%SZ)\"}"
-    HELPER
-    chmod 755 "$HOME/.local/bin/coder-keepalive"
-  EOT
-}
-```
-
-The helper needs `curl`, `jq`, and GNU `date` in the workspace image.
-The startup script needs the `coder` CLI on the `PATH`, and the Herdr example also needs `flock`.
-If a tool is missing, the helper exits without an error and the workspace still stops at its deadline.
-
-The owner's session token is part of the script.
-Coder stores it in the Terraform state of the workspace build and sends it to the workspace agent with the script, so the agent can read it.
-Only the scoped token is saved in the workspace, and the script replaces it each time the workspace starts.
-Deleting the workspace doesn't delete the token, but the token can't reach any other workspace and expires after 7&nbsp;days.
-
-If the workspace runs for longer than 7&nbsp;days, the token expires and the helper stops extending the deadline.
-Restart the workspace to create a new token.
-If your deployment sets a [maximum token lifetime](../../admin/users/sessions-tokens.md#set-max-token-length) shorter than 7&nbsp;days, the startup script fails.
-Set `--lifetime` to a value that your deployment allows.
-
-To extend the deadline while Claude Code works, add hooks that run the helper with the module's `managed_settings`:
-
-```tf
-module "claude-code" {
-  source            = "registry.coder.com/coder/claude-code/coder"
-  version           = "5.5.2"
-  agent_id          = coder_agent.main.id
-  anthropic_api_key = "xxxx-xxxxx-xxxx"
-
-  managed_settings = {
-    hooks = {
-      for event in ["UserPromptSubmit", "PreToolUse", "PostToolUse"] : event => [{
-        hooks = [{ type = "command", command = "cat > /dev/null; $HOME/.local/bin/coder-keepalive" }]
-      }]
-    }
-  }
-}
-```
-
-Claude Code runs the hooks when you send a prompt and before and after each tool call.
-A single tool call that runs for longer than 50&nbsp;minutes can still reach the deadline.
-
-To extend the deadline while any agent in Herdr works, start a loop that checks `herdr agent list` with the module's `post_start_script`:
-
-```tf
-module "herdr" {
-  count    = data.coder_workspace.me.start_count
-  source   = "registry.coder.com/gojnimer6553/herdr/coder"
-  version  = "1.0.0"
-  agent_id = coder_agent.main.id
-
-  post_start_script = <<-EOT
-    #!/usr/bin/env bash
-    # While any agent in Herdr is working, keep the workspace running.
-    nohup flock -n "$HOME/.config/coder-keepalive.lock" bash -c '
-      while true; do
-        if herdr agent list 2> /dev/null | jq -e "any(..; .agent_status? == \"working\")" > /dev/null; then
-          "$HOME/.local/bin/coder-keepalive"
-        fi
-        sleep 60
-      done' > /dev/null 2>&1 &
-  EOT
-}
-```
-
-When the agents stop working, the helper stops extending the deadline, and the workspace stops at its deadline.
-The loop reads the `agent_status` field from the JSON output of `herdr agent list` in Herdr 0.9.5.
+A template administrator can add a script to the template that keeps the workspace running while a coding agent such as Claude Code works, with no action from you.
+To set it up, ask your template administrator to follow [Keep workspaces running while coding agents work](../../templates/managing-templates/schedule.md#keep-workspaces-running-while-coding-agents-work).
 
 ## Autostop requirement
 
@@ -289,12 +227,11 @@ The loop reads the `agent_status` field from the JSON output of `herdr agent lis
 > Autostop requirement is a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-Licensed template admins can enforce a required stop for workspaces to apply updates or undergo maintenance.
-These stops ignore any active connections or inactivity bumps.
-Rather than being specified with a CRON, admins set a frequency for updates, either in **days** or **weeks**.
-Workspaces will apply the template autostop requirement on the given day **in the user's timezone** and specified quiet hours (see below).
+Your template administrator can require workspaces to stop on a regular schedule, for example every day or every week, so that they pick up template updates and maintenance.
+A required stop ignores active connections and activity bumps.
+It happens on the required day, in your timezone, at the start of your [quiet hours](#user-quiet-hours).
 
-Admins: See the template schedule settings for more information on configuring Autostop Requirement.
+To learn how administrators configure it, refer to [Autostop requirement](../../templates/managing-templates/schedule.md#autostop-requirement).
 
 ### User quiet hours
 
@@ -302,38 +239,41 @@ Admins: See the template schedule settings for more information on configuring A
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
+Quiet hours set when a required stop can happen, so that Coder doesn't stop your workspaces while you work.
+Workspaces on templates with an autostop requirement only stop for the requirement at the **start** of your quiet hours.
+
 To set your quiet hours, select your avatar, then select **Account** > **Quiet hours**.
-Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the **start** of the user's quiet hours.
 
 ![Quiet hours settings](../../images/admin/templates/schedule/user-quiet-hours.png)
 
+Your Coder administrator sets the default quiet hours, and can stop users from setting their own.
+Refer to the `--default-quiet-hours-schedule` and `--allow-custom-quiet-hours` options in the [`coder server` reference](../../reference/cli/server/index.md#--default-quiet-hours-schedule).
+
 ## Scheduling configuration examples
 
-The combination of autostart, autostop, and the activity bump create a powerful system for scheduling your workspace.
-However, synchronizing all of them simultaneously can be somewhat challenging, here are a few example configurations to better understand how they interact.
+Autostart, autostop, and the activity bump work together.
+These examples show how they interact.
 
 > [!NOTE]
-> The activity bump must be configured by your template admin.
+> Your template administrator configures the activity bump.
 
 <a id="working-hours"></a>
 
 ### Work schedule
 
-The intended configuration for autostop is to combine it with autostart, and set a "working schedule" for your workspace.
-It's pretty intuitive:
+Combine autostop with autostart to set a working schedule for your workspace.
 
-If I want to use my workspace from 9 to 5 on weekdays, I would set my autostart to 9:00 AM every day with an autostop of 9&nbsp;hours.
-My workspace will always be available during these hours, regardless of how long I spend away from my laptop.
-If I end up working overtime and log off at 6:00 PM, the activity bump will kick in, postponing the shutdown until 7:00 PM.
+To use your workspace from 9 to 5 on weekdays, set autostart to 9:00 AM, Monday to Friday, with an autostop of 9&nbsp;hours.
+Your workspace is available during these hours, no matter how long you spend away from your laptop.
+If you work overtime and log off at 6:00 PM, the activity bump postpones the shutdown until 7:00 PM.
 
 <a id="basing-solely-on-activity-detection"></a>
 
 #### Rely solely on activity detection
 
-If you'd like to ignore the time to live (TTL) from autostop and have your workspace solely function on activity detection, you can set your autostop equal to activity bump duration.
+To ignore the time to live (TTL) from autostop and have your workspace stop only after inactivity, set autostop to the same duration as the activity bump.
 
-Let's say that both are set to 5&nbsp;hours.
-When either your workspace autostarts or you sign in, you will have confidence that the only condition for shutdown is 5&nbsp;hours of inactivity.
+For example, if both are 5&nbsp;hours, the only condition for shutdown after your workspace autostarts or you sign in is 5&nbsp;hours of inactivity.
 
 ## Dormancy
 
@@ -344,6 +284,39 @@ When either your workspace autostarts or you sign in, you will have confidence t
 Dormancy automatically deletes workspaces that remain unused for long durations.
 Template admins configure a dormancy threshold that determines how long a workspace can be inactive before it is marked as `dormant`.
 A separate setting determines how long workspaces will remain in the dormant state before automatic deletion.
+
+Coder stops a running workspace when it becomes dormant.
+A dormant workspace doesn't autostart.
+The workspace page shows **Workspace is dormant**, with the date when Coder deletes the workspace if auto-deletion is on.
+To find your dormant workspaces, use the `dormant:true` filter on the **Workspaces** page.
+
+## Activate a dormant workspace
+
+To keep a dormant workspace, activate it before its deletion date.
+
+<div class="tabs">
+
+### Dashboard
+
+1. Open the workspace page.
+1. Select **Activate** in the **Workspace is dormant** banner or in the workspace topbar.
+1. Select **Start** to start the workspace.
+
+### CLI
+
+Run `coder start`, which activates the workspace and then starts it:
+
+```sh
+coder start <workspace>
+```
+
+### API
+
+Send `PUT /api/v2/workspaces/{workspace}/dormant` with `{"dormant": false}`.
+A `start` build also clears the dormant status.
+Refer to [Update workspace dormancy status by id](../../reference/api/workspaces.md#update-workspace-dormancy-status-by-id).
+
+</div>
 
 Licensed admins can also configure failure cleanup, which stops workspaces that remain in a `failed` state for too long.
 Failure cleanup does not delete workspaces.

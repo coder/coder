@@ -112,7 +112,7 @@ export const AgentSSHButton: React.FC<AgentSSHButtonProps> = ({
 					<HelpPopoverLink href={docs("/workspaces/desktop")}>
 						Connect via Coder Desktop
 					</HelpPopoverLink>
-					<HelpPopoverLink href={docs("/workspaces/workspace-access#ssh")}>
+					<HelpPopoverLink href={docs("/workspaces/workspace-access/ssh")}>
 						SSH configuration
 					</HelpPopoverLink>
 				</HelpPopoverLinksGroup>

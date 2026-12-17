@@ -1,141 +1,145 @@
 ---
 title: Ports and port forwarding
-description: Securely access ports and processes running inside your Coder workspace from your local machine.
+description: Reach web apps and other services that run in your workspace from your local machine or browser.
 ---
 
-## Port forwarding
+Port forwarding lets you reach processes in your workspace from your local machine, for example to test a web app in your browser.
 
-Port forwarding lets developers securely access processes on their Coder workspace from a local machine.
-A common use case is testing web applications in a browser.
+<a id="port-forwarding"></a>
 
-There are multiple ways to forward ports in Coder:
+## Choose a method
 
-| Method                                                          | Details                                                                                                                                                                                                                          |
-|:----------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [Coder Desktop](#coder-desktop)                                 | Uses a virtual private network (VPN) tunnel to your workspaces and provides access to all running ports. Supports peer-to-peer connections for the best performance.                                                             |
-| [`coder port-forward` command](#the-coder-port-forward-command) | Can be used to forward specific Transmission Control Protocol (TCP) or User Datagram Protocol (UDP) ports from the remote workspace so they can be accessed locally. Supports peer-to-peer connections for the best performance. |
-| [Dashboard](#dashboard)                                         | Proxies traffic through the Coder control plane.                                                                                                                                                                                 |
-| [SSH](#ssh)                                                     | Forwards ports over an SSH connection.                                                                                                                                                                                           |
+| Method                                              | How it works                                                                                                                                                |
+|-----------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [Coder Desktop](#coder-desktop)                     | A virtual private network (VPN) tunnel gives every port in your workspace a local address, with no setup per port. Supports peer-to-peer connections.       |
+| [`coder port-forward`](#forward-ports-with-the-cli) | Forwards the Transmission Control Protocol (TCP) or User Datagram Protocol (UDP) ports you choose to your local machine. Supports peer-to-peer connections. |
+| [Dashboard](#open-ports-from-the-dashboard)         | Opens a port in your browser through the Coder control plane, and lets you share it with others.                                                            |
+| [SSH](#ssh)                                         | Forwards ports over an SSH connection with `ssh -L`.                                                                                                        |
+
+Coder Desktop and `coder port-forward` are usually faster than the dashboard, which relays traffic through the control plane, and faster than SSH, which encrypts traffic twice.
 
 ## Coder Desktop
 
 > [!TIP]
-> Coder Desktop is the recommended way to access workspace ports.
-> It provides automatic port forwarding with no manual setup.
+> Coder Desktop is the recommended way to reach workspace ports.
 
-[Coder Desktop](../desktop/index.md) creates a VPN tunnel that automatically forwards every port in your workspace.
-Any service listening on a port is instantly accessible at `<workspace-name>.coder:PORT` from your local machine, with no additional commands or configuration.
+[Coder Desktop](../desktop/index.md) creates a VPN tunnel that forwards every port in your workspace.
+Any service that listens on a port is available at `<workspace-name>.coder:<port>` on your local machine, with no extra commands.
 
-This is the simplest option for most developers: install Coder Desktop, enable Coder Connect, and all ports just work.
-Connections are peer-to-peer for the best performance.
+Install Coder Desktop, turn on **Coder Connect**, and open `http://<workspace-name>.coder:<port>` in your browser.
+For details, refer to [Coder Connect and file sync](../desktop/desktop-connect-sync.md).
 
-## The `coder port-forward` command
+<a id="the-coder-port-forward-command"></a>
 
-This command can be used to forward TCP or UDP ports from the remote workspace so they can be accessed locally.
-Both the TCP and UDP command line flags (`--tcp` and `--udp`) can be given once or multiple times.
+## Forward ports with the CLI
 
-The supported syntax variations for the `--tcp` and `--udp` flag are:
+`coder port-forward` forwards TCP or UDP ports from your workspace to your local machine.
+You can repeat the `--tcp` and `--udp` flags.
 
-- Single port with optional remote port: `local_port[:remote_port]`
-- Comma separation `local_port1,local_port2`
-- Port ranges `start_port-end_port`
-- Any combination of the above
+Each flag accepts:
+
+- A single port, with an optional workspace port: `local_port[:workspace_port]`
+- A comma-separated list: `local_port1,local_port2`
+- A range: `start_port-end_port`
+- Any combination of these
+
+The command keeps running until you stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+If the workspace is stopped, the command starts it first, unless you add `--disable-autostart`.
 
 ### Examples
 
-Forward the remote TCP port `8080` to local port `8000`:
+Forward workspace TCP port `8080` to local port `8000`:
 
 ```console
-coder port-forward myworkspace --tcp 8000:8080
+coder port-forward my-workspace --tcp 8000:8080
 ```
 
-Forward the remote TCP port `3000` and all ports from `9990` to `9999` to their respective local ports.
+Forward workspace TCP port `3000`, and every port from `9990` to `9999`, to the same local ports:
 
 ```console
-coder port-forward myworkspace --tcp 3000,9990-9999
+coder port-forward my-workspace --tcp 3000,9990-9999
 ```
 
-For more examples, see `coder port-forward --help`.
+Forward ports from a specific agent, when your workspace has more than one:
 
-## Dashboard
-
-To enable port forwarding via the dashboard, Coder must be configured with a [wildcard access URL](../../admin/setup/index.md#wildcard-access-url).
-If an access URL is not specified, Coder will create [a publicly accessible URL](../../admin/setup/index.md#tunnel) to reverse proxy the deployment, and port forwarding will work.
-
-There is a [DNS limitation](https://datatracker.ietf.org/doc/html/rfc1035#section-2.3.1) where each segment of hostnames must not exceed 63 characters.
-If your app name, agent name, workspace name and username exceed 63 characters in the hostname, port forwarding via the dashboard will not work.
-
-### From a coder_app resource
-
-One way to port forward is to configure a `coder_app` resource in the workspace's template.
-This approach shows a visual application icon in the dashboard.
-See the following `coder_app` example for a Node React app and note the `subdomain` and `share` settings:
-
-```tf
-# node app
-resource "coder_app" "node-react-app" {
-  agent_id  = coder_agent.dev.id
-  slug      = "node-react-app"
-  icon      = "https://upload.wikimedia.org/wikipedia/commons/a/a7/React-icon.svg"
-  url       = "http://localhost:3000"
-  subdomain = true
-  share     = "authenticated"
-
-  healthcheck {
-    url       = "http://localhost:3000/healthz"
-    interval  = 10
-    threshold = 30
-  }
-
-}
+```console
+coder port-forward my-workspace.main --tcp 3000
 ```
 
-Valid `share` values include `owner` - private to the user, `authenticated` - accessible by any user authenticated to the Coder deployment, and `public` - accessible by users outside of the Coder deployment.
+Forward UDP port `9000`:
 
-![Port forwarding from an app in the UI](../../images/networking/portforwarddashboard.png)
+```console
+coder port-forward my-workspace --udp 9000
+```
 
+For more examples, run `coder port-forward --help` or refer to the [`coder port-forward` reference](../../reference/cli/port-forward.md).
+
+<a id="dashboard"></a>
 <a id="accessing-workspace-ports"></a>
 
-## Access workspace ports
+## Open ports from the dashboard
 
-Another way to port forward in the dashboard is to use the "Open Ports" button to specify an arbitrary port.
-Coder will also detect if apps inside the workspace are listening on ports, and list them below the port input (this is only supported on Windows and Linux workspace agents).
+The dashboard opens a workspace port in your browser at its own URL.
+This needs a [wildcard access URL](../../admin/setup/index.md#wildcard-access-url) on your deployment.
+If ports don't open from the dashboard, ask your administrator.
 
-![Port forwarding in the UI](../../images/networking/listeningports.png)
+1. On the workspace page, select **Open ports**.
+1. Select a port under **Listening ports**, or enter a port number in **Port** and select **Connect**.
+
+The list of listening ports works on Linux and Windows workspaces.
+
+![Open Ports window](../../images/networking/listeningports.png)
+
+Your template can also show a port as an app button on the workspace page.
+To add one, ask your template administrator to add a [`coder_app` for the port](../../admin/networking/port-forwarding.md#from-a-coder_app-resource).
+
+Each part of a hostname is limited to 63 characters ([RFC 1035](https://datatracker.ietf.org/doc/html/rfc1035#section-2.3.1)).
+If the port, agent name, workspace name, and username together make a longer hostname part, the dashboard can't open the port.
 
 <a id="sharing-ports"></a>
 
 ### Share ports
 
-You can share ports as URLs, either with other authenticated coder users or publicly.
-Using the open ports interface, you can assign a sharing level to a port.
+You can share a port as a URL with other Coder users or with anyone.
 
-- `owner` (Default): The implicit sharing level for all listening ports, only visible to the workspace owner
-- `organization`: Accessible by authenticated users in the same organization as the workspace.
-- `authenticated`: Accessible by other authenticated Coder users on the same deployment.
-- `public`: Accessible by any user with the associated URL.
+To share a listening port, select **Open ports**, then select the share icon next to the port.
+The port moves to **Shared ports**, where you can change its **Sharing level**.
 
-Once a port is shared at either `authenticated` or `public` levels, it will stay pinned in the open ports UI for better visibility regardless of whether or not it is still accessible.
+To share any other port:
+
+1. Select **Open ports**.
+1. Under **Shared ports**, enter the port number in **Port**.
+1. Choose a **Protocol** and a **Sharing level**.
+1. Select **Share port**.
+
+The sharing levels are:
+
+- `owner` (default): Only you can open the port.
+- `organization`: Signed-in users in the workspace's organization can open the port.
+- `authenticated`: Any signed-in user on the deployment can open the port.
+- `public`: Anyone with the URL can open the port.
+
+A shared port stays under **Shared ports** until you remove it, even when nothing listens on it.
 
 ![Annotated port controls in the UI](../../images/networking/annotatedports.png)
 
 > [!NOTE]
-> The sharing level is limited by the maximum level enforced in the template settings in licensed deployments, and not restricted in open source software (OSS) deployments.
+> In licensed deployments, the template sets the highest sharing level you can choose.
 > When the template's maximum sharing level is `owner`, the open ports panel shows no sharing controls and says that the template doesn't allow sharing ports.
-> A template administrator can raise the level.
+> A template administrator can [raise the level](../../admin/networking/port-forwarding.md#configure-maximum-port-sharing-level).
 
-This can also be used to change the sharing level of port-based `coder_app`s by entering their port number in the sharable ports UI.
-The `share` attribute on `coder_app` resource uses a different method of authentication and **is not impacted by the template's maximum sharing level**, nor the level of a shared port that points to the app.
+You can also change the sharing level of a template app that points to a port by sharing that port number.
+The `share` setting on the app itself isn't limited by the template's maximum sharing level, or by the level of a shared port that points to the app.
 
 <a id="configuring-port-protocol"></a>
 
 ### Configure port protocol
 
-Both listening and shared ports can be configured to use either `HTTP` or `HTTPS` to connect to the port.
-For listening ports the protocol selector applies to any port you input or select from the menu.
-Shared ports have protocol configuration for each shared port individually.
+Coder can connect to a port over `HTTP` or `HTTPS`.
+Under **Listening ports**, the **Protocol** setting applies to every listening port.
+Each shared port has its own **Protocol** setting.
 
-You can also access any port on the workspace and can configure the port protocol manually by appending a `s` to the port in the URL.
+You can also set the protocol in the URL: add an `s` after the port number to use `HTTPS`.
 
 ```console
 # Uses HTTP
@@ -146,11 +150,61 @@ https://33295s--agent--workspace--user--apps.example.com/
 
 ## SSH
 
-First, [configure SSH](./index.md#configure-ssh) on your local machine.
-Then, use `ssh` to forward like so:
+1. [Configure SSH](./ssh.md#configure-ssh) on your local machine.
+1. Forward the port with `ssh -L`:
 
-```console
-ssh -L 8080:localhost:8000 coder.myworkspace
-```
+   ```console
+   ssh -L 8080:localhost:8000 my-workspace.coder
+   ```
 
-You can read more on SSH port forwarding [here](https://www.ssh.com/academy/ssh/tunneling/example).
+This example forwards workspace port `8000` to local port `8080`.
+
+## Run a dev server
+
+Coder Desktop, `coder port-forward`, and the dashboard connect to the port on `127.0.0.1` inside the workspace, and try `::1` if that fails.
+A dev server that listens on `localhost` works, so you don't need to bind it to `0.0.0.0`.
+A server that listens only on another network interface isn't reachable.
+
+`coder port-forward` and Coder Desktop forward raw TCP connections, so WebSockets and hot reload work as they do on your local machine.
+To keep hot reload simple, forward the dev server to the same port number on your local machine, for example `coder port-forward my-workspace --tcp 5173`.
+
+The dashboard also forwards WebSocket connections, but it serves the port from a different hostname and port number than the dev server expects.
+If hot reload, or your dev server's host check, fails at a dashboard URL, use `coder port-forward` or Coder Desktop instead.
+
+If your app sends requests between two forwarded ports, refer to [Cross-origin resource sharing (CORS)](../../admin/networking/port-forwarding.md#cross-origin-resource-sharing-cors).
+
+<a id="forward-a-sign-in-callback-port"></a>
+
+## Forward a sign-in callback port
+
+Some command-line tools sign you in through your browser and then redirect it to a `localhost` address, such as `http://localhost:39437/callback`.
+When the tool runs in your workspace, that address points to a port in the workspace, so the page fails to load on your local machine.
+Forward the port to finish signing in.
+
+<div class="tabs">
+
+### CLI
+
+1. Start the sign-in in your workspace, and approve access in your browser.
+1. When the `localhost` page fails to load, note the port number in its address.
+1. On your local machine, forward the port and leave the command running:
+
+   ```sh
+   coder port-forward <workspace-name> --tcp <port>:<port>
+   ```
+
+1. Reload the `localhost` page in your browser.
+1. After the tool confirms the sign-in, stop the command with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+
+### Coder Desktop
+
+1. Start the sign-in in your workspace, and approve access in your browser.
+1. When the `localhost` page fails to load, select the browser's address bar.
+1. Replace `localhost` with `<workspace-name>.coder`, and keep the port and the rest of the address.
+1. Press <kbd>Enter</kbd>.
+
+</div>
+
+Many tools pick a new port for each sign-in, so check the port each time.
+Some IDEs forward the port for you.
+You can also forward the port over SSH with `ssh -L <port>:localhost:<port> <workspace-name>.coder`.
