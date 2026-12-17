@@ -260,11 +260,19 @@ const ContextHarnessSection: React.FC<{
 	</ContextResourceAccordion>
 );
 
-const ContextCompactionAction: React.FC<{
-	onCompact: () => void;
-	disabledReason?: string;
-}> = ({ onCompact, disabledReason }) => {
+type ContextCompactionActionProps = {
+	onCompact?: () => void;
+	compactDisabledReason?: string;
+};
+
+const ContextCompactionAction: React.FC<ContextCompactionActionProps> = ({
+	onCompact,
+	compactDisabledReason: disabledReason,
+}) => {
 	const reasonId = useId();
+	if (!onCompact) {
+		return null;
+	}
 	return (
 		<div className="flex items-center justify-end gap-2 px-4 py-3">
 			{disabledReason && (
@@ -294,21 +302,15 @@ const ContextCompactionAction: React.FC<{
 	);
 };
 
-export const ContextUsageIndicator: React.FC<{
-	usage: AgentContextUsage;
-	onCompact?: () => void;
-	compactDisabledReason?: string;
-	onRefreshContext?: () => void;
-	onManageServers?: () => void;
-	isRefreshingContext?: boolean;
-}> = ({
-	usage,
-	onCompact,
-	compactDisabledReason,
-	onRefreshContext,
-	onManageServers,
-	isRefreshingContext,
-}) => {
+export const ContextUsageIndicator: React.FC<
+	ContextCompactionActionProps & {
+		usage: AgentContextUsage;
+		onRefreshContext?: () => void;
+		onManageServers?: () => void;
+		isRefreshingContext?: boolean;
+	}
+> = ({ usage, onManageServers, ...actions }) => {
+	const { onRefreshContext, isRefreshingContext, ...compactAction } = actions;
 	const usedTokens = hasFiniteTokenValue(usage.usedTokens)
 		? usage.usedTokens
 		: undefined;
@@ -335,17 +337,16 @@ export const ContextUsageIndicator: React.FC<{
 	].some(hasFiniteTokenValue);
 	const percentLabel =
 		percentUsed === null ? "--" : `${Math.round(percentUsed)}%`;
-	const compactionLabel =
-		usage.compactionThreshold && contextLimitTokens !== undefined
-			? compactionThresholdLabel(usage.compactionThreshold, contextLimitTokens)
-			: undefined;
-	const compactionPercent =
-		usage.compactionThreshold && contextLimitTokens !== undefined
-			? compactionThresholdPercent(
-					usage.compactionThreshold,
-					contextLimitTokens,
-				)
-			: undefined;
+	const threshold = usage.compactionThreshold;
+	let compactionLabel: string | undefined;
+	let compactionPercent: number | undefined;
+	if (threshold && contextLimitTokens !== undefined) {
+		compactionLabel = compactionThresholdLabel(threshold, contextLimitTokens);
+		compactionPercent = compactionThresholdPercent(
+			threshold,
+			contextLimitTokens,
+		);
+	}
 	const clampedPercent = hasPercent
 		? Math.min(Math.max(percentUsed, 0), 100)
 		: 0;
@@ -755,12 +756,7 @@ export const ContextUsageIndicator: React.FC<{
 						</ContextAlert>
 					</div>
 				)}
-				{onCompact && (
-					<ContextCompactionAction
-						onCompact={onCompact}
-						disabledReason={compactDisabledReason}
-					/>
-				)}
+				<ContextCompactionAction {...compactAction} />
 			</PopoverContent>
 		</Popover>
 	);

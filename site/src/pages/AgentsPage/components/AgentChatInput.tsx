@@ -213,13 +213,10 @@ type AgentChatInputProps = {
 	// Fields the provider has not reported render as fallback values.
 	// Omit entirely to hide the indicator.
 	contextUsage?: AgentContextUsage;
-	onCompact?: () => void;
-	compactDisabledReason?: string;
-	// Re-pins the chat to the workspace's latest context snapshot,
-	// surfaced by the context indicator when the pinned context has
-	// drifted.
-	onRefreshContext?: () => void;
-	isRefreshingContext?: boolean;
+	contextActions?: Omit<
+		React.ComponentProps<typeof ContextUsageIndicator>,
+		"usage" | "onManageServers"
+	>;
 	attachments?: readonly File[];
 	onAttach?: (files: File[]) => void;
 	onRemoveAttachment?: (attachment: number | File) => void;
@@ -355,10 +352,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	onCancelEdit,
 	userPromptHistory = [],
 	contextUsage,
-	onCompact,
-	compactDisabledReason,
-	onRefreshContext,
-	isRefreshingContext,
+	contextActions,
 	attachments = [],
 	onAttach,
 	onRemoveAttachment,
@@ -1428,10 +1422,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 							>
 								<ContextUsageIndicator
 									usage={contextUsage}
-									onCompact={onCompact}
-									compactDisabledReason={compactDisabledReason}
-									onRefreshContext={onRefreshContext}
-									isRefreshingContext={isRefreshingContext}
+									{...contextActions}
 									onManageServers={handleManageConnections}
 								/>
 							</div>

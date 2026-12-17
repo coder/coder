@@ -559,12 +559,13 @@ export const createChatStore = (): ChatStore => {
 			const entry: PendingEntry = {
 				actionID,
 				action,
-				...pendingEffect(
-					action,
-					state.view,
-					runsTurn,
-					() => nextPendingRowID--,
-				),
+				...(action.kind !== "compact" &&
+					pendingEffect(
+						action,
+						state.view,
+						runsTurn,
+						() => nextPendingRowID--,
+					)),
 			};
 			const rowID = queuedRowID(action);
 			setState((current) => ({
@@ -797,14 +798,11 @@ const queueHoldsResult = (
 // as a message when a chat that runs no turn delivers the row next, else in
 // its lane. Changes to other rows show when the stream stores them.
 const pendingEffect = (
-	action: PendingAction,
+	action: Exclude<PendingAction, { kind: "compact" }>,
 	view: ChatView,
 	runsTurn: boolean,
 	nextRowID: () => number,
 ): Pick<PendingEntry, "message" | "row"> => {
-	if (action.kind === "compact") {
-		return {};
-	}
 	if (action.kind === "edit") {
 		const edited = view.messagesByID.get(action.editedMessageID);
 		return {

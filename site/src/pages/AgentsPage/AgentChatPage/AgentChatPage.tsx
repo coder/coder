@@ -418,7 +418,7 @@ const AgentChatPage: React.FC = () => {
 	const compactRequest = compactChat(queryClient, agentId);
 	const {
 		isPending: isCompactPending,
-		mutate: handleCompact,
+		mutate: onCompact,
 		mutateAsync: compact,
 	} = useMutation({
 		...compactRequest,
@@ -575,7 +575,7 @@ const AgentChatPage: React.FC = () => {
 		setChatErrorReason(agentId, reason);
 	};
 
-	const handleInterrupt = () => {
+	const onInterrupt = () => {
 		if (isInterruptPending) {
 			return;
 		}
@@ -795,21 +795,11 @@ const AgentChatPage: React.FC = () => {
 		setCachedChatPlanMode,
 	};
 
-	async function handleSend({
-		message,
-		attachments,
-		workspaceUploads,
-		busyBehavior,
-		editingTarget,
-	}: SendChatTurnOptions) {
+	async function handleSend(options: SendChatTurnOptions) {
 		await submitChatTurn({
 			...chatTurnDeps,
-			message,
-			attachments,
-			workspaceUploads,
-			busyBehavior,
+			...options,
 			composerParts: editing.chatInputRef.current?.getContentParts() ?? [],
-			editingTarget,
 		});
 	}
 
@@ -925,8 +915,7 @@ const AgentChatPage: React.FC = () => {
 					debugLoggingEnabled={debugLoggingEnabled}
 					openPreviewEnabled={experiments.includes("open-preview")}
 					gitWatcher={gitWatcher}
-					handleInterrupt={handleInterrupt}
-					handleCompact={handleCompact}
+					turnActions={{ onInterrupt, onCompact }}
 					handleDeleteQueuedMessage={handleDeleteQueuedMessage}
 					handlePromoteQueuedMessage={handlePromoteQueuedMessage}
 					handleEditQueuedMessage={handleEditQueuedMessage}

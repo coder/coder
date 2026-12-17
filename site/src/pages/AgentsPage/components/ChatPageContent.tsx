@@ -377,6 +377,55 @@ type ChatPageInputProps = {
 	folder?: string;
 };
 
+const useChatCompaction = ({
+	chat,
+	modelCatalog,
+	store,
+	chatStatus,
+	isBusy,
+	isInputDisabled,
+	isEditing,
+	onCompact,
+	messages,
+}: Pick<
+	ChatPageInputProps,
+	"chat" | "modelCatalog" | "store" | "isInputDisabled" | "onCompact"
+> & {
+	chatStatus: TypesGen.ChatStatus;
+	isBusy: boolean;
+	isEditing: boolean;
+	messages: readonly TypesGen.ChatMessage[];
+}) => {
+	const thresholdsQuery = useQuery(userCompactionThresholds());
+	const modelOverridesQuery = useQuery(
+		organizationChatModelOverrides(chat.organization_id),
+	);
+	const compactionThreshold = modelOverridesQuery.isPending
+		? undefined
+		: resolveChatCompactionThreshold(
+				chat.last_model_config_id,
+				thresholdsQuery.data?.thresholds,
+				modelCatalog?.models,
+				providerInfoByIDFromDescriptors(modelCatalog?.providers),
+				modelOverridesQuery,
+			);
+	const hasMoreMessages = useChatSelector(store, selectHasMoreMessages);
+	const hasPendingTurn = useChatSelector(store, selectHasPendingTurn);
+	if (isInputDisabled || isEditing) {
+		return { compactionThreshold };
+	}
+	return {
+		compactionThreshold,
+		onCompact,
+		compactDisabledReason: getCompactDisabledReason({
+			chatStatus,
+			isBusy: isBusy || hasPendingTurn,
+			messages,
+			hasMoreMessages,
+		}),
+	};
+};
+
 export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	chat,
 	store,
@@ -449,7 +498,6 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		!chat.archived;
 	const organizationId = chat.organization_id;
 	const chatId = chat.id;
-	const chatContext = chat.context;
 	const planModeEnabled = chat.plan_mode === "plan";
 	const selectedWorkspaceId = chat.workspace_id ?? null;
 	const workspaceSkills = workspaceSkillsFromChat(chat);
@@ -460,22 +508,7 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		workspace,
 		currentUser.id,
 	);
-	const thresholdsQuery = useQuery(userCompactionThresholds());
-	const modelOverridesQuery = useQuery(
-		organizationChatModelOverrides(organizationId),
-	);
-	const compactionThreshold = modelOverridesQuery.isPending
-		? undefined
-		: resolveChatCompactionThreshold(
-				chat.last_model_config_id,
-				thresholdsQuery.data?.thresholds,
-				modelCatalog?.models,
-				providerInfoByIDFromDescriptors(modelCatalog?.providers),
-				modelOverridesQuery,
-			);
 	const hasStreamState = useChatSelector(store, selectHasStreamState);
-	const hasMoreMessages = useChatSelector(store, selectHasMoreMessages);
-	const hasPendingTurn = useChatSelector(store, selectHasPendingTurn);
 	// The chat record's status stands in until the stream reports one.
 	const chatStatus = useChatSelector(store, selectChatStatus) ?? chat.status;
 
@@ -485,14 +518,23 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	const userPromptHistory: readonly string[] =
 		promptsData?.prompts.map((prompt) => prompt.text) ?? [];
 
-	const rawUsage = getLatestContextUsage(
+	const isEditing = editingTarget !== null;
+	const { compactionThreshold, ...compactAction } = useChatCompaction({
+		chat,
+		modelCatalog,
+		store,
+		chatStatus,
+		isBusy: isSendPending || hasStreamState,
+		isInputDisabled,
+		isEditing,
+		onCompact,
 		messages,
-		modelOptions.find((option) => option.id === selectedModel)?.contextLimit,
-	);
+	});
+	const model = modelOptions.find((option) => option.id === selectedModel);
 	const latestContextUsage = {
-		...rawUsage,
+		...getLatestContextUsage(messages, model?.contextLimit),
 		compactionThreshold,
-		context: chatContext,
+		context: chat.context,
 	};
 	const queryClient = useQueryClient();
 	const refreshContextMutation = useMutation(
@@ -532,7 +574,6 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		setUploadStates: setEditUploadStates,
 		resetAttachments: resetEditAttachments,
 	} = editAttachments;
-	const isEditing = editingTarget !== null;
 	const wasEditingRef = useRef(isEditing);
 	const modeAttachments = isEditing ? editAttachments : composeAttachments;
 	const {
@@ -708,7 +749,7 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	const inputElement = isReadOnly ? (
 		<ReadOnlyChatComposer
 			chat={chat}
-			model={modelOptions.find((option) => option.id === selectedModel)}
+			model={model}
 			modelSelectorPlaceholder={modelSelectorPlaceholder}
 			isModelCatalogLoading={isModelCatalogLoading}
 			contextUsage={latestContextUsage}
@@ -865,15 +906,11 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 			onInterrupt={onInterrupt}
 			isInterruptPending={isInterruptPending || chatStatus === "interrupting"}
 			contextUsage={latestContextUsage}
-			onCompact={isInputDisabled || isEditing ? undefined : onCompact}
-			compactDisabledReason={getCompactDisabledReason({
-				chatStatus,
-				isBusy: isSendPending || hasPendingTurn || hasStreamState,
-				messages,
-				hasMoreMessages,
-			})}
-			onRefreshContext={handleRefreshContext}
-			isRefreshingContext={refreshContextMutation.isPending}
+			contextActions={{
+				onRefreshContext: handleRefreshContext,
+				isRefreshingContext: refreshContextMutation.isPending,
+				...compactAction,
+			}}
 			hasModelOptions={hasModelOptions}
 			selectedModel={selectedModel}
 			onModelChange={onModelChange}
