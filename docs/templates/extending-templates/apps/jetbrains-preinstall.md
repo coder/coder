@@ -7,7 +7,7 @@ For a faster first time connection with JetBrains IDEs, pre-install the IDEs bac
 
 > [!NOTE]
 > This guide only talks about installing the IDEs backend.
-> For a complete guide on setting up JetBrains Gateway with client IDEs, refer to the [JetBrains Gateway air-gapped guide](../jetbrains-airgapped.md).
+> For a complete guide on setting up JetBrains Gateway with client IDEs, refer to the [JetBrains Gateway air-gapped guide](../../../install/prepare/jetbrains-airgapped.md).
 
 ## Install the Client Downloader
 
@@ -97,4 +97,4 @@ RUN mkdir -p ~/JetBrains \
 
 ## Next steps
 
-- [Pre-install the Client IDEs](../jetbrains-airgapped.md#1-deploy-the-server-and-install-the-client-downloader)
+- [Pre-install the Client IDEs](../../../install/prepare/jetbrains-airgapped.md#1-deploy-the-server-and-install-the-client-downloader)

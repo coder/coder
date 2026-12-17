@@ -9,7 +9,7 @@ children:
     path: ./template-permissions.md
   - title: Workspace scheduling
     path: ./schedule.md
-  - title: Change management
+  - title: Manage templates as code
     path: ./change-management.md
   - title: Image management
     path: ./image-management.md
@@ -19,8 +19,6 @@ children:
     path: ./roll-out-security-updates.md
   - title: Template dependencies
     path: ./dependencies.md
-  - title: Envbuilder
-    path: ./envbuilder.md
   - title: Open in Coder
     path: ./open-in-coder.md
   - title: External workspaces

@@ -13,7 +13,5 @@ children:
   - folder: managing-templates
   - title: Templates for AI agents
     path: ./ai-agents.md
-  - title: Test templates through CI/CD
-    path: ./testing-templates.md
   - title: Troubleshoot templates
     path: ./troubleshooting.md

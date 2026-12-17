@@ -9,7 +9,7 @@ These options let you control how Coder interacts with your dev container withou
 > [!TIP]
 >
 > Alternatively, template administrators can also define apps, scripts, and environment variables for dev containers directly in Terraform.
-> See [Attach resources to dev containers](../../admin/integrations/devcontainers/integration.md#attach-resources-to-dev-containers) for details.
+> See [Attach resources to dev containers](../../templates/extending-templates/containers/devcontainers/integration.md#attach-resources-to-dev-containers) for details.
 
 ## Ignore a dev container
 
@@ -56,7 +56,7 @@ When `autoStart` is set to `false` or omitted, the dev container is discovered a
 
 > [!NOTE]
 >
-> The `autoStart` option only takes effect when your template administrator has enabled [`CODER_AGENT_DEVCONTAINERS_DISCOVERY_AUTOSTART_ENABLE`](../../admin/integrations/devcontainers/integration.md#coder_agent_devcontainers_discovery_autostart_enable).
+> The `autoStart` option only takes effect when your template administrator has enabled [`CODER_AGENT_DEVCONTAINERS_DISCOVERY_AUTOSTART_ENABLE`](../../templates/extending-templates/containers/devcontainers/integration.md#coder_agent_devcontainers_discovery_autostart_enable).
 > If this setting is disabled at the template level, containers won't auto-start regardless of this option.
 
 ## Custom agent name

@@ -257,17 +257,17 @@ An AI agent that reads this token can use it to get:
 
 - The workspace owner's Git SSH key.
 - The owner's tokens for each [external auth](../../admin/external-auth.md) provider that the owner has linked.
-- The [user secrets](../../workspaces/personalize/user-secrets.md) and [workspace secrets](../../admin/security/secrets.md#workspace-secrets) that Coder injects into the workspace.
+- The [user secrets](../../workspaces/personalize/user-secrets.md) and [workspace secrets](../../templates/extending-templates/auth/secrets.md#workspace-secrets) that Coder injects into the workspace.
 
 So the identity that owns the workspace sets the blast radius.
 To limit what an agent can read:
 
-| Method                                                                | How it works                                                                                                                        | Tradeoffs                                                                                                                                                                       |
-|-----------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [API key scopes](../../admin/users/sessions-tokens.md#api-key-scopes) | Give the agent a token with only the scopes it needs, instead of the owner's session token.                                         | Available in Coder. You pick the scopes for each task, and a scope that's too narrow fails the task.                                                                            |
-| [AI Gateway](../connect/ai-gateway.md)                                | The agent calls model providers through Coder with a Coder token, so the provider API keys stay on the server.                      | Coder Premium. The agent still needs a Coder token to authenticate, so pair it with a scoped token or a service account.                                                        |
-| [Service accounts](../../admin/users/headless-auth.md)                | Run autonomous agents as a headless user with no linked external auth, no personal secrets, and only the template access they need. | Coder Premium. Work isn't tied to the person who asked for it, so set a [Git identity](../../coder-agents/platform-controls/template-optimization.md#git-identity) for commits. |
-| [Dynamic secrets](../../admin/security/secrets.md#dynamic-secrets)    | Create a short-lived credential or cloud identity for each workspace in the template, tied to the workspace lifecycle.              | A leaked credential expires on its own. Needs a secrets manager or cloud identity setup for each provider.                                                                      |
+| Method                                                                                 | How it works                                                                                                                        | Tradeoffs                                                                                                                                                                       |
+|----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [API key scopes](../../admin/users/sessions-tokens.md#api-key-scopes)                  | Give the agent a token with only the scopes it needs, instead of the owner's session token.                                         | Available in Coder. You pick the scopes for each task, and a scope that's too narrow fails the task.                                                                            |
+| [AI Gateway](../connect/ai-gateway.md)                                                 | The agent calls model providers through Coder with a Coder token, so the provider API keys stay on the server.                      | Coder Premium. The agent still needs a Coder token to authenticate, so pair it with a scoped token or a service account.                                                        |
+| [Service accounts](../../admin/users/headless-auth.md)                                 | Run autonomous agents as a headless user with no linked external auth, no personal secrets, and only the template access they need. | Coder Premium. Work isn't tied to the person who asked for it, so set a [Git identity](../../coder-agents/platform-controls/template-optimization.md#git-identity) for commits. |
+| [Dynamic secrets](../../templates/extending-templates/auth/secrets.md#dynamic-secrets) | Create a short-lived credential or cloud identity for each workspace in the template, tied to the workspace lifecycle.              | A leaked credential expires on its own. Needs a secrets manager or cloud identity setup for each provider.                                                                      |
 
 ### Scope the workspace agent token
 
@@ -281,7 +281,7 @@ resource "coder_agent" "main" {
 }
 ```
 
-The tradeoff is that Git over SSH and Git credentials from external auth stop working in the workspace, so give the agent its own Git credential, such as a [dynamic secret](../../admin/security/secrets.md#dynamic-secrets).
+The tradeoff is that Git over SSH and Git credentials from external auth stop working in the workspace, so give the agent its own Git credential, such as a [dynamic secret](../../templates/extending-templates/auth/secrets.md#dynamic-secrets).
 The scope doesn't affect user secrets and workspace secrets, which Coder still injects.
 To keep those out, run the agent as a [service account](../../admin/users/headless-auth.md) that has none.
 

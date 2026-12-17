@@ -197,7 +197,7 @@ data "coder_script_order" "devcontainer_startup" {
 
 Both scripts run inside the same dev container because they use its `subagent_id` as their `agent_id`.
 **Build Application** waits for **Install Dependencies** to succeed.
-For setup instructions, refer to [Attach resources to dev containers](../../../admin/integrations/devcontainers/integration.md#attach-resources-to-dev-containers).
+For setup instructions, refer to [Attach resources to dev containers](../containers/devcontainers/integration.md#attach-resources-to-dev-containers).
 
 ## Choose the lifecycle phase
 

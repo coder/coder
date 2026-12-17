@@ -146,19 +146,12 @@ To spread the load:
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
+Workspaces on templates with an autostop requirement only stop for the requirement at the start of the owner's quiet hours.
 Users set their own quiet hours in **Account** > **Quiet hours**.
 Refer to [User quiet hours](../../workspaces/manage/schedule.md#user-quiet-hours).
-Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the start of the user's quiet hours.
 
-Admins can define the default quiet hours for all users with the [CODER_QUIET_HOURS_DEFAULT_SCHEDULE](../../reference/cli/server/index.md#--default-quiet-hours-schedule) environment variable.
-The value must be a cron expression such as `CRON_TZ=America/Chicago 30 2 * * *`, which sets the default quiet hours to 2:30 AM in the America/Chicago timezone.
-The cron schedule can only have a minute and hour component.
-The default schedule is Coordinated Universal Time (UTC) 00:00.
-It is recommended to set the default quiet hours to a time when most users are not expected to be using Coder.
-
-Admins can force users to use the default quiet hours with the [CODER_ALLOW_CUSTOM_QUIET_HOURS](../../reference/cli/server/index.md#--allow-custom-quiet-hours) environment variable.
-Users will still be able to see the page, but will be unable to set a custom time or timezone.
-If users have already set a custom quiet hours schedule, it will be ignored and the default will be used instead.
+Your Coder administrator sets the default quiet hours for every user, and can stop users from setting their own.
+Refer to [Quiet hours](../../admin/setup/quiet-hours.md).
 
 ## When schedule changes take effect
 

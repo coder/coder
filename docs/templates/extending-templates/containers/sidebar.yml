@@ -3,3 +3,4 @@ path: ./index.md
 children:
   - title: Docker in workspaces
     path: ./docker-in-workspaces.md
+  - folder: devcontainers

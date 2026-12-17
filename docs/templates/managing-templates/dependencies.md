@@ -95,3 +95,17 @@ terraform init -upgrade
 
 This will check each provider, check the newest satisfiable version based on the version constraints you specified, and update the `.terraform.lock.hcl` with those new versions.
 When you next run `coder templates push`, again, the updated lock file will be stored and used to determine the provider versions to use for subsequent workspace builds.
+
+## Update the Coder provider
+
+The latest version of the Coder provider is on its [Terraform Registry page](https://registry.terraform.io/providers/coder/coder/latest).
+New provider versions add resources and attributes, and can deprecate existing ones, so Terraform can print warnings or errors when you push a template after an update.
+
+To update the provider in a template:
+
+1. If the version constraint for `coder/coder` in the template's `required_providers` block excludes the new version, raise the constraint.
+1. Run `terraform init -upgrade` in the template directory to update the `.terraform.lock.hcl` file.
+1. Push the template with [`coder templates push`](../../reference/cli/templates/push.md).
+
+Some provider features need a newer Coder server.
+Check the provider's [release notes](https://github.com/coder/terraform-provider-coder/releases) before you upgrade.

@@ -13,3 +13,5 @@ children:
     path: ./chat-lifecycle-hooks.md
   - title: Data retention
     path: ./data-retention.md
+  - title: Quiet hours
+    path: ./quiet-hours.md

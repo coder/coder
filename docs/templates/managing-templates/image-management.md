@@ -79,11 +79,38 @@ Even with well-scoped images, developers will often need tooling that is specifi
 Instead of maintaining an image for every combination, developers can layer their own customizations on top of a smaller image:
 
 - [Dev Containers](https://containers.dev): developers define their project's dependencies in a `devcontainer.json` in their Git repository, and Coder builds the environment on top of your base image.
-  Visit [configure a template for Dev Containers](../../admin/integrations/devcontainers/integration.md).
+  Visit [configure a template for Dev Containers](../extending-templates/containers/devcontainers/integration.md).
 - [Nix(OS)](../../admin/integrations/nix.md): developers declare their project's tech stack in a Nix dev shell in their Git repository, on top of your existing image.
   Template administrators can also replace the base image itself with a NixOS flake.
 - [mise](https://mise.jdx.dev/): developers install and pin language runtimes and CLI tools at workspace startup without rebuilding the image.
   Visit the [Template Fundamentals course](https://coder.com/learn/coder-quickstart).
+
+## Pull images from a private registry
+
+To pull a workspace image from a private registry, the template must give the infrastructure provider credentials for the registry.
+On Kubernetes, [create an image pull secret](../../install/operate/image-pull-secret.md) in the namespace where Coder creates workspaces.
+Then name the secret in the `image_pull_secrets` block of the workspace pod, at the same level as the `container` block:
+
+```tf
+resource "kubernetes_pod" "dev" {
+  metadata {
+    # The namespace where Coder creates workspaces
+    namespace = "coder-workspaces"
+  }
+
+  spec {
+    image_pull_secrets {
+      name = "regcred"
+    }
+    container {
+      name  = "dev"
+      image = "registry.example.com/dev-image:latest"
+    }
+  }
+}
+```
+
+Push a new template version, for example with `coder templates push <template-name>`, so that new workspace builds use the secret.
 
 ## Roll out a patched image
 

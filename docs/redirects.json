@@ -253,7 +253,7 @@
   },
   {
     "source": "templates/dev-containers",
-    "destination": "admin/integrations/devcontainers"
+    "destination": "templates/extending-templates/containers/devcontainers"
   },
   {
     "source": "templates/process-logging",
@@ -301,7 +301,7 @@
   },
   {
     "source": "secrets",
-    "destination": "admin/security/secrets"
+    "destination": "templates/extending-templates/auth/secrets"
   },
   {
     "source": "admin/auth",
@@ -481,19 +481,19 @@
   },
   {
     "source": "admin/templates/managing-templates/devcontainers",
-    "destination": "admin/integrations/devcontainers"
+    "destination": "templates/extending-templates/containers/devcontainers"
   },
   {
     "source": "admin/templates/managing-templates/devcontainers/add-devcontainer",
-    "destination": "admin/integrations/devcontainers/envbuilder/add-envbuilder"
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder/add-envbuilder"
   },
   {
     "source": "admin/templates/managing-templates/devcontainers/devcontainer-security-caching",
-    "destination": "admin/integrations/devcontainers/envbuilder/envbuilder-security-caching"
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-security-caching"
   },
   {
     "source": "admin/templates/managing-templates/devcontainers/devcontainer-releases-known-issues",
-    "destination": "admin/integrations/devcontainers/envbuilder/envbuilder-releases-known-issues"
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-releases-known-issues"
   },
   {
     "source": "ai-coder/agent-boundary",
@@ -1547,7 +1547,7 @@
   },
   {
     "source": "tutorials/testing-templates",
-    "destination": "templates/testing-templates"
+    "destination": "templates/managing-templates/change-management#test-templates-in-ci"
   },
   {
     "source": "admin/templates/extending-templates/environment-variables",
@@ -1636,6 +1636,22 @@
   {
     "source": "admin/templates/extending-templates/external-auth",
     "destination": "templates/extending-templates/auth/external-auth"
+  },
+  {
+    "source": "admin/templates/extending-templates/jetbrains-airgapped",
+    "destination": "install/prepare/jetbrains-airgapped"
+  },
+  {
+    "source": "admin/templates/extending-templates/devcontainers",
+    "destination": "templates/extending-templates/containers/devcontainers"
+  },
+  {
+    "source": "admin/templates/managing-templates/envbuilder",
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder"
+  },
+  {
+    "source": "admin/templates/testing-templates",
+    "destination": "templates/managing-templates/change-management#test-templates-in-ci"
   },
   {
     "source": "admin/templates/*",
@@ -2156,5 +2172,49 @@
   {
     "source": "templates/extending-templates/external-auth",
     "destination": "templates/extending-templates/auth/external-auth"
+  },
+  {
+    "source": "admin/integrations/devcontainers",
+    "destination": "templates/extending-templates/containers/devcontainers"
+  },
+  {
+    "source": "admin/integrations/devcontainers/integration",
+    "destination": "templates/extending-templates/containers/devcontainers/integration"
+  },
+  {
+    "source": "admin/integrations/devcontainers/envbuilder",
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder"
+  },
+  {
+    "source": "admin/integrations/devcontainers/envbuilder/add-envbuilder",
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder/add-envbuilder"
+  },
+  {
+    "source": "admin/integrations/devcontainers/envbuilder/envbuilder-security-caching",
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-security-caching"
+  },
+  {
+    "source": "admin/integrations/devcontainers/envbuilder/envbuilder-releases-known-issues",
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-releases-known-issues"
+  },
+  {
+    "source": "admin/security/secrets",
+    "destination": "templates/extending-templates/auth/secrets"
+  },
+  {
+    "source": "templates/extending-templates/jetbrains-airgapped",
+    "destination": "install/prepare/jetbrains-airgapped"
+  },
+  {
+    "source": "templates/extending-templates/devcontainers",
+    "destination": "templates/extending-templates/containers/devcontainers"
+  },
+  {
+    "source": "templates/managing-templates/envbuilder",
+    "destination": "templates/extending-templates/containers/devcontainers/envbuilder"
+  },
+  {
+    "source": "templates/testing-templates",
+    "destination": "templates/managing-templates/change-management#test-templates-in-ci"
   }
 ]

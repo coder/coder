@@ -119,6 +119,19 @@ Refer to the [guide on optimizing workspace build times](./managing-templates/sp
 
 ![Workspace build timings UI](../images/admin/templates/troubleshooting/workspace-build-timings-ui.png)
 
+## A workspace fails to start after a template update
+
+A template update can remove an option that existing workspaces use, such as a container image, an IDE version, or a VS Code extension.
+Those workspaces can then fail to start, because their saved parameter values no longer match the template.
+
+To choose new parameter values, update the workspace with `--always-prompt`:
+
+```shell
+coder update --always-prompt <workspace-name>
+```
+
+With `--always-prompt`, `coder update` prompts for every parameter instead of reusing the workspace's saved values.
+
 ## Cannot connect to the Docker daemon
 
 If a Docker-based template fails to provision with an error like `Cannot connect to the Docker daemon at unix:///var/run/docker.sock`, the Coder host cannot reach the Docker socket.
@@ -230,6 +243,26 @@ For problems with the workspace's own Kubernetes pod, such as a pod that stays p
 It streams Kubernetes events for the pod into the workspace startup logs.
 
 For more provisioner job states and how to cancel stuck jobs, refer to [Manage provisioner jobs](../install/operate/provisioners/manage-provisioner-jobs.md).
+
+## Azure VM names collide
+
+An Azure Windows virtual machine (VM) can have a computer name of at most 15 characters, and the name can't be only numbers.
+A template that shortens workspace and owner names to fit can give two VMs the same computer name, which causes duplicate name errors.
+
+To make collisions unlikely, build `computer_name` from a hash of the owner and workspace names, after a letter prefix so that the name is never only numbers:
+
+```tf
+locals {
+  name_hash = md5("${data.coder_workspace_owner.me.name}/${data.coder_workspace.me.name}")
+  # 2-character prefix + 13 characters of the hash = 15 characters
+  computer_name = "ws${substr(local.name_hash, 0, 13)}"
+}
+
+resource "azurerm_windows_virtual_machine" "main" {
+  # ...
+  computer_name = local.computer_name
+}
+```
 
 ## Docker Workspaces on Raspberry Pi OS
 

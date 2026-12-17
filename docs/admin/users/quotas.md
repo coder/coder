@@ -24,44 +24,9 @@ You grant quota allowances to [groups](./groups-roles.md), and Coder calculates 
 
 ## Establish costs
 
-Templates describe their cost through the `daily_cost` attribute in [`resource_metadata`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/metadata).
-Since costs are associated with resources, an offline workspace might consume less quota than an online workspace.
-
-A common use case is separating costs for a persistent volume and ephemeral compute:
-
-```tf
-resource "docker_volume" "home_volume" {
-  name = "coder-${data.coder_workspace_owner.me.name}-${data.coder_workspace.me.name}-root"
-}
-
-resource "coder_metadata" "home_volume" {
-    resource_id = docker_volume.home_volume.id
-    daily_cost  = 10
-}
-
-resource "docker_container" "workspace" {
-  count = data.coder_workspace.me.start_count
-  image = "codercom/code-server:latest"
-  ...
-  volumes {
-    container_path = "/home/coder/"
-    volume_name    = docker_volume.home_volume.name
-    read_only      = false
-  }
-}
-
-resource "coder_metadata" "workspace" {
-    count       = data.coder_workspace.me.start_count
-    resource_id = docker_container.workspace.id
-    daily_cost  = 20
-}
-```
-
-When the workspace above is shut down, the `docker_container` and `coder_metadata` both get deleted.
-This reduces the cost from 30 credits to 10 credits.
-
-Resources without a `daily_cost` value are considered to cost 0. If the cost was removed on the `docker_volume` above, the template would consume 0 credits when it's offline.
-This technique is good for incentivizing users to shut down their unused workspaces and freeing up compute in the cluster.
+Templates set costs with the `daily_cost` attribute of [`coder_metadata`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/metadata).
+Costs belong to resources, so a stopped workspace can cost less than a running one.
+For an example, refer to [Set a daily cost](../../templates/extending-templates/resources/resource-metadata.md#set-a-daily-cost).
 
 <a id="establishing-budgets"></a>
 

@@ -54,36 +54,9 @@ The output should look similar to this:
 }
 ```
 
-## 3. Define ImagePullSecret in Terraform template
+<a id="3-define-imagepullsecret-in-terraform-template"></a>
 
-With the ImagePullSecret now created, we can add the secret into the workspace template.
-In the example below, we define the secret via the `image_pull_secrets` argument.
-Note that this argument is nested at the same level as the `container` argument:
+## 3. Use the secret in your template
 
-```tf
-resource "kubernetes_pod" "dev" {
-  metadata {
-    # this must be the same namespace where workspaces will be deployed
-    namespace = "workspaces-namespace"
-  }
-
-  spec {
-    image_pull_secrets {
-      name = "regcred"
-    }
-    container {
-      name  = "dev"
-      image = "your-image:latest"
-    }
-  }
-}
-```
-
-## 4. Push New Template Version
-
-Update your template by running the following commands:
-
-```console
-coder login <access-url>
-coder templates push <template-name>
-```
+Name the secret in the `image_pull_secrets` block of the workspace pod in your template, then push a new template version.
+For an example, refer to [Pull images from a private registry](../../templates/managing-templates/image-management.md#pull-images-from-a-private-registry).

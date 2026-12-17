@@ -7,7 +7,7 @@ description: Configure a Coder template for native dev containers backed by Dock
 > Nix flakes are an alternate way to handle dependency management.
 > With Nix flakes, developers and template administrators define environments and manage dependencies at a much deeper level, without requiring a container runtime.
 >
-> To use them in Coder with or without NixOS, consult the [Nix(OS)](../nix.md) page.
+> To use them in Coder with or without NixOS, consult the [Nix(OS)](../../../../admin/integrations/nix.md) page.
 
 This guide covers the Dev Containers Integration, which uses Docker.
 For environments without Docker, see [Envbuilder](./envbuilder/index.md) (maintenance mode ⚠️) as an alternative.
@@ -117,7 +117,7 @@ When enabled, the agent scans the configured working directory (set via the `dir
 If the directory itself is a Git repository, it searches that project.
 Otherwise, it searches immediate subdirectories for Git repositories.
 
-For each repository found, the agent looks for `devcontainer.json` files in the [standard locations](../../../workspaces/devcontainers/index.md#add-a-devcontainerjson) and surfaces discovered Dev Containers in the Coder UI.
+For each repository found, the agent looks for `devcontainer.json` files in the [standard locations](../../../../workspaces/devcontainers/index.md#add-a-devcontainerjson) and surfaces discovered Dev Containers in the Coder UI.
 Discovery respects `.gitignore` patterns.
 
 Set to `false` if you prefer explicit configuration via `coder_devcontainer`.
@@ -174,7 +174,7 @@ This changes how Coder handles the sub-agent:
 
 ### Interaction with devcontainer.json customizations
 
-Terraform-defined resources and [`devcontainer.json` customizations](../../../workspaces/devcontainers/customize.md) work together with some limitations.
+Terraform-defined resources and [`devcontainer.json` customizations](../../../../workspaces/devcontainers/customize.md) work together with some limitations.
 The `displayApps` settings from `devcontainer.json` are applied to terraform-managed dev containers, so you can control built-in app visibility (for example, hide VS Code Insiders) via `devcontainer.json` even when using Terraform resources.
 
 However, custom `apps` defined in `devcontainer.json` are **not applied** to terraform-managed dev containers.
@@ -191,7 +191,7 @@ Available options include:
 - `displayApps` — Control which built-in apps appear
 - `apps` — Define custom applications
 
-For the full reference, refer to [Customize dev containers](../../../workspaces/devcontainers/customize.md).
+For the full reference, refer to [Customize dev containers](../../../../workspaces/devcontainers/customize.md).
 
 ## Complete Template Example
 
@@ -273,12 +273,12 @@ With autostart enabled:
 
 ## Example Template
 
-The [Docker (Dev Containers)](../../../../examples/templates/docker-devcontainer) starter template demonstrates Dev Containers integration using Docker-in-Docker.
+The [Docker (Dev Containers)](../../../../../examples/templates/docker-devcontainer) starter template demonstrates Dev Containers integration using Docker-in-Docker.
 It includes the `devcontainers-cli` module, `git-clone` module, and the `coder_devcontainer` resource.
 
 ## Next Steps
 
-- [Dev Containers Integration](../../../workspaces/devcontainers/index.md)
-- [Customize dev containers](../../../workspaces/devcontainers/customize.md)
-- [Use dev containers](../../../workspaces/devcontainers/use.md)
-- [Troubleshoot dev containers](../../../workspaces/devcontainers/troubleshoot.md)
+- [Dev Containers Integration](../../../../workspaces/devcontainers/index.md)
+- [Customize dev containers](../../../../workspaces/devcontainers/customize.md)
+- [Use dev containers](../../../../workspaces/devcontainers/use.md)
+- [Troubleshoot dev containers](../../../../workspaces/devcontainers/troubleshoot.md)

@@ -32,7 +32,7 @@ If you're new to Terraform, refer to [HashiCorp's tutorials](https://developer.h
 | Options that users choose when they create a workspace              | [Parameters](./extending-templates/parameters/index.md)             |
 | IDEs, web apps, and port sharing                                    | [Apps and ports](./extending-templates/apps/index.md)               |
 | Resource details in the dashboard, icons, and persistent home disks | [Resources](./extending-templates/resources/index.md)               |
-| Cloud credentials and Git provider tokens                           | [Authentication and secrets](./extending-templates/auth/index.md)   |
+| Cloud credentials, Git provider tokens, and secrets                 | [Authentication and secrets](./extending-templates/auth/index.md)   |
 | Docker and dev containers                                           | [Containers](./extending-templates/containers/index.md)             |
 | Shared Terraform code and Coder Registry modules                    | [Reuse template code](./extending-templates/modules.md)             |
 | Workspaces that are ready before users ask for them                 | [Prebuilt workspaces](./extending-templates/prebuilt-workspaces.md) |
@@ -46,7 +46,7 @@ For every option, refer to [Extend templates](./extending-templates/index.md).
 
 - [Template settings](./managing-templates/settings.md): Find every template setting, its CLI flag, and whether changing it affects existing workspaces.
 - [Template versions](./managing-templates/versions.md): Promote, archive, and deprecate versions, and delete templates.
-- [Change management](./managing-templates/change-management.md): Keep templates in source control and push them from continuous integration and continuous delivery (CI/CD) pipelines.
+- [Manage templates as code](./managing-templates/change-management.md): Keep templates in source control, and test and publish them from continuous integration and continuous delivery (CI/CD) pipelines.
 - [Permissions](./managing-templates/template-permissions.md): Control who can use and change a template.
 - [Workspace scheduling](./managing-templates/schedule.md): Set autostart, autostop, and dormancy rules for the template's workspaces.
 - [Roll out security updates](./managing-templates/roll-out-security-updates.md): Get a fix into every workspace.

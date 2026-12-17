@@ -236,7 +236,7 @@ Update these separately:
   Refer to [Rebuild dev containers](../../workspaces/devcontainers/use.md#rebuild-dev-containers).
 - **`envbuilder` caches:** a template that uses a cache repository can start from a previously built image instead of building again.
   Change the base image reference in the dev container configuration, for example to a new digest, so the build doesn't reuse the cached image.
-  Refer to [Layer and image caching](../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md#layer-and-image-caching) and the [`envbuilder` caching documentation](https://github.com/coder/envbuilder/blob/main/docs/caching.md).
+  Refer to [Layer and image caching](../extending-templates/containers/devcontainers/envbuilder/envbuilder-security-caching.md#layer-and-image-caching) and the [`envbuilder` caching documentation](https://github.com/coder/envbuilder/blob/main/docs/caching.md).
 - **Persistent home volumes:** files in a persistent home directory survive updates.
   A copy of a certificate bundle or a tool installed under the home directory, such as in a language virtual environment, keeps the old version until the user updates it.
 - **Persistent disks and VMs:** templates that keep a VM or its boot disk across stops don't get a new image on start.

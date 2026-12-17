@@ -133,6 +133,32 @@ resource "coder_env" "extra_path" {
 
 See the [Coder Terraform provider documentation](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/env) for the complete `coder_env` reference.
 
+## Set the Git identity
+
+To attribute commits to the workspace owner, set the Git identity variables from the [`coder_workspace_owner`](https://registry.terraform.io/providers/coder/coder/latest/docs/data-sources/workspace_owner) data source.
+The Coder starter templates set them in the agent's `env` block:
+
+```tf
+data "coder_workspace_owner" "me" {}
+
+resource "coder_agent" "main" {
+  arch = "amd64"
+  os   = "linux"
+  env = {
+    GIT_AUTHOR_NAME     = coalesce(data.coder_workspace_owner.me.full_name, data.coder_workspace_owner.me.name)
+    GIT_AUTHOR_EMAIL    = data.coder_workspace_owner.me.email
+    GIT_COMMITTER_NAME  = coalesce(data.coder_workspace_owner.me.full_name, data.coder_workspace_owner.me.name)
+    GIT_COMMITTER_EMAIL = data.coder_workspace_owner.me.email
+  }
+}
+```
+
+Git gives these variables precedence over Git configuration, so `git config user.name` doesn't change the identity while the template sets them.
+In a shared workspace, every user commits as the owner.
+For details, refer to [Git identity and credentials](../../../workspaces/share.md#git-identity-and-credentials).
+
+To let users manage their own Git configuration, for example with [dotfiles](../../../workspaces/personalize/dotfiles.md), leave these variables out.
+
 ## Variables the agent sets
 
 The Coder agent sets these environment variables for every command it runs, including scripts and SSH sessions:

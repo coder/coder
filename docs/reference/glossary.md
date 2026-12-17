@@ -256,7 +256,7 @@ Refer to [Networking](../admin/networking/index.md).
 
 An environment that conforms to the [Development Container Specification](https://containers.dev/) and is defined by a `devcontainer.json` file.
 `Dev Containers` is the Coder feature that runs dev containers inside a workspace.
-Refer to [Dev containers](../templates/extending-templates/devcontainers.md).
+Refer to [Dev containers](../templates/extending-templates/containers/devcontainers/index.md).
 
 ### `display_apps`
 
@@ -286,11 +286,11 @@ Refer to [Parameters](#parameters).
 > [!WARNING]
 > Envbuilder is in **maintenance mode** with no new features planned.
 >
-> The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../admin/integrations/devcontainers/integration.md).
+> The recommended way to use dev containers in Coder is the built-in [Dev Containers Integration](../templates/extending-templates/containers/devcontainers/integration.md).
 > To find the best approach for your deployment, ask in the [Coder Discord server](https://discord.gg/coder).
 
 The Coder-built tool that constructs a workspace image from a `devcontainer.json` file without requiring Docker inside the workspace.
-Refer to [Envbuilder](../admin/integrations/devcontainers/envbuilder/index.md) and the [`envbuilder` repository](https://github.com/coder/envbuilder).
+Refer to [Envbuilder](../templates/extending-templates/containers/devcontainers/envbuilder/index.md) and the [`envbuilder` repository](https://github.com/coder/envbuilder).
 
 ### Ephemeral resource
 
@@ -560,7 +560,7 @@ Refer to [Coder Agents architecture](../coder-agents/architecture.md).
 The nested workspace agent that Coder runs for a dev container inside a parent workspace, so you can connect to the dev container directly.
 This is a Coder term, not part of the Development Container Specification.
 Not to be confused with a [Coder Agents sub-agent](#sub-agent-coder-agents).
-Refer to [Dev containers](../admin/integrations/devcontainers/integration.md).
+Refer to [Dev containers](../templates/extending-templates/containers/devcontainers/integration.md).
 
 ### Subdomain apps
 

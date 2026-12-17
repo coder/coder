@@ -7,3 +7,5 @@ children:
     path: ./airgap.md
   - title: Mirror the registry
     path: ./registry-mirror.md
+  - title: JetBrains IDEs in an air-gapped environment
+    path: ./jetbrains-airgapped.md

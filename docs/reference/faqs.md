@@ -87,20 +87,8 @@ Setting the following flags as shown disables this logic to simplify troubleshoo
 
 ## How do I hide some of the default icons in a workspace like VS Code Desktop, Terminal, SSH, Ports?
 
-The visibility of Coder apps is configurable in the template.
-To change the default (shows all), add this block inside the [`coder_agent`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent) of a template and configure as needed:
-
-```tf
-  display_apps {
-    vscode = false
-    vscode_insiders = false
-    ssh_helper = false
-    port_forwarding_helper = false
-    web_terminal = true
-  }
-```
-
-This example will hide all built-in [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) icons except the web terminal.
+Add a `display_apps` block to the template's `coder_agent`.
+Refer to [Hide built-in apps with display_apps](../templates/extending-templates/apps/index.md#hide-built-in-apps-with-display_apps).
 
 ## I want to allow code-server to be accessible by other users in my deployment
 
@@ -145,16 +133,7 @@ Even `coder server` which creates a reverse proxy, will let you use <http://loca
 
 ## I updated a template, and an existing workspace based on that template fails to start
 
-When updating a template, be aware of potential issues with input variables.
-For example, if a template prompts users to choose options like a [code-server](https://github.com/coder/code-server) [VS Code](https://code.visualstudio.com/) IDE release, a [container image](https://hub.docker.com/u/codercom), or a [VS Code extension](https://marketplace.visualstudio.com/vscode), removing any of these values can lead to existing workspaces failing to start.
-This issue occurs because the Terraform state will not be in sync with the new template.
-
-However, a lesser-known CLI sub-command, [`coder update`](cli/update.md), can resolve this issue.
-This command re-prompts users to re-enter the input variables, potentially saving the workspace from a failed status.
-
-```sh
-coder update --always-prompt <workspace name>
-```
+Refer to [A workspace fails to start after a template update](../templates/troubleshooting.md#a-workspace-fails-to-start-after-a-template-update).
 
 ## I'm running coder on a VM with systemd but latest release installed isn't showing up
 
@@ -183,10 +162,8 @@ psql "postgres://coder@localhost:53737/coder?sslmode=disable&password=I2S...pTk"
 
 ## How to find out Coder's latest Terraform provider version?
 
-[Coder is on the HashiCorp's Terraform registry](https://registry.terraform.io/providers/coder/coder/latest).
-Check this frequently to make sure you are on the latest version.
-
-Sometimes, the version might change and `resource` configurations will either become deprecated or new ones will be added when you get warnings or errors creating and pushing templates.
+The latest version is on the [Coder provider page](https://registry.terraform.io/providers/coder/coder/latest) of the Terraform Registry.
+To update a template to it, refer to [Update the Coder provider](../templates/managing-templates/dependencies.md#update-the-coder-provider).
 
 ## How can I set up TLS for my deployment and not create a signed certificate?
 
@@ -239,43 +216,8 @@ The updated Caddyfile configuration will look like this:
 
 ## Can I use local or remote Terraform Modules in Coder templates?
 
-One way is to reference a Terraform module from a GitHub repo to avoid duplication and then just extend it or pass template-specific parameters/resources:
-
-```tf
-# template1/main.tf
-module "central-coder-module" {
-  source = "github.com/org/central-coder-module"
-  myparam = "custom-for-template1"
-}
-
-resource "ebs_volume" "custom_template1_only_resource" {
-}
-```
-
-```tf
-# template2/main.tf
-module "central-coder-module" {
-  source = "github.com/org/central-coder-module"
-  myparam = "custom-for-template2"
-  myparam2 = "bar"
-}
-
-resource "aws_instance" "custom_template2_only_resource" {
-}
-```
-
-Another way using local modules is to symlink the module directory inside the template directory and then `tar` the template.
-
-```sh
-ln -s modules template_1/modules
-tar -cvh -C ./template_1 . | coder templates push -d - <name>
-```
-
-References:
-
-- [Public GitHub Issue 6117](https://github.com/coder/coder/issues/6117)
-- [Public GitHub Issue 5677](https://github.com/coder/coder/issues/5677)
-- [Coder docs: Templates/Change Management](../templates/managing-templates/change-management.md)
+Yes.
+Refer to [Share modules across templates](../templates/extending-templates/modules.md#share-modules-across-templates).
 
 ## Can I run Coder in an air-gapped or offline mode? (no Internet)?
 
@@ -289,40 +231,17 @@ Coder defaults to Google's STUN servers, so you can either create your STUN serv
 
 ## Create a randomized computer_name for an Azure VM
 
-Azure VMs have a 15 character limit for the `computer_name` which can lead to duplicate name errors.
-
-This code produces a hashed value that will be difficult to replicate.
-
-```tf
-locals {
-  concatenated_string = "${data.coder_workspace.me.name}+${data.coder_workspace_owner.me.name}"
-  hashed_string = md5(local.concatenated_string)
-  truncated_hash = substr(local.hashed_string, 0, 16)
-}
-```
+Refer to [Azure VM names collide](../templates/troubleshooting.md#azure-vm-names-collide).
 
 ## Do you have example JetBrains Gateway templates?
 
-In August 2023, JetBrains certified the Coder plugin signifying enhanced stability and reliability.
-
-The Coder plugin will appear in the Gateway UI when opened.
-
-Selecting the most suitable template depends on how the deployment manages JetBrains IDE versions.
-If downloading from [jetbrains.com](https://www.jetbrains.com/remote-development/gateway/) is acceptable, see the example templates below which specifies the product code, IDE version and build number in the [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app#share) resource.
-This will present an icon in the workspace dashboard which, when selected, will look for a locally installed Gateway, and open it.
-Alternatively, the IDE can be baked into the container image and manually open Gateway (or IntelliJ which has Gateway built-in), using a session token to Coder and then open the IDE.
+For how developers connect JetBrains IDEs to workspaces, refer to [JetBrains IDEs](../workspaces/access/ides/jetbrains/index.md).
+To install IDE backends in a template ahead of time, refer to [Pre-install JetBrains IDEs](../templates/extending-templates/apps/jetbrains-preinstall.md).
 
 ## What options do I have for adding VS Code extensions into code-server, VS Code Desktop or Microsoft's Code Server?
 
-Coder has an open-source project called [`code-marketplace`](https://github.com/coder/code-marketplace) which is a private VS Code extension marketplace.
-There is even integration with JFrog Artifactory.
-
-- [Blog post](https://coder.com/blog/running-a-private-vs-code-extension-marketplace)
-- [OSS project](https://github.com/coder/code-marketplace)
-
-You can also use Microsoft's code-server - which is like Coder's, but it can connect to Microsoft's extension marketplace so Copilot and chat can be retrieved there.
-
-Another option is to use VS Code Desktop (local) and that connects to Microsoft's marketplace.
+To build extensions into a workspace image, refer to [Add VS Code extensions to custom images](../templates/extending-templates/apps/web-ides.md#add-vs-code-extensions-to-custom-images).
+To host a private extension marketplace, use [code-marketplace](https://github.com/coder/code-marketplace), an open source project from Coder.
 
 ## I want to run Docker for my workspaces but not install Docker Desktop
 
@@ -359,57 +278,8 @@ Colima will show the path to the docker socket so we have a [community template]
 
 ## How to make a `coder_app` optional?
 
-An example use case is the user should decide if they want a browser-based IDE like code-server when creating the workspace.
-
-1. Add a `coder_parameter` with type `bool` to ask the user if they want the code-server IDE
-
-    ```tf
-    data "coder_parameter" "code_server" {
-        name        = "Do you want code-server in your workspace?"
-        description = "Use VS Code in a browser."
-        type        = "bool"
-        default     = false
-        mutable     = true
-        icon        = "/icon/code.svg"
-        order       = 6
-    }
-    ```
-
-2. Add conditional logic to the `startup_script` to install and start code-server depending on the value of the added `coder_parameter`
-
-    ```sh
-    # install and start code-server, VS Code in a browser
-
-    if [ ${data.coder_parameter.code_server.value} = true ]; then
-    echo "🧑🏼‍💻 Downloading and installing the latest code-server IDE..."
-    curl -fsSL https://code-server.dev/install.sh | sh
-    code-server --auth none --port 13337 >/dev/null 2>&1 &
-    fi
-    ```
-
-3. Add a Terraform meta-argument [`count`](https://developer.hashicorp.com/terraform/language/meta-arguments/count) in the `coder_app` resource.
-
-    This creates the resource only if the `coder_parameter` is `true`.
-
-    ```tf
-    # code-server
-    resource "coder_app" "code-server" {
-    count         = data.coder_parameter.code_server.value ? 1 : 0
-    agent_id      = coder_agent.coder.id
-    slug          = "code-server"
-    display_name  = "code-server"
-    icon          = "/icon/code.svg"
-    url           = "http://localhost:13337?folder=/home/coder"
-    subdomain = false
-    share     = "owner"
-
-    healthcheck {
-        url       = "http://localhost:13337/healthz"
-        interval  = 3
-        threshold = 10
-    }
-    }
-    ```
+Pair a `bool` parameter with the Terraform `count` meta-argument.
+Refer to [Make an app optional](../templates/extending-templates/apps/index.md#make-an-app-optional).
 
 ## Why am I getting this "remote host doesn't meet VS Code Server's prerequisites" error when opening up VSCode remote in a Linux environment?
 

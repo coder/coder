@@ -503,7 +503,7 @@ Most incidents start with a deployment that drifted from the [security best prac
 
 - Set a short [`--max-token-lifetime`](../../reference/cli/server/index.md#--max-token-lifetime) and use one token per purpose.
 - Require single sign-on, and keep break-glass owner accounts few, with passwords in a secrets manager.
-- Deliver credentials with [secrets](./secrets.md) or external authentication, not in templates or images.
+- Deliver credentials with [secrets](../../templates/extending-templates/auth/secrets.md) or external authentication, not in templates or images.
 - Limit the [maximum port sharing level](../networking/port-forwarding.md#configure-maximum-port-sharing-level).
 - Restrict [outbound network access](./security-best-practices.md#outbound-network-access) from workspaces.
 

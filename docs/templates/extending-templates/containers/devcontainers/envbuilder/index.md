@@ -17,7 +17,7 @@ For workspaces with Docker available, the [Dev Containers Integration](../integr
 
 Dev containers provide developers with increased autonomy and control over their Coder cloud development environments.
 
-By using dev containers, developers can customize their workspaces with tools pre-approved by platform teams in registries like [JFrog Artifactory](../../jfrog-artifactory.md).
+By using dev containers, developers can customize their workspaces with tools pre-approved by platform teams in registries like [JFrog Artifactory](../../../../../admin/integrations/jfrog-artifactory.md).
 This simplifies workflows, reduces the need for tickets and approvals, and promotes greater independence for developers.
 
 ## Prerequisites

@@ -5,3 +5,5 @@ children:
     path: ./provider-authentication.md
   - title: External authentication
     path: ./external-auth.md
+  - title: Secrets
+    path: ./secrets.md

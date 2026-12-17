@@ -34,7 +34,7 @@ Note that caching requires push access to a registry, and might require approval
 
 Refer to the [Envbuilder documentation](https://github.com/coder/envbuilder/blob/main/docs/caching.md) for more information about Envbuilder and caching.
 
-Visit the [speed up templates](../../../../templates/managing-templates/speed-up-templates.md) best practice documentation for more ways that you can speed up build times.
+Visit the [speed up templates](../../../../managing-templates/speed-up-templates.md) best practice documentation for more ways that you can speed up build times.
 
 ### Image caching
 
@@ -54,4 +54,4 @@ You might also wish to consult a [documented example usage of the `envbuilder_ca
 ## Next steps
 
 - [Envbuilder releases and known issues](./envbuilder-releases-known-issues.md)
-- [Dotfiles](../../../../workspaces/personalize/dotfiles.md)
+- [Dotfiles](../../../../../workspaces/personalize/dotfiles.md)

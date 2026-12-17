@@ -320,7 +320,7 @@ To set your quiet hours, select your avatar, then select **Account** > **Quiet h
 ![Quiet hours settings](../../images/admin/templates/schedule/user-quiet-hours.png)
 
 Your Coder administrator sets the default quiet hours, and can stop users from setting their own.
-Refer to the `--default-quiet-hours-schedule` and `--allow-custom-quiet-hours` options in the [`coder server` reference](../../reference/cli/server/index.md#--default-quiet-hours-schedule).
+Refer to [Quiet hours](../../admin/setup/quiet-hours.md).
 
 ## Scheduling configuration examples
 

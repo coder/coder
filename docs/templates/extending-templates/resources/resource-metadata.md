@@ -9,7 +9,7 @@ You can use `coder_metadata` to show Terraform resource attributes like these:
 
 - Compute resources
 - IP addresses
-- [Secrets](../../../admin/security/secrets.md#display-secrets)
+- [Secrets](../auth/secrets.md#display-secrets)
 - Important file paths
 
 ![ui](../../../images/admin/templates/coder-metadata-ui.png)
@@ -106,7 +106,50 @@ To make it easier for you to customize your resource we added some built-in icon
 We also have other icons related to the IDEs.
 You can see more information on how to use the builtin icons [here](./icons.md).
 
+## Set a daily cost
+
+To count a workspace against [quotas](../../../admin/users/quotas.md), set the `daily_cost` attribute of [`coder_metadata`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/metadata).
+Costs belong to resources, so a stopped workspace can cost less than a running one.
+
+A common use case is separating costs for a persistent volume and ephemeral compute:
+
+```tf
+resource "docker_volume" "home_volume" {
+  name = "coder-${data.coder_workspace_owner.me.name}-${data.coder_workspace.me.name}-root"
+}
+
+resource "coder_metadata" "home_volume" {
+  resource_id = docker_volume.home_volume.id
+  daily_cost  = 10
+}
+
+resource "docker_container" "workspace" {
+  count = data.coder_workspace.me.start_count
+  image = "codercom/code-server:latest"
+  ...
+  volumes {
+    container_path = "/home/coder/"
+    volume_name    = docker_volume.home_volume.name
+    read_only      = false
+  }
+}
+
+resource "coder_metadata" "workspace" {
+  count       = data.coder_workspace.me.start_count
+  resource_id = docker_container.workspace.id
+  daily_cost  = 20
+}
+```
+
+When the workspace above stops, Coder deletes the `docker_container` and its `coder_metadata`.
+This reduces the cost from 30 credits to 10 credits.
+
+Resources without a `daily_cost` value cost 0.
+If you removed the cost from the `docker_volume` above, the workspace would cost 0 credits while it is stopped.
+This encourages users to stop unused workspaces, which frees up compute in the cluster.
+To set how many credits each user can spend, refer to [Quotas](../../../admin/users/quotas.md#establish-budgets).
+
 ## Up next
 
-- [Secrets](../../../admin/security/secrets.md)
+- [Secrets](../auth/secrets.md)
 - [Agent metadata](../agents/agent-metadata.md)

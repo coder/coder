@@ -114,6 +114,11 @@
 							"title": "Mirror the registry",
 							"description": "Use JFrog Artifactory to mirror the Coder Registry for air-gapped deployments.",
 							"path": "./install/prepare/registry-mirror.md"
+						},
+						{
+							"title": "JetBrains IDEs in an air-gapped environment",
+							"description": "Configure JetBrains IDEs to work in air-gapped Coder deployments without internet access.",
+							"path": "./install/prepare/jetbrains-airgapped.md"
 						}
 					]
 				},
@@ -524,6 +529,11 @@
 									"title": "External authentication",
 									"description": "Require users to link Git providers and other OAuth 2.0 services in your template, and use their tokens in the workspace.",
 									"path": "./templates/extending-templates/auth/external-auth.md"
+								},
+								{
+									"title": "Secrets",
+									"description": "Learn the recommended ways to get secrets into your Coder workspaces securely.",
+									"path": "./templates/extending-templates/auth/secrets.md"
 								}
 							]
 						},
@@ -536,6 +546,40 @@
 									"title": "Docker in workspaces",
 									"description": "Run Docker inside container-based Coder workspaces using several supported approaches.",
 									"path": "./templates/extending-templates/containers/docker-in-workspaces.md"
+								},
+								{
+									"title": "Dev Containers",
+									"description": "Configure dev container support in your templates using either Docker or Envbuilder.",
+									"path": "./templates/extending-templates/containers/devcontainers/index.md",
+									"children": [
+										{
+											"title": "Configure a template for Dev Containers",
+											"description": "Configure a Coder template for native dev containers backed by Docker.",
+											"path": "./templates/extending-templates/containers/devcontainers/integration.md"
+										},
+										{
+											"title": "Envbuilder",
+											"description": "Use Envbuilder to build dev containers from a repository without requiring Docker.",
+											"path": "./templates/extending-templates/containers/devcontainers/envbuilder/index.md",
+											"children": [
+												{
+													"title": "Add an Envbuilder template",
+													"description": "Add an Envbuilder-compatible template so users can build dev containers from a repository.",
+													"path": "./templates/extending-templates/containers/devcontainers/envbuilder/add-envbuilder.md"
+												},
+												{
+													"title": "Security and caching",
+													"description": "Configure Envbuilder registry authentication and layer caching for faster, secure builds.",
+													"path": "./templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-security-caching.md"
+												},
+												{
+													"title": "Releases and known issues",
+													"description": "Learn about Envbuilder's release channels and current known issues before you deploy it.",
+													"path": "./templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-releases-known-issues.md"
+												}
+											]
+										}
+									]
 								}
 							]
 						},
@@ -554,16 +598,6 @@
 							"description": "Pre-provision a ready-to-deploy workspace with a defined set of parameters.",
 							"path": "./templates/extending-templates/prebuilt-workspaces.md",
 							"state": ["premium"]
-						},
-						{
-							"title": "JetBrains IDEs in an air-gapped environment",
-							"description": "Configure JetBrains IDEs to work in air-gapped Coder deployments without internet access.",
-							"path": "./templates/extending-templates/jetbrains-airgapped.md"
-						},
-						{
-							"title": "Dev Containers",
-							"description": "Extend your Coder templates with containerized dev container development environments.",
-							"path": "./templates/extending-templates/devcontainers.md"
 						}
 					]
 				},
@@ -594,8 +628,8 @@
 							"path": "./templates/managing-templates/schedule.md"
 						},
 						{
-							"title": "Change management",
-							"description": "Manage Coder template changes with source control, versioning, and CI/CD publishing.",
+							"title": "Manage templates as code",
+							"description": "Keep Coder templates in source control, and test and publish them from CI/CD pipelines.",
 							"path": "./templates/managing-templates/change-management.md"
 						},
 						{
@@ -619,11 +653,6 @@
 							"path": "./templates/managing-templates/dependencies.md"
 						},
 						{
-							"title": "Envbuilder",
-							"description": "Use Envbuilder to shift workspace environment definitions from templates into your Git repositories.",
-							"path": "./templates/managing-templates/envbuilder.md"
-						},
-						{
 							"title": "Open in Coder",
 							"description": "Add an Open in Coder button to your repositories and wikis so users can create workspaces fast.",
 							"path": "./templates/managing-templates/open-in-coder.md"
@@ -640,11 +669,6 @@
 					"title": "Templates for AI agents",
 					"description": "Find the template steps for running AI coding agents in Coder workspaces, from Coder Agents and Agent Relay to sandboxing and AI Gateway.",
 					"path": "./templates/ai-agents.md"
-				},
-				{
-					"title": "Test templates through CI/CD",
-					"description": "Test and publish your Coder templates automatically through a CI/CD pipeline.",
-					"path": "./templates/testing-templates.md"
 				},
 				{
 					"title": "Troubleshoot templates",
@@ -1419,6 +1443,12 @@
 							"title": "Data retention",
 							"description": "Configure retention policies that automatically purge old records from Coder database tables.",
 							"path": "./admin/setup/data-retention.md"
+						},
+						{
+							"title": "Quiet hours",
+							"description": "Set the default quiet hours for every user, and control whether users can set their own.",
+							"path": "./admin/setup/quiet-hours.md",
+							"state": ["premium"]
 						}
 					]
 				},
@@ -1608,40 +1638,6 @@
 							]
 						},
 						{
-							"title": "Dev Containers",
-							"description": "Configure dev container support in your templates using either Docker or Envbuilder.",
-							"path": "./admin/integrations/devcontainers/index.md",
-							"children": [
-								{
-									"title": "Configure a template for Dev Containers",
-									"description": "Configure a Coder template for native dev containers backed by Docker.",
-									"path": "./admin/integrations/devcontainers/integration.md"
-								},
-								{
-									"title": "Envbuilder",
-									"description": "Use Envbuilder to build dev containers from a repository without requiring Docker.",
-									"path": "./admin/integrations/devcontainers/envbuilder/index.md",
-									"children": [
-										{
-											"title": "Add an Envbuilder template",
-											"description": "Add an Envbuilder-compatible template so users can build dev containers from a repository.",
-											"path": "./admin/integrations/devcontainers/envbuilder/add-envbuilder.md"
-										},
-										{
-											"title": "Security and caching",
-											"description": "Configure Envbuilder registry authentication and layer caching for faster, secure builds.",
-											"path": "./admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md"
-										},
-										{
-											"title": "Releases and known issues",
-											"description": "Learn about Envbuilder's release channels and current known issues before you deploy it.",
-											"path": "./admin/integrations/devcontainers/envbuilder/envbuilder-releases-known-issues.md"
-										}
-									]
-								}
-							]
-						},
-						{
 							"title": "Coder Desktop",
 							"description": "Configure Coder Desktop on managed devices with mobile device management (MDM) or group policy.",
 							"path": "./admin/integrations/coder-desktop.md"
@@ -1777,11 +1773,6 @@
 							"description": "Track user and administrator actions across your Coder deployment with audit logs.",
 							"path": "./admin/security/audit-logs.md",
 							"state": ["premium"]
-						},
-						{
-							"title": "Secrets",
-							"description": "Learn the recommended ways to get secrets into your Coder workspaces securely.",
-							"path": "./admin/security/secrets.md"
 						},
 						{
 							"title": "Database encryption",

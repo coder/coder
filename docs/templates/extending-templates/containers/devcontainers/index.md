@@ -22,7 +22,7 @@ Choose based on your infrastructure and workflow requirements.
 > Nix flakes are an alternate way to handle dependency management.
 > With Nix flakes, developers and template administrators define environments and manage dependencies at a much deeper level, without requiring a container runtime.
 >
-> To learn how to use them in Coder with or without NixOS, visit the [Nix(OS)](../nix.md) page.
+> To learn how to use them in Coder with or without NixOS, visit the [Nix(OS)](../../../../admin/integrations/nix.md) page.
 
 ## Dev Containers Integration
 
@@ -37,7 +37,7 @@ This is the recommended approach for most use cases.
 
 [Configure Dev Containers Integration](./integration.md)
 
-For user documentation, see the [Dev Containers user guide](../../../workspaces/devcontainers/index.md).
+For user documentation, see the [Dev Containers user guide](../../../../workspaces/devcontainers/index.md).
 
 ## Envbuilder
 

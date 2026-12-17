@@ -300,7 +300,7 @@ The hosts or nodes that run workspaces also need access to the registry that hos
 
 ## JetBrains IDEs
 
-Gateway, JetBrains' remote development product that works with Coder, [has documented offline deployment steps.](../../templates/extending-templates/jetbrains-airgapped.md)
+Gateway, JetBrains' remote development product that works with Coder, [has documented offline deployment steps.](jetbrains-airgapped.md)
 
 ## Microsoft VS Code Remote - SSH
 

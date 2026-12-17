@@ -13,7 +13,7 @@ Developers create workspaces from them.
 - [Template versions](./versions.md): Publish, promote, archive, and deprecate template versions, and delete templates.
 - [Permissions](./template-permissions.md): Control which users and groups can use, edit, and administer each Coder template.
 - [Workspace scheduling](./schedule.md): Configure template settings that control how workspaces autostart, autostop, and stay available.
-- [Change management](./change-management.md): Manage Coder template changes with source control, versioning, and CI/CD publishing.
+- [Manage templates as code](./change-management.md): Keep templates in source control, and test and publish them from CI/CD pipelines.
 - [Image management](./image-management.md): Build and manage the container images that back your Coder templates.
 - [Speed up template builds](./speed-up-templates.md): Speed up Coder template builds and workspace startup with practical optimizations.
 - [Security updates](./roll-out-security-updates.md): Roll out a patched image to every new and existing workspace.
@@ -122,6 +122,7 @@ Refer to [Resource persistence](../extending-templates/resources/resource-persis
 1. Select **Save**.
 
 Developers can then rename a workspace from the workspace's **Settings** page, or with `coder rename`.
+For the developer steps, refer to [Rename a workspace](../../workspaces/manage/rename-or-delete.md#rename-a-workspace).
 
 While the setting is off, the workspace name field is disabled and the API rejects renames.
 

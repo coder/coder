@@ -15,7 +15,3 @@ children:
     path: ./modules.md
   - title: Prebuilt workspaces
     path: ./prebuilt-workspaces.md
-  - title: JetBrains IDEs in an air-gapped environment
-    path: ./jetbrains-airgapped.md
-  - title: Dev Containers
-    path: ./devcontainers.md

@@ -4,11 +4,11 @@ description: Learn the recommended ways to get secrets into your Coder workspace
 ---
 
 Coder is open-minded about how you get your secrets into your workspaces.
-For more information about how to use secrets and other security tips, visit our guide to [security best practices](security-best-practices.md#secrets).
+For more information about how to use secrets and other security tips, visit our guide to [security best practices](../../../admin/security/security-best-practices.md#secrets).
 
 Use this guide to configure how templates make secrets available to Coder workspaces.
-To authenticate workspace provisioners with Coder, see the <a href="../../install/operate/provisioners/index.md#authentication">provisioners documentation</a>.
-For secret values that developers manage themselves, see [User secrets](../../workspaces/personalize/user-secrets.md).
+To authenticate workspace provisioners with Coder, see the <a href="../../../install/operate/provisioners/index.md#authentication">provisioners documentation</a>.
+For secret values that developers manage themselves, see [User secrets](../../../workspaces/personalize/user-secrets.md).
 
 ## Before you begin
 
@@ -21,7 +21,7 @@ Often, this workflow is simply:
 1. Your users write them to a persistent file after they've built their workspace
 
 > [!WARNING]
-> [Template parameters](../../templates/extending-templates/parameters/index.md) are a dangerous way to accept secrets.
+> [Template parameters](../parameters/index.md) are a dangerous way to accept secrets.
 > Coder shows parameter values in cleartext throughout the product.
 > Assume anyone with view access to a workspace can also see its parameters.
 
@@ -33,7 +33,7 @@ Within workspaces, git will attempt to use this key within workspaces via the `$
 
 Users can view their public key in their account settings:
 
-![SSH keys in account settings](../../images/ssh-keys.png)
+![SSH keys in account settings](../../../images/ssh-keys.png)
 
 > [!NOTE]
 > SSH keys are fetched only when SSH is invoked.
@@ -46,8 +46,8 @@ Users can view their public key in their account settings:
 User secrets are developer-managed values that Coder injects at workspace start.
 If a user secret targets the same environment variable name or file path as a template-provided variable or file, Coder injects the user secret into that workspace.
 A secret can be disabled, in which case it is stored but not injected until it is re-enabled.
-User secret values are covered by [Database Encryption](./database-encryption.md) when it is enabled.
-See the [User secrets guide](../../workspaces/personalize/user-secrets.md).
+User secret values are covered by [Database Encryption](../../../admin/security/database-encryption.md) when it is enabled.
+See the [User secrets guide](../../../workspaces/personalize/user-secrets.md).
 
 ## Workspace secrets
 
@@ -89,7 +89,7 @@ A catch-all variation of this approach is dynamically provisioning a cloud servi
 
 While you can inject secrets into the workspace via environment variables, you can also show them in the Workspace UI with [`coder_metadata`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/metadata).
 
-![Secrets UI](../../images/admin/secret-metadata.PNG)
+![Secrets UI](../../../images/admin/secret-metadata.PNG)
 
 Can be produced with
 
@@ -119,8 +119,8 @@ resource "coder_metadata" "twilio_key" {
 For more advanced secrets management, you can use a secrets management tool to store and retrieve secrets in your workspace.
 For example, you can use [HashiCorp Vault](https://www.vaultproject.io/) to inject secrets into your workspace.
 
-Refer to our [HashiCorp Vault Integration](../integrations/vault.md) guide for more information on how to integrate HashiCorp Vault with Coder.
+Refer to our [HashiCorp Vault Integration](../../../admin/integrations/vault.md) guide for more information on how to integrate HashiCorp Vault with Coder.
 
 ## Next steps
 
-- [Security - best practices](security-best-practices.md)
+- [Security - best practices](../../../admin/security/security-best-practices.md)

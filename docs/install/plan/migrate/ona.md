@@ -39,23 +39,23 @@ In practice, migrating means 2 things:
 Use this table to find where each Ona concept lives in Coder.
 The sections that follow cover each area in detail.
 
-| Ona                                                                                | Coder                                                                                                                                                                                              |
-|------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Management plane                                                                   | [Coder control plane](../architecture.md) and PostgreSQL, which you host                                                                                                                           |
-| [Runner](https://ona.com/docs/ona/runners/overview) (AWS or GCP)                   | The infrastructure a template provisions, plus [provisioners](../../operate/provisioners/index.md) that run Terraform                                                                              |
-| Environment class                                                                  | A template [parameter](../../../templates/extending-templates/parameters/index.md) for instance size                                                                                               |
-| [Project](https://ona.com/docs/ona/projects/overview)                              | A [template](../../../templates/index.md), with one [workspace preset](../../../templates/extending-templates/parameters/workspace-presets.md) per repository                                      |
-| Environment                                                                        | [Workspace](../../../workspaces/manage/index.md)                                                                                                                                                   |
-| `devcontainer.json`                                                                | [Dev Containers integration](../../../admin/integrations/devcontainers/integration.md) or [Envbuilder](../../../admin/integrations/devcontainers/envbuilder/index.md)                              |
-| Tasks and services in `.ona/config.yaml`                                           | Dev container lifecycle commands, [`coder_script`, and `coder_app`](../../../templates/extending-templates/index.md)                                                                               |
-| [Prebuilds](https://ona.com/docs/ona/projects/prebuilds) and warm pools            | [Envbuilder caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md) and [prebuilt workspaces](../../../templates/extending-templates/prebuilt-workspaces.md) |
-| Organization and project secrets                                                   | Values that templates inject from your secret manager (refer to [Secrets](../../../admin/security/secrets.md))                                                                                     |
-| User secrets                                                                       | [User secrets](../../../workspaces/personalize/user-secrets.md)                                                                                                                                    |
-| Git providers configured on each runner                                            | [External authentication](../../../admin/external-auth.md), configured once for the deployment                                                                                                     |
-| Codex Agent                                                                        | [Coder Agents](../../../coder-agents/index.md), or Codex CLI running in a workspace                                                                                                                |
-| [Automations](https://ona.com/docs/ona/automations/overview)                       | The [Chats API](../../../reference/api/chats.md), called from CI, schedulers, or webhooks                                                                                                          |
-| Custom domain                                                                      | [Access URL and wildcard access URL](../../../admin/setup/index.md)                                                                                                                                |
-| [Ona Terraform provider](https://ona.com/docs/ona/integrations/terraform-provider) | [`coderd` Terraform provider](https://registry.terraform.io/providers/coder/coderd/latest/docs)                                                                                                    |
+| Ona                                                                                | Coder                                                                                                                                                                                                                    |
+|------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Management plane                                                                   | [Coder control plane](../architecture.md) and PostgreSQL, which you host                                                                                                                                                 |
+| [Runner](https://ona.com/docs/ona/runners/overview) (AWS or GCP)                   | The infrastructure a template provisions, plus [provisioners](../../operate/provisioners/index.md) that run Terraform                                                                                                    |
+| Environment class                                                                  | A template [parameter](../../../templates/extending-templates/parameters/index.md) for instance size                                                                                                                     |
+| [Project](https://ona.com/docs/ona/projects/overview)                              | A [template](../../../templates/index.md), with one [workspace preset](../../../templates/extending-templates/parameters/workspace-presets.md) per repository                                                            |
+| Environment                                                                        | [Workspace](../../../workspaces/manage/index.md)                                                                                                                                                                         |
+| `devcontainer.json`                                                                | [Dev Containers integration](../../../templates/extending-templates/containers/devcontainers/integration.md) or [Envbuilder](../../../templates/extending-templates/containers/devcontainers/envbuilder/index.md)        |
+| Tasks and services in `.ona/config.yaml`                                           | Dev container lifecycle commands, [`coder_script`, and `coder_app`](../../../templates/extending-templates/index.md)                                                                                                     |
+| [Prebuilds](https://ona.com/docs/ona/projects/prebuilds) and warm pools            | [Envbuilder caching](../../../templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-security-caching.md) and [prebuilt workspaces](../../../templates/extending-templates/prebuilt-workspaces.md) |
+| Organization and project secrets                                                   | Values that templates inject from your secret manager (refer to [Secrets](../../../templates/extending-templates/auth/secrets.md))                                                                                       |
+| User secrets                                                                       | [User secrets](../../../workspaces/personalize/user-secrets.md)                                                                                                                                                          |
+| Git providers configured on each runner                                            | [External authentication](../../../admin/external-auth.md), configured once for the deployment                                                                                                                           |
+| Codex Agent                                                                        | [Coder Agents](../../../coder-agents/index.md), or Codex CLI running in a workspace                                                                                                                                      |
+| [Automations](https://ona.com/docs/ona/automations/overview)                       | The [Chats API](../../../reference/api/chats.md), called from CI, schedulers, or webhooks                                                                                                                                |
+| Custom domain                                                                      | [Access URL and wildcard access URL](../../../admin/setup/index.md)                                                                                                                                                      |
+| [Ona Terraform provider](https://ona.com/docs/ona/integrations/terraform-provider) | [`coderd` Terraform provider](https://registry.terraform.io/providers/coder/coderd/latest/docs)                                                                                                                          |
 
 ## Inventory your Ona organization
 
@@ -193,10 +193,10 @@ Refer to [Resource persistence](../../../templates/extending-templates/resources
 Ona builds every environment from a `devcontainer.json` file, so most repositories already have one.
 Keep it in place and choose how Coder runs it:
 
-- **[Dev Containers integration](../../../admin/integrations/devcontainers/integration.md)**: runs the `@devcontainers/cli` and Docker inside the workspace.
+- **[Dev Containers integration](../../../templates/extending-templates/containers/devcontainers/integration.md)**: runs the `@devcontainers/cli` and Docker inside the workspace.
   Use it with VM-based templates, where Docker is available.
   Coder shows each dev container in the dashboard and supports multiple dev containers per workspace.
-- **[Envbuilder](../../../admin/integrations/devcontainers/envbuilder/index.md)**: builds the workspace image itself from `devcontainer.json`, without a Docker daemon.
+- **[Envbuilder](../../../templates/extending-templates/containers/devcontainers/envbuilder/index.md)**: builds the workspace image itself from `devcontainer.json`, without a Docker daemon.
   Use it on Kubernetes, or wherever privileged containers aren't allowed.
 
 This example clones the project repository and starts its dev container with the Dev Containers integration:
@@ -262,7 +262,7 @@ If the service runs inside a dev container, define it as a [custom app](../../..
 Ona [prebuilds](https://ona.com/docs/ona/projects/prebuilds) snapshot the Dev Container filesystem on a schedule, and [warm pools](https://ona.com/docs/ona/projects/warm-pools) keep instances running so environments start faster.
 Coder offers 2 features for the same goal:
 
-- **[Envbuilder caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md)**: pushes built image layers to a registry, so later builds of the same `devcontainer.json` skip unchanged steps.
+- **[Envbuilder caching](../../../templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-security-caching.md)**: pushes built image layers to a registry, so later builds of the same `devcontainer.json` skip unchanged steps.
 - **[Prebuilt workspaces](../../../templates/extending-templates/prebuilt-workspaces.md)** (Premium): keeps a pool of running workspaces for each preset.
   When a developer creates a workspace with that preset, Coder assigns them one from the pool, much like an Ona warm pool.
 
@@ -278,13 +278,13 @@ Ona has secrets at 3 scopes.
 Move each scope as follows:
 
 - **Organization and project secrets**: give the workspace compute a cloud identity, such as an Identity and Access Management (IAM) role or service account, and read values from your secret manager at startup.
-  Alternatively, use [dynamic secrets](../../../admin/security/secrets.md#dynamic-secrets) that the template creates for each workspace.
+  Alternatively, use [dynamic secrets](../../../templates/extending-templates/auth/secrets.md#dynamic-secrets) that the template creates for each workspace.
   Do not put secret values in template code or template parameters, because users with template or workspace access can read them.
 - **User secrets**: ask developers to recreate them as Coder [user secrets](../../../workspaces/personalize/user-secrets.md).
   Each user secret can target an environment variable, a file path, or both, like Ona environment variable and file secrets.
 - **Container registry secrets**: give the provisioner or workspace infrastructure access to the registry.
   For Kubernetes, use an [image pull secret](../../operate/image-pull-secret.md).
-  For Envbuilder, follow its [security and caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md) guidance.
+  For Envbuilder, follow its [security and caching](../../../templates/extending-templates/containers/devcontainers/envbuilder/envbuilder-security-caching.md) guidance.
 
 If your environments use Ona [OIDC tokens](https://ona.com/docs/ona/configuration/oidc) to reach AWS or other cloud services, attach a cloud identity to the workspace compute in your template instead.
 
@@ -298,7 +298,7 @@ Recreate each Ona policy in your inventory with the matching Coder setting.
 | [Maximum environment lifetime](https://ona.com/docs/ona/organizations/policies/environment-lifetime) | [Autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) (Premium)                                                                                                    |
 | [Archive timing and auto-delete](https://ona.com/docs/ona/environments/archive-auto-delete)          | [Dormancy threshold](../../../templates/managing-templates/schedule.md#dormancy-threshold) and [dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-auto-deletion) (Premium) |
 | Environment limits                                                                                   | [Quotas](../../../admin/users/quotas.md) (Premium), which limit workspaces by a per-group budget                                                                                                            |
-| Project creation                                                                                     | [Template permissions](../../../templates/managing-templates/template-permissions.md) and [roles](../../../admin/users/groups-roles.md) (Premium)                                                                              |
+| Project creation                                                                                     | [Template permissions](../../../templates/managing-templates/template-permissions.md) and [roles](../../../admin/users/groups-roles.md) (Premium)                                                           |
 | Editor restrictions                                                                                  | The IDE apps and modules that you include in each template                                                                                                                                                  |
 | Port sharing                                                                                         | [Maximum port sharing level](../../../admin/networking/port-forwarding.md#configure-maximum-port-sharing-level) (Premium)                                                                                   |
 | Default image                                                                                        | The base image or default `devcontainer.json` in each template                                                                                                                                              |
@@ -381,6 +381,6 @@ Before you close your Ona organization, export any Ona [audit logs](https://ona.
 ## Learn more
 
 - [Creating templates](../../../templates/creating-templates.md)
-- [Dev Containers](../../../admin/integrations/devcontainers/index.md)
+- [Dev Containers](../../../templates/extending-templates/containers/devcontainers/index.md)
 - [Coder Agents](../../../coder-agents/index.md)
 - [Security best practices](../../../admin/security/security-best-practices.md)
