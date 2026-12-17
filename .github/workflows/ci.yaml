@@ -978,12 +978,9 @@ jobs:
       matrix:
         include:
           - { v: r16, runner: depot-ubuntu-22.04-16, p: "8", t: "4", skip: ./coderd, tmp: 16g, gogc: "", gomemlimit: "" }
-          - { v: r16g400, runner: depot-ubuntu-22.04-16, p: "8", t: "4", skip: ./coderd, tmp: 16g, gogc: "400", gomemlimit: "4GiB" }
-          - { v: r32, runner: depot-ubuntu-22.04-32, p: "8", t: "8", skip: ./coderd, tmp: 32g, gogc: "", gomemlimit: "" }
-          - { v: r32g400, runner: depot-ubuntu-22.04-32, p: "8", t: "8", skip: ./coderd, tmp: 32g, gogc: "400", gomemlimit: "4GiB" }
           - { v: r64x8, runner: depot-ubuntu-22.04-64, p: "16", t: "8", skip: ./coderd, tmp: 64g, gogc: "", gomemlimit: "" }
+          - { v: r64x8g400, runner: depot-ubuntu-22.04-64, p: "16", t: "8", skip: ./coderd, tmp: 64g, gogc: "400", gomemlimit: "4GiB" }
           - { v: r64x16, runner: depot-ubuntu-22.04-64, p: "16", t: "16", skip: ./coderd, tmp: 64g, gogc: "", gomemlimit: "" }
-          - { v: m64x16, runner: depot-ubuntu-22.04-64, p: "16", t: "16", skip: "", tmp: 64g, gogc: "", gomemlimit: "" }
     env:
       GOGC: ${{ matrix.gogc }}
       GOMEMLIMIT: ${{ matrix.gomemlimit }}
@@ -1092,9 +1089,7 @@ jobs:
       matrix:
         include:
           - { v: c8, runner: depot-ubuntu-22.04-8, t: "8", gogc: "", gomemlimit: "" }
-          - { v: c8g400, runner: depot-ubuntu-22.04-8, t: "8", gogc: "400", gomemlimit: "4GiB" }
           - { v: c16, runner: depot-ubuntu-22.04-16, t: "16", gogc: "", gomemlimit: "" }
-          - { v: c16g400, runner: depot-ubuntu-22.04-16, t: "16", gogc: "400", gomemlimit: "4GiB" }
           - { v: c32, runner: depot-ubuntu-22.04-32, t: "32", gogc: "", gomemlimit: "" }
     env:
       GOGC: ${{ matrix.gogc }}

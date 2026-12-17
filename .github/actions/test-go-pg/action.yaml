@@ -121,7 +121,7 @@ runs:
         # bench harness: runner details and TIME_WAIT/GOTMPDIR samples.
         echo "bench: nproc=$(nproc) cpu=$(lscpu | sed -n 's/^Model name: *//p') mem=$(free -g | awk '/Mem:/{print $2}')G"
         echo "bench: GOCACHE=$(go env GOCACHE) GOCACHEPROG=$(go env GOCACHEPROG) GOGC=${GOGC:-} GOMEMLIMIT=${GOMEMLIMIT:-}"
-        nohup bash -c 'while true; do echo "$(date +%s) tw=$(ss -Htan state time-wait | wc -l) tmpmb=$(df -m --output=used "$GOTMPDIR" | tail -1) memused=$(free -m | awk "/Mem:/{print \$3}")"; sleep 5; done' > "${RUNNER_TEMP}/bench-samples.log" 2>&1 &
+        nohup bash -c 'while true; do echo "$(date +%s) tw=$(ss -Htan state time-wait | wc -l) tmpmb=$(df -m --output=used "$GOTMPDIR" | tail -1 | tr -d " ") memused=$(free -m | awk "/Mem:/{print \$3}")"; sleep 5; done' > "${RUNNER_TEMP}/bench-samples.log" 2>&1 &
         if command -v iostat > /dev/null; then
           nohup iostat -dxt 1 > "${RUNNER_TEMP}/iostat.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/iostat.pid"
