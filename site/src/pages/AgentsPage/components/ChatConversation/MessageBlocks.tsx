@@ -56,7 +56,7 @@ const ReadFileTimelineBlock = memo<{
 });
 
 /** What a step row renders with besides its own content. */
-export type StepRowEnvironment = {
+type StepRowEnvironment = {
 	organizationId: string;
 	subagentTitles: Map<string, string>;
 	subagentVariants: Map<string, SubagentVariant>;
