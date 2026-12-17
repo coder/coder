@@ -315,6 +315,9 @@ const TemplateInsightsPage = lazy(
 const RequireFoundations = lazy(
 	() => import("./modules/foundations/RequireFoundations"),
 );
+const FoundationsPage = lazy(
+	() => import("./pages/FoundationsPage/FoundationsPage"),
+);
 const FoundationLayout = lazy(
 	() => import("./pages/FoundationPage/FoundationLayout"),
 );
@@ -635,6 +638,7 @@ export const router = createBrowserRouter(
 					</Route>
 
 					<Route path="/foundations" element={<RequireFoundations />}>
+						<Route index element={<FoundationsPage />} />
 						<Route
 							path=":organization/:foundation"
 							element={<FoundationLayout />}

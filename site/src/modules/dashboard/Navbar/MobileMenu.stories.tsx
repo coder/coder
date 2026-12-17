@@ -41,6 +41,7 @@ const meta: Meta<typeof MobileMenu> = {
 		supportLinks: MockSupportLinks,
 		onSignOut: fn(),
 		isDefaultOpen: true,
+		canViewFoundations: false,
 		adminPermissions: {
 			canViewDeployment: true,
 			canViewOrganizations: true,
@@ -92,6 +93,12 @@ export const Member: Story = {
 	args: {
 		user: MockUserMember,
 		adminPermissions: {},
+	},
+};
+
+export const WithFoundations: Story = {
+	args: {
+		canViewFoundations: true,
 	},
 };
 

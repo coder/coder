@@ -3620,6 +3620,7 @@ export const MockPermissions: Permissions = {
 	editAnyChatModelConfig: true,
 	deleteAnyChatModelConfig: true,
 	shareAnyChatModelConfig: true,
+	viewAnyFoundation: true,
 };
 
 export const MockNoPermissions: Permissions = {
@@ -3668,6 +3669,7 @@ export const MockNoPermissions: Permissions = {
 	editAnyChatModelConfig: false,
 	deleteAnyChatModelConfig: false,
 	shareAnyChatModelConfig: false,
+	viewAnyFoundation: false,
 };
 
 export const MockOrganizationPermissions: OrganizationPermissions = {

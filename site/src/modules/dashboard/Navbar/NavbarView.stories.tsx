@@ -57,6 +57,7 @@ const meta: Meta<typeof NavbarView> = {
 			canViewHealth: true,
 		},
 		canCreateChat: true,
+		canViewFoundations: false,
 		canViewLicenses: false,
 		supportLinks: [],
 	},
@@ -368,6 +369,17 @@ export const DefaultSupportLinks: Story = {
 			},
 			{ icon: "star", name: "Star the Repo", target: "" },
 		],
+	},
+};
+
+export const WithFoundations: Story = {
+	args: { canViewFoundations: true },
+	parameters: {
+		pixel: { matrix: pixelWithDesktop },
+		reactRouter: reactRouterParameters({
+			location: { path: "/foundations" },
+			routing: { path: "/foundations" },
+		}),
 	},
 };
 

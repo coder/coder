@@ -182,5 +182,9 @@
 	"shareAnyChatModelConfig": {
 		"object": { "resource_type": "chat_model_config", "any_org": true },
 		"action": "share"
+	},
+	"viewAnyFoundation": {
+		"object": { "resource_type": "foundation", "any_org": true },
+		"action": "read"
 	}
 }

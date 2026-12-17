@@ -16,6 +16,16 @@ const isRefusedRead = (error: unknown) => {
 
 const foundationsKey = ["foundations"] as const;
 
+const foundationsByOrganizationKey = (organization: string) =>
+	[...foundationsKey, "organization", organization] as const;
+
+/** Reads the foundations of an organization. */
+export const foundations = (organization: string) =>
+	queryOptions({
+		queryKey: foundationsByOrganizationKey(organization),
+		queryFn: () => API.experimental.getFoundations(organization),
+	});
+
 /** The key of one foundation; the keys of its builds and versions extend it. */
 export const foundationKey = (organization: string, foundation: string) =>
 	[...foundationsKey, "foundation", organization, foundation] as const;

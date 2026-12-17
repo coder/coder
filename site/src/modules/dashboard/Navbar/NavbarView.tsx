@@ -26,6 +26,7 @@ type NavbarViewProps = {
 	onSignOut: () => void;
 	adminPermissions: AdminSettingsPermissions;
 	canCreateChat: boolean;
+	canViewFoundations: boolean;
 	canViewLicenses: boolean;
 	proxyContextValue?: ProxyContextValue;
 };
@@ -44,6 +45,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 	onSignOut,
 	adminPermissions,
 	canCreateChat,
+	canViewFoundations,
 	canViewLicenses,
 	proxyContextValue,
 }) => {
@@ -73,7 +75,11 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 				<ProductLogo className="h-7" />
 			</NavLink>
 
-			<NavItems className="ml-4 hidden md:flex" canCreateChat={canCreateChat} />
+			<NavItems
+				className="ml-4 hidden md:flex"
+				canCreateChat={canCreateChat}
+				canViewFoundations={canViewFoundations}
+			/>
 
 			{prerelease && buildInfo?.version && (
 				<a
@@ -140,6 +146,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 					<MobileMenu
 						proxyContextValue={proxyContextValue}
 						adminPermissions={adminPermissions}
+						canViewFoundations={canViewFoundations}
 						user={user}
 						supportLinks={supportLinks}
 						onSignOut={onSignOut}
@@ -153,9 +160,14 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 type NavItemsProps = {
 	className?: string;
 	canCreateChat: boolean;
+	canViewFoundations: boolean;
 };
 
-const NavItems: React.FC<NavItemsProps> = ({ className, canCreateChat }) => {
+const NavItems: React.FC<NavItemsProps> = ({
+	className,
+	canCreateChat,
+	canViewFoundations,
+}) => {
 	const location = useLocation();
 
 	return (
@@ -179,6 +191,16 @@ const NavItems: React.FC<NavItemsProps> = ({ className, canCreateChat }) => {
 			>
 				Templates
 			</NavLink>
+			{canViewFoundations && (
+				<NavLink
+					className={({ isActive }) => {
+						return cn(linkStyles.default, { [linkStyles.active]: isActive });
+					}}
+					to="/foundations"
+				>
+					Foundations
+				</NavLink>
+			)}
 			{canCreateChat && (
 				<NavLink
 					className={({ isActive }) => {

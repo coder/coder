@@ -23,3 +23,9 @@ export const linkToTemplate =
 		dashboard.showOrganizations
 			? `/templates/${organizationName}/${templateName}`
 			: `/templates/${templateName}`;
+
+/** The URL of a foundation's Overview; its tabs are paths below it. */
+export const linkToFoundation = (
+	organizationName: string,
+	foundationName: string,
+): string => `/foundations/${organizationName}/${foundationName}`;

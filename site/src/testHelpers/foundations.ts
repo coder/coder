@@ -220,6 +220,19 @@ export const MockNeverAppliedFoundation: TypesGen.Foundation = {
 	outputs: undefined,
 };
 
+/** A second foundation of the organization, as the list route returns it. */
+export const MockNetworkFoundation: TypesGen.Foundation = {
+	...MockFoundation,
+	id: "test-foundation-network",
+	name: "network",
+	display_name: "",
+	description: "",
+	status: "failed",
+	updated_at: "2026-12-16T09:00:00Z",
+	outputs: undefined,
+	templates: undefined,
+};
+
 /** Every check on the foundations of the organization allowed. */
 export const MockFoundationPermissions: FoundationPermissions = {
 	canUpdateFoundation: true,

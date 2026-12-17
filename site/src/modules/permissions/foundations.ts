@@ -1,4 +1,5 @@
-import type { AuthorizationCheck } from "#/api/typesGenerated";
+import type { AuthorizationCheck, Experiment } from "#/api/typesGenerated";
+import type { Permissions } from "#/modules/permissions";
 
 /** Checks on the foundations of an organization. */
 export const foundationPermissionChecks = (organizationId: string) =>
@@ -26,3 +27,14 @@ export type FoundationPermissions = Record<
 	keyof ReturnType<typeof foundationPermissionChecks>,
 	boolean
 >;
+
+/**
+ * Whether the user sees the Foundations pages: the foundations experiment is
+ * on and the user can read foundations in some organization.
+ */
+export const canViewFoundations = (
+	experiments: readonly Experiment[],
+	permissions: Permissions,
+): boolean => {
+	return experiments.includes("foundations") && permissions.viewAnyFoundation;
+};
