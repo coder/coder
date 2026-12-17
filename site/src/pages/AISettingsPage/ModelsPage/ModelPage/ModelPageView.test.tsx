@@ -9,8 +9,8 @@ import {
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import { OrganizationModelsContext } from "../organizationModels";
 import { mockAIModel, mockGPT5 } from "../testFixtures";
-import type { ConfigurationEditing } from "./components/ModelConfigurationPanel";
 import type { ModelPriceEditing } from "./components/ModelPricingSection";
+import type { ConfigurationEditing } from "./configurationRequests";
 import ModelPageView from "./ModelPageView";
 
 const mockPriceEditing: ModelPriceEditing = {

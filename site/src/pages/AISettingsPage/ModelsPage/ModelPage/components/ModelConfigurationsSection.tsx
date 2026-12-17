@@ -5,13 +5,11 @@ import { Button } from "#/components/Button/Button";
 import { SettingsSection } from "#/pages/AISettingsPage/components/SettingsSection";
 import { ChatModelSharingDialog } from "../../components/ChatModelSharingDialog";
 import {
+	type ConfigurationEditing,
 	type ConfigurationFormValues,
 	configurationFormValues,
 } from "../configurationRequests";
-import {
-	type ConfigurationEditing,
-	ModelConfigurationPanel,
-} from "./ModelConfigurationPanel";
+import { ModelConfigurationPanel } from "./ModelConfigurationPanel";
 
 type ModelConfigurationsSectionProps = {
 	model: AIModel;
@@ -98,11 +96,13 @@ export const ModelConfigurationsSection: React.FC<
 								panelKey={configuration.id}
 								model={model}
 								configuration={configuration}
-								initialValues={configurationFormValues(configuration)}
+								sourceValues={configurationFormValues(configuration)}
 								modelUnavailable={modelUnavailable}
 								editing={panelEditing}
 								defaultOpen={false}
-								onDuplicate={addDraft}
+								onDuplicate={() =>
+									addDraft(configurationFormValues(configuration))
+								}
 								onManagePermissions={() =>
 									setSharingConfiguration(configuration)
 								}
@@ -116,7 +116,7 @@ export const ModelConfigurationsSection: React.FC<
 								key={draft.key}
 								panelKey={draft.key}
 								model={model}
-								initialValues={draft.initialValues}
+								sourceValues={draft.initialValues}
 								modelUnavailable={modelUnavailable}
 								editing={panelEditing}
 								defaultOpen

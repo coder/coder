@@ -1,3 +1,4 @@
+import isEqual from "lodash/isEqual";
 import * as Yup from "yup";
 import type {
 	AIModel,
@@ -21,12 +22,39 @@ export type ConfigurationFormValues = Pick<
 	"displayName" | "contextLimit" | "compressionThreshold" | "config"
 >;
 
-/** Validates a panel's fields, except the provider options. */
-export const configurationValidationSchema = Yup.object({
-	displayName: Yup.string(),
-	contextLimit: contextLimitSchema,
-	compressionThreshold: compressionThresholdSchema,
-});
+/** What the page lets the user do with the model's Coder Agents configurations. */
+export type ConfigurationEditing = {
+	canCreate: boolean;
+	canUpdate: boolean;
+	canDelete: boolean;
+	canShare: boolean;
+	/** The organization's default configuration, which may serve another model. */
+	organizationDefault?: ChatModel;
+	/** Each resolves once the model shows the change, and rejects on failure. */
+	onCreate: (req: CreateChatModelRequest) => Promise<unknown>;
+	onUpdate: (id: string, req: UpdateChatModelRequest) => Promise<unknown>;
+	onDelete: (id: string) => Promise<unknown>;
+};
+
+/**
+ * Validates a panel's fields, except the provider options. An update can't
+ * clear a stored display name or compression threshold, so a saved
+ * configuration's panel requires them.
+ */
+export const configurationValidationSchema = (
+	configuration: ChatModel | undefined,
+) =>
+	Yup.object({
+		displayName: configuration?.display_name
+			? Yup.string().trim().required("A saved display name can't be cleared.")
+			: Yup.string(),
+		contextLimit: contextLimitSchema,
+		compressionThreshold: configuration
+			? compressionThresholdSchema
+					.trim()
+					.required("A saved compression threshold can't be cleared.")
+			: compressionThresholdSchema,
+	});
 
 /**
  * The panel values for a configuration. Without one, the values for a new
@@ -61,34 +89,43 @@ const parseConfigurationValues = (
 };
 
 /**
- * The changes to send for a saved configuration. The provider and model come
- * from the AI Governance model, so they never change here.
+ * The fields that differ from savedValues, so the fields the admin didn't
+ * change keep what another admin stored since. The provider and model never
+ * change here.
  */
 export const configurationUpdateRequest = (
 	model: AIModel,
-	configuration: ChatModel,
+	savedValues: ConfigurationFormValues,
 	values: ConfigurationFormValues,
 ): UpdateChatModelRequest | undefined => {
 	const parsed = parseConfigurationValues(model, values);
 	if (!parsed) {
 		return undefined;
 	}
-	const { displayName, contextLimit, compressionThreshold } = parsed;
+	const { displayName, contextLimit, compressionThreshold, modelConfig } =
+		parsed;
+	const savedModelConfig = buildModelConfigFromForm(
+		model.provider.type,
+		savedValues.config,
+	).modelConfig;
 	return {
-		...(displayName !== configuration.display_name && {
+		...(displayName !== savedValues.displayName.trim() && {
 			display_name: displayName,
 		}),
 		...(contextLimit !== null &&
-			contextLimit !== configuration.context_limit && {
+			contextLimit !== parsePositiveInteger(savedValues.contextLimit) && {
 				context_limit: contextLimit,
 			}),
 		...(compressionThreshold !== null &&
-			compressionThreshold !== configuration.compression_threshold && {
+			compressionThreshold !==
+				parseThresholdInteger(savedValues.compressionThreshold) && {
 				compression_threshold: compressionThreshold,
 			}),
 		// An omitted model_config keeps the stored options, so clearing the
 		// last field must send an empty config to replace them.
-		model_config: parsed.modelConfig ?? {},
+		...(!isEqual(modelConfig, savedModelConfig) && {
+			model_config: modelConfig ?? {},
+		}),
 	};
 };
 

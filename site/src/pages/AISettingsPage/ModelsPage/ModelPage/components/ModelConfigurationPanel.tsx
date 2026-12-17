@@ -1,14 +1,10 @@
 import { cn } from "cn";
 import { type FormikContextType, useFormik } from "formik";
+import isEqual from "lodash/isEqual";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as Yup from "yup";
-import type {
-	AIModel,
-	ChatModel,
-	CreateChatModelRequest,
-	UpdateChatModelRequest,
-} from "#/api/typesGenerated";
+import type { AIModel, ChatModel } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
@@ -26,6 +22,7 @@ import {
 	DisplayNameField,
 } from "../../components/CoderAgentsConfigurationFields";
 import {
+	type ConfigurationEditing,
 	type ConfigurationFormValues,
 	configurationCreateRequest,
 	configurationUpdateRequest,
@@ -34,33 +31,20 @@ import {
 import { ModelConfigurationMenu } from "./ModelConfigurationMenu";
 import { useReportUnsavedChanges } from "./useReportUnsavedChanges";
 
-/** What the page lets the user do with the model's Coder Agents configurations. */
-export type ConfigurationEditing = {
-	canCreate: boolean;
-	canUpdate: boolean;
-	canDelete: boolean;
-	canShare: boolean;
-	/** The organization's default configuration, which may serve another model. */
-	organizationDefault?: ChatModel;
-	/** Each resolves once the model shows the change, and rejects on failure. */
-	onCreate: (req: CreateChatModelRequest) => Promise<unknown>;
-	onUpdate: (id: string, req: UpdateChatModelRequest) => Promise<unknown>;
-	onDelete: (id: string) => Promise<unknown>;
-};
-
 type ModelConfigurationPanelProps = {
 	/** Unique on the page. Prefixes the field names, so field IDs don't collide. */
 	panelKey: string;
 	model: AIModel;
 	/** Omitted for a configuration that isn't saved yet. */
 	configuration?: ChatModel;
-	initialValues: ConfigurationFormValues;
+	/** A saved configuration's stored values, or a draft's starting values. */
+	sourceValues: ConfigurationFormValues;
 	/** The provider is deleted or the model is retired. Only Delete stays. */
 	modelUnavailable: boolean;
 	/** Omitted when the user can't change Coder Agents configurations. */
 	editing?: ConfigurationEditing;
 	defaultOpen: boolean;
-	onDuplicate?: (values: ConfigurationFormValues) => void;
+	onDuplicate?: () => void;
 	onManagePermissions?: () => void;
 	/** Removes a configuration that isn't saved yet. */
 	onDiscard?: () => void;
@@ -78,7 +62,7 @@ export const ModelConfigurationPanel: React.FC<
 	panelKey,
 	model,
 	configuration,
-	initialValues,
+	sourceValues,
 	modelUnavailable,
 	editing,
 	defaultOpen,
@@ -114,9 +98,14 @@ export const ModelConfigurationPanel: React.FC<
 		}
 	};
 
+	// The values the form was last reset to.
+	const [baselineValues, setBaselineValues] = useState(sourceValues);
 	const form = useFormik<Record<string, ConfigurationFormValues>>({
-		initialValues: { [panelKey]: initialValues },
-		validationSchema: Yup.object({ [panelKey]: configurationValidationSchema }),
+		initialValues: { [panelKey]: baselineValues },
+		enableReinitialize: true,
+		validationSchema: Yup.object({
+			[panelKey]: configurationValidationSchema(configuration),
+		}),
 		validateOnMount: true,
 		validateOnBlur: false,
 		onSubmit: async (values, helpers) => {
@@ -129,7 +118,7 @@ export const ModelConfigurationPanel: React.FC<
 				if (configuration) {
 					const request = configurationUpdateRequest(
 						model,
-						configuration,
+						baselineValues,
 						panelValues,
 					);
 					if (request) {
@@ -150,6 +139,11 @@ export const ModelConfigurationPanel: React.FC<
 	});
 	const values = form.values[panelKey];
 	const pending = menuPending || form.isSubmitting;
+	// Another admin's change, or the server's reply to this panel's save,
+	// replaces the form only when it has no edits, so unsaved edits aren't lost.
+	if (!form.dirty && !pending && !isEqual(sourceValues, baselineValues)) {
+		setBaselineValues(sourceValues);
+	}
 	useReportUnsavedChanges(isDraft || form.dirty, onUnsavedChangesChange);
 	// A draft keeps Save and Cancel, so it can be saved or removed.
 	const showEditActions = isDraft || form.dirty || form.isSubmitting;
@@ -173,6 +167,8 @@ export const ModelConfigurationPanel: React.FC<
 		values.displayName.trim() ||
 		configuration?.model ||
 		model.model;
+	// A draft often shares its title with the configuration it duplicates.
+	const accessibleTitle = isDraft ? `${title} (not saved)` : title;
 
 	return (
 		<Collapsible
@@ -199,6 +195,7 @@ export const ModelConfigurationPanel: React.FC<
 					>
 						{title}
 					</span>
+					{isDraft && <span className="sr-only"> (not saved)</span>}
 				</CollapsibleTrigger>
 				{isDraft && (
 					<Badge variant="default" className="shrink-0">
@@ -218,12 +215,12 @@ export const ModelConfigurationPanel: React.FC<
 				<ModelConfigurationMenu
 					model={model}
 					configuration={configuration}
-					title={title}
+					title={accessibleTitle}
 					modelUnavailable={modelUnavailable}
 					editing={editing}
 					disabled={pending}
 					onRun={runMenuAction}
-					onDuplicate={onDuplicate && (() => onDuplicate(values))}
+					onDuplicate={onDuplicate}
 					onManagePermissions={onManagePermissions}
 					onDiscard={onDiscard}
 				/>
@@ -238,7 +235,7 @@ export const ModelConfigurationPanel: React.FC<
 					onSubmit={form.handleSubmit}
 					spellCheck={false}
 					autoComplete="off"
-					aria-label={title}
+					aria-label={accessibleTitle}
 					className="flex flex-col gap-6 border-t p-4"
 				>
 					<ConfigurationFields
