@@ -4149,6 +4149,21 @@ func (mr *MockStoreMockRecorder) GetChatWorkerAcquisitionCandidates(ctx, arg any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatWorkerAcquisitionCandidates", reflect.TypeOf((*MockStore)(nil).GetChatWorkerAcquisitionCandidates), ctx, arg)
 }
 
+// GetChatWorkerStartupState mocks base method.
+func (m *MockStore) GetChatWorkerStartupState(ctx context.Context) (database.GetChatWorkerStartupStateRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatWorkerStartupState", ctx)
+	ret0, _ := ret[0].(database.GetChatWorkerStartupStateRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatWorkerStartupState indicates an expected call of GetChatWorkerStartupState.
+func (mr *MockStoreMockRecorder) GetChatWorkerStartupState(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatWorkerStartupState", reflect.TypeOf((*MockStore)(nil).GetChatWorkerStartupState), ctx)
+}
+
 // GetChatWorkspaceTTL mocks base method.
 func (m *MockStore) GetChatWorkspaceTTL(ctx context.Context) (string, error) {
 	m.ctrl.T.Helper()
@@ -8587,6 +8602,21 @@ func (m *MockStore) GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]dat
 func (mr *MockStoreMockRecorder) GetWorkspacesForWorkspaceMetrics(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspacesForWorkspaceMetrics", reflect.TypeOf((*MockStore)(nil).GetWorkspacesForWorkspaceMetrics), ctx)
+}
+
+// HasChatAutomationMCPSubscriptions mocks base method.
+func (m *MockStore) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasChatAutomationMCPSubscriptions", ctx)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasChatAutomationMCPSubscriptions indicates an expected call of HasChatAutomationMCPSubscriptions.
+func (mr *MockStoreMockRecorder) HasChatAutomationMCPSubscriptions(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasChatAutomationMCPSubscriptions", reflect.TypeOf((*MockStore)(nil).HasChatAutomationMCPSubscriptions), ctx)
 }
 
 // HasProvisionerDaemonMakingProgress mocks base method.

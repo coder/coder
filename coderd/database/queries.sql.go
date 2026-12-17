@@ -6497,6 +6497,17 @@ func (q *sqlQuerier) GetPendingChatAutomationInboxRows(ctx context.Context, arg 
 	return items, nil
 }
 
+const hasChatAutomationMCPSubscriptions = `-- name: HasChatAutomationMCPSubscriptions :one
+SELECT EXISTS (SELECT 1 FROM chat_automation_mcp_subscriptions)
+`
+
+func (q *sqlQuerier) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasChatAutomationMCPSubscriptions)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertChatAutomationInboxEvents = `-- name: InsertChatAutomationInboxEvents :execrows
 INSERT INTO chat_automation_event_inbox (automation_id, generation, kind, event_id, event_name, occurred_at, data)
 SELECT
@@ -13172,30 +13183,25 @@ func (q *sqlQuerier) GetChatUserPromptsByChatID(ctx context.Context, arg GetChat
 }
 
 const getChatWorkerAcquisitionCandidates = `-- name: GetChatWorkerAcquisitionCandidates :many
-WITH candidate_partitions AS (
-    SELECT true AS is_root, 'interrupting'::chat_status AS status, 0 AS status_priority, 0 AS pool_priority
-    UNION ALL
-    SELECT false, 'interrupting'::chat_status, 0, 1
-    UNION ALL
-    SELECT true, 'requires_action'::chat_status, 1, 0
-    UNION ALL
-    SELECT false, 'requires_action'::chat_status, 1, 1
-    UNION ALL
-    SELECT true, 'running'::chat_status, 2, 0
-    UNION ALL
-    SELECT false, 'running'::chat_status, 2, 1
-),
-candidates AS (
+WITH candidates AS (
     SELECT
         candidate.id,
-        candidate_partitions.pool_priority,
+        candidate.status,
+        candidate.parent_chat_id,
         ROW_NUMBER() OVER (
             PARTITION BY candidate_partitions.is_root
             ORDER BY candidate_partitions.status_priority ASC, candidate.updated_at ASC, candidate.id ASC
         ) AS pool_position
-    FROM candidate_partitions
+    FROM (VALUES
+        (true,  'interrupting'::chat_status, 0),
+        (false, 'interrupting'::chat_status, 0),
+        (true,  'requires_action'::chat_status, 1),
+        (false, 'requires_action'::chat_status, 1),
+        (true,  'running'::chat_status, 2),
+        (false, 'running'::chat_status, 2)
+    ) AS candidate_partitions(is_root, status, status_priority)
     CROSS JOIN LATERAL (
-        SELECT chats.id, chats.updated_at
+        SELECT chats.id, chats.updated_at, chats.status, chats.parent_chat_id
         FROM chats
         WHERE (chats.parent_chat_id IS NULL) = candidate_partitions.is_root
           AND chats.status = candidate_partitions.status
@@ -13216,15 +13222,14 @@ candidates AS (
     ) candidate
 )
 SELECT
-    chats.id,
-    chats.status,
-    chats.parent_chat_id
+    candidates.id,
+    candidates.status,
+    candidates.parent_chat_id
 FROM candidates
-JOIN chats ON chats.id = candidates.id
 ORDER BY
     candidates.pool_position ASC,
-    candidates.pool_priority ASC,
-    chats.id ASC
+    (candidates.parent_chat_id IS NULL) DESC,
+    candidates.id ASC
 LIMIT $1::int
 `
 
@@ -13266,6 +13271,24 @@ func (q *sqlQuerier) GetChatWorkerAcquisitionCandidates(ctx context.Context, arg
 		return nil, err
 	}
 	return items, nil
+}
+
+const getChatWorkerStartupState = `-- name: GetChatWorkerStartupState :one
+SELECT
+    EXISTS (SELECT 1 FROM chats) AS has_chats,
+    EXISTS (SELECT 1 FROM chat_automations) AS has_automations
+`
+
+type GetChatWorkerStartupStateRow struct {
+	HasChats       bool `db:"has_chats" json:"has_chats"`
+	HasAutomations bool `db:"has_automations" json:"has_automations"`
+}
+
+func (q *sqlQuerier) GetChatWorkerStartupState(ctx context.Context) (GetChatWorkerStartupStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getChatWorkerStartupState)
+	var i GetChatWorkerStartupStateRow
+	err := row.Scan(&i.HasChats, &i.HasAutomations)
+	return i, err
 }
 
 const getChats = `-- name: GetChats :many

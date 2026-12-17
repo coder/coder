@@ -2200,6 +2200,14 @@ func (m queryMetricsStore) GetChatWorkerAcquisitionCandidates(ctx context.Contex
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetChatWorkerStartupState(ctx context.Context) (database.GetChatWorkerStartupStateRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatWorkerStartupState(ctx)
+	m.queryLatencies.WithLabelValues("GetChatWorkerStartupState").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatWorkerStartupState").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetChatWorkspaceTTL(ctx context.Context) (string, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatWorkspaceTTL(ctx)
@@ -4549,6 +4557,14 @@ func (m queryMetricsStore) GetWorkspacesForWorkspaceMetrics(ctx context.Context)
 	r0, r1 := m.s.GetWorkspacesForWorkspaceMetrics(ctx)
 	m.queryLatencies.WithLabelValues("GetWorkspacesForWorkspaceMetrics").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspacesForWorkspaceMetrics").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.HasChatAutomationMCPSubscriptions(ctx)
+	m.queryLatencies.WithLabelValues("HasChatAutomationMCPSubscriptions").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasChatAutomationMCPSubscriptions").Inc()
 	return r0, r1
 }
 
