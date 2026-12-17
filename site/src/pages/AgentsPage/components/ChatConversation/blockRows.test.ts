@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { prepareBlockRows } from "./blockRows";
+import { MockChatAttachment } from "#/testHelpers/chatEntities";
+import { type BlockRow, prepareBlockRows } from "./blockRows";
 import type { MergedTool, RenderBlock } from "./types";
 
 const mockExecuteTool: MergedTool = {
@@ -22,16 +23,23 @@ const mockSecondReadFileTool: MergedTool = {
 	...mockReadFileTool,
 	id: "read-2",
 };
-const mockStoredFile: RenderBlock = {
-	type: "file",
-	media_type: "text/plain",
-	name: "A.txt",
+const mockReportFile: RenderBlock = {
+	...MockChatAttachment.file,
+	name: "report.txt",
 	file_id: "report",
 };
-const mockSecondStoredFile: RenderBlock = {
-	...mockStoredFile,
-	name: "B.txt",
-	file_id: "notes",
+const mockInlineFile: RenderBlock = {
+	type: "file",
+	media_type: "text/plain",
+	data: "aGVsbG8=",
+};
+const mockOrdinalKeyShapedTool: MergedTool = {
+	...mockExecuteTool,
+	id: "thinking:0",
+};
+const mockFileKeyShapedTool: MergedTool = {
+	...mockExecuteTool,
+	id: `file:${MockChatAttachment.file.file_id}`,
 };
 const mockThirdReadFileTool: MergedTool = { ...mockReadFileTool, id: "read-3" };
 
@@ -57,24 +65,25 @@ describe("prepareBlockRows", () => {
 		);
 
 		expect(rows).toEqual([
-			{
+			expect.objectContaining({
 				type: "reads",
-				key: "call:read-1",
 				tools: [mockReadFileTool, mockSecondReadFileTool],
-			},
-			{ type: "reads", key: "call:read-3", tools: [mockThirdReadFileTool] },
-			{ type: "tool", key: "call:execute-1", tool: mockExecuteTool },
-			{
+			}),
+			expect.objectContaining({
+				type: "reads",
+				tools: [mockThirdReadFileTool],
+			}),
+			expect.objectContaining({ type: "tool", tool: mockExecuteTool }),
+			expect.objectContaining({
 				type: "tool",
-				key: "call:unresolved",
 				tool: {
 					id: "unresolved",
 					name: "Tool",
 					status: "running",
 					isError: false,
 				},
-			},
-			{ type: "tool", key: "call:blockless", tool: mockBlocklessTool },
+			}),
+			expect.objectContaining({ type: "tool", tool: mockBlocklessTool }),
 		]);
 	});
 
@@ -82,22 +91,19 @@ describe("prepareBlockRows", () => {
 		const keyOf = (file: RenderBlock) =>
 			prepareBlockRows([file], [], { isStreaming: true })[0].key;
 
-		expect(keyOf(mockStoredFile)).not.toBe(keyOf(mockSecondStoredFile));
+		expect(keyOf(MockChatAttachment.file)).not.toBe(keyOf(mockReportFile));
 	});
 
 	it("keeps a call ID shaped like another row's key unique", () => {
 		const keys = prepareBlockRows(
 			[
 				{ type: "thinking", text: "plan" },
-				{ type: "tool", id: "thinking:0" },
-				{ type: "file", media_type: "text/plain", data: "aGVsbG8=" },
-				{ type: "tool", id: "file:report" },
-				mockStoredFile,
+				{ type: "tool", id: mockOrdinalKeyShapedTool.id },
+				mockInlineFile,
+				{ type: "tool", id: mockFileKeyShapedTool.id },
+				MockChatAttachment.file,
 			],
-			[
-				{ ...mockExecuteTool, id: "thinking:0" },
-				{ ...mockExecuteTool, id: "file:report" },
-			],
+			[mockOrdinalKeyShapedTool, mockFileKeyShapedTool],
 			{ isStreaming: false },
 		).map((row) => row.key);
 
@@ -159,7 +165,7 @@ describe("prepareBlockRows", () => {
 			],
 			{ tools: [], isStreaming: true },
 			{ tools: [], isStreaming: false },
-			["call:execute-1"],
+			["execute-1"],
 		],
 		[
 			"a tool resolves as a read that joins a group",
@@ -171,16 +177,23 @@ describe("prepareBlockRows", () => {
 			],
 			{ tools: [mockReadFileTool], isStreaming: true },
 			{ tools: [mockReadFileTool, mockSecondReadFileTool], isStreaming: true },
-			["call:read-2"],
+			["read-2"],
 		],
-	])("keeps unique row keys when %s", (_, blocks, before, after, dropped) => {
-		const keys = ({ tools, isStreaming }: Snapshot) =>
-			prepareBlockRows(blocks, tools, { isStreaming }).map((row) => row.key);
+	])(
+		"keeps unique row keys when %s",
+		(_, blocks, before, after, droppedCallIDs) => {
+			const rows = ({ tools, isStreaming }: Snapshot) =>
+				prepareBlockRows(blocks, tools, { isStreaming });
+			const isDropped = (row: BlockRow) =>
+				row.type === "tool" && droppedCallIDs.includes(row.tool.id);
 
-		const afterKeys = keys(after);
-		expect(afterKeys).toEqual(
-			keys(before).filter((key) => !dropped.includes(key)),
-		);
-		expect(new Set(afterKeys).size).toBe(afterKeys.length);
-	});
+			const afterKeys = rows(after).map((row) => row.key);
+			expect(afterKeys).toEqual(
+				rows(before)
+					.filter((row) => !isDropped(row))
+					.map((row) => row.key),
+			);
+			expect(new Set(afterKeys).size).toBe(afterKeys.length);
+		},
+	);
 });

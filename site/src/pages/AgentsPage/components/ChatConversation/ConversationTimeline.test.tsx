@@ -1465,15 +1465,9 @@ const mockLinkedSpecAndNewerFiles = ["spec-file", "newer-file"].map((id) => ({
 }));
 
 const mockLiveReportFile: ChatFilePart = {
-	type: "file",
-	media_type: "text/plain",
+	...MockChatAttachment.file,
 	name: "report.txt",
 	file_id: "report",
-};
-const mockLiveNotesFile: ChatFilePart = {
-	...mockLiveReportFile,
-	name: "notes.txt",
-	file_id: "notes",
 };
 const mockAttachReportCall: ChatMessagePart = {
 	type: "tool-call",
@@ -1524,12 +1518,15 @@ describe("ConversationTimeline attachment previews", () => {
 				}),
 			],
 			chatStatus: "running",
-			...buildStreamRenderState([mockAttachNotesCall, mockLiveNotesFile]),
+			...buildStreamRenderState([mockAttachNotesCall, MockChatAttachment.file]),
 		});
 		await user.click(screen.getByRole("button", { name: "View notes.txt" }));
 		await screen.findByRole("dialog");
 
-		expect(requestedFileIds).toEqual(["report", "notes"]);
+		expect(requestedFileIds).toEqual([
+			"report",
+			MockChatAttachment.file.file_id,
+		]);
 	});
 
 	it.each([
