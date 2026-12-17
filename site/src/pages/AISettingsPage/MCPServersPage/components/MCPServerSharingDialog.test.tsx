@@ -38,7 +38,7 @@ const mockDialogApi = () => {
 	return { getMembers, getGroups, getACL, available, updateACL };
 };
 
-const ReopenableSharingDialog: React.FC = () => {
+const SharingDialogWithOpenToggle: React.FC = () => {
 	const [open, setOpen] = useState(true);
 	return (
 		<>
@@ -117,7 +117,7 @@ describe("MCPServerSharingDialog", () => {
 	it("discards canceled edits and saves against the refreshed ACL without legacy discovery", async () => {
 		const { getACL, getMembers, getGroups, updateACL } = mockDialogApi();
 		const user = userEvent.setup();
-		render(<ReopenableSharingDialog />);
+		render(<SharingDialogWithOpenToggle />);
 
 		await user.click(
 			await screen.findByRole("button", {
