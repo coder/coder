@@ -634,6 +634,7 @@ func TestProvision_Cancel(t *testing.T) {
 	}
 }
 
+//nolint:tparallel,paralleltest // Only the subtests share fake_cancel_hang.sh; keep them serial to avoid text file busy.
 func TestProvision_CancelTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -657,9 +658,7 @@ func TestProvision_CancelTimeout(t *testing.T) {
 			wantError: "killed",
 		},
 	}
-	// Keep the two users of fake_cancel_hang.sh serial to avoid text file busy.
 	for _, tt := range tests {
-		//nolint:paralleltest
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			binPath := filepath.Join(dir, "terraform")
