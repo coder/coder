@@ -1208,6 +1208,25 @@ describe("AgentChatPage", () => {
 		);
 	});
 
+	it("copies a PR link from the overview context menu without opening the panel", async () => {
+		mockChatPageApi(mockPullRequestChat);
+		const user = userEvent.setup();
+		const writeText = vi.spyOn(navigator.clipboard, "writeText");
+		renderChatPage(mockPullRequestChat);
+		await waitForLoadedChat();
+		await user.click(await findOverviewToggle({ expanded: false }));
+		const card = await screen.findByRole("complementary", { name: "Overview" });
+		await user.pointer({
+			keys: "[MouseRight]",
+			target: within(card).getByRole("button", { name: /#123/ }),
+		});
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Copy link" }),
+		);
+		expect(writeText).toHaveBeenCalledExactlyOnceWith(MockChatDiffStatus.url);
+		screen.getByRole("button", { name: "Toggle panel", expanded: false });
+	});
+
 	it("leaves a pull request row the Git panel cannot select as text", async () => {
 		const mockLegacyRef = {
 			...MockChatDiffStatus,
