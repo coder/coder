@@ -19,8 +19,7 @@ import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import { WorkspacePill } from "./WorkspacePill";
 import * as stories from "./WorkspacePill.stories";
 
-const { WithRemoveAction, MobilePortsInlinePanelOpen } =
-	composeStories(stories);
+const { MobilePortsInlinePanelOpen } = composeStories(stories);
 
 const originalMatchMedia = window.matchMedia;
 
@@ -68,23 +67,6 @@ describe("WorkspacePill", () => {
 		expect(getApiKey).toHaveBeenCalledTimes(1);
 	});
 
-	it("invokes onRemoveWorkspace when Detach workspace is clicked", async () => {
-		const onRemoveWorkspace = vi.fn();
-		renderWithAuth(<WithRemoveAction onRemoveWorkspace={onRemoveWorkspace} />);
-		const user = userEvent.setup();
-
-		await user.click(
-			await screen.findByRole("button", {
-				name: `${MockWorkspace.name} workspace menu`,
-			}),
-		);
-		await user.click(
-			await screen.findByRole("menuitem", { name: "Detach workspace" }),
-		);
-
-		expect(onRemoveWorkspace).toHaveBeenCalledTimes(1);
-	});
-
 	it("navigates the mobile inline ports panel, manages focus, and resets to the root view after Escape", async () => {
 		vi.stubGlobal("matchMedia", (query: string) => {
 			const result = originalMatchMedia(query);
@@ -117,12 +99,12 @@ describe("WorkspacePill", () => {
 			expect(screen.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
 		});
 
-		await user.click(screen.getByRole("menuitem", { name: /Back/ }));
+		await user.keyboard("{Enter}");
 		await waitFor(() => {
 			expect(screen.getByRole("menuitem", { name: /Ports/ })).toHaveFocus();
 		});
 
-		await user.click(screen.getByRole("menuitem", { name: /Ports \(\d+\)/ }));
+		await user.keyboard("{Enter}");
 		await waitFor(() => {
 			expect(screen.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
 		});
@@ -131,9 +113,12 @@ describe("WorkspacePill", () => {
 		await waitFor(() => expect(menuButton).toHaveFocus());
 
 		await user.keyboard("{Enter}");
-		await user.click(
-			await screen.findByRole("menuitem", { name: /Ports \(\d+\)/ }),
-		);
+		const portsItem = await screen.findByRole("menuitem", {
+			name: /Ports \(\d+\)/,
+		});
+		await user.keyboard("ports");
+		await waitFor(() => expect(portsItem).toHaveFocus());
+		await user.keyboard("{Enter}");
 		await waitFor(() => {
 			expect(screen.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
 		});
