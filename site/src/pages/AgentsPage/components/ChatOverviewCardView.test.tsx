@@ -225,9 +225,13 @@ describe("ChatOverviewCardView", () => {
 		expect(onOpenTarget).not.toHaveBeenCalled();
 	});
 
-	it.each(["Meta", "Control"])(
-		"opens the pull request on %s-click",
-		async (key) => {
+	it.each([
+		{ platform: "MacIntel", key: "Meta" },
+		{ platform: "Linux x86_64", key: "Control" },
+	])(
+		"opens the pull request on $key-click on $platform",
+		async ({ platform, key }) => {
+			vi.stubGlobal("navigator", { ...navigator, platform });
 			const user = userEvent.setup();
 			const open = vi.spyOn(window, "open").mockReturnValue(null);
 			const { onOpenTarget } = renderCard();
@@ -248,6 +252,34 @@ describe("ChatOverviewCardView", () => {
 			expect(onOpenTarget).not.toHaveBeenCalled();
 		},
 	);
+
+	it("leaves Control-click on macOS to the context menu", async () => {
+		vi.stubGlobal("navigator", { ...navigator, platform: "MacIntel" });
+		const user = userEvent.setup();
+		const open = vi.spyOn(window, "open").mockReturnValue(null);
+		renderCard();
+		await user.keyboard("{Control>}");
+		await user.pointer({
+			keys: "[MouseLeft>]",
+			target: screen.getByRole("button", { name: /#123 Queue jobs/ }),
+		});
+		expect(open).not.toHaveBeenCalled();
+	});
+
+	it("opens the pull request on Control+Space", async () => {
+		vi.stubGlobal("navigator", { ...navigator, platform: "Linux x86_64" });
+		const user = userEvent.setup();
+		const open = vi.spyOn(window, "open").mockReturnValue(null);
+		const { onOpenTarget } = renderCard();
+		screen.getByRole("button", { name: /#123 Queue jobs/ }).focus();
+		await user.keyboard("{Control>}[Space]{/Control}");
+		expect(open).toHaveBeenCalledExactlyOnceWith(
+			MockChatDiffStatus.url,
+			"_blank",
+			"noopener,noreferrer",
+		);
+		expect(onOpenTarget).not.toHaveBeenCalled();
+	});
 
 	it("opens the repository's changes from its row", async () => {
 		const user = userEvent.setup();
