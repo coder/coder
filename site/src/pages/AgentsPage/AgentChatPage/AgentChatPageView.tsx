@@ -157,7 +157,10 @@ type AgentChatPageViewProps = {
 	};
 
 	// Chat action handlers.
-	handleInterrupt: () => void;
+	turnActions: Pick<
+		React.ComponentProps<typeof ChatPageInput>,
+		"onInterrupt" | "compaction"
+	>;
 	handleDeleteQueuedMessage: (id: number) => Promise<void>;
 	handlePromoteQueuedMessage: (id: number) => Promise<void>;
 	handleEditQueuedMessage: (id: number) => void;
@@ -220,7 +223,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	debugLoggingEnabled,
 	openPreviewEnabled,
 	gitWatcher,
-	handleInterrupt,
+	turnActions,
 	handleDeleteQueuedMessage,
 	handlePromoteQueuedMessage,
 	handleEditQueuedMessage,
@@ -804,10 +807,10 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									onEndQueuedMessageEdit={
 										isOtherUserReadOnly ? undefined : handleEndQueuedMessageEdit
 									}
-									onInterrupt={handleInterrupt}
+									{...turnActions}
 									isInputDisabled={isInputDisabled}
 									isReadOnly={isOtherUserReadOnly}
-									isSendPending={isSubmissionPending}
+									isSubmissionPending={isSubmissionPending}
 									isInterruptPending={isInterruptPending}
 									hasModelOptions={hasModelOptions}
 									canConfigureAgentSetup={canConfigureAgentSetup}
