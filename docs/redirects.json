@@ -29,7 +29,7 @@
   },
   {
     "source": "workspaces/personalization",
-    "destination": "workspaces/workspace-dotfiles"
+    "destination": "workspaces/personalize/workspace-dotfiles"
   },
   {
     "source": "contributing",
@@ -273,15 +273,15 @@
   },
   {
     "source": "ides/fleet",
-    "destination": "workspaces/workspace-access/jetbrains"
+    "destination": "workspaces/workspace-access/ides/jetbrains"
   },
   {
     "source": "ides/gateway",
-    "destination": "workspaces/workspace-access/jetbrains#jetbrains-gateway"
+    "destination": "workspaces/workspace-access/ides/jetbrains#jetbrains-gateway"
   },
   {
     "source": "ides/emacs-tramp",
-    "destination": "workspaces/workspace-access/emacs-tramp"
+    "destination": "workspaces/workspace-access/ides/emacs-tramp"
   },
   {
     "source": "ides/remote-desktops",
@@ -289,7 +289,7 @@
   },
   {
     "source": "ides/vscode-extensions",
-    "destination": "workspaces/workspace-access/vscode#vs-code-extensions"
+    "destination": "workspaces/workspace-access/ides/vscode-based/vscode#vs-code-extensions"
   },
   {
     "source": "networking/*",
@@ -297,7 +297,7 @@
   },
   {
     "source": "dotfiles",
-    "destination": "workspaces/workspace-dotfiles"
+    "destination": "workspaces/personalize/workspace-dotfiles"
   },
   {
     "source": "secrets",
@@ -537,11 +537,11 @@
   },
   {
     "source": "user-guides/workspace-access/windsurf",
-    "destination": "workspaces/workspace-access/devin-desktop"
+    "destination": "workspaces/workspace-access/ides/vscode-based/devin-desktop"
   },
   {
     "source": "user-guides/workspace-access/jetbrains/fleet",
-    "destination": "workspaces/workspace-access/jetbrains"
+    "destination": "workspaces/workspace-access/ides/jetbrains"
   },
   {
     "source": "ai-coder/ai-gateway/clients/mux",
@@ -1628,6 +1628,110 @@
   {
     "source": "about",
     "destination": "/"
+  },
+  {
+    "source": "workspaces/workspace-scheduling",
+    "destination": "workspaces/workspace-management/workspace-scheduling"
+  },
+  {
+    "source": "user-guides/workspace-scheduling",
+    "destination": "workspaces/workspace-management/workspace-scheduling"
+  },
+  {
+    "source": "workspaces/workspace-access/vscode",
+    "destination": "workspaces/workspace-access/ides/vscode-based/vscode"
+  },
+  {
+    "source": "user-guides/workspace-access/vscode",
+    "destination": "workspaces/workspace-access/ides/vscode-based/vscode"
+  },
+  {
+    "source": "workspaces/workspace-access/cursor",
+    "destination": "workspaces/workspace-access/ides/vscode-based/cursor"
+  },
+  {
+    "source": "user-guides/workspace-access/cursor",
+    "destination": "workspaces/workspace-access/ides/vscode-based/cursor"
+  },
+  {
+    "source": "workspaces/workspace-access/devin-desktop",
+    "destination": "workspaces/workspace-access/ides/vscode-based/devin-desktop"
+  },
+  {
+    "source": "user-guides/workspace-access/devin-desktop",
+    "destination": "workspaces/workspace-access/ides/vscode-based/devin-desktop"
+  },
+  {
+    "source": "workspaces/workspace-access/antigravity",
+    "destination": "workspaces/workspace-access/ides/vscode-based/antigravity"
+  },
+  {
+    "source": "user-guides/workspace-access/antigravity",
+    "destination": "workspaces/workspace-access/ides/vscode-based/antigravity"
+  },
+  {
+    "source": "workspaces/workspace-access/web-ides",
+    "destination": "workspaces/workspace-access/ides/web-ides"
+  },
+  {
+    "source": "user-guides/workspace-access/web-ides",
+    "destination": "workspaces/workspace-access/ides/web-ides"
+  },
+  {
+    "source": "workspaces/workspace-access/code-server",
+    "destination": "workspaces/workspace-access/ides/web-ides/code-server"
+  },
+  {
+    "source": "user-guides/workspace-access/code-server",
+    "destination": "workspaces/workspace-access/ides/web-ides/code-server"
+  },
+  {
+    "source": "workspaces/workspace-access/jetbrains/*",
+    "destination": "workspaces/workspace-access/ides/jetbrains/*"
+  },
+  {
+    "source": "user-guides/workspace-access/jetbrains/*",
+    "destination": "workspaces/workspace-access/ides/jetbrains/*"
+  },
+  {
+    "source": "workspaces/workspace-access/zed",
+    "destination": "workspaces/workspace-access/ides/zed"
+  },
+  {
+    "source": "user-guides/workspace-access/zed",
+    "destination": "workspaces/workspace-access/ides/zed"
+  },
+  {
+    "source": "workspaces/workspace-access/emacs-tramp",
+    "destination": "workspaces/workspace-access/ides/emacs-tramp"
+  },
+  {
+    "source": "user-guides/workspace-access/emacs-tramp",
+    "destination": "workspaces/workspace-access/ides/emacs-tramp"
+  },
+  {
+    "source": "workspaces/workspace-dotfiles",
+    "destination": "workspaces/personalize/workspace-dotfiles"
+  },
+  {
+    "source": "user-guides/workspace-dotfiles",
+    "destination": "workspaces/personalize/workspace-dotfiles"
+  },
+  {
+    "source": "workspaces/user-secrets",
+    "destination": "workspaces/personalize/user-secrets"
+  },
+  {
+    "source": "user-guides/user-secrets",
+    "destination": "workspaces/personalize/user-secrets"
+  },
+  {
+    "source": "workspaces/workspace-access/claude-code-subscription",
+    "destination": "workspaces/cli-tools/claude-code"
+  },
+  {
+    "source": "user-guides/workspace-access/claude-code-subscription",
+    "destination": "workspaces/cli-tools/claude-code"
   },
   {
     "source": "user-guides",

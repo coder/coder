@@ -88,7 +88,7 @@ You can use:
 
   - [JetBrains Gateway](https://www.jetbrains.com/remote-development/gateway/)
   - [VS Code Remote](https://code.visualstudio.com/docs/remote/ssh-tutorial)
-  - [Emacs](./workspaces/workspace-access/emacs-tramp.md)
+  - [Emacs](./workspaces/workspace-access/ides/emacs-tramp.md)
 
 - A file sync such as [Mutagen](https://mutagen.io/)
 

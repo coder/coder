@@ -5,7 +5,7 @@ description: Access your Coder workspace in the browser with code-server, the VS
 
 [code-server](https://github.com/coder/code-server) is the Coder-supported way to run VS Code in the web browser.
 
-![code-server in a workspace](../../images/code-server-ide.png)
+![code-server in a workspace](../../../../images/code-server-ide.png)
 
 ## Differences between code-server and VS Code Web
 

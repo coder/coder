@@ -26,7 +26,7 @@ Devin Desktop can connect to your Coder workspaces via SSH:
 
 ## Install the Coder extension
 
-![Coder extension in Devin Desktop](../../images/user-guides/ides/windsurf-coder-extension.png)
+![Coder extension in Devin Desktop](../../../../images/user-guides/ides/windsurf-coder-extension.png)
 
 1. You can install the Coder extension through the Marketplace built in to Devin Desktop or manually.
 

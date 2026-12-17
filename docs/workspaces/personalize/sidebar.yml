@@ -1,0 +1,7 @@
+title: Personalize your workspace
+path: ../personalize.md
+children:
+  - title: Dotfiles
+    path: ./workspace-dotfiles.md
+  - title: User secrets
+    path: ./user-secrets.md

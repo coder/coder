@@ -161,7 +161,7 @@ Coder resolves each of the following from the workspace owner, not from the user
 | Commit author and committer | The `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables, if the template sets them from `data.coder_workspace_owner.me` at build time                        | Commits are attributed to the owner                                      |
 | Git over SSH                | The owner's [Coder Git SSH key](../admin/external-auth.md#ssh-authentication), which `coder gitssh` injects through `GIT_SSH_COMMAND`                               | Pushes and pulls authenticate as the owner                               |
 | Git over HTTPS              | The owner's [external auth](../admin/external-auth.md#oauth-external-auth) token, which Coder supplies through `GIT_ASKPASS` and `coder external-auth access-token` | Git, and any tool that uses the token, acts with the owner's permissions |
-| User secrets                | The owner's [user secrets](./user-secrets.md)                                                                                                                       | Shared users can read the owner's injected secret values                 |
+| User secrets                | The owner's [user secrets](./personalize/user-secrets.md)                                                                                                                       | Shared users can read the owner's injected secret values                 |
 
 ### Security implications
 

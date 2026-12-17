@@ -1,0 +1,5 @@
+title: Manage workspaces
+path: ../workspace-management.md
+children:
+  - title: Workspace schedules
+    path: ./workspace-scheduling.md

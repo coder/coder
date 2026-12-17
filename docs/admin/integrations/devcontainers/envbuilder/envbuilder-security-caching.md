@@ -54,4 +54,4 @@ You might also wish to consult a [documented example usage of the `envbuilder_ca
 ## Next steps
 
 - [Envbuilder releases and known issues](./envbuilder-releases-known-issues.md)
-- [Dotfiles](../../../../workspaces/workspace-dotfiles.md)
+- [Dotfiles](../../../../workspaces/personalize/workspace-dotfiles.md)

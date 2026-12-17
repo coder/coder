@@ -17,7 +17,7 @@ You can read more on dotfiles best practices [here](https://dotfiles.github.io).
 
 Templates can prompt users for their dotfiles repo URL, which will personalize your workspace automatically.
 
-![Dotfiles in workspace creation](../images/user-guides/dotfiles-module.png)
+![Dotfiles in workspace creation](../../images/user-guides/dotfiles-module.png)
 
 > [!NOTE]
 > Template admins: this can be enabled quite easily with a our [dotfiles module](https://registry.coder.com/modules/dotfiles) using just a few lines in the template.
@@ -35,7 +35,7 @@ sudo apt update
 sudo apt install -y neovim fish cargo
 ```
 
-The script can read the [environment variables the agent sets](../templates/extending-templates/environment-variables.md#variables-the-agent-sets) to adapt to the workspace it runs in.
+The script can read the [environment variables the agent sets](../../templates/extending-templates/environment-variables.md#variables-the-agent-sets) to adapt to the workspace it runs in.
 For example, this script installs the Go language server only in workspaces created from the `go` template, which provides the Go toolchain:
 
 ```sh
@@ -94,7 +94,7 @@ git push
 
 If your dotfiles repo has none of the setup scripts in this section, Coder symlinks files from the repo into your home directory instead.
 Coder symlinks each file and directory at the root of the repo with a name that starts with `.`, except `.git*` entries other than `.gitconfig`.
-To symlink into a different directory, use the [`--symlink-dir`](../reference/cli/dotfiles.md#--symlink-dir) flag.
+To symlink into a different directory, use the [`--symlink-dir`](../../reference/cli/dotfiles.md#--symlink-dir) flag.
 
 If your home directory already has a non-empty directory with one of those names, such as `~/.config`, the dotfiles setup fails before it creates any symlinks or backs up any files.
 Coder doesn't symlink anything when it finds a setup script, so use a setup script that installs all of your dotfiles, including directories like `.config`.

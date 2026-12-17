@@ -34,7 +34,7 @@ Secret values are omitted from CLI output and REST API responses after you creat
 ### Storage and encryption
 
 Coder stores user secret values in the database.
-When [database encryption](../admin/security/database-encryption.md) is enabled, Coder encrypts secret values at rest.
+When [database encryption](../../admin/security/database-encryption.md) is enabled, Coder encrypts secret values at rest.
 Otherwise, values are stored in plaintext in the database.
 
 ## How your secrets reach a workspace
@@ -116,7 +116,7 @@ File secrets do not count against the env budget.
 The per-secret cap matches the env aggregate cap because a value larger than the env aggregate could never be injected successfully as an environment variable.
 
 These caps measure stored bytes, which is what Coder writes to the database.
-In deployments with [database encryption](../admin/security/database-encryption.md) enabled, stored bytes exceed the raw value.
+In deployments with [database encryption](../../admin/security/database-encryption.md) enabled, stored bytes exceed the raw value.
 
 ## Manage secrets from the dashboard
 
@@ -215,7 +215,7 @@ coder secret import - --input-format yaml < ./secrets.yaml
 The import is all or nothing and never overwrites existing secrets.
 Keys that are valid environment variable names are injected under the same name.
 Other keys are imported without an environment variable target.
-For details, see [`coder secret import`](../reference/cli/secret/import.md).
+For details, see [`coder secret import`](../../reference/cli/secret/import.md).
 
 ### Create a disabled secret
 
@@ -313,6 +313,6 @@ The file must also be 1&nbsp;MiB or smaller and contain no more than 50 keys.
 Keys that are not valid environment variable names, such as `MY-TOKEN` or the reserved name `PATH`, are imported without an environment variable target.
 They are not injected into workspaces until you add a valid environment variable or file target.
 
-To import secrets programmatically, use the [Secrets API](../reference/api/secrets.md#import-user-secrets-from-a-file).
+To import secrets programmatically, use the [Secrets API](../../reference/api/secrets.md#import-user-secrets-from-a-file).
 
-For full command details, see [`coder secret`](../reference/cli/secret/index.md) and the [Secrets API reference](../reference/api/secrets.md).
+For full command details, see [`coder secret`](../../reference/cli/secret/index.md) and the [Secrets API reference](../../reference/api/secrets.md).

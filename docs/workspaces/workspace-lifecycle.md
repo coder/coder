@@ -1,5 +1,5 @@
 ---
-title: Workspace lifecycle
+title: How workspaces work
 description: A guide to the workspace lifecycle, from creation and status through stopping and deletion.
 icon_path: ./images/icons/circle-dot.svg
 ---
@@ -8,7 +8,7 @@ Workspaces are flexible, reproducible, and isolated units of compute.
 Workspaces are created via Terraform, managed through the Coder control plane, accessed through the Coder agent, then stopped and deleted again by Terraform.
 
 This page covers how workspaces move through this lifecycle.
-To learn about automating workspace schedules for cost control, read the [workspace scheduling docs](./workspace-scheduling.md).
+To learn about automating workspace schedules for cost control, read the [workspace scheduling docs](./workspace-management/workspace-scheduling.md).
 
 ## Workspace ephemerality
 
@@ -58,10 +58,10 @@ Generally, templates define the resources and environment of a workspace.
 The resources that run the agent are described as _computational resources_, while those that don't are called _peripheral resources_.
 A workspace must contain some computational resource to run the Coder agent process.
 
-The provisioned workspace's computational resources start the agent process, which opens connections to your workspace via SSH, the terminal, and IDEs such as [JetBrains](./workspace-access/jetbrains/index.md) or [VSCode](./workspace-access/vscode.md).
+The provisioned workspace's computational resources start the agent process, which opens connections to your workspace via SSH, the terminal, and IDEs such as [JetBrains](./workspace-access/ides/jetbrains/index.md) or [VSCode](./workspace-access/ides/vscode-based/vscode.md).
 
 Once started, the Coder agent is responsible for running your workspace startup scripts.
-These can configure tools, service connections, or personalization with [dotfiles](./workspace-dotfiles.md).
+These can configure tools, service connections, or personalization with [dotfiles](./personalize/workspace-dotfiles.md).
 For complex initialization with multiple dependent scripts, see [Workspace Startup Coordination](../templates/startup-coordination/index.md).
 
 Once these steps have completed, your workspace will now be in the `Running` state.
@@ -72,7 +72,7 @@ You can access it via any of the [supported methods](./index.md), stop it when y
 ## Stop workspaces
 
 Workspaces can be stopped manually by users and admins in the dashboard, CLI, or API.
-Workspaces can be automatically stopped due to template updates or inactivity by [scheduling configuration](./workspace-scheduling.md).
+Workspaces can be automatically stopped due to template updates or inactivity by [scheduling configuration](./workspace-management/workspace-scheduling.md).
 
 Once stopped, a workspace can resume running by starting it manually, or via user connection if automatic start is enabled.
 
@@ -109,7 +109,7 @@ Unhealthy workspaces are usually caused by a misconfiguration in the agent or wo
 
 After a successful build, the dashboard shows a timing breakdown of the workspace startup process.
 The breakdown covers the time taken to provision the workspace's compute and the agent startup steps.
-These include any [`coder_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/script)s such as [dotfiles](./workspace-dotfiles.md) or [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) startups.
+These include any [`coder_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/script)s such as [dotfiles](./personalize/workspace-dotfiles.md) or [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) startups.
 
 ![Workspace build timings UI](../images/admin/templates/troubleshooting/workspace-build-timings-ui.png)
 
@@ -117,4 +117,4 @@ These include any [`coder_script`](https://registry.terraform.io/providers/coder
 
 - [Connecting to your workspace](./index.md)
 - [Creating templates](../templates/index.md)
-- [Workspace scheduling](./workspace-scheduling.md)
+- [Workspace scheduling](./workspace-management/workspace-scheduling.md)

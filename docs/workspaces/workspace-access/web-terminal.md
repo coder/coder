@@ -1,5 +1,5 @@
 ---
-title: Web Terminal
+title: Web terminal
 description: Use the browser-based web terminal to run commands in your workspace without any local setup.
 ---
 

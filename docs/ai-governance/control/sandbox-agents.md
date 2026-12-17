@@ -257,7 +257,7 @@ An AI agent that reads this token can use it to get:
 
 - The workspace owner's Git SSH key.
 - The owner's tokens for each [external auth](../../admin/external-auth.md) provider that the owner has linked.
-- The [user secrets](../../workspaces/user-secrets.md) and [workspace secrets](../../admin/security/secrets.md#workspace-secrets) that Coder injects into the workspace.
+- The [user secrets](../../workspaces/personalize/user-secrets.md) and [workspace secrets](../../admin/security/secrets.md#workspace-secrets) that Coder injects into the workspace.
 
 So the identity that owns the workspace sets the blast radius.
 To limit what an agent can read:

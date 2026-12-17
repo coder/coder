@@ -12,7 +12,7 @@ If the workspace is configured for AI Gateway, Claude Agent and Codex sessions r
 
 ## Prerequisites
 
-- **JetBrains IDE**: 2026.3 or later, connected to a Coder workspace with [JetBrains Toolbox](../../../workspaces/workspace-access/jetbrains/toolbox.md) or [JetBrains Gateway](../../../workspaces/workspace-access/jetbrains/gateway.md), or running locally.
+- **JetBrains IDE**: 2026.3 or later, connected to a Coder workspace with [JetBrains Toolbox](../../../workspaces/workspace-access/ides/jetbrains/toolbox.md) or [JetBrains Gateway](../../../workspaces/workspace-access/ides/jetbrains/gateway.md), or running locally.
 - **Air plugin**: Bundled and enabled by default.
 - **AI Gateway configuration**: Set up as described in [Configure the template](#configure-the-template) or [Use a local IDE](#use-a-local-ide).
 

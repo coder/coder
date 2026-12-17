@@ -1,5 +1,5 @@
 ---
-title: Workspace ports
+title: Ports and port forwarding
 description: Securely access ports and processes running inside your Coder workspace from your local machine.
 ---
 

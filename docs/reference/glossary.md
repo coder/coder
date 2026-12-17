@@ -103,7 +103,7 @@ Refer to [Change management](../templates/managing-templates/change-management.m
 ### code-server
 
 The Coder-maintained build of VS Code that runs in the browser.
-Refer to [code-server](../workspaces/workspace-access/code-server.md).
+Refer to [code-server](../workspaces/workspace-access/ides/web-ides/code-server.md).
 
 ### Coder
 
@@ -136,7 +136,7 @@ Refer to [Coder Desktop](../workspaces/desktop/index.md).
 ### Coder extension for VS Code
 
 The editor extension that connects VS Code, and forks such as Grok Build (formerly Cursor) and Devin Desktop (formerly Windsurf), to workspaces.
-Refer to [VS Code](../workspaces/workspace-access/vscode.md).
+Refer to [VS Code](../workspaces/workspace-access/ides/vscode-based/vscode.md).
 
 ### Coder Validated Architecture
 
@@ -273,7 +273,7 @@ Refer to [Workspace scheduling](../templates/managing-templates/schedule.md).
 ### Dotfiles
 
 Personal shell and editor configuration loaded into a workspace with `coder dotfiles`.
-Refer to [Dotfiles](../workspaces/workspace-dotfiles.md).
+Refer to [Dotfiles](../workspaces/personalize/workspace-dotfiles.md).
 
 ### Dynamic parameters
 
@@ -475,7 +475,7 @@ Refer to [External provisioners](../install/operate/provisioners/index.md).
 
 A daily time, from the user's own schedule or the deployment default, when Coder runs the forced stops that a template's autostop requirement calls for.
 Forced stops run at the start of the user's quiet hours, so that they do not interrupt a developer who is working.
-Refer to [Workspace scheduling](../workspaces/workspace-scheduling.md).
+Refer to [Workspace scheduling](../workspaces/workspace-management/workspace-scheduling.md).
 
 ## R
 
@@ -574,7 +574,7 @@ Refer to [Support bundle](../support/support-bundle.md).
 
 ### Supported editors and IDEs
 
-The editors and IDEs that connect to Coder workspaces, including [VS Code](../workspaces/workspace-access/vscode.md), [code-server](../workspaces/workspace-access/code-server.md), [Grok Build](../workspaces/workspace-access/cursor.md) (formerly Cursor), [Devin Desktop](../workspaces/workspace-access/devin-desktop.md), [Antigravity](../workspaces/workspace-access/antigravity.md), [Claude Desktop](../workspaces/workspace-access/claude-desktop.md), [Zed](../workspaces/workspace-access/zed.md), and JetBrains IDEs through [Gateway](../workspaces/workspace-access/jetbrains/gateway.md) and [Toolbox](../workspaces/workspace-access/jetbrains/toolbox.md).
+The editors and IDEs that connect to Coder workspaces, including [VS Code](../workspaces/workspace-access/ides/vscode-based/vscode.md), [code-server](../workspaces/workspace-access/ides/web-ides/code-server.md), [Grok Build](../workspaces/workspace-access/ides/vscode-based/cursor.md) (formerly Cursor), [Devin Desktop](../workspaces/workspace-access/ides/vscode-based/devin-desktop.md), [Antigravity](../workspaces/workspace-access/ides/vscode-based/antigravity.md), [Claude Desktop](../workspaces/workspace-access/claude-desktop.md), [Zed](../workspaces/workspace-access/ides/zed.md), and JetBrains IDEs through [Gateway](../workspaces/workspace-access/ides/jetbrains/gateway.md) and [Toolbox](../workspaces/workspace-access/ides/jetbrains/toolbox.md).
 
 ### Swagger
 
@@ -636,12 +636,12 @@ Not to be confused with [Coder Agents](#coder-agents), the AI product.
 ### Workspace app
 
 An application, IDE, or URL surfaced on the workspace page, declared with the [`coder_app`](#coder_app) resource or enabled through [`display_apps`](#display_apps).
-Refer to [Web IDEs](../workspaces/workspace-access/web-ides.md).
+Refer to [Web IDEs](../workspaces/workspace-access/ides/web-ides.md).
 
 ### Workspace autostart and autostop
 
 Scheduled policies that start a workspace on a set schedule and stop it after a period of inactivity.
-Refer to [Workspace scheduling](../workspaces/workspace-scheduling.md).
+Refer to [Workspace scheduling](../workspaces/workspace-management/workspace-scheduling.md).
 
 ### Workspace process logging
 

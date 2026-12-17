@@ -55,7 +55,7 @@ The sections that follow cover each area in detail.
 | [Dev box definition or image definition](https://learn.microsoft.com/azure/dev-box/concept-dev-box-architecture#image-definitions)                                 | The image, VM size, and disks in a template                                                                                                                                                                                              |
 | [Marketplace image or Azure Compute Gallery image](https://learn.microsoft.com/azure/dev-box/how-to-configure-azure-compute-gallery)                               | The same image, referenced in the template's virtual machine resource                                                                                                                                                                    |
 | [Team customizations](https://learn.microsoft.com/azure/dev-box/concept-what-are-dev-box-customizations)                                                           | [Startup scripts and modules](../../../templates/extending-templates/index.md) in the template, or a prebuilt image                                                                                                                      |
-| [User customizations](https://learn.microsoft.com/azure/dev-box/how-to-configure-user-customizations)                                                              | [Dotfiles](../../../workspaces/workspace-dotfiles.md)                                                                                                                                                                                    |
+| [User customizations](https://learn.microsoft.com/azure/dev-box/how-to-configure-user-customizations)                                                              | [Dotfiles](../../../workspaces/personalize/workspace-dotfiles.md)                                                                                                                                                                                    |
 | [Network connection](https://learn.microsoft.com/azure/dev-box/how-to-configure-network-connections)                                                               | The virtual network and subnet that the template attaches workspaces to                                                                                                                                                                  |
 | [Dev box](https://learn.microsoft.com/azure/dev-box/concept-dev-box-architecture#dev-box)                                                                          | [Workspace](../../../workspaces/workspace-management.md)                                                                                                                                                                                 |
 | Developer portal                                                                                                                                                   | Coder dashboard                                                                                                                                                                                                                          |
@@ -63,11 +63,11 @@ The sections that follow cover each area in detail.
 | [DevCenter Project Admin and Dev Box User roles](https://learn.microsoft.com/azure/dev-box/concept-dev-box-role-based-access-control)                              | [Organization roles](../../../admin/users/groups-roles.md#organization-roles), such as Organization Template Admin, for Project Admin, and [template permissions](../../../templates/template-permissions.md) (Premium) for Dev Box User |
 | [Dev box limits](https://learn.microsoft.com/azure/dev-box/tutorial-dev-box-limits)                                                                                | [Quotas](../../../admin/users/quotas.md) (Premium)                                                                                                                                                                                       |
 | [Autostop schedule](https://learn.microsoft.com/azure/dev-box/how-to-configure-stop-schedule)                                                                      | [Autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) and [quiet hours](../../../templates/managing-templates/schedule.md#user-quiet-hours) (Premium)                                           |
-| [Stop on disconnect](https://learn.microsoft.com/azure/dev-box/how-to-configure-stop-on-disconnect)                                                                | [Activity detection](../../../workspaces/workspace-scheduling.md#activity-detection)                                                                                                                                                     |
+| [Stop on disconnect](https://learn.microsoft.com/azure/dev-box/how-to-configure-stop-on-disconnect)                                                                | [Activity detection](../../../workspaces/workspace-management/workspace-scheduling.md#activity-detection)                                                                                                                                                     |
 | [Hibernation](https://learn.microsoft.com/azure/dev-box/how-to-configure-dev-box-hibernation)                                                                      | No equivalent; a workspace stop keeps only the resources the template persists                                                                                                                                                           |
 | [Auto-delete (preview)](https://learn.microsoft.com/azure/dev-box/how-to-auto-delete-dev-box)                                                                      | [Dormancy threshold and dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-threshold) (Premium)                                                                                                          |
 | Remote Desktop through Windows App or a browser ([connect to a dev box](https://learn.microsoft.com/azure/dev-box/quickstart-create-dev-box#connect-to-a-dev-box)) | [Remote desktops](../../../workspaces/workspace-access/remote-desktops.md) over Remote Desktop Protocol (RDP), from a desktop client or a browser                                                                                        |
-| [Dev tunnels for VS Code](https://learn.microsoft.com/azure/dev-box/how-to-set-up-dev-tunnels)                                                                     | [VS Code](../../../workspaces/workspace-access/vscode.md) and other editors over SSH                                                                                                                                                     |
+| [Dev tunnels for VS Code](https://learn.microsoft.com/azure/dev-box/how-to-set-up-dev-tunnels)                                                                     | [VS Code](../../../workspaces/workspace-access/ides/vscode-based/vscode.md) and other editors over SSH                                                                                                                                                     |
 | Microsoft Entra ID sign-in to the developer portal                                                                                                                 | [OIDC with Microsoft Entra ID](../../../admin/users/oidc-auth/microsoft.md)                                                                                                                                                              |
 | [Intune enrollment](https://learn.microsoft.com/azure/dev-box/concept-dev-box-architecture#microsoft-intune-integration)                                           | No built-in equivalent; refer to [Step 10: Plan for Intune and device policies](#step-10-plan-for-intune-and-device-policies)                                                                                                            |
 
@@ -188,7 +188,7 @@ Coder has no equivalent file, so move each task to the image or to the template:
   This keeps workspace startup fast.
 - **Tasks that run on every start**: add a [`coder_script`](../../../templates/extending-templates/index.md#run-scripts-on-workspace-lifecycle-events) to the template.
   On Windows, the Coder agent runs scripts with PowerShell.
-- **Developer-specific tasks**: ask developers to move their user customizations to a [dotfiles](../../../workspaces/workspace-dotfiles.md) repository.
+- **Developer-specific tasks**: ask developers to move their user customizations to a [dotfiles](../../../workspaces/personalize/workspace-dotfiles.md) repository.
   The [Dotfiles module](https://registry.coder.com/modules/coder/dotfiles) runs a Bash script, so it doesn't run on Windows workspaces.
   On Windows, `coder dotfiles` runs the first of `install.ps1`, `bootstrap.ps1`, or `setup.ps1` that it finds in the repository root or its `script` folder, with PowerShell.
   It clones the repository with Git, so install Git in the image.
@@ -210,7 +210,7 @@ Move other secrets as follows:
 - **Shared secrets**: give the workspace VM a managed identity and read values from Azure Key Vault at startup.
   Do not put secret values in template code or parameters.
   Coder shows parameter values in cleartext to anyone who can view the workspace.
-- **Personal secrets**: ask developers to recreate them as [user secrets](../../../workspaces/user-secrets.md).
+- **Personal secrets**: ask developers to recreate them as [user secrets](../../../workspaces/personalize/user-secrets.md).
 
 Refer to [Secrets](../../../admin/security/secrets.md) for more options.
 
@@ -236,8 +236,8 @@ If your Dev Box pools gave developers standard user accounts, change the templat
 
 Developers who used Dev Box dev tunnels with VS Code can connect to Coder workspaces over SSH instead:
 
-- [VS Code](../../../workspaces/workspace-access/vscode.md), through the Coder extension.
-- [JetBrains IDEs](../../../workspaces/workspace-access/jetbrains/toolbox.md), through JetBrains Toolbox.
+- [VS Code](../../../workspaces/workspace-access/ides/vscode-based/vscode.md), through the Coder extension.
+- [JetBrains IDEs](../../../workspaces/workspace-access/ides/jetbrains/toolbox.md), through JetBrains Toolbox.
 - [Other editors](../../../workspaces/workspace-access/index.md), after developers run `coder config-ssh`.
 
 Developers who run Visual Studio or other desktop tools inside Windows keep using them over RDP.
@@ -251,11 +251,11 @@ Recreate each cost control in your inventory with the matching Coder setting:
   Workspaces then stop at the start of each developer's [quiet hours](../../../templates/managing-templates/schedule.md#user-quiet-hours) (Premium), even if they're in use.
   Set the default quiet hours with `CODER_QUIET_HOURS_DEFAULT_SCHEDULE`, and set `CODER_ALLOW_CUSTOM_QUIET_HOURS=false` so that developers can't change them.
   Unlike a Dev Box schedule, the default quiet hours apply to the whole deployment, not to one template.
-  To stop idle workspaces instead, set a [default autostop](../../../templates/managing-templates/schedule.md#schedule) on the template, and let developers set [autostart and autostop](../../../workspaces/workspace-scheduling.md).
+  To stop idle workspaces instead, set a [default autostop](../../../templates/managing-templates/schedule.md#schedule) on the template, and let developers set [autostart and autostop](../../../workspaces/workspace-management/workspace-scheduling.md).
 - **Stop on disconnect**: Coder extends the autostop deadline by the template's activity bump duration when it detects activity.
   It stops the workspace after the deadline passes with no activity.
   Traffic through the Coder agent counts as activity, including RDP sessions that connect through Coder.
-  Refer to [activity detection](../../../workspaces/workspace-scheduling.md#activity-detection).
+  Refer to [activity detection](../../../workspaces/workspace-management/workspace-scheduling.md#activity-detection).
 - **Hibernation**: Coder has no equivalent.
   Open applications don't survive a workspace stop, and the template decides which disks persist.
 - **Auto-delete**: configure the [dormancy threshold](../../../templates/managing-templates/schedule.md#dormancy-threshold) and [dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-auto-deletion) (Premium).

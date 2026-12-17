@@ -1,0 +1,5 @@
+title: Use CLI tools in your workspace
+path: ../cli-tools.md
+children:
+  - title: Claude Code
+    path: ./claude-code.md

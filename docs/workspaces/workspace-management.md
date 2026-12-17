@@ -171,7 +171,7 @@ To set a workspace's schedule, go to the workspace, then **Settings** > **Schedu
 
 Coder might also stop a workspace automatically if there is a [template update](../templates/managing-templates/index.md#update-templates) available.
 
-Learn more about [workspace lifecycle](./workspace-lifecycle.md) and [scheduling](./workspace-scheduling.md).
+Learn more about [workspace lifecycle](./workspace-lifecycle.md) and [scheduling](./workspace-management/workspace-scheduling.md).
 
 ## Workspace resources
 

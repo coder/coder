@@ -384,7 +384,7 @@ To clone a private repository into your workspace, add GitHub authentication to 
 
    Git doesn't prompt you to sign in, because Coder supplies your GitHub token.
 
-To carry your shell and editor settings into every workspace without editing the template, use [dotfiles](../workspaces/workspace-dotfiles.md).
+To carry your shell and editor settings into every workspace without editing the template, use [dotfiles](../workspaces/personalize/workspace-dotfiles.md).
 
 ### Bring in your team
 

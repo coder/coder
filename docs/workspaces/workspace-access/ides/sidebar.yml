@@ -1,0 +1,10 @@
+title: IDEs
+path: ../ides.md
+children:
+  - folder: vscode-based
+  - folder: web-ides
+  - folder: jetbrains
+  - title: Zed
+    path: ./zed.md
+  - title: Emacs TRAMP
+    path: ./emacs-tramp.md

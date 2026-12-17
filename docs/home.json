@@ -126,15 +126,15 @@
 				},
 				{
 					"title": "VS Code",
-					"href": "/workspaces/workspace-access/vscode"
+					"href": "/workspaces/workspace-access/ides/vscode-based/vscode"
 				},
 				{
 					"title": "JetBrains IDEs",
-					"href": "/workspaces/workspace-access/jetbrains"
+					"href": "/workspaces/workspace-access/ides/jetbrains"
 				},
 				"/workspaces/workspace-access/port-forwarding",
 				"/workspaces/workspace-access/web-terminal",
-				"/workspaces/workspace-access/code-server"
+				"/workspaces/workspace-access/ides/web-ides/code-server"
 			]
 		},
 		{
@@ -163,22 +163,22 @@
 			"items": [
 				{
 					"name": "VS Code",
-					"href": "/workspaces/workspace-access/vscode",
+					"href": "/workspaces/workspace-access/ides/vscode-based/vscode",
 					"logo": "vscode"
 				},
 				{
 					"name": "JetBrains",
-					"href": "/workspaces/workspace-access/jetbrains",
+					"href": "/workspaces/workspace-access/ides/jetbrains",
 					"logo": "jetbrains"
 				},
 				{
 					"name": "Grok Build",
-					"href": "/workspaces/workspace-access/cursor",
+					"href": "/workspaces/workspace-access/ides/vscode-based/cursor",
 					"logo": "cursor"
 				},
 				{
 					"name": "Zed",
-					"href": "/workspaces/workspace-access/zed",
+					"href": "/workspaces/workspace-access/ides/zed",
 					"logo": "zed"
 				},
 				{

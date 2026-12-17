@@ -17,20 +17,20 @@ These instructions use Coder plugin version 0.9.5 or later, which requires JetBr
 1. In the **Providers** window, select the **Coder** provider.
 1. Select **Install** or update an existing installation to version 0.9.5 or later.
 
-![Install the Coder provider in JetBrains Toolbox](../../../images/user-guides/jetbrains/toolbox/install.png)
+![Install the Coder provider in JetBrains Toolbox](../../../../images/user-guides/jetbrains/toolbox/install.png)
 
 ## Connect
 
 1. In the Toolbox App, select **Coder**.
 1. Enter the URL address and select **Sign In**.
-   ![JetBrains Toolbox Coder provider URL](../../../images/user-guides/jetbrains/toolbox/login-url.png)
+   ![JetBrains Toolbox Coder provider URL](../../../../images/user-guides/jetbrains/toolbox/login-url.png)
 1. Authenticate to Coder adding a token for the session and select **Connect**.
 
-   ![JetBrains Toolbox Coder provider token](../../../images/user-guides/jetbrains/toolbox/login-token.png)
+   ![JetBrains Toolbox Coder provider token](../../../../images/user-guides/jetbrains/toolbox/login-token.png)
 
    After the authentication is completed, you are connected to your development environment and can open and work on projects.
 
-   ![JetBrains Toolbox Coder Workspaces](../../../images/user-guides/jetbrains/toolbox/workspaces.png)
+   ![JetBrains Toolbox Coder Workspaces](../../../../images/user-guides/jetbrains/toolbox/workspaces.png)
 
 ## Use URI parameters
 
@@ -63,7 +63,7 @@ To connect to a Coder deployment that uses internal certificates, configure the 
 1. Select the (⋮) next to the username in top right corner.
 1. Select **Settings**.
 1. Add your certificate authority (CA) certificate path in the **CA Path** field.
-   ![JetBrains Toolbox Coder Provider certificate path](../../../images/user-guides/jetbrains/toolbox/certificate.png)
+   ![JetBrains Toolbox Coder Provider certificate path](../../../../images/user-guides/jetbrains/toolbox/certificate.png)
 
 ## Troubleshooting
 
@@ -86,12 +86,12 @@ After sign-in, Coder's main page lists environments, each representing a workspa
 For a workspace diagnostic archive, select **Collect logs** from the environment's action menu on that page or in the individual environment view.
 With Coder plugin version 0.9.5 or later, the archive also includes a nested `coder-support.zip`.
 The bundle contains Coder deployment, workspace, and agent diagnostics, plus local CLI SSH logs when available.
-For the requirements, collection procedure, and archive contents, refer to [Generate from your IDE](../../../support/support-bundle.md#generate-from-your-ide), under **JetBrains Toolbox**.
+For the requirements, collection procedure, and archive contents, refer to [Generate from your IDE](../../../../support/support-bundle.md#generate-from-your-ide), under **JetBrains Toolbox**.
 
 > [!NOTE]
 > The general **Settings** > **About** > **Collect logs and diagnostic data** action does not generate a Coder support bundle.
 
-With Coder plugin version 0.9.4 or earlier, use the log-collection instructions on this page and [generate a Coder support bundle separately with the CLI](../../../support/support-bundle.md#generate-with-the-cli).
+With Coder plugin version 0.9.4 or earlier, use the log-collection instructions on this page and [generate a Coder support bundle separately with the CLI](../../../../support/support-bundle.md#generate-with-the-cli).
 Upgrading Toolbox alone doesn't add bundle collection to those plugin versions.
 
 ## Additional Resources

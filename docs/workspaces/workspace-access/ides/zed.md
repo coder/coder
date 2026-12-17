@@ -28,7 +28,7 @@ Use the Coder CLI to log in and configure SSH, then connect to your workspace wi
 
    Download the Windows installer (`.exe`) or standalone binary (`.zip`) from the [Coder downloads page](https://coder.com/downloads).
 
-   ![Windows setup wizard](../../images/install/windows-installer.png)
+   ![Windows setup wizard](../../../images/install/windows-installer.png)
 
    Alternatively, you can use the [`winget`](https://learn.microsoft.com/en-us/windows/package-manager/winget/#use-winget) package manager to install Coder:
 
@@ -38,7 +38,7 @@ Use the Coder CLI to log in and configure SSH, then connect to your workspace wi
 
    </div>
 
-   For more ways to install the CLI, refer to [Install the CLI](./index.md#install-the-cli).
+   For more ways to install the CLI, refer to [Install the CLI](../index.md#install-the-cli).
 
 1. Log in to your Coder deployment and authenticate when prompted:
 
@@ -60,7 +60,7 @@ Use the Coder CLI to log in and configure SSH, then connect to your workspace wi
 
    Or use Zed's [Remote Development](https://zed.dev/docs/remote-development#setup) to connect to the workspace:
 
-   ![Zed open remote project](../../images/zed/zed-ssh-open-remote.png)
+   ![Zed open remote project](../../../images/zed/zed-ssh-open-remote.png)
 
 > [!NOTE]
 > If you have any suggestions or experience any issues, [create a GitHub issue](https://github.com/coder/coder/issues) or share in the [Coder Discord](https://discord.gg/coder).

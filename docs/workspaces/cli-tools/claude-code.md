@@ -21,7 +21,7 @@ You can authenticate in one of two ways:
   Refer to Anthropic's [authentication documentation](https://code.claude.com/docs/en/authentication#log-in-to-claude-code) for the account types.
 - Claude Code installed in your workspace.
   Your template can install it with the [Claude Code module](https://registry.coder.com/modules/coder/claude-code), or you can [install it yourself](https://code.claude.com/docs/en/setup).
-- A terminal in your workspace, such as [`coder ssh`](./index.md#configure-ssh), the [web terminal](./web-terminal.md), or your IDE's terminal.
+- A terminal in your workspace, such as [`coder ssh`](../workspace-access/index.md#configure-ssh), the [web terminal](../workspace-access/web-terminal.md), or your IDE's terminal.
 
 ## Sign in interactively
 
@@ -80,7 +80,7 @@ If the `localhost` page fails to load after you approve access:
 
 1. Reload the `localhost` page in your browser.
 
-You can also forward the port [over SSH](./port-forwarding.md#ssh) with `ssh -L`.
+You can also forward the port [over SSH](../workspace-access/port-forwarding.md#ssh) with `ssh -L`.
 
 ## Use a long-lived token
 
@@ -115,7 +115,7 @@ A long-lived token lets Claude Code authenticate without a browser, so every wor
    ```
 
 Coder injects the secret into every workspace you own.
-To manage the secret from the CLI instead, refer to [User secrets](../user-secrets.md).
+To manage the secret from the CLI instead, refer to [User secrets](../personalize/user-secrets.md).
 
 ### Set the token in a template
 
@@ -171,7 +171,7 @@ If the key belongs to a disabled or expired organization, requests fail with aut
 1. Start Claude Code and type `/status` to confirm that it uses your subscription.
 
 `unset` affects only the current shell.
-If `ANTHROPIC_API_KEY` returns in new shells, remove it where it's set, such as a [user secret](../user-secrets.md), your [dotfiles](../workspace-dotfiles.md), or the template.
+If `ANTHROPIC_API_KEY` returns in new shells, remove it where it's set, such as a [user secret](../personalize/user-secrets.md), your [dotfiles](../personalize/workspace-dotfiles.md), or the template.
 If your template sets it, ask your template administrator to remove the `anthropic_api_key` input from the Claude Code module.
 
 `ANTHROPIC_AUTH_TOKEN` also overrides your subscription.
@@ -180,6 +180,6 @@ When a template enables [AI Gateway](../../ai-governance/connect/clients/claude-
 ## Learn more
 
 - [Authentication](https://code.claude.com/docs/en/authentication) in the Claude Code documentation
-- [Workspace ports](./port-forwarding.md)
-- [User secrets](../user-secrets.md)
+- [Workspace ports](../workspace-access/port-forwarding.md)
+- [User secrets](../personalize/user-secrets.md)
 - [Claude Code module](https://registry.coder.com/modules/coder/claude-code) in the Coder Registry

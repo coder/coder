@@ -1,5 +1,5 @@
 ---
-title: Access your workspace
+title: Connect to a workspace
 description: Connect to your Coder workspace using SSH, your IDE, a web terminal, remote desktop, and more.
 icon_path: ./images/icons/access.svg
 ---
@@ -151,18 +151,18 @@ Coder supports connecting with the desktop client and VS Code in the browser wit
 
 ![Demo](https://github.com/coder/vscode-coder/raw/main/media/demo.gif?raw=true)
 
-Read more details on [using VS Code in your workspace](./vscode.md).
+Read more details on [using VS Code in your workspace](./ides/vscode-based/vscode.md).
 
 ## Grok Build
 
 [Grok Build](https://grok.com/product/build) (formerly Cursor) is an AI coding app whose desktop app includes an IDE built on VS Code.
 The Grok Build IDE connects using the Coder extension.
 
-Read more about [using Grok Build with your workspace](./cursor.md).
+Read more about [using Grok Build with your workspace](./ides/vscode-based/cursor.md).
 
 ## Devin Desktop
 
-[Devin Desktop](./devin-desktop.md) (formerly Windsurf, formerly Codeium) is Cognition's AI-powered code editor designed for AI-assisted development.
+[Devin Desktop](./ides/vscode-based/devin-desktop.md) (formerly Windsurf, formerly Codeium) is Cognition's AI-powered code editor designed for AI-assisted development.
 Devin Desktop connects using the Coder extension.
 
 ## Antigravity
@@ -170,7 +170,7 @@ Devin Desktop connects using the Coder extension.
 [Antigravity](https://antigravity.google/) is Google's desktop IDE.
 Antigravity connects using the Coder extension.
 
-Read more about [using Antigravity with your workspace](./antigravity.md).
+Read more about [using Antigravity with your workspace](./ides/vscode-based/antigravity.md).
 
 ## Claude Desktop
 
@@ -181,8 +181,8 @@ Read more about [using Claude Desktop with your workspace](./claude-desktop.md).
 
 ## JetBrains IDEs
 
-Coder supports JetBrains IDEs through [JetBrains Toolbox](./jetbrains/toolbox.md).
-[JetBrains Gateway](./jetbrains/gateway.md) is deprecated.
+Coder supports JetBrains IDEs through [JetBrains Toolbox](./ides/jetbrains/toolbox.md).
+[JetBrains Gateway](./ides/jetbrains/gateway.md) is deprecated.
 The following IDEs are supported for remote development:
 
 - IntelliJ IDEA
@@ -193,12 +193,12 @@ The following IDEs are supported for remote development:
 - RubyMine
 - WebStorm
 
-Read [JetBrains IDEs](./jetbrains/index.md) for more information on connecting your JetBrains IDEs.
+Read [JetBrains IDEs](./ides/jetbrains/index.md) for more information on connecting your JetBrains IDEs.
 
 ## code-server
 
 [code-server](https://github.com/coder/code-server) is the Coder-supported way to run VS Code in the web browser.
-Learn more about [what makes code-server different from VS Code web](./code-server.md) or visit the [documentation for code-server](https://coder.com/docs/code-server).
+Learn more about [what makes code-server different from VS Code web](./ides/web-ides/code-server.md) or visit the [documentation for code-server](https://coder.com/docs/code-server).
 
 ![code-server in a workspace](../../images/code-server-ide.png)
 

@@ -1,0 +1,5 @@
+title: Web-based editors
+path: ../web-ides.md
+children:
+  - title: code-server
+    path: ./code-server.md

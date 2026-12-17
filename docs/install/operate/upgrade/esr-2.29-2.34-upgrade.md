@@ -90,7 +90,7 @@ Template and workspace operations received several improvements:
 - [Prebuild](../../../templates/extending-templates/prebuilt-workspaces.md) claiming is more durable and idempotent.
 - Prebuild presets are validated with dynamic parameter validation.
 - [`coder_env`](../../../templates/extending-templates/environment-variables.md) supports `merge_strategy`.
-- [User secrets](../../../workspaces/user-secrets.md) can be created, encrypted, audited, and injected into workspaces.
+- [User secrets](../../../workspaces/personalize/user-secrets.md) can be created, encrypted, audited, and injected into workspaces.
 - The dashboard warns about active prebuilds when duplicating templates.
 
 These changes reduce operational surprises for template authors, but templates that assumed a clean Terraform module download on every build should be tested.

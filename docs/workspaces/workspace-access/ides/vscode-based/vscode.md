@@ -5,7 +5,7 @@ description: Develop in your Coder workspace remotely with VS Code, using the de
 
 You can develop in your Coder workspace remotely with [VS Code](https://code.visualstudio.com/download).
 Coder supports connecting with the desktop client and VS Code in the browser with [code-server](https://github.com/coder/code-server).
-Learn more about how VS Code Web and code-server compare in the [code-server doc](./code-server.md).
+Learn more about how VS Code Web and code-server compare in the [code-server doc](../web-ides/code-server.md).
 
 ## VS Code Desktop
 
@@ -17,7 +17,7 @@ This automatically installs the [Coder Remote](https://github.com/coder/vscode-c
 ![Demo](https://github.com/coder/vscode-coder/raw/main/media/demo.gif?raw=true)
 
 > [!NOTE]
-> The `VS Code Desktop` button can be hidden by enabling [Browser-only connections](../../admin/networking/index.md#browser-only-connections).
+> The `VS Code Desktop` button can be hidden by enabling [Browser-only connections](../../../../admin/networking/index.md#browser-only-connections).
 
 ### Manual Installation
 
@@ -83,12 +83,12 @@ The extension includes commands for collecting diagnostics from VS Code:
   Review other settings before sharing.
   With Coder CLI version 2.36.0 or later and a reachable workspace agent that supports file collection, it also collects remote editor server logs under `agent/workspace_files/`.
   Bundles created with the CLI alone don't include local VS Code diagnostics.
-  Follow the [VS Code support bundle procedure](../../support/support-bundle.md#vs-code) to select a workspace, confirm collection, and save the archive.
+  Follow the [VS Code support bundle procedure](../../../../support/support-bundle.md#vs-code) to select a workspace, confirm collection, and save the archive.
 - **Coder: View Logs** opens SSH proxy logs in VS Code.
 
 Support bundles can contain sensitive diagnostic data.
 Review the generated bundle before sharing it.
-Learn more about [support bundles](../../support/support-bundle.md).
+Learn more about [support bundles](../../../../support/support-bundle.md).
 
 ## Connection timeouts and reconnects
 
@@ -122,7 +122,7 @@ The extension merges SSH options from these sources, from highest to lowest prec
 
 1. The `coder.sshConfig` VS Code setting.
 1. Options passed to `coder config-ssh --ssh-option`.
-1. Deployment-wide options that an administrator sets with [`CODER_SSH_CONFIG_OPTIONS`](../../reference/cli/server/index.md#--ssh-config-options).
+1. Deployment-wide options that an administrator sets with [`CODER_SSH_CONFIG_OPTIONS`](../../../../reference/cli/server/index.md#--ssh-config-options).
 
 ### Reconnection settings
 
@@ -163,7 +163,7 @@ There are multiple ways to add extensions to VS Code Desktop:
 You can manually add an extension while you're working in the Code Web IDE.
 The extensions can be from Coder's public marketplace, Eclipse Open VSX's public marketplace, or the Eclipse Open VSX _local_ marketplace.
 
-![Code Web Extensions](../../images/ides/code-web-extensions.png)
+![Code Web Extensions](../../../../images/ides/code-web-extensions.png)
 
 > [!NOTE]
 > Microsoft does not allow any unofficial VS Code IDE to connect to the extension marketplace.
@@ -176,7 +176,7 @@ You can add extensions to a custom image and install them either through Code We
 
 1. Download the extension(s) from the Microsoft public marketplace.
 
-   ![Code Web Extensions](../../images/ides/copilot.png)
+   ![Code Web Extensions](../../../../images/ides/copilot.png)
 
 1. Add the `vsix` extension files to the same folder as your Dockerfile.
 

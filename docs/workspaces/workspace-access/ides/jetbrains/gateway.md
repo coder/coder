@@ -26,14 +26,14 @@ Gateway can connect to a Coder workspace using Coder's Gateway plugin or through
 
    Select **Connect to Coder** to launch the plugin:
 
-   ![Gateway Connect to Coder](../../../images/gateway/plugin-connect-to-coder.png)
+   ![Gateway Connect to Coder](../../../../images/gateway/plugin-connect-to-coder.png)
 
-1. Enter your Coder deployment's [Access Url](../../../admin/setup/index.md#access-url) and select **Connect**.
+1. Enter your Coder deployment's [Access Url](../../../../admin/setup/index.md#access-url) and select **Connect**.
 
    Gateway opens your Coder deployment's `cli-auth` page with a session token.
    Select the copy button, paste the session token in the Gateway **Session Token** window, then select **OK**:
 
-   ![Gateway Session Token](../../../images/gateway/plugin-session-token.png)
+   ![Gateway Session Token](../../../../images/gateway/plugin-session-token.png)
 
 1. To create a new workspace:
 
@@ -43,15 +43,15 @@ Gateway can connect to a Coder workspace using Coder's Gateway plugin or through
 
 1. When the workspace status is **Running**, select **Select IDE and Project**:
 
-   ![Gateway IDE List](../../../images/gateway/plugin-select-ide.png)
+   ![Gateway IDE List](../../../../images/gateway/plugin-select-ide.png)
 
 1. Select the JetBrains IDE for your project and the project directory then select **Start IDE and connect**:
 
-   ![Gateway Select IDE](../../../images/gateway/plugin-ide-list.png)
+   ![Gateway Select IDE](../../../../images/gateway/plugin-ide-list.png)
 
    Gateway connects using the IDE you selected:
 
-   ![Gateway IDE Opened](../../../images/gateway/gateway-intellij-opened.png)
+   ![Gateway IDE Opened](../../../../images/gateway/gateway-intellij-opened.png)
 
    The JetBrains IDE is remotely installed into `~/.cache/JetBrains/RemoteDev/dist`.
 
@@ -61,7 +61,7 @@ Gateway can connect to a Coder workspace using Coder's Gateway plugin or through
 
 1. In the **Marketplace** tab within Plugins, enter Coder and if a newer plugin release is available, select **Update** then **OK**:
 
-   ![Gateway Settings and Marketplace](../../../images/gateway/plugin-settings-marketplace.png)
+   ![Gateway Settings and Marketplace](../../../../images/gateway/plugin-settings-marketplace.png)
 
 <a id="configuring-the-gateway-plugin-to-use-internal-certificates"></a>
 
@@ -131,21 +131,21 @@ This is in lieu of using Coder's Gateway plugin which automatically performs the
 
 1. [Install Gateway](https://www.jetbrains.com/help/idea/jetbrains-gateway.html).
 
-1. [Configure the `coder` CLI](../index.md#configure-ssh).
+1. [Configure the `coder` CLI](../../index.md#configure-ssh).
 
 1. Open Gateway, make sure **SSH** is selected under **Remote Development**.
 
 1. Select **New Connection**:
 
-   ![Gateway Home](../../../images/gateway/gateway-home.png)
+   ![Gateway Home](../../../../images/gateway/gateway-home.png)
 
 1. In the resulting dialog, select the gear icon to the right of **Connection**:
 
-   ![Gateway New Connection](../../../images/gateway/gateway-new-connection.png)
+   ![Gateway New Connection](../../../../images/gateway/gateway-new-connection.png)
 
 1. Select <kbd>+</kbd> to add a new SSH connection:
 
-   ![Gateway Add Connection](../../../images/gateway/gateway-add-ssh-configuration.png)
+   ![Gateway Add Connection](../../../../images/gateway/gateway-add-ssh-configuration.png)
 
 1. For the Host, enter `<workspace name>.coder`.
    For a workspace with more than one agent, enter `<agent name>.<workspace name>.<owner>.coder` instead.
@@ -162,36 +162,36 @@ This is in lieu of using Coder's Gateway plugin which automatically performs the
    > Gateway discovers hosts by parsing `~/.ssh/config`.
    > If your workspaces don't appear in Gateway's host list, re-run `coder config-ssh --no-wildcard`.
    > This command generates individual `Host` entries for each workspace and its known agents instead of a wildcard block.
-   > For stopped-workspace behavior, refer to [Configure SSH](../index.md#configure-ssh).
+   > For stopped-workspace behavior, refer to [Configure SSH](../../index.md#configure-ssh).
 
 1. Select **Test Connection** to validate these settings.
 
 1. Select **OK**:
 
-   ![Gateway SSH Configuration](../../../images/gateway/gateway-create-ssh-configuration.png)
+   ![Gateway SSH Configuration](../../../../images/gateway/gateway-create-ssh-configuration.png)
 
 1. Select the connection you just added:
 
-   ![Gateway Welcome](../../../images/gateway/gateway-welcome.png)
+   ![Gateway Welcome](../../../../images/gateway/gateway-welcome.png)
 
 1. Select **Check Connection and Continue**:
 
-   ![Gateway Continue](../../../images/gateway/gateway-continue.png)
+   ![Gateway Continue](../../../../images/gateway/gateway-continue.png)
 
 1. Select the JetBrains IDE for your project and the project directory.
 
    SSH into your server to create a directory or check out code if you haven't already.
 
-   ![Gateway Choose IDE](../../../images/gateway/gateway-choose-ide.png)
+   ![Gateway Choose IDE](../../../../images/gateway/gateway-choose-ide.png)
 
    The JetBrains IDE is remotely installed into `~/.cache/JetBrains/RemoteDev/dist`
 
 1. Select **Download and Start IDE** to connect.
 
-   ![Gateway IDE Opened](../../../images/gateway/gateway-intellij-opened.png)
+   ![Gateway IDE Opened](../../../../images/gateway/gateway-intellij-opened.png)
 
 <a id="using-an-existing-jetbrains-installation-in-the-workspace"></a>
 
 ## Use an existing JetBrains installation in the workspace
 
-You can ask your template administrator to [pre-install the JetBrains IDEs backend](../../../templates/extending-templates/jetbrains-preinstall.md) in a template to make JetBrains IDE start faster on first connection.
+You can ask your template administrator to [pre-install the JetBrains IDEs backend](../../../../templates/extending-templates/jetbrains-preinstall.md) in a template to make JetBrains IDE start faster on first connection.
