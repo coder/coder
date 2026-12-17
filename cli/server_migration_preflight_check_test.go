@@ -33,24 +33,6 @@ func TestServerMigrationPreflightCheck(t *testing.T) {
 		require.NoError(t, inv.WithContext(ctx).Run())
 		require.Equal(t, "No pending migrations.\n", stdout.String())
 	})
-
-	t.Run("Dirty", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		connectionURL, err := dbtestutil.Open(t)
-		require.NoError(t, err)
-		sqlDB, err := sql.Open("postgres", connectionURL)
-		require.NoError(t, err)
-		defer sqlDB.Close()
-		_, err = sqlDB.ExecContext(ctx, `UPDATE schema_migrations SET version = 546, dirty = true`)
-		require.NoError(t, err)
-
-		inv, _ := clitest.New(t, "server", "migration-preflight-check", "--postgres-url", connectionURL, "--telemetry=false")
-		var stdout bytes.Buffer
-		inv.Stdout = &stdout
-		require.ErrorIs(t, inv.WithContext(ctx).Run(), cli.ErrSilent)
-		require.Equal(t, "Cannot run preflight check: database schema is dirty at version 546. Contact Coder support.\n", stdout.String())
-	})
 }
 
 func TestServerMigrationPreflightCheckTelemetry(t *testing.T) {
@@ -110,7 +92,10 @@ func TestServerMigrationPreflightCheckTelemetry(t *testing.T) {
 		telemetryURL, _, snapshots := mockTelemetryServer(t)
 
 		inv, _ := clitest.New(t, "server", "migration-preflight-check", "--postgres-url", connectionURL, "--telemetry", "--telemetry-url", telemetryURL.String())
+		var stdout bytes.Buffer
+		inv.Stdout = &stdout
 		require.ErrorIs(t, inv.WithContext(ctx).Run(), cli.ErrSilent)
+		require.Equal(t, "Cannot run preflight check: database schema is dirty at version 546. Contact Coder support.\n", stdout.String())
 		require.Equal(t, &telemetry.Snapshot{
 			DeploymentID: deploymentID,
 			MigrationPreflightChecks: []telemetry.MigrationPreflightCheck{{
