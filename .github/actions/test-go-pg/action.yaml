@@ -214,6 +214,10 @@ runs:
           pwsh -NoProfile -File .github/scripts/test-with-postgres-diagnostics.ps1 \
             -OutputDirectory "${RUNNER_TEMP}/postgres-diagnostics" \
             -DatabasePath "${EMBEDDED_PG_PATH}" -Target "$target"
+        elif [[ ${RUNNER_OS} == Linux && ${RACE_DETECTION} == true ]]; then
+          python3 .github/scripts/linux-cost.py test-race
+        elif [[ ${RUNNER_OS} == Linux && -z ${TEST_PG_SHARDS:-} ]]; then
+          python3 .github/scripts/linux-cost.py test
         elif [[ ${RACE_DETECTION} == true ]]; then
           make test-race
         else
