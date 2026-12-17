@@ -16,7 +16,16 @@ describe("AgentSettingsGeneralPageView", () => {
 	});
 
 	it("toggles the send shortcut preference", async () => {
-		await TogglesSendShortcut.load();
+		let preferences = MockUserPreferenceSettings;
+		vi.spyOn(API, "getUserPreferenceSettings").mockImplementation(
+			async () => preferences,
+		);
+		vi.spyOn(API, "updateUserPreferenceSettings").mockImplementation(
+			async (request) => {
+				preferences = { ...preferences, ...request };
+				return preferences;
+			},
+		);
 
 		const user = userEvent.setup();
 		render(<TogglesSendShortcut />);
