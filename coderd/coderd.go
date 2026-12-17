@@ -43,10 +43,11 @@ import (
 
 	"cdr.dev/slog/v3"
 	agentproto "github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/aibridge"
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/agentapi"
 	"github.com/coder/coder/v2/coderd/agentapi/metadatabatcher"
-	"github.com/coder/coder/v2/coderd/aibridge"
+	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridge/prices"
 	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	"github.com/coder/coder/v2/coderd/aiseats"
@@ -2363,13 +2364,18 @@ type API struct {
 	// through an in-process aibridge transport instead of calling upstream
 	// providers directly. Registered by coderd at startup once aibridged is
 	// wired in-memory.
-	AIBridgeTransportFactory atomic.Pointer[aibridge.TransportFactory]
+	AIBridgeTransportFactory atomic.Pointer[agplaibridge.TransportFactory]
 	// aiGatewayHandler is the in-memory AI Gateway HTTP handler
 	// (no prefix stripping). Set by RegisterInMemoryAIBridgedHTTPHandler,
 	// used by the enterprise /api/v2/aibridge and /api/v2/ai-gateway
-	// routes (license-gated) which apply their own StripPrefix, and by
-	// the in-memory transport (used by chatd, license-exempt).
+	// routes (license-gated) which apply their own StripPrefix. The
+	// in-memory transport (used by chatd, license-exempt) holds the
+	// daemon directly and bypasses aiGatewayInflight.
 	aiGatewayHandler http.Handler
+	// aiGatewayInflight counts the requests in aiGatewayHandler so that
+	// shutdown can wait for them. Nil until
+	// RegisterInMemoryAIBridgedHTTPHandler.
+	aiGatewayInflight *aibridge.InflightGate
 	// AIGatewayServerMetrics records AI budget cost-control metrics. May be nil.
 	AIGatewayServerMetrics *aibridgedserver.Metrics
 
@@ -2459,6 +2465,15 @@ func chatDaemonPublishDiffStatusChangeFunc(chatDaemon *chatd.Server) gitsync.Pub
 		return nil
 	}
 	return chatDaemon.PublishDiffStatusChange
+}
+
+// StopChatAcquisition stops this replica from picking up more chats. Call it
+// when shutdown begins: Close interrupts the chats that the replica runs, and
+// another replica then has to run their current step again.
+func (api *API) StopChatAcquisition() {
+	if api.chatDaemon != nil {
+		api.chatDaemon.StopAcquisition()
+	}
 }
 
 // Close waits for all WebSocket connections to drain before returning.
