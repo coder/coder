@@ -400,8 +400,10 @@ func (p *Server) listSpawnableModelConfigs(
 		callConfig := codersdk.ChatModelCallConfig{}
 		if len(row.ChatModelConfig.Options) > 0 {
 			if err := json.Unmarshal(row.ChatModelConfig.Options, &callConfig); err == nil {
+				providerType := database.AIProviderType(row.Provider)
+				callConfig = chatprovider.MoveReasoningModelOverride(callConfig, providerType, row.ChatModelConfig.Model)
 				efforts := chatprovider.ReasoningEffortsForModel(
-					database.AIProviderType(row.Provider), row.ChatModelConfig.Model, callConfig,
+					providerType, row.ChatModelConfig.Model, callConfig,
 				)
 				if len(efforts.Selectable) > 0 {
 					entry["reasoning_efforts"] = efforts.Selectable

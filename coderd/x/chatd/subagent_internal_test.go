@@ -1757,6 +1757,15 @@ func TestListSubagentModels(t *testing.T) {
 		true,
 		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"},"capabilities":{"reasoning_efforts":["low","high","max"]}}`),
 	)
+	legacyReasoningModel := insertInternalChatModelConfigWithOptions(
+		t,
+		db,
+		org.ID,
+		"openai",
+		"gpt-4o",
+		true,
+		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"},"openai_config":{"reasoning_model":true}}`),
+	)
 	disabledModel := insertInternalChatModelConfig(
 		t, db, org.ID, "list-disabled-"+uuid.NewString(), false,
 	)
@@ -1833,6 +1842,13 @@ func TestListSubagentModels(t *testing.T) {
 		t,
 		[]string{"low", "high"},
 		byID[adminListModel.ID.String()].ReasoningEfforts,
+	)
+	// The capability data says gpt-4o does not reason; the deprecated
+	// openai_config.reasoning_model turns reasoning on.
+	require.Equal(
+		t,
+		[]string{"none", "minimal", "low", "medium", "high"},
+		byID[legacyReasoningModel.ID.String()].ReasoningEfforts,
 	)
 }
 
