@@ -63,6 +63,7 @@ import {
 } from "../components/ChatConversation/chatError";
 import { getWorkspaceAgent } from "../components/ChatConversation/chatHelpers";
 import {
+	type ChatStore,
 	selectChatStatus,
 	selectHasMoreMessages,
 	selectMessagesByID,
@@ -130,6 +131,17 @@ const reportQueuedEditError = async (
 				: getErrorMessage(error, failureMessage),
 		);
 		throw error;
+	}
+};
+
+const requestChatCompaction = async (
+	store: ChatStore,
+	request: () => Promise<unknown>,
+) => {
+	const { clientError } = store.getSnapshot();
+	await store.runPendingAction({ kind: "compact" }, request);
+	if (store.getSnapshot().clientError === clientError) {
+		store.clearClientError();
 	}
 };
 
@@ -303,9 +315,6 @@ const AgentChatPage: React.FC = () => {
 	const { isPending: isInterruptPending, mutateAsync: interrupt } = useMutation(
 		interruptChat(queryClient, agentId),
 	);
-	const { isPending: isCompactPending, mutateAsync: compact } = useMutation(
-		compactChat(queryClient, agentId),
-	);
 	const { isPending: isClearPending, mutateAsync: clearChatContext } =
 		useMutation(clearChat(queryClient, agentId));
 
@@ -405,6 +414,17 @@ const AgentChatPage: React.FC = () => {
 		setChatErrorReason,
 		clearChatErrorReason,
 		aiGatewayDisabled,
+	});
+	const compactRequest = compactChat(queryClient, agentId);
+	const {
+		isPending: isCompactPending,
+		mutate: handleCompact,
+		mutateAsync: compact,
+	} = useMutation({
+		...compactRequest,
+		mutationFn: () => requestChatCompaction(store, compactRequest.mutationFn),
+		onError: (error) =>
+			toast.error(getErrorMessage(error, "Failed to compact chat.")),
 	});
 	const liveChatStatus =
 		useChatSelector(store, selectChatStatus) ?? chat?.status ?? null;
@@ -906,6 +926,7 @@ const AgentChatPage: React.FC = () => {
 					openPreviewEnabled={experiments.includes("open-preview")}
 					gitWatcher={gitWatcher}
 					handleInterrupt={handleInterrupt}
+					handleCompact={handleCompact}
 					handleDeleteQueuedMessage={handleDeleteQueuedMessage}
 					handlePromoteQueuedMessage={handlePromoteQueuedMessage}
 					handleEditQueuedMessage={handleEditQueuedMessage}

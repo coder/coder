@@ -49,9 +49,19 @@ export const LowUsageTrigger: Story = {
 
 export const LowUsage: Story = {
 	...LowUsageTrigger,
+	args: { ...LowUsageTrigger.args, onCompact: fn() },
 	play: async ({ canvasElement }) => {
 		await userEvent.click(within(canvasElement).getByRole("button"));
 	},
+};
+
+export const ActiveTurn: Story = {
+	args: {
+		...CompactTrigger.args,
+		onCompact: fn(),
+		compactDisabledReason: "Wait until the chat is idle.",
+	},
+	play: LowUsage.play,
 };
 
 export const OrganizationCompactionPointUsesReportedLimit: Story = {
@@ -92,8 +102,9 @@ export const OrganizationCompactionPointBeyondReportedLimit: Story = {
 	},
 };
 
-export const ChatModelCompactionDisabled: Story = {
+export const ChatModelAutomaticCompactionDisabled: Story = {
 	args: {
+		onCompact: fn(),
 		usage: {
 			usedTokens: 64_000,
 			contextLimitTokens: 128_000,
@@ -112,8 +123,9 @@ export const ChatModelCompactionDisabled: Story = {
 	},
 };
 
-export const ChatModelCompactionDisabledOrganizationOverrideNotLoaded: Story = {
+export const AutomaticCompactionDisabledOrganizationOverrideNotLoaded: Story = {
 	args: {
+		onCompact: fn(),
 		usage: {
 			usedTokens: 64_000,
 			contextLimitTokens: 128_000,
@@ -318,6 +330,7 @@ export const ACPHarnessesWithoutSourcePath: Story = {
 // A failed skill appears inside its section alongside available skills.
 export const ResourceIssue: Story = {
 	args: {
+		onCompact: fn(),
 		usage: {
 			usedTokens: 12_000,
 			contextLimitTokens: 200_000,

@@ -2,6 +2,7 @@ import isEqual from "lodash/isEqual";
 import { useSyncExternalStore } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { type ChatDetailError, chatDetailErrorsEqual } from "./chatError";
+import { findContextBoundary } from "./chatHelpers";
 import { applyMessagePartToStreamState } from "./streamState";
 import type { ReconnectState, RetryState, StreamState } from "./types";
 
@@ -88,6 +89,7 @@ export const isTurnCompletedChatStatus = (
  * the stream stores its result.
  */
 export type PendingAction =
+	| { kind: "compact" }
 	| {
 			kind: "edit";
 			editedMessageID: number;
@@ -344,6 +346,7 @@ export const createChatStore = (): ChatStore => {
 		storedQueue?: readonly TypesGen.ChatQueuedMessage[],
 	): void => {
 		const newUserContent = countNewUserContent(messages, storedQueue ?? []);
+		const previousHighestID = highestMessageID;
 		recordReceivedIDs(messages, storedQueue ?? []);
 		const endedEdits = state.pendingEntries.filter(
 			({ action }) =>
@@ -357,13 +360,21 @@ export const createChatStore = (): ChatStore => {
 		const endedSends = state.pendingEntries
 			.filter(({ action }) => action.kind === "send")
 			.slice(0, Math.max(0, newUserContent - endedEdits.length));
-		removePending(
-			(entry) =>
+		removePending((entry) => {
+			if (entry.action.kind === "compact") {
+				// A fast compaction can deliver the summary without a status change.
+				return messages.some(
+					(message) =>
+						message.id > previousHighestID && findContextBoundary(message),
+				);
+			}
+			return (
 				endedEdits.includes(entry) ||
 				endedSends.includes(entry) ||
 				(storedQueue !== undefined &&
-					queueHoldsResult(entry.action, storedQueue)),
-		);
+					queueHoldsResult(entry.action, storedQueue))
+			);
+		});
 	};
 
 	const seed = (page: TypesGen.ChatMessagesResponse): void => {
@@ -515,6 +526,10 @@ export const createChatStore = (): ChatStore => {
 		},
 		applyServerChatStatus: (status) => {
 			catchUpDone = true;
+			// A waiting status on reconnect can predate the request.
+			if (status !== "waiting") {
+				removePending(({ action }) => action.kind === "compact");
+			}
 			setState((current) => {
 				const turnError = status === "error" ? current.turnError : null;
 				if (current.chatStatus === status && current.turnError === turnError) {
@@ -787,6 +802,9 @@ const pendingEffect = (
 	runsTurn: boolean,
 	nextRowID: () => number,
 ): Pick<PendingEntry, "message" | "row"> => {
+	if (action.kind === "compact") {
+		return {};
+	}
 	if (action.kind === "edit") {
 		const edited = view.messagesByID.get(action.editedMessageID);
 		return {
@@ -918,6 +936,11 @@ export const selectStreamState = (state: ChatStoreState) =>
 export const selectHasStreamState = (state: ChatStoreState) =>
 	state.view.streamState !== null;
 export const selectChatStatus = (state: ChatStoreState) => state.chatStatus;
+/** Whether the stream has yet to acknowledge a direct send, history edit, or compaction. */
+export const selectHasPendingTurn = (state: ChatStoreState) =>
+	state.pendingEntries.some(
+		({ action, message }) => action.kind === "compact" || message !== undefined,
+	);
 export const selectShownError = (state: ChatStoreState) =>
 	state.clientError ?? state.turnError;
 export const selectQueuedMessages = (state: ChatStoreState) =>

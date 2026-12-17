@@ -492,7 +492,7 @@ describe("compaction triggers", () => {
 		[
 			{ percent: 100, source: "user", organizationOverrideNotLoaded: true },
 			200_000,
-			"Compaction off (organization override not loaded)",
+			"Automatic compaction off (organization override not loaded)",
 		],
 	])("labels %o in a %i-token window", (compaction, contextLimit, expected) => {
 		expect(compactionThresholdLabel(compaction, contextLimit)).toBe(expected);

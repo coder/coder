@@ -6,6 +6,8 @@ import {
 	TriangleAlertIcon,
 	ZapIcon,
 } from "lucide-react";
+import { Popover as PopoverPrimitive } from "radix-ui";
+import { useId } from "react";
 import type {
 	ChatContext,
 	ChatContextResourceKind,
@@ -258,12 +260,55 @@ const ContextHarnessSection: React.FC<{
 	</ContextResourceAccordion>
 );
 
+const ContextCompactionAction: React.FC<{
+	onCompact: () => void;
+	disabledReason?: string;
+}> = ({ onCompact, disabledReason }) => {
+	const reasonId = useId();
+	return (
+		<div className="flex items-center justify-end gap-2 px-4 py-3">
+			{disabledReason && (
+				<span id={reasonId} className="mr-auto text-content-secondary">
+					{disabledReason}
+				</span>
+			)}
+			<PopoverPrimitive.Close asChild>
+				<Button
+					size="xs"
+					variant="outline"
+					aria-disabled={Boolean(disabledReason)}
+					aria-describedby={disabledReason ? reasonId : undefined}
+					onClick={(event) => {
+						if (disabledReason) {
+							// Keep the popover open so the reason stays visible.
+							event.preventDefault();
+							return;
+						}
+						onCompact();
+					}}
+				>
+					Compact now
+				</Button>
+			</PopoverPrimitive.Close>
+		</div>
+	);
+};
+
 export const ContextUsageIndicator: React.FC<{
 	usage: AgentContextUsage;
+	onCompact?: () => void;
+	compactDisabledReason?: string;
 	onRefreshContext?: () => void;
 	onManageServers?: () => void;
 	isRefreshingContext?: boolean;
-}> = ({ usage, onRefreshContext, onManageServers, isRefreshingContext }) => {
+}> = ({
+	usage,
+	onCompact,
+	compactDisabledReason,
+	onRefreshContext,
+	onManageServers,
+	isRefreshingContext,
+}) => {
 	const usedTokens = hasFiniteTokenValue(usage.usedTokens)
 		? usage.usedTokens
 		: undefined;
@@ -709,6 +754,12 @@ export const ContextUsageIndicator: React.FC<{
 							</ContextAlertDescription>
 						</ContextAlert>
 					</div>
+				)}
+				{onCompact && (
+					<ContextCompactionAction
+						onCompact={onCompact}
+						disabledReason={compactDisabledReason}
+					/>
 				)}
 			</PopoverContent>
 		</Popover>

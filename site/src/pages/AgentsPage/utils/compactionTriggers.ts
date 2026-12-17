@@ -277,7 +277,7 @@ export const compactionThresholdLabel = (
 		return `Compacts at ${formatCompactionPercent(percent)}%${notLoadedSuffix}`;
 	}
 	if (compaction.organizationOverrideNotLoaded) {
-		return "Compaction off (organization override not loaded)";
+		return "Automatic compaction off (organization override not loaded)";
 	}
 	return undefined;
 };

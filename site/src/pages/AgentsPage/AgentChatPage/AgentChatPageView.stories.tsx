@@ -195,6 +195,7 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 		openPreviewEnabled: false,
 		gitWatcher: buildGitWatcher(),
 		handleInterrupt: fn(),
+		handleCompact: fn(),
 		handleDeleteQueuedMessage: fn(),
 		handlePromoteQueuedMessage: fn(),
 		handleEditQueuedMessage: fn(),
@@ -1315,6 +1316,15 @@ export const PausedAtQueuedEdit: Story = {
 			queuedMessageUnderEditID={1}
 		/>
 	),
+};
+
+export const ContextUsageWhilePaused: Story = {
+	...PausedAtQueuedEdit,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: /context usage/i }),
+		);
+	},
 };
 
 /** The composer is editing the paused chat's queue head. */

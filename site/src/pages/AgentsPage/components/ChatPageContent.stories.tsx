@@ -118,6 +118,7 @@ const StoryChatPageInput: React.FC<{
 			onDeleteQueuedMessage={fn()}
 			onPromoteQueuedMessage={fn()}
 			onInterrupt={onInterrupt ?? fn()}
+			onCompact={fn()}
 			isInputDisabled={false}
 			isSendPending={false}
 			isInterruptPending={false}
@@ -164,7 +165,7 @@ export const ContextUsageAfterCompaction: Story = {
 		return <StoryChatPageInput store={store} contextLimit={200000} />;
 	},
 	play: async ({ canvasElement }) => {
-		await userEvent.hover(
+		await userEvent.click(
 			within(canvasElement).getByRole("button", { name: /context usage/i }),
 		);
 	},
@@ -598,6 +599,7 @@ const CompactionChatPageInput: React.FC = () => {
 				onDeleteQueuedMessage={fn()}
 				onPromoteQueuedMessage={fn()}
 				onInterrupt={fn()}
+				onCompact={fn()}
 				isInputDisabled={false}
 				isSendPending={false}
 				isInterruptPending={false}

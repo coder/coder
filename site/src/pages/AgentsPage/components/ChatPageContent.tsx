@@ -43,10 +43,15 @@ import {
 } from "./AgentChatInput";
 import { ConversationTimeline } from "./ChatConversation/ConversationTimeline";
 import type { ChatDetailError } from "./ChatConversation/chatError";
-import { getLatestContextUsage } from "./ChatConversation/chatHelpers";
+import {
+	getCompactDisabledReason,
+	getLatestContextUsage,
+} from "./ChatConversation/chatHelpers";
 import {
 	isActiveChatStatus,
 	selectChatStatus,
+	selectHasMoreMessages,
+	selectHasPendingTurn,
 	selectHasStreamState,
 	selectIsAwaitingFirstStreamChunk,
 	selectMessagesByID,
@@ -323,6 +328,7 @@ type ChatPageInputProps = {
 	onEditQueuedMessage?: (id: number) => void;
 	onEndQueuedMessageEdit?: (id: number) => Promise<void>;
 	onInterrupt: () => void;
+	onCompact: () => void;
 	isInputDisabled: boolean;
 	isReadOnly: boolean;
 	isSendPending: boolean;
@@ -381,6 +387,7 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	onEditQueuedMessage,
 	onEndQueuedMessageEdit,
 	onInterrupt,
+	onCompact,
 	isInputDisabled,
 	isReadOnly,
 	isSendPending,
@@ -467,6 +474,8 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 				modelOverridesQuery,
 			);
 	const hasStreamState = useChatSelector(store, selectHasStreamState);
+	const hasMoreMessages = useChatSelector(store, selectHasMoreMessages);
+	const hasPendingTurn = useChatSelector(store, selectHasPendingTurn);
 	// The chat record's status stands in until the stream reports one.
 	const chatStatus = useChatSelector(store, selectChatStatus) ?? chat.status;
 
@@ -856,6 +865,13 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 			onInterrupt={onInterrupt}
 			isInterruptPending={isInterruptPending || chatStatus === "interrupting"}
 			contextUsage={latestContextUsage}
+			onCompact={isInputDisabled || isEditing ? undefined : onCompact}
+			compactDisabledReason={getCompactDisabledReason({
+				chatStatus,
+				isBusy: isSendPending || hasPendingTurn || hasStreamState,
+				messages,
+				hasMoreMessages,
+			})}
 			onRefreshContext={handleRefreshContext}
 			isRefreshingContext={refreshContextMutation.isPending}
 			hasModelOptions={hasModelOptions}

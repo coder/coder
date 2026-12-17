@@ -147,6 +147,7 @@ const renderChatPageInput = (
 				onDeleteQueuedMessage={vi.fn()}
 				onPromoteQueuedMessage={vi.fn()}
 				onInterrupt={vi.fn()}
+				onCompact={vi.fn()}
 				isInputDisabled={false}
 				isSendPending={false}
 				isInterruptPending={false}

@@ -46,17 +46,60 @@ export const extractContextUsageFromMessage = (
 	};
 };
 
+/** Tools that replace earlier messages in the chat's context. */
+export const CONTEXT_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
+	"chat_summarized",
+	"chat_cleared",
+]);
+
+/** Returns the call or result that marks a summary or a cleared context. */
+export const findContextBoundary = (message: TypesGen.ChatMessage) =>
+	message.content?.find(
+		(part) =>
+			(part.type === "tool-call" || part.type === "tool-result") &&
+			part.tool_name !== undefined &&
+			CONTEXT_BOUNDARY_TOOLS.has(part.tool_name),
+	);
+
+/**
+ * An idle chat with neither a reply nor a context boundary in the loaded
+ * messages can still be compacted if older pages might contain a reply.
+ */
+export const getCompactDisabledReason = ({
+	chatStatus,
+	isBusy,
+	messages,
+	hasMoreMessages,
+}: {
+	chatStatus: TypesGen.ChatStatus;
+	isBusy: boolean;
+	messages: readonly TypesGen.ChatMessage[];
+	hasMoreMessages: boolean;
+}): string | undefined => {
+	if (chatStatus === "paused") {
+		return "Finish editing the queued message first.";
+	}
+	if (isBusy || (chatStatus !== "waiting" && chatStatus !== "error")) {
+		return "Wait until the chat is idle.";
+	}
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const message = messages[i];
+		if (findContextBoundary(message)) {
+			return "Nothing to compact yet.";
+		}
+		if (message.role === "assistant") {
+			return undefined;
+		}
+	}
+	return hasMoreMessages ? undefined : "Nothing to compact yet.";
+};
+
 export const getLatestContextUsage = (
 	messages: readonly TypesGen.ChatMessage[],
 	activeContextLimit?: number,
 ): AgentContextUsage | null => {
 	for (const message of messages.toReversed()) {
-		const contextBoundary = message.content?.find(
-			(part) =>
-				(part.type === "tool-call" || part.type === "tool-result") &&
-				(part.tool_name === "chat_summarized" ||
-					part.tool_name === "chat_cleared"),
-		);
+		const contextBoundary = findContextBoundary(message);
 		if (contextBoundary) {
 			if (
 				contextBoundary.type !== "tool-result" ||
