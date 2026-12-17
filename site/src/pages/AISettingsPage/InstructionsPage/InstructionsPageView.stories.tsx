@@ -43,6 +43,8 @@ const baseArgs: InstructionsPageViewProps = {
 	organizationInstructions: null,
 };
 
+const pixelCapture = { pixel: { exclude: false } };
+
 const meta = {
 	title: "pages/AISettingsPage/InstructionsPage/InstructionsPageView",
 	component: InstructionsPageView,
@@ -80,6 +82,7 @@ export const AdminWithDefaultToggleOff: Story = {
 };
 
 export const InvisibleUnicodeWarningSystemPrompt: Story = {
+	parameters: pixelCapture,
 	args: {
 		systemPromptData: {
 			system_prompt:
@@ -176,7 +179,8 @@ export const SavesPlanModeInstructions: Story = {
 	},
 };
 
-export const SystemPromptSaveErrorThenCancel: Story = {
+export const SystemPromptSaveError: Story = {
+	parameters: pixelCapture,
 	args: {
 		systemPromptData: {
 			system_prompt: "Baseline system prompt.",
@@ -270,9 +274,6 @@ const organizationInstructionsArgs = {
 		/>
 	),
 } satisfies Partial<InstructionsPageViewProps>;
-
-// These stories have no play function, so Pixel can capture them.
-const pixelCapture = { pixel: { exclude: false } };
 
 export const WithOrganizationInstructions: Story = {
 	args: organizationInstructionsArgs,
