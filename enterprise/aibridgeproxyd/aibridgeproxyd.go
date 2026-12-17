@@ -32,6 +32,7 @@ import (
 	"cdr.dev/slog/v3"
 	aibridgeconfig "github.com/coder/coder/v2/aibridge/config"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
+	"github.com/coder/coder/v2/coderd/util/xurl"
 )
 
 // Known AI provider hosts.
@@ -989,6 +990,26 @@ func (t *requestContext) matchesAuthority(req *http.Request) bool {
 	return req.Host == "" || urlAuthority(&url.URL{Host: req.Host, Scheme: req.URL.Scheme}) == t.ConnectAuthority
 }
 
+// gatewayURLForProviderRequest returns the AI Gateway target or nil if the
+// resolved path leaves the provider route or is unsafe to forward.
+func gatewayURLForProviderRequest(gatewayURL url.URL, provider string, requestURL *url.URL) *url.URL {
+	if gatewayURL.Path == "" {
+		gatewayURL.Path = "/"
+	}
+	root := gatewayURL.JoinPath(url.PathEscape(provider))
+	target := root.JoinPath(requestURL.EscapedPath())
+	rootPath, targetPath := root.EscapedPath(), target.EscapedPath()
+	if targetPath != rootPath && !strings.HasPrefix(targetPath, rootPath+"/") {
+		return nil
+	}
+	if xurl.ContainsEncodedPath(target) {
+		return nil
+	}
+	target.RawQuery = requestURL.RawQuery
+	target.ForceQuery = requestURL.ForceQuery
+	return target
+}
+
 // handleRequest intercepts HTTP requests after MITM decryption.
 //   - Requests to known AI providers are rewritten to point at aibridged.
 //     In centralized mode the Coder token is already in the
@@ -1037,7 +1058,6 @@ func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.
 	// Give this request its own context so later requests on the same tunnel
 	// don't inherit its request ID or dumper.
 	reqCtx := *tunnelCtx
-	ctx.UserData = &reqCtx
 	reqCtx.RequestID = uuid.New()
 
 	logger := s.logger.With(
@@ -1062,23 +1082,18 @@ func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.
 		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusInternalServerError, "Proxy misconfigured")
 	}
 
-	gatewayTargetURL, err := url.JoinPath(s.gatewayURL.String(), reqCtx.Provider, originalPath)
-	if err != nil {
-		logger.Error(s.ctx, "failed to build AI Gateway target URL", slog.Error(err))
-		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusInternalServerError, "Failed to build AI Gateway URL")
+	targetURL := gatewayURLForProviderRequest(*s.gatewayURL, reqCtx.Provider, req.URL)
+	if targetURL == nil {
+		logger.Warn(s.ctx, "rejecting request outside the AI Gateway provider route")
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusForbidden, "Provider destination not allowed")
 	}
 
-	parsedGatewayTargetURL, err := url.Parse(gatewayTargetURL)
-	if err != nil {
-		logger.Error(s.ctx, "failed to parse AI Gateway target URL", slog.Error(err))
-		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusInternalServerError, "Failed to parse AI Gateway URL")
-	}
-
-	// Preserve query parameters from the original request.
 	// Both URL and Host must be set for the request to be properly routed.
-	parsedGatewayTargetURL.RawQuery = req.URL.RawQuery
-	req.URL = parsedGatewayTargetURL
-	req.Host = parsedGatewayTargetURL.Host
+	req.URL = targetURL
+	req.Host = targetURL.Host
+
+	// Only forwarded requests should count toward AI Gateway response metrics.
+	ctx.UserData = &reqCtx
 
 	// Prepare Coder authentication for centralized and BYOK requests.
 	prepareAIGatewayAuth(req.Header, reqCtx.CoderToken, liveProvider.providerType)
@@ -1087,7 +1102,7 @@ func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.
 	req.Header.Set(agplaibridge.HeaderCoderRequestID, reqCtx.RequestID.String())
 
 	logger.Info(s.ctx, "routing MITM request to AI Gateway",
-		slog.F("gateway_target_url", parsedGatewayTargetURL.String()),
+		slog.F("gateway_target_url", targetURL.String()),
 	)
 
 	// Dump the outgoing request when API dumping is enabled.

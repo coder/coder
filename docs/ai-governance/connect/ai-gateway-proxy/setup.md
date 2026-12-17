@@ -57,6 +57,7 @@ The proxy intercepts HTTPS traffic for hostnames matching the base URL of each e
 All other traffic is tunneled through without decryption.
 
 After a [provider reload](../providers.md#monitoring-and-reloads), the proxy returns `403 Forbidden` on the next request over an existing tunnel if the hostname no longer maps to the provider name recorded when the tunnel opened.
+If the request path resolves outside the provider's AI Gateway route or contains an unsafe encoding, the proxy returns `403 Forbidden` without forwarding the request.
 
 ### Proxy target
 

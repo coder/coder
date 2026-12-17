@@ -20,8 +20,8 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-// TestHandleRequestTunnelDestination verifies that a decrypted
-// request must target the host:port its CONNECT was accepted for.
+// TestHandleRequestTunnelDestination verifies that a decrypted request stays
+// on the tunnel's host and port and within its AI Gateway provider route.
 func TestHandleRequestTunnelDestination(t *testing.T) {
 	t.Parallel()
 
@@ -34,17 +34,23 @@ func TestHandleRequestTunnelDestination(t *testing.T) {
 	})
 
 	tests := []struct {
-		name, connect, target, host string
-		wantForbidden               bool
+		name, connect, requestURL, host string
+		wantGatewayPath                 string
+		wantForbidden                   bool
 	}{
-		{name: "AllowedMatchingDestination", connect: "alpha.example.com:443", target: "https://alpha.example.com/v1", host: "alpha.example.com"},
-		{name: "AllowedMixedCaseHostname", connect: "ALPHA.example.com:443", target: "https://alpha.example.com/v1", host: "alpha.example.com"},
-		{name: "AllowedHTTPDefaultPort", connect: "alpha.example.com:80", target: "http://alpha.example.com/v1", host: "alpha.example.com"},
-		{name: "AllowedMatchingNonDefaultPort", connect: "alpha.example.com:8443", target: "https://alpha.example.com:8443/v1", host: "alpha.example.com:8443"},
-		{name: "RejectedMismatchedPort", connect: "alpha.example.com:443", target: "https://alpha.example.com:8443/v1", host: "alpha.example.com:8443", wantForbidden: true},
-		{name: "RejectedDifferentProvider", connect: "alpha.example.com:443", target: "https://beta.example.com/v1", host: "beta.example.com", wantForbidden: true},
-		{name: "RejectedUnmanagedHost", connect: "alpha.example.com:443", target: "https://other.example.com/v1", host: "other.example.com", wantForbidden: true},
-		{name: "RejectedMismatchedHostHeader", connect: "alpha.example.com:443", target: "https://alpha.example.com/v1", host: "beta.example.com", wantForbidden: true},
+		{name: "AllowedMatchingDestination", connect: "alpha.example.com:443", requestURL: "https://alpha.example.com/v1", host: "alpha.example.com", wantGatewayPath: "/gateway/alpha/v1"},
+		{name: "AllowedMixedCaseHostname", connect: "ALPHA.example.com:443", requestURL: "https://alpha.example.com/v1", host: "alpha.example.com", wantGatewayPath: "/gateway/alpha/v1"},
+		{name: "AllowedHTTPDefaultPort", connect: "alpha.example.com:80", requestURL: "http://alpha.example.com/v1", host: "alpha.example.com", wantGatewayPath: "/gateway/alpha/v1"},
+		{name: "AllowedMatchingNonDefaultPort", connect: "alpha.example.com:8443", requestURL: "https://alpha.example.com:8443/v1", host: "alpha.example.com:8443", wantGatewayPath: "/gateway/alpha/v1"},
+		{name: "AllowedEncodedProviderPath", connect: "alpha.example.com:443", requestURL: "https://alpha.example.com/v1/models/a%2Fb/?tag=a%2Bb", host: "alpha.example.com", wantGatewayPath: "/gateway/alpha/v1/models/a%2Fb/"},
+		{name: "AllowedChildProviderPath", connect: "alpha.example.com:443", requestURL: "https://alpha.example.com/alpha-backup/v1", host: "alpha.example.com", wantGatewayPath: "/gateway/alpha/alpha-backup/v1"},
+		{name: "RejectedSiblingProviderPath", connect: "alpha.example.com:443", requestURL: "https://alpha.example.com/../alpha-backup/v1", host: "alpha.example.com", wantForbidden: true},
+		{name: "RejectedEncodedParentPath", connect: "alpha.example.com:443", requestURL: "https://alpha.example.com/%2e%2e/beta/v1", host: "alpha.example.com", wantForbidden: true},
+		{name: "RejectedAmbiguousEncoding", connect: "alpha.example.com:443", requestURL: "https://alpha.example.com/v1/%252e%252e/models", host: "alpha.example.com", wantForbidden: true},
+		{name: "RejectedMismatchedPort", connect: "alpha.example.com:443", requestURL: "https://alpha.example.com:8443/v1", host: "alpha.example.com:8443", wantForbidden: true},
+		{name: "RejectedDifferentProvider", connect: "alpha.example.com:443", requestURL: "https://beta.example.com/v1", host: "beta.example.com", wantForbidden: true},
+		{name: "RejectedUnmanagedHost", connect: "alpha.example.com:443", requestURL: "https://other.example.com/v1", host: "other.example.com", wantForbidden: true},
+		{name: "RejectedMismatchedHostHeader", connect: "alpha.example.com:443", requestURL: "https://alpha.example.com/v1", host: "beta.example.com", wantForbidden: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,7 +65,7 @@ func TestHandleRequestTunnelDestination(t *testing.T) {
 			s := &Server{
 				ctx:          t.Context(),
 				logger:       slogtest.Make(t, nil),
-				gatewayURL:   &url.URL{Scheme: "http", Host: "gateway.test"},
+				gatewayURL:   &url.URL{Scheme: "http", Host: "gateway.test", Path: "/gateway"},
 				allowedPorts: ports,
 			}
 			s.providerRouter.Store(router)
@@ -71,18 +77,21 @@ func TestHandleRequestTunnelDestination(t *testing.T) {
 			action, _ := s.authMiddleware(tt.connect, ctx)
 			require.Equal(t, goproxy.MitmConnect, action)
 
-			req := httptest.NewRequest(http.MethodPost, tt.target, nil)
+			req := httptest.NewRequest(http.MethodPost, tt.requestURL, nil)
 			req.Host = tt.host
+			originalQuery := req.URL.RawQuery
 			got, resp := s.handleRequest(req, ctx)
 			if !tt.wantForbidden {
 				require.Nil(t, resp)
 				require.Equal(t, "gateway.test", got.URL.Host)
+				require.Equal(t, tt.wantGatewayPath, got.URL.EscapedPath())
+				require.Equal(t, originalQuery, got.URL.RawQuery)
 				return
 			}
 			require.NotNil(t, resp)
 			defer resp.Body.Close()
 			require.Equal(t, http.StatusForbidden, resp.StatusCode)
-			require.NotEqual(t, "gateway.test", got.URL.Host)
+			require.Equal(t, tt.requestURL, got.URL.String())
 		})
 	}
 }
