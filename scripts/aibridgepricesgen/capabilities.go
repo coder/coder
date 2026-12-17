@@ -24,14 +24,15 @@ type upstreamReasoningOption struct {
 	Max    *int64   `json:"max"`
 }
 
-// buildCapabilities converts the upstream reasoning fields into the model
-// capability catalog for the configured providers. A model with no reasoning
-// field gets no row. A provider with no row is an error, and so is a catalog
-// in which no model lists a reasoning effort, so an upstream schema change
-// does not ship an empty catalog.
+// buildCapabilities converts the upstream reasoning and input fields into the
+// model capability catalog for the configured providers. A model with no
+// reasoning field gets no row. A provider with no row is an error, and so is
+// a catalog in which no model lists a reasoning effort, or none takes images
+// as input, so an upstream schema change does not ship a catalog that has
+// lost a field.
 func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []string) (modelcaps.Catalog, error) {
 	catalog := make(modelcaps.Catalog, len(providerIDs))
-	listsEffort := false
+	listsEffort, takesImages := false, false
 	for _, providerID := range providerIDs {
 		rows := make(map[string]modelcaps.Capabilities)
 		for modelID, m := range upstream[providerID].Models {
@@ -42,7 +43,9 @@ func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []strin
 			if *m.Reasoning {
 				capabilities = reasoningCapabilities(providerID+"/"+modelID, m.ReasoningOptions)
 			}
+			capabilities.ImageInput = imageInput(m.Modalities.Input)
 			listsEffort = listsEffort || len(capabilities.ReasoningEfforts) > 0
+			takesImages = takesImages || ptr.NilToEmpty(capabilities.ImageInput)
 			// Lookups ignore case, so two IDs that differ only in case would
 			// share one row.
 			key := strings.ToLower(modelID)
@@ -59,7 +62,19 @@ func buildCapabilities(upstream map[string]upstreamProvider, providerIDs []strin
 	if !listsEffort {
 		return nil, xerrors.New("no model lists a reasoning effort; upstream schema may have changed")
 	}
+	if !takesImages {
+		return nil, xerrors.New("no model takes images as input; upstream schema may have changed")
+	}
 	return catalog, nil
+}
+
+// imageInput reports whether a model takes images, given what upstream lists
+// as its input. It returns nil when upstream lists nothing.
+func imageInput(input []string) *bool {
+	if len(input) == 0 {
+		return nil
+	}
+	return ptr.Ref(slices.Contains(input, "image"))
 }
 
 // reasoningCapabilities converts the reasoning options of a model that
