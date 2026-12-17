@@ -766,18 +766,38 @@ func (m *mapper) run() {
 			m.logger.Debug(m.ctx, "triggered update")
 			best = m.bestMappings(m.c.getLatestMapping())
 		}
-		update := m.bestToUpdate(best)
+		update, peers := m.bestToUpdate(best)
 		if update == nil {
 			m.logger.Debug(m.ctx, "skipping nil node update")
 			continue
 		}
-		for _, chunk := range update.Chunked() {
-			if err := m.c.Enqueue(chunk); err != nil {
-				// lots of reasons this could happen, most usually, the peer has disconnected.
-				m.logger.Debug(m.ctx, "failed to enqueue chunk", slog.Error(err))
-				break
+		m.enqueue(update, peers, best)
+	}
+}
+
+// Only commit changes for chunks the connection accepted. A full queue
+// must not suppress the same change when the next mapping arrives.
+func (m *mapper) enqueue(update *proto.CoordinateResponse, peers []uuid.UUID, best map[uuid.UUID]mapping) {
+	for _, chunk := range update.Chunked() {
+		n := len(chunk.PeerUpdates)
+		if err := m.c.Enqueue(chunk); err != nil {
+			fields := []slog.Field{slog.Error(err), slog.F("unqueued_peer_updates", len(peers))}
+			if xerrors.Is(err, agpl.ErrWouldBlock) {
+				m.logger.Warn(m.ctx, "response queue full, deferring peer updates to the next mapping", fields...)
+			} else {
+				// Most usually, the peer has disconnected.
+				m.logger.Debug(m.ctx, "failed to enqueue chunk", fields...)
+			}
+			return
+		}
+		for _, peer := range peers[:n] {
+			if mpng, ok := best[peer]; ok {
+				m.sent[peer] = mpng
+			} else {
+				delete(m.sent, peer)
 			}
 		}
+		peers = peers[n:]
 	}
 }
 
@@ -808,8 +828,10 @@ func (m *mapper) bestMappings(mappings []mapping) map[uuid.UUID]mapping {
 	return best
 }
 
-func (m *mapper) bestToUpdate(best map[uuid.UUID]mapping) *proto.CoordinateResponse {
+// bestToUpdate returns the delta and its peer IDs in the same order.
+func (m *mapper) bestToUpdate(best map[uuid.UUID]mapping) (*proto.CoordinateResponse, []uuid.UUID) {
 	resp := new(proto.CoordinateResponse)
+	var peers []uuid.UUID
 
 	for k, mpng := range best {
 		var reason string
@@ -844,7 +866,7 @@ func (m *mapper) bestToUpdate(best map[uuid.UUID]mapping) *proto.CoordinateRespo
 			Kind:   mpng.kind,
 			Reason: reason,
 		})
-		m.sent[k] = mpng
+		peers = append(peers, k)
 	}
 
 	for k := range m.sent {
@@ -854,14 +876,14 @@ func (m *mapper) bestToUpdate(best map[uuid.UUID]mapping) *proto.CoordinateRespo
 				Kind:   proto.CoordinateResponse_PeerUpdate_DISCONNECTED,
 				Reason: "disconnected",
 			})
-			delete(m.sent, k)
+			peers = append(peers, k)
 		}
 	}
 
 	if len(resp.PeerUpdates) == 0 {
-		return nil
+		return nil, nil
 	}
-	return resp
+	return resp, peers
 }
 
 // querier is responsible for monitoring pubsub notifications and querying the database for the
