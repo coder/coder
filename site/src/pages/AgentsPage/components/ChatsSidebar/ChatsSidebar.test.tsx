@@ -3466,11 +3466,24 @@ describe("ChatsSidebar rename dialog", () => {
 				"rename-generate-cancel",
 			);
 			await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+			await user.click(
+				screen.getByRole("button", { name: "Open actions for Keep this one" }),
+			);
+			await user.click(
+				await screen.findByRole("menuitem", { name: "Rename chat" }),
+			);
+			const reopenedInput = await screen.findByRole("textbox", {
+				name: "Chat title",
+			});
+			expect(reopenedInput).toHaveValue("Keep this one");
+			act(() => {
+				vi.advanceTimersToNextFrame();
+			});
+			expect(reopenedInput).toHaveValue("Keep this one");
 		} finally {
 			vi.useRealTimers();
 		}
-		const reopenedInput = await openRename(user, "Keep this one");
-		expect(reopenedInput).toHaveValue("Keep this one");
 		await user.keyboard("Manual title{Enter}");
 		expect(onRenameTitle).toHaveBeenCalledExactlyOnceWith(
 			"rename-generate-cancel",
