@@ -380,6 +380,10 @@ const aiSpendBatchSize = 100;
 
 const aiProviderConfigsPath = "/api/v2/ai/providers";
 const aiGatewayPath = "/api/v2/ai-gateway";
+const chatAutomationsPath = (organizationId: string) =>
+	`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/automations`;
+const chatAutomationPath = (organizationId: string, automationId: string) =>
+	`${chatAutomationsPath(organizationId)}/${encodePathSegment(automationId)}`;
 const chatModelsPath = (organizationId: string) =>
 	`/api/v2/organizations/${encodePathSegment(organizationId)}/chats/models`;
 const chatModelPath = (organizationId: string, modelId: string) =>
@@ -3446,7 +3450,7 @@ class ExperimentalApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatAutomation[]> => {
 		const response = await this.axios.get<TypesGen.ChatAutomation[]>(
-			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations`,
+			chatAutomationsPath(organizationId),
 			{ signal },
 		);
 		return response.data;
@@ -3457,7 +3461,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.CreateChatAutomationRequest,
 	): Promise<TypesGen.ChatAutomation> => {
 		const response = await this.axios.post<TypesGen.ChatAutomation>(
-			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations`,
+			chatAutomationsPath(organizationId),
 			req,
 		);
 		return response.data;
@@ -3469,7 +3473,7 @@ class ExperimentalApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatAutomation> => {
 		const response = await this.axios.get<TypesGen.ChatAutomation>(
-			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations/${encodeURIComponent(automationId)}`,
+			chatAutomationPath(organizationId, automationId),
 			{ signal },
 		);
 		return response.data;
@@ -3481,7 +3485,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.UpdateChatAutomationRequest,
 	): Promise<TypesGen.ChatAutomation> => {
 		const response = await this.axios.patch<TypesGen.ChatAutomation>(
-			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations/${encodeURIComponent(automationId)}`,
+			chatAutomationPath(organizationId, automationId),
 			req,
 		);
 		return response.data;
@@ -3491,9 +3495,7 @@ class ExperimentalApiMethods {
 		organizationId: string,
 		automationId: string,
 	): Promise<void> => {
-		await this.axios.delete(
-			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations/${encodeURIComponent(automationId)}`,
-		);
+		await this.axios.delete(chatAutomationPath(organizationId, automationId));
 	};
 
 	getChatProjects = async (): Promise<TypesGen.ChatProject[]> => {

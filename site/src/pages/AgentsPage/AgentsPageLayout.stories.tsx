@@ -13,7 +13,10 @@ import {
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
-import { chatAutomationsKey } from "#/api/queries/chatAutomations";
+import {
+	chatAutomationKey,
+	chatAutomationsKey,
+} from "#/api/queries/chatAutomations";
 import {
 	chatProjectSummariesKey,
 	chatProjectsKey,
@@ -33,6 +36,7 @@ import {
 	MockAdvisorConfig,
 	MockChat,
 	MockChatAutomation,
+	MockEventChatAutomation,
 	MockMCPServerConfig,
 	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
@@ -83,6 +87,7 @@ import {
 import { ChatTopBar } from "./components/ChatTopBar";
 import { RIGHT_PANEL_OPEN_KEY } from "./components/RightPanel/RightPanel";
 import ProjectsPage from "./ProjectsPage/ProjectsPage";
+import { buildAgentAutomationEditPath } from "./utils/navigation";
 
 const defaultModelID = "model-config-1";
 
@@ -497,45 +502,77 @@ export const CreateAutomationResourceError: Story = {
 	},
 };
 
-const mockCreatedAutomation: TypesGen.ChatAutomation = {
-	...MockChatAutomation,
-	name: "Daily review",
-	prompt: "Summarize the open pull requests.",
-	target_mode: "new_chat",
-	target_chat_id: null,
-	target_chat: null,
-	new_chat_model_config_id: MockDefaultChatModel.id,
-	schedule_cron: "0 9 * * 1-5",
+const editAutomationParameters = {
+	experiments: ["chat-automations"],
+	reactRouter: reactRouterParameters({
+		location: { path: buildAgentAutomationEditPath(MockNewChatAutomation) },
+		routing: [agentsRouting, aiSettingsRouting],
+	}),
 };
 
-export const CreateAutomationSaved: Story = {
-	...CreateAutomationDefault,
+export const EditAutomation: Story = {
+	parameters: {
+		...editAutomationParameters,
+		queries: [
+			{
+				key: chatAutomationKey(
+					MockNewChatAutomation.organization_id,
+					MockNewChatAutomation.id,
+				),
+				data: MockNewChatAutomation,
+			},
+			{
+				key: organizationChatModelsKey(MockNewChatAutomation.organization_id),
+				data: {
+					models: [MockDefaultChatModel],
+					providers: [MockChatModelProviderDescriptor],
+					unsupported_providers: [],
+				},
+			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+		],
+	},
+};
+
+export const EditAutomationLoading: Story = {
+	parameters: editAutomationParameters,
 	beforeEach: () => {
-		spyOn(API.experimental, "getChatAutomation").mockResolvedValue(
-			mockCreatedAutomation,
+		spyOn(API.experimental, "getChatAutomation").mockReturnValue(
+			new Promise(() => {}),
 		);
-		spyOn(API.experimental, "createChatAutomation").mockResolvedValue(
-			mockCreatedAutomation,
+	},
+};
+
+export const EditAutomationLoadError: Story = {
+	parameters: editAutomationParameters,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatAutomation").mockRejectedValue(
+			mockApiError({ message: "Failed to load automation." }),
 		);
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.type(
-			await canvas.findByRole("textbox", { name: /^Name\b/ }),
-			mockCreatedAutomation.name,
-		);
-		await userEvent.type(
-			canvas.getByRole("textbox", { name: /^Prompt\b/ }),
-			mockCreatedAutomation.prompt,
-		);
-		await userEvent.click(canvas.getByRole("combobox", { name: /^Model\b/ }));
-		await userEvent.click(
-			await screen.findByRole("option", { name: /gpt-5/i }),
-		);
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Create automation" }),
-		);
-		await canvas.findByRole("switch", { name: "Enable" });
+		await within(canvasElement).findByRole("button", { name: /Retry/i });
+	},
+};
+
+export const EditEventAutomationMobile: Story = {
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	parameters: {
+		pixel: { matrix: { viewports: ["phone"] } },
+		experiments: ["chat-automations"],
+		queries: [
+			{
+				key: chatAutomationKey(
+					MockEventChatAutomation.organization_id,
+					MockEventChatAutomation.id,
+				),
+				data: MockEventChatAutomation,
+			},
+		],
+		reactRouter: reactRouterParameters({
+			location: { path: buildAgentAutomationEditPath(MockEventChatAutomation) },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
 	},
 };
 

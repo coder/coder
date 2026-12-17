@@ -12,18 +12,15 @@ import {
 	MockDefaultOrganization,
 	MockOrganization2,
 } from "#/testHelpers/entities";
-import {
-	AgentCreateAutomationForm,
-	type CreateAutomationFormValues,
-} from "./AgentCreateAutomationForm";
+import { AutomationForm, type AutomationFormValues } from "./AutomationForm";
 
 type AutomationFormStoryProps = Omit<
-	React.ComponentProps<typeof AgentCreateAutomationForm>,
+	React.ComponentProps<typeof AutomationForm>,
 	"form"
 > & {
-	initialValues?: Partial<CreateAutomationFormValues>;
-	initialErrors?: FormikErrors<CreateAutomationFormValues>;
-	initialTouched?: FormikTouched<CreateAutomationFormValues>;
+	initialValues?: Partial<AutomationFormValues>;
+	initialErrors?: FormikErrors<AutomationFormValues>;
+	initialTouched?: FormikTouched<AutomationFormValues>;
 };
 
 const mockOwnedChat: Chat = {
@@ -45,7 +42,7 @@ const AutomationFormStory: React.FC<AutomationFormStoryProps> = ({
 	initialTouched,
 	...props
 }) => {
-	const form = useFormik<CreateAutomationFormValues>({
+	const form = useFormik<AutomationFormValues>({
 		initialValues: {
 			organization_id: MockDefaultOrganization.id,
 			name: "Daily review",
@@ -64,7 +61,7 @@ const AutomationFormStory: React.FC<AutomationFormStoryProps> = ({
 		onSubmit: fn(),
 	});
 
-	return <AgentCreateAutomationForm {...props} form={form} />;
+	return <AutomationForm {...props} form={form} />;
 };
 
 const meta = {
@@ -81,7 +78,7 @@ const meta = {
 		hasMoreChats: false,
 		loadingMoreChats: false,
 		onLoadMoreChats: fn(),
-		resourcesValid: true,
+		canSubmit: true,
 		isPending: false,
 		submitError: undefined,
 		onCancel: fn(),
@@ -142,7 +139,7 @@ export const ChatPickerOpen: Story = {
 export const LoadingModels: Story = {
 	args: {
 		modelOptions: [],
-		resourcesValid: false,
+		canSubmit: false,
 		loadingModels: true,
 		initialValues: { new_chat_model_config_id: "" },
 	},
@@ -151,7 +148,7 @@ export const LoadingModels: Story = {
 export const EmptyResources: Story = {
 	args: {
 		modelOptions: [],
-		resourcesValid: false,
+		canSubmit: false,
 		projects: [],
 		initialValues: { new_chat_model_config_id: "", project_id: "" },
 	},
@@ -172,6 +169,7 @@ export const EmptyProjects: Story = {
 export const EmptyChats: Story = {
 	args: {
 		chats: [],
+		canSubmit: false,
 		initialValues: { target_mode: "existing_chat", target_chat_id: "" },
 	},
 	play: async ({ canvasElement }) => {

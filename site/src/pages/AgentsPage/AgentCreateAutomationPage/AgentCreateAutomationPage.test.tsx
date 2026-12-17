@@ -3,7 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { Link } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { chatAutomationsKey } from "#/api/queries/chatAutomations";
+import {
+	chatAutomationKey,
+	chatAutomationsKey,
+} from "#/api/queries/chatAutomations";
 import { organizationChatModelsKey } from "#/api/queries/chats";
 import type {
 	Chat,
@@ -219,6 +222,11 @@ it("creates a fully configured schedule and invalidates only its organization's 
 		),
 	);
 	expect(router.state.historyAction).toBe("REPLACE");
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { name: MockNewChatAutomation.name }),
+		).toHaveFocus(),
+	);
 }, 10_000);
 
 it.each(["existing_chat", "new_chat"] as const)(
@@ -503,8 +511,11 @@ it("prevents duplicate creation and navigation while a request is pending", asyn
 		expect(router.state.location.pathname).toBe("/agents/automations/new");
 		expect(requests).toHaveLength(1);
 		response.resolve(undefined);
-		await screen.findByRole("switch", { name: "Enable" });
-		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				`/agents/automations/${MockNewChatAutomation.organization_id}/${MockNewChatAutomation.id}/edit`,
+			),
+		);
 	} finally {
 		response.resolve(undefined);
 	}
@@ -621,17 +632,23 @@ it("opens the created automation and disables it", async () => {
 	const user = userEvent.setup();
 	const path = `/api/experimental/organizations/${MockChatAutomation.organization_id}/chats/automations/${MockChatAutomation.id}`;
 	let automation = MockChatAutomation;
+	const patch = createDeferred<undefined>();
 	let body: unknown;
+	const detailKey = chatAutomationKey(
+		automation.organization_id,
+		automation.id,
+	);
 	server.use(
 		http.post(endpoint, () => HttpResponse.json(automation, { status: 201 })),
 		http.get(path, () => HttpResponse.json(automation)),
 		http.patch(path, async ({ request }) => {
 			body = await request.json();
+			await patch.promise;
 			automation = { ...automation, enabled: false };
 			return HttpResponse.json(automation);
 		}),
 	);
-	renderPage();
+	const { queryClient, router } = renderPage();
 	await fillDetails(user);
 	await chooseModel(user);
 	await submit(user);
@@ -642,16 +659,21 @@ it("opens the created automation and disables it", async () => {
 	expect(screen.getByRole("textbox", { name: /^Prompt/ })).toHaveValue(
 		automation.prompt,
 	);
-	expect(
-		screen.getByRole("textbox", { name: /^Cron schedule/ }),
-	).toBeDisabled();
-	expect(
-		screen.getByRole("heading", { name: automation.name }),
-	).toBeInTheDocument();
+	const cron = screen.getByRole("textbox", { name: /^Cron schedule/ });
+	await user.type(cron, "0");
+	expect(cron).toHaveValue(automation.schedule_cron);
 	const save = screen.getByRole("button", { name: "Save changes" });
 	expect(save).toBeDisabled();
 	await user.click(toggle);
 	expect(save).toBeEnabled();
+	automation = { ...automation, name: "Renamed elsewhere" };
+	await act(() => queryClient.invalidateQueries({ queryKey: detailKey }));
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: /^Name/ })).toHaveValue(
+			automation.name,
+		),
+	);
+	expect(toggle).not.toBeChecked();
 	await user.click(screen.getByRole("link", { name: "Back to automations" }));
 	const dialog = await screen.findByRole("dialog", {
 		name: "Leave this page?",
@@ -662,8 +684,21 @@ it("opens the created automation and disables it", async () => {
 	expect(save).toBeDisabled();
 	await user.click(toggle);
 	expect(body).toBeUndefined();
-	await user.click(save);
-	await waitFor(() => expect(body).toEqual({ enabled: false }));
-	expect(save).toBeDisabled();
-	expect(toggle).not.toBeChecked();
+	try {
+		await user.click(save);
+		await waitFor(() => expect(body).toEqual({ enabled: false }));
+		await user.click(screen.getByRole("link", { name: "Back to automations" }));
+		await screen.findByRole("dialog", { name: "Saving automation" });
+		patch.resolve(undefined);
+		await waitFor(() => expect(toggle).toBeEnabled());
+		expect(save).toBeDisabled();
+		expect(toggle).not.toBeChecked();
+		expect(queryClient.getQueryData(detailKey)).toEqual(automation);
+		await user.click(screen.getByRole("link", { name: "Back to automations" }));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/agents/automations"),
+		);
+	} finally {
+		patch.resolve(undefined);
+	}
 });

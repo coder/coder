@@ -51,11 +51,13 @@ import {
 	type MockWebSocketServer,
 } from "#/testHelpers/websockets";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import AgentAutomationsPage from "./AgentAutomationsPage/AgentAutomationsPage";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
 	type AgentsPageOutletContext,
 } from "./AgentsPageLayout";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
+import { AgentPageHeader } from "./components/AgentPageHeader";
 import { ChatTopBar } from "./components/ChatTopBar";
 import ProjectsPage from "./ProjectsPage/ProjectsPage";
 import { DEFAULT_AGENT_SIDEBAR_FILTERS } from "./utils/agentSidebarFilters";
@@ -171,6 +173,33 @@ describe("AgentsPageLayout New chat", () => {
 			);
 		},
 	);
+});
+
+it("opens automations from mobile actions and returns to the filtered chat list", async () => {
+	vi.spyOn(API, "getExperiments").mockResolvedValue(["chat-automations"]);
+	vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatAutomations").mockResolvedValue([]);
+	const user = userEvent.setup();
+	const { router } = renderWithAuth(<AgentsPageLayout />, {
+		path: "/agents",
+		route: "/agents?archived=archived",
+		children: [
+			{ index: true, element: <AgentPageHeader /> },
+			{ path: "automations", element: <AgentAutomationsPage /> },
+		],
+	});
+	await user.click(await screen.findByRole("button", { name: "More options" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Automations" }),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
+	await user.click(await screen.findByRole("link", { name: "Back" }));
+	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
+	expect(router.state.location.search).toBe("?archived=archived");
 });
 
 describe("AgentsPageLayout project pages", () => {

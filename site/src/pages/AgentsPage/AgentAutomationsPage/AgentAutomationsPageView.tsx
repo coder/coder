@@ -51,7 +51,7 @@ import {
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
 import { SectionHeader } from "../components/SectionHeader";
-import { editAutomationPath } from "../utils/automationRoutes";
+import { buildAgentAutomationEditPath } from "../utils/navigation";
 
 const automationOwnerName = (owner: ChatAutomation["owner"]) =>
 	owner.name || owner.username || "Unknown";
@@ -394,7 +394,7 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 								</DropdownMenuItem>
 							)}
 						<DropdownMenuItem asChild>
-							<Link to={editAutomationPath(automation)}>
+							<Link to={buildAgentAutomationEditPath(automation)}>
 								<PencilIcon />
 								Edit
 							</Link>

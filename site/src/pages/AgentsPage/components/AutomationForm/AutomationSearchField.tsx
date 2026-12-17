@@ -25,7 +25,7 @@ type AutomationSearchFieldProps = {
 	disabled: boolean;
 	required?: boolean;
 	loading?: boolean;
-	noneLabel?: string;
+	allowNone?: boolean;
 	hasMore?: boolean;
 	loadingMore?: boolean;
 	onLoadMore?: () => void;
@@ -43,12 +43,12 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 	disabled,
 	required,
 	loading,
-	noneLabel,
+	allowNone,
 	hasMore,
 	loadingMore,
 	onLoadMore,
-}: AutomationSearchFieldProps) => {
-	let triggerPlaceholder = noneLabel ?? placeholder;
+}) => {
+	let triggerPlaceholder = placeholder;
 	if (loading && options.length === 0) {
 		triggerPlaceholder = `Loading ${label.toLowerCase()}...`;
 	} else if (value) {
@@ -60,11 +60,7 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 			field={field}
 			label={label}
 			required={required}
-			control={({
-				id: controlId,
-				"aria-invalid": invalid,
-				"aria-describedby": describedBy,
-			}) => (
+			control={(control) => (
 				<Combobox
 					value={value}
 					onValueChange={(next) => {
@@ -73,11 +69,9 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 				>
 					<ComboboxTrigger asChild>
 						<ComboboxButton
-							id={controlId}
-							aria-invalid={invalid}
-							aria-describedby={describedBy}
+							{...control}
 							type="button"
-							className="w-full min-w-0"
+							className="w-full min-w-0 disabled:text-content-secondary"
 							disabled={disabled || (loading && options.length === 0)}
 							selectedOption={options.find((option) => option.value === value)}
 							placeholder={triggerPlaceholder}
@@ -93,13 +87,13 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 							disabled={disabled}
 						/>
 						<ComboboxList className="max-h-64 overflow-y-auto">
-							{noneLabel && (
+							{allowNone && (
 								<ComboboxItem
 									value="__none__"
 									onSelect={() => onChange("")}
 									disabled={disabled}
 								>
-									{noneLabel}
+									{placeholder}
 								</ComboboxItem>
 							)}
 							{options.map((option) => (

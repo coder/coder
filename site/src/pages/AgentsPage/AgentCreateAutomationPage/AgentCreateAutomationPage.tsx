@@ -1,55 +1,37 @@
-import { type FormikProps, useFormik } from "formik";
-import { ArrowLeftIcon } from "lucide-react";
+import { useFormik } from "formik";
 import { useRef, useState } from "react";
-import {
-	useInfiniteQuery,
-	useMutation,
-	useQuery,
-	useQueryClient,
-} from "react-query";
-import { Link, Navigate, useNavigate } from "react-router";
+import { useMutation, useQueryClient } from "react-query";
+import { Navigate } from "react-router";
 import {
 	type ApiErrorResponse,
 	isApiError,
 	mapApiErrorToFieldErrors,
 } from "#/api/errors";
 import { createChatAutomation } from "#/api/queries/chatAutomations";
-import { chatProjects } from "#/api/queries/chatProjects";
-import { chatModels, infiniteChats } from "#/api/queries/chats";
 import type {
 	ChatAutomation,
 	CreateChatAutomationRequest,
-	Organization,
 } from "#/api/typesGenerated";
-import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { Button } from "#/components/Button/Button";
-import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
-import { RetryButton } from "#/components/RetryButton/RetryButton";
-import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
-import { Switch } from "#/components/Switch/Switch";
-import { useAuthenticated } from "#/hooks/useAuthenticated";
-import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import {
 	getDefaultOrganizationId,
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
-import { pageTitle } from "#/utils/page";
+import { countCharacters } from "#/utils/formUtils";
 import { timeZones } from "#/utils/timeZones";
-import { AgentPageHeader } from "../components/AgentPageHeader";
-import { SectionHeader } from "../components/SectionHeader";
-import { editAutomationPath } from "../utils/automationRoutes";
-import { resolveModelSelector } from "../utils/modelOptions";
+import type { AutomationFormValues } from "../components/AutomationForm/AutomationForm";
 import {
-	AgentCreateAutomationForm,
-	type CreateAutomationFormValues,
-} from "./AgentCreateAutomationForm";
+	AutomationPageLayout,
+	AutomationSetupSection,
+} from "../components/AutomationForm/AutomationPageLayout";
+import { useAutomationResources } from "../components/AutomationForm/useAutomationResources";
+import { buildAgentAutomationEditPath } from "../utils/navigation";
 
-const validateAutomationText = (values: CreateAutomationFormValues) => {
-	const errors: Partial<Record<keyof CreateAutomationFormValues, string>> = {};
+const validateAutomationText = (values: AutomationFormValues) => {
+	const errors: Partial<Record<keyof AutomationFormValues, string>> = {};
 	const name = values.name.trim();
 	if (!name) {
 		errors.name = "Enter a name.";
-	} else if (Array.from(name).length > 128) {
+	} else if (countCharacters(name) > 128) {
 		errors.name = "Use 128 characters or fewer.";
 	} else if (name.includes("\0")) {
 		errors.name = "The name cannot contain null characters.";
@@ -64,7 +46,7 @@ const validateAutomationText = (values: CreateAutomationFormValues) => {
 	return errors;
 };
 
-const validate = (values: CreateAutomationFormValues) => {
+const validate = (values: AutomationFormValues) => {
 	const errors = validateAutomationText(values);
 	if (!values.organization_id) {
 		errors.organization_id = "Select an organization.";
@@ -85,58 +67,8 @@ const validate = (values: CreateAutomationFormValues) => {
 	return errors;
 };
 
-/** Loads the choices used to display automation settings. */
-export const useAutomationResources = (
-	values: CreateAutomationFormValues,
-	enabled: boolean,
-) => {
-	const { user } = useAuthenticated();
-	const selectingNewChat = values.target_mode === "new_chat";
-	const modelsQuery = useQuery({
-		...chatModels(values.organization_id),
-		enabled: enabled && selectingNewChat,
-	});
-	const { options: modelOptions } = resolveModelSelector(
-		values.organization_id,
-		modelsQuery,
-	);
-	const projectsQuery = useQuery({
-		...chatProjects(),
-		enabled: enabled && selectingNewChat,
-	});
-	const projects = (projectsQuery.data ?? []).filter(
-		(project) => project.organization_id === values.organization_id,
-	);
-	const chatsQuery = useInfiniteQuery({
-		...infiniteChats({ sources: ["created_by_me"] }),
-		enabled: enabled && !selectingNewChat,
-	});
-	const chats = (chatsQuery.data?.pages.flat() ?? []).filter(
-		(chat) =>
-			chat.organization_id === values.organization_id &&
-			chat.owner_id === user.id &&
-			!chat.parent_chat_id &&
-			!chat.archived,
-	);
-	const resourceQueries = selectingNewChat
-		? [
-				{ name: "models", query: modelsQuery },
-				{ name: "projects", query: projectsQuery },
-			]
-		: [{ name: "chats", query: chatsQuery }];
-	return {
-		modelsQuery,
-		projectsQuery,
-		chatsQuery,
-		modelOptions,
-		projects,
-		chats,
-		resourceQueries,
-	};
-};
-
 const validateResources = (
-	values: CreateAutomationFormValues,
+	values: AutomationFormValues,
 	{
 		modelOptions,
 		projects,
@@ -147,7 +79,7 @@ const validateResources = (
 	>,
 	canCreate: boolean,
 ) => {
-	const errors: Partial<Record<keyof CreateAutomationFormValues, string>> = {};
+	const errors: Partial<Record<keyof AutomationFormValues, string>> = {};
 	if (!canCreate) {
 		errors.organization_id = "Select an accessible organization.";
 	}
@@ -173,16 +105,16 @@ const validateResources = (
 	return errors;
 };
 
+/** Replaces the draft route with the saved automation editor on success. */
 const AgentCreateAutomationPage: React.FC = () => {
 	const { organizations, experiments } = useDashboard();
 	const enabled = experiments.includes("chat-automations");
-	const queryClient = useQueryClient();
-	const createMutation = useMutation(createChatAutomation(queryClient));
+	const createMutation = useMutation(createChatAutomation(useQueryClient()));
 	const submissionInFlight = useRef(false);
 	const [submitError, setSubmitError] = useState<ApiErrorResponse>();
 	const [created, setCreated] = useState<ChatAutomation>();
 
-	const form = useFormik<CreateAutomationFormValues>({
+	const form = useFormik<AutomationFormValues>({
 		initialValues: {
 			organization_id:
 				getDefaultOrganizationId(organizations) ?? organizations[0]?.id ?? "",
@@ -273,207 +205,25 @@ const AgentCreateAutomationPage: React.FC = () => {
 		return <Navigate to="/agents" replace />;
 	}
 
-	if (created) return <Navigate to={editAutomationPath(created)} replace />;
+	if (created) {
+		return <Navigate to={buildAgentAutomationEditPath(created)} replace />;
+	}
 	return (
-		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
-			<title>{pageTitle("Create automation", "Agents")}</title>
-			<AgentPageHeader
-				mobileBack={{ to: "/agents/automations", label: "Automations" }}
-			/>
-			<div className="p-4 pt-8 pb-12 sm:pt-10">
-				<AutomationSetupSection
-					resourcesValid={
-						Object.keys(
-							validateResources(form.values, resources, Boolean(organization)),
-						).length === 0
-					}
-					form={form}
-					organizations={organizations}
-					resources={resources}
-					isPending={isPending}
-					submitError={submitError}
-				/>
-			</div>
-			<AutomationLeaveDialog isPending={isPending} isDirty={form.dirty} />
-		</ScrollArea>
-	);
-};
-
-type AutomationSetupSectionProps = {
-	automation?: ChatAutomation;
-	resourcesValid: boolean;
-	form: FormikProps<CreateAutomationFormValues>;
-	organizations: readonly Organization[];
-	resources: ReturnType<typeof useAutomationResources>;
-	isPending: boolean;
-	submitError: unknown;
-};
-
-/** Shared create and edit layout for automation settings. */
-export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
-	automation,
-	resourcesValid,
-	form,
-	organizations,
-	resources,
-	isPending,
-	submitError,
-}) => {
-	const navigate = useNavigate();
-	const {
-		modelsQuery,
-		projectsQuery,
-		chatsQuery,
-		modelOptions,
-		projects,
-		chats,
-		resourceQueries,
-	} = resources;
-
-	return (
-		<section className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-			<Button
-				asChild
-				variant="subtle"
-				className="-ml-3 hidden self-start sm:inline-flex"
-			>
-				<Link to="/agents/automations">
-					<ArrowLeftIcon />
-					Back to automations
-				</Link>
-			</Button>
-			<div className="sm:pb-6">
-				<SectionHeader
-					level="title"
-					label={
-						automation ? (
-							<span className="wrap-anywhere">{automation.name}</span>
-						) : (
-							"Create automation"
-						)
-					}
-					action={
-						automation && (
-							<label
-								htmlFor="automation-enabled"
-								className="ml-auto flex shrink-0 items-center gap-2 self-center text-sm font-medium"
-							>
-								<Switch
-									id="automation-enabled"
-									checked={form.values.enabled}
-									disabled={isPending}
-									onCheckedChange={(value) =>
-										void form.setFieldValue("enabled", value)
-									}
-								/>
-								Enable
-							</label>
-						)
-					}
-					description={
-						automation
-							? undefined
-							: "New automations are enabled by default and run on their schedule. Runs may be skipped if the chat worker is unavailable or the chat is busy."
-					}
-				/>
-			</div>
-			{!automation && organizations.length === 0 ? (
-				<p className="m-0 text-sm text-content-secondary">
-					You need access to an organization to create an automation.
-				</p>
-			) : (
-				<>
-					{resourceQueries.map(({ name, query }) =>
-						query.error ? (
-							<ErrorAlert
-								key={name}
-								error={query.error}
-								showDebugDetail={false}
-								actions={
-									!isPending && (
-										<RetryButton
-											aria-label={`Retry loading ${name}`}
-											isRetrying={query.isFetching}
-											onRetry={() => void query.refetch()}
-										/>
-									)
-								}
-							/>
-						) : null,
-					)}
-					<AgentCreateAutomationForm
-						automation={automation}
-						resourcesValid={resourcesValid}
-						form={form}
-						organizations={organizations}
-						modelOptions={modelOptions}
-						projects={projects}
-						chats={chats}
-						loadingModels={modelsQuery.isLoading}
-						loadingProjects={projectsQuery.isLoading}
-						loadingChats={chatsQuery.isLoading}
-						hasMoreChats={chatsQuery.hasNextPage}
-						loadingMoreChats={chatsQuery.isFetchingNextPage}
-						onLoadMoreChats={() => void chatsQuery.fetchNextPage()}
-						isPending={isPending}
-						submitError={submitError}
-						onCancel={() => navigate("/agents/automations")}
-					/>
-				</>
-			)}
-		</section>
-	);
-};
-
-type AutomationLeaveDialogProps = {
-	editing?: boolean;
-	isPending: boolean;
-	isDirty: boolean;
-};
-
-/** Protects drafts and pending saves during navigation. */
-export const AutomationLeaveDialog: React.FC<AutomationLeaveDialogProps> = ({
-	editing,
-	isPending,
-	isDirty,
-}) => {
-	const leaveTriggerRef = useRef<HTMLElement | null>(null);
-	const leavePrompt = useUnsavedChangesPrompt(isPending || isDirty);
-	return (
-		<ConfirmDialog
-			open={leavePrompt.isOpen}
-			title={
-				isPending
-					? editing
-						? "Saving automation"
-						: "Creating automation"
-					: "Leave this page?"
-			}
-			description={
-				isPending
-					? "Wait for the automation to finish saving before leaving."
-					: "Your automation has not been saved. Leave anyway?"
-			}
-			hideCancel={false}
-			cancelText="Stay"
-			confirmText="Leave"
-			disabled={isPending}
-			onClose={leavePrompt.onCancel}
-			onConfirm={leavePrompt.onConfirm}
-			onOpenAutoFocus={() => {
-				leaveTriggerRef.current =
-					document.activeElement instanceof HTMLElement
-						? document.activeElement
-						: null;
-			}}
-			onCloseAutoFocus={(event) => {
-				const target = leaveTriggerRef.current;
-				if (target?.isConnected) {
-					event.preventDefault();
-					target.focus();
+		<AutomationPageLayout title="Create automation">
+			<AutomationSetupSection
+				isDirty={form.dirty}
+				canSubmit={
+					Object.keys(
+						validateResources(form.values, resources, Boolean(organization)),
+					).length === 0
 				}
-			}}
-		/>
+				form={form}
+				organizations={organizations}
+				resources={resources}
+				isPending={isPending}
+				submitError={submitError}
+			/>
+		</AutomationPageLayout>
 	);
 };
 

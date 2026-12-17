@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation, useQueries, useQueryClient } from "react-query";
-import { Navigate } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import {
 	chatAutomations,
@@ -16,6 +16,7 @@ import { useDialogFocusReturn } from "../components/useDialogFocusReturn";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
 const AgentAutomationsPage: React.FC = () => {
+	const { search } = useLocation();
 	const { organizations, experiments } = useDashboard();
 	const enabled = experiments.includes("chat-automations");
 	const automationQueries = useQueries({
@@ -68,7 +69,13 @@ const AgentAutomationsPage: React.FC = () => {
 
 	return (
 		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
-			<AgentPageHeader />
+			<AgentPageHeader
+				mobileBack={{
+					to: { pathname: "/agents", search },
+					label: "Back",
+					alignWithChatTopBar: true,
+				}}
+			/>
 			<div className="p-4 pt-8">
 				<section
 					ref={focusFallbackRef}

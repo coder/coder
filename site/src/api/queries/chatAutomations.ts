@@ -17,8 +17,8 @@ export const chatAutomations = (organizationId: string) =>
 			API.experimental.getChatAutomations(organizationId, signal),
 	});
 
-/** Shares the organization list key prefix so writes invalidate both views. */
-const chatAutomationKey = (organizationId: string, id: string) =>
+/** Detail queries share the list prefix, so list-only invalidations must be exact. */
+export const chatAutomationKey = (organizationId: string, id: string) =>
 	[...chatAutomationsKey(organizationId), id] as const;
 
 /** Fetches an automation with cancellation when the editor closes. */
@@ -29,7 +29,7 @@ export const chatAutomation = (organizationId: string, id: string) =>
 			API.experimental.getChatAutomation(organizationId, id, signal),
 	});
 
-/** Invalidates only the owning organization's list after successful creation. */
+/** A timed-out POST may have succeeded, so retrying could create duplicates. */
 export const createChatAutomation = (queryClient: QueryClient) =>
 	mutationOptions({
 		gcTime: 0,
@@ -44,6 +44,7 @@ export const createChatAutomation = (queryClient: QueryClient) =>
 		onSuccess: (_data, { organizationId }) =>
 			queryClient.invalidateQueries({
 				queryKey: chatAutomationsKey(organizationId),
+				exact: true,
 			}),
 	});
 
@@ -56,12 +57,21 @@ export const deleteChatAutomation = (queryClient: QueryClient) =>
 				automation.id,
 			),
 		onSettled: (_data, _error, automation) =>
-			queryClient.invalidateQueries({
-				queryKey: chatAutomationsKey(automation.organization_id),
-			}),
+			Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: chatAutomationsKey(automation.organization_id),
+					exact: true,
+				}),
+				queryClient.invalidateQueries({
+					queryKey: chatAutomationKey(
+						automation.organization_id,
+						automation.id,
+					),
+				}),
+			]),
 	});
 
-/** Refresh the list and editor after changing an automation's status. */
+/** Use the PATCH response for the editor without waiting for another detail request. */
 export const updateChatAutomation = (
 	queryClient: QueryClient,
 	organizationId: string,
@@ -70,13 +80,17 @@ export const updateChatAutomation = (
 	mutationOptions({
 		mutationFn: (enabled: boolean) =>
 			API.experimental.updateChatAutomation(organizationId, id, { enabled }),
-		onSuccess: (automation) => {
+		onSuccess: async (automation) => {
+			await queryClient.cancelQueries({
+				queryKey: chatAutomationKey(organizationId, id),
+			});
 			queryClient.setQueryData(
 				chatAutomationKey(organizationId, id),
 				automation,
 			);
 			return queryClient.invalidateQueries({
 				queryKey: chatAutomationsKey(organizationId),
+				exact: true,
 			});
 		},
 	});

@@ -5,6 +5,7 @@ import {
 	BellOffIcon,
 	EllipsisIcon,
 	FoldersIcon,
+	RotateCwFadingClockIcon,
 	SettingsIcon,
 	Volume2Icon,
 	VolumeOffIcon,
@@ -64,7 +65,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 		useOutletContext<AgentsPageOutletContext>();
 	const location = useLocation();
 	// Projects need an organization, as in the sidebar.
-	const { organizations } = useDashboard();
+	const { organizations, experiments } = useDashboard();
 	const chatProjectsEnabled = organizations.length > 0;
 
 	const [internalChimeEnabled, setInternalChimeEnabled] =
@@ -172,6 +173,19 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 								>
 									<FoldersIcon className="size-icon-sm" />
 									Projects
+								</Link>
+							</DropdownMenuItem>
+						)}
+						{experiments.includes("chat-automations") && (
+							<DropdownMenuItem asChild>
+								<Link
+									to={{
+										pathname: "/agents/automations",
+										search: normalizeLocationSearch(location.search),
+									}}
+								>
+									<RotateCwFadingClockIcon className="size-icon-sm" />
+									Automations
 								</Link>
 							</DropdownMenuItem>
 						)}

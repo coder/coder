@@ -1,4 +1,5 @@
 import { useFormik } from "formik";
+import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { Navigate, useParams } from "react-router";
 import {
@@ -8,17 +9,17 @@ import {
 import type { ChatAutomation } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { RetryButton } from "#/components/RetryButton/RetryButton";
-import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
+import { Spinner } from "#/components/Spinner/Spinner";
+import { Switch } from "#/components/Switch/Switch";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
-import { pageTitle } from "#/utils/page";
-import type { CreateAutomationFormValues } from "./AgentCreateAutomationPage/AgentCreateAutomationForm";
+import type { AutomationFormValues } from "./components/AutomationForm/AutomationForm";
 import {
-	AutomationLeaveDialog,
+	AutomationPageLayout,
 	AutomationSetupSection,
-	useAutomationResources,
-} from "./AgentCreateAutomationPage/AgentCreateAutomationPage";
-import { AgentPageHeader } from "./components/AgentPageHeader";
+} from "./components/AutomationForm/AutomationPageLayout";
+import { useAutomationResources } from "./components/AutomationForm/useAutomationResources";
 
+/** The update endpoint only accepts enabled, so other settings are read-only. */
 const AgentEditAutomationPage: React.FC = () => {
 	const { experiments } = useDashboard();
 	const { organizationId, automationId } = useParams();
@@ -26,8 +27,9 @@ const AgentEditAutomationPage: React.FC = () => {
 		!experiments.includes("chat-automations") ||
 		!organizationId ||
 		!automationId
-	)
+	) {
 		return <Navigate to="/agents" replace />;
+	}
 	return (
 		<AutomationEditor
 			key={automationId}
@@ -45,39 +47,50 @@ const AutomationEditor: React.FC<AutomationEditorProps> = ({
 }) => {
 	const query = useQuery(chatAutomation(organizationId, automationId));
 	return (
-		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
-			<title>{pageTitle(query.data?.name ?? "Automations", "Agents")}</title>
-			<AgentPageHeader
-				mobileBack={{ to: "/agents/automations", label: "Automations" }}
-			/>
-			<div className="p-4 pt-8 pb-12 sm:pt-10">
-				{query.isLoading && <p role="status">Loading automation…</p>}
-				{query.error && (
-					<ErrorAlert
-						error={query.error}
-						actions={
-							<RetryButton
-								isRetrying={query.isFetching}
-								onRetry={() => void query.refetch()}
-							/>
-						}
-					/>
-				)}
-				{query.data && (
-					<EditAutomationForm
-						queryFailed={query.isError}
-						automation={query.data}
-					/>
-				)}
-			</div>
-		</ScrollArea>
+		<AutomationPageLayout title={query.data?.name ?? "Automations"}>
+			{query.isLoading && (
+				<div role="status" className="flex items-center gap-2">
+					<Spinner loading /> Loading automation…
+				</div>
+			)}
+			{query.error && (
+				<ErrorAlert
+					error={query.error}
+					actions={
+						<RetryButton
+							isRetrying={query.isFetching}
+							onRetry={() => void query.refetch()}
+						/>
+					}
+				/>
+			)}
+			{query.data && (
+				<EditAutomationForm
+					queryFailed={query.isError}
+					automation={query.data}
+				/>
+			)}
+		</AutomationPageLayout>
 	);
 };
 
-const EditAutomationForm: React.FC<{
+type EditAutomationFormProps = {
 	automation: ChatAutomation;
 	queryFailed: boolean;
-}> = ({ automation, queryFailed }) => {
+};
+
+const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
+	automation,
+	queryFailed,
+}) => {
+	const switchId = useId();
+	const headingRef = useRef<HTMLHeadingElement>(null);
+	useEffect(() => {
+		headingRef.current?.focus();
+	}, []);
+	const [draftEnabled, setDraftEnabled] = useState<boolean>();
+	const enabled = draftEnabled ?? automation.enabled;
+	const dirty = enabled !== automation.enabled;
 	const { organizations } = useDashboard();
 	const update = useMutation(
 		updateChatAutomation(
@@ -86,12 +99,11 @@ const EditAutomationForm: React.FC<{
 			automation.id,
 		),
 	);
-	const form = useFormik<CreateAutomationFormValues>({
+	const form = useFormik<AutomationFormValues>({
 		initialValues: {
 			organization_id: automation.organization_id,
 			name: automation.name,
 			prompt: automation.prompt,
-			enabled: automation.enabled,
 			target_mode: automation.target_mode,
 			schedule_cron: automation.schedule_cron ?? "",
 			schedule_time_zone: automation.schedule_time_zone ?? "",
@@ -100,12 +112,15 @@ const EditAutomationForm: React.FC<{
 			project_id: automation.project_id ?? "",
 		},
 		enableReinitialize: true,
-		onSubmit: ({ enabled }, helpers) => {
-			if (enabled === undefined || enabled === automation.enabled) {
+		onSubmit: (_, helpers) => {
+			if (!dirty || queryFailed || update.isPending) {
 				helpers.setSubmitting(false);
 				return;
 			}
-			update.mutate(enabled, { onSettled: () => helpers.setSubmitting(false) });
+			update.mutate(enabled, {
+				onSuccess: () => setDraftEnabled(undefined),
+				onSettled: () => helpers.setSubmitting(false),
+			});
 		},
 	});
 	const resources = useAutomationResources(
@@ -114,22 +129,35 @@ const EditAutomationForm: React.FC<{
 	);
 	const isPending = update.isPending || form.isSubmitting;
 	return (
-		<>
-			<AutomationSetupSection
-				automation={automation}
-				resourcesValid={form.dirty && !queryFailed}
-				form={form}
-				organizations={organizations}
-				resources={resources}
-				isPending={isPending}
-				submitError={form.dirty ? update.error : undefined}
-			/>
-			<AutomationLeaveDialog
-				editing
-				isDirty={form.dirty}
-				isPending={isPending}
-			/>
-		</>
+		<AutomationSetupSection
+			automation={automation}
+			headingRef={headingRef}
+			action={
+				<label
+					htmlFor={switchId}
+					className="ml-auto flex shrink-0 items-center gap-2 self-center text-sm font-medium"
+				>
+					<Switch
+						id={switchId}
+						checked={enabled}
+						disabled={isPending || queryFailed}
+						onCheckedChange={(value) => {
+							update.reset();
+							setDraftEnabled(value === automation.enabled ? undefined : value);
+						}}
+					/>
+					Enable
+				</label>
+			}
+			isDirty={dirty}
+			canSubmit={dirty && !queryFailed}
+			form={form}
+			organizations={organizations}
+			resources={resources}
+			isPending={isPending}
+			submitError={update.error}
+		/>
 	);
 };
+
 export default AgentEditAutomationPage;

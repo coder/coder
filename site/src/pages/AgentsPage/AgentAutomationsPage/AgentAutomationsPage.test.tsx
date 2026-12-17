@@ -44,6 +44,10 @@ const renderPage = (enabled = true) => {
 		[
 			{ path: "/agents/automations", element: <AgentAutomationsPage /> },
 			{ path: "/agents/automations/new", element: <div /> },
+			{
+				path: "/agents/automations/:organizationId/:automationId/edit",
+				element: <div />,
+			},
 			{ path: "/agents/:chatId", element: <div /> },
 			{ path: "/agents", element: <div /> },
 		],
@@ -240,7 +244,7 @@ it("retries only the failed organization while keeping the filter and usable row
 	await user.click(await screen.findByRole("button", { name: "Cancel" }));
 });
 
-it("navigates to a readable existing target chat and to the creation page", async () => {
+it("navigates to the target chat, editor, and creation page", async () => {
 	const user = userEvent.setup();
 	server.use(
 		http.get(endpoint, ({ params }) =>
@@ -261,6 +265,18 @@ it("navigates to a readable existing target chat and to the creation page", asyn
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(
 			`/agents/${MockChatAutomation.target_chat_id}`,
+		),
+	);
+	await act(() => router.navigate("/agents/automations"));
+	await user.click(
+		await screen.findByRole("button", {
+			name: `More actions for ${MockChatAutomation.name}`,
+		}),
+	);
+	await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`/agents/automations/${MockChatAutomation.organization_id}/${MockChatAutomation.id}/edit`,
 		),
 	);
 	await act(() => router.navigate("/agents/automations"));
