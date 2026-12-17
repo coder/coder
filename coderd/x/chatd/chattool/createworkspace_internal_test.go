@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"charm.land/fantasy"
@@ -21,9 +22,11 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
+	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
+	"github.com/coder/coder/v2/provisionersdk"
 )
 
 func newCreateWorkspaceMockStore(ctrl *gomock.Controller) *dbmock.MockStore {
@@ -52,6 +55,42 @@ func TestCreateWorkspaceDescriptionSupportsWorkspaceFallback(t *testing.T) {
 	require.Contains(t, info.Description, "In Plan Mode, workspace MCP tools remain unavailable; do not create a workspace solely to access them")
 	require.NotContains(t, info.Description, "only when workspace-backed")
 	require.NotContains(t, info.Description, "Do not use this as a default first step")
+}
+
+func TestWaitForBuildCompletion(t *testing.T) {
+	t.Parallel()
+
+	for _, notify := range []bool{true, false} {
+		t.Run(fmt.Sprintf("Notify=%t", notify), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ps := pubsub.NewInMemory()
+				db := dbmock.NewMockStore(gomock.NewController(t))
+				buildID, jobID := uuid.New(), uuid.New()
+				db.EXPECT().GetWorkspaceBuildByID(gomock.Any(), buildID).
+					Return(database.WorkspaceBuild{ID: buildID, JobID: jobID}, nil).AnyTimes()
+				db.EXPECT().GetProvisionerJobByID(gomock.Any(), jobID).
+					DoAndReturn(func(context.Context, uuid.UUID) (database.ProvisionerJob, error) {
+						// Completion can arrive while a stale read is in flight.
+						msg, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{EndOfLogs: notify})
+						require.NoError(t, err)
+						require.NoError(t, ps.Publish(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), msg))
+						return database.ProvisionerJob{JobStatus: database.ProvisionerJobStatusRunning}, nil
+					})
+				db.EXPECT().GetProvisionerJobByID(gomock.Any(), jobID).
+					Return(database.ProvisionerJob{JobStatus: database.ProvisionerJobStatusFailed}, nil)
+
+				start := time.Now()
+				err := waitForBuild(t.Context(), db, ps, buildID)
+				require.EqualError(t, err, "build failed")
+				if notify {
+					require.Zero(t, time.Since(start))
+				} else {
+					require.Equal(t, buildPollInterval, time.Since(start))
+				}
+			})
+		})
+	}
 }
 
 func TestWaitForAgentReady(t *testing.T) {
