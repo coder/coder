@@ -8,7 +8,7 @@ import * as stories from "./OAuth2AppsSettingsPageView.stories";
 
 const {
 	SettingsFetchErrorKeepsAppsEmptyState,
-	SettingsUpdateErrorKeepsSettingVisible,
+	UpdateErrorOutranksStaleLoadError,
 	SettingsTabHiddenWithoutPermission,
 } = composeStories(stories);
 
@@ -49,28 +49,23 @@ describe("OAuth2AppsSettingsPageView", () => {
 		);
 	});
 
-	it("announces the update failure over a stale load error and lets the admin retry the change", async () => {
+	it("lets the admin retry enabling registration after a failed update and refetch", async () => {
 		const user = userEvent.setup();
 		const onChange = vi.fn();
-		const settings = SettingsUpdateErrorKeepsSettingVisible.args.settings;
+		const settings = UpdateErrorOutranksStaleLoadError.args.settings;
 		if (!settings) throw new Error("Expected a failed settings update");
 
 		render(
-			<SettingsUpdateErrorKeepsSettingVisible
+			<UpdateErrorOutranksStaleLoadError
 				settings={{
 					...settings,
-					loadError: "stale refetch failure",
-					updateError: "forbidden: your role changed",
 					onDynamicClientRegistrationChange: onChange,
 				}}
 			/>,
 		);
 
 		await user.click(screen.getByRole("tab", { name: "Settings" }));
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"forbidden: your role changed",
-		);
-		await user.click(screen.getByRole("button", { name: "Enable" }));
+		await user.click(await screen.findByRole("button", { name: "Enable" }));
 		const dialog = await screen.findByRole("dialog");
 		await user.click(within(dialog).getByRole("button", { name: "Enable" }));
 		expect(onChange).toHaveBeenCalledExactlyOnceWith(true);

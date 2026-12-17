@@ -263,19 +263,15 @@ describe("WorkspaceSchedulePage", () => {
 			ttl_ms: 0,
 		};
 
-		const { RegularWorkspace, EnablingAutostopShowsRestartDialog } =
-			composeStories(stories);
+		const { RegularWorkspace } = composeStories(stories);
 
-		const renderSchedulePage = (
-			workspace: Workspace,
-			Story = RegularWorkspace,
-		) => {
+		const renderSchedulePage = (workspace: Workspace) => {
 			vi.spyOn(API, "getWorkspaceByOwnerAndName").mockResolvedValue(workspace);
 			vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
 			vi.spyOn(API, "putWorkspaceAutostart").mockResolvedValue();
 			vi.spyOn(API, "putWorkspaceAutostop").mockResolvedValue();
 
-			return renderWithAuth(<Story />, {
+			return renderWithAuth(<RegularWorkspace />, {
 				route: `/@${workspace.owner_name}/${workspace.name}/settings/schedule`,
 				path: "/:username/:workspace/settings",
 				children: [{ path: "schedule", element: <WorkspaceSchedulePage /> }],
@@ -292,13 +288,10 @@ describe("WorkspaceSchedulePage", () => {
 			vi.restoreAllMocks();
 		});
 
-		it("closes the restart dialog without restarting or navigating when Apply later is clicked", async () => {
+		const enableAutostopAndOpenRestartDialog = async () => {
 			const user = userEvent.setup();
 			const restartSpy = vi.spyOn(API, "restartWorkspace").mockResolvedValue();
-			const { router } = renderSchedulePage(
-				autostopDisabledWorkspace,
-				EnablingAutostopShowsRestartDialog,
-			);
+			const { router } = renderSchedulePage(autostopDisabledWorkspace);
 
 			await user.click(await screen.findByLabelText("Enable autostop"));
 			await user.click(screen.getByRole("button", { name: /save/i }));
@@ -306,6 +299,12 @@ describe("WorkspaceSchedulePage", () => {
 			const dialog = await screen.findByRole("dialog", {
 				name: "Restart workspace?",
 			});
+			return { user, restartSpy, router, dialog };
+		};
+
+		it("closes the restart dialog without restarting or navigating when Apply later is clicked", async () => {
+			const { user, restartSpy, router, dialog } =
+				await enableAutostopAndOpenRestartDialog();
 			await user.click(
 				within(dialog).getByRole("button", { name: /apply later/i }),
 			);
@@ -322,6 +321,22 @@ describe("WorkspaceSchedulePage", () => {
 			);
 		});
 
+		it("restarts the workspace and returns to its page when Restart is clicked", async () => {
+			const { user, restartSpy, router, dialog } =
+				await enableAutostopAndOpenRestartDialog();
+
+			await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+
+			await waitFor(() =>
+				expect(restartSpy).toHaveBeenCalledWith({
+					workspace: autostopDisabledWorkspace,
+				}),
+			);
+			expect(router.state.location.pathname).toBe(
+				`/@${autostopDisabledWorkspace.owner_name}/${autostopDisabledWorkspace.name}`,
+			);
+		});
+
 		const saveAndLeaveSchedule = async (
 			workspace: Workspace,
 			toggle: string,
@@ -331,7 +346,7 @@ describe("WorkspaceSchedulePage", () => {
 			await user.click(await screen.findByLabelText(toggle));
 			await user.click(screen.getByRole("button", { name: /save/i }));
 
-			// The page refetches the workspace before deciding whether to prompt.
+			// The restart prompt can only open after the save mutation's onSuccess settles.
 			await screen.findByText(
 				`Schedule for workspace "${workspace.name}" updated successfully.`,
 			);
