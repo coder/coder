@@ -71,6 +71,11 @@ If the page has more than one outcome, split it.
 
 A page that helps the reader accomplish two unrelated outcomes hides each outcome from the readers who need the other.
 
+The reverse also holds: one purpose gets one page.
+When several pages serve the same purpose with overlapping procedures, merge them into one page, with [tabs](./formatting.md#tabs-for-parallel-content) for the parts that differ.
+For example, reverse proxy setup for Caddy, NGINX, and Apache is one page with a tab for each proxy, not three pages that repeat the shared steps.
+Generated reference pages stay separate.
+
 **Do**:
 
 ```md
@@ -97,6 +102,8 @@ No Vale rule.*
 
 Some pages exist to orient the reader and route them to the child page that owns the actual content.
 A hub page may have a broad title and a short body when its job is to direct the reader to a child page, not to teach.
+
+A landing or overview page lets the reader tell quickly, in a few words, whether the answer to their question is somewhere in the section.
 
 Hub pages aren't an exemption from the audience and outcome rules.
 The audience is the reader looking for the right child page.
@@ -157,6 +164,8 @@ Conventions:
 - The H1 names the outcome.
 - The first paragraph names the audience and confirms the outcome.
 - The first paragraph also links to sibling pages for adjacent audiences or outcomes when those exist.
+- Keep the intro to a few sentences.
+  It says what the page helps the reader accomplish, whether the page applies to the reader's role or permissions, and any other context the reader needs before they start.
 
 Do not put a metadata line such as `*Audience: a developer.*` before the first paragraph.
 The audience appears in the prose itself.
@@ -248,6 +257,23 @@ On a Quickstart that walked the same reader through starting the server, the rea
 
 A page may assume a persona, as long as it knows which persona it assumes and matches its depth and its caveats to what that persona can already do.
 This is the complement of [gating privileged pages](#gate-privileged-pages-with-a-prerequisite-callout): add a prerequisite callout when the reader might be the wrong role, and cut wrong-role caveats when the audience is, by definition, the right role.
+
+*Documentation-only.
+No Vale rule.*
+
+## Know what each audience already knows
+
+Each audience brings knowledge that a page can assume.
+Do not explain what the reader already knows.
+When you aren't sure the reader knows a third-party tool, link to that tool's documentation instead of teaching it.
+
+| Audience                                       | What a page can assume                                                                  |
+|------------------------------------------------|-----------------------------------------------------------------------------------------|
+| Administrators who install Coder on Kubernetes | They know Kubernetes.                                                                   |
+| Template authors and administrators            | They know enough Terraform. Link to the Terraform documentation where that's uncertain. |
+| CLI users                                      | They're comfortable with a command line.                                                |
+| API users                                      | They can program in at least one language, or they use an agent.                        |
+| End users                                      | Nothing about Kubernetes.                                                               |
 
 *Documentation-only.
 No Vale rule.*
