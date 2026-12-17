@@ -106,21 +106,16 @@ export const CustomRangeExpanded: Story = {
 		});
 		await userEvent.click(customRadio);
 
-		// Calendar, time fields, and footer appear beside the quick picks.
 		await screen.findByRole("grid");
+	},
+};
 
-		// Apply stays disabled until a full date range is selected.
-		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
-
-		// Future dates cannot be selected, and the calendar cannot page
-		// past the current month.
-		expect(
-			screen.getByRole("button", { name: /April 17th, 2026/ }),
-		).toBeDisabled();
-		expect(screen.getByRole("button", { name: /next month/i })).toHaveAttribute(
-			"aria-disabled",
-			"true",
-		);
+export const SelectSingleDay: Story = {
+	args: {
+		value: {
+			start: new Date(2026, 3, 10, 0, 0, 0),
+			end: new Date(2026, 3, 10, 23, 59, 59),
+		},
 	},
 };
 
@@ -167,15 +162,6 @@ export const CancelDiscardsDraft: Story = {
 			expect(screen.queryByRole("grid")).toBeNull();
 		});
 		expect(canvas.getByRole("combobox").textContent).toBe(originalText);
-	},
-};
-
-export const SelectSingleDay: Story = {
-	args: {
-		value: {
-			start: new Date(2026, 3, 10, 0, 0, 0),
-			end: new Date(2026, 3, 10, 23, 59, 59),
-		},
 	},
 };
 

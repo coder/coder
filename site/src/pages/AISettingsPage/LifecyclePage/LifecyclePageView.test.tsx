@@ -4,9 +4,21 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as stories from "./LifecyclePageView.stories";
 
-const { Default } = composeStories(stories);
+const { Default, DebugLoggingForcedByDeployment } = composeStories(stories);
 
 describe("LifecyclePageView", () => {
+	it("blocks per-user changes when the deployment forces debug logging", async () => {
+		const user = userEvent.setup();
+		const onSave = vi.fn();
+		render(<DebugLoggingForcedByDeployment onSaveDebugLogging={onSave} />);
+		const toggle = screen.getByRole("switch", {
+			name: "Allow users to enable chat debug logging",
+		});
+		await user.click(toggle);
+		expect(toggle).toBeDisabled();
+		expect(onSave).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		{
 			label: "Conversation retention period in days",

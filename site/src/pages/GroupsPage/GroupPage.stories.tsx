@@ -1,5 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	screen,
+	spyOn,
+	userEvent,
+	waitFor,
+	within,
+} from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -422,6 +429,42 @@ export const WithMemberAIBudget: Story = {
 		await body.findByText(
 			/The group or individual budget currently responsible for this user's AI spend\./,
 		);
+	},
+};
+
+export const AISpendTooltipWithGroupDefault: Story = {
+	parameters: {
+		features: ["aibridge"],
+		queries: [
+			groupQuery(MockGroupWithoutMembers),
+			groupMembersQuery({ users: [MockUserMember], count: 1 }),
+			membersSpendQuery([
+				{
+					...mockSpend,
+					user_id: MockUserMember.id,
+					group_spend_micros: 3_235_000_000,
+					group_budget: {
+						spend_limit_micros: 7_000_000_000,
+						limit_source: "group",
+					},
+				},
+			]),
+			permissionsQuery({ canUpdateGroup: true }),
+			{ key: meAISpendKey, data: mockUserAISpend },
+			{
+				key: groupAIBudget(MockGroupWithoutMembers.id).queryKey,
+				data: mockGroupBudget,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const header = await within(canvasElement).findByRole("columnheader", {
+			name: /AI spend/,
+		});
+		await userEvent.hover(
+			within(header).getByRole("button", { name: "More info" }),
+		);
+		await screen.findByRole("dialog");
 	},
 };
 
