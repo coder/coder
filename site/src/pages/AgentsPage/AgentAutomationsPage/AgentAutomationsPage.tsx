@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import { useMutation, useQueries, useQueryClient } from "react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "react-query";
 import { Navigate, useLocation } from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import {
+	chatAutomationPermissions,
 	chatAutomations,
 	deleteChatAutomation,
 } from "#/api/queries/chatAutomations";
@@ -25,6 +26,11 @@ const AgentAutomationsPage: React.FC = () => {
 			enabled,
 		})),
 	});
+	const automations = automationQueries.flatMap((query) => query.data ?? []);
+	const permissionsQuery = useQuery({
+		...chatAutomationPermissions(automations),
+		enabled: enabled && automations.length > 0,
+	});
 	const queryClient = useQueryClient();
 	const deleteMutation = useMutation(deleteChatAutomation(queryClient));
 	const { rememberTrigger, restoreFocus } = useDialogFocusReturn();
@@ -39,7 +45,6 @@ const AgentAutomationsPage: React.FC = () => {
 		return <Navigate to="/agents" replace />;
 	}
 
-	const automations = automationQueries.flatMap((query) => query.data ?? []);
 	const loadErrors = organizations.flatMap((organization, index) => {
 		const query = automationQueries[index];
 		return query.isError
@@ -86,6 +91,19 @@ const AgentAutomationsPage: React.FC = () => {
 					<AgentAutomationsPageView
 						automations={automations}
 						organizations={organizations}
+						permissions={
+							permissionsQuery.isError ? undefined : permissionsQuery.data
+						}
+						isCheckingPermissions={permissionsQuery.isFetching}
+						permissionsError={permissionsQuery.error}
+						onRetryPermissions={() => void permissionsQuery.refetch()}
+						onUpdateSettled={() => {
+							requestAnimationFrame(() => {
+								if (document.activeElement === document.body) {
+									focusFallbackRef.current?.focus();
+								}
+							});
+						}}
 						isLoading={automationQueries.some((query) => query.isLoading)}
 						loadErrors={loadErrors}
 						onRetry={(organizationId) => {

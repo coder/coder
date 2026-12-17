@@ -3491,6 +3491,16 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	runChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+	): Promise<TypesGen.ChatAutomationRunResult> => {
+		const response = await this.axios.post<TypesGen.ChatAutomationRunResult>(
+			`${chatAutomationPath(organizationId, automationId)}/runs`,
+		);
+		return response.data;
+	};
+
 	deleteChatAutomation = async (
 		organizationId: string,
 		automationId: string,

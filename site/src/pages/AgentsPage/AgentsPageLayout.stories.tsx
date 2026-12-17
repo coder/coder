@@ -15,6 +15,7 @@ import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
 import {
 	chatAutomationKey,
+	chatAutomationPermissionsKey,
 	chatAutomationsKey,
 } from "#/api/queries/chatAutomations";
 import {
@@ -300,6 +301,28 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		// Seeded automation data still refetches on the polling interval.
+		spyOn(API.experimental, "getChatAutomations").mockResolvedValue([
+			MockChatAutomation,
+			MockNewChatAutomation,
+		]);
+		spyOn(API.experimental, "getChatAutomation").mockImplementation(
+			async (organizationId, id) => {
+				const automation = [
+					MockChatAutomation,
+					MockNewChatAutomation,
+					MockEventChatAutomation,
+				].find(
+					(automation) =>
+						automation.organization_id === organizationId &&
+						automation.id === id,
+				);
+				if (!automation) {
+					throw mockApiError({ message: "Automation not found." });
+				}
+				return automation;
+			},
+		);
 		spyOn(
 			API.experimental,
 			"getUserChatPersonalModelOverrides",
@@ -435,6 +458,20 @@ export const Automations: Story = {
 			{
 				key: chatAutomationsKey(MockDefaultOrganization.id),
 				data: [MockChatAutomation, MockNewChatAutomation],
+			},
+			{
+				key: chatAutomationPermissionsKey([
+					MockChatAutomation,
+					MockNewChatAutomation,
+				]),
+				data: {
+					[`${MockChatAutomation.id}:run`]: true,
+					[`${MockChatAutomation.id}:update`]: true,
+					[`${MockChatAutomation.id}:delete`]: true,
+					[`${MockNewChatAutomation.id}:run`]: true,
+					[`${MockNewChatAutomation.id}:update`]: true,
+					[`${MockNewChatAutomation.id}:delete`]: true,
+				},
 			},
 		],
 		reactRouter: reactRouterParameters({

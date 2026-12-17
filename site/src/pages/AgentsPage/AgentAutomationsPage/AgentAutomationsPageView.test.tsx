@@ -34,6 +34,18 @@ const renderView = (
 						onRetry={vi.fn()}
 						onMenuTrigger={vi.fn()}
 						onDeleteAutomation={onDeleteAutomation}
+						permissions={Object.fromEntries(
+							automations.flatMap((automation) =>
+								(["run", "update", "delete"] as const).map((action) => [
+									`${automation.id}:${action}`,
+									true,
+								]),
+							),
+						)}
+						isCheckingPermissions={false}
+						permissionsError={null}
+						onRetryPermissions={vi.fn()}
+						onUpdateSettled={vi.fn()}
 					/>
 				</MemoryRouter>
 			</ThemeOverride>
