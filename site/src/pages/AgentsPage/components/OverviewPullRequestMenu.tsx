@@ -14,7 +14,9 @@ type OverviewPullRequestMenuProps = {
 	children: React.ReactNode;
 };
 
-/** Adds a context menu and intercepts Cmd/Ctrl-click before the row opens its diff. */
+const isModifiedPrimaryClick = (event: React.MouseEvent) =>
+	event.button === 0 && (event.metaKey || event.ctrlKey);
+
 export const OverviewPullRequestMenu: React.FC<
 	OverviewPullRequestMenuProps
 > = ({ url, children }) => {
@@ -26,15 +28,24 @@ export const OverviewPullRequestMenu: React.FC<
 		window.open(url, "_blank", "noopener,noreferrer");
 	};
 	return (
-		// Keep the focused row accessible while the menu opens over the card.
 		<ContextMenu modal={false}>
 			<ContextMenuTrigger
 				className="contents"
-				onClickCapture={(event) => {
-					if (event.metaKey || event.ctrlKey) {
-						event.stopPropagation();
-						openPullRequest();
+				onMouseDownCapture={(event) => {
+					if (!isModifiedPrimaryClick(event)) {
+						return;
 					}
+					event.preventDefault();
+					event.stopPropagation();
+					openPullRequest();
+				}}
+				onClickCapture={(event) => {
+					if (!isModifiedPrimaryClick(event)) {
+						return;
+					}
+					// The row opens its diff on click, which would take focus back.
+					event.preventDefault();
+					event.stopPropagation();
 				}}
 			>
 				{children}

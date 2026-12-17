@@ -192,13 +192,20 @@ describe("ChatOverviewCardView", () => {
 	});
 
 	it.each(["Meta", "Control"])(
-		"opens the PR directly on %s-click",
+		"opens the PR on GitHub on %s-click",
 		async (key) => {
 			const user = userEvent.setup();
 			const open = vi.spyOn(window, "open").mockReturnValue(null);
 			const { onOpenTarget } = renderCard();
+			const row = screen.getByRole("button", { name: /#123 Queue jobs/ });
 			await user.keyboard(`{${key}>}`);
-			await user.click(screen.getByRole("button", { name: /#123 Queue jobs/ }));
+			await user.pointer({ keys: "[MouseLeft>]", target: row });
+			expect(open).toHaveBeenCalledExactlyOnceWith(
+				MockChatDiffStatus.url,
+				"_blank",
+				"noopener,noreferrer",
+			);
+			await user.pointer({ keys: "[/MouseLeft]", target: row });
 			expect(open).toHaveBeenCalledExactlyOnceWith(
 				MockChatDiffStatus.url,
 				"_blank",
