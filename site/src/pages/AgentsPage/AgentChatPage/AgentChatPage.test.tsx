@@ -47,6 +47,7 @@ import {
 	MockWorkspace,
 	MockWorkspaceAgent,
 	mockApiError,
+	mockAxiosError,
 } from "#/testHelpers/entities";
 import {
 	flushLayout,
@@ -66,7 +67,10 @@ import {
 import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
-import type { ChatStore } from "../components/ChatConversation/chatStore";
+import {
+	type ChatStore,
+	selectShownError,
+} from "../components/ChatConversation/chatStore";
 import {
 	buildLongConversation,
 	MockCollapsedStepsPreferences,
@@ -841,13 +845,20 @@ describe("AgentChatPage", () => {
 		);
 	});
 
+	const mockRunningChat: Chat = { ...MockChat, status: "running" };
+
+	const compactNow = async (page: ReturnType<typeof renderQueuedChat>) => {
+		await page.user.click(
+			screen.getByRole("button", { name: /context usage/i }),
+		);
+		await page.user.click(screen.getByRole("button", { name: "Compact now" }));
+	};
+
 	it("compacts without sending or discarding the draft and its attachment", async () => {
+		const response = createDeferred<Chat>();
 		const compact = vi
 			.spyOn(API.experimental, "compactChat")
-			.mockResolvedValue({
-				...MockChat,
-				status: "running",
-			});
+			.mockReturnValue(response.promise);
 		const send = vi
 			.spyOn(API.experimental, "createChatMessage")
 			.mockResolvedValue({ queued: false });
@@ -869,25 +880,16 @@ describe("AgentChatPage", () => {
 			screen.getByTestId("chat-attachment-file-input"),
 			new File(["png"], "shot.png", { type: "image/png" }),
 		);
-		await page.user.click(
-			screen.getByRole("button", { name: /Context usage/ }),
-		);
-		await page.user.click(screen.getByRole("button", { name: "Compact now" }));
+		await compactNow(page);
 		await waitFor(() =>
 			expect(compact).toHaveBeenCalledExactlyOnceWith(MockChat.id),
 		);
-
-		// The request has succeeded but the stream still reports waiting.
-		await page.user.click(
-			screen.getByRole("button", { name: /Context usage/ }),
-		);
-		await page.user.click(screen.getByRole("button", { name: "Compact now" }));
+		await compactNow(page);
 		expect(compact).toHaveBeenCalledTimes(1);
-		await page.publish({
-			type: "status",
-			chat_id: MockChat.id,
-			status: { status: "running" },
-		});
+		await page.user.keyboard("{Escape}");
+
+		response.resolve(mockRunningChat);
+		await waitFor(() => expect(page.queryClient.isMutating()).toBe(0));
 		await page.publish(
 			{
 				type: "message",
@@ -898,11 +900,11 @@ describe("AgentChatPage", () => {
 			{ type: "status", chat_id: MockChat.id, status: { status: "waiting" } },
 		);
 		expect(send).not.toHaveBeenCalled();
-		await page.user.click(screen.getByRole("button", { name: "Compact now" }));
+		await compactNow(page);
+		expect(compact).toHaveBeenCalledTimes(1);
 		await page.user.keyboard("{Escape}");
 
 		await page.user.click(screen.getByRole("button", { name: "Send" }));
-		expect(compact).toHaveBeenCalledTimes(1);
 		await waitFor(() =>
 			expect(send).toHaveBeenCalledExactlyOnceWith(
 				MockChat.id,
@@ -916,6 +918,79 @@ describe("AgentChatPage", () => {
 		);
 	});
 
+	it("lets the user retry /compact without retyping it after the server rejects it", async () => {
+		vi.spyOn(API.experimental, "getUserSkills").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getOrganizationSkills").mockResolvedValue([]);
+		const message = "Cannot compact the chat in its current state.";
+		const compact = vi
+			.spyOn(API.experimental, "compactChat")
+			.mockRejectedValueOnce(mockAxiosError({ status: 409, message }))
+			.mockResolvedValue(mockRunningChat);
+		const toastError = vi.spyOn(toast, "error");
+		const page = renderQueuedChat({
+			chat: mockRunningChat,
+			messages: MockWorkingMessages,
+			queuedMessages: [],
+		});
+		await waitForLoadedChat();
+		await page.type("/compact");
+		await page.user.click(
+			screen.getByRole("button", { name: "Send during turn" }),
+		);
+		await waitFor(() => expect(toastError).toHaveBeenCalledWith(message));
+		expect(compact).toHaveBeenCalledExactlyOnceWith(MockChat.id);
+
+		await page.publish({
+			type: "status",
+			chat_id: MockChat.id,
+			status: { status: "waiting" },
+		});
+		await page.user.click(screen.getByRole("button", { name: "Send" }));
+		await waitFor(() => expect(compact).toHaveBeenCalledTimes(2));
+	});
+
+	it.each([false, true])(
+		"clears only the error that preceded compaction (new error: %s)",
+		async (newError) => {
+			const page = renderQueuedChat({
+				messages: MockWorkingMessages,
+				queuedMessages: newError ? [MockChatQueuedMessage] : [],
+			});
+			vi.spyOn(API.experimental, "createChatMessage").mockRejectedValue(
+				mockApiError({ message: "Send failed." }),
+			);
+			const response = createDeferred<Chat>();
+			const compact = vi
+				.spyOn(API.experimental, "compactChat")
+				.mockReturnValue(response.promise);
+			await waitForLoadedChat();
+			const store = page.queryClient.getQueryData<ChatStore>(
+				chatStoreKey(MockChat.id),
+			);
+			const shownError = () => store && selectShownError(store.getSnapshot());
+			await page.type("Retry this");
+			await page.user.keyboard("{Enter}");
+			await waitFor(() => expect(shownError()?.message).toBe("Send failed."));
+			await compactNow(page);
+			await waitFor(() => expect(compact).toHaveBeenCalledOnce());
+			expect(shownError()?.message).toBe("Send failed.");
+			if (newError) {
+				page.promoteChatQueuedMessage.mockRejectedValueOnce(
+					mockApiError({ message: "Promotion failed." }),
+				);
+				await page.rowAction("Send now");
+				await waitFor(() =>
+					expect(shownError()?.message).toBe("Promotion failed."),
+				);
+			}
+			response.resolve(mockRunningChat);
+			await waitFor(() => expect(page.queryClient.isMutating()).toBe(0));
+			expect(shownError()?.message).toBe(
+				newError ? "Promotion failed." : undefined,
+			);
+		},
+	);
+
 	it("blocks compaction during a turn and reports a failed recovery after it errors", async () => {
 		const compact = vi
 			.spyOn(API.experimental, "compactChat")
@@ -927,7 +1002,7 @@ describe("AgentChatPage", () => {
 		});
 		await waitForLoadedChat();
 		await page.user.click(
-			screen.getByRole("button", { name: /Context usage/ }),
+			screen.getByRole("button", { name: /context usage/i }),
 		);
 		await page.publish({
 			type: "status",
@@ -949,10 +1024,7 @@ describe("AgentChatPage", () => {
 		);
 		expect(outletContext.clearChatErrorReason).not.toHaveBeenCalled();
 
-		await page.user.click(
-			screen.getByRole("button", { name: /Context usage/ }),
-		);
-		await page.user.click(screen.getByRole("button", { name: "Compact now" }));
+		await compactNow(page);
 		await waitFor(() => expect(compact).toHaveBeenCalledTimes(2));
 	});
 

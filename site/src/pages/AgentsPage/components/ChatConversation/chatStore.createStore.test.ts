@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type * as TypesGen from "#/api/typesGenerated";
-import { MockChatCompactionMessage } from "#/testHelpers/chatEntities";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	type ChatStore,
 	createChatStore,
 	isPendingRowID,
 	type PendingAction,
-	selectHasPendingTurn,
 	selectIsAwaitingFirstStreamChunk,
 	selectMessagesByID,
 	selectOrderedMessageIDs,
@@ -850,20 +848,6 @@ const addPending = (store: ChatStore, action: PendingAction) =>
 	void store.runPendingAction(action, () => new Promise(() => {}));
 
 describe("pending actions", () => {
-	it("accepts a compaction summary without an intervening running status", async () => {
-		const store = seededStore(
-			[makeMessage(1, "assistant", "reply")],
-			[],
-			"waiting",
-		);
-		await store.runPendingAction({ kind: "compact" }, async () => undefined);
-		store.applyServerChatStatus("waiting");
-		expect(selectHasPendingTurn(store.getSnapshot())).toBe(true);
-
-		store.upsertDurableMessages([MockChatCompactionMessage]);
-		expect(selectHasPendingTurn(store.getSnapshot())).toBe(false);
-	});
-
 	it("gives the rows it shows IDs the server never assigns", () => {
 		const store = seededStore(
 			[mockFirstMessage, makeMessage(2, "user", "old")],

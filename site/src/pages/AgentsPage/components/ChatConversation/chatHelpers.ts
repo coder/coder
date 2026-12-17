@@ -5,6 +5,7 @@ import type { AgentContextUsage } from "../AgentChatInput";
 import { asNumber, asString } from "../ChatElements/runtimeTypeUtils";
 import { parseArgs } from "../ChatElements/tools/utils";
 import { asNonEmptyString } from "./blockUtils";
+import { isPendingRowID } from "./chatStore";
 
 export const extractContextUsageFromMessage = (
 	message: TypesGen.ChatMessage,
@@ -52,8 +53,7 @@ export const CONTEXT_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
 	"chat_cleared",
 ]);
 
-/** Returns the call or result that marks a summary or a cleared context. */
-export const findContextBoundary = (message: TypesGen.ChatMessage) =>
+const findContextBoundary = (message: TypesGen.ChatMessage) =>
 	message.content?.find(
 		(part) =>
 			(part.type === "tool-call" || part.type === "tool-result") &&
@@ -62,8 +62,8 @@ export const findContextBoundary = (message: TypesGen.ChatMessage) =>
 	);
 
 /**
- * An idle chat with neither a reply nor a context boundary in the loaded
- * messages can still be compacted if older pages might contain a reply.
+ * Returns a reason to disable compaction, or `undefined` to allow an attempt.
+ * An older page can contain a reply unless a summary or clear cuts it off.
  */
 export const getCompactDisabledReason = ({
 	chatStatus,
@@ -79,7 +79,18 @@ export const getCompactDisabledReason = ({
 	if (chatStatus === "paused") {
 		return "Finish editing the queued message first.";
 	}
-	if (isBusy || (chatStatus !== "waiting" && chatStatus !== "error")) {
+	if (chatStatus === "requires_action") {
+		return "Waiting for a tool result.";
+	}
+	const statusAllowsCompaction =
+		chatStatus === "waiting" || chatStatus === "error";
+	// A send can finish before the stream confirms its pending message.
+	const latest = messages.at(-1);
+	if (
+		isBusy ||
+		!statusAllowsCompaction ||
+		(latest && isPendingRowID(latest.id))
+	) {
 		return "Wait until the chat is idle.";
 	}
 	for (let i = messages.length - 1; i >= 0; i--) {

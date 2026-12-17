@@ -63,7 +63,6 @@ import {
 } from "../components/ChatConversation/chatError";
 import { getWorkspaceAgent } from "../components/ChatConversation/chatHelpers";
 import {
-	type ChatStore,
 	selectChatStatus,
 	selectHasMoreMessages,
 	selectMessagesByID,
@@ -131,17 +130,6 @@ const reportQueuedEditError = async (
 				: getErrorMessage(error, failureMessage),
 		);
 		throw error;
-	}
-};
-
-const requestChatCompaction = async (
-	store: ChatStore,
-	request: () => Promise<unknown>,
-) => {
-	const { clientError } = store.getSnapshot();
-	await store.runPendingAction({ kind: "compact" }, request);
-	if (store.getSnapshot().clientError === clientError) {
-		store.clearClientError();
 	}
 };
 
@@ -415,14 +403,17 @@ const AgentChatPage: React.FC = () => {
 		clearChatErrorReason,
 		aiGatewayDisabled,
 	});
-	const compactRequest = compactChat(queryClient, agentId);
-	const {
-		isPending: isCompactPending,
-		mutate: onCompact,
-		mutateAsync: compact,
-	} = useMutation({
-		...compactRequest,
-		mutationFn: () => requestChatCompaction(store, compactRequest.mutationFn),
+	const compactMutationOptions = compactChat(queryClient, agentId);
+	const compactMutation = useMutation({
+		...compactMutationOptions,
+		onMutate: () => store.getSnapshot().clientError,
+		onSuccess: (_chat, _variables, previousError) => {
+			compactMutationOptions.onSuccess();
+			// A different request may have failed while compaction was in flight.
+			if (store.getSnapshot().clientError === previousError) {
+				store.clearClientError();
+			}
+		},
 		onError: (error) =>
 			toast.error(getErrorMessage(error, "Failed to compact chat.")),
 	});
@@ -528,7 +519,7 @@ const AgentChatPage: React.FC = () => {
 		isEditPending ||
 		isSaveQueuedPending ||
 		isInterruptPending ||
-		isCompactPending ||
+		compactMutation.isPending ||
 		isClearPending;
 	const isChatSettingsPending =
 		isUpdateChatPlanModePending || isUpdateChatWorkspacePending;
@@ -776,7 +767,7 @@ const AgentChatPage: React.FC = () => {
 				)
 			: [],
 		workspaceSkills: chatWorkspaceSkills,
-		compact,
+		compact: compactMutation.mutateAsync,
 		clearChatContext,
 		store,
 		agentId,
@@ -915,7 +906,7 @@ const AgentChatPage: React.FC = () => {
 					debugLoggingEnabled={debugLoggingEnabled}
 					openPreviewEnabled={experiments.includes("open-preview")}
 					gitWatcher={gitWatcher}
-					turnActions={{ onInterrupt, onCompact }}
+					turnActions={{ onInterrupt, onCompact: compactMutation.mutate }}
 					handleDeleteQueuedMessage={handleDeleteQueuedMessage}
 					handlePromoteQueuedMessage={handlePromoteQueuedMessage}
 					handleEditQueuedMessage={handleEditQueuedMessage}

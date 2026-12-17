@@ -6,7 +6,6 @@ import {
 	TriangleAlertIcon,
 	ZapIcon,
 } from "lucide-react";
-import { Popover as PopoverPrimitive } from "radix-ui";
 import { useId } from "react";
 import type {
 	ChatContext,
@@ -18,6 +17,7 @@ import { Button } from "#/components/Button/Button";
 import { Link } from "#/components/Link/Link";
 import {
 	Popover,
+	PopoverClose,
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
@@ -261,6 +261,7 @@ const ContextHarnessSection: React.FC<{
 );
 
 type ContextCompactionActionProps = {
+	// Omit to hide Compact now. Pass compactDisabledReason with the callback to show it disabled.
 	onCompact?: () => void;
 	compactDisabledReason?: string;
 };
@@ -280,7 +281,7 @@ const ContextCompactionAction: React.FC<ContextCompactionActionProps> = ({
 					{disabledReason}
 				</span>
 			)}
-			<PopoverPrimitive.Close asChild>
+			<PopoverClose asChild>
 				<Button
 					size="xs"
 					variant="outline"
@@ -297,7 +298,7 @@ const ContextCompactionAction: React.FC<ContextCompactionActionProps> = ({
 				>
 					Compact now
 				</Button>
-			</PopoverPrimitive.Close>
+			</PopoverClose>
 		</div>
 	);
 };

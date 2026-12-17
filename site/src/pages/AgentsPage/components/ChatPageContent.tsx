@@ -51,7 +51,6 @@ import {
 	isActiveChatStatus,
 	selectChatStatus,
 	selectHasMoreMessages,
-	selectHasPendingTurn,
 	selectHasStreamState,
 	selectIsAwaitingFirstStreamChunk,
 	selectMessagesByID,
@@ -410,7 +409,6 @@ const useChatCompaction = ({
 				modelOverridesQuery,
 			);
 	const hasMoreMessages = useChatSelector(store, selectHasMoreMessages);
-	const hasPendingTurn = useChatSelector(store, selectHasPendingTurn);
 	if (isInputDisabled || isEditing) {
 		return { compactionThreshold };
 	}
@@ -419,7 +417,7 @@ const useChatCompaction = ({
 		onCompact,
 		compactDisabledReason: getCompactDisabledReason({
 			chatStatus,
-			isBusy: isBusy || hasPendingTurn,
+			isBusy,
 			messages,
 			hasMoreMessages,
 		}),
