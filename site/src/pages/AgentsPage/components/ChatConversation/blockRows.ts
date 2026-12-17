@@ -14,13 +14,38 @@ type CallRow =
 
 /**
  * One rendered row of a message. A row with an identity in the data is keyed
- * by it: tool rows and the streaming placeholder by their call ID, read groups
- * by their first call ID, stored files by their file ID. Other rows are keyed
- * by their ordinal among rows of their kind. Each kind of key has its own
- * prefix, so keys are unique within a message whenever its call and file IDs
- * are, and a row keeps its key as the message streams and its calls resolve.
+ * by it: tool rows and the streaming placeholder by their call, read groups
+ * by their first call, stored files by their file. Other rows are keyed by
+ * their ordinal among rows of their kind. Keys are unique within a message,
+ * and a row keeps its key as the message streams and its calls resolve.
  */
 export type BlockRow = (ContentRow | CallRow) & { key: string };
+
+/**
+ * Keys rows. A call or file is its ID and how often that ID came before,
+ * since providers may reuse a call ID in a later step. The text before a
+ * key's first colon names its kind and occurrence and contains no ID, so no
+ * ID can make two keys equal.
+ */
+const createRowKeys = () => {
+	const occurrences = new Map<string, number>();
+	const identify = (kind: "call" | "file", id: string) => {
+		const first = `${kind}:${id}`;
+		const occurrence = occurrences.get(first) ?? 0;
+		occurrences.set(first, occurrence + 1);
+		return occurrence === 0 ? first : `${kind}#${occurrence}:${id}`;
+	};
+	const ordinals = new Map<string, number>();
+	return {
+		call: (id: string) => identify("call", id),
+		file: (id: string) => identify("file", id),
+		ordinal: (kind: string) => {
+			const ordinal = ordinals.get(kind) ?? 0;
+			ordinals.set(kind, ordinal + 1);
+			return `${kind}:${ordinal}`;
+		},
+	};
+};
 
 /**
  * Prepares a message's rows. Pass the full block list: reasoning streams only
@@ -36,18 +61,13 @@ export const prepareBlockRows = (
 	const toolByID = new Map(tools.map((tool) => [tool.id, tool]));
 	const displayBlocks = groupSequentialReadFileBlocks(blocks, tools);
 	const rows: BlockRow[] = [];
-	const ordinals = new Map<string, number>();
-	const ordinalKey = (kind: string) => {
-		const ordinal = ordinals.get(kind) ?? 0;
-		ordinals.set(kind, ordinal + 1);
-		return `${kind}:${ordinal}`;
-	};
+	const keys = createRowKeys();
 	for (const [index, block] of displayBlocks.entries()) {
 		switch (block.type) {
 			case "response":
 				rows.push({
 					type: block.type,
-					key: ordinalKey(block.type),
+					key: keys.ordinal(block.type),
 					text: block.text,
 					isStreaming,
 				});
@@ -55,42 +75,41 @@ export const prepareBlockRows = (
 			case "thinking":
 				rows.push({
 					type: block.type,
-					key: ordinalKey(block.type),
+					key: keys.ordinal(block.type),
 					text: block.text,
 					isStreaming: isStreaming && index === displayBlocks.length - 1,
 				});
 				break;
 			case "file-reference":
-				rows.push({ type: block.type, key: ordinalKey(block.type), block });
+				rows.push({ type: block.type, key: keys.ordinal(block.type), block });
 				break;
 			case "file":
 				rows.push({
 					type: block.type,
 					key: block.file_id
-						? `file:${block.file_id}`
-						: ordinalKey("inline-file"),
+						? keys.file(block.file_id)
+						: keys.ordinal("inline-file"),
 					block,
 				});
 				break;
-			case "tool-group":
-				rows.push({
-					type: "reads",
-					key: `call:${block.tools[0].id}`,
-					tools: block.tools,
-				});
+			case "tool-group": {
+				const [key] = block.tools.map((tool) => keys.call(tool.id));
+				rows.push({ type: "reads", key, tools: block.tools });
 				break;
+			}
 			case "tool": {
+				const key = keys.call(block.id);
 				const tool = toolByID.get(block.id);
 				if (tool) {
 					rows.push(
 						tool.name === "read_file"
-							? { type: "reads", key: `call:${tool.id}`, tools: [tool] }
-							: { type: "tool", key: `call:${tool.id}`, tool },
+							? { type: "reads", key, tools: [tool] }
+							: { type: "tool", key, tool },
 					);
 				} else if (isStreaming) {
 					rows.push({
 						type: "tool",
-						key: `call:${block.id}`,
+						key,
 						tool: {
 							id: block.id,
 							name: "Tool",
@@ -120,7 +139,7 @@ export const prepareBlockRows = (
 		...tools
 			.filter((tool) => !blockToolIDs.has(tool.id))
 			.map(
-				(tool): BlockRow => ({ type: "tool", key: `call:${tool.id}`, tool }),
+				(tool): BlockRow => ({ type: "tool", key: keys.call(tool.id), tool }),
 			),
 	);
 	return rows;

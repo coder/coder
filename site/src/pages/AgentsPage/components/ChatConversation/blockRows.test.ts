@@ -42,6 +42,14 @@ const mockFileKeyShapedTool: MergedTool = {
 	id: `file:${MockChatAttachment.file.file_id}`,
 };
 const mockThirdReadFileTool: MergedTool = { ...mockReadFileTool, id: "read-3" };
+const mockOccurrenceKeyShapedTool: MergedTool = {
+	...mockExecuteTool,
+	id: `1:${mockExecuteTool.id}`,
+};
+const mockSuffixKeyShapedTool: MergedTool = {
+	...mockExecuteTool,
+	id: `${mockExecuteTool.id}#1`,
+};
 
 describe("prepareBlockRows", () => {
 	it("renders reads as groups, a placeholder for an unresolved tool, no rows for sources, and block-less tools last", () => {
@@ -94,7 +102,7 @@ describe("prepareBlockRows", () => {
 		expect(keyOf(MockChatAttachment.file)).not.toBe(keyOf(mockReportFile));
 	});
 
-	it("keeps a call ID shaped like another row's key unique", () => {
+	it("keeps reused call IDs and call IDs shaped like another row's key unique", () => {
 		const keys = prepareBlockRows(
 			[
 				{ type: "thinking", text: "plan" },
@@ -102,8 +110,18 @@ describe("prepareBlockRows", () => {
 				mockInlineFile,
 				{ type: "tool", id: mockFileKeyShapedTool.id },
 				MockChatAttachment.file,
+				{ type: "tool", id: mockExecuteTool.id },
+				{ type: "tool", id: mockExecuteTool.id },
+				{ type: "tool", id: mockOccurrenceKeyShapedTool.id },
+				{ type: "tool", id: mockSuffixKeyShapedTool.id },
 			],
-			[mockOrdinalKeyShapedTool, mockFileKeyShapedTool],
+			[
+				mockOrdinalKeyShapedTool,
+				mockFileKeyShapedTool,
+				mockExecuteTool,
+				mockOccurrenceKeyShapedTool,
+				mockSuffixKeyShapedTool,
+			],
 			{ isStreaming: false },
 		).map((row) => row.key);
 
