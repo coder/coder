@@ -180,6 +180,7 @@ export const SearchAndFilter: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
 		await userEvent.type(await screen.findByRole("combobox"), "r");
+		await screen.findByRole("option", { name: "Rust" });
 	},
 };
 

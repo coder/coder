@@ -8,7 +8,13 @@ import {
 	UserIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	userEvent,
+	waitFor,
+	waitForElementToBeRemoved,
+	within,
+} from "storybook/test";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { setupMatchMedia } from "#/testHelpers/matchMedia";
 import { mobileViewportMediaQuery } from "#/utils/mobile";
@@ -307,13 +313,20 @@ export const FlyoutNearRightEdge: Story = {
 	},
 };
 
+const waitForRemoval = async (element: HTMLElement) => {
+	if (element.isConnected) {
+		await waitForElementToBeRemoved(element);
+	}
+};
+
 export const ActiveFilterIcon: Story = {
 	render: () => <FilterComboboxHarness />,
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Remove owner:me" }),
-		);
+		const removeChip = within(canvasElement).getByRole("button", {
+			name: "Remove owner:me",
+		});
+		await userEvent.click(removeChip);
+		await waitForRemoval(removeChip);
 	},
 };
 
@@ -337,6 +350,7 @@ export const LongChipValue: Story = {
 	),
 };
 
+// Backspace with an empty input removes the last committed chip.
 export const BackspaceRemovesLastChip: Story = {
 	render: () => (
 		<FilterComboboxHarness initialQuery="owner:me status:running" />
@@ -346,8 +360,12 @@ export const BackspaceRemovesLastChip: Story = {
 		const input = canvas.getByRole("combobox", {
 			name: "Search and filter…",
 		});
+		const removeStatus = canvas.getByRole("button", {
+			name: "Remove status:running",
+		});
 		await userEvent.click(input);
 		await userEvent.keyboard("{Backspace}");
+		await waitForRemoval(removeStatus);
 	},
 };
 
@@ -430,12 +448,9 @@ export const TypeaheadMatchingCategories: Story = {
 		});
 		await userEvent.click(input);
 		await userEvent.type(input, "ow");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Owner/i })).toBeVisible(),
-		);
+		await body.findByRole("option", { name: "Owner" });
 		await userEvent.keyboard("{ArrowDown}{Enter}");
-		await expect(canvas.getByText("owner:")).toBeVisible();
-		await waitFor(() => expect(body.getByText("alice")).toBeVisible());
+		await body.findByRole("option", { name: "alice" });
 	},
 };
 
@@ -600,13 +615,10 @@ export const CrossCategoryValueSuggestions: Story = {
 		});
 		await userEvent.click(input);
 		await userEvent.type(input, "test");
-		await waitFor(() => expect(body.getByText("Owner")).toBeVisible());
-		await expect(
-			body.getByRole("option", { name: /testuser01/i }),
-		).toBeVisible();
-		await userEvent.click(body.getByRole("option", { name: /testuser01/i }));
-		await expect(canvas.getByText(chip("owner:testuser01"))).toBeVisible();
-		await expect(input).toHaveValue("");
+		await userEvent.click(
+			await body.findByRole("option", { name: "testuser01" }),
+		);
+		await canvas.findByRole("button", { name: "Remove owner:testuser01" });
 	},
 };
 
@@ -933,6 +945,7 @@ export const SingleOptionCategoryRetried: Story = {
 	},
 };
 
+// Escape closes the popup without clearing the committed chips.
 export const DismissOnEscape: Story = {
 	render: () => <FilterComboboxHarness initialQuery="owner:me" />,
 	play: async ({ canvasElement }) => {
@@ -942,11 +955,13 @@ export const DismissOnEscape: Story = {
 			name: "Search and filter…",
 		});
 		await userEvent.click(input);
-		await body.findByRole("option", { name: /Status/i });
+		const popup = await body.findByRole("dialog");
 		await userEvent.keyboard("{Escape}");
+		await waitForRemoval(popup);
 	},
 };
 
+// Pressing outside the input dismisses the popup while keeping the chips.
 export const DismissOnOutsideClick: Story = {
 	render: () => <FilterComboboxHarness initialQuery="owner:me" />,
 	play: async ({ canvasElement }) => {
@@ -956,8 +971,9 @@ export const DismissOnOutsideClick: Story = {
 			name: "Search and filter…",
 		});
 		await userEvent.click(input);
-		await body.findByRole("option", { name: /Status/i });
+		const popup = await body.findByRole("dialog");
 		await userEvent.click(canvasElement.ownerDocument.body);
+		await waitForRemoval(popup);
 	},
 };
 

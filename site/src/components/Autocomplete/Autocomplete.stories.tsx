@@ -183,6 +183,7 @@ export const SearchAndFilter: Story = {
 		);
 		const searchInput = await screen.findByRole("combobox");
 		await userEvent.type(searchInput, "an");
+		await screen.findByRole("option", { name: "Banana" });
 	},
 };
 

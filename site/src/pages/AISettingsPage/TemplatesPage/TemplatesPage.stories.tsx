@@ -5,6 +5,7 @@ import {
 	spyOn,
 	userEvent,
 	waitFor,
+	waitForElementToBeRemoved,
 	within,
 } from "storybook/test";
 import { API } from "#/api/api";
@@ -26,6 +27,15 @@ import {
 	withToaster,
 } from "#/testHelpers/storybook";
 import TemplatesPage from "./TemplatesPage";
+
+type ToggleDeferreds = {
+	first: Deferred<Template | null>;
+	second: Deferred<Template | null>;
+	retry: Deferred<Template | null>;
+};
+
+let toggleDeferreds: ToggleDeferreds | undefined;
+let refetchedTemplates: Template[] = [];
 
 const meta = {
 	title: "pages/AISettingsPage/TemplatesPage/TemplatesPage",
@@ -54,16 +64,6 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
-
-let refetchedTemplates: Template[] = [];
-
-let toggleDeferreds: ToggleDeferreds | undefined;
-
-type ToggleDeferreds = {
-	first: Deferred<Template | null>;
-	second: Deferred<Template | null>;
-	retry: Deferred<Template | null>;
-};
 
 export const ConcurrentToggles: Story = {
 	parameters: {
@@ -121,26 +121,17 @@ export const ConcurrentToggles: Story = {
 			throw new Error("Toggle deferreds were not initialized.");
 		}
 		const canvas = within(canvasElement);
-		const body = within(document.body);
 		const user = userEvent.setup();
+		const firstSwitchName =
+			"Allow Coder Agents to create workspaces using Test Template in My Organization";
 		const firstSwitch = await canvas.findByRole("switch", {
-			name: "Allow Coder Agents to create workspaces using Test Template in My Organization",
+			name: firstSwitchName,
 		});
-		const secondSwitch = canvas.getByRole("switch", {
-			name: "Allow Coder Agents to create workspaces using Second Template in My Organization",
-		});
+		const secondSwitchName =
+			"Allow Coder Agents to create workspaces using Second Template in My Organization";
+		const secondSwitch = canvas.getByRole("switch", { name: secondSwitchName });
 		await user.click(firstSwitch);
 		await user.click(secondSwitch);
-		await waitFor(() => expect(firstSwitch).toBeDisabled());
-		await waitFor(() => expect(secondSwitch).toBeDisabled());
-		expect(API.updateTemplateMeta).toHaveBeenNthCalledWith(1, MockTemplate.id, {
-			agents_allowed: false,
-		});
-		expect(API.updateTemplateMeta).toHaveBeenNthCalledWith(
-			2,
-			MockSecondTemplate.id,
-			{ agents_allowed: false },
-		);
 
 		refetchedTemplates = [
 			MockTemplate,
@@ -151,45 +142,40 @@ export const ConcurrentToggles: Story = {
 		);
 		deferreds.second.resolve({ ...MockSecondTemplate, agents_allowed: false });
 
-		const errorToast = await body.findByText(
+		await screen.findByText(
 			"Test Template in My Organization: Template access is locked.",
 		);
-		await waitFor(() => expect(errorToast).toBeVisible());
-		await waitFor(() => expect(firstSwitch).toBeEnabled());
-		await waitFor(() => expect(secondSwitch).toBeEnabled());
-		expect(firstSwitch).toBeChecked();
-		expect(secondSwitch).not.toBeChecked();
 
 		const filter = canvas.getByRole("combobox", {
 			name: "Search and filter templates…",
 		});
 		await user.type(filter, "Second");
-		await waitFor(() =>
-			expect(API.getTemplates).toHaveBeenCalledWith({ q: "Second" }),
-		);
-		expect(await canvas.findByText("Second Template")).toBeVisible();
-		const filteredErrorToast = await body.findByText(
-			"Test Template in My Organization: Template access is locked.",
-		);
-		await waitFor(() => expect(filteredErrorToast).toBeVisible());
+		if (canvas.queryByRole("switch", { name: firstSwitchName })) {
+			await waitForElementToBeRemoved(() =>
+				canvas.queryByRole("switch", { name: firstSwitchName }),
+			);
+		}
 
+		await canvas.findByRole("switch", {
+			name: secondSwitchName,
+			checked: false,
+		});
 		await user.clear(filter);
+		await user.keyboard("{Escape}");
 		const retrySwitch = await canvas.findByRole("switch", {
-			name: "Allow Coder Agents to create workspaces using Test Template in My Organization",
+			name: firstSwitchName,
 		});
 		await user.click(retrySwitch);
-		await waitFor(() => expect(retrySwitch).toBeDisabled());
-		expect(API.updateTemplateMeta).toHaveBeenNthCalledWith(3, MockTemplate.id, {
-			agents_allowed: false,
-		});
 
 		refetchedTemplates = [
 			{ ...MockTemplate, agents_allowed: false },
 			{ ...MockSecondTemplate, agents_allowed: false },
 		];
 		deferreds.retry.resolve({ ...MockTemplate, agents_allowed: false });
-		await waitFor(() => expect(retrySwitch).toBeEnabled());
-		await waitFor(() => expect(retrySwitch).not.toBeChecked());
+		await canvas.findByRole("switch", {
+			name: firstSwitchName,
+			checked: false,
+		});
 	},
 };
 

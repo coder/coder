@@ -20,6 +20,7 @@ const meta: Meta<typeof GroupSettingsPageView> = {
 export default meta;
 type Story = StoryObj<typeof GroupSettingsPageView>;
 
+/** Without the aibridge feature, the AI budget section is hidden. */
 export const Default: Story = {};
 
 export const WithAIBudget: Story = {
