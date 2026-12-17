@@ -70,7 +70,10 @@ describe("getAgentConnectivityIssues", () => {
 			detail: agentConnectionMessages.timeout.detail,
 			severity: "warning",
 			prominent: false,
-			secondaryDocsLink: undefined,
+			secondaryDocsLink: {
+				label: "View workspace logs docs",
+				path: "/admin/monitoring/logs#workspace-logs",
+			},
 		});
 	});
 
@@ -84,7 +87,7 @@ describe("getAgentConnectivityIssues", () => {
 				"The downloaded agent binary could not run on this workspace host. Check the bootstrap script logs below and verify the OS and architecture settings in your template.",
 			secondaryDocsLink: {
 				label: "View supported platforms",
-				path: "/install/server/requirements",
+				path: "/reference/api/initscript",
 			},
 		},
 		{
@@ -96,7 +99,7 @@ describe("getAgentConnectivityIssues", () => {
 				"The Coder server returned an HTTP error when downloading the agent binary. Check the bootstrap script logs below, verify the configured OS and architecture, and inspect any reverse proxy in front of Coder.",
 			secondaryDocsLink: {
 				label: "View supported platforms",
-				path: "/install/server/requirements",
+				path: "/reference/api/initscript",
 			},
 		},
 		{

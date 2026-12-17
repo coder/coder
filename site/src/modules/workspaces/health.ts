@@ -57,7 +57,7 @@ export const agentConnectionMessages = {
 	},
 } as const;
 
-type AgentAlertDocsLink = {
+export type AgentAlertDocsLink = {
 	label: string;
 	path: string;
 };
@@ -118,7 +118,7 @@ function classifyBootstrapIssue(
 			prominent: true,
 			secondaryDocsLink: {
 				label: "View supported platforms",
-				path: "/install/server/requirements",
+				path: "/reference/api/initscript",
 			},
 		};
 	}
@@ -131,7 +131,7 @@ function classifyBootstrapIssue(
 			prominent: true,
 			secondaryDocsLink: {
 				label: "View supported platforms",
-				path: "/install/server/requirements",
+				path: "/reference/api/initscript",
 			},
 		};
 	}
@@ -196,12 +196,10 @@ export function getAgentConnectivityIssues(
 				: "No logs have been received from the workspace agent. Verify that the workspace can resolve and reach the Coder access URL (check DNS and firewall rules), has curl or wget installed, and matches the configured OS and architecture.",
 			severity: "warning",
 			prominent: false,
-			secondaryDocsLink: hasReceivedLogs
-				? undefined
-				: {
-						label: "View workspace logs docs",
-						path: "/admin/monitoring/logs#workspace-logs",
-					},
+			secondaryDocsLink: {
+				label: "View workspace logs docs",
+				path: "/admin/monitoring/logs#workspace-logs",
+			},
 		});
 	}
 

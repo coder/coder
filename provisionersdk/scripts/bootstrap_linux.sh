@@ -4,7 +4,7 @@ set -eux
 BOOTSTRAP_LOG_ENTRIES=""
 
 json_escape() {
-	printf "%s" "$1" | tr "\r\n\t" "   " | sed "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g"
+	printf "%s" "$1" | LC_ALL=C tr "\000-\037" " " | LC_ALL=C sed "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g"
 }
 
 record_bootstrap_log() {
@@ -37,33 +37,36 @@ report_bootstrap_logs() {
 	# agent token to coderd, so retry on 401 and transient errors.
 	while [ "$attempt" -le "$max_attempts" ]; do
 		if command -v curl >/dev/null 2>&1; then
-			http_code=$(curl -sS -o /dev/null -w "%{http_code}" -X PATCH \
+			http_code=$(curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" -X PATCH \
 				-H "Coder-Session-Token: ${CODER_AGENT_TOKEN}" \
 				-H "Content-Type: application/json" \
 				--data "${payload}" \
 				"${logs_url}" 2>/dev/null || true)
 			case "$http_code" in
-			200 | 204 | 413)
+			200 | 204)
+				BOOTSTRAP_LOG_ENTRIES=""
 				return 0
 				;;
-			400 | 403 | 404)
+			400 | 403 | 404 | 413)
 				return 0
 				;;
 			esac
 		elif command -v wget >/dev/null 2>&1; then
-			if wget -qO /dev/null \
+			if wget -T 10 -qO /dev/null \
 				--header="Coder-Session-Token: ${CODER_AGENT_TOKEN}" \
 				--header="Content-Type: application/json" \
 				--post-data="${payload}" \
 				"${logs_url}" >/dev/null 2>&1; then
+				BOOTSTRAP_LOG_ENTRIES=""
 				return 0
 			fi
 		elif command -v busybox >/dev/null 2>&1; then
-			if busybox wget -qO /dev/null \
+			if busybox wget -T 10 -qO /dev/null \
 				--header="Coder-Session-Token: ${CODER_AGENT_TOKEN}" \
 				--header="Content-Type: application/json" \
 				--post-data="${payload}" \
 				"${logs_url}" >/dev/null 2>&1; then
+				BOOTSTRAP_LOG_ENTRIES=""
 				return 0
 			fi
 		else
@@ -159,7 +162,7 @@ while :; do
 	if [ "$reported_download_err" -eq 0 ]; then
 		case "${tool}:${status}" in
 		curl:22 | wget:8)
-			record_bootstrap_log "error" "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned an HTTP error downloading ${BINARY_URL} (${tool} exit ${status}). Verify that linux/${ARCH} is supported (https://coder.com/docs/install/server/requirements) and check reverse proxy configuration."
+			record_bootstrap_log "error" "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned an HTTP error downloading ${BINARY_URL} (${tool} exit ${status}). Verify that linux/${ARCH} is supported (https://coder.com/docs/reference/api/initscript) and check reverse proxy configuration."
 			report_bootstrap_logs
 			reported_download_err=1
 			;;
@@ -235,7 +238,7 @@ output=$(printf "%s\n" "${raw_output}" | head -n1)
 if [ "$version_rc" -ne 0 ]; then
 	if [ "$arch_matched" -eq 0 ] || printf "%s" "${raw_output}" | grep -qi "exec format error\|cannot execute binary file\|bad cpu type"; then
 		log_error "ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary (exit code ${version_rc}): OS or CPU architecture mismatch."
-		log_error "Configured agent binary is linux/${ARCH}, but host reports ${host_os}/${host_arch}. Update os or arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/install/server/requirements)."
+		log_error "Configured agent binary is linux/${ARCH}, but host reports ${host_os}/${host_arch}. Update os or arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/reference/api/initscript)."
 		exit 2
 	fi
 	if printf "%s" "${raw_output}" | grep -qi "permission denied"; then

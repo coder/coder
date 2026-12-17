@@ -4,7 +4,7 @@ set -eux
 BOOTSTRAP_LOG_ENTRIES=""
 
 json_escape() {
-	printf "%s" "$1" | tr "\r\n\t" "   " | sed "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g"
+	printf "%s" "$1" | LC_ALL=C tr "\000-\037" " " | LC_ALL=C sed "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g"
 }
 
 record_bootstrap_log() {
@@ -37,13 +37,17 @@ report_bootstrap_logs() {
 	attempt=1
 
 	while [ "$attempt" -le "$max_attempts" ]; do
-		http_code=$(curl -sS -o /dev/null -w "%{http_code}" -X PATCH \
+		http_code=$(curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" -X PATCH \
 			-H "Coder-Session-Token: ${CODER_AGENT_TOKEN}" \
 			-H "Content-Type: application/json" \
 			--data "${payload}" \
 			"${logs_url}" 2>/dev/null || true)
 		case "$http_code" in
-		200 | 204 | 413 | 400 | 403 | 404)
+		200 | 204)
+			BOOTSTRAP_LOG_ENTRIES=""
+			return 0
+			;;
+		400 | 403 | 404 | 413)
 			return 0
 			;;
 		esac
@@ -118,7 +122,7 @@ while :; do
 	echo "curl exit code: ${status}"
 	print_download_hint "${status}"
 	if [ "$reported_download_err" -eq 0 ] && [ "$status" -eq 22 ]; then
-		record_bootstrap_log "error" "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned an HTTP error downloading ${BINARY_URL} (curl exit ${status}). Verify that darwin/${ARCH} is supported (https://coder.com/docs/install/server/requirements) and check reverse proxy configuration."
+		record_bootstrap_log "error" "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned an HTTP error downloading ${BINARY_URL} (curl exit ${status}). Verify that darwin/${ARCH} is supported (https://coder.com/docs/reference/api/initscript) and check reverse proxy configuration."
 		report_bootstrap_logs
 		reported_download_err=1
 	fi
@@ -150,7 +154,7 @@ output=$(printf "%s\n" "${raw_output}" | head -n1)
 if [ "$version_rc" -ne 0 ]; then
 	if [ "$arch_matched" -eq 0 ] || printf "%s" "${raw_output}" | grep -qi "exec format error\|cannot execute binary file\|bad cpu type"; then
 		log_error "ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary (exit code ${version_rc}): OS or CPU architecture mismatch."
-		log_error "Configured agent binary is darwin/${ARCH}, but host reports ${host_os}/${host_arch}. Update os or arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/install/server/requirements)."
+		log_error "Configured agent binary is darwin/${ARCH}, but host reports ${host_os}/${host_arch}. Update os or arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/reference/api/initscript)."
 		exit 2
 	fi
 	if printf "%s" "${raw_output}" | grep -qi "permission denied"; then

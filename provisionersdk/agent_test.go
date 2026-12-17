@@ -7,9 +7,11 @@
 package provisionersdk_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,6 +31,19 @@ import (
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
 )
+
+// controlledSleep intercepts shell sleep calls so tests never wait on real
+// wall-clock timers or leave orphaned sleep processes behind. Short retry
+// backoff sleeps return immediately, while long retry or exit-trap sleeps
+// report the requested duration and block until released via stdin.
+const controlledSleep = `sleep() {
+	printf "sleep requested: %s seconds\n" "$*"
+	case "$1" in
+	1 | 2 | 5) return 0 ;;
+	esac
+	read -r release || exit 0
+}
+`
 
 // mimicking the --version output which we use to test the binary (see provisionersdk/scripts/bootstrap_*).
 const versionOutput = `Coder v2.11.0+8979bfe Tue May  7 17:30:19 UTC 2024`
@@ -85,32 +100,13 @@ func TestAgentScript(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitShort)
-		// The EXIT trap sleeps for a day to preserve logs. Have the shell
-		// report the requested duration and block until we release it,
-		// without leaving a real sleep process behind.
-		const controlledSleep = `sleep() {
-	printf "sleep requested: %s seconds\n" "$*"
-	read -r release
-}
-`
-		script := controlledSleep + serveScript(t, unexpectedEcho)
+		script := serveScript(t, unexpectedEcho)
 
-		output := testutil.NewWaitBuffer()
-		// This is intentionally ran in single quotes to mimic how a customer may
-		// embed our script. Our scripts should not include any single quotes.
-		// nolint:gosec
-		cmd := exec.CommandContext(ctx, "sh", "-c", "exec sh -c '"+script+"'")
-		cmd.Env = append(os.Environ(), "BINARY_DIR=", "TMPDIR="+t.TempDir())
-		cmd.WaitDelay = time.Second
-		cmd.Stdout = output
-		cmd.Stderr = output
-		stdin, err := cmd.StdinPipe()
-		require.NoError(t, err)
-		require.NoError(t, cmd.Start())
+		cmd, output, stdin := startControlledScript(ctx, t, script)
 
 		waitErr := output.WaitFor(ctx, "sleep requested: 86400 seconds")
 		_, releaseErr := fmt.Fprintln(stdin, "release")
-		err = cmd.Wait()
+		err := cmd.Wait()
 		t.Log(output.String())
 		require.NoError(t, waitErr)
 		require.NoError(t, releaseErr)
@@ -124,10 +120,8 @@ func TestAgentScript(t *testing.T) {
 		t.Run("ReportsBootstrapErrorsAfterUnauthorizedRetry/"+targetOS, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitLong)
+			ctx := testutil.Context(t, testutil.WaitShort)
 			expectedToken := uuid.NewString()
-			var logAttempts atomic.Int32
-			uploadedCh := make(chan agentsdk.PatchLogs, 1)
 
 			// Choose a configured architecture that mismatches the current host so
 			// the failing binary exercises the OS/architecture mismatch diagnostic.
@@ -136,69 +130,33 @@ func TestAgentScript(t *testing.T) {
 				mismatchedArch = "amd64"
 			}
 
-			srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-				if strings.HasPrefix(r.URL.Path, "/bin/") {
+			script, uploadedCh, logAttempts := serveBootstrapLogTest(
+				t, targetOS, mismatchedArch, expectedToken, 1,
+				func(rw http.ResponseWriter, _ *http.Request) {
 					rw.WriteHeader(http.StatusOK)
 					_, _ = rw.Write([]byte("#!/usr/bin/env sh\necho \"cannot execute binary file: Exec format error\" >&2\nexit 126\n"))
-					return
-				}
-				if r.URL.Path == "/api/v2/workspaceagents/me/logs" {
-					if r.Header.Get(codersdk.SessionTokenHeader) != expectedToken {
-						rw.WriteHeader(http.StatusForbidden)
-						return
-					}
-					// Reject the first attempt with 401 to simulate the bootstrap script
-					// failing before terraform finishes committing the agent token.
-					if logAttempts.Add(1) == 1 {
-						rw.WriteHeader(http.StatusUnauthorized)
-						return
-					}
-					var payload agentsdk.PatchLogs
-					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-						rw.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					rw.WriteHeader(http.StatusOK)
-					select {
-					case uploadedCh <- payload:
-					default:
-					}
-					return
-				}
-				rw.WriteHeader(http.StatusNotFound)
-			}))
-			t.Cleanup(srv.Close)
+				},
+			)
 
-			scriptKey := fmt.Sprintf("CODER_AGENT_SCRIPT_%s_%s", targetOS, mismatchedArch)
-			script, exists := provisionersdk.AgentScriptEnv()[scriptKey]
-			require.True(t, exists, "missing script %s", scriptKey)
-			script = strings.ReplaceAll(script, "${ACCESS_URL}", srv.URL+"/")
-			script = strings.ReplaceAll(script, "${AUTH_TYPE}", "token")
+			cmd, output, stdin := startControlledScript(ctx, t, script, "CODER_AGENT_TOKEN="+expectedToken)
 
-			output := testutil.NewWaitBuffer()
-			//nolint:gosec // Executes embedded bootstrap script against a local httptest server.
-			cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
-			cmd.Env = append(os.Environ(), "CODER_AGENT_TOKEN="+expectedToken)
-			cmd.WaitDelay = time.Second
-			cmd.Stdout = output
-			cmd.Stderr = output
-			require.NoError(t, cmd.Start())
+			waitErr := output.WaitFor(ctx, "sleep requested: 86400 seconds")
+			_, releaseErr := fmt.Fprintln(stdin, "release")
+			err := cmd.Wait()
+			t.Log(output.String())
+			require.NoError(t, waitErr)
+			require.NoError(t, releaseErr)
+			var exitErr *exec.ExitError
+			require.ErrorAs(t, err, &exitErr)
+			require.Equal(t, 2, exitErr.ExitCode())
 
+			require.Equal(t, int32(2), logAttempts.Load())
 			var uploaded agentsdk.PatchLogs
 			select {
-			case <-ctx.Done():
-				_ = cmd.Cancel()
-				t.Fatalf("timed out waiting for bootstrap log upload, logs:\n%s", output.String())
 			case uploaded = <-uploadedCh:
+			default:
+				t.Fatalf("expected bootstrap logs to be uploaded, output:\n%s", output.String())
 			}
-
-			err := cmd.Cancel()
-			if err != nil && !errors.Is(err, os.ErrProcessDone) {
-				t.Fatalf("unable to cancel the command: %v", err)
-			}
-			_ = cmd.Wait()
-
-			require.GreaterOrEqual(t, logAttempts.Load(), int32(2))
 			require.Equal(t, agentsdk.BootstrapLogSourceID, uploaded.LogSourceID)
 			require.NotEmpty(t, uploaded.Logs)
 			var combined strings.Builder
@@ -209,78 +167,157 @@ func TestAgentScript(t *testing.T) {
 			}
 			require.Contains(t, combined.String(), "CODER_BOOTSTRAP_ARCH_MISMATCH")
 			require.Contains(t, combined.String(), fmt.Sprintf("%s/%s", targetOS, mismatchedArch))
+			require.Contains(t, combined.String(), "/reference/api/initscript")
 		})
 	}
 
 	t.Run("ReportsDownloadHTTPError", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := testutil.Context(t, testutil.WaitLong)
+		ctx := testutil.Context(t, testutil.WaitShort)
 		expectedToken := uuid.NewString()
-		uploadedCh := make(chan agentsdk.PatchLogs, 1)
 
-		srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(r.URL.Path, "/bin/") {
+		script, uploadedCh, _ := serveBootstrapLogTest(
+			t, runtime.GOOS, runtime.GOARCH, expectedToken, 0,
+			func(rw http.ResponseWriter, _ *http.Request) {
 				rw.WriteHeader(http.StatusNotFound)
-				return
-			}
-			if r.URL.Path == "/api/v2/workspaceagents/me/logs" {
-				if r.Header.Get(codersdk.SessionTokenHeader) != expectedToken {
-					rw.WriteHeader(http.StatusForbidden)
-					return
-				}
-				var payload agentsdk.PatchLogs
-				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-					rw.WriteHeader(http.StatusBadRequest)
-					return
-				}
-				rw.WriteHeader(http.StatusOK)
-				select {
-				case uploadedCh <- payload:
-				default:
-				}
-				return
-			}
-			rw.WriteHeader(http.StatusNotFound)
-		}))
-		t.Cleanup(srv.Close)
+			},
+		)
 
-		scriptKey := fmt.Sprintf("CODER_AGENT_SCRIPT_%s_%s", runtime.GOOS, runtime.GOARCH)
-		script, exists := provisionersdk.AgentScriptEnv()[scriptKey]
-		if !exists {
-			t.Skipf("Agent script %s not supported", scriptKey)
-		}
-		script = strings.ReplaceAll(script, "${ACCESS_URL}", srv.URL+"/")
-		script = strings.ReplaceAll(script, "${AUTH_TYPE}", "token")
+		cmd, output, stdin := startControlledScript(ctx, t, script, "CODER_AGENT_TOKEN="+expectedToken)
 
-		output := testutil.NewWaitBuffer()
-		//nolint:gosec // Executes embedded bootstrap script against a local httptest server.
-		cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
-		cmd.Env = append(os.Environ(), "CODER_AGENT_TOKEN="+expectedToken)
-		cmd.WaitDelay = time.Second
-		cmd.Stdout = output
-		cmd.Stderr = output
-		require.NoError(t, cmd.Start())
+		waitErr := output.WaitFor(ctx, "sleep requested: 30 seconds")
+		closeErr := stdin.Close()
+		err := cmd.Wait()
+		t.Log(output.String())
+		require.NoError(t, waitErr)
+		require.NoError(t, closeErr)
+		require.NoError(t, err)
 
 		var uploaded agentsdk.PatchLogs
 		select {
-		case <-ctx.Done():
-			_ = cmd.Cancel()
-			t.Fatalf("timed out waiting for HTTP download error upload, logs:\n%s", output.String())
 		case uploaded = <-uploadedCh:
+		default:
+			t.Fatalf("expected HTTP download error log to be uploaded, output:\n%s", output.String())
 		}
-
-		err := cmd.Cancel()
-		if err != nil && !errors.Is(err, os.ErrProcessDone) {
-			t.Fatalf("unable to cancel the command: %v", err)
-		}
-		_ = cmd.Wait()
-
 		require.Equal(t, agentsdk.BootstrapLogSourceID, uploaded.LogSourceID)
 		require.Len(t, uploaded.Logs, 1)
 		require.Equal(t, codersdk.LogLevelError, uploaded.Logs[0].Level)
 		require.Contains(t, uploaded.Logs[0].Output, "CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR")
+		require.Contains(t, uploaded.Logs[0].Output, "/reference/api/initscript")
 	})
+
+	t.Run("EscapesControlCharsInBootstrapLogs", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		expectedToken := uuid.NewString()
+
+		script, uploadedCh, _ := serveBootstrapLogTest(
+			t, runtime.GOOS, runtime.GOARCH, expectedToken, 0,
+			func(rw http.ResponseWriter, _ *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+				_, _ = rw.Write([]byte("#!/usr/bin/env sh\nprintf 'esc:\\033[31m \"quote\" \\\\slash\\tctrl\\001\\n'\n"))
+			},
+		)
+
+		cmd, output, stdin := startControlledScript(ctx, t, script, "CODER_AGENT_TOKEN="+expectedToken)
+
+		waitErr := output.WaitFor(ctx, "sleep requested: 86400 seconds")
+		_, releaseErr := fmt.Fprintln(stdin, "release")
+		err := cmd.Wait()
+		t.Log(output.String())
+		require.NoError(t, waitErr)
+		require.NoError(t, releaseErr)
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, err, &exitErr)
+		require.Equal(t, 2, exitErr.ExitCode())
+
+		var uploaded agentsdk.PatchLogs
+		select {
+		case uploaded = <-uploadedCh:
+		default:
+			t.Fatalf("expected escaped bootstrap logs to be uploaded, output:\n%s", output.String())
+		}
+		require.Equal(t, agentsdk.BootstrapLogSourceID, uploaded.LogSourceID)
+		var combined strings.Builder
+		for _, entry := range uploaded.Logs {
+			combined.WriteString(entry.Output)
+			combined.WriteByte('\n')
+		}
+		require.Contains(t, combined.String(), `esc: [31m "quote" \slash ctrl `)
+	})
+}
+
+func startControlledScript(ctx context.Context, t *testing.T, script string, extraEnv ...string) (*exec.Cmd, *testutil.WaitBuffer, io.WriteCloser) {
+	t.Helper()
+
+	output := testutil.NewWaitBuffer()
+	// This is intentionally ran in single quotes to mimic how a customer may
+	// embed our script. Our scripts should not include any single quotes.
+	//nolint:gosec // Executes embedded bootstrap script against a local httptest server.
+	cmd := exec.CommandContext(ctx, "sh", "-c", "exec sh -c '"+controlledSleep+script+"'")
+	cmd.Env = append(os.Environ(), "BINARY_DIR=", "TMPDIR="+t.TempDir())
+	cmd.Env = append(cmd.Env, extraEnv...)
+	cmd.WaitDelay = time.Second
+	cmd.Stdout = output
+	cmd.Stderr = output
+	stdin, err := cmd.StdinPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	return cmd, output, stdin
+}
+
+func serveBootstrapLogTest(
+	t *testing.T,
+	targetOS, targetArch, expectedToken string,
+	unauthorizedAttempts int32,
+	binHandler http.HandlerFunc,
+) (script string, uploadedCh <-chan agentsdk.PatchLogs, logAttempts *atomic.Int32) {
+	t.Helper()
+
+	attempts := &atomic.Int32{}
+	ch := make(chan agentsdk.PatchLogs, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/bin/") {
+			binHandler(rw, r)
+			return
+		}
+		if r.URL.Path == "/api/v2/workspaceagents/me/logs" {
+			if r.Header.Get(codersdk.SessionTokenHeader) != expectedToken {
+				rw.WriteHeader(http.StatusForbidden)
+				return
+			}
+			// Optionally reject initial attempts with 401 to simulate the
+			// bootstrap script failing before terraform commits the agent token.
+			if attempts.Add(1) <= unauthorizedAttempts {
+				rw.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			var payload agentsdk.PatchLogs
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				rw.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			rw.WriteHeader(http.StatusOK)
+			select {
+			case ch <- payload:
+			default:
+			}
+			return
+		}
+		rw.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	scriptKey := fmt.Sprintf("CODER_AGENT_SCRIPT_%s_%s", targetOS, targetArch)
+	s, exists := provisionersdk.AgentScriptEnv()[scriptKey]
+	if !exists {
+		t.Skipf("Agent script %s not supported", scriptKey)
+	}
+	s = strings.ReplaceAll(s, "${ACCESS_URL}", srv.URL+"/")
+	s = strings.ReplaceAll(s, "${AUTH_TYPE}", "token")
+	return s, ch, attempts
 }
 
 // serveScript creates a fake HTTP server which serves a requested "agent binary" (which is actually the given input string)

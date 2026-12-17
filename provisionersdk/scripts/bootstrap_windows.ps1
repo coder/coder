@@ -29,7 +29,8 @@ function Send-BootstrapLogs {
 
 	for ($attempt = 1; $attempt -le 12; $attempt++) {
 		try {
-			Invoke-RestMethod -Uri $logsUrl -Method Post -Headers $headers -Body $body -ErrorAction Stop | Out-Null
+			Invoke-RestMethod -Uri $logsUrl -Method Post -Headers $headers -Body $body -TimeoutSec 10 -ErrorAction Stop | Out-Null
+			$script:BootstrapLogs = @()
 			return
 		} catch {
 			$statusCode = 0
@@ -86,7 +87,7 @@ while ($true) {
 		} elseif (-not $reportedDownloadErr -and $_.Exception.Response) {
 			$statusCode = [int]$_.Exception.Response.StatusCode
 			if ($statusCode -ge 400) {
-				Write-BootstrapError "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned HTTP ${statusCode} downloading ${BINARY_URL}. Verify that windows/${ARCH} is supported (https://coder.com/docs/install/server/requirements) and check reverse proxy configuration."
+				Write-BootstrapError "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned HTTP ${statusCode} downloading ${BINARY_URL}. Verify that windows/${ARCH} is supported (https://coder.com/docs/reference/api/initscript) and check reverse proxy configuration."
 				Send-BootstrapLogs
 				$reportedDownloadErr = $true
 			}
@@ -116,10 +117,30 @@ try {
 	$output = $p.StandardOutput.ReadToEnd()
 	$p.WaitForExit()
 } catch {
+	$nativeErr = $null
+	if ($_.Exception.InnerException -and $null -ne $_.Exception.InnerException.NativeErrorCode) {
+		$nativeErr = [int]$_.Exception.InnerException.NativeErrorCode
+	} elseif ($null -ne $_.Exception.NativeErrorCode) {
+		$nativeErr = [int]$_.Exception.NativeErrorCode
+	}
 	$hostArch = $env:PROCESSOR_ARCHITECTURE
-	Write-BootstrapError "ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary: OS or CPU architecture mismatch (configured windows/${ARCH}, host PROCESSOR_ARCHITECTURE=${hostArch}): $($_.Exception.Message). Verify os and arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/install/server/requirements)."
+	if ($nativeErr -in @(193, 216)) {
+		Write-BootstrapError "ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary (Win32 error ${nativeErr}): OS or CPU architecture mismatch (configured windows/${ARCH}, host PROCESSOR_ARCHITECTURE=${hostArch}): $($_.Exception.Message). Verify os and arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/reference/api/initscript)."
+	} elseif ($nativeErr -in @(5, 1260)) {
+		Write-BootstrapError "ERROR [CODER_BOOTSTRAP_EXEC_BLOCKED]: Execution of downloaded agent binary was blocked (Win32 error ${nativeErr}): $($_.Exception.Message). Check antivirus, AppLocker, or directory permissions."
+	} else {
+		Write-BootstrapError "ERROR: Failed to execute downloaded agent binary: $($_.Exception.Message)."
+	}
 	Throw "failed to execute agent binary"
 }
+
+$firstLine = ($output -split "\r?\n" | Where-Object { $_ -ne "" } | Select-Object -First 1)
+if ($null -eq $firstLine) {
+	$firstLine = ""
+} elseif ($firstLine.Length -gt 256) {
+	$firstLine = $firstLine.Substring(0, 256)
+}
+$output = $firstLine
 
 if ($output -notlike "*Coder*") {
   Write-Output "$env:TEMP\sshd.exe --version output: `"$output`""

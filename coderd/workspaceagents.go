@@ -143,16 +143,16 @@ func (api *API) workspaceAgent(rw http.ResponseWriter, r *http.Request) {
 const AgentAPIVersionREST = "1.0"
 
 // @Summary Patch workspace agent logs
-// @Description Appends log lines from the workspace agent to the agent's logs, under the log source `log_source_id`.
+// @Description Appends log lines from the workspace agent or its bootstrap script to the agent's logs, under the log source `log_source_id`.
+// @Description Built-in log sources are auto-registered on first use: `00000000-0000-0000-0000-000000000000` for external logs and `9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10` for bootstrap script logs.
 // @Description Each agent can store up to 1 MiB of log output, and the route returns `413` once the agent exceeds that limit.
 // @Description Authenticates with the workspace agent token instead of a session token.
 // @ID patch-workspace-agent-logs
 // @Security CoderSessionToken
 // @Accept json
-// @Produce json
 // @Tags Agents
-// @Param request body agentsdk.PatchLogs true "Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `created_at`, `output`, and `level`, which defaults to `info`."
-// @Success 200 {object} codersdk.Response
+// @Param request body agentsdk.PatchLogs true "Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `output`, optional `level` (defaults to `info`), and optional `created_at` (ignored on input; stored using server time)."
+// @Success 200
 // @Failure 413 {object} codersdk.Response "Agent log storage limit exceeded"
 // @Router /api/v2/workspaceagents/me/logs [patch]
 func (api *API) patchWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request) {
@@ -291,15 +291,15 @@ func (api *API) patchWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request)
 // @Summary Post workspace agent logs
 // @Description Appends log lines from the workspace agent or its bootstrap script to the agent's logs, under the log source `log_source_id`.
 // @Description Accepts `POST` in addition to `PATCH` so minimal HTTP clients such as BusyBox `wget` can upload bootstrap diagnostics before the agent connects.
+// @Description Built-in log sources are auto-registered on first use: `00000000-0000-0000-0000-000000000000` for external logs and `9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10` for bootstrap script logs.
 // @Description Each agent can store up to 1 MiB of log output, and the route returns `413` once the agent exceeds that limit.
 // @Description Authenticates with the workspace agent token instead of a session token.
 // @ID post-workspace-agent-logs
 // @Security CoderSessionToken
 // @Accept json
-// @Produce json
 // @Tags Agents
-// @Param request body agentsdk.PatchLogs true "Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `created_at`, `output`, and `level`, which defaults to `info`."
-// @Success 200 {object} codersdk.Response
+// @Param request body agentsdk.PatchLogs true "Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `output`, optional `level` (defaults to `info`), and optional `created_at` (ignored on input; stored using server time)."
+// @Success 200
 // @Failure 413 {object} codersdk.Response "Agent log storage limit exceeded"
 // @Router /api/v2/workspaceagents/me/logs [post]
 func (api *API) postWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request) {

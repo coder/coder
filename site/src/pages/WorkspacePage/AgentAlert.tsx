@@ -1,5 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Button } from "#/components/Button/Button";
+import type { AgentAlertDocsLink } from "#/modules/workspaces/health";
 import { docs } from "#/utils/docs";
 
 type AgentAlertProps = {
@@ -8,10 +9,7 @@ type AgentAlertProps = {
 	severity: "info" | "warning";
 	prominent: boolean;
 	troubleshootingURL?: string;
-	secondaryDocsLink?: {
-		label: string;
-		path: string;
-	};
+	secondaryDocsLink?: AgentAlertDocsLink;
 };
 
 export const AgentAlert: React.FC<AgentAlertProps> = ({
