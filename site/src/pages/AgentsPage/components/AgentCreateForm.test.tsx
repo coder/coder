@@ -204,9 +204,6 @@ const {
 	Default,
 	ManualSelectionOverridesRootChatDefault,
 	PersistedReasoningEffortOutranksRootOverride,
-	DelayedAuthorizationResolvesPermittedOrganization,
-	WithOrganizationPicker,
-	RestrictedMultiOrganizationUser,
 } = composeStories(stories);
 
 const renderForm = (
@@ -552,17 +549,16 @@ afterEach(() => {
 	dashboard.showOrganizations = false;
 });
 
-const mockChatCreatePermissions = (permitted: (id: string) => boolean) =>
-	http.post("/api/v2/authcheck", async ({ request }) => {
-		const { checks } = (await request.json()) as {
-			checks: Record<string, unknown>;
-		};
-		return HttpResponse.json(
-			Object.fromEntries(
-				Object.keys(checks).map((key) => [key, permitted(key)]),
-			),
-		);
-	});
+const mockChatCreatePermissions = (
+	authorize: (
+		request: TypesGen.AuthorizationRequest,
+	) => Promise<TypesGen.AuthorizationResponse>,
+) => vi.spyOn(API, "checkAuthorization").mockImplementation(authorize);
+
+const allowAllOrganizations = async ({
+	checks,
+}: TypesGen.AuthorizationRequest) =>
+	Object.fromEntries(Object.keys(checks).map((key) => [key, true]));
 
 describe("AgentCreateForm organization lock", () => {
 	beforeEach(() => {
@@ -635,7 +631,7 @@ describe("AgentCreateForm organization lock", () => {
 			MockDefaultOrganization.id,
 		);
 		localStorage.setItem(selectedWorkspaceIdStorageKey, "ws-default-org");
-		server.use(mockChatCreatePermissions(() => true));
+		mockChatCreatePermissions(allowAllOrganizations);
 		const mcpRequests = recordMCPRequests();
 		const projectWorkspace: TypesGen.Workspace = {
 			...mockWorkspace,
@@ -673,7 +669,10 @@ describe("AgentCreateForm organization lock", () => {
 			selectedOrganizationIdStorageKey,
 			MockDefaultOrganization.id,
 		);
-		server.use(mockChatCreatePermissions((id) => id === MockOrganization2.id));
+		mockChatCreatePermissions(async () => ({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: true,
+		}));
 		const mcpRequests = recordMCPRequests();
 
 		const { unmount } = renderLockTest({ project: projectInOrg2 });
@@ -688,7 +687,7 @@ describe("AgentCreateForm organization lock", () => {
 	});
 
 	it("does not adopt the project's organization as the user's default", async () => {
-		server.use(mockChatCreatePermissions(() => true));
+		mockChatCreatePermissions(allowAllOrganizations);
 		const mcpRequests = recordMCPRequests();
 
 		const { unmount } = renderLockTest({ project: projectInOrg2 });
@@ -797,17 +796,10 @@ describe("AgentCreateForm organization lock", () => {
 
 	it("keeps a message typed while permissions load", async () => {
 		const permissions = createDeferred<undefined>();
-		server.use(
-			http.post("/api/v2/authcheck", async ({ request }) => {
-				await permissions.promise;
-				const { checks } = (await request.json()) as {
-					checks: Record<string, unknown>;
-				};
-				return HttpResponse.json(
-					Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
-				);
-			}),
-		);
+		mockChatCreatePermissions(async (request) => {
+			await permissions.promise;
+			return allowAllOrganizations(request);
+		});
 		const queryClient = createQueryClient();
 		queryClient.removeQueries({
 			queryKey: permittedOrganizationsKey({
@@ -1412,7 +1404,7 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 			.fn<FormProps["onCreateChat"]>()
 			.mockRejectedValueOnce(new Error("server error"))
 			.mockResolvedValue(undefined);
-		renderForm({ onCreateChat }, { Form: Default });
+		renderForm({ onCreateChat });
 
 		await submitMessage("test message");
 
@@ -1420,9 +1412,12 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 		expect(submittedOptions(onCreateChat).fileIDs).toEqual([
 			"persisted-file-1",
 		]);
-		expect(localStorage.getItem(persistedAttachmentsStorageKey)).toContain(
-			"persisted-file-1",
-		);
+		await waitFor(() => {
+			expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+			expect(localStorage.getItem(persistedAttachmentsStorageKey)).toContain(
+				"persisted-file-1",
+			);
+		});
 		await clickSend();
 		await waitFor(() =>
 			expect(onCreateChat).toHaveBeenNthCalledWith(
@@ -1440,9 +1435,7 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 			MockDefaultOrganization,
 			MockOrganization2,
 		]);
-		const checkAuthorization = vi
-			.spyOn(API, "checkAuthorization")
-			.mockImplementation(authorize);
+		const checkAuthorization = mockChatCreatePermissions(authorize);
 		const getChatModels = vi
 			.spyOn(API.experimental, "getChatModels")
 			.mockImplementation(async (organizationId) =>
@@ -1482,17 +1475,13 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 				id: "uploaded-after-auth",
 			});
 
-		renderForm(
-			{},
-			{
-				queryClient: createTestQueryClient(),
-				Form: DelayedAuthorizationResolvesPermittedOrganization,
-			},
-		);
+		renderForm({}, { queryClient: createTestQueryClient() });
 
 		await waitFor(() => expect(checkAuthorization).toHaveBeenCalled());
 		const sendButton = screen.getByRole("button", { name: "Send" });
+		const moreOptions = screen.getByRole("button", { name: "More options" });
 		expect(sendButton).toBeDisabled();
+		expect(moreOptions).toBeDisabled();
 		expect(getChatModels).not.toHaveBeenCalled();
 		expect(getMCPServerConfigs).not.toHaveBeenCalled();
 		expect(getOverrides).not.toHaveBeenCalled();
@@ -1511,6 +1500,7 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 		});
 
 		await waitFor(() => expect(sendButton).toBeEnabled());
+		expect(moreOptions).toBeEnabled();
 		expect(getChatModels).toHaveBeenCalledExactlyOnceWith(MockOrganization2.id);
 		expect(getMCPServerConfigs).toHaveBeenCalledExactlyOnceWith(
 			MockOrganization2.id,
@@ -1539,10 +1529,7 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 			...permissions,
 		}));
 		const queryClient = createTestQueryClient();
-		const { onCreateChat } = renderForm(
-			{},
-			{ queryClient, Form: WithOrganizationPicker },
-		);
+		const { onCreateChat } = renderForm({}, { queryClient });
 		await waitFor(() =>
 			expect(getChatModels).toHaveBeenCalledWith(MockDefaultOrganization.id),
 		);
@@ -1590,10 +1577,7 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 			[MockOrganization2.id]: false,
 		}));
 		const queryClient = createTestQueryClient();
-		const { onCreateChat } = renderForm(
-			{},
-			{ queryClient, Form: WithOrganizationPicker },
-		);
+		const { onCreateChat } = renderForm({}, { queryClient });
 
 		await screen.findByText(/don't have permission to use Coder Agents/i);
 		await user().click(screen.getByRole("button", { name: "Send" }));
@@ -1621,10 +1605,7 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 
 		const { onCreateChat } = renderForm(
 			{},
-			{
-				queryClient: createTestQueryClient(),
-				Form: RestrictedMultiOrganizationUser,
-			},
+			{ queryClient: createTestQueryClient() },
 		);
 
 		await submitMessage("test message");
