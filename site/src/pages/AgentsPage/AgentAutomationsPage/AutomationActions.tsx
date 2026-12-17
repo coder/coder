@@ -30,6 +30,7 @@ import {
 } from "#/components/DropdownMenu/DropdownMenu";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
+import { onRemovalWhileFocused } from "../utils/focus";
 
 type AutomationActionsProps = {
 	automation: ChatAutomation;
@@ -37,7 +38,7 @@ type AutomationActionsProps = {
 	isCheckingPermissions: boolean;
 	onMenuTrigger: React.ReactEventHandler<HTMLButtonElement>;
 	onDeleteAutomation: (automation: ChatAutomation) => void;
-	onUpdateSettled: () => void;
+	onFocusLost: () => void;
 };
 
 const getActionDisabledReason = (
@@ -76,7 +77,7 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 	isCheckingPermissions,
 	onMenuTrigger,
 	onDeleteAutomation,
-	onUpdateSettled,
+	onFocusLost,
 }) => {
 	const queryClient = useQueryClient();
 	const mutationFilter = {
@@ -84,6 +85,7 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 	};
 	const isPending = useIsMutating(mutationFilter) > 0;
 	const deleteSelectedRef = useRef(false);
+	const triggerRef = useRef<HTMLButtonElement>(null);
 	const runMutation = useMutation({
 		...runChatAutomation(queryClient, automation),
 		onSuccess: (result) => {
@@ -129,10 +131,6 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 		onError: (error) => {
 			toast.error(getErrorMessage(error, "Failed to update automation."));
 		},
-		onSettled: async (...args) => {
-			await updateOptions.onSettled?.(...args);
-			onUpdateSettled();
-		},
 	});
 	const unavailableReason = getActionDisabledReason(
 		permissions,
@@ -155,6 +153,10 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
 				<Button
+					ref={(button) => {
+						triggerRef.current = button;
+						return onRemovalWhileFocused(onFocusLost)(button);
+					}}
 					size="icon"
 					variant="subtle"
 					aria-label={`More actions for ${automation.name}`}
@@ -175,6 +177,12 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 						event.preventDefault();
 						// The menu must release focus before the dialog takes it.
 						onDeleteAutomation(automation);
+					} else if (
+						!triggerRef.current?.isConnected &&
+						document.activeElement === document.body
+					) {
+						event.preventDefault();
+						onFocusLost();
 					}
 				}}
 			>

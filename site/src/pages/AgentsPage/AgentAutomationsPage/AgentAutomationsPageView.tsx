@@ -82,7 +82,7 @@ type AgentAutomationsPageViewProps = {
 	isCheckingPermissions: boolean;
 	permissionsError: unknown;
 	onRetryPermissions: () => void;
-	onUpdateSettled: () => void;
+	onFocusLost: () => void;
 	isLoading: boolean;
 	loadErrors: readonly {
 		organization: Organization;
@@ -104,7 +104,7 @@ export const AgentAutomationsPageView: React.FC<
 	isCheckingPermissions,
 	permissionsError,
 	onRetryPermissions,
-	onUpdateSettled,
+	onFocusLost,
 	isLoading,
 	loadErrors,
 	onRetry,
@@ -254,7 +254,7 @@ export const AgentAutomationsPageView: React.FC<
 									isCheckingPermissions={isCheckingPermissions}
 									onMenuTrigger={onMenuTrigger}
 									onDeleteAutomation={onDeleteAutomation}
-									onUpdateSettled={onUpdateSettled}
+									onFocusLost={onFocusLost}
 								/>
 							))}
 							{isLoading && <TableLoader />}
@@ -328,7 +328,7 @@ type AutomationRowProps = Pick<
 	| "isCheckingPermissions"
 	| "onMenuTrigger"
 	| "onDeleteAutomation"
-	| "onUpdateSettled"
+	| "onFocusLost"
 > & {
 	automation: ChatAutomation;
 	organization: Organization | undefined;
@@ -343,7 +343,7 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 	isCheckingPermissions,
 	onMenuTrigger,
 	onDeleteAutomation,
-	onUpdateSettled,
+	onFocusLost,
 }) => {
 	const status = automationStatuses[automationStatus(automation)];
 	const ownerName = automationOwnerName(automation.owner);
@@ -393,7 +393,7 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 					isCheckingPermissions={isCheckingPermissions}
 					onMenuTrigger={onMenuTrigger}
 					onDeleteAutomation={onDeleteAutomation}
-					onUpdateSettled={onUpdateSettled}
+					onFocusLost={onFocusLost}
 				/>
 			</TableCell>
 		</TableRow>

@@ -98,7 +98,7 @@ const meta = {
 		isCheckingPermissions: false,
 		permissionsError: undefined,
 		onRetryPermissions: fn(),
-		onUpdateSettled: fn(),
+		onFocusLost: fn(),
 		isLoading: false,
 		loadErrors: [],
 		onRetry: fn(),
