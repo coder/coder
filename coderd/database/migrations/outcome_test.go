@@ -62,4 +62,17 @@ func TestOutcome(t *testing.T) {
 		// counted, so there is no "migration required" line.
 		requireGolden(t, sink, "dirty")
 	})
+
+	t.Run("SetupFailed", func(t *testing.T) {
+		t.Parallel()
+		db := testSQLDB(t)
+		_, err := db.Exec(`CREATE TABLE migration_cursor (id int)`)
+		require.NoError(t, err)
+
+		sink := migrations.NewGoldenSink()
+		err = migrations.Up(db, testOptions(sink, quartz.NewMock(t), "test/setup-failed", migrationFS(`CREATE TABLE a (id int);`))...)
+		require.ErrorContains(t, err, "migrate setup")
+
+		requireGolden(t, sink, "setup_failed")
+	})
 }

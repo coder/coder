@@ -6497,6 +6497,17 @@ func (q *sqlQuerier) GetPendingChatAutomationInboxRows(ctx context.Context, arg 
 	return items, nil
 }
 
+const hasChatAutomationMCPSubscriptions = `-- name: HasChatAutomationMCPSubscriptions :one
+SELECT EXISTS (SELECT 1 FROM chat_automation_mcp_subscriptions)
+`
+
+func (q *sqlQuerier) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasChatAutomationMCPSubscriptions)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertChatAutomationInboxEvents = `-- name: InsertChatAutomationInboxEvents :execrows
 INSERT INTO chat_automation_event_inbox (automation_id, generation, kind, event_id, event_name, occurred_at, data)
 SELECT
@@ -9086,10 +9097,11 @@ func (q *sqlQuerier) UpdateChatModelConfigACLByID(ctx context.Context, arg Updat
 	return i, err
 }
 
-const deleteChatOrganizationModelOverride = `-- name: DeleteChatOrganizationModelOverride :exec
+const deleteChatOrganizationModelOverride = `-- name: DeleteChatOrganizationModelOverride :one
 DELETE FROM chat_organization_model_overrides
 WHERE organization_id = $1
   AND context = $2
+RETURNING id, organization_id, context, model_config_id, reasoning_effort
 `
 
 type DeleteChatOrganizationModelOverrideParams struct {
@@ -9097,9 +9109,17 @@ type DeleteChatOrganizationModelOverrideParams struct {
 	Context        string    `db:"context" json:"context"`
 }
 
-func (q *sqlQuerier) DeleteChatOrganizationModelOverride(ctx context.Context, arg DeleteChatOrganizationModelOverrideParams) error {
-	_, err := q.db.ExecContext(ctx, deleteChatOrganizationModelOverride, arg.OrganizationID, arg.Context)
-	return err
+func (q *sqlQuerier) DeleteChatOrganizationModelOverride(ctx context.Context, arg DeleteChatOrganizationModelOverrideParams) (ChatOrganizationModelOverride, error) {
+	row := q.db.QueryRowContext(ctx, deleteChatOrganizationModelOverride, arg.OrganizationID, arg.Context)
+	var i ChatOrganizationModelOverride
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Context,
+		&i.ModelConfigID,
+		&i.ReasoningEffort,
+	)
+	return i, err
 }
 
 const getChatOrganizationModelOverride = `-- name: GetChatOrganizationModelOverride :one
@@ -9295,7 +9315,7 @@ func (q *sqlQuerier) GetChatUserModelOverrides(ctx context.Context, arg GetChatU
 	return items, nil
 }
 
-const upsertChatOrganizationModelOverride = `-- name: UpsertChatOrganizationModelOverride :exec
+const upsertChatOrganizationModelOverride = `-- name: UpsertChatOrganizationModelOverride :one
 INSERT INTO chat_organization_model_overrides
     (organization_id, context, model_config_id, reasoning_effort)
 VALUES ($1, $2, $3, $4)
@@ -9303,6 +9323,7 @@ ON CONFLICT ON CONSTRAINT chat_organization_model_overrides_organization_id_cont
 DO UPDATE SET
     model_config_id = EXCLUDED.model_config_id,
     reasoning_effort = EXCLUDED.reasoning_effort
+RETURNING id, organization_id, context, model_config_id, reasoning_effort
 `
 
 type UpsertChatOrganizationModelOverrideParams struct {
@@ -9312,17 +9333,25 @@ type UpsertChatOrganizationModelOverrideParams struct {
 	ReasoningEffort sql.NullString `db:"reasoning_effort" json:"reasoning_effort"`
 }
 
-func (q *sqlQuerier) UpsertChatOrganizationModelOverride(ctx context.Context, arg UpsertChatOrganizationModelOverrideParams) error {
-	_, err := q.db.ExecContext(ctx, upsertChatOrganizationModelOverride,
+func (q *sqlQuerier) UpsertChatOrganizationModelOverride(ctx context.Context, arg UpsertChatOrganizationModelOverrideParams) (ChatOrganizationModelOverride, error) {
+	row := q.db.QueryRowContext(ctx, upsertChatOrganizationModelOverride,
 		arg.OrganizationID,
 		arg.Context,
 		arg.ModelConfigID,
 		arg.ReasoningEffort,
 	)
-	return err
+	var i ChatOrganizationModelOverride
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Context,
+		&i.ModelConfigID,
+		&i.ReasoningEffort,
+	)
+	return i, err
 }
 
-const upsertChatUserModelOverride = `-- name: UpsertChatUserModelOverride :exec
+const upsertChatUserModelOverride = `-- name: UpsertChatUserModelOverride :one
 INSERT INTO chat_user_model_overrides
     (user_id, organization_id, context, mode, model_config_id, reasoning_effort)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -9331,6 +9360,7 @@ DO UPDATE SET
     mode = EXCLUDED.mode,
     model_config_id = EXCLUDED.model_config_id,
     reasoning_effort = EXCLUDED.reasoning_effort
+RETURNING id, user_id, organization_id, context, mode, model_config_id, reasoning_effort
 `
 
 type UpsertChatUserModelOverrideParams struct {
@@ -9342,8 +9372,8 @@ type UpsertChatUserModelOverrideParams struct {
 	ReasoningEffort sql.NullString `db:"reasoning_effort" json:"reasoning_effort"`
 }
 
-func (q *sqlQuerier) UpsertChatUserModelOverride(ctx context.Context, arg UpsertChatUserModelOverrideParams) error {
-	_, err := q.db.ExecContext(ctx, upsertChatUserModelOverride,
+func (q *sqlQuerier) UpsertChatUserModelOverride(ctx context.Context, arg UpsertChatUserModelOverrideParams) (ChatUserModelOverride, error) {
+	row := q.db.QueryRowContext(ctx, upsertChatUserModelOverride,
 		arg.UserID,
 		arg.OrganizationID,
 		arg.Context,
@@ -9351,7 +9381,17 @@ func (q *sqlQuerier) UpsertChatUserModelOverride(ctx context.Context, arg Upsert
 		arg.ModelConfigID,
 		arg.ReasoningEffort,
 	)
-	return err
+	var i ChatUserModelOverride
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.OrganizationID,
+		&i.Context,
+		&i.Mode,
+		&i.ModelConfigID,
+		&i.ReasoningEffort,
+	)
+	return i, err
 }
 
 const getChatOrganizationSystemPrompt = `-- name: GetChatOrganizationSystemPrompt :one
@@ -13143,30 +13183,25 @@ func (q *sqlQuerier) GetChatUserPromptsByChatID(ctx context.Context, arg GetChat
 }
 
 const getChatWorkerAcquisitionCandidates = `-- name: GetChatWorkerAcquisitionCandidates :many
-WITH candidate_partitions AS (
-    SELECT true AS is_root, 'interrupting'::chat_status AS status, 0 AS status_priority, 0 AS pool_priority
-    UNION ALL
-    SELECT false, 'interrupting'::chat_status, 0, 1
-    UNION ALL
-    SELECT true, 'requires_action'::chat_status, 1, 0
-    UNION ALL
-    SELECT false, 'requires_action'::chat_status, 1, 1
-    UNION ALL
-    SELECT true, 'running'::chat_status, 2, 0
-    UNION ALL
-    SELECT false, 'running'::chat_status, 2, 1
-),
-candidates AS (
+WITH candidates AS (
     SELECT
         candidate.id,
-        candidate_partitions.pool_priority,
+        candidate.status,
+        candidate.parent_chat_id,
         ROW_NUMBER() OVER (
             PARTITION BY candidate_partitions.is_root
             ORDER BY candidate_partitions.status_priority ASC, candidate.updated_at ASC, candidate.id ASC
         ) AS pool_position
-    FROM candidate_partitions
+    FROM (VALUES
+        (true,  'interrupting'::chat_status, 0),
+        (false, 'interrupting'::chat_status, 0),
+        (true,  'requires_action'::chat_status, 1),
+        (false, 'requires_action'::chat_status, 1),
+        (true,  'running'::chat_status, 2),
+        (false, 'running'::chat_status, 2)
+    ) AS candidate_partitions(is_root, status, status_priority)
     CROSS JOIN LATERAL (
-        SELECT chats.id, chats.updated_at
+        SELECT chats.id, chats.updated_at, chats.status, chats.parent_chat_id
         FROM chats
         WHERE (chats.parent_chat_id IS NULL) = candidate_partitions.is_root
           AND chats.status = candidate_partitions.status
@@ -13187,15 +13222,14 @@ candidates AS (
     ) candidate
 )
 SELECT
-    chats.id,
-    chats.status,
-    chats.parent_chat_id
+    candidates.id,
+    candidates.status,
+    candidates.parent_chat_id
 FROM candidates
-JOIN chats ON chats.id = candidates.id
 ORDER BY
     candidates.pool_position ASC,
-    candidates.pool_priority ASC,
-    chats.id ASC
+    (candidates.parent_chat_id IS NULL) DESC,
+    candidates.id ASC
 LIMIT $1::int
 `
 
@@ -18844,6 +18878,167 @@ func (q *sqlQuerier) UpdateCryptoKeyDeletesAt(ctx context.Context, arg UpdateCry
 	return i, err
 }
 
+const getDatabaseMigrationAttempts = `-- name: GetDatabaseMigrationAttempts :many
+SELECT id, coder_version, initial_schema_version, target_schema_version, final_schema_version, started_at, finished_at, lock_wait_ms, applied, failed_version, failed_sqlstate, transaction_id, transaction_status, system_identifier FROM database_migration_attempts
+`
+
+func (q *sqlQuerier) GetDatabaseMigrationAttempts(ctx context.Context) ([]DatabaseMigrationAttempt, error) {
+	rows, err := q.db.QueryContext(ctx, getDatabaseMigrationAttempts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DatabaseMigrationAttempt
+	for rows.Next() {
+		var i DatabaseMigrationAttempt
+		if err := rows.Scan(
+			&i.ID,
+			&i.CoderVersion,
+			&i.InitialSchemaVersion,
+			&i.TargetSchemaVersion,
+			&i.FinalSchemaVersion,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.LockWaitMs,
+			&i.Applied,
+			&i.FailedVersion,
+			&i.FailedSqlstate,
+			&i.TransactionID,
+			&i.TransactionStatus,
+			&i.SystemIdentifier,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getDatabaseMigrationVersions = `-- name: GetDatabaseMigrationVersions :many
+SELECT attempt_id, version, name, duration_ms FROM database_migration_versions
+`
+
+func (q *sqlQuerier) GetDatabaseMigrationVersions(ctx context.Context) ([]DatabaseMigrationVersion, error) {
+	rows, err := q.db.QueryContext(ctx, getDatabaseMigrationVersions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DatabaseMigrationVersion
+	for rows.Next() {
+		var i DatabaseMigrationVersion
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.Version,
+			&i.Name,
+			&i.DurationMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateInterruptedDatabaseMigrationAttempts = `-- name: UpdateInterruptedDatabaseMigrationAttempts :exec
+UPDATE database_migration_attempts
+SET transaction_status = pg_xact_status(transaction_id)
+WHERE transaction_status IS NULL
+	-- A transaction ID is only looked up on the server that ran the
+	-- migration: on another server it belongs to an unrelated transaction,
+	-- or is in the future, which pg_xact_status rejects.
+	AND CASE WHEN system_identifier = (SELECT system_identifier FROM pg_control_system())
+		THEN pg_xact_status(transaction_id) IN ('committed', 'aborted')
+	END
+`
+
+// Sets transaction_status of attempts whose instance stopped before it saved
+// the end. It skips transactions that are still in progress.
+func (q *sqlQuerier) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, updateInterruptedDatabaseMigrationAttempts)
+	return err
+}
+
+const upsertDatabaseMigrationAttempt = `-- name: UpsertDatabaseMigrationAttempt :exec
+WITH attempt AS (
+	INSERT INTO database_migration_attempts (
+		id, coder_version, initial_schema_version, target_schema_version,
+		final_schema_version, started_at, finished_at, lock_wait_ms, applied,
+		failed_version, failed_sqlstate, transaction_id, transaction_status,
+		system_identifier
+	)
+	VALUES (
+		$1, $5, $6, $7,
+		$8, $9, $10, $11, cardinality($2::bigint[]),
+		$12, $13, ($14::text)::xid8, $15,
+		(SELECT system_identifier FROM pg_control_system())
+	)
+	ON CONFLICT (id) DO UPDATE SET
+		final_schema_version = EXCLUDED.final_schema_version,
+		finished_at = EXCLUDED.finished_at,
+		applied = EXCLUDED.applied,
+		failed_version = EXCLUDED.failed_version,
+		failed_sqlstate = EXCLUDED.failed_sqlstate,
+		transaction_status = EXCLUDED.transaction_status
+)
+INSERT INTO database_migration_versions (attempt_id, version, name, duration_ms)
+SELECT $1, unnest($2::bigint[]), unnest($3::text[]), unnest($4::bigint[])
+`
+
+type UpsertDatabaseMigrationAttemptParams struct {
+	ID                   uuid.UUID      `db:"id" json:"id"`
+	Versions             []int64        `db:"versions" json:"versions"`
+	Names                []string       `db:"names" json:"names"`
+	DurationsMs          []int64        `db:"durations_ms" json:"durations_ms"`
+	CoderVersion         string         `db:"coder_version" json:"coder_version"`
+	InitialSchemaVersion int64          `db:"initial_schema_version" json:"initial_schema_version"`
+	TargetSchemaVersion  int64          `db:"target_schema_version" json:"target_schema_version"`
+	FinalSchemaVersion   sql.NullInt64  `db:"final_schema_version" json:"final_schema_version"`
+	StartedAt            time.Time      `db:"started_at" json:"started_at"`
+	FinishedAt           sql.NullTime   `db:"finished_at" json:"finished_at"`
+	LockWaitMs           int64          `db:"lock_wait_ms" json:"lock_wait_ms"`
+	FailedVersion        sql.NullInt64  `db:"failed_version" json:"failed_version"`
+	FailedSqlstate       sql.NullString `db:"failed_sqlstate" json:"failed_sqlstate"`
+	TransactionID        string         `db:"transaction_id" json:"transaction_id"`
+	TransactionStatus    sql.NullString `db:"transaction_status" json:"transaction_status"`
+}
+
+// Inserts the attempt, or updates it with the end of the attempt, and inserts
+// the durations of its migrations. It is one statement, so both tables are
+// saved or neither is.
+func (q *sqlQuerier) UpsertDatabaseMigrationAttempt(ctx context.Context, arg UpsertDatabaseMigrationAttemptParams) error {
+	_, err := q.db.ExecContext(ctx, upsertDatabaseMigrationAttempt,
+		arg.ID,
+		pq.Array(arg.Versions),
+		pq.Array(arg.Names),
+		pq.Array(arg.DurationsMs),
+		arg.CoderVersion,
+		arg.InitialSchemaVersion,
+		arg.TargetSchemaVersion,
+		arg.FinalSchemaVersion,
+		arg.StartedAt,
+		arg.FinishedAt,
+		arg.LockWaitMs,
+		arg.FailedVersion,
+		arg.FailedSqlstate,
+		arg.TransactionID,
+		arg.TransactionStatus,
+	)
+	return err
+}
+
 const getDBCryptKeys = `-- name: GetDBCryptKeys :many
 SELECT number, active_key_digest, revoked_key_digest, created_at, revoked_at, test FROM dbcrypt_keys ORDER BY number ASC
 `
@@ -22193,6 +22388,24 @@ SELECT pg_advisory_xact_lock($1)
 // released when the transaction ends.
 func (q *sqlQuerier) AcquireLock(ctx context.Context, pgAdvisoryXactLock int64) error {
 	_, err := q.db.ExecContext(ctx, acquireLock, pgAdvisoryXactLock)
+	return err
+}
+
+const setTransactionIdleTimeout = `-- name: SetTransactionIdleTimeout :exec
+SELECT set_config('idle_in_transaction_session_timeout', format('%sms', $1::bigint), true)
+FROM pg_catalog.pg_settings
+WHERE name = 'idle_in_transaction_session_timeout'
+	AND (setting::bigint = 0 OR setting::bigint > $1::bigint)
+`
+
+// Bounds how long the current transaction may sit idle between statements.
+// After idle_timeout_ms of idleness the server ends the session, which
+// rolls back the transaction and releases its locks. The setting only
+// tightens: it is left alone when idle_in_transaction_session_timeout is
+// already at most idle_timeout_ms. The setting reverts when the
+// transaction ends.
+func (q *sqlQuerier) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	_, err := q.db.ExecContext(ctx, setTransactionIdleTimeout, idleTimeoutMs)
 	return err
 }
 
@@ -27233,7 +27446,7 @@ type GetTemplatePresetsWithPrebuildsRow struct {
 	Name                string         `db:"name" json:"name"`
 	DesiredInstances    sql.NullInt32  `db:"desired_instances" json:"desired_instances"`
 	SchedulingTimezone  string         `db:"scheduling_timezone" json:"scheduling_timezone"`
-	Ttl                 sql.NullInt32  `db:"ttl" json:"ttl"`
+	TTL                 sql.NullInt32  `db:"ttl" json:"ttl"`
 	PrebuildStatus      PrebuildStatus `db:"prebuild_status" json:"prebuild_status"`
 	LastInvalidatedAt   sql.NullTime   `db:"last_invalidated_at" json:"last_invalidated_at"`
 	Deleted             bool           `db:"deleted" json:"deleted"`
@@ -27264,7 +27477,7 @@ func (q *sqlQuerier) GetTemplatePresetsWithPrebuilds(ctx context.Context, templa
 			&i.Name,
 			&i.DesiredInstances,
 			&i.SchedulingTimezone,
-			&i.Ttl,
+			&i.TTL,
 			&i.PrebuildStatus,
 			&i.LastInvalidatedAt,
 			&i.Deleted,
@@ -30150,6 +30363,113 @@ func (q *sqlQuerier) UpdateWorkspaceProxyDeleted(ctx context.Context, arg Update
 	return err
 }
 
+const chargeWorkspaceBuildQuota = `-- name: ChargeWorkspaceBuildQuota :one
+WITH consumed AS (
+	SELECT
+		coalesce(SUM(latest_build.daily_cost), 0)::BIGINT AS credits
+	FROM
+		workspaces
+	CROSS JOIN LATERAL (
+		SELECT
+			workspace_builds.daily_cost
+		FROM
+			workspace_builds
+		WHERE
+			workspace_builds.workspace_id = workspaces.id
+		ORDER BY
+			workspace_builds.build_number DESC
+		LIMIT 1
+	) AS latest_build
+	WHERE
+		NOT workspaces.deleted AND
+		workspaces.owner_id = $1 AND
+		workspaces.organization_id = $2
+), allowance AS (
+	SELECT
+		coalesce(SUM(groups.quota_allowance), 0)::BIGINT AS credits
+	FROM
+		(
+			SELECT user_id, user_email, user_username, user_hashed_password, user_created_at, user_updated_at, user_status, user_rbac_roles, user_login_type, user_avatar_url, user_deleted, user_last_seen_at, user_quiet_hours_schedule, user_name, user_github_com_user_id, user_is_system, user_is_service_account, organization_id, group_name, group_id FROM group_members_expanded
+			WHERE
+				$1 = user_id AND
+				$2 = group_members_expanded.organization_id
+		) AS members
+	INNER JOIN groups ON
+		members.group_id = groups.id
+), previous AS (
+	SELECT
+		workspace_builds.daily_cost
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = $3 AND
+		workspace_builds.build_number = $4::integer - 1
+), decision AS (
+	SELECT
+		consumed.credits AS consumed,
+		allowance.credits AS allowance,
+		(
+			consumed.credits + $5::integer <= allowance.credits
+			-- A missing previous build counts as an increase.
+			OR coalesce($5::integer < (SELECT previous.daily_cost FROM previous), false)
+		) AS admitted
+	FROM
+		consumed, allowance
+), charged AS (
+	UPDATE
+		workspace_builds
+	SET
+		daily_cost = $5::integer
+	FROM
+		decision
+	WHERE
+		workspace_builds.id = $6 AND
+		decision.admitted
+	RETURNING
+		workspace_builds.id
+)
+SELECT
+	decision.consumed::BIGINT AS consumed,
+	decision.allowance::BIGINT AS allowance,
+	decision.admitted::BOOLEAN AS admitted
+FROM
+	decision
+`
+
+type ChargeWorkspaceBuildQuotaParams struct {
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	WorkspaceID    uuid.UUID `db:"workspace_id" json:"workspace_id"`
+	BuildNumber    int32     `db:"build_number" json:"build_number"`
+	DailyCost      int32     `db:"daily_cost" json:"daily_cost"`
+	BuildID        uuid.UUID `db:"build_id" json:"build_id"`
+}
+
+type ChargeWorkspaceBuildQuotaRow struct {
+	Consumed  int64 `db:"consumed" json:"consumed"`
+	Allowance int64 `db:"allowance" json:"allowance"`
+	Admitted  bool  `db:"admitted" json:"admitted"`
+}
+
+// Admits a build's daily cost against its owner's quota and records it, in
+// one statement. The caller must hold the owner's quota locks. A build is
+// admitted if it fits the allowance or costs less than the workspace's
+// previous build. consumed and allowance match GetQuotaConsumedForUser and
+// GetQuotaAllowanceForUser.
+func (q *sqlQuerier) ChargeWorkspaceBuildQuota(ctx context.Context, arg ChargeWorkspaceBuildQuotaParams) (ChargeWorkspaceBuildQuotaRow, error) {
+	row := q.db.QueryRowContext(ctx, chargeWorkspaceBuildQuota,
+		arg.OwnerID,
+		arg.OrganizationID,
+		arg.WorkspaceID,
+		arg.BuildNumber,
+		arg.DailyCost,
+		arg.BuildID,
+	)
+	var i ChargeWorkspaceBuildQuotaRow
+	err := row.Scan(&i.Consumed, &i.Allowance, &i.Admitted)
+	return i, err
+}
+
 const getQuotaAllowanceForUser = `-- name: GetQuotaAllowanceForUser :one
 SELECT
 	coalesce(SUM(groups.quota_allowance), 0)::BIGINT
@@ -30179,32 +30499,26 @@ func (q *sqlQuerier) GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaA
 }
 
 const getQuotaConsumedForUser = `-- name: GetQuotaConsumedForUser :one
-WITH latest_builds AS (
 SELECT
-	DISTINCT ON
-	(wb.workspace_id) wb.workspace_id,
-	wb.daily_cost
+	coalesce(SUM(latest_build.daily_cost), 0)::BIGINT
 FROM
-	workspace_builds wb
- -- This INNER JOIN prevents a seq scan of the workspace_builds table.
- -- Limit the rows to the absolute minimum required, which is all workspaces
- -- in a given organization for a given user.
-INNER JOIN
-	workspaces on wb.workspace_id = workspaces.id
+	workspaces
+CROSS JOIN LATERAL (
+	SELECT
+		workspace_builds.daily_cost
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT 1
+) AS latest_build
 WHERE
-	-- Only return workspaces that match the user + organization.
 	-- Quotas are calculated per user per organization.
 	NOT workspaces.deleted AND
 	workspaces.owner_id = $1 AND
 	workspaces.organization_id = $2
-ORDER BY
-	wb.workspace_id,
-	wb.build_number DESC
-)
-SELECT
-	coalesce(SUM(daily_cost), 0)::BIGINT
-FROM
-	latest_builds
 `
 
 type GetQuotaConsumedForUserParams struct {
@@ -30212,11 +30526,96 @@ type GetQuotaConsumedForUserParams struct {
 	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
 }
 
+// Sum the daily cost of the latest build of each of the user's non-deleted
+// workspaces in the organization. The LATERAL subquery reads one row per
+// workspace through the unique (workspace_id, build_number) index instead of
+// every build in the user's history. CommitQuota runs this query under
+// SERIALIZABLE isolation, where a sequential scan of workspace_builds takes a
+// relation-level SIRead lock that makes every concurrent quota commit
+// conflict. The index reads can still be promoted: to a page lock when more
+// than max_pred_locks_per_page rows on one page are locked, and to locks on
+// the whole table and the whole index for owners with about 32 or more
+// workspaces, such as the prebuilds system user. In those cases commits for
+// unrelated owners can still conflict.
 func (q *sqlQuerier) GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getQuotaConsumedForUser, arg.OwnerID, arg.OrganizationID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const lockWorkspaceQuotaFence = `-- name: LockWorkspaceQuotaFence :exec
+INSERT INTO workspace_quota_fences (owner_id, organization_id)
+VALUES ($1, $2)
+ON CONFLICT (owner_id, organization_id)
+DO UPDATE SET version = workspace_quota_fences.version + 1
+RETURNING
+	set_config('lock_timeout', $3::text, true)
+`
+
+type LockWorkspaceQuotaFenceParams struct {
+	OwnerID            uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID     uuid.UUID `db:"organization_id" json:"organization_id"`
+	RestoreLockTimeout string    `db:"restore_lock_timeout" json:"restore_lock_timeout"`
+}
+
+// Locks and bumps the quota fence row of an owner and organization, creating
+// it on first use. RETURNING runs once the row is locked and restores
+// lock_timeout to restore_lock_timeout.
+func (q *sqlQuerier) LockWorkspaceQuotaFence(ctx context.Context, arg LockWorkspaceQuotaFenceParams) error {
+	_, err := q.db.ExecContext(ctx, lockWorkspaceQuotaFence, arg.OwnerID, arg.OrganizationID, arg.RestoreLockTimeout)
+	return err
+}
+
+const setQuotaCommitTimeouts = `-- name: SetQuotaCommitTimeouts :one
+WITH current_settings AS MATERIALIZED (
+	SELECT
+		current_setting('lock_timeout') AS lock_timeout,
+		current_setting('idle_in_transaction_session_timeout') AS idle_timeout,
+		(extract(epoch FROM current_setting('idle_in_transaction_session_timeout')::interval) * 1000)::bigint AS idle_timeout_ms
+)
+SELECT
+	current_settings.lock_timeout::text AS previous_lock_timeout,
+	set_config(
+		'lock_timeout',
+		CASE
+			WHEN $1::bigint > 0 THEN format('%sms', $1::bigint)
+			ELSE current_settings.lock_timeout
+		END,
+		true
+	)::text AS lock_timeout,
+	set_config(
+		'idle_in_transaction_session_timeout',
+		CASE
+			WHEN current_settings.idle_timeout_ms > 0 AND current_settings.idle_timeout_ms <= $2::bigint THEN current_settings.idle_timeout
+			ELSE format('%sms', $2::bigint)
+		END,
+		true
+	)::text AS idle_in_transaction_session_timeout
+FROM
+	current_settings
+`
+
+type SetQuotaCommitTimeoutsParams struct {
+	LockTimeoutMs int64 `db:"lock_timeout_ms" json:"lock_timeout_ms"`
+	IdleTimeoutMs int64 `db:"idle_timeout_ms" json:"idle_timeout_ms"`
+}
+
+type SetQuotaCommitTimeoutsRow struct {
+	PreviousLockTimeout             string `db:"previous_lock_timeout" json:"previous_lock_timeout"`
+	LockTimeout                     string `db:"lock_timeout" json:"lock_timeout"`
+	IdleInTransactionSessionTimeout string `db:"idle_in_transaction_session_timeout" json:"idle_in_transaction_session_timeout"`
+}
+
+// Sets transaction-local lock and idle timeouts for a quota commit and
+// returns the previous lock_timeout. lock_timeout_ms <= 0 leaves lock_timeout
+// unchanged, and a stricter non-zero idle timeout is kept. The CTE reads the
+// settings before set_config changes them.
+func (q *sqlQuerier) SetQuotaCommitTimeouts(ctx context.Context, arg SetQuotaCommitTimeoutsParams) (SetQuotaCommitTimeoutsRow, error) {
+	row := q.db.QueryRowContext(ctx, setQuotaCommitTimeouts, arg.LockTimeoutMs, arg.IdleTimeoutMs)
+	var i SetQuotaCommitTimeoutsRow
+	err := row.Scan(&i.PreviousLockTimeout, &i.LockTimeout, &i.IdleInTransactionSessionTimeout)
+	return i, err
 }
 
 const deleteReplicasUpdatedBefore = `-- name: DeleteReplicasUpdatedBefore :exec
@@ -36563,6 +36962,25 @@ func (q *sqlQuerier) GetAuthorizationUserRoles(ctx context.Context, userID uuid.
 	return i, err
 }
 
+const getUserAgentChatOverviewOpen = `-- name: GetUserAgentChatOverviewOpen :one
+SELECT
+	COALESCE((
+		SELECT value::boolean
+		FROM user_configs
+		WHERE user_id = $1
+			AND key = 'preference_agent_chat_overview_open'
+	), true)::boolean AS agent_chat_overview_open
+`
+
+// The overview card is open until the user closes it, so a user without a
+// stored choice reads as open.
+func (q *sqlQuerier) GetUserAgentChatOverviewOpen(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getUserAgentChatOverviewOpen, userID)
+	var agent_chat_overview_open bool
+	err := row.Scan(&agent_chat_overview_open)
+	return agent_chat_overview_open, err
+}
+
 const getUserAgentChatSendShortcut = `-- name: GetUserAgentChatSendShortcut :one
 SELECT
 	value AS agent_chat_send_shortcut
@@ -37363,6 +37781,33 @@ func (q *sqlQuerier) UpdateInactiveUsersToDormant(ctx context.Context, arg Updat
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateUserAgentChatOverviewOpen = `-- name: UpdateUserAgentChatOverviewOpen :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	($1, 'preference_agent_chat_overview_open', ($2::boolean)::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = ($2::boolean)::text
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'preference_agent_chat_overview_open'
+RETURNING value::boolean AS agent_chat_overview_open
+`
+
+type UpdateUserAgentChatOverviewOpenParams struct {
+	UserID                uuid.UUID `db:"user_id" json:"user_id"`
+	AgentChatOverviewOpen bool      `db:"agent_chat_overview_open" json:"agent_chat_overview_open"`
+}
+
+func (q *sqlQuerier) UpdateUserAgentChatOverviewOpen(ctx context.Context, arg UpdateUserAgentChatOverviewOpenParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, updateUserAgentChatOverviewOpen, arg.UserID, arg.AgentChatOverviewOpen)
+	var agent_chat_overview_open bool
+	err := row.Scan(&agent_chat_overview_open)
+	return agent_chat_overview_open, err
 }
 
 const updateUserAgentChatSendShortcut = `-- name: UpdateUserAgentChatSendShortcut :one
@@ -39598,7 +40043,7 @@ func (q *sqlQuerier) GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx conte
 		&i.WorkspaceTable.Deleted,
 		&i.WorkspaceTable.Name,
 		&i.WorkspaceTable.AutostartSchedule,
-		&i.WorkspaceTable.Ttl,
+		&i.WorkspaceTable.TTL,
 		&i.WorkspaceTable.LastUsedAt,
 		&i.WorkspaceTable.DormantAt,
 		&i.WorkspaceTable.DeletingAt,
@@ -39839,7 +40284,7 @@ func (q *sqlQuerier) GetWorkspaceAgentAndWorkspaceByID(ctx context.Context, id u
 		&i.WorkspaceTable.Deleted,
 		&i.WorkspaceTable.Name,
 		&i.WorkspaceTable.AutostartSchedule,
-		&i.WorkspaceTable.Ttl,
+		&i.WorkspaceTable.TTL,
 		&i.WorkspaceTable.LastUsedAt,
 		&i.WorkspaceTable.DormantAt,
 		&i.WorkspaceTable.DeletingAt,
@@ -40838,7 +41283,7 @@ func (q *sqlQuerier) GetWorkspaceBuildAgentsByInstanceID(ctx context.Context, au
 			&i.WorkspaceTable.Deleted,
 			&i.WorkspaceTable.Name,
 			&i.WorkspaceTable.AutostartSchedule,
-			&i.WorkspaceTable.Ttl,
+			&i.WorkspaceTable.TTL,
 			&i.WorkspaceTable.LastUsedAt,
 			&i.WorkspaceTable.DormantAt,
 			&i.WorkspaceTable.DeletingAt,
@@ -43414,7 +43859,7 @@ func (q *sqlQuerier) GetLatestWorkspaceBuildWithStatusByWorkspaceID(ctx context.
 		&i.WorkspaceTable.Deleted,
 		&i.WorkspaceTable.Name,
 		&i.WorkspaceTable.AutostartSchedule,
-		&i.WorkspaceTable.Ttl,
+		&i.WorkspaceTable.TTL,
 		&i.WorkspaceTable.LastUsedAt,
 		&i.WorkspaceTable.DormantAt,
 		&i.WorkspaceTable.DeletingAt,
@@ -44955,7 +45400,7 @@ func (q *sqlQuerier) GetWorkspaceByAgentID(ctx context.Context, agentID uuid.UUI
 		&i.Deleted,
 		&i.Name,
 		&i.AutostartSchedule,
-		&i.Ttl,
+		&i.TTL,
 		&i.LastUsedAt,
 		&i.DormantAt,
 		&i.DeletingAt,
@@ -45005,7 +45450,7 @@ func (q *sqlQuerier) GetWorkspaceByID(ctx context.Context, id uuid.UUID) (Worksp
 		&i.Deleted,
 		&i.Name,
 		&i.AutostartSchedule,
-		&i.Ttl,
+		&i.TTL,
 		&i.LastUsedAt,
 		&i.DormantAt,
 		&i.DeletingAt,
@@ -45062,7 +45507,7 @@ func (q *sqlQuerier) GetWorkspaceByOwnerIDAndName(ctx context.Context, arg GetWo
 		&i.Deleted,
 		&i.Name,
 		&i.AutostartSchedule,
-		&i.Ttl,
+		&i.TTL,
 		&i.LastUsedAt,
 		&i.DormantAt,
 		&i.DeletingAt,
@@ -45126,7 +45571,7 @@ func (q *sqlQuerier) GetWorkspaceByResourceID(ctx context.Context, resourceID uu
 		&i.Deleted,
 		&i.Name,
 		&i.AutostartSchedule,
-		&i.Ttl,
+		&i.TTL,
 		&i.LastUsedAt,
 		&i.DormantAt,
 		&i.DeletingAt,
@@ -45202,7 +45647,7 @@ func (q *sqlQuerier) GetWorkspaceByWorkspaceAppID(ctx context.Context, workspace
 		&i.Deleted,
 		&i.Name,
 		&i.AutostartSchedule,
-		&i.Ttl,
+		&i.TTL,
 		&i.LastUsedAt,
 		&i.DormantAt,
 		&i.DeletingAt,
@@ -45776,7 +46221,7 @@ type GetWorkspacesRow struct {
 	Deleted                     bool                 `db:"deleted" json:"deleted"`
 	Name                        string               `db:"name" json:"name"`
 	AutostartSchedule           sql.NullString       `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl                         sql.NullInt64        `db:"ttl" json:"ttl"`
+	TTL                         sql.NullInt64        `db:"ttl" json:"ttl"`
 	LastUsedAt                  time.Time            `db:"last_used_at" json:"last_used_at"`
 	DormantAt                   sql.NullTime         `db:"dormant_at" json:"dormant_at"`
 	DeletingAt                  sql.NullTime         `db:"deleting_at" json:"deleting_at"`
@@ -45862,7 +46307,7 @@ func (q *sqlQuerier) GetWorkspaces(ctx context.Context, arg GetWorkspacesParams)
 			&i.Deleted,
 			&i.Name,
 			&i.AutostartSchedule,
-			&i.Ttl,
+			&i.TTL,
 			&i.LastUsedAt,
 			&i.DormantAt,
 			&i.DeletingAt,
@@ -46016,7 +46461,7 @@ func (q *sqlQuerier) GetWorkspacesByTemplateID(ctx context.Context, templateID u
 			&i.Deleted,
 			&i.Name,
 			&i.AutostartSchedule,
-			&i.Ttl,
+			&i.TTL,
 			&i.LastUsedAt,
 			&i.DormantAt,
 			&i.DeletingAt,
@@ -46342,7 +46787,7 @@ type InsertWorkspaceParams struct {
 	TemplateID        uuid.UUID        `db:"template_id" json:"template_id"`
 	Name              string           `db:"name" json:"name"`
 	AutostartSchedule sql.NullString   `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl               sql.NullInt64    `db:"ttl" json:"ttl"`
+	TTL               sql.NullInt64    `db:"ttl" json:"ttl"`
 	LastUsedAt        time.Time        `db:"last_used_at" json:"last_used_at"`
 	AutomaticUpdates  AutomaticUpdates `db:"automatic_updates" json:"automatic_updates"`
 	NextStartAt       sql.NullTime     `db:"next_start_at" json:"next_start_at"`
@@ -46358,7 +46803,7 @@ func (q *sqlQuerier) InsertWorkspace(ctx context.Context, arg InsertWorkspacePar
 		arg.TemplateID,
 		arg.Name,
 		arg.AutostartSchedule,
-		arg.Ttl,
+		arg.TTL,
 		arg.LastUsedAt,
 		arg.AutomaticUpdates,
 		arg.NextStartAt,
@@ -46374,7 +46819,7 @@ func (q *sqlQuerier) InsertWorkspace(ctx context.Context, arg InsertWorkspacePar
 		&i.Deleted,
 		&i.Name,
 		&i.AutostartSchedule,
-		&i.Ttl,
+		&i.TTL,
 		&i.LastUsedAt,
 		&i.DormantAt,
 		&i.DeletingAt,
@@ -46443,7 +46888,7 @@ func (q *sqlQuerier) UpdateWorkspace(ctx context.Context, arg UpdateWorkspacePar
 		&i.Deleted,
 		&i.Name,
 		&i.AutostartSchedule,
-		&i.Ttl,
+		&i.TTL,
 		&i.LastUsedAt,
 		&i.DormantAt,
 		&i.DeletingAt,
@@ -46590,7 +47035,7 @@ func (q *sqlQuerier) UpdateWorkspaceDormantDeletingAt(ctx context.Context, arg U
 		&i.Deleted,
 		&i.Name,
 		&i.AutostartSchedule,
-		&i.Ttl,
+		&i.TTL,
 		&i.LastUsedAt,
 		&i.DormantAt,
 		&i.DeletingAt,
@@ -46660,11 +47105,11 @@ WHERE
 
 type UpdateWorkspaceTTLParams struct {
 	ID  uuid.UUID     `db:"id" json:"id"`
-	Ttl sql.NullInt64 `db:"ttl" json:"ttl"`
+	TTL sql.NullInt64 `db:"ttl" json:"ttl"`
 }
 
 func (q *sqlQuerier) UpdateWorkspaceTTL(ctx context.Context, arg UpdateWorkspaceTTLParams) error {
-	_, err := q.db.ExecContext(ctx, updateWorkspaceTTL, arg.ID, arg.Ttl)
+	_, err := q.db.ExecContext(ctx, updateWorkspaceTTL, arg.ID, arg.TTL)
 	return err
 }
 
@@ -46713,7 +47158,7 @@ func (q *sqlQuerier) UpdateWorkspacesDormantDeletingAtByTemplateID(ctx context.C
 			&i.Deleted,
 			&i.Name,
 			&i.AutostartSchedule,
-			&i.Ttl,
+			&i.TTL,
 			&i.LastUsedAt,
 			&i.DormantAt,
 			&i.DeletingAt,
@@ -46751,11 +47196,11 @@ WHERE
 
 type UpdateWorkspacesTTLByTemplateIDParams struct {
 	TemplateID uuid.UUID     `db:"template_id" json:"template_id"`
-	Ttl        sql.NullInt64 `db:"ttl" json:"ttl"`
+	TTL        sql.NullInt64 `db:"ttl" json:"ttl"`
 }
 
 func (q *sqlQuerier) UpdateWorkspacesTTLByTemplateID(ctx context.Context, arg UpdateWorkspacesTTLByTemplateIDParams) error {
-	_, err := q.db.ExecContext(ctx, updateWorkspacesTTLByTemplateID, arg.TemplateID, arg.Ttl)
+	_, err := q.db.ExecContext(ctx, updateWorkspacesTTLByTemplateID, arg.TemplateID, arg.TTL)
 	return err
 }
 

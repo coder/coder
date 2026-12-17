@@ -1,14 +1,32 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render as renderReact,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { MemoryRouter } from "react-router";
 import type { ChatStatus } from "#/api/typesGenerated";
+import { TooltipProvider } from "#/components/Tooltip/Tooltip";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
+import { server } from "#/testHelpers/server";
+import type { OverviewAttachment } from "../utils/overviewAttachments";
+import {
+	type OverviewSectionId,
+	overviewSectionIds,
+} from "../utils/overviewSections";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
 	type OverviewTarget,
 } from "./ChatOverviewCardView";
+import { viewIdFor } from "./GitPanel/gitViews";
 
 const mockChatOverview: ChatOverview = {
 	cost: { total_cost_micros: 1_250_000, unpriced_request_count: 0 },
@@ -26,6 +44,7 @@ const mockChatOverview: ChatOverview = {
 		{
 			number: "123",
 			status: { ...MockChatDiffStatus, pull_request_title: "Queue jobs" },
+			isSelectable: true,
 		},
 	],
 	subagents: [{ id: "child-1", title: "Find the flake", status: "running" }],
@@ -33,11 +52,42 @@ const mockChatOverview: ChatOverview = {
 		{
 			key: "1:0",
 			role: "assistant",
+			source: "agent",
 			file: { type: "file", media_type: "text/html", name: "plan.html" },
 			href: "/files/plan.html",
 		},
 	],
+	hasEvictedAttachments: false,
 };
+
+const mockNotes: OverviewAttachment = {
+	key: "notes.md",
+	role: "assistant",
+	source: "agent",
+	file: {
+		type: "file",
+		media_type: "text/markdown",
+		name: "notes.md",
+		file_id: "notes.md",
+	},
+	href: "/files/notes.md",
+};
+
+const mockScreenshot: OverviewAttachment = {
+	...mockNotes,
+	key: "queue.png",
+	file: { ...mockNotes.file, media_type: "image/png", name: "queue.png" },
+	href: "/files/queue.png",
+};
+
+const mockReports: OverviewAttachment[] = ["q1.pdf", "q2.pdf", "q3.pdf"].map(
+	(name) => ({
+		...mockNotes,
+		key: name,
+		file: { ...mockNotes.file, media_type: "application/pdf", name },
+		href: `/files/${name}`,
+	}),
+);
 
 const mockCleanRepo: ChatOverview["repos"][number] = {
 	root: "/home/coder/clean",
@@ -76,10 +126,19 @@ const stubTextWidths = () => {
 
 const renderCard = (overview = mockChatOverview) => {
 	const onOpenTarget = vi.fn<(target: OverviewTarget) => void>();
+	const onToggleSection = vi.fn<(section: OverviewSectionId) => void>();
+	const onReorderSections = vi.fn<(order: OverviewSectionId[]) => void>();
 	const { router } = render(
-		<ChatOverviewCardView overview={overview} onOpenTarget={onOpenTarget} />,
+		<ChatOverviewCardView
+			overview={overview}
+			sectionOrder={overviewSectionIds}
+			onReorderSections={onReorderSections}
+			collapsedSections={[]}
+			onToggleSection={onToggleSection}
+			onOpenTarget={onOpenTarget}
+		/>,
 	);
-	return { onOpenTarget, router };
+	return { onOpenTarget, onToggleSection, onReorderSections, router };
 };
 
 const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
@@ -91,18 +150,135 @@ const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
 	})),
 });
 
-describe("ChatOverviewCardView", () => {
-	it.each<{ name: RegExp; tab: OverviewTarget["tabId"] }>([
-		{ name: /^coder/, tab: "git" },
-		{ name: /#123 Queue jobs/, tab: "git" },
-		{ name: /plan\.html/, tab: "summary" },
-	])("opens the $tab tab from the row named $name", async ({ name, tab }) => {
+describe("ChatOverviewCardView live section order", () => {
+	beforeEach(stubDragDom);
+
+	it("does not save a drop after a repository appears mid-drag", async () => {
 		const user = userEvent.setup();
-		const { onOpenTarget } = renderCard();
+		const onReorderSections = vi.fn();
+		const card = (overview: ChatOverview) => (
+			<ChatOverviewCardView
+				overview={overview}
+				sectionOrder={overviewSectionIds}
+				onReorderSections={onReorderSections}
+				collapsedSections={[]}
+				onToggleSection={vi.fn()}
+				onOpenTarget={vi.fn()}
+			/>
+		);
+		const { rerender } = renderReact(card({ ...mockChatOverview, repos: [] }), {
+			wrapper: ({ children }) => (
+				<MemoryRouter>
+					<TooltipProvider>{children}</TooltipProvider>
+				</MemoryRouter>
+			),
+		});
+		const handles = screen.getAllByRole("button", { name: /^Reorder / });
+		mockDragLayout((element) => {
+			const held = handles.filter((handle) => element.contains(handle));
+			return DOMRect.fromRect({
+				y: held.length === 1 ? handles.indexOf(held[0]) * 40 : 0,
+				width: 240,
+				height: held.length === 1 ? 40 : 400,
+			});
+		});
+		act(() =>
+			screen.getByRole("button", { name: "Reorder Subagents" }).focus(),
+		);
+		await user.keyboard("[Space][ArrowDown]");
+		await screen.findByText("Section Subagents is at position 3 of 3.");
+		rerender(card(mockChatOverview));
+		await user.keyboard("[Space]");
+		await screen.findByText("Section Subagents was dropped.");
+		expect(onReorderSections).not.toHaveBeenCalled();
+	});
+});
 
-		await user.click(screen.getByRole("button", { name }));
+describe("ChatOverviewCardView", () => {
+	it.each<{ name: RegExp; target: OverviewTarget }>([
+		{
+			name: /^coder/,
+			target: {
+				tabId: "git",
+				view: { type: "local", repoRoot: "/home/coder/coder" },
+			},
+		},
+		{
+			name: /#123 Queue jobs/,
+			target: {
+				tabId: "git",
+				view: { type: "remote", refId: viewIdFor(MockChatDiffStatus) },
+			},
+		},
+	])(
+		"opens $target.tabId from the row named $name",
+		async ({ name, target }) => {
+			const user = userEvent.setup();
+			const { onOpenTarget } = renderCard();
 
-		expect(onOpenTarget).toHaveBeenCalledExactlyOnceWith({ tabId: tab });
+			await user.click(screen.getByRole("button", { name }));
+
+			expect(onOpenTarget).toHaveBeenCalledExactlyOnceWith(target);
+		},
+	);
+
+	it.each<{ name: string | RegExp; section: OverviewSectionId }>([
+		{ name: "Repositories", section: "repositories" },
+		{ name: "Pull requests", section: "pull_requests" },
+		{ name: /^Subagents/, section: "subagents" },
+		{ name: "1 attachment", section: "attachments" },
+	])(
+		"toggles the $section section from its heading",
+		async ({ name, section }) => {
+			const user = userEvent.setup();
+			const { onToggleSection } = renderCard();
+
+			await user.click(screen.getByRole("button", { name }));
+
+			expect(onToggleSection).toHaveBeenCalledExactlyOnceWith(section);
+		},
+	);
+
+	it("moves a section one place from its handle's menu, but not past the first place", async () => {
+		const user = userEvent.setup();
+		const { onReorderSections } = renderCard();
+
+		await user.click(
+			screen.getByRole("button", { name: "Reorder Repositories" }),
+		);
+		await user.click(screen.getByRole("menuitem", { name: "Move up" }));
+		expect(onReorderSections).not.toHaveBeenCalled();
+
+		await user.click(screen.getByRole("menuitem", { name: "Move down" }));
+		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"pull_requests",
+			"repositories",
+			"subagents",
+			"attachments",
+		]);
+	});
+
+	it("opens its menu from a screen reader's click after a press closed it", async () => {
+		const user = userEvent.setup();
+		const { onReorderSections } = renderCard();
+		const handle = screen.getByRole("button", { name: "Reorder Repositories" });
+		// The closing press's click never reaches the handle.
+		await user.click(handle);
+		await user.click(handle);
+
+		// Assistive technology clicks with no pointer press and a click count
+		// of 0.
+		fireEvent.click(handle);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Move down" }),
+		);
+
+		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"pull_requests",
+			"repositories",
+			"subagents",
+			"attachments",
+		]);
 	});
 
 	it("opens nothing from a repository without changes", async () => {
@@ -127,35 +303,26 @@ describe("ChatOverviewCardView", () => {
 		expect(onOpenTarget).not.toHaveBeenCalled();
 	});
 
-	it("lists at most 5 non-idle subagents, the ones that need the user first", () => {
+	it("lists at most 5 subagents: the ones that need the user first, the idle ones last", () => {
 		renderCard(
 			withSubagentStatuses([
-				"running",
 				"waiting",
-				"running",
-				"interrupting",
 				"running",
 				"error",
 				"waiting",
 				"requires_action",
+				"waiting",
+				"waiting",
 			]),
 		);
 
 		const section = screen.getByRole("region", {
-			name: "Subagents · 6 of 8 not idle",
+			name: "Subagents · 3 of 7 active",
 		});
 		const links = within(section).getAllByRole("link");
 		expect(links.map((link) => link.textContent)).toEqual(
-			[5, 7, 0, 2, 3].map((index) => `Subagent ${index}`),
+			[2, 4, 1, 0, 3].map((index) => `Subagent ${index}`),
 		);
-	});
-
-	it("counts idle subagents instead of showing the empty state", () => {
-		renderCard(withSubagentStatuses(["waiting", "waiting", "waiting"]));
-
-		expect(
-			screen.getByRole("region", { name: "Subagents · 0 of 3 not idle" }),
-		).toHaveAccessibleName();
 	});
 
 	it("shows a truncated row's full label in a tooltip on hover", async () => {
@@ -191,11 +358,12 @@ describe("ChatOverviewCardView", () => {
 			repos: [mockCleanRepo],
 		});
 
+		act(() =>
+			screen.getByRole("button", { name: "Reorder Repositories" }).focus(),
+		);
 		await user.tab();
 
-		expect(
-			screen.getByRole("button", { name: /#123 Queue jobs/ }),
-		).toHaveFocus();
+		expect(screen.getByRole("button", { name: "Pull requests" })).toHaveFocus();
 	});
 
 	it("opens a truncated subagent row's tooltip from the keyboard", async () => {
@@ -217,7 +385,12 @@ describe("ChatOverviewCardView", () => {
 		render(
 			<ChatOverviewCardView
 				overview={{ ...mockChatOverview, attachments: [] }}
+				sectionOrder={overviewSectionIds}
+				onReorderSections={vi.fn()}
+				collapsedSections={[]}
+				onToggleSection={vi.fn()}
 				earlierAttachmentsRequest={{
+					isLoading: false,
 					error: new Error("Failed to get chat attachments."),
 					isRetrying: false,
 					retry,
@@ -230,4 +403,43 @@ describe("ChatOverviewCardView", () => {
 		await user.click(within(section).getByRole("button", { name: "Retry" }));
 		expect(retry).toHaveBeenCalledOnce();
 	});
+});
+
+describe("ChatOverviewCardView attachments", () => {
+	it("loads a text file's contents when its row is selected", async () => {
+		const user = userEvent.setup();
+		const onTextRequest = vi.fn();
+		server.use(
+			http.get("/api/v2/chats/files/notes.md", () => {
+				onTextRequest();
+				return HttpResponse.text("# Notes");
+			}),
+		);
+		renderCard({ ...mockChatOverview, attachments: [mockNotes] });
+
+		await user.click(screen.getByRole("button", { name: "notes.md" }));
+
+		await waitFor(() => expect(onTextRequest).toHaveBeenCalledOnce());
+	});
+
+	it.each([
+		{ focused: "preview", role: "button", name: "View queue.png" },
+		{ focused: "download", role: "link", name: "Download queue.png" },
+	])(
+		"moves the focus from an image that fails to load to its file row, past the cap, from its $focused",
+		({ role, name }) => {
+			renderCard({
+				...mockChatOverview,
+				attachments: [...mockReports, mockScreenshot],
+			});
+			const thumbnail = screen.getByRole("button", { name: "View queue.png" });
+			act(() => screen.getByRole(role, { name }).focus());
+
+			fireEvent.error(within(thumbnail).getByRole("img"));
+
+			expect(
+				screen.getByRole("link", { name: "Download queue.png" }),
+			).toHaveFocus();
+		},
+	);
 });

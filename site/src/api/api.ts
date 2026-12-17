@@ -124,6 +124,22 @@ export const watchChatDesktop = (chatId: string): WebSocket => {
 	return socket;
 };
 
+export const watchAppPreview = (
+	workspaceId: string,
+	agentName: string,
+	previewSlug: string,
+): OneWayWebSocket<TypesGen.AppPreviewWatchEvent> => {
+	const token = API.getSessionToken();
+	return new OneWayWebSocket({
+		apiRoute: `/api/experimental/workspaces/${encodePathSegment(workspaceId)}/app-previews/watch`,
+		searchParams: {
+			agent_name: agentName,
+			preview_slug: previewSlug,
+			...(token ? { [SessionTokenCookie]: token } : {}),
+		},
+	});
+};
+
 export const watchAgentContainers = (
 	agentId: string,
 ): OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse> => {
@@ -1704,6 +1720,28 @@ class ApiMethods {
 			data,
 		);
 
+		return response.data;
+	};
+
+	getUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.get<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+			);
+		return response.data;
+	};
+
+	updateUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+		data: TypesGen.UpdateUserDefaultWorkspaceScheduleRequest,
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.put<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+				data,
+			);
 		return response.data;
 	};
 

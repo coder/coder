@@ -1,0 +1,64 @@
+import { Building2Icon, CloudCogIcon } from "lucide-react";
+import { useQueryClient } from "react-query";
+import type { Organization } from "#/api/typesGenerated";
+import type { UseFilterResult } from "#/components/Filter/Filter";
+import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
+import { filterOptionsByText } from "#/components/Filter/FilterCombobox/filterQuery";
+import type { FilterCategory } from "#/components/Filter/FilterCombobox/types";
+import { toOrganizationFilterOptions } from "#/components/Filter/organizationOptions";
+import { getProviderFilterOptions } from "#/modules/aiModels/providerFilterOptions";
+
+/** Filter key for the organizations whose models the page lists. */
+export const ORGANIZATION_FILTER_KEY = "organization";
+/** Filter key for the provider name the models list is narrowed to. */
+export const PROVIDER_FILTER_KEY = "provider";
+
+type ModelsFilterProps = {
+	filter: UseFilterResult;
+	/** Organizations to offer. The category is hidden when undefined. */
+	organizations: readonly Organization[] | undefined;
+};
+
+/**
+ * Filters the models list by any number of organizations, one provider, and
+ * free text.
+ */
+export const ModelsFilter: React.FC<ModelsFilterProps> = ({
+	filter,
+	organizations,
+}) => {
+	const queryClient = useQueryClient();
+	const categories: FilterCategory[] = [];
+	if (organizations) {
+		const organizationOptions = toOrganizationFilterOptions(organizations);
+		categories.push({
+			key: ORGANIZATION_FILTER_KEY,
+			optionsKey: `aiModels.organization.${organizationOptions.map((option) => option.value).join(",")}`,
+			label: "Organization",
+			icon: <Building2Icon />,
+			multiSelect: true,
+			getOptions: async (query) =>
+				filterOptionsByText(organizationOptions, query),
+		});
+	}
+	categories.push({
+		key: PROVIDER_FILTER_KEY,
+		optionsKey: "aiModels.provider",
+		label: "Provider",
+		icon: <CloudCogIcon />,
+		singleSelect: true,
+		getOptions: (query) => getProviderFilterOptions(query, queryClient),
+	});
+
+	return (
+		<div className="mb-4 flex min-w-0 flex-col">
+			<FilterCombobox
+				value={filter.query}
+				onChange={filter.update}
+				categories={categories}
+				placeholder="Search and filter models…"
+				className="w-full min-w-0 self-start sm:w-auto sm:min-w-lg sm:max-w-full"
+			/>
+		</div>
+	);
+};

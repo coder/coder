@@ -1,9 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, screen, spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
 import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
-import { mockApiError } from "#/testHelpers/entities";
-import type { MessageAttachment } from "./ChatConversation/messageHelpers";
+import { mockApiError, mockAxiosError } from "#/testHelpers/entities";
+import type {
+	OverviewAttachment,
+	OverviewAttachmentSource,
+} from "../utils/overviewAttachments";
+import { overviewSectionIds } from "../utils/overviewSections";
 import type { OverviewWorkspace } from "./ChatOverviewCardSummary";
 import {
 	type ChatOverview,
@@ -13,12 +18,40 @@ import {
 const mockAttachment = (
 	name: string,
 	mediaType: string,
-): MessageAttachment => ({
+	source: OverviewAttachmentSource = "agent",
+): OverviewAttachment => ({
 	key: name,
-	role: "assistant",
+	role: source === "agent" ? "assistant" : "user",
+	source,
+	authorName: source === "team" ? "Alex" : undefined,
 	file: { type: "file", media_type: mediaType, name, file_id: name },
 	href: `/api/experimental/chats/files/${name}`,
 });
+
+/** A picture that loads without a server, in one flat color. */
+const mockImage = (
+	name: string,
+	color: string,
+	source?: OverviewAttachmentSource,
+): OverviewAttachment => ({
+	...mockAttachment(name, "image/png", source),
+	href: `data:image/svg+xml,${encodeURIComponent(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="${color}"/></svg>`,
+	)}`,
+});
+
+/**
+ * Two attachments from each source. Alex owns the chat, so the viewer is
+ * someone else who also posted to it.
+ */
+const mockMixedAttachments: OverviewAttachment[] = [
+	mockImage("migration-error.png", "#ef4444", "you"),
+	mockImage("schema-before.png", "#3b82f6", "team"),
+	mockImage("schema-after.png", "#10b981", "agent"),
+	mockAttachment("migration-notes.md", "text/markdown", "you"),
+	mockAttachment("rollback-plan.pdf", "application/pdf", "team"),
+	mockAttachment("migration-report.html", "text/html", "agent"),
+];
 
 const mockRepo = (
 	name: string,
@@ -55,6 +88,7 @@ const mockChatOverview: ChatOverview = {
 				additions: 120,
 				deletions: 41,
 			},
+			isSelectable: true,
 		},
 	],
 	subagents: [
@@ -64,9 +98,10 @@ const mockChatOverview: ChatOverview = {
 	attachments: [
 		mockAttachment("ci-cost-plan.html", "text/html"),
 		mockAttachment("flaky-test-report.md", "text/markdown"),
-		mockAttachment("queue-1440.png", "image/png"),
-		mockAttachment("queue-1280.png", "image/png"),
+		mockImage("queue-1440.png", "#3b82f6"),
+		mockImage("queue-1280.png", "#10b981"),
 	],
+	hasEvictedAttachments: false,
 };
 
 const mockEmptyChatOverview: ChatOverview = {
@@ -77,6 +112,7 @@ const mockEmptyChatOverview: ChatOverview = {
 	pullRequests: [],
 	subagents: [],
 	attachments: [],
+	hasEvictedAttachments: false,
 };
 
 const mockLongChatOverview: ChatOverview = {
@@ -95,6 +131,10 @@ const meta: Meta<typeof ChatOverviewCardView> = {
 	component: ChatOverviewCardView,
 	args: {
 		overview: mockChatOverview,
+		sectionOrder: overviewSectionIds,
+		onReorderSections: fn(),
+		collapsedSections: [],
+		onToggleSection: fn(),
 		onOpenTarget: fn(),
 	},
 	decorators: [
@@ -110,6 +150,82 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+export const CollapsedSections: Story = {
+	args: { collapsedSections: overviewSectionIds },
+};
+
+/** Collapsed sections sit beside open ones, here with a row toggle. */
+export const SomeSectionsCollapsed: Story = {
+	args: {
+		overview: mockLongChatOverview,
+		collapsedSections: ["pull_requests", "attachments"],
+	},
+};
+
+/** The user's order puts Attachments first. */
+export const ReorderedSections: Story = {
+	args: {
+		sectionOrder: ["attachments", "subagents", "pull_requests", "repositories"],
+	},
+};
+
+/**
+ * A click on a section's handle opens its move menu. The handle is hidden
+ * until hovering or keyboard focus inside the section shows it.
+ */
+export const SectionMoveMenu: Story = {
+	play: async ({ canvasElement }) => {
+		// The first section, so the capture has a menu item that cannot move it.
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Repositories" }).focus();
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Reorder Repositories" }),
+		);
+	},
+};
+
+/** A press on the handle while its menu is open closes the menu. */
+export const SectionMoveMenuClosedByHandle: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Repositories" }).focus();
+		const handle = canvas.getByRole("button", { name: "Reorder Repositories" });
+		await userEvent.click(handle);
+		await userEvent.click(handle);
+	},
+};
+
+/** Until the saved order loads, a section has no reorder controls to show. */
+export const SectionWithoutSavedOrder: Story = {
+	args: { onReorderSections: undefined },
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Pull requests" })
+			.focus();
+	},
+};
+
+/** A section picked up with the keyboard fades and keeps its handle shown. */
+export const SectionDragged: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		await userEvent.keyboard("[Space]");
+	},
+};
+
+/** Space picks a section up and drops it without opening the move menu. */
+export const SectionDroppedWithKeyboard: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		await userEvent.keyboard("[Space]");
+		await userEvent.keyboard("[Space]");
+	},
+};
 
 export const Empty: Story = {
 	args: { overview: mockEmptyChatOverview },
@@ -145,6 +261,56 @@ export const WorkspaceOnly: Story = {
 			workspace: {
 				...mockOverviewWorkspace,
 				name: "a-workspace-name-too-long-for-one-line",
+			},
+		},
+	},
+};
+
+/** A long workspace name still truncates after the cost narrows to its amount. */
+export const LongWorkspaceName: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "a-workspace-name-too-long-to-fit-beside-the-cost",
+			},
+		},
+	},
+};
+
+/** The workspace name fits by using spare width from the cost. */
+export const WorkspaceNameBesideSpareCost: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "my-long-workspace-name",
+			},
+		},
+	},
+};
+
+/** The cost grows past its usual width so the full amount stays visible. */
+export const WideCost: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			cost: { total_cost_micros: 1_234_567_890_000, unpriced_request_count: 0 },
+		},
+	},
+};
+
+/** A wide cost keeps its full amount, so a long workspace name truncates. */
+export const WideCostLongWorkspaceName: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			cost: { total_cost_micros: 1_234_567_890_000, unpriced_request_count: 0 },
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "a-workspace-name-too-long-to-fit-beside-the-cost",
 			},
 		},
 	},
@@ -195,6 +361,7 @@ export const WorkspaceStatuses: Story = {
 export const EarlierAttachmentsError: Story = {
 	args: {
 		earlierAttachmentsRequest: {
+			isLoading: false,
 			error: mockApiError({ message: "Failed to get chat attachments." }),
 			isRetrying: false,
 			retry: fn(),
@@ -258,8 +425,8 @@ const mockBusyStatuses: Partial<Record<number, ChatStatus>> = {
 };
 
 /**
- * A large chat lists 5 of its 7 non-idle subagents, the ones that need the user
- * first, and counts all 112.
+ * A large chat lists 5 of its 112 subagents, the ones that need the user
+ * first, and counts all of them.
  */
 export const ManySubagents: Story = {
 	args: {
@@ -274,7 +441,7 @@ export const ManySubagents: Story = {
 	},
 };
 
-/** Every subagent is idle: the section keeps only its count. */
+/** Every subagent is idle: the section still lists them under its count. */
 export const IdleSubagents: Story = {
 	args: {
 		overview: {
@@ -285,4 +452,203 @@ export const IdleSubagents: Story = {
 			})),
 		},
 	},
+};
+
+const getAttachmentsSection = (canvasElement: HTMLElement) =>
+	within(canvasElement).getByRole("region", { name: /attachments?$/i });
+
+/**
+ * Attachments from more than one source say who added them, and the heading
+ * gets a filter.
+ */
+export const MixedAttachmentSources: Story = {
+	args: {
+		overview: { ...mockChatOverview, attachments: mockMixedAttachments },
+	},
+};
+
+export const AttachmentSourceFilterOpen: Story = {
+	...MixedAttachmentSources,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(getAttachmentsSection(canvasElement)).getByRole("button", {
+				name: "Filter attachments: All",
+			}),
+		);
+	},
+};
+
+/** A collapsed section has no filter. */
+export const MixedAttachmentSourcesCollapsed: Story = {
+	args: {
+		...MixedAttachmentSources.args,
+		collapsedSections: ["attachments"],
+	},
+};
+
+/** The heading still counts every attachment. */
+export const AttachmentsFilteredBySource: Story = {
+	...MixedAttachmentSources,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(getAttachmentsSection(canvasElement)).getByRole("button", {
+				name: "Filter attachments: All",
+			}),
+		);
+		await userEvent.click(screen.getByRole("menuitemradio", { name: /^Team/ }));
+	},
+};
+
+/** The chat's attachment limit removed its earlier files. */
+export const EvictedAttachments: Story = {
+	args: {
+		overview: { ...mockChatOverview, hasEvictedAttachments: true },
+	},
+};
+
+/** The heading has no count until the earlier attachments load. */
+export const EarlierAttachmentsLoading: Story = {
+	args: {
+		isLoading: true,
+		earlierAttachmentsRequest: {
+			isLoading: true,
+			error: null,
+			isRetrying: false,
+			retry: fn(),
+		},
+	},
+};
+
+/**
+ * The filter shows no counts while the earlier attachments load, because its
+ * sources may gain more.
+ */
+export const AttachmentSourceFilterWhileLoading: Story = {
+	args: {
+		...MixedAttachmentSources.args,
+		...EarlierAttachmentsLoading.args,
+	},
+	play: AttachmentSourceFilterOpen.play,
+};
+
+const mockManyAttachments: OverviewAttachment[] = [
+	...[
+		"#3b82f6",
+		"#10b981",
+		"#f59e0b",
+		"#ef4444",
+		"#8b5cf6",
+		"#14b8a6",
+		"#3b82f6",
+		"#10b981",
+	].map((color, index) => mockImage(`screenshot-${index + 1}.png`, color)),
+	...["plan.md", "report.html", "trace.json", "metrics.csv", "notes.txt"].map(
+		(name) => mockAttachment(name, "application/octet-stream"),
+	),
+];
+
+/** Two rows of images and three files, with one toggle for the rest. */
+export const ManyAttachments: Story = {
+	args: {
+		overview: { ...mockChatOverview, attachments: mockManyAttachments },
+	},
+};
+
+export const ManyAttachmentsExpanded: Story = {
+	...ManyAttachments,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(getAttachmentsSection(canvasElement)).getByRole("button", {
+				name: "Show 4 more attachments",
+			}),
+		);
+	},
+};
+
+/** Focus shows a thumbnail's download and the image's name. */
+export const AttachmentThumbnailFocused: Story = {
+	play: async ({ canvasElement }) => {
+		within(getAttachmentsSection(canvasElement))
+			.getByRole("button", { name: "View queue-1440.png" })
+			.focus();
+	},
+};
+
+/** The file name and download still fit beside a long owner name. */
+export const AttachmentRowFocused: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			attachments: [
+				{
+					...mockAttachment("migration-notes.md", "text/markdown", "team"),
+					authorName: "Alexandra Montgomery-Wellington",
+				},
+				mockAttachment("migration-report.html", "text/html"),
+			],
+		},
+	},
+	play: async ({ canvasElement }) => {
+		within(getAttachmentsSection(canvasElement))
+			.getByRole("button", { name: "migration-notes.md" })
+			.focus();
+	},
+};
+
+/** An image that does not load is listed with the files. */
+export const AttachmentImageFailed: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			attachments: [
+				{
+					...mockAttachment("broken.png", "image/png"),
+					href: "data:image/png;base64,AAAA",
+				},
+				...mockChatOverview.attachments,
+			],
+		},
+	},
+};
+
+export const AttachmentLightboxOpen: Story = {
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(getAttachmentsSection(canvasElement)).getByRole("button", {
+				name: "View queue-1440.png",
+			}),
+		);
+	},
+};
+
+const viewFlakyTestReport = async ({
+	canvasElement,
+}: {
+	canvasElement: HTMLElement;
+}) => {
+	await userEvent.click(
+		within(getAttachmentsSection(canvasElement)).getByRole("button", {
+			name: "flaky-test-report.md",
+		}),
+	);
+};
+
+/** A text file whose preview did not load says why under its name. */
+export const AttachmentTextFileLoadFailed: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatFileText").mockRejectedValue(
+			mockApiError({ message: "Internal error reading the file." }),
+		);
+	},
+	play: viewFlakyTestReport,
+};
+
+/** A text file the server no longer has cannot be viewed or downloaded. */
+export const AttachmentTextFileExpired: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatFileText").mockRejectedValue(
+			mockAxiosError({ message: "File not found.", status: 404 }),
+		);
+	},
+	play: viewFlakyTestReport,
 };

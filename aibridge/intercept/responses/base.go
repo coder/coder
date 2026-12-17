@@ -162,7 +162,7 @@ func (i *responsesInterceptionBase) Model() string {
 }
 
 func (i *responsesInterceptionBase) CorrelatingToolCallID() *string {
-	return i.reqPayload.correlatingToolCallID()
+	return i.reqPayload.CorrelatingToolCallID()
 }
 
 func (i *responsesInterceptionBase) baseTraceAttributes(r *http.Request, streaming bool) []attribute.KeyValue {

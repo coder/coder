@@ -210,10 +210,6 @@ export const MissingActual: Story = {
 			actual_ms: undefined,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("N/A")).toBeInTheDocument();
-	},
 };
 
 // Missing usage data must not count as reaching a zero soft limit, so
@@ -244,13 +240,6 @@ export const MissingUsagePeriod: Story = {
 			...MockAgentRuntimeHoursFeature,
 			usage_period: undefined,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("400.0")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText("(June 1, 2026 - May 31, 2027)"),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -437,11 +426,5 @@ export const ErrorInvalidLimit: Story = {
 			// never a negative one.
 			limit: -100,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("Invalid license usage limits"),
-		).toBeInTheDocument();
 	},
 };

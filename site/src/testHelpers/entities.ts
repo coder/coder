@@ -542,6 +542,7 @@ export const MockUserPreferenceSettings: TypesGen.UserPreferenceSettings = {
 	code_diff_display_mode: "auto",
 	collapse_assistant_steps: false,
 	agent_chat_send_shortcut: "enter",
+	agent_chat_overview_open: true,
 	chat_overview_section_order: [],
 };
 
@@ -1177,7 +1178,7 @@ export const MockWorkspaceAgentLogSource: TypesGen.WorkspaceAgentLogSource = {
 	workspace_agent_id: "",
 };
 
-const MockWorkspaceAgentScript: TypesGen.WorkspaceAgentScript = {
+export const MockWorkspaceAgentScript: TypesGen.WorkspaceAgentScript = {
 	id: "08eaca83-1221-4fad-b882-d1136981f54d",
 	log_source_id: MockWorkspaceAgentLogSource.id,
 	cron: "",
@@ -1755,6 +1756,7 @@ export const MockWorkspace: TypesGen.Workspace = {
 	template_active_version_id: MockTemplate.active_version_id,
 	template_require_active_version: MockTemplate.require_active_version,
 	template_use_classic_parameter_flow: true,
+	template_loaded: true,
 	outdated: false,
 	owner_id: MockUserOwner.id,
 	organization_id: MockOrganization.id,
@@ -1779,6 +1781,12 @@ export const MockWorkspace: TypesGen.Workspace = {
 	is_prebuild: false,
 	shared_with: [],
 };
+
+export const MockUserDefaultWorkspaceSchedule: TypesGen.UserDefaultWorkspaceSchedule =
+	{
+		autostart_schedule: "CRON_TZ=Asia/Tokyo 0 9 * * 1-5",
+		ttl_ms: 8 * 60 * 60 * 1000,
+	};
 
 export const MockPrebuiltWorkspace = {
 	...MockWorkspace,

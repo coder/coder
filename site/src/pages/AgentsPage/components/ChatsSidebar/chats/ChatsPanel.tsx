@@ -1,17 +1,14 @@
 import { RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers";
-import { Accessibility, PointerActivationConstraints } from "@dnd-kit/dom";
+import { Accessibility } from "@dnd-kit/dom";
 import {
 	DragDropProvider,
 	type DragEndEvent,
 	DragOverlay,
-	KeyboardSensor,
-	PointerSensor,
 } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
 	FoldersIcon,
-	PanelLeftCloseIcon,
 	RotateCwFadingClockIcon,
 	SearchIcon,
 	SettingsIcon,
@@ -46,10 +43,15 @@ import {
 } from "../../../utils/agentSidebarFilters";
 import { focusFirstVisible } from "../../../utils/focus";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
+import {
+	clickableHandleDragSensors,
+	refocusKeyboardSortableDrag,
+} from "../../../utils/sortableDrag";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { canManageChat } from "../../ChatActionsMenuItems";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
 import { FilterPopover } from "../filters/FilterPopover";
+import { LeftSidebarToggle } from "../LeftSidebarToggle";
 import { normalizeLocationSearch } from "../locationSearch";
 import { SettingsNavItem } from "../settings/SettingsNavItem";
 import {
@@ -84,7 +86,6 @@ import {
 	movePinnedId,
 	pinnedProjectOf,
 	projectIdForDrop,
-	refocusKeyboardPinDrag,
 	SyncDragTargetOnScroll,
 } from "./projectDrag";
 import { getOrganizationLabels, groupChatsByProject } from "./projectGrouping";
@@ -93,24 +94,6 @@ import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { UserSidebarFooter } from "./UserSidebarFooter";
 
 const SHARED_WITH_YOU_SECTION_KEY = "Shared with you";
-
-// The chat link is the drag handle, so a click and Enter must still open the
-// chat: a mouse drag starts after 5 pixels, and only Space starts a keyboard
-// drag.
-const dragSensors = [
-	PointerSensor.configure({
-		activationConstraints: (event) =>
-			event.pointerType === "touch"
-				? [new PointerActivationConstraints.Delay({ value: 200, tolerance: 5 })]
-				: [new PointerActivationConstraints.Distance({ value: 5 })],
-	}),
-	KeyboardSensor.configure({
-		keyboardCodes: {
-			...KeyboardSensor.defaults.keyboardCodes,
-			start: ["Space"],
-		},
-	}),
-];
 
 type ChatsPanelProps = {
 	readonly chatProjectsEnabled: boolean;
@@ -538,16 +521,16 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		>
 			<nav
 				aria-label="Sidebar"
-				className="hidden px-2 py-1.5 sm:flex sm:flex-col sm:gap-0.5"
+				className="hidden px-2 pt-1 pb-1.5 sm:flex sm:flex-col sm:gap-0.5"
 			>
-				<div className="flex items-center justify-between mb-2.5 ml-2.5">
+				<div className="flex items-center justify-between mb-2 ml-2.5">
 					<div className="flex items-center gap-2">
 						<NavLink to="/workspaces" className="inline-flex">
 							<ProductLogo className="size-6" />
 						</NavLink>
 						<SectionSwitcher />
 					</div>
-					<div className="flex items-center gap-0.5 -mr-1.5">
+					<div className="flex items-center gap-1">
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button
@@ -576,17 +559,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 								</KbdGroup>
 							</TooltipContent>
 						</Tooltip>
-						{onCollapse && (
-							<Button
-								variant="subtle"
-								size="icon"
-								onClick={onCollapse}
-								aria-label="Collapse sidebar"
-								className="size-7 min-w-0 text-content-secondary hover:text-content-primary"
-							>
-								<PanelLeftCloseIcon />
-							</Button>
-						)}
+						{onCollapse && <LeftSidebarToggle isOpen onToggle={onCollapse} />}
 					</div>
 				</div>
 				<SettingsNavItem
@@ -650,7 +623,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					)}
 				>
 					<DragDropProvider
-						sensors={dragSensors}
+						// The chat link is the drag handle, so a click and Enter must
+						// still open the chat.
+						sensors={clickableHandleDragSensors}
 						// The Accessibility plugin gives each drag handle role="button",
 						// aria-pressed, and aria-disabled, which would turn the chat links
 						// into buttons, so the panel announces drags itself.
@@ -659,7 +634,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							SyncDragTargetOnScroll,
 						]}
 						modifiers={[RestrictToVerticalAxis]}
-						onDragOver={(_event, manager) => refocusKeyboardPinDrag(manager)}
+						onDragOver={(_event, manager) =>
+							refocusKeyboardSortableDrag(manager)
+						}
 						onDragMove={moveKeyboardChatDrag}
 						onDragEnd={handleDragEnd}
 					>
