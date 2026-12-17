@@ -12,6 +12,7 @@ import {
 	useState,
 } from "react";
 import type { Websocket } from "websocket-ts";
+import type { UseClipboardResult } from "#/hooks/useClipboard";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "#/theme/constants";
 import { isMac } from "#/utils/platform";
 import { encodeTerminalPayload } from "#/utils/terminal";
@@ -24,7 +25,7 @@ type UseXtermOptions = {
 	appearance: TerminalAppearance;
 	events: TerminalEvents;
 	isVisible: boolean;
-	copyToClipboard: (text: string) => Promise<boolean>;
+	copyToClipboard: UseClipboardResult["copyToClipboard"];
 };
 
 /**
