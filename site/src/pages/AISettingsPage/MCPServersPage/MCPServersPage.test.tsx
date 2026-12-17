@@ -26,7 +26,7 @@ const {
 	OrgAdminCanViewMCPServers,
 	ListSwitchesOrganization,
 	OrgAdminCanAddMCPServer,
-	AddDeepLinkedNonCreatableOrganizationCanSwitch,
+	AddDeniedDeepLinkedOrganization,
 } = composeStories(stories);
 
 const mockAuthState = vi.hoisted(
@@ -445,7 +445,7 @@ describe("MCPServersPage", () => {
 		const { router } = renderMCPServersRoutes(
 			`/ai/settings/mcp-servers/add?${orgSearchParam}=${MockOrganization2.name}`,
 			{
-				add: <AddDeepLinkedNonCreatableOrganizationCanSwitch />,
+				add: <AddDeniedDeepLinkedOrganization />,
 				permissions: {
 					viewAnyMCPServerConfigs: true,
 					createAnyMCPServerConfig: true,
