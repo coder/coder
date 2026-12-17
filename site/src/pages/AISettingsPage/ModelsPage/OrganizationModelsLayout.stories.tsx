@@ -177,6 +177,76 @@ export const InvalidRequestedOrganizationFallsBackToDefault: Story = {
 	},
 };
 
+export const InvalidRequestedOrganizationDeniesAdd: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "createChatModel");
+	},
+	parameters: {
+		reactRouter: reactRouterParameters({
+			location: {
+				path: "/ai/settings/models/add",
+				searchParams: { org: "missing" },
+			},
+			routing: [
+				{
+					path: "/ai/settings/models",
+					useStoryElement: true,
+					children: [{ path: "add", element: <AddModelPage /> }],
+				},
+			],
+		}),
+		queries: [
+			{
+				key: chatModels(MockDefaultOrganization.id).queryKey,
+				data: { models: [], providers: [], unsupported_providers: [] },
+			},
+			{
+				key: chatModels(MockOrganization2.id).queryKey,
+				data: { models: [], providers: [], unsupported_providers: [] },
+			},
+			{
+				key: organizationsPermissions([
+					MockDefaultOrganization.id,
+					MockOrganization2.id,
+				]).queryKey,
+				data: {
+					[MockDefaultOrganization.id]: MockOrganizationPermissions,
+					[MockOrganization2.id]: MockOrganizationPermissions,
+				},
+			},
+			{
+				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
+				data: {
+					[MockDefaultOrganization.id]: MockOrganizationPermissions,
+				},
+			},
+			{
+				key: organizationsPermissions([
+					MockDefaultOrganization.id,
+					MockOrganization2.id,
+				]).queryKey,
+				data: {
+					[MockDefaultOrganization.id]: MockOrganizationPermissions,
+				},
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const body = within(canvasElement.ownerDocument.body);
+		await waitFor(() =>
+			expect(
+				body.getByRole("heading", {
+					name: "You don't have permission to view this page",
+				}),
+			).toBeVisible(),
+		);
+		expect(
+			body.queryByRole("heading", { name: /add an? .* model/i }),
+		).not.toBeInTheDocument();
+		expect(API.experimental.createChatModel).not.toHaveBeenCalled();
+	},
+};
+
 export const SingleAccessibleOrganizationHidesPicker: Story = {
 	parameters: {
 		organizations: [MockDefaultOrganization],
