@@ -86,6 +86,7 @@ runs:
         sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
+      if: env.HARNESS_NOMODDL != 'true'
       shell: bash
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
@@ -145,7 +146,7 @@ runs:
 
     - name: Resolve PostgreSQL path (Windows)
       id: postgres-path
-      if: runner.os == 'Windows'
+      if: runner.os == 'Windows' && env.HARNESS_LEAN != 'true'
       shell: pwsh
       env:
         EMBEDDED_PG_PATH: ${{ inputs.embedded-pg-path }}
@@ -174,12 +175,23 @@ runs:
         go run scripts/embedded-pg/main.go -path "${EMBEDDED_PG_PATH}" -cache "${EMBEDDED_PG_CACHE_DIR}"
 
     - name: Verify PostgreSQL diagnostics (Windows)
-      if: runner.os == 'Windows'
+      if: runner.os == 'Windows' && env.HARNESS_LEAN != 'true'
       shell: pwsh
       env:
         EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path }}
       run: |
         & ./.github/scripts/postgres-diagnostics.tests.ps1 -Native -NativeDatabasePath $env:EMBEDDED_PG_PATH -NativeOutputDirectory "$env:RUNNER_TEMP/postgres-diagnostics"
+
+    - name: Harness warm build
+      if: env.HARNESS_WARM != ''
+      shell: bash
+      env:
+        WARM_P: ${{ env.HARNESS_WARM }}
+      run: |
+        set -euo pipefail
+        start=$(date +%s)
+        go test -tags=testsmallbatch -p "$WARM_P" -count=1 -run '^$' ./cli/... ./enterprise/cli/... ./agent/... > /dev/null
+        echo "warm build took $(( $(date +%s) - start ))s"
 
     - name: Run tests
       shell: bash
