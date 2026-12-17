@@ -24,6 +24,7 @@ const meta: Meta<typeof OrganizationProvisionerJobsPageView> = {
 		jobs: MockProvisionerJobs,
 		filter: { status: "", ids: "" },
 		onRetry: fn(),
+		showFoundationLinks: false,
 	},
 };
 

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { Response } from "#/api/typesGenerated";
 import { MockProvisionerJob } from "#/testHelpers/entities";
+import { MockFoundationApplyBuild } from "#/testHelpers/foundations";
 import { withToaster } from "#/testHelpers/storybook";
 import { CancelJobConfirmationDialog } from "./CancelJobConfirmationDialog";
 
@@ -23,6 +24,15 @@ export default meta;
 type Story = StoryObj<typeof CancelJobConfirmationDialog>;
 
 export const Idle: Story = {};
+
+export const FoundationJob: Story = {
+	args: {
+		job: {
+			...MockFoundationApplyBuild.job,
+			status: "running",
+		},
+	},
+};
 
 export const OnCancel: Story = {
 	parameters: {

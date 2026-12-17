@@ -101,6 +101,13 @@ export const organizationPermissionChecks = (organizationId: string) =>
 			},
 			action: "read",
 		},
+		viewFoundations: {
+			object: {
+				resource_type: "foundation",
+				organization_id: organizationId,
+			},
+			action: "read",
+		},
 		viewIdpSyncSettings: {
 			object: {
 				resource_type: "idpsync_settings",

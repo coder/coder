@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
-import { MockProvisionerJob } from "#/testHelpers/entities";
+import { MockOrganization, MockProvisionerJob } from "#/testHelpers/entities";
+import { MockFoundationApplyBuild } from "#/testHelpers/foundations";
 import { daysAgo } from "#/utils/time";
 import { JobRow } from "./JobRow";
 
@@ -13,6 +14,8 @@ const meta: Meta<typeof JobRow> = {
 			...MockProvisionerJob,
 			created_at: daysAgo(2),
 		},
+		organizationName: MockOrganization.name,
+		showFoundationLink: false,
 	},
 	render: (args) => {
 		return (
@@ -54,5 +57,27 @@ export const HideOnClick: Story = {
 
 		const jobId = canvas.queryByText(args.job.id);
 		expect(jobId).not.toBeInTheDocument();
+	},
+};
+
+export const FoundationJobOpen: Story = {
+	args: {
+		job: {
+			...MockFoundationApplyBuild.job,
+			status: "running",
+			completed_at: undefined,
+			created_at: daysAgo(2),
+		},
+		showFoundationLink: true,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /show more/i }));
+	},
+};
+
+export const FoundationJobWithoutLink: Story = {
+	args: {
+		job: { ...MockFoundationApplyBuild.job, created_at: daysAgo(2) },
 	},
 };

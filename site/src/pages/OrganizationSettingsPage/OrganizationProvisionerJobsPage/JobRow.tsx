@@ -6,7 +6,9 @@ import type { ProvisionerJob } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
+import { Link } from "#/components/Link/Link";
 import { TableCell, TableRow } from "#/components/Table/Table";
+import { linkToFoundationBuilds } from "#/modules/navigation";
 import { JobStatusIndicator } from "#/modules/provisioners/JobStatusIndicator";
 import {
 	ProvisionerTag,
@@ -19,13 +21,17 @@ import { CancelJobButton } from "./CancelJobButton";
 type JobRowProps = {
 	job: ProvisionerJob;
 	defaultIsOpen: boolean;
+	organizationName: string;
+	/** Whether a foundation job links to its foundation's builds. */
+	showFoundationLink: boolean;
 };
 
 export const JobRow: React.FC<JobRowProps> = ({
 	job,
 	defaultIsOpen = false,
+	organizationName,
+	showFoundationLink,
 }) => {
-	const metadata = job.metadata;
 	const [isOpen, setIsOpen] = useState(defaultIsOpen);
 	const queue = {
 		size: job.queue_size,
@@ -60,20 +66,11 @@ export const JobRow: React.FC<JobRowProps> = ({
 					<Badge>{job.type}</Badge>
 				</TableCell>
 				<TableCell>
-					{job.metadata.template_name !== "" ? (
-						<div className="flex items-center gap-1 whitespace-nowrap">
-							<Avatar
-								variant="icon"
-								src={metadata.template_icon}
-								fallback={
-									metadata.template_display_name || metadata.template_name
-								}
-							/>
-							{metadata.template_display_name || metadata.template_name}
-						</div>
-					) : (
-						<span>-</span>
-					)}
+					<JobTarget
+						job={job}
+						organizationName={organizationName}
+						showFoundationLink={showFoundationLink}
+					/>
 				</TableCell>
 				<TableCell>
 					<ProvisionerTruncateTags tags={job.tags} />
@@ -135,8 +132,12 @@ export const JobRow: React.FC<JobRowProps> = ({
 								</>
 							)}
 
-							<dt>Associated workspace:</dt>
-							<dd>{job.metadata.workspace_name ?? "null"}</dd>
+							{job.type !== "foundation_build" && (
+								<>
+									<dt>Associated workspace:</dt>
+									<dd>{job.metadata.workspace_name ?? "null"}</dd>
+								</>
+							)}
 
 							<dt>Creation time:</dt>
 							<dd data-pixel="ignore">{job.created_at}</dd>
@@ -164,4 +165,50 @@ export const JobRow: React.FC<JobRowProps> = ({
 			)}
 		</>
 	);
+};
+
+type JobTargetProps = {
+	job: ProvisionerJob;
+	organizationName: string;
+	showFoundationLink: boolean;
+};
+
+/** The foundation or template that a job builds. */
+const JobTarget: React.FC<JobTargetProps> = ({
+	job,
+	organizationName,
+	showFoundationLink,
+}) => {
+	const { metadata } = job;
+	if (job.type === "foundation_build" && metadata.foundation_name) {
+		if (!showFoundationLink || !metadata.foundation_id) {
+			return (
+				<span className="whitespace-nowrap">{metadata.foundation_name}</span>
+			);
+		}
+		return (
+			<Link asChild className="pl-0 whitespace-nowrap">
+				<RouterLink
+					to={linkToFoundationBuilds(organizationName, metadata.foundation_id)}
+				>
+					{metadata.foundation_name}
+				</RouterLink>
+			</Link>
+		);
+	}
+	if (metadata.template_name !== "") {
+		const templateName =
+			metadata.template_display_name || metadata.template_name;
+		return (
+			<div className="flex items-center gap-1 whitespace-nowrap">
+				<Avatar
+					variant="icon"
+					src={metadata.template_icon}
+					fallback={templateName}
+				/>
+				{templateName}
+			</div>
+		);
+	}
+	return <span>-</span>;
 };

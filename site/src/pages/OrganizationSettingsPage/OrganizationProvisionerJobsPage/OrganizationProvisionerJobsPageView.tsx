@@ -78,11 +78,21 @@ type OrganizationProvisionerJobsPageViewProps = {
 	filter: JobProvisionersFilter;
 	onRetry: () => void;
 	onFilterChange: (filter: JobProvisionersFilter) => void;
+	/** Whether foundation jobs link to their foundation's builds. */
+	showFoundationLinks: boolean;
 };
 
 const OrganizationProvisionerJobsPageView: React.FC<
 	OrganizationProvisionerJobsPageViewProps
-> = ({ jobs, organization, error, filter, onFilterChange, onRetry }) => {
+> = ({
+	jobs,
+	organization,
+	error,
+	filter,
+	onFilterChange,
+	onRetry,
+	showFoundationLinks,
+}) => {
 	if (!organization) {
 		return (
 			<>
@@ -191,6 +201,8 @@ const OrganizationProvisionerJobsPageView: React.FC<
 										defaultIsOpen={filter.ids.includes(j.id)}
 										key={j.id}
 										job={j}
+										organizationName={organization.name}
+										showFoundationLink={showFoundationLinks}
 									/>
 								))
 							) : (

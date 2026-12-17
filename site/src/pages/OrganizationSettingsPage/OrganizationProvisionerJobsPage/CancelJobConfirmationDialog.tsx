@@ -41,7 +41,7 @@ export const CancelJobConfirmationDialog: React.FC<
 			{...dialogProps}
 			type="delete"
 			title="Cancel provisioner job"
-			description={`Are you sure you want to cancel the provisioner job "${job.id}"? This operation will result in the associated workspaces not getting created.`}
+			description={`Are you sure you want to cancel the provisioner job "${job.id}"? ${cancelOutcome(job)}`}
 			confirmText="Confirm"
 			cancelText="Cancel"
 			confirmLoading={cancelMutation.isPending}
@@ -62,4 +62,13 @@ export const CancelJobConfirmationDialog: React.FC<
 			}}
 		/>
 	);
+};
+
+const cancelOutcome = (job: ProvisionerJob): string => {
+	if (job.type !== "foundation_build") {
+		return "This operation will result in the associated workspaces not getting created.";
+	}
+	return job.metadata.foundation_name
+		? `This operation will cancel the build of the foundation "${job.metadata.foundation_name}".`
+		: "This operation will cancel the foundation build.";
 };

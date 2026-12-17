@@ -29,3 +29,13 @@ export const linkToFoundation = (
 	organizationName: string,
 	foundationName: string,
 ): string => `/foundations/${organizationName}/${foundationName}`;
+
+/**
+ * The URL of a foundation's Builds tab.
+ *
+ * @param foundation Can be the foundation's name or ID
+ */
+export const linkToFoundationBuilds = (
+	organizationName: string,
+	foundation: string,
+): string => `${linkToFoundation(organizationName, foundation)}/builds`;
