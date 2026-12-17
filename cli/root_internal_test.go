@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 		testPostgresBinariesDir = dir
 		opts = append(opts, goleak.Cleanup(func(code int) {
 			if err := os.RemoveAll(dir); err != nil {
-				fmt.Fprintln(os.Stderr, err)
+				_, _ = fmt.Fprintln(os.Stderr, err)
 				code = 1
 			}
 			os.Exit(code)
