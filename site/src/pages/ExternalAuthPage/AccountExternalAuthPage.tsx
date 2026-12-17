@@ -21,6 +21,7 @@ const AccountExternalAuthPage: React.FC = () => {
 		unlinkUserExternalAuth(queryClient, username, provider),
 	);
 	const [isConfirmingUnlink, setIsConfirmingUnlink] = useState(false);
+	const headingRef = useRef<HTMLHeadingElement>(null);
 	const unlinkButtonRef = useRef<HTMLButtonElement>(null);
 
 	if (linkQuery.data === undefined) {
@@ -40,6 +41,7 @@ const AccountExternalAuthPage: React.FC = () => {
 				username={username}
 				externalAuth={linkQuery.data}
 				error={linkQuery.error}
+				headingRef={headingRef}
 				unlinkButtonRef={unlinkButtonRef}
 				onUnlink={() => setIsConfirmingUnlink(true)}
 			/>
@@ -59,10 +61,11 @@ const AccountExternalAuthPage: React.FC = () => {
 				confirmLoading={unlinkMutation.isPending}
 				onCancel={() => setIsConfirmingUnlink(false)}
 				// Radix returns focus to its trigger on close, and this dialog has
-				// none, so focus would land on <body>.
+				// none, so focus would land on <body>. A successful unlink removes
+				// the button, so focus then goes to the heading with the result.
 				onCloseAutoFocus={(event) => {
 					event.preventDefault();
-					unlinkButtonRef.current?.focus();
+					(unlinkButtonRef.current ?? headingRef.current)?.focus();
 				}}
 				onConfirm={() => {
 					unlinkMutation.mutate(undefined, {

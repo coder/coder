@@ -8,13 +8,21 @@ type AccountExternalAuthPageViewProps = {
 	username: string;
 	externalAuth: ExternalAuth;
 	error: unknown;
+	headingRef: React.Ref<HTMLHeadingElement>;
 	unlinkButtonRef: React.Ref<HTMLButtonElement>;
 	onUnlink: () => void;
 };
 
 export const AccountExternalAuthPageView: React.FC<
 	AccountExternalAuthPageViewProps
-> = ({ username, externalAuth, error, unlinkButtonRef, onUnlink }) => {
+> = ({
+	username,
+	externalAuth,
+	error,
+	headingRef,
+	unlinkButtonRef,
+	onUnlink,
+}) => {
 	const providerName = externalAuth.display_name;
 
 	return (
@@ -22,7 +30,7 @@ export const AccountExternalAuthPageView: React.FC<
 			{Boolean(error) && <ErrorAlert error={error} className="mb-6" />}
 			{externalAuth.authenticated ? (
 				<>
-					<Welcome>
+					<Welcome headingRef={headingRef}>
 						{username} is connected to {providerName}
 					</Welcome>
 					<p className="m-0 pt-4 text-center text-base leading-relaxed text-content-secondary">
@@ -49,7 +57,7 @@ export const AccountExternalAuthPageView: React.FC<
 				</>
 			) : (
 				<>
-					<Welcome>
+					<Welcome headingRef={headingRef}>
 						{username} is not connected to {providerName}
 					</Welcome>
 					<p className="m-0 pt-4 text-center text-base leading-relaxed text-content-secondary">

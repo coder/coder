@@ -13,6 +13,11 @@ import AccountExternalAuthPage from "./AccountExternalAuthPage";
 
 const provider = "github";
 const username = "svc-ci";
+const unlinkedExternalAuth: ExternalAuth = {
+	...MockGithubExternalAuth,
+	authenticated: false,
+	user: null,
+};
 
 const renderPage = () =>
 	renderWithAuth(<AccountExternalAuthPage />, {
@@ -27,11 +32,7 @@ describe("AccountExternalAuthPage", () => {
 		const navigate = captureLocationHref();
 		server.use(
 			http.get(`/api/v2/users/${username}/external-auth/${provider}`, () =>
-				HttpResponse.json<ExternalAuth>({
-					...MockGithubExternalAuth,
-					authenticated: false,
-					user: null,
-				}),
+				HttpResponse.json(unlinkedExternalAuth),
 			),
 		);
 
@@ -43,12 +44,16 @@ describe("AccountExternalAuthPage", () => {
 		expect(navigate).not.toHaveBeenCalled();
 	});
 
-	it("unlinks the link of that user", async () => {
+	it("unlinks the link of that user and moves focus to the result", async () => {
 		const user = userEvent.setup();
 		const unlinkedUsers: string[] = [];
 		server.use(
 			http.get(`/api/v2/users/${username}/external-auth/${provider}`, () =>
-				HttpResponse.json(MockGithubExternalAuth),
+				HttpResponse.json(
+					unlinkedUsers.length === 0
+						? MockGithubExternalAuth
+						: unlinkedExternalAuth,
+				),
 			),
 			http.delete(
 				`/api/v2/users/:user/external-auth/${provider}`,
@@ -72,6 +77,13 @@ describe("AccountExternalAuthPage", () => {
 
 		await waitFor(() => {
 			expect(unlinkedUsers).toEqual([username]);
+		});
+		// The Unlink button that opened the dialog is gone by now.
+		const heading = await screen.findByRole("heading", {
+			name: `${username} is not connected to GitHub`,
+		});
+		await waitFor(() => {
+			expect(heading).toHaveFocus();
 		});
 	});
 
