@@ -86,7 +86,7 @@ runs:
         sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
-      if: env.HARNESS_NOMODDL != 'true'
+      if: env.HARNESS_NOMODDL != 'true' && env.HARNESS_BGMOD != 'true'
       shell: bash
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
@@ -181,6 +181,16 @@ runs:
         EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path }}
       run: |
         & ./.github/scripts/postgres-diagnostics.tests.ps1 -Native -NativeDatabasePath $env:EMBEDDED_PG_PATH -NativeOutputDirectory "$env:RUNNER_TEMP/postgres-diagnostics"
+
+    - name: Harness wait for background go mod download
+      if: env.HARNESS_BGMOD == 'true'
+      shell: bash
+      run: |
+        start=$(date +%s)
+        until [[ -f "$RUNNER_TEMP/moddl.done" ]]; do sleep 0.2; done
+        echo "waited $(( $(date +%s) - start ))s"
+        cat "$RUNNER_TEMP/moddl.log"
+        exit "$(cat "$RUNNER_TEMP/moddl.done")"
 
     - name: Harness warm build
       if: env.HARNESS_WARM != ''

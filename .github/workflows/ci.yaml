@@ -48,6 +48,7 @@ jobs:
       HARNESS_WARM: ${{ matrix.warm || '' }}
       HARNESS_NORAMDISK: ${{ matrix.noramdisk || '' }}
       HARNESS_NOSAMPLER: ${{ matrix.nosampler || '' }}
+      HARNESS_BGMOD: ${{ matrix.bgmod || '' }}
       GOFLAGS: ${{ matrix.goflags || '' }}
     steps:
       - name: Harness runner info and Defender
@@ -98,6 +99,12 @@ jobs:
       - name: Install Go mise tools
         shell: bash
         run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+
+      - name: Harness background go mod download
+        if: env.HARNESS_BGMOD == 'true'
+        shell: bash
+        run: |
+          nohup bash -c './.github/scripts/retry.sh --timeout 120 -- go mod download > "$RUNNER_TEMP/moddl.log" 2>&1; echo $? > "$RUNNER_TEMP/moddl.done"' > /dev/null 2>&1 &
 
       - name: Setup Embedded Postgres Cache Paths
         if: env.HARNESS_LEAN != 'true'
