@@ -97,6 +97,10 @@ export interface AIBridgeConfig {
 	 * unaffected.
 	 */
 	readonly disable_content_recording: boolean;
+	/**
+	 * Lets API keys with any scope use AI Gateway.
+	 */
+	readonly allow_any_scope: boolean;
 }
 
 // From codersdk/aibridge.go

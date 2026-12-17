@@ -21074,6 +21074,10 @@ const docTemplate = `{
                 "actor_header_username": {
                     "type": "string"
                 },
+                "allow_any_scope": {
+                    "description": "Lets API keys with any scope use AI Gateway.",
+                    "type": "boolean"
+                },
                 "allow_byok": {
                     "type": "boolean"
                 },

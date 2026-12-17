@@ -411,6 +411,7 @@ title: Schemas
   "actor_header_email": "string",
   "actor_header_id": "string",
   "actor_header_username": "string",
+  "allow_any_scope": true,
   "allow_byok": true,
   "api_dump_dir": "string",
   "budget_period": "string",
@@ -440,6 +441,7 @@ title: Schemas
 | `actor_header_email`                | string  | false    |              |                                                                                                                                                                                                                                              |
 | `actor_header_id`                   | string  | false    |              |                                                                                                                                                                                                                                              |
 | `actor_header_username`             | string  | false    |              |                                                                                                                                                                                                                                              |
+| `allow_any_scope`                   | boolean | false    |              | Lets API keys with any scope use AI Gateway.                                                                                                                                                                                                 |
 | `allow_byok`                        | boolean | false    |              |                                                                                                                                                                                                                                              |
 | `api_dump_dir`                      | string  | false    |              | The base directory under which each provider's request/response dumps are written, in a subdirectory named after the provider. Empty disables dumping.                                                                                       |
 | `budget_period`                     | string  | false    |              |                                                                                                                                                                                                                                              |
@@ -1233,6 +1235,7 @@ title: Schemas
     "actor_header_email": "string",
     "actor_header_id": "string",
     "actor_header_username": "string",
+    "allow_any_scope": true,
     "allow_byok": true,
     "api_dump_dir": "string",
     "budget_period": "string",
@@ -8944,6 +8947,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
         "actor_header_email": "string",
         "actor_header_id": "string",
         "actor_header_username": "string",
+        "allow_any_scope": true,
         "allow_byok": true,
         "api_dump_dir": "string",
         "budget_period": "string",
@@ -9586,6 +9590,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "actor_header_email": "string",
       "actor_header_id": "string",
       "actor_header_username": "string",
+      "allow_any_scope": true,
       "allow_byok": true,
       "api_dump_dir": "string",
       "budget_period": "string",
