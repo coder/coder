@@ -46,6 +46,7 @@ jobs:
       HARNESS_LEAN: ${{ matrix.lean || '' }}
       HARNESS_NOMODDL: ${{ matrix.nomoddl || '' }}
       HARNESS_WARM: ${{ matrix.warm || '' }}
+      HARNESS_NORAMDISK: ${{ matrix.noramdisk || '' }}
       GOFLAGS: ${{ matrix.goflags || '' }}
     steps:
       - name: Harness runner info and Defender
@@ -75,7 +76,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup RAM Disks (Windows)
+        if: env.HARNESS_NORAMDISK != 'true'
         uses: ./.github/actions/setup-ramdisk
+
+      - name: Harness dirty source
+        if: matrix.dirty == 'true'
+        shell: bash
+        env:
+          NONCE: ${{ github.run_id }}-${{ matrix.name }}
+        run: printf '\n// HarnessNonce forces dependents to recompile.\nconst HarnessNonce = "%s"\n' "$NONCE" >> codersdk/client.go
 
       - name: Setup Go Paths
         uses: ./.github/actions/setup-go-paths
@@ -120,6 +129,7 @@ jobs:
           normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
 
       - name: Setup RAM disk for Embedded Postgres (Windows)
+        if: env.HARNESS_NORAMDISK != 'true'
         shell: bash
         run: mkdir -p "R:/temp/embedded-pg"
 
@@ -136,7 +146,7 @@ jobs:
           test-parallelism-tests: ${{ matrix.par || '16' }}
           test-count: ${{ matrix.count || '' }}
           test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
-          embedded-pg-path: "R:/temp/embedded-pg"
+          embedded-pg-path: ${{ matrix.noramdisk == 'true' && format('{0}/embedded-pg', runner.temp) || 'R:/temp/embedded-pg' }}
           embedded-pg-cache: ${{ steps.embedded-pg-cache.outputs.embedded-pg-cache }}
 
       - name: Harness upload timings
