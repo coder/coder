@@ -5,6 +5,7 @@ description: Learn how port forwarding works in Coder and how to expose workspac
 
 Port forwarding lets developers securely access processes on their Coder workspace from a local machine.
 A common use case is testing web applications in a browser.
+For the developer steps, refer to [Ports and port forwarding](../../workspaces/workspace-access/port-forwarding.md).
 
 There are four ways to forward ports in Coder:
 
@@ -113,7 +114,7 @@ Coder will also detect if apps inside the workspace are listening on ports, and 
 
 ### Share ports
 
-We allow developers to share ports as URLs, either with other authenticated coder users or publicly.
+Developers can share ports as URLs, either with other authenticated Coder users or publicly.
 Using the open ports interface, developers can assign a sharing level to a port.
 
 - `owner` (Default): The implicit sharing level for all listening ports, only visible to the workspace owner
@@ -280,11 +281,11 @@ Rows are the destination: the user, workspace, and app that receives it.
 
 ## SSH
 
-First, [configure SSH](../../workspaces/workspace-access/index.md#configure-ssh) on your local machine.
+First, [configure SSH](../../workspaces/workspace-access/ssh.md#configure-ssh) on your local machine.
 Then, use `ssh` to forward like so:
 
 ```console
-ssh -L 8080:localhost:8000 coder.myworkspace
+ssh -L 8080:localhost:8000 myworkspace.coder
 ```
 
-You can read more on SSH port forwarding [here](https://www.ssh.com/academy/ssh/tunneling/example).
+For more about SSH port forwarding, refer to the [SSH tunneling example](https://www.ssh.com/academy/ssh/tunneling/example).

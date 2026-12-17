@@ -217,7 +217,7 @@ Workspace support-bundle collection requires all of the following:
 
 Coder plugin version 0.9.4 and earlier collect Toolbox logs without generating a Coder support bundle.
 Upgrading Toolbox alone doesn't add bundle collection to those plugin versions.
-For installation, refer to the [JetBrains Toolbox guide](../workspaces/workspace-access/ides/jetbrains/toolbox.md#install-the-coder-provider-for-toolbox).
+For installation, refer to the [JetBrains Toolbox guide](../workspaces/workspace-access/ides/jetbrains/index.md#install-the-coder-provider-for-toolbox).
 
 Sign in to your Coder deployment in the plugin before collecting a bundle.
 After sign-in, Coder's main page lists your environments.

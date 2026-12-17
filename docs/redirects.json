@@ -269,7 +269,7 @@
   },
   {
     "source": "ides/web-ides",
-    "destination": "workspaces/workspace-access#other-web-ides"
+    "destination": "workspaces/workspace-access/ides/web-ides"
   },
   {
     "source": "ides/fleet",
@@ -277,7 +277,7 @@
   },
   {
     "source": "ides/gateway",
-    "destination": "workspaces/workspace-access/ides/jetbrains#jetbrains-gateway"
+    "destination": "workspaces/workspace-access/ides/jetbrains/gateway"
   },
   {
     "source": "ides/emacs-tramp",
@@ -445,7 +445,7 @@
   },
   {
     "source": "guides/cloning-git-repositories",
-    "destination": "workspaces/cloning-git-repositories"
+    "destination": "workspaces/personalize/git"
   },
   {
     "source": "guides/configuring-okta",
@@ -1571,11 +1571,11 @@
   },
   {
     "source": "tutorials/best-practices/speed-up-templates",
-    "destination": "workspaces/speed-up-templates"
+    "destination": "templates/managing-templates/speed-up-templates"
   },
   {
     "source": "tutorials/cloning-git-repositories",
-    "destination": "workspaces/cloning-git-repositories"
+    "destination": "workspaces/personalize/git"
   },
   {
     "source": "tutorials/configuring-okta",
@@ -1599,7 +1599,7 @@
   },
   {
     "source": "tutorials/persistent-shared-workspaces",
-    "destination": "workspaces/persistent-shared-workspaces"
+    "destination": "admin/users/persistent-shared-workspaces"
   },
   {
     "source": "tutorials/postgres-ssl",
@@ -1686,8 +1686,16 @@
     "destination": "workspaces/workspace-access/ides/web-ides/code-server"
   },
   {
+    "source": "workspaces/workspace-access/jetbrains/toolbox",
+    "destination": "workspaces/workspace-access/ides/jetbrains"
+  },
+  {
     "source": "workspaces/workspace-access/jetbrains/*",
     "destination": "workspaces/workspace-access/ides/jetbrains/*"
+  },
+  {
+    "source": "user-guides/workspace-access/jetbrains/toolbox",
+    "destination": "workspaces/workspace-access/ides/jetbrains"
   },
   {
     "source": "user-guides/workspace-access/jetbrains/*",
@@ -1732,6 +1740,34 @@
   {
     "source": "user-guides/workspace-access/claude-code-subscription",
     "destination": "workspaces/cli-tools/claude-code"
+  },
+  {
+    "source": "workspaces/workspace-access/filebrowser",
+    "destination": "workspaces/workspace-access/ides/web-ides#file-browser"
+  },
+  {
+    "source": "user-guides/workspace-access/filebrowser",
+    "destination": "workspaces/workspace-access/ides/web-ides#file-browser"
+  },
+  {
+    "source": "workspaces/cloning-git-repositories",
+    "destination": "workspaces/personalize/git"
+  },
+  {
+    "source": "user-guides/cloning-git-repositories",
+    "destination": "workspaces/personalize/git"
+  },
+  {
+    "source": "workspaces/persistent-shared-workspaces",
+    "destination": "admin/users/persistent-shared-workspaces"
+  },
+  {
+    "source": "workspaces/speed-up-templates",
+    "destination": "templates/managing-templates/speed-up-templates"
+  },
+  {
+    "source": "workspaces/workspace-access/claude-desktop",
+    "destination": "workspaces/workspace-access/agent-apps/claude-desktop"
   },
   {
     "source": "user-guides",

@@ -50,7 +50,7 @@ The sections that follow cover each area in detail.
 | Tasks and services in `.ona/config.yaml`                                           | Dev container lifecycle commands, [`coder_script`, and `coder_app`](../../../templates/extending-templates/index.md)                                                                               |
 | [Prebuilds](https://ona.com/docs/ona/projects/prebuilds) and warm pools            | [Envbuilder caching](../../../admin/integrations/devcontainers/envbuilder/envbuilder-security-caching.md) and [prebuilt workspaces](../../../templates/extending-templates/prebuilt-workspaces.md) |
 | Organization and project secrets                                                   | Values that templates inject from your secret manager (refer to [Secrets](../../../admin/security/secrets.md))                                                                                     |
-| User secrets                                                                       | [User secrets](../../../workspaces/personalize/user-secrets.md)                                                                                                                                                |
+| User secrets                                                                       | [User secrets](../../../workspaces/personalize/user-secrets.md)                                                                                                                                    |
 | Git providers configured on each runner                                            | [External authentication](../../../admin/external-auth.md), configured once for the deployment                                                                                                     |
 | Codex Agent                                                                        | [Coder Agents](../../../coder-agents/index.md), or Codex CLI running in a workspace                                                                                                                |
 | [Automations](https://ona.com/docs/ona/automations/overview)                       | The [Chats API](../../../reference/api/chats.md), called from CI, schedulers, or webhooks                                                                                                          |
@@ -270,7 +270,7 @@ Ona runs prebuilds without user secrets.
 In Coder, a prebuilt workspace belongs to the `prebuilds` system user until a developer claims it.
 Run steps that need the developer's identity, such as cloning with their Git credentials, after the claim.
 
-Refer to [Speed up your workspaces](../../../workspaces/speed-up-templates.md) for more ways to reduce startup time.
+Refer to [Speed up your workspaces](../../../templates/managing-templates/speed-up-templates.md) for more ways to reduce startup time.
 
 ## Move secrets
 
@@ -294,7 +294,7 @@ Recreate each Ona policy in your inventory with the matching Coder setting.
 
 | Ona policy                                                                                           | Coder setting                                                                                                                                                                                               |
 |------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [Auto-stop timeout](https://ona.com/docs/ona/organizations/policies/environment-timeout)             | [Autostop and activity detection](../../../workspaces/workspace-management/workspace-scheduling.md), with defaults set in [template scheduling](../../../templates/managing-templates/schedule.md)                               |
+| [Auto-stop timeout](https://ona.com/docs/ona/organizations/policies/environment-timeout)             | [Autostop and activity detection](../../../workspaces/workspace-management/workspace-scheduling.md), with defaults set in [template scheduling](../../../templates/managing-templates/schedule.md)          |
 | [Maximum environment lifetime](https://ona.com/docs/ona/organizations/policies/environment-lifetime) | [Autostop requirement](../../../templates/managing-templates/schedule.md#autostop-requirement) (Premium)                                                                                                    |
 | [Archive timing and auto-delete](https://ona.com/docs/ona/environments/archive-auto-delete)          | [Dormancy threshold](../../../templates/managing-templates/schedule.md#dormancy-threshold) and [dormancy auto-deletion](../../../templates/managing-templates/schedule.md#dormancy-auto-deletion) (Premium) |
 | Environment limits                                                                                   | [Quotas](../../../admin/users/quotas.md) (Premium), which limit workspaces by a per-group budget                                                                                                            |
@@ -312,7 +312,7 @@ Coder does the same, so developers keep the editors they use today:
 
 - [Visual Studio Code](../../../workspaces/workspace-access/ides/vscode-based/vscode.md), through the Coder extension.
 - [Grok Build](../../../workspaces/workspace-access/ides/vscode-based/cursor.md) (formerly Cursor), through the [Cursor module](https://registry.coder.com/modules/coder/cursor).
-- [JetBrains IDEs](../../../workspaces/workspace-access/ides/jetbrains/toolbox.md), through JetBrains Toolbox.
+- [JetBrains IDEs](../../../workspaces/workspace-access/ides/jetbrains/index.md), through JetBrains Toolbox.
 - [VS Code in the browser](../../../workspaces/workspace-access/ides/web-ides.md), through code-server or VS Code Web.
 - [Zed](../../../workspaces/workspace-access/ides/zed.md) and other SSH editors, after developers run `coder config-ssh`.
 

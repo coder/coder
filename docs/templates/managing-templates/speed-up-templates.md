@@ -9,14 +9,14 @@ To see these changes take a Kubernetes template from 98&nbsp;seconds to 1.8&nbsp
 
 ## Monitoring
 
-You can monitor [Coder logs](../admin/monitoring/logs.md) through the system-native tools on your deployment platform, or stream logs to tools like Splunk, Datadog, Grafana Loki, and others.
+You can monitor [Coder logs](../../admin/monitoring/logs.md) through the system-native tools on your deployment platform, or stream logs to tools like Splunk, Datadog, Grafana Loki, and others.
 
 ### Workspace build timeline
 
 Use the **Build timeline** to monitor the time it takes to start specific workspaces.
 Identify long scripts, resources, and other things you can potentially optimize within the template.
 
-![Screenshot of a workspace and its build timeline](../images/best-practice/build-timeline.png)
+![Screenshot of a workspace and its build timeline](../../images/best-practice/build-timeline.png)
 
 You can also retrieve this detail programmatically from the API:
 
@@ -26,7 +26,7 @@ curl -X GET https://coder.example.com/api/v2/workspacebuilds/{workspacebuild}/ti
   -H 'Coder-Session-Token: API_KEY'
 ```
 
-Visit the [API documentation](../reference/api/builds.md#get-workspace-build-timings-by-id) for more information.
+Visit the [API documentation](../../reference/api/builds.md#get-workspace-build-timings-by-id) for more information.
 
 ### Coder Observability Chart
 
@@ -34,13 +34,13 @@ Use the [Observability Helm chart](https://github.com/coder/observability) for a
 It includes pre-configured instances of Grafana, Prometheus, Loki, and Alertmanager to ingest and display key observability data.
 
 Administrators deploying on Kubernetes or on an existing Prometheus or Grafana stack should set the observability bundle up with the control plane from the start.
-For installation instructions, visit the [observability repository](https://github.com/coder/observability?tab=readme-ov-file#installation), or the [Kubernetes installation guide](../install/server/kubernetes/index.md).
+For installation instructions, visit the [observability repository](https://github.com/coder/observability?tab=readme-ov-file#installation), or the [Kubernetes installation guide](../../install/server/kubernetes/index.md).
 
 ### Enable Prometheus metrics for Coder
 
-Coder exposes a variety of [application metrics](../admin/integrations/prometheus.md#available-metrics), such as `coderd_provisionerd_job_timings_seconds` and `coderd_agentstats_startup_script_seconds`, which measure how long the workspaces take to provision and how long the startup scripts take.
+Coder exposes a variety of [application metrics](../../admin/integrations/prometheus.md#available-metrics), such as `coderd_provisionerd_job_timings_seconds` and `coderd_agentstats_startup_script_seconds`, which measure how long the workspaces take to provision and how long the startup scripts take.
 
-To make use of these metrics, you will need to [enable Prometheus metrics](../admin/integrations/prometheus.md#enable-prometheus-metrics) exposition.
+To make use of these metrics, you will need to [enable Prometheus metrics](../../admin/integrations/prometheus.md#enable-prometheus-metrics) exposition.
 
 If you are not using the [Observability Chart](#coder-observability-chart), you will need to install Prometheus and configure it to scrape the metrics from your Coder installation.
 
@@ -50,7 +50,7 @@ On Kubernetes, when every node is full, a new workspace waits for the cluster to
 Keep spare nodes ready when you expect the most load, such as weekday working hours, and scale down at night and on weekends.
 Spare nodes cost money while they wait, so balance startup time against cost.
 
-![Without pre-warmed nodes, new workspaces wait about five minutes for new nodes. With pre-warmed nodes, they schedule on ready nodes.](../images/best-practice/pre-warm-nodes.png)
+![Without pre-warmed nodes, new workspaces wait about five minutes for new nodes. With pre-warmed nodes, they schedule on ready nodes.](../../images/best-practice/pre-warm-nodes.png)
 
 Set a schedule that raises the node minimum before working hours and lowers it after.
 For example, on Amazon Elastic Kubernetes Service (EKS), the following schedule on the workspace node group's Auto Scaling group keeps three nodes ready during working hours, and still lets the group grow to 10:
@@ -82,7 +82,7 @@ EKS Auto Mode and Karpenter don't use Auto Scaling groups, so set capacity throu
 
 A scale-down to zero terminates nodes that still run workspaces or prebuilt workspaces.
 Schedule it after your workspaces auto-stop, or keep a minimum above zero.
-Prebuilt workspaces don't auto-stop, so lower their pool first with [prebuild scheduling](../templates/extending-templates/prebuilt-workspaces.md#scheduling).
+Prebuilt workspaces don't auto-stop, so lower their pool first with [prebuild scheduling](../extending-templates/prebuilt-workspaces.md#scheduling).
 
 Other ways to keep capacity ready:
 
@@ -116,22 +116,22 @@ For a full example, refer to the [Plain Sandbox (Kubernetes)](https://registry.c
 
 ## Use prebuilt workspaces
 
-[Prebuilt workspaces](../templates/extending-templates/prebuilt-workspaces.md), also known as *prebuilds*, keep a pool of ready workspaces for each preset, so a user claims one instead of waiting for a build.
+[Prebuilt workspaces](../extending-templates/prebuilt-workspaces.md), also known as *prebuilds*, keep a pool of ready workspaces for each preset, so a user claims one instead of waiting for a build.
 A prebuild runs the startup scripts before the claim, so it can also do work that changes too often for the image, such as cloning a large repository or installing a tool that updates daily.
 
-![When the template uses the owner name, a claim replaces the Pod and reinstalls tools, so the workspace is ready in 10.5&nbsp;seconds. When the claim keeps the same Pod and disk, the workspace is ready in 1.8&nbsp;seconds.](../images/best-practice/prebuilds-standard-vs-optimized.png)
+![When the template uses the owner name, a claim replaces the Pod and reinstalls tools, so the workspace is ready in 10.5&nbsp;seconds. When the claim keeps the same Pod and disk, the workspace is ready in 1.8&nbsp;seconds.](../../images/best-practice/prebuilds-standard-vs-optimized.png)
 
 To keep a claim fast:
 
 - Name resources by the workspace ID, not the owner, and ignore changes to owner-specific values, so the claim doesn't replace the Pod.
-  For details, refer to [Prevent resource replacement](../templates/extending-templates/prebuilt-workspaces.md#prevent-resource-replacement).
+  For details, refer to [Prevent resource replacement](../extending-templates/prebuilt-workspaces.md#prevent-resource-replacement).
 - Clone repositories and build caches on the persistent disk in a startup script, so the prebuild does the work.
 - Make startup scripts skip work that's already done, such as a tool that's already installed.
 - Compare the workspace's Pod before and after a claim to confirm that it wasn't replaced.
 
 The [fast-workspaces-lab](https://github.com/coder-contrib/fast-workspaces-lab/tree/main/templates) repository compares a [standard](https://github.com/coder-contrib/fast-workspaces-lab/tree/main/templates/04-standard-prebuilds) and an [optimized](https://github.com/coder-contrib/fast-workspaces-lab/tree/main/templates/05-optimized-prebuilds) prebuild template.
 
-If a template offers several configurations, such as [sandbox profiles](../ai-governance/control/sandbox-agents.md#define-sandbox-profiles-as-parameters), add one preset for each configuration that you want to start fast:
+If a template offers several configurations, such as [sandbox profiles](../../ai-governance/control/sandbox-agents.md#define-sandbox-profiles-as-parameters), add one preset for each configuration that you want to start fast:
 
 - Each preset keeps its own pool, so size each pool for how often people and agents pick it.
   A configuration without a preset always waits for a full build.
@@ -148,19 +148,19 @@ Prebuilt workspaces need a Premium license.
 
 ## Provisioners
 
-`coder server` by default provides three built-in provisioner daemons (controlled by the [`CODER_PROVISIONER_DAEMONS`](../reference/cli/server/index.md#--provisioner-daemons) config option).
+`coder server` by default provides three built-in provisioner daemons (controlled by the [`CODER_PROVISIONER_DAEMONS`](../../reference/cli/server/index.md#--provisioner-daemons) config option).
 Each provisioner daemon can handle one single job (such as start, stop, or delete) at a time and can be resource intensive.
 When all provisioners are busy, workspaces enter a "pending" state until a provisioner becomes available.
 
 ### Increase provisioner daemons
 
 Provisioners are queue-based to reduce unpredictable load to the control plane.
-If you require a higher bandwidth of provisioner jobs, you can do so by increasing the [`CODER_PROVISIONER_DAEMONS`](../reference/cli/server/index.md#--provisioner-daemons) config option.
+If you require a higher bandwidth of provisioner jobs, you can do so by increasing the [`CODER_PROVISIONER_DAEMONS`](../../reference/cli/server/index.md#--provisioner-daemons) config option.
 
 You risk overloading Coder if you use too many built-in provisioners, so use at most five built-in provisioners per `coderd` replica.
-For more than five provisioners, move to [External Provisioners](../install/operate/provisioners/index.md) and also consider [High Availability](../admin/networking/high-availability.md) to run multiple `coderd` replicas.
+For more than five provisioners, move to [External Provisioners](../../install/operate/provisioners/index.md) and also consider [High Availability](../../admin/networking/high-availability.md) to run multiple `coderd` replicas.
 
-Visit the [CLI documentation](../reference/cli/server/index.md#--provisioner-daemons) for more information about increasing provisioner daemons, configuring external provisioners, and other options.
+Visit the [CLI documentation](../../reference/cli/server/index.md#--provisioner-daemons) for more information about increasing provisioner daemons, configuring external provisioners, and other options.
 
 ### Adjust provisioner CPU/memory
 
@@ -168,7 +168,7 @@ Deploy Coder to its own Kubernetes cluster, separate from production application
 Keep in mind that Coder runs development workloads, so the cluster should be deployed as such, without production-level configurations.
 
 If you don't set `coder.resources`, the chart uses 2000m CPU and 4096Mi memory for requests and limits.
-The [Helm provisioner values.yaml](../../helm/provisioner/values.yaml#L136-L145) shows these values as a commented example.
+The [Helm provisioner values.yaml](../../../helm/provisioner/values.yaml#L136-L145) shows these values as a commented example.
 
 To lower these values for a development cluster, set `coder.resources` in your values file, for example:
 
@@ -183,7 +183,7 @@ coder:
       memory: "1Gi"
 ```
 
-Visit the [validated architecture documentation](../install/plan/sizing/index.md#workspace-nodes) for more information.
+Visit the [validated architecture documentation](../../install/plan/sizing/index.md#workspace-nodes) for more information.
 
 ## Set up Terraform provider caching
 
@@ -201,7 +201,7 @@ Builds on a provisioner with the same operating system and architecture as the i
 Terraform still asks the provider registry which versions are available.
 If `terraform init` fails with that lock file, for example because the provisioner's provider mirror no longer offers those versions, the build retries with the template's own lock file, or without one, and logs a warning.
 If the warning appears on every build, push a new template version and update workspaces to it.
-Coder doesn't reuse the lock file when [module caching](../templates/extending-templates/modules.md#module-caching) is disabled for the template or the deployment.
+Coder doesn't reuse the lock file when [module caching](../extending-templates/modules.md#module-caching) is disabled for the template or the deployment.
 Committing your own lock file also pins provider versions across template pushes.
 
 To use `terraform init` to build the static provider version list:
@@ -229,9 +229,9 @@ The next time the template is used, Terraform will attempt to cache the specific
 
 ### Cache directory
 
-Coder will instruct Terraform to cache its downloaded providers in the configured [`CODER_CACHE_DIRECTORY`](../reference/cli/server/index.md#--cache-dir) directory.
+Coder will instruct Terraform to cache its downloaded providers in the configured [`CODER_CACHE_DIRECTORY`](../../reference/cli/server/index.md#--cache-dir) directory.
 
-Make sure that this directory is set to a location on disk which will persist across restarts of Coder or [external provisioners](../install/operate/provisioners/index.md), if you're using them.
+Make sure that this directory is set to a location on disk which will persist across restarts of Coder or [external provisioners](../../install/operate/provisioners/index.md), if you're using them.
 
 ## Skip the Kubernetes rollout wait
 
@@ -248,4 +248,4 @@ resource "kubernetes_deployment_v1" "workspace" {
 `wait_for_rollout` applies only to Deployments, not bare Pods, so use a Deployment for the workspace if your template creates a Pod.
 
 The tradeoff: a Pod that can't start, such as one with an image pull failure or one stuck in `Pending`, no longer fails the build, and the agent never connects.
-Deploy [coder-logstream-kube](../admin/integrations/kubernetes-logs.md) to show those Kubernetes events in the workspace startup logs.
+Deploy [coder-logstream-kube](../../admin/integrations/kubernetes-logs.md) to show those Kubernetes events in the workspace startup logs.

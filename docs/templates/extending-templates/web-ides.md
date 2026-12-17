@@ -349,7 +349,95 @@ module "filebrowser" {
 
 ![File Browser](../../images/file-browser.png)
 
+## Desktop IDE buttons
+
+Desktop IDEs built on VS Code connect to workspaces with the Coder extension.
+To give users a one-click button for one of them on the workspace page, add its module from the Coder registry: [Cursor](https://registry.coder.com/modules/cursor) for Grok Build, [devin-desktop](https://registry.coder.com/modules/coder/devin-desktop), or [Antigravity](https://registry.coder.com/modules/coder/antigravity).
+
+For example, this module adds an Antigravity button that opens the `/home/coder/project` folder:
+
+```tf
+module "antigravity" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder/antigravity/coder"
+  version  = "1.0.0"
+  agent_id = coder_agent.example.id
+  folder   = "/home/coder/project"
+}
+```
+
+For how users connect with these editors, refer to [VS Code-based editors](../../workspaces/workspace-access/ides/vscode-based.md).
+
+<a id="adding-extensions-to-custom-images"></a>
+
+## Add VS Code extensions to custom images
+
+You can add VS Code extensions to a custom image and install them when the workspace starts, so users get them in code-server without installing them.
+
+1. Download the extension's `.vsix` file from the Microsoft public marketplace.
+
+   ![Code Web Extensions](../../images/ides/copilot.png)
+
+1. Add the `vsix` extension files to the same folder as your Dockerfile.
+
+   ```sh
+   ~/images/base
+    ➜  ls -l
+    -rw-r--r-- 1 coder coder       0 Aug 1 19:23 Dockerfile
+    -rw-r--r-- 1 coder coder 8925314 Aug 1 19:40 GitHub.copilot.vsix
+   ```
+
+1. In the Dockerfile, add instructions to make a folder and to copy the `vsix` files into the newly created folder.
+
+   ```dockerfile
+   FROM codercom/example-base:ubuntu
+
+   # Run below commands as root user
+   USER root
+
+   # Download and install VS Code extensions into the container
+   RUN mkdir -p /vsix
+   ADD ./GitHub.copilot.vsix /vsix
+
+   USER coder
+   ```
+
+1. Build the custom image, and push it to your image registry.
+
+1. Add the image to your template, and add a command to the `startup_script` that installs each extension file:
+
+   **Startup Script**
+
+   ```tf
+   resource "coder_agent" "main" {
+     ...
+     startup_script = "code-server --install-extension /vsix/GitHub.copilot.vsix"
+   }
+   ```
+
+   **Image Definition**
+
+   ```tf
+   resource "kubernetes_deployment" "main" {
+     spec {
+       template {
+         spec {
+           container {
+             name   = "dev"
+             image  = "registry.internal/image-name:tag"
+           }
+         }
+       }
+     }
+   }
+   ```
+
+1. Create a workspace from the template.
+
+The extension is available in code-server in the new workspace.
+Users can also install extensions themselves, as described in [VS Code extensions](../../workspaces/workspace-access/ides/vscode-based/vscode.md#vs-code-extensions).
+
 ## SSH Fallback
 
-If you prefer to run web IDEs in localhost, you can port forward using [SSH](../../workspaces/workspace-access/index.md#ssh) or the Coder CLI `port-forward` sub-command.
+If you prefer to run web IDEs in localhost, you can port forward using [SSH](../../workspaces/workspace-access/ssh.md) or the Coder CLI `port-forward` sub-command.
 Some web IDEs might not support URL base path adjustment so port forwarding is the only approach.

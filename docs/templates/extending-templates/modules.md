@@ -45,6 +45,57 @@ Some of the modules we publish are,
 
 For a full list of available modules, check [Coder module registry](https://registry.coder.com/modules).
 
+### Clone a Git repository
+
+The [Git Clone module](https://registry.coder.com/modules/coder/git-clone) clones a repository into each workspace when it starts.
+To clone private repositories, first configure [external authentication](../../admin/external-auth.md) for your Git provider, such as [GitHub](../../admin/external-auth.md#github), [GitLab self-managed](../../admin/external-auth.md#gitlab-self-managed), or another [self-managed Git provider](../../admin/external-auth.md#self-managed-git-providers).
+
+Add the module to your template's Terraform configuration:
+
+```tf
+module "git-clone" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder/git-clone/coder"
+  version  = "2.0.6"
+  agent_id = coder_agent.example.id
+  url      = "https://github.com/coder/coder"
+}
+```
+
+You can edit the template in your own editor or in the [template editor UI](../creating-templates.md#web-ui).
+
+To let developers pick the repository when they create a workspace, set the URL from a [template parameter](./parameters/index.md):
+
+```tf
+data "coder_parameter" "git_repo" {
+  name         = "git_repo"
+  display_name = "Git repository"
+  default      = "https://github.com/coder/coder"
+}
+
+module "git-clone" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder/git-clone/coder"
+  version  = "2.0.6"
+  agent_id = coder_agent.example.id
+  url      = data.coder_parameter.git_repo.value
+}
+```
+
+For more options, refer to the [Git Clone module](https://registry.coder.com/modules/coder/git-clone) documentation.
+Publish the template changes, then create a workspace and list the directories in its terminal to check that the repository is cloned.
+
+For how developers authenticate Git and clone repositories themselves, refer to [Git authentication and repositories](../../workspaces/personalize/git.md).
+
+### Personalize workspaces with dotfiles
+
+Two modules let developers personalize the workspaces your template creates:
+
+- The [dotfiles module](https://registry.coder.com/modules/coder/dotfiles) prompts for a dotfiles repository URL when a developer creates a workspace, and applies it with `coder dotfiles`.
+- The [personalize module](https://registry.coder.com/modules/coder/personalize) runs the developer's `~/personalize` script when the workspace starts.
+
+For what developers do with these modules, refer to [Dotfiles](../../workspaces/personalize/workspace-dotfiles.md).
+
 ## AI agent modules
 
 A template can install a terminal-based coding agent, such as Claude Code or Codex, in every workspace it creates.
@@ -61,9 +112,46 @@ module "claude-code" {
 
 Each agent module accepts its own authentication and configuration variables.
 Visit the module's page in the [Coder Registry](https://registry.coder.com/modules) for the full list.
-To let developers use a Claude subscription with Claude Code, refer to [Sign in to Claude Code with a Claude subscription](../../workspaces/cli-tools/claude-code.md).
+To let developers use a Claude subscription with Claude Code, refer to [Claude Code](../../workspaces/cli-tools/claude-code.md).
+Each developer can store their own token as a user secret, with no template change.
 
 To delegate work to an agent that runs in the Coder control plane instead of in the workspace, use [Coder Agents](../../coder-agents/index.md).
+
+### Share a Claude subscription token
+
+To give every user of a template the same Claude subscription, pass a token to the [Claude Code module](https://registry.coder.com/modules/coder/claude-code) with its `claude_code_oauth_token` input.
+The module sets `CLAUDE_CODE_OAUTH_TOKEN` in every workspace that the template creates.
+A user secret with the same environment variable name overrides the template's value, so developers can still use their own token.
+
+```tf
+variable "claude_code_oauth_token" {
+  type      = string
+  sensitive = true
+}
+
+module "claude-code" {
+  source                  = "registry.coder.com/coder/claude-code/coder"
+  version                 = "~> 5.2"
+  agent_id                = coder_agent.main.id
+  claude_code_oauth_token = var.claude_code_oauth_token
+}
+```
+
+Set only one authentication input on the module.
+The module rejects `claude_code_oauth_token` together with `enable_ai_gateway` or `api_key_helper`.
+
+### Install the Claude Code workspace status plugin
+
+The `coder-workspace-status` plugin shows the workspace's status in Claude Code.
+To install it in every workspace a template creates, run these commands from a [`coder_script`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/script) that runs after Claude Code is installed:
+
+```sh
+claude plugin marketplace add coder/skills
+claude plugin install coder-workspace-status@coder-skills
+```
+
+To control the order in which scripts run, refer to [Script ordering](./script-ordering.md).
+For what the plugin shows, refer to [Show workspace status in Claude Code](../../workspaces/cli-tools/claude-code.md#show-workspace-status-in-claude-code).
 
 ## Module caching
 
@@ -81,7 +169,7 @@ To force Coder to re-download modules on every workspace build instead of using 
 
 > [!WARNING]
 > Disabling module caching makes workspace builds slower and less predictable, since Terraform re-resolves and downloads every module on each build.
-> Builds also stop reusing the [provider lock file](../../workspaces/speed-up-templates.md#template-lock-file) that Coder keeps when you publish the template version.
+> Builds also stop reusing the [provider lock file](../managing-templates/speed-up-templates.md#template-lock-file) that Coder keeps when you publish the template version.
 > This isn't recommended for production templates.
 
 ## Offline installations

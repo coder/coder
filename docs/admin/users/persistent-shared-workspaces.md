@@ -31,13 +31,13 @@ Substitute the usernames, group names, and template to match your use case.
 
 - A running Coder deployment with workspace sharing enabled.
   Sharing is on by default for open source software (OSS).
-  Premium deployments might require [admin configuration](shared-workspaces.md#policies).
-- The [Coder CLI](../install/index.md) installed and authenticated.
+  Premium deployments might require [admin configuration](../../workspaces/shared-workspaces.md#policies).
+- The [Coder CLI](../../install/index.md) installed and authenticated.
 - An account with the `Owner` or `User Admin` role.
-- [OpenID Connect (OIDC) authentication](../admin/users/oidc-auth/index.md) configured so shared users log in with their corporate single sign-on (SSO) identity.
-  Configure [refresh tokens](../admin/users/oidc-auth/refresh-tokens.md) to prevent session timeouts during long work sessions.
-- A [wildcard access URL](../admin/networking/wildcard-access-url.md) configured (for example, `*.coder.example.com`) so that shared users can access workspace apps without a 404.
-- (Recommended) [IdP Group Sync](../admin/users/idp-sync.md#group-sync) configured if your identity provider manages group membership for the teams that will share the workspace.
+- [OpenID Connect (OIDC) authentication](./oidc-auth/index.md) configured so shared users log in with their corporate single sign-on (SSO) identity.
+  Configure [refresh tokens](./oidc-auth/refresh-tokens.md) to prevent session timeouts during long work sessions.
+- A [wildcard access URL](../networking/wildcard-access-url.md) configured (for example, `*.coder.example.com`) so that shared users can access workspace apps without a 404.
+- (Recommended) [IdP Group Sync](./idp-sync.md#group-sync) configured if your identity provider manages group membership for the teams that will share the workspace.
 
 ## 1. Create a service account
 
@@ -53,7 +53,7 @@ coder users create \
 ```
 
 Git in the workspace uses the service account's identity and credentials for every shared user.
-To set up repository access and let users commit as themselves, refer to [Git identity and credentials](./shared-workspaces.md#git-identity-and-credentials).
+To set up repository access and let users commit as themselves, refer to [Git identity and credentials](../../workspaces/shared-workspaces.md#git-identity-and-credentials).
 
 ## 2. Generate an API token for the service account
 
@@ -89,7 +89,7 @@ coder create oncall-sre/oncall-workspace \
 > [!TIP]
 > Design a dedicated template for the workspace with the tools your team needs pre-installed (for example, monitoring dashboards for on-call, test runners for QA).
 > Set `subdomain = true` on workspace apps so that shared users can access web-based tools without a 404.
-> See [Access workspace apps in shared workspaces](shared-workspaces.md#access-workspace-apps-in-shared-workspaces).
+> See [Access workspace apps in shared workspaces](../../workspaces/shared-workspaces.md#access-workspace-apps-in-shared-workspaces).
 
 ## 4. Share the workspace
 
@@ -120,7 +120,7 @@ coder sharing add oncall-sre/oncall-workspace --group sre-oncall
 ```
 
 > [!NOTE]
-> Groups can be synced from your identity provider using [IdP Sync](../admin/users/idp-sync.md#group-sync).
+> Groups can be synced from your identity provider using [IdP Sync](./idp-sync.md#group-sync).
 > If your IdP already manages team membership, sharing with a group is the simplest approach.
 
 ## 5. Rotate access
@@ -144,7 +144,7 @@ Verify current sharing status at any time:
 coder sharing status oncall-sre/oncall-workspace
 ```
 
-For every subcommand and flag, see the [`coder sharing` reference](../reference/cli/sharing/index.md).
+For every subcommand and flag, see the [`coder sharing` reference](../../reference/cli/sharing/index.md).
 
 ## 6. Automate access changes (optional)
 
@@ -180,7 +180,7 @@ coder sharing status "$WORKSPACE"
 
 If your identity provider manages group membership (for example, an `sre-oncall` group in Okta or Azure Active Directory (AD)), you can skip manual share/remove commands entirely:
 
-1. Configure [Group Sync](../admin/users/idp-sync.md#group-sync) to synchronize the group from your IdP to Coder.
+1. Configure [Group Sync](./idp-sync.md#group-sync) to synchronize the group from your IdP to Coder.
 
 1. Share the workspace with the group once:
 
@@ -193,32 +193,17 @@ If your identity provider manages group membership (for example, an `sre-oncall`
    All current members have access.
    Removed members lose access after a workspace restart.
 
-<a id="finding-shared-workspaces"></a>
-
 ## Find shared workspaces
 
-Shared users can find workspaces shared with them:
-
-```sh
-# List all shared workspaces you can access, including your own
-coder list --search shared:true
-
-# List workspaces shared with you
-coder list --search shared_with_user:me
-
-# List workspaces shared with a specific user
-coder list --search shared_with_user:alice
-
-# List workspaces shared with a specific group
-coder list --search shared_with_group:sre-oncall
-```
+Shared users find the workspace on their **Workspaces** page or with `coder list`.
+Refer to [Find shared workspaces](../../workspaces/shared-workspaces.md#find-shared-workspaces).
 
 ## Troubleshooting
 
 ### Shared user sees 404 on workspace apps
 
 Workspace apps using path-based routing block non-owners by default.
-Configure a [wildcard access URL](../admin/networking/wildcard-access-url.md) and set `subdomain = true` on the workspace app in your template.
+Configure a [wildcard access URL](../networking/wildcard-access-url.md) and set `subdomain = true` on the workspace app in your template.
 
 ### Removed user still has access
 
@@ -230,12 +215,12 @@ Run `coder restart <workspace>` after removing a user or group.
 Group membership changes in your IdP are not reflected until the user logs out and back in.
 Group sync runs at login time, not on a polling schedule.
 Check the logs from `coderd`, the process that runs the control plane, with `CODER_LOG_FILTER=".*userauth.*|.*groups returned.*"` for details.
-See [Troubleshooting group sync](../admin/users/idp-sync.md#troubleshooting-grouproleorganization-sync) for more information.
+See [Troubleshooting group sync](./idp-sync.md#troubleshooting-grouproleorganization-sync) for more information.
 
 ## Next steps
 
-- [Shared Workspaces](shared-workspaces.md): full reference for workspace sharing features and UI
-- [IdP Sync](../admin/users/idp-sync.md): group, role, and organization sync configuration
-- [Configuring Okta](../admin/users/oidc-auth/configuring-okta.md): Okta-specific OIDC setup with custom claims and scopes
-- [Security Best Practices](../admin/security/security-best-practices.md): deployment-wide security hardening
-- [Sessions and Tokens](../admin/users/sessions-tokens.md): API token management and scoping
+- [Shared Workspaces](../../workspaces/shared-workspaces.md): full reference for workspace sharing features and UI
+- [IdP Sync](./idp-sync.md): group, role, and organization sync configuration
+- [Configuring Okta](./oidc-auth/configuring-okta.md): Okta-specific OIDC setup with custom claims and scopes
+- [Security Best Practices](../security/security-best-practices.md): deployment-wide security hardening
+- [Sessions and Tokens](./sessions-tokens.md): API token management and scoping

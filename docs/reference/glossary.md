@@ -574,7 +574,7 @@ Refer to [Support bundle](../support/support-bundle.md).
 
 ### Supported editors and IDEs
 
-The editors and IDEs that connect to Coder workspaces, including [VS Code](../workspaces/workspace-access/ides/vscode-based/vscode.md), [code-server](../workspaces/workspace-access/ides/web-ides/code-server.md), [Grok Build](../workspaces/workspace-access/ides/vscode-based/cursor.md) (formerly Cursor), [Devin Desktop](../workspaces/workspace-access/ides/vscode-based/devin-desktop.md), [Antigravity](../workspaces/workspace-access/ides/vscode-based/antigravity.md), [Claude Desktop](../workspaces/workspace-access/claude-desktop.md), [Zed](../workspaces/workspace-access/ides/zed.md), and JetBrains IDEs through [Gateway](../workspaces/workspace-access/ides/jetbrains/gateway.md) and [Toolbox](../workspaces/workspace-access/ides/jetbrains/toolbox.md).
+The editors and IDEs that connect to Coder workspaces, including [VS Code](../workspaces/workspace-access/ides/vscode-based/vscode.md), [code-server](../workspaces/workspace-access/ides/web-ides/code-server.md), [Grok Build](../workspaces/workspace-access/ides/vscode-based/cursor.md) (formerly Cursor), [Devin Desktop](../workspaces/workspace-access/ides/vscode-based/devin-desktop.md), [Antigravity](../workspaces/workspace-access/ides/vscode-based/antigravity.md), [Claude Desktop](../workspaces/workspace-access/agent-apps/claude-desktop.md), [Zed](../workspaces/workspace-access/ides/zed.md), and JetBrains IDEs through [Gateway](../workspaces/workspace-access/ides/jetbrains/gateway.md) and [Toolbox](../workspaces/workspace-access/ides/jetbrains/index.md).
 
 ### Swagger
 

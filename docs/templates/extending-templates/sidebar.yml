@@ -24,6 +24,8 @@ children:
     path: ./modules.md
   - title: Web IDEs in templates
     path: ./web-ides.md
+  - title: Remote desktops in templates
+    path: ./remote-desktops.md
   - title: Pre-install JetBrains IDEs
     path: ./jetbrains-preinstall.md
   - title: JetBrains IDEs in an air-gapped environment
