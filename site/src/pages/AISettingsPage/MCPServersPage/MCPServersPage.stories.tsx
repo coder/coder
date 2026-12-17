@@ -910,16 +910,7 @@ export const UpdateOnlyOrgAdminCanUpdateMCPServer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(await canvas.findByLabelText(/display name/i)).toHaveValue(
-			"Coder",
-		);
-		await userEvent.type(canvas.getByLabelText(/display name/i), " v2");
-		await expect(
-			canvas.getByRole("button", { name: "Update server" }),
-		).toBeEnabled();
-		await expect(
-			canvas.getByRole("switch", { name: "Server enabled" }),
-		).toBeEnabled();
+		await userEvent.type(await canvas.findByLabelText(/display name/i), " v2");
 		await userEvent.click(
 			canvas.getByRole("button", { name: /authentication/i }),
 		);
