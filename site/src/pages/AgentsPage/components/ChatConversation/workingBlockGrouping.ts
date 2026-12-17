@@ -30,8 +30,8 @@ export type RowSlice = {
 
 /**
  * What a block is doing. Only the newest block of a running turn is live: it
- * is working on steps until the live stream's text follows it, and then it is
- * replying. Every other block is complete.
+ * is working on steps until a reply follows it, and then it is replying.
+ * Every other block is complete.
  */
 type WorkingBlockState = "working" | "replying" | "complete";
 

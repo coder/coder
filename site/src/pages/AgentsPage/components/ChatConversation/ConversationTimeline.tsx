@@ -648,12 +648,12 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		});
 
 		// Removing an item, as when a turn's blocks merge at its end, or a row
-		// of a peek can shrink the timeline. The scroller's resize observers
+		// a peek shows can shrink the timeline. The scroller's resize observers
 		// wait a frame, so the layout effect syncs before paint rather than
 		// painting a clamped scroll position. An append cannot shrink it, and
 		// while following the end, handleResize scrolls there, away from a
-		// newly sent prompt. A peek contributes a key per row it shows, so it
-		// removes a key exactly when it shrinks.
+		// newly sent prompt. A peek keys each row it shows, so it removes a key
+		// exactly when it shrinks.
 		const itemKeys = items.flatMap((item) => {
 			if (item.type === "slice") {
 				return [item.slice.key];
