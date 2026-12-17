@@ -27,7 +27,7 @@ func TestServerMigrationPreflightCheck(t *testing.T) {
 		connectionURL, err := dbtestutil.Open(t)
 		require.NoError(t, err)
 
-		inv, _ := clitest.New(t, "server", "migration-preflight-check", "--postgres-url", connectionURL)
+		inv, _ := clitest.New(t, "server", "migration-preflight-check", "--postgres-url", connectionURL, "--telemetry=false")
 		var stdout bytes.Buffer
 		inv.Stdout = &stdout
 		require.NoError(t, inv.WithContext(ctx).Run())
@@ -45,7 +45,7 @@ func TestServerMigrationPreflightCheck(t *testing.T) {
 		_, err = sqlDB.ExecContext(ctx, `UPDATE schema_migrations SET version = 546, dirty = true`)
 		require.NoError(t, err)
 
-		inv, _ := clitest.New(t, "server", "migration-preflight-check", "--postgres-url", connectionURL)
+		inv, _ := clitest.New(t, "server", "migration-preflight-check", "--postgres-url", connectionURL, "--telemetry=false")
 		var stdout bytes.Buffer
 		inv.Stdout = &stdout
 		require.ErrorIs(t, inv.WithContext(ctx).Run(), cli.ErrSilent)
