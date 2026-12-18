@@ -1088,6 +1088,10 @@ func (s AIBridgeInterception) RBACObject() rbac.Object {
 	return aibridgeInterceptionRBACObject(s.InitiatorID, s.OrganizationID)
 }
 
+func (r GetAIBridgeInterceptionOwnersByIDsRow) RBACObject() rbac.Object {
+	return aibridgeInterceptionRBACObject(r.InitiatorID, r.OrganizationID)
+}
+
 // RBACObject returns the RBAC object for an interception that has not been
 // inserted yet.
 func (p InsertAIBridgeInterceptionParams) RBACObject() rbac.Object {

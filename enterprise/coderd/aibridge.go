@@ -394,23 +394,6 @@ func (api *API) aiBridgeGetSessionThreads(rw http.ResponseWriter, r *http.Reques
 		networkCalls  []database.BoundaryLog
 	)
 	err = api.Database.InTx(func(db database.Store) error {
-		// Validate cursor IDs before querying threads. The SQL
-		// subquery returns NULL for unknown cursors, which silently
-		// filters out all rows instead of surfacing an error.
-		//
-		// A cursor is a thread ID, which is the ID of the thread's root
-		// interception. The viewer may not be able to read that root when
-		// they read the thread through a later interception, so the lookup
-		// runs as the system. The viewer can already read this session, and
-		// the check only confirms the cursor belongs to it.
-		cursorCtx := dbauthz.AsSystemRestricted(ctx) //nolint:gocritic // See above.
-		if err := validateInterceptionCursor(cursorCtx, db, afterID, "after_id", sessionIDParam); err != nil {
-			return err
-		}
-		if err := validateInterceptionCursor(cursorCtx, db, beforeID, "before_id", sessionIDParam); err != nil {
-			return err
-		}
-
 		var err error
 
 		// Fetch all interceptions (unpaginated) so we can aggregate
@@ -424,6 +407,22 @@ func (api *API) aiBridgeGetSessionThreads(rw http.ResponseWriter, r *http.Reques
 		})
 		if err != nil {
 			return xerrors.Errorf("list all session threads: %w", err)
+		}
+
+		// Validate cursor IDs before querying the page. The SQL
+		// subquery returns NULL for unknown cursors, which silently
+		// filters out all rows instead of surfacing an error. A cursor
+		// is a thread ID, so it must be one of the threads the viewer
+		// can read in this session.
+		threadIDs := make(map[uuid.UUID]struct{}, len(allRows))
+		for _, row := range allRows {
+			threadIDs[row.ThreadID] = struct{}{}
+		}
+		if err := validateThreadCursor(threadIDs, afterID, "after_id", sessionIDParam); err != nil {
+			return err
+		}
+		if err := validateThreadCursor(threadIDs, beforeID, "before_id", sessionIDParam); err != nil {
+			return err
 		}
 
 		threadRows, err = db.ListAIBridgeSessionThreads(ctx, database.ListAIBridgeSessionThreadsParams{
@@ -472,12 +471,9 @@ func (api *API) aiBridgeGetSessionThreads(rw http.ResponseWriter, r *http.Reques
 		// ID (not the page) so the summary reflects the whole session. The
 		// summary card renders only the single most-contacted domain plus a
 		// "+N more" count derived from NetworkDomainCount, so we fetch one row.
-		// Limiting it to allIDs leaves out interceptions the viewer cannot
-		// read.
 		topDomains, err = db.GetAIBridgeSessionTopDomains(ctx, database.GetAIBridgeSessionTopDomainsParams{
-			SessionID:       sessionIDParam,
-			InterceptionIDs: allIDs,
-			Limit:           1,
+			SessionID: sessionIDParam,
+			Limit:     1,
 		})
 		if err != nil {
 			return xerrors.Errorf("get session top domains: %w", err)
@@ -487,9 +483,8 @@ func (api *API) aiBridgeGetSessionThreads(rw http.ResponseWriter, r *http.Reques
 		// (not the page) so the list reflects the whole session, consistent
 		// with the network call summary.
 		networkCalls, err = db.ListAIBridgeSessionNetworkCalls(ctx, database.ListAIBridgeSessionNetworkCallsParams{
-			SessionID:       sessionIDParam,
-			InterceptionIDs: allIDs,
-			Limit:           aiBridgeSessionNetworkCallsLimit,
+			SessionID: sessionIDParam,
+			Limit:     aiBridgeSessionNetworkCallsLimit,
 		})
 		if err != nil {
 			return xerrors.Errorf("list session network calls: %w", err)
@@ -691,20 +686,15 @@ func (api *API) aiGatewayRetention(rw http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// validateInterceptionCursor checks that a pagination cursor refers to an
-// existing interception. When sessionID is non-empty the interception must
-// also belong to that session. Returns errInvalidCursor on failure so
+// validateThreadCursor checks that a pagination cursor is one of the
+// session's readable thread IDs. Returns errInvalidCursor on failure so
 // callers can distinguish bad cursors from internal errors.
-func validateInterceptionCursor(ctx context.Context, db database.Store, cursorID uuid.UUID, cursorName, sessionID string) error {
+func validateThreadCursor(threadIDs map[uuid.UUID]struct{}, cursorID uuid.UUID, cursorName, sessionID string) error {
 	if cursorID == uuid.Nil {
 		return nil
 	}
-	interception, err := db.GetAIBridgeInterceptionByID(ctx, cursorID)
-	if err != nil {
-		return xerrors.Errorf("%s: interception %s not found: %w", cursorName, cursorID, errInvalidCursor)
-	}
-	if sessionID != "" && interception.SessionID != sessionID {
-		return xerrors.Errorf("%s: interception %s does not belong to session %s: %w", cursorName, cursorID, sessionID, errInvalidCursor)
+	if _, ok := threadIDs[cursorID]; !ok {
+		return xerrors.Errorf("%s: thread %s does not belong to session %s: %w", cursorName, cursorID, sessionID, errInvalidCursor)
 	}
 	return nil
 }

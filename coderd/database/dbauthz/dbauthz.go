@@ -254,7 +254,19 @@ func (q *querier) authorizeAIBridgeInterceptionsRead(ctx context.Context, interc
 		return ErrNoActor
 	}
 
-	interceptions, err := q.db.GetAIBridgeInterceptionsByIDs(ctx, interceptionIDs)
+	// An object with no organization and no owner matches only site-wide
+	// permissions. Those viewers can read every interception, so skip the
+	// lookup.
+	if err := q.auth.Authorize(ctx, act, policy.ActionRead, rbac.ResourceAibridgeInterception); err == nil {
+		return nil
+	}
+	// A canceled request fails the check above too; report the cancellation
+	// rather than a missing interception.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	interceptions, err := q.db.GetAIBridgeInterceptionOwnersByIDs(ctx, interceptionIDs)
 	if err != nil {
 		return xerrors.Errorf("fetch aibridge interceptions: %w", err)
 	}
@@ -3234,6 +3246,10 @@ func (q *querier) GetAIBridgeInterceptionLineageByToolCallID(ctx context.Context
 	return q.db.GetAIBridgeInterceptionLineageByToolCallID(ctx, toolCallID)
 }
 
+func (q *querier) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetAIBridgeInterceptionOwnersByIDs)(ctx, ids)
+}
+
 func (q *querier) GetAIBridgeInterceptions(ctx context.Context) ([]database.AIBridgeInterception, error) {
 	fetch := func(ctx context.Context, _ any) ([]database.AIBridgeInterception, error) {
 		return q.db.GetAIBridgeInterceptions(ctx)
@@ -3241,15 +3257,12 @@ func (q *querier) GetAIBridgeInterceptions(ctx context.Context) ([]database.AIBr
 	return fetchWithPostFilter(q.auth, policy.ActionRead, fetch)(ctx, nil)
 }
 
-func (q *querier) GetAIBridgeInterceptionsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.AIBridgeInterception, error) {
-	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetAIBridgeInterceptionsByIDs)(ctx, ids)
-}
-
 func (q *querier) GetAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
-	if err := q.authorizeAIBridgeInterceptionsRead(ctx, arg.InterceptionIDs); err != nil {
-		return nil, err
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
 	}
-	return q.db.GetAIBridgeSessionTopDomains(ctx, arg)
+	return q.db.GetAuthorizedAIBridgeSessionTopDomains(ctx, arg, prep)
 }
 
 func (q *querier) GetAIBridgeTokenUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]database.AIBridgeTokenUsage, error) {
@@ -7793,10 +7806,11 @@ func (q *querier) ListAIBridgeModels(ctx context.Context, arg database.ListAIBri
 func (q *querier) ListAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams) ([]database.BoundaryLog, error) {
 	// The boundary logs belong to the session's interceptions, so reading
 	// them is authorized through those interceptions.
-	if err := q.authorizeAIBridgeInterceptionsRead(ctx, arg.InterceptionIDs); err != nil {
-		return nil, err
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
 	}
-	return q.db.ListAIBridgeSessionNetworkCalls(ctx, arg)
+	return q.db.ListAuthorizedAIBridgeSessionNetworkCalls(ctx, arg, prep)
 }
 
 func (q *querier) ListAIBridgeSessionThreads(ctx context.Context, arg database.ListAIBridgeSessionThreadsParams) ([]database.ListAIBridgeSessionThreadsRow, error) {
@@ -10686,6 +10700,14 @@ func (q *querier) CountAuthorizedAIBridgeSessions(ctx context.Context, arg datab
 
 func (q *querier) ListAuthorizedAIBridgeSessionThreads(ctx context.Context, arg database.ListAIBridgeSessionThreadsParams, prepared rbac.PreparedAuthorized) ([]database.ListAIBridgeSessionThreadsRow, error) {
 	return q.db.ListAuthorizedAIBridgeSessionThreads(ctx, arg, prepared)
+}
+
+func (q *querier) GetAuthorizedAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams, prepared rbac.PreparedAuthorized) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
+	return q.db.GetAuthorizedAIBridgeSessionTopDomains(ctx, arg, prepared)
+}
+
+func (q *querier) ListAuthorizedAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams, prepared rbac.PreparedAuthorized) ([]database.BoundaryLog, error) {
+	return q.db.ListAuthorizedAIBridgeSessionNetworkCalls(ctx, arg, prepared)
 }
 
 func (q *querier) DeleteOldChatFiles(ctx context.Context, arg database.DeleteOldChatFilesParams) (int64, error) {

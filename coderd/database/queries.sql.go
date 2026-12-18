@@ -1337,47 +1337,33 @@ func (q *sqlQuerier) GetAIBridgeInterceptionLineageByToolCallID(ctx context.Cont
 	return i, err
 }
 
-const getAIBridgeInterceptions = `-- name: GetAIBridgeInterceptions :many
+const getAIBridgeInterceptionOwnersByIDs = `-- name: GetAIBridgeInterceptionOwnersByIDs :many
 SELECT
-	id, initiator_id, provider, model, started_at, metadata, ended_at, api_key_id, client, thread_parent_id, thread_root_id, client_session_id, session_id, provider_name, credential_kind, credential_hint, agent_firewall_session_id, agent_firewall_sequence_number, error_type, error_message, workspace_id, organization_id, organization_source
+	id, initiator_id, organization_id
 FROM
 	aibridge_interceptions
+WHERE
+	id = ANY($1::uuid[])
 `
 
-func (q *sqlQuerier) GetAIBridgeInterceptions(ctx context.Context) ([]AIBridgeInterception, error) {
-	rows, err := q.db.QueryContext(ctx, getAIBridgeInterceptions)
+type GetAIBridgeInterceptionOwnersByIDsRow struct {
+	ID             uuid.UUID     `db:"id" json:"id"`
+	InitiatorID    uuid.UUID     `db:"initiator_id" json:"initiator_id"`
+	OrganizationID uuid.NullUUID `db:"organization_id" json:"organization_id"`
+}
+
+// Returns only the columns that authorize an interception, so authorizing
+// its sub-resources does not read the whole row.
+func (q *sqlQuerier) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIBridgeInterceptionOwnersByIDs, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AIBridgeInterception
+	var items []GetAIBridgeInterceptionOwnersByIDsRow
 	for rows.Next() {
-		var i AIBridgeInterception
-		if err := rows.Scan(
-			&i.ID,
-			&i.InitiatorID,
-			&i.Provider,
-			&i.Model,
-			&i.StartedAt,
-			&i.Metadata,
-			&i.EndedAt,
-			&i.APIKeyID,
-			&i.Client,
-			&i.ThreadParentID,
-			&i.ThreadRootID,
-			&i.ClientSessionID,
-			&i.SessionID,
-			&i.ProviderName,
-			&i.CredentialKind,
-			&i.CredentialHint,
-			&i.AgentFirewallSessionID,
-			&i.AgentFirewallSequenceNumber,
-			&i.ErrorType,
-			&i.ErrorMessage,
-			&i.WorkspaceID,
-			&i.OrganizationID,
-			&i.OrganizationSource,
-		); err != nil {
+		var i GetAIBridgeInterceptionOwnersByIDsRow
+		if err := rows.Scan(&i.ID, &i.InitiatorID, &i.OrganizationID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1391,17 +1377,15 @@ func (q *sqlQuerier) GetAIBridgeInterceptions(ctx context.Context) ([]AIBridgeIn
 	return items, nil
 }
 
-const getAIBridgeInterceptionsByIDs = `-- name: GetAIBridgeInterceptionsByIDs :many
+const getAIBridgeInterceptions = `-- name: GetAIBridgeInterceptions :many
 SELECT
 	id, initiator_id, provider, model, started_at, metadata, ended_at, api_key_id, client, thread_parent_id, thread_root_id, client_session_id, session_id, provider_name, credential_kind, credential_hint, agent_firewall_session_id, agent_firewall_sequence_number, error_type, error_message, workspace_id, organization_id, organization_source
 FROM
 	aibridge_interceptions
-WHERE
-	id = ANY($1::uuid[])
 `
 
-func (q *sqlQuerier) GetAIBridgeInterceptionsByIDs(ctx context.Context, ids []uuid.UUID) ([]AIBridgeInterception, error) {
-	rows, err := q.db.QueryContext(ctx, getAIBridgeInterceptionsByIDs, pq.Array(ids))
+func (q *sqlQuerier) GetAIBridgeInterceptions(ctx context.Context) ([]AIBridgeInterception, error) {
+	rows, err := q.db.QueryContext(ctx, getAIBridgeInterceptions)
 	if err != nil {
 		return nil, err
 	}
@@ -1462,11 +1446,17 @@ WITH session_boundary_logs AS (
 		AND bl.sequence_number > afi.agent_firewall_sequence_number
 		AND bl.sequence_number < w.next_seq
 	WHERE afi.session_id = $2::text
-		AND afi.id = ANY($3::uuid[])
 		AND afi.ended_at IS NOT NULL
 		AND afi.agent_firewall_session_id IS NOT NULL
 		AND afi.agent_firewall_sequence_number IS NOT NULL
 		AND bl.proto = 'http'
+		-- Unqualified columns in the injected filter resolve to the inner
+		-- table, not to boundary_logs.
+		AND EXISTS (
+			SELECT 1 FROM aibridge_interceptions
+			WHERE aibridge_interceptions.id = afi.id
+			-- @authorize_filter
+		)
 ),
 extracted AS (
 	-- Strip an optional scheme, then keep the host up to the first port, path,
@@ -1496,9 +1486,8 @@ LIMIT COALESCE(NULLIF($1::integer, 0), 5)
 `
 
 type GetAIBridgeSessionTopDomainsParams struct {
-	Limit           int32       `db:"limit_" json:"limit_"`
-	SessionID       string      `db:"session_id" json:"session_id"`
-	InterceptionIDs []uuid.UUID `db:"interception_ids" json:"interception_ids"`
+	Limit     int32  `db:"limit_" json:"limit_"`
+	SessionID string `db:"session_id" json:"session_id"`
 }
 
 type GetAIBridgeSessionTopDomainsRow struct {
@@ -1522,11 +1511,10 @@ type GetAIBridgeSessionTopDomainsRow struct {
 // sequence_number for the last interception so the window stays an
 // index-satisfiable range.
 //
-// Only the logs of @interception_ids are returned, so callers can limit the
-// result to the interceptions the viewer may read. next_seq still considers
-// every interception, so the windows do not change.
+// The authorize filter limits the logs to interceptions the viewer may read.
+// next_seq still considers every interception, so the windows do not change.
 func (q *sqlQuerier) GetAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams) ([]GetAIBridgeSessionTopDomainsRow, error) {
-	rows, err := q.db.QueryContext(ctx, getAIBridgeSessionTopDomains, arg.Limit, arg.SessionID, pq.Array(arg.InterceptionIDs))
+	rows, err := q.db.QueryContext(ctx, getAIBridgeSessionTopDomains, arg.Limit, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -2187,18 +2175,21 @@ JOIN boundary_logs bl
 	AND bl.sequence_number > afi.agent_firewall_sequence_number
 	AND bl.sequence_number < w.next_seq
 WHERE afi.session_id = $1::text
-	AND afi.id = ANY($2::uuid[])
 	AND afi.ended_at IS NOT NULL
 	AND afi.agent_firewall_session_id IS NOT NULL
 	AND afi.agent_firewall_sequence_number IS NOT NULL
+	AND EXISTS (
+		SELECT 1 FROM aibridge_interceptions
+		WHERE aibridge_interceptions.id = afi.id
+		-- @authorize_filter
+	)
 ORDER BY bl.created_at ASC, bl.sequence_number ASC, bl.id ASC
-LIMIT COALESCE(NULLIF($3::integer, 0), 1000)
+LIMIT COALESCE(NULLIF($2::integer, 0), 1000)
 `
 
 type ListAIBridgeSessionNetworkCallsParams struct {
-	SessionID       string      `db:"session_id" json:"session_id"`
-	InterceptionIDs []uuid.UUID `db:"interception_ids" json:"interception_ids"`
-	Limit           int32       `db:"limit_" json:"limit_"`
+	SessionID string `db:"session_id" json:"session_id"`
+	Limit     int32  `db:"limit_" json:"limit_"`
 }
 
 // Returns the individual Agent Firewall network calls made during an AI
@@ -2218,13 +2209,13 @@ type ListAIBridgeSessionNetworkCallsParams struct {
 // sequence_number for the last interception so the window stays an
 // index-satisfiable range.
 //
-// Only the logs of @interception_ids are returned, as in
-// GetAIBridgeSessionTopDomains.
+// The authorize filter limits the logs to interceptions the viewer may read,
+// as in GetAIBridgeSessionTopDomains.
 // created_at leads because a session can span several firewall sessions, whose
 // sequence numbers are independent streams. id breaks remaining ties so the row
 // that lands on the limit boundary is stable across identical requests.
 func (q *sqlQuerier) ListAIBridgeSessionNetworkCalls(ctx context.Context, arg ListAIBridgeSessionNetworkCallsParams) ([]BoundaryLog, error) {
-	rows, err := q.db.QueryContext(ctx, listAIBridgeSessionNetworkCalls, arg.SessionID, pq.Array(arg.InterceptionIDs), arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listAIBridgeSessionNetworkCalls, arg.SessionID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -2436,7 +2427,6 @@ session_page AS (
 		ai.initiator_id,
 		MIN(ai.started_at) AS started_at,
 		MAX(ai.ended_at) AS ended_at,
-		COUNT(*) FILTER (WHERE ai.thread_root_id IS NULL) AS threads,
 		COALESCE(MAX(latest_prompt.latest_prompt_at), MIN(ai.started_at))::timestamptz AS last_active_at
 	FROM
 		aibridge_interceptions ai
@@ -2530,7 +2520,7 @@ SELECT
 	COALESCE(sr.metadata, '{}'::jsonb)::jsonb AS metadata,
 	sp.started_at::timestamptz AS started_at,
 	sp.ended_at::timestamptz AS ended_at,
-	sp.threads,
+	COALESCE(sr.threads, 0)::bigint AS threads,
 	COALESCE(st.input_tokens, 0)::bigint AS input_tokens,
 	COALESCE(st.output_tokens, 0)::bigint AS output_tokens,
 	COALESCE(st.cache_read_input_tokens, 0)::bigint AS cache_read_input_tokens,
@@ -2554,7 +2544,21 @@ LEFT JOIN LATERAL (
 		ARRAY_AGG(DISTINCT ai.provider ORDER BY ai.provider) AS providers,
 		ARRAY_AGG(DISTINCT ai.model ORDER BY ai.model) AS models,
 		ARRAY_AGG(ai.id) AS interception_ids,
-		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active
+		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active,
+		-- Count threads as ListAIBridgeSessionThreads lists them: one per
+		-- ended root in this session that has a readable interception, even
+		-- when the root itself is not readable. Computed here rather than in
+		-- session_page so the root lookup runs only for the page.
+		COUNT(DISTINCT CASE
+			WHEN ai.thread_root_id IS NULL THEN ai.id
+			WHEN EXISTS (
+				SELECT 1 FROM aibridge_interceptions root
+				WHERE root.id = ai.thread_root_id
+					AND root.session_id = ai.session_id
+					AND root.ended_at IS NOT NULL
+					AND root.thread_root_id IS NULL
+			) THEN ai.thread_root_id
+		END) AS threads
 	FROM aibridge_interceptions ai
 	WHERE ai.session_id = sp.session_id
 		AND ai.initiator_id = sp.initiator_id

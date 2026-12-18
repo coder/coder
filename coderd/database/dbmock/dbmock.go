@@ -2259,6 +2259,21 @@ func (mr *MockStoreMockRecorder) GetAIBridgeInterceptionLineageByToolCallID(ctx,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIBridgeInterceptionLineageByToolCallID", reflect.TypeOf((*MockStore)(nil).GetAIBridgeInterceptionLineageByToolCallID), ctx, toolCallID)
 }
 
+// GetAIBridgeInterceptionOwnersByIDs mocks base method.
+func (m *MockStore) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIBridgeInterceptionOwnersByIDs", ctx, ids)
+	ret0, _ := ret[0].([]database.GetAIBridgeInterceptionOwnersByIDsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIBridgeInterceptionOwnersByIDs indicates an expected call of GetAIBridgeInterceptionOwnersByIDs.
+func (mr *MockStoreMockRecorder) GetAIBridgeInterceptionOwnersByIDs(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIBridgeInterceptionOwnersByIDs", reflect.TypeOf((*MockStore)(nil).GetAIBridgeInterceptionOwnersByIDs), ctx, ids)
+}
+
 // GetAIBridgeInterceptions mocks base method.
 func (m *MockStore) GetAIBridgeInterceptions(ctx context.Context) ([]database.AIBridgeInterception, error) {
 	m.ctrl.T.Helper()
@@ -2272,21 +2287,6 @@ func (m *MockStore) GetAIBridgeInterceptions(ctx context.Context) ([]database.AI
 func (mr *MockStoreMockRecorder) GetAIBridgeInterceptions(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIBridgeInterceptions", reflect.TypeOf((*MockStore)(nil).GetAIBridgeInterceptions), ctx)
-}
-
-// GetAIBridgeInterceptionsByIDs mocks base method.
-func (m *MockStore) GetAIBridgeInterceptionsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.AIBridgeInterception, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAIBridgeInterceptionsByIDs", ctx, ids)
-	ret0, _ := ret[0].([]database.AIBridgeInterception)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetAIBridgeInterceptionsByIDs indicates an expected call of GetAIBridgeInterceptionsByIDs.
-func (mr *MockStoreMockRecorder) GetAIBridgeInterceptionsByIDs(ctx, ids any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIBridgeInterceptionsByIDs", reflect.TypeOf((*MockStore)(nil).GetAIBridgeInterceptionsByIDs), ctx, ids)
 }
 
 // GetAIBridgeSessionTopDomains mocks base method.
@@ -2842,6 +2842,21 @@ func (m *MockStore) GetAuthorizationUserRoles(ctx context.Context, userID uuid.U
 func (mr *MockStoreMockRecorder) GetAuthorizationUserRoles(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizationUserRoles", reflect.TypeOf((*MockStore)(nil).GetAuthorizationUserRoles), ctx, userID)
+}
+
+// GetAuthorizedAIBridgeSessionTopDomains mocks base method.
+func (m *MockStore) GetAuthorizedAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams, prepared rbac.PreparedAuthorized) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAuthorizedAIBridgeSessionTopDomains", ctx, arg, prepared)
+	ret0, _ := ret[0].([]database.GetAIBridgeSessionTopDomainsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAuthorizedAIBridgeSessionTopDomains indicates an expected call of GetAuthorizedAIBridgeSessionTopDomains.
+func (mr *MockStoreMockRecorder) GetAuthorizedAIBridgeSessionTopDomains(ctx, arg, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedAIBridgeSessionTopDomains", reflect.TypeOf((*MockStore)(nil).GetAuthorizedAIBridgeSessionTopDomains), ctx, arg, prepared)
 }
 
 // GetAuthorizedAuditLogsOffset mocks base method.
@@ -10367,6 +10382,21 @@ func (m *MockStore) ListAuthorizedAIBridgeModels(ctx context.Context, arg databa
 func (mr *MockStoreMockRecorder) ListAuthorizedAIBridgeModels(ctx, arg, prepared any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAuthorizedAIBridgeModels", reflect.TypeOf((*MockStore)(nil).ListAuthorizedAIBridgeModels), ctx, arg, prepared)
+}
+
+// ListAuthorizedAIBridgeSessionNetworkCalls mocks base method.
+func (m *MockStore) ListAuthorizedAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams, prepared rbac.PreparedAuthorized) ([]database.BoundaryLog, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAuthorizedAIBridgeSessionNetworkCalls", ctx, arg, prepared)
+	ret0, _ := ret[0].([]database.BoundaryLog)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListAuthorizedAIBridgeSessionNetworkCalls indicates an expected call of ListAuthorizedAIBridgeSessionNetworkCalls.
+func (mr *MockStoreMockRecorder) ListAuthorizedAIBridgeSessionNetworkCalls(ctx, arg, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAuthorizedAIBridgeSessionNetworkCalls", reflect.TypeOf((*MockStore)(nil).ListAuthorizedAIBridgeSessionNetworkCalls), ctx, arg, prepared)
 }
 
 // ListAuthorizedAIBridgeSessionThreads mocks base method.

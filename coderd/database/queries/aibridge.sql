@@ -82,9 +82,11 @@ FROM
 WHERE
 	id = @id::uuid;
 
--- name: GetAIBridgeInterceptionsByIDs :many
+-- name: GetAIBridgeInterceptionOwnersByIDs :many
+-- Returns only the columns that authorize an interception, so authorizing
+-- its sub-resources does not read the whole row.
 SELECT
-	*
+	id, initiator_id, organization_id
 FROM
 	aibridge_interceptions
 WHERE
@@ -403,7 +405,6 @@ session_page AS (
 		ai.initiator_id,
 		MIN(ai.started_at) AS started_at,
 		MAX(ai.ended_at) AS ended_at,
-		COUNT(*) FILTER (WHERE ai.thread_root_id IS NULL) AS threads,
 		COALESCE(MAX(latest_prompt.latest_prompt_at), MIN(ai.started_at))::timestamptz AS last_active_at
 	FROM
 		aibridge_interceptions ai
@@ -497,7 +498,7 @@ SELECT
 	COALESCE(sr.metadata, '{}'::jsonb)::jsonb AS metadata,
 	sp.started_at::timestamptz AS started_at,
 	sp.ended_at::timestamptz AS ended_at,
-	sp.threads,
+	COALESCE(sr.threads, 0)::bigint AS threads,
 	COALESCE(st.input_tokens, 0)::bigint AS input_tokens,
 	COALESCE(st.output_tokens, 0)::bigint AS output_tokens,
 	COALESCE(st.cache_read_input_tokens, 0)::bigint AS cache_read_input_tokens,
@@ -521,7 +522,21 @@ LEFT JOIN LATERAL (
 		ARRAY_AGG(DISTINCT ai.provider ORDER BY ai.provider) AS providers,
 		ARRAY_AGG(DISTINCT ai.model ORDER BY ai.model) AS models,
 		ARRAY_AGG(ai.id) AS interception_ids,
-		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active
+		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active,
+		-- Count threads as ListAIBridgeSessionThreads lists them: one per
+		-- ended root in this session that has a readable interception, even
+		-- when the root itself is not readable. Computed here rather than in
+		-- session_page so the root lookup runs only for the page.
+		COUNT(DISTINCT CASE
+			WHEN ai.thread_root_id IS NULL THEN ai.id
+			WHEN EXISTS (
+				SELECT 1 FROM aibridge_interceptions root
+				WHERE root.id = ai.thread_root_id
+					AND root.session_id = ai.session_id
+					AND root.ended_at IS NOT NULL
+					AND root.thread_root_id IS NULL
+			) THEN ai.thread_root_id
+		END) AS threads
 	FROM aibridge_interceptions ai
 	WHERE ai.session_id = sp.session_id
 		AND ai.initiator_id = sp.initiator_id
@@ -627,9 +642,8 @@ ORDER BY
 -- sequence_number for the last interception so the window stays an
 -- index-satisfiable range.
 --
--- Only the logs of @interception_ids are returned, so callers can limit the
--- result to the interceptions the viewer may read. next_seq still considers
--- every interception, so the windows do not change.
+-- The authorize filter limits the logs to interceptions the viewer may read.
+-- next_seq still considers every interception, so the windows do not change.
 WITH session_boundary_logs AS (
 	SELECT bl.detail
 	FROM aibridge_interceptions afi
@@ -644,11 +658,17 @@ WITH session_boundary_logs AS (
 		AND bl.sequence_number > afi.agent_firewall_sequence_number
 		AND bl.sequence_number < w.next_seq
 	WHERE afi.session_id = @session_id::text
-		AND afi.id = ANY(@interception_ids::uuid[])
 		AND afi.ended_at IS NOT NULL
 		AND afi.agent_firewall_session_id IS NOT NULL
 		AND afi.agent_firewall_sequence_number IS NOT NULL
 		AND bl.proto = 'http'
+		-- Unqualified columns in the injected filter resolve to the inner
+		-- table, not to boundary_logs.
+		AND EXISTS (
+			SELECT 1 FROM aibridge_interceptions
+			WHERE aibridge_interceptions.id = afi.id
+			-- @authorize_filter
+		)
 ),
 extracted AS (
 	-- Strip an optional scheme, then keep the host up to the first port, path,
@@ -694,8 +714,8 @@ LIMIT COALESCE(NULLIF(@limit_::integer, 0), 5);
 -- sequence_number for the last interception so the window stays an
 -- index-satisfiable range.
 --
--- Only the logs of @interception_ids are returned, as in
--- GetAIBridgeSessionTopDomains.
+-- The authorize filter limits the logs to interceptions the viewer may read,
+-- as in GetAIBridgeSessionTopDomains.
 SELECT bl.*
 FROM aibridge_interceptions afi
 LEFT JOIN LATERAL (
@@ -709,10 +729,14 @@ JOIN boundary_logs bl
 	AND bl.sequence_number > afi.agent_firewall_sequence_number
 	AND bl.sequence_number < w.next_seq
 WHERE afi.session_id = @session_id::text
-	AND afi.id = ANY(@interception_ids::uuid[])
 	AND afi.ended_at IS NOT NULL
 	AND afi.agent_firewall_session_id IS NOT NULL
 	AND afi.agent_firewall_sequence_number IS NOT NULL
+	AND EXISTS (
+		SELECT 1 FROM aibridge_interceptions
+		WHERE aibridge_interceptions.id = afi.id
+		-- @authorize_filter
+	)
 -- created_at leads because a session can span several firewall sessions, whose
 -- sequence numbers are independent streams. id breaks remaining ties so the row
 -- that lands on the limit boundary is stable across identical requests.

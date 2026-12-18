@@ -2539,6 +2539,51 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		require.EqualValues(t, res.NetworkCalls.Blocked, blocked)
 	})
 
+	// A request can belong to a session whose thread root never ended, for
+	// example after aibridged crashed. The session's network call list still
+	// covers that request's calls, matching the session total.
+	t.Run("NetworkCallsWithoutEndedThreadRoot", func(t *testing.T) {
+		t.Parallel()
+		// Use the raw store so boundary logs can be seeded directly.
+		db, ps := dbtestutil.NewDB(t)
+		opts := aibridgeOpts(t)
+		opts.Database = db
+		opts.Pubsub = ps
+		client, _, firstUser := coderdenttest.NewWithDatabase(t, opts)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		now := dbtime.Now()
+		fw := uuid.New()
+		sessionID := sql.NullString{String: "unended-root", Valid: true}
+		// The root has no ended_at.
+		root := dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
+			InitiatorID:     firstUser.UserID,
+			StartedAt:       now,
+			ClientSessionID: sessionID,
+		}, nil)
+		endedAt := now.Add(time.Minute)
+		dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
+			InitiatorID:                 firstUser.UserID,
+			StartedAt:                   now.Add(time.Second),
+			ClientSessionID:             sessionID,
+			ThreadRootInterceptionID:    uuid.NullUUID{UUID: root.ID, Valid: true},
+			ThreadParentInterceptionID:  uuid.NullUUID{UUID: root.ID, Valid: true},
+			AgentFirewallSessionID:      uuid.NullUUID{UUID: fw, Valid: true},
+			AgentFirewallSequenceNumber: sql.NullInt32{Int32: 0, Valid: true},
+		}, &endedAt)
+		seedBoundaryLogs(t, db, fw, firstUser.UserID, now, []boundaryLogSeed{
+			{1, "http", "https://api.github.com/repos/coder", true},
+		})
+
+		res, err := client.AIBridgeGetSessionThreads(ctx, sessionID.String, uuid.Nil, uuid.Nil, 0)
+		require.NoError(t, err)
+		require.NotNil(t, res.NetworkCalls)
+		require.EqualValues(t, 1, res.NetworkCalls.Total)
+		require.Len(t, res.NetworkCallLogs, 1)
+		require.Len(t, res.NetworkTopDomains, 1)
+		require.Equal(t, "api.github.com", res.NetworkTopDomains[0].Domain)
+	})
+
 	t.Run("NetworkSharedFirewallSessionNoBleed", func(t *testing.T) {
 		t.Parallel()
 		// Two AI sessions share one firewall session. next_seq considers every
@@ -3412,11 +3457,12 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		require.Equal(t, []string{"visible child thought"}, thoughts)
 		require.EqualValues(t, 12, res.TokenUsageSummary.InputTokens)
 
-		// The session list counts the same requests.
+		// The session list counts the same requests and threads.
 		list, err := orgAdminClient.AIBridgeListSessions(ctx, codersdk.AIBridgeListSessionsFilter{})
 		require.NoError(t, err)
 		require.Len(t, list.Sessions, 1)
 		require.EqualValues(t, 12, list.Sessions[0].TokenUsageSummary.InputTokens)
+		require.EqualValues(t, len(res.Threads), list.Sessions[0].Threads)
 
 		// Paging past thread A, whose root the admin cannot read, reaches
 		// thread B.
