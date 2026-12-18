@@ -10,16 +10,17 @@ import (
 
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 )
 
-type fixedHomeEnvInfo struct {
+// emptyHomeEnvInfo returns an empty home with nil error; usershelltest.EnvInfo
+// treats an empty Home field as unset and falls back to SystemEnvInfo.
+type emptyHomeEnvInfo struct {
 	usershell.SystemEnvInfo
-	home string
-	err  error
 }
 
-func (e fixedHomeEnvInfo) HomeDir() (string, error) {
-	return e.home, e.err
+func (emptyHomeEnvInfo) HomeDir() (string, error) {
+	return "", nil
 }
 
 // platformAbsPath constructs an absolute path that is valid
@@ -96,8 +97,8 @@ func TestResolvePath_HomeUnavailable(t *testing.T) {
 		name string
 		ei   usershell.EnvInfoer
 	}{
-		{name: "Error", ei: fixedHomeEnvInfo{err: xerrors.New("no home")}},
-		{name: "Empty", ei: fixedHomeEnvInfo{home: ""}},
+		{name: "Error", ei: &usershelltest.EnvInfo{HomeErr: xerrors.New("no home")}},
+		{name: "Empty", ei: emptyHomeEnvInfo{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -111,7 +112,7 @@ func TestResolvePaths_WithEnvInfo(t *testing.T) {
 	t.Parallel()
 
 	injectedHome := platformAbsPath("injected", "home")
-	ei := fixedHomeEnvInfo{home: injectedHome}
+	ei := usershelltest.HomeEnvInfo(injectedHome)
 	base := platformAbsPath("work")
 
 	require.Equal(t, []string{

@@ -20,7 +20,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentssh"
 	"github.com/coder/coder/v2/agent/agenttest"
 	"github.com/coder/coder/v2/agent/proto"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/testutil"
@@ -93,20 +93,6 @@ func TestExecuteCreatesMissingLogDir(t *testing.T) {
 	require.True(t, exists, "expected log file to be created at %s", logPath)
 }
 
-type fakeScriptEnvInfo struct {
-	usershell.SystemEnvInfo
-	home     string
-	extraEnv []string
-}
-
-func (e fakeScriptEnvInfo) HomeDir() (string, error) {
-	return e.home, nil
-}
-
-func (e fakeScriptEnvInfo) Environ() []string {
-	return append(e.SystemEnvInfo.Environ(), e.extraEnv...)
-}
-
 func TestExecuteLogPathUsesEnvInfo(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
@@ -114,9 +100,9 @@ func TestExecuteLogPathUsesEnvInfo(t *testing.T) {
 	fs := afero.NewMemMapFs()
 	logger := testutil.Logger(t)
 	injectedHome := t.TempDir()
-	envInfo := fakeScriptEnvInfo{
-		home:     injectedHome,
-		extraEnv: []string{"LOG_SUBDIR=first", "LOG_SUBDIR=custom", "SCRIPT_MARK=from-envinfo"},
+	envInfo := &usershelltest.EnvInfo{
+		Home:     injectedHome,
+		ExtraEnv: []string{"LOG_SUBDIR=first", "LOG_SUBDIR=custom", "SCRIPT_MARK=from-envinfo"},
 	}
 
 	s, err := agentssh.NewServer(context.Background(), logger, prometheus.NewRegistry(), fs, agentexec.DefaultExecer, &agentssh.Config{

@@ -17,7 +17,7 @@ import (
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/agent/agentfiles"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
@@ -187,32 +187,13 @@ func TestBundleFilesRequestBodyLimit(t *testing.T) {
 	require.Contains(t, resp.Detail, "65536")
 }
 
-// fakeBundleEnvInfo overrides the home directory and optional env vars so tests
-// can point path expansion at a temp dir.
-type fakeBundleEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-	env  []string
-}
-
-func (e fakeBundleEnvInfo) HomeDir() (string, error) {
-	return e.home, nil
-}
-
-func (e fakeBundleEnvInfo) Environ() []string {
-	if len(e.env) == 0 {
-		return e.SystemEnvInfo.Environ()
-	}
-	return append(e.SystemEnvInfo.Environ(), e.env...)
-}
-
 func newBundleFilesHandler(t *testing.T, home string, opts ...agentfiles.Option) http.Handler {
 	t.Helper()
 
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
-	opts = append([]agentfiles.Option{agentfiles.WithEnvInfo(fakeBundleEnvInfo{
-		home: home,
-		env:  []string{"BUNDLE_TEST_DIR=" + filepath.Join(home, "brace")},
+	opts = append([]agentfiles.Option{agentfiles.WithEnvInfo(&usershelltest.EnvInfo{
+		Home:     home,
+		ExtraEnv: []string{"BUNDLE_TEST_DIR=" + filepath.Join(home, "brace")},
 	})}, opts...)
 	return agentfiles.NewAPI(logger, afero.NewOsFs(), nil, opts...).Routes()
 }

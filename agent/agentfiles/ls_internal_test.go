@@ -9,18 +9,9 @@ import (
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/require"
 
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
-
-type testHomeEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e testHomeEnvInfo) HomeDir() (string, error) {
-	return e.home, nil
-}
 
 type testFs struct {
 	afero.Fs
@@ -265,7 +256,7 @@ func TestListFilesHomeUsesEnvInfo(t *testing.T) {
 	filePath := filepath.Join(subDir, "hello.txt")
 	require.NoError(t, afero.WriteFile(fs, filePath, []byte("hi"), 0o600))
 
-	resp, err := listFiles(fs, testHomeEnvInfo{home: injectedHome}, "", workspacesdk.LSRequest{
+	resp, err := listFiles(fs, usershelltest.HomeEnvInfo(injectedHome), "", workspacesdk.LSRequest{
 		Path:       []string{"project"},
 		Relativity: workspacesdk.LSRelativityHome,
 	})

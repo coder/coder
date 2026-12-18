@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
@@ -599,7 +600,7 @@ func TestNewAPI_WithEnvInfo(t *testing.T) {
 			SkillsDirs:       "~/.coder/skills",
 			MCPConfigFiles:   "~/.coder/.mcp.json",
 		},
-		agentcontextconfig.WithEnvInfo(fixedHomeEnvInfo{home: injectedHome}),
+		agentcontextconfig.WithEnvInfo(usershelltest.HomeEnvInfo(injectedHome)),
 	)
 
 	require.Equal(t, []string{filepath.Join(coderDir, ".mcp.json")}, api.MCPConfigFiles())

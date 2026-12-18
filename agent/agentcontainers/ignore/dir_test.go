@@ -10,17 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/agent/agentcontainers/ignore"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 )
-
-type fakeIgnoreEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e fakeIgnoreEnvInfo) HomeDir() (string, error) {
-	return e.home, nil
-}
 
 func TestFilePathToParts(t *testing.T) {
 	t.Parallel()
@@ -60,7 +51,7 @@ func TestLoadGlobalPatternsUsesEnvInfo(t *testing.T) {
 	require.NoError(t, afero.WriteFile(fs, excludesPath, []byte("ignored_dir/\n"), 0o600))
 	require.NoError(t, afero.WriteFile(fs, filepath.Join(injectedHome, ".gitconfig"), []byte(fmt.Sprintf("[core]\n\texcludesFile = %q\n", filepath.ToSlash(excludesPath))), 0o600))
 
-	patterns, err := ignore.LoadGlobalPatterns(fs, fakeIgnoreEnvInfo{home: injectedHome})
+	patterns, err := ignore.LoadGlobalPatterns(fs, usershelltest.HomeEnvInfo(injectedHome))
 	require.NoError(t, err)
 	require.NotEmpty(t, patterns)
 

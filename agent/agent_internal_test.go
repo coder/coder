@@ -11,28 +11,10 @@ import (
 
 	"github.com/coder/coder/v2/agent/agentcontext"
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	agentsdk "github.com/coder/coder/v2/codersdk/agentsdk"
 )
-
-type testEnvInfo struct {
-	usershell.SystemEnvInfo
-	home    string
-	homeErr error
-	environ []string
-}
-
-func (e testEnvInfo) HomeDir() (string, error) {
-	if e.homeErr != nil {
-		return "", e.homeErr
-	}
-	return e.home, nil
-}
-
-func (e testEnvInfo) Environ() []string {
-	return e.environ
-}
 
 // platformAbsPath constructs an absolute path that is valid
 // on the current platform. On Windows, paths must include a
@@ -133,9 +115,9 @@ func TestExpandPathToAbs_UsesEnvInfo(t *testing.T) {
 	home := platformAbsPath("injected", "home")
 	proj := platformAbsPath("injected", "proj")
 	a := &agent{
-		envInfo: testEnvInfo{
-			home: home,
-			environ: []string{
+		envInfo: &usershelltest.EnvInfo{
+			Home: home,
+			Env: []string{
 				"HOME=" + home,
 				"PROJECT_DIR=" + proj,
 				"DUP=first",
@@ -179,9 +161,9 @@ func TestExpandPathToAbs_UsesEnvInfo(t *testing.T) {
 	t.Run("EmptyExpansionResolvesToHomeDir", func(t *testing.T) {
 		t.Parallel()
 		noHomeEnv := &agent{
-			envInfo: testEnvInfo{
-				home:    home,
-				environ: nil,
+			envInfo: &usershelltest.EnvInfo{
+				Home: home,
+				Env:  []string{},
 			},
 		}
 		got, err := noHomeEnv.expandPathToAbs("$HOME")
@@ -204,9 +186,9 @@ func TestExpandPathToAbs_UsesEnvInfo(t *testing.T) {
 		// Even though PATH is set in the host environment, an agent with an
 		// isolated Environ() must not expand $PATH from the host.
 		isolated := &agent{
-			envInfo: testEnvInfo{
-				home:    home,
-				environ: []string{"CUSTOM=custom"},
+			envInfo: &usershelltest.EnvInfo{
+				Home: home,
+				Env:  []string{"CUSTOM=custom"},
 			},
 		}
 		got, err := isolated.expandPathToAbs(filepath.Join("$CUSTOM", "$PATH"))
@@ -220,7 +202,7 @@ func TestInitialContextSourcesUsesEnvInfo(t *testing.T) {
 
 	home := platformAbsPath("injected", "home")
 	sources := initialContextSources(
-		testEnvInfo{home: home},
+		usershelltest.HomeEnvInfo(home),
 		agentcontextconfig.Config{InstructionsDirs: "~/.coder"},
 		nil,
 	)
