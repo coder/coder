@@ -279,11 +279,18 @@ it("retries only the failed organization while keeping the filter and usable row
 	);
 	await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
 	await user.click(await screen.findByRole("button", { name: "Cancel" }));
-	await user.click(
-		await screen.findByRole("button", {
-			name: `Retry loading automations for ${MockOrganization2.display_name}`,
-		}),
-	);
+	const retry = await screen.findByRole("button", {
+		name: `Retry loading automations for ${MockOrganization2.display_name}`,
+	});
+	act(() => retry.focus());
+	await user.keyboard("{Enter}");
+	expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus();
+	await user.tab();
+	expect(screen.getByRole("button", { name: "Filters" })).toHaveFocus();
+	await user.tab();
+	expect(
+		screen.getByRole("combobox", { name: /Search and filter automations/ }),
+	).toHaveFocus();
 	await waitFor(() =>
 		expect(
 			queryClient.getQueryData(chatAutomationsKey(MockOrganization2.id)),
@@ -310,6 +317,7 @@ it("navigates to a readable existing target chat", async () => {
 		),
 	);
 	const { router } = renderPage();
+	expect(document.title).toBe("Automations - Agents - Coder");
 	await user.click(
 		await screen.findByRole("button", {
 			name: `More actions for ${MockChatAutomation.name}`,
@@ -858,7 +866,9 @@ it("keeps filtered rows usable through pending, failed, and retried permissions"
 		await user.click(screen.getByRole("menuitem", { name: "Run now" }));
 		expect(runs).toEqual([]);
 		await user.keyboard("{Escape}");
-		await user.click(retry);
+		act(() => retry.focus());
+		await user.keyboard("{Enter}");
+		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus();
 		await waitFor(() => expect(checked).toHaveLength(2));
 		expect(
 			screen.getByRole("combobox", { name: /Search and filter automations/ }),

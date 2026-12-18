@@ -6,7 +6,6 @@ import {
 	CircleDotIcon,
 	CircleMinusIcon,
 	CircleXIcon,
-	PlusIcon,
 	UserIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -19,7 +18,6 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
-import { Button } from "#/components/Button/Button";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
 import {
 	extractFreeText,
@@ -224,12 +222,6 @@ export const AgentAutomationsPageView: React.FC<
 				label="Automations"
 				description="Manage automations for your agents."
 				badge={<Badge variant="purple">Experimental</Badge>}
-				action={
-					<Button disabled>
-						<PlusIcon />
-						Create automation
-					</Button>
-				}
 			/>
 			<div className="flex flex-col gap-4">
 				<AutomationErrors
@@ -324,27 +316,34 @@ const AutomationErrors: React.FC<AutomationErrorsProps> = ({
 }) => (
 	<>
 		{Boolean(permissionsError) && (
-			<ErrorAlert
-				error={permissionsError}
-				showDebugDetail={false}
-				actions={
-					<RetryButton
-						size="sm"
-						variant="outline"
-						aria-label="Retry loading automation permissions"
-						isRetrying={isCheckingPermissions}
-						onRetry={onRetryPermissions}
-					/>
-				}
-			/>
+			<div role="alert" className="flex flex-col gap-2">
+				<p className="m-0 text-sm text-content-secondary">
+					Could not load automation permissions.
+				</p>
+				<ErrorAlert
+					role="none"
+					error={permissionsError}
+					showDebugDetail={false}
+					actions={
+						<RetryButton
+							size="sm"
+							variant="outline"
+							aria-label="Retry loading automation permissions"
+							isRetrying={isCheckingPermissions}
+							onRetry={onRetryPermissions}
+						/>
+					}
+				/>
+			</div>
 		)}
 		{loadErrors.map(({ organization, error, isRetrying }) => (
-			<div key={organization.id} className="flex flex-col gap-2">
+			<div key={organization.id} role="alert" className="flex flex-col gap-2">
 				<p className="m-0 text-sm text-content-secondary">
 					Could not load automations for{" "}
 					{organization.display_name || organization.name}.
 				</p>
 				<ErrorAlert
+					role="none"
 					error={error}
 					showDebugDetail={false}
 					actions={
@@ -396,31 +395,28 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 	return (
 		<TableRow ref={onRemovalWhileFocused(onFocusLost)}>
 			<TableCell className="w-full min-w-48 max-w-0">
-				<div
-					className="truncate text-sm font-semibold text-content-primary"
-					title={automation.name}
-				>
+				<div className="wrap-anywhere text-sm font-semibold text-content-primary">
 					{automation.name}
 				</div>
-				<p className="m-0 truncate" title={automation.prompt}>
-					{automation.prompt}
-				</p>
+				<Tooltip interactive>
+					<TooltipTrigger className="block w-full cursor-help truncate text-left">
+						{automation.prompt}
+					</TooltipTrigger>
+					<TooltipContent className="w-sm whitespace-pre-wrap wrap-anywhere text-sm font-normal">
+						{automation.prompt}
+					</TooltipContent>
+				</Tooltip>
 			</TableCell>
-			<TableCell className="w-44 max-w-44">
+			<TableCell className="w-44 min-w-44 max-w-44 wrap-anywhere">
 				<AvatarData
-					truncate
 					avatar={
 						<Avatar
 							src={automation.owner.avatar_url}
 							fallback={ownerInitials(ownerName)}
 						/>
 					}
-					title={
-						<span className="font-medium" title={ownerName}>
-							{ownerName}
-						</span>
-					}
-					subtitle={<span title={organizationName}>{organizationName}</span>}
+					title={<span className="font-medium">{ownerName}</span>}
+					subtitle={organizationName}
 				/>
 			</TableCell>
 			<TableCell className="min-w-48 max-w-56 wrap-anywhere">
