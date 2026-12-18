@@ -11,14 +11,17 @@ import (
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
-// PushContextState limits allow room above the agent's discovery limits for
-// excluded entries and base64 expansion of resource payloads.
+// Coderd's PushContextState limits leave room above the agent's discovery
+// defaults (agent/agentcontext/resolve.go) for excluded entries and base64
+// expansion of resource payloads.
 const (
-	// MaxContextResources counts all resources, including those in plugins.
+	// MaxContextResources caps the number of resources per push, including
+	// those nested in plugins.
 	MaxContextResources = 1000
 	// MaxContextResourceBodyBytes caps one JSON-encoded resource body.
 	MaxContextResourceBodyBytes = 256 * 1024
-	// MaxContextAggregateBodyBytes caps all bodies at the dRPC message limit.
+	// MaxContextAggregateBodyBytes caps the sum of JSON body sizes per push,
+	// independently of the dRPC request size limit.
 	MaxContextAggregateBodyBytes = 4 * 1024 * 1024
 	// MaxContextSourceBytes bounds both source and source_path. The source
 	// must fit in a PostgreSQL primary key index entry.
@@ -29,10 +32,13 @@ const (
 	MaxContextHashBytes = 64
 )
 
-// ValidateContextResource checks one PushContextState resource. The location
-// identifies it in errors when the source cannot be quoted. The JSON body is
-// returned even for an unknown status so callers can check aggregate size.
-// Callers must validate nested resources and snapshot limits separately.
+// ValidateContextResource checks one PushContextState resource and returns its
+// JSON body. An unknown status still returns the body so callers can check
+// aggregate size first. Errors use location when the source cannot be quoted.
+//
+// Coderd separately checks plugin children and their placement, duplicate
+// sources, duplicate OK plugin names, and snapshot limits. Encoded body sizes
+// can vary across binaries, so coderd's size checks are authoritative.
 func ValidateContextResource(r *agentproto.ContextResource, location string) ([]byte, error) {
 	if r == nil {
 		return nil, xerrors.Errorf("%s is nil", location)
@@ -112,6 +118,7 @@ func marshalContextResourceBody(r *agentproto.ContextResource) ([]byte, error) {
 			Description: b.Plugin.GetDescription(),
 		}
 	case nil:
+		// Even failed resources need a typed body so coderd can store their kind.
 		return nil, xerrors.Errorf("missing body variant; status %s requires a typed body", r.Status)
 	default:
 		return nil, xerrors.Errorf("unsupported body variant %T", r.Body)
