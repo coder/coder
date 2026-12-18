@@ -4936,7 +4936,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/files": {
             "post": {
-                "description": "Uploads a file of up to 10 MiB and returns its ID, which you can attach to a chat message as a file part.\nSend the file bytes as the request body, set ` + "`" + `Content-Disposition` + "`" + ` to carry the file name, and set ` + "`" + `organization` + "`" + ` to the organization that stores the file.",
+                "description": "Uploads a file of up to 10 MiB and returns its ID and stored media type. You can attach the ID to a chat message as a file part.\nSend the file bytes as the request body, set ` + "`" + `Content-Disposition` + "`" + ` to carry the file name, and set ` + "`" + `organization` + "`" + ` to the organization that stores the file.",
                 "consumes": [
                     "image/png",
                     "image/jpeg",
@@ -36190,6 +36190,10 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "format": "uuid"
+                },
+                "media_type": {
+                    "description": "The type the file is stored with. Coder works it out from the file's\nbytes and name, so it can differ from the Content-Type of the upload.",
+                    "type": "string"
                 }
             }
         },

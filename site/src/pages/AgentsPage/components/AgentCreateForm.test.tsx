@@ -847,7 +847,7 @@ describe("AgentCreateForm prefill", () => {
 		);
 		const uploadChatFile = vi
 			.spyOn(API.experimental, "uploadChatFile")
-			.mockResolvedValue({ id: "uploaded-logs" });
+			.mockResolvedValue({ id: "uploaded-logs", media_type: "text/plain" });
 		localStorage.setItem(emptyInputStorageKey, "draft the user typed earlier");
 		localStorage.setItem(persistedAttachmentsStorageKey, userDraftAttachments);
 		const onCreateChat = vi.fn().mockResolvedValue(undefined);

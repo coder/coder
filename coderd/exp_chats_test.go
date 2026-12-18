@@ -13884,6 +13884,7 @@ widgets,3
 		uploaded, err := client.UploadChatFile(ctx, firstUser.OrganizationID, "application/octet-stream", "test.png", bytes.NewReader(data))
 		require.NoError(t, err)
 		require.NotEqual(t, uuid.Nil, uploaded.ID)
+		require.Equal(t, "image/png", uploaded.MediaType)
 
 		got, contentType, err := client.GetChatFile(ctx, uploaded.ID)
 		require.NoError(t, err)
