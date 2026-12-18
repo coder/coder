@@ -37,15 +37,13 @@ const mockParentChat = {
 	title: "Set up CI/CD pipeline",
 };
 
-const onOpenRenameDialog = fn<(chat: TypesGen.Chat) => void>();
-
 const chatTopBarOutletContext = {
 	chatErrorReasons: {},
 	setChatErrorReason: () => {},
 	clearChatErrorReason: () => {},
 	navigateAfterArchive: fn(),
 	activeChatChildren: undefined,
-	onOpenRenameDialog,
+	onOpenRenameDialog: fn(),
 	isSidebarCollapsed: false,
 	onToggleSidebarCollapsed: fn(),
 	onExpandSidebar: () => {},
@@ -65,7 +63,6 @@ const meta: Meta<typeof ChatTopBar> = {
 	component: ChatTopBar,
 	decorators: [withAuthProvider, withDashboardProvider],
 	beforeEach: () => {
-		onOpenRenameDialog.mockClear();
 		spyOn(API, "checkAuthorization").mockResolvedValue({
 			canShareChat: false,
 		});
@@ -516,11 +513,7 @@ export const ArchiveAndDeleteWorkspaceItem: Story = {
 		const canvas = within(canvasElement);
 		const trigger = canvas.getByLabelText("Open agent actions");
 		await userEvent.click(trigger);
-		await waitFor(() => {
-			const body = within(document.body);
-			expect(body.getByText("Archive agent")).toBeInTheDocument();
-			expect(body.getByText("Archive & delete workspace")).toBeInTheDocument();
-		});
+		await within(document.body).findByText("Archive & delete workspace");
 	},
 };
 

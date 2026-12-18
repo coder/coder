@@ -472,21 +472,9 @@ export const DirtyDebugLoggingToggle: Story = {
 };
 
 export const DebugLoggingForcedByDeployment: Story = {
+	parameters: pixelCapture,
 	args: {
 		debugLoggingData: { allow_users: false, forced_by_deployment: true },
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Allow users to enable chat debug logging",
-		});
-		expect(toggle).toBeDisabled();
-
-		expect(
-			canvas.getByText(
-				"Debug logging is already enabled deployment-wide, so this per-user setting has no effect right now.",
-			),
-		).toBeInTheDocument();
 	},
 };
 

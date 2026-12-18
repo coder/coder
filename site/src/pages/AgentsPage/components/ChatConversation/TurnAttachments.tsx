@@ -8,6 +8,7 @@ import {
 } from "#/components/Popover/Popover";
 import { isRasterImageMediaType } from "../../utils/chatAttachments";
 import { ImageThumbnail } from "../AttachmentPreview";
+import { AttachmentGalleryProvider } from "../attachmentGallery";
 import {
 	expiredAttachmentExplanation,
 	isTextPreviewAttachmentMediaType,
@@ -109,13 +110,15 @@ export const TurnAttachments: React.FC<TurnAttachmentsProps> = ({
 				align="start"
 				className="w-80 max-w-(--radix-popper-available-width) p-2"
 			>
-				<ul className="flex flex-col gap-2">
-					{attachments.map((attachment) => (
-						<li key={attachment.key}>
-							<MessageAttachmentCard attachment={attachment} />
-						</li>
-					))}
-				</ul>
+				<AttachmentGalleryProvider order={attachments.map(({ file }) => file)}>
+					<ul className="flex flex-col gap-2">
+						{attachments.map((attachment) => (
+							<li key={attachment.key}>
+								<MessageAttachmentCard attachment={attachment} />
+							</li>
+						))}
+					</ul>
+				</AttachmentGalleryProvider>
 				{hasExpiredAttachment && (
 					<p className="mt-2 text-xs text-content-secondary">
 						{expiredAttachmentExplanation}

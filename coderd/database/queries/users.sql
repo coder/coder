@@ -419,6 +419,29 @@ WHERE user_configs.user_id = @user_id
 	AND user_configs.key = 'preference_chat_overview_section_order'
 RETURNING value AS chat_overview_section_order;
 
+-- name: GetUserFavoriteModelIDs :one
+SELECT
+	value AS favorite_model_ids
+FROM
+	user_configs
+WHERE
+	user_id = @user_id
+	AND key = 'preference_favorite_model_ids';
+
+-- name: UpdateUserFavoriteModelIDs :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	(@user_id, 'preference_favorite_model_ids', @favorite_model_ids::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = @favorite_model_ids
+WHERE user_configs.user_id = @user_id
+	AND user_configs.key = 'preference_favorite_model_ids'
+RETURNING value AS favorite_model_ids;
+
 -- name: GetUserCollapseAssistantSteps :one
 SELECT
 	value::boolean as collapse_assistant_steps
