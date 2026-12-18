@@ -159,6 +159,12 @@ type Options struct {
 	LoginRateLimit int
 	FilesRateLimit int
 
+	// RecordAuthz wraps the default authorizer in a RecordingAuthorizer,
+	// which AssertRBAC requires. Recording keeps every authorization call
+	// with its caller frames, so only tests that inspect those calls should
+	// set it. It has no effect when Authorizer is set.
+	RecordAuthz bool
+
 	// OneTimePasscodeValidityPeriod specifies how long a one time passcode should be valid for.
 	OneTimePasscodeValidityPeriod time.Duration
 
@@ -290,14 +296,11 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	}
 
 	if options.Authorizer == nil {
-		defAuth := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
-		if _, ok := t.(*testing.T); ok {
+		options.Authorizer = rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+		if options.RecordAuthz {
 			options.Authorizer = &RecordingAuthorizer{
-				Wrapped: defAuth,
+				Wrapped: options.Authorizer,
 			}
-		} else {
-			// In benchmarks, the recording authorizer greatly skews results.
-			options.Authorizer = defAuth
 		}
 	}
 
