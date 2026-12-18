@@ -18,8 +18,8 @@ When the style guide and the [content guidelines](.style/content-guidelines.md) 
 - **DOC3:** No em-dashes, en-dashes, or ` -- ` as punctuation, in prose, code, comments, or strings.
   Use commas, parentheses, periods, or a restructured sentence, not semicolons.
 - **DOC4:** Address the reader as "you".
-  No first-person singular.
-  Reserve "we" for Coder Technologies as a company.
+  No first-person pronouns, except "Contact us" in the Premium licensing statement.
+  Write recommendations as "you should", never "we recommend".
 - **DOC5:** Active voice, present tense, contractions by default.
   Spell out negative instructions: `do not`, not `don't`.
   Keep sentences short, and keep each step to 20 words or fewer.

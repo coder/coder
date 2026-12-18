@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/entitlements"
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/runtimeconfig"
@@ -28,7 +29,7 @@ func TestEnterpriseParseGroupClaims(t *testing.T) {
 	t.Run("NoEntitlements", func(t *testing.T) {
 		t.Parallel()
 
-		s := enidpsync.NewSync(slogtest.Make(t, &slogtest.Options{}),
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			entitlements.New(),
 			idpsync.DeploymentSyncSettings{})
@@ -44,7 +45,7 @@ func TestEnterpriseParseGroupClaims(t *testing.T) {
 	t.Run("NotInAllowList", func(t *testing.T) {
 		t.Parallel()
 
-		s := enidpsync.NewSync(slogtest.Make(t, &slogtest.Options{}),
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			entitled,
 			idpsync.DeploymentSyncSettings{
@@ -72,7 +73,7 @@ func TestEnterpriseParseGroupClaims(t *testing.T) {
 	t.Run("InAllowList", func(t *testing.T) {
 		t.Parallel()
 
-		s := enidpsync.NewSync(slogtest.Make(t, &slogtest.Options{}),
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			entitled,
 			idpsync.DeploymentSyncSettings{

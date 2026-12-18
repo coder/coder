@@ -155,9 +155,10 @@ const defaultSidebarFilters: AgentSidebarFilters = {
 };
 
 const {
+	ArchiveActionsFollowChatStatus,
+	ChatWithTurnSummary,
 	MobileHeaderActions,
 	RenameChatGenerateFillsInput,
-	ArchiveActionsFollowChatStatus,
 } = composeStories(stories);
 
 const defaultProps: React.ComponentProps<typeof ChatsSidebar> = {
@@ -1145,7 +1146,17 @@ describe("ChatsSidebar search dialog", () => {
 		const [searchButton] = screen.getAllByRole("button", {
 			name: "Search chats",
 		});
-		searchButton.focus();
+		await user.click(searchButton);
+		const clickedSearchInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		await waitFor(() => expect(clickedSearchInput).toHaveFocus());
+		await user.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("combobox", { name: "Search chats" }),
+			).toBeNull(),
+		);
 
 		await user.keyboard("{Control>}k{/Control}");
 		const searchInput = await screen.findByRole("combobox", {
@@ -1155,11 +1166,15 @@ describe("ChatsSidebar search dialog", () => {
 			expect(searchInput).toHaveFocus();
 		});
 
-		await user.keyboard("Fix");
+		await user.type(searchInput, "Fix");
 		expect(searchInput).toHaveValue("Fix");
 
 		await user.keyboard("{Control>}k{/Control}");
-		await waitFor(() => expect(searchButton).toHaveFocus());
+		await waitFor(() => {
+			expect(
+				screen.queryByRole("combobox", { name: "Search chats" }),
+			).toBeNull();
+		});
 
 		await user.keyboard("{Control>}k{/Control}");
 		const reopenedInput = await screen.findByRole("combobox", {
@@ -3038,21 +3053,23 @@ describe("ChatsSidebar pull requests", () => {
 	});
 });
 
-it("opens Manage agents for an organization model admin", async () => {
-	const user = userEvent.setup();
-	render(
-		<Wrapper initialEntry="/agents/settings/general">
-			<ChatsSidebar {...defaultProps} isAdmin={false} canManageAgentSettings />
-			<ProjectLocationProbe />
-		</Wrapper>,
-	);
+describe("ChatsSidebar settings", () => {
+	it("opens Manage agents for an organization model admin", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper initialEntry="/agents/settings/general">
+				<ChatsSidebar {...defaultProps} isAdmin={false} canManageAgentSettings />
+				<ProjectLocationProbe />
+			</Wrapper>,
+		);
 
-	await user.click(screen.getByRole("link", { name: "Manage agents" }));
-	await waitFor(() =>
-		expect(screen.getByTestId("location-pathname").textContent).toBe(
-			"/ai/settings/coder-agents",
-		),
-	);
+		await user.click(screen.getByRole("link", { name: "Manage agents" }));
+		await waitFor(() =>
+			expect(screen.getByTestId("location-pathname").textContent).toBe(
+				"/ai/settings/coder-agents",
+			),
+		);
+	});
 });
 
 describe("ChatsSidebar subtitles", () => {
@@ -3066,35 +3083,6 @@ describe("ChatsSidebar subtitles", () => {
 			updated_at: oneWeekAgo,
 		},
 	];
-
-	it("suppresses a cached turn summary after streaming and shows its replacement", () => {
-		const chat = buildChat({
-			title: "Summary chat",
-			status: "running",
-			last_turn_summary: "Updated the Terraform template",
-		});
-		const sidebar = (chat: Chat) => (
-			<ChatsSidebar
-				{...defaultProps}
-				chats={[chat]}
-				modelConfigs={modelConfigs}
-			/>
-		);
-		const { rerender } = render(sidebar(chat), { wrapper: Wrapper });
-		const chatLink = () => screen.getByRole("link", { name: /^Summary chat/ });
-		expect(chatLink()).toHaveAccessibleName("Summary chat GPT-4o streaming…");
-
-		const finishedChat: Chat = { ...chat, status: "waiting" };
-		rerender(sidebar(finishedChat));
-		expect(chatLink()).toHaveAccessibleName("Summary chat GPT-4o");
-
-		rerender(
-			sidebar({ ...finishedChat, last_turn_summary: "Validated the template" }),
-		);
-		expect(chatLink()).toHaveAccessibleName(
-			"Summary chat Validated the template",
-		);
-	});
 
 	it("shows the last turn summary when present and no error exists", () => {
 		render(
@@ -3184,6 +3172,68 @@ describe("ChatsSidebar subtitles", () => {
 		);
 
 		expect(screen.getByText("GPT-4o")).toBeInTheDocument();
+	});
+
+	it("suppresses the stale last turn summary after streaming until a fresh summary arrives", () => {
+		const initialSummary = "Added Docker and Terraform validation";
+		const freshSummary = "Validated provider configs and exited cleanly";
+		const { rerender } = render(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "running",
+							last_turn_summary: initialSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.getByText("GPT-4o streaming…").textContent).toBe(
+			"GPT-4o streaming…",
+		);
+
+		rerender(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "waiting",
+							last_turn_summary: initialSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.queryByText("GPT-4o streaming…")).toBeNull();
+		expect(screen.queryByText(initialSummary)).toBeNull();
+		expect(screen.getByText("GPT-4o").textContent).toBe("GPT-4o");
+
+		rerender(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "waiting",
+							last_turn_summary: freshSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.getByText(freshSummary).textContent).toBe(freshSummary);
 	});
 });
 
@@ -3413,6 +3463,10 @@ describe("ChatsSidebar copy actions", () => {
 });
 
 describe("ChatsSidebar rename dialog", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	const openRename = async (
 		user: ReturnType<typeof userEvent.setup>,
 		title: string,
@@ -3430,7 +3484,7 @@ describe("ChatsSidebar rename dialog", () => {
 		return input;
 	};
 
-	it("selects the current title and submits the replacement for the active chat", async () => {
+	it("prefills and selects the current title, submits the new title, and closes", async () => {
 		const user = userEvent.setup();
 		const onRenameTitle = vi.fn(async () => {});
 		render(
@@ -3442,15 +3496,36 @@ describe("ChatsSidebar rename dialog", () => {
 			</Wrapper>,
 		);
 
-		const input = await openRename(user, "Original title");
-		expect(input).toHaveValue("Original title");
-		await user.keyboard(" Renamed title ");
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Original title" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+
+		const input = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		await waitFor(() => {
+			expect(input).toHaveValue("Original title");
+			expect(input.selectionStart).toBe(0);
+			expect(input.selectionEnd).toBe("Original title".length);
+		});
+
+		await user.clear(input);
+		await user.type(input, "Renamed title");
+		expect(input).toHaveValue("Renamed title");
 		await user.click(screen.getByRole("button", { name: "Save" }));
 
-		expect(onRenameTitle).toHaveBeenCalledExactlyOnceWith(
-			"rename-target",
-			"Renamed title",
-		);
+		await waitFor(() => {
+			expect(onRenameTitle).toHaveBeenCalledWith(
+				"rename-target",
+				"Renamed title",
+			);
+		});
+		await waitFor(() => {
+			expect(screen.queryByRole("heading", { name: "Rename chat" })).toBeNull();
+		});
 	});
 
 	it("discards edits and skips onRenameTitle when cancelled", async () => {

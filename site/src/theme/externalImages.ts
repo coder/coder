@@ -184,6 +184,7 @@ export const defaultParametersForBuiltinIcons = new Map<string, string>([
 	["/icon/opencode.svg", "whiteWithColor"],
 	["/icon/openrouter.svg", "monochrome"],
 	["/icon/openwebui.svg", "monochrome"],
+	["/icon/rc-pade.svg", "monochrome"],
 	["/icon/roo-code.svg", "whiteWithColor"],
 	["/icon/rust.svg", "monochrome"],
 	["/icon/tasks.svg", "monochrome"],
