@@ -65,6 +65,11 @@ const ownerInitials = (name: string) =>
 		.map((word) => Array.from(word)[0])
 		.join("");
 
+const automationTimeZone = (automation: ChatAutomation) =>
+	automation.kind === "mcp_event"
+		? dayjs.tz.guess()
+		: automation.schedule_time_zone || "UTC";
+
 const scheduleLabel = (automation: ChatAutomation) => {
 	if (automation.kind === "mcp_event") {
 		return "MCP event";
@@ -74,7 +79,7 @@ const scheduleLabel = (automation: ChatAutomation) => {
 	}
 
 	const schedule = autostartDisplay(automation.schedule_cron).trim();
-	return `${schedule} ${automation.schedule_time_zone || "UTC"}`;
+	return `${schedule} ${automationTimeZone(automation)}`;
 };
 
 const runOutcomes = {
@@ -386,7 +391,7 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 	const organizationName =
 		organization?.display_name || organization?.name || "Unknown";
 	const lastRun = automation.last_run;
-	const timeProps = { timeZone: automation.schedule_time_zone || "UTC", now };
+	const timeProps = { timeZone: automationTimeZone(automation), now };
 
 	return (
 		<TableRow ref={onRemovalWhileFocused(onFocusLost)}>

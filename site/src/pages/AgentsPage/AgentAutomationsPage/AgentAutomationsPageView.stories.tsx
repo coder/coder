@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import dayjs from "dayjs";
 import { fn, screen, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
+import { chatAutomationPermissionKey } from "#/api/queries/chatAutomations";
 import type {
 	ChatAutomation,
 	ChatAutomationRunResult,
@@ -130,15 +132,12 @@ const meta = {
 		automations: [MockChatAutomation, MockNewChatAutomation, MockSkippedEvent],
 		organizations: [MockDefaultOrganization],
 		permissions: {
-			[`${MockChatAutomation.id}:run`]: true,
-			[`${MockChatAutomation.id}:update`]: true,
-			[`${MockChatAutomation.id}:delete`]: true,
-			[`${MockNewChatAutomation.id}:run`]: false,
-			[`${MockNewChatAutomation.id}:update`]: true,
-			[`${MockNewChatAutomation.id}:delete`]: true,
-			[`${MockEventChatAutomation.id}:run`]: true,
-			[`${MockEventChatAutomation.id}:update`]: true,
-			[`${MockEventChatAutomation.id}:delete`]: true,
+			[chatAutomationPermissionKey(MockChatAutomation, "run")]: true,
+			[chatAutomationPermissionKey(MockChatAutomation, "update")]: true,
+			[chatAutomationPermissionKey(MockChatAutomation, "delete")]: true,
+			[chatAutomationPermissionKey(MockNewChatAutomation, "run")]: false,
+			[chatAutomationPermissionKey(MockNewChatAutomation, "update")]: true,
+			[chatAutomationPermissionKey(MockNewChatAutomation, "delete")]: true,
 		},
 		isCheckingPermissions: false,
 		permissionsError: undefined,
@@ -176,10 +175,12 @@ export const Schedules: Story = {
 		],
 		permissions: {
 			...meta.args.permissions,
-			[`${MockNightlyAutomation.id}:update`]: true,
-			[`${MockNightlyAutomation.id}:delete`]: true,
-			[`${MockWeeklyAutomation.id}:update`]: true,
-			[`${MockWeeklyAutomation.id}:delete`]: true,
+			[chatAutomationPermissionKey(MockWeeklyAutomation, "run")]: false,
+			[chatAutomationPermissionKey(MockWeeklyAutomation, "update")]: true,
+			[chatAutomationPermissionKey(MockWeeklyAutomation, "delete")]: true,
+			[chatAutomationPermissionKey(MockReleaseNotesAutomation, "run")]: false,
+			[chatAutomationPermissionKey(MockReleaseNotesAutomation, "update")]: true,
+			[chatAutomationPermissionKey(MockReleaseNotesAutomation, "delete")]: true,
 		},
 	},
 };
@@ -223,12 +224,36 @@ export const EventActionsMenuOpen: Story = {
 
 export const ReadOnlyActionsMenuOpen: Story = {
 	...ActionsMenuOpen,
-	args: { permissions: {} },
+	args: {
+		permissions: Object.fromEntries(
+			Object.keys(meta.args.permissions).map((key) => [key, false]),
+		),
+	},
 };
 
 export const CheckingPermissions: Story = {
 	...ActionsMenuOpen,
 	args: { permissions: undefined, isCheckingPermissions: true },
+};
+
+export const CheckingNewPermissions: Story = {
+	args: {
+		permissions: {
+			[chatAutomationPermissionKey(MockChatAutomation, "run")]: true,
+			[chatAutomationPermissionKey(MockChatAutomation, "update")]: true,
+			[chatAutomationPermissionKey(MockChatAutomation, "delete")]: true,
+		},
+		isCheckingPermissions: true,
+	},
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", {
+				name: `More actions for ${MockNewChatAutomation.name}`,
+			})
+			.focus();
+		await userEvent.keyboard("{ArrowDown}");
+		await screen.findByRole("menuitem", { name: "Run now" });
+	},
 };
 
 export const PermissionsError: Story = {
@@ -409,6 +434,57 @@ export const MultipleOrganizations: Story = {
 			MockChatAutomation,
 			MockSecondOrganizationAutomation,
 			MockUnavailableTargetAutomation,
+		],
+		permissions: {
+			...meta.args.permissions,
+			[chatAutomationPermissionKey(MockSecondOrganizationAutomation, "run")]:
+				false,
+			[chatAutomationPermissionKey(MockSecondOrganizationAutomation, "update")]:
+				true,
+			[chatAutomationPermissionKey(MockSecondOrganizationAutomation, "delete")]:
+				true,
+			[chatAutomationPermissionKey(MockUnavailableTargetAutomation, "run")]:
+				true,
+			[chatAutomationPermissionKey(MockUnavailableTargetAutomation, "update")]:
+				true,
+			[chatAutomationPermissionKey(MockUnavailableTargetAutomation, "delete")]:
+				true,
+		},
+	},
+};
+
+const MockLocalEventAutomation: ChatAutomation = {
+	...MockSkippedEvent,
+	last_run: {
+		at: "2026-12-17T01:00:00Z",
+		outcome: "accepted",
+		reason: "",
+		chat_id: null,
+		unaccepted_count: 0,
+	},
+};
+const MockNewEventAutomation: ChatAutomation = {
+	...MockEventChatAutomation,
+	id: "new-event",
+	name: "New event automation",
+	created_at: "2026-12-16T23:30:00Z",
+};
+const MockZonedScheduleAutomation: ChatAutomation = {
+	...MockChatAutomation,
+	schedule_time_zone: "Asia/Tokyo",
+	last_run: MockLocalEventAutomation.last_run,
+};
+
+export const LocalEventTimes: Story = {
+	beforeEach: () => {
+		spyOn(dayjs.tz, "guess").mockReturnValue("America/Los_Angeles");
+	},
+	args: {
+		now: Date.parse("2026-12-17T02:00:00Z"),
+		automations: [
+			MockLocalEventAutomation,
+			MockNewEventAutomation,
+			MockZonedScheduleAutomation,
 		],
 	},
 };

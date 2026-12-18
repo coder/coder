@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { chatAutomationPermissionKey } from "#/api/queries/chatAutomations";
 import type { ChatAutomation } from "#/api/typesGenerated";
 import { TooltipProvider } from "#/components/Tooltip/Tooltip";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
@@ -39,7 +40,7 @@ const renderView = (
 						permissions={Object.fromEntries(
 							automations.flatMap((automation) =>
 								(["run", "update", "delete"] as const).map((action) => [
-									`${automation.id}:${action}`,
+									chatAutomationPermissionKey(automation, action),
 									true,
 								]),
 							),

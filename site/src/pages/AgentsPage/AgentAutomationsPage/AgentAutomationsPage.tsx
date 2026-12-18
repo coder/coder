@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "react-query";
-import { Navigate } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import {
 	chatAutomationPermissions,
@@ -18,6 +18,7 @@ import { useDialogFocusReturn } from "../components/useDialogFocusReturn";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
 const AgentAutomationsPage: React.FC = () => {
+	const { search } = useLocation();
 	const { organizations, experiments } = useDashboard();
 	const enabled = experiments.includes("chat-automations");
 	const now = useTime(() => Date.now(), { interval: 60_000 });
@@ -41,6 +42,12 @@ const AgentAutomationsPage: React.FC = () => {
 		open: boolean;
 		deleted: boolean;
 	}>({ automation: null, open: false, deleted: false });
+
+	// Mobile navigation removes the focused menu item. Focus the destination
+	// section so keyboard users do not fall back to the page body.
+	useEffect(() => {
+		focusFallbackRef.current?.focus();
+	}, []);
 
 	if (!enabled) {
 		return <Navigate to="/agents" replace />;
@@ -75,7 +82,13 @@ const AgentAutomationsPage: React.FC = () => {
 
 	return (
 		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
-			<AgentPageHeader />
+			<AgentPageHeader
+				mobileBack={{
+					to: { pathname: "/agents", search },
+					label: "Back",
+					alignWithChatTopBar: true,
+				}}
+			/>
 			<div className="p-4 pt-8">
 				<section
 					ref={focusFallbackRef}

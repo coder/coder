@@ -12,6 +12,7 @@ import { Link } from "react-router";
 import { getErrorMessage, isApiError } from "#/api/errors";
 import {
 	chatAutomationKey,
+	chatAutomationPermissionKey,
 	runChatAutomation,
 	updateChatAutomation,
 } from "#/api/queries/chatAutomations";
@@ -47,11 +48,11 @@ type AutomationActionsProps = {
 };
 
 const getActionDisabledReason = (
-	permissions: AuthorizationResponse | undefined,
+	hasPermissions: boolean,
 	isCheckingPermissions: boolean,
 	isPending: boolean,
 ) => {
-	if (!permissions) {
+	if (!hasPermissions) {
 		return isCheckingPermissions
 			? "Checking permissions…"
 			: "Permissions unavailable.";
@@ -140,20 +141,24 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 	const checked = updateMutation.isPending
 		? updateMutation.variables
 		: automation.enabled;
+	const canRun = permissions?.[chatAutomationPermissionKey(automation, "run")];
+	const canUpdate =
+		permissions?.[chatAutomationPermissionKey(automation, "update")];
+	const canDelete =
+		permissions?.[chatAutomationPermissionKey(automation, "delete")];
+	const hasPermissions = [canRun, canUpdate, canDelete].every(
+		(permission) => permission !== undefined,
+	);
 	const unavailableReason = getActionDisabledReason(
-		permissions,
+		hasPermissions,
 		isCheckingPermissions,
 		isPending,
 	);
 	const runDisabledReason =
-		unavailableReason ||
-		getRunDisabledReason(
-			automation,
-			Boolean(permissions?.[`${automation.id}:run`]),
-		);
+		unavailableReason || getRunDisabledReason(automation, Boolean(canRun));
 	const updateDisabledReason =
 		unavailableReason ||
-		(!permissions?.[`${automation.id}:update`]
+		(!canUpdate
 			? "You do not have permission to update this automation."
 			: undefined);
 
@@ -251,7 +256,7 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 							label="Delete…"
 							disabledReason={
 								unavailableReason ||
-								(!permissions?.[`${automation.id}:delete`]
+								(!canDelete
 									? "You do not have permission to delete this automation."
 									: undefined)
 							}

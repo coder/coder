@@ -1,4 +1,9 @@
-import { mutationOptions, type QueryClient, queryOptions } from "react-query";
+import {
+	keepPreviousData,
+	mutationOptions,
+	type QueryClient,
+	queryOptions,
+} from "react-query";
 import { API } from "#/api/api";
 import type {
 	AuthorizationRequest,
@@ -19,13 +24,19 @@ export const chatAutomationsKey = (organizationId: string) =>
 export const chatAutomationKey = (organizationId: string, id: string) =>
 	[...chatAutomationsKey(organizationId), id] as const;
 
+/** Identifies an action check shared by automations with the same owner and organization. */
+export const chatAutomationPermissionKey = (
+	automation: Pick<ChatAutomation, "owner_id" | "organization_id">,
+	action: "run" | "update" | "delete",
+) => `${automation.owner_id}:${automation.organization_id}:${action}`;
+
 const chatAutomationAuthorizationRequest = (
 	automations: readonly ChatAutomation[],
 ): AuthorizationRequest => {
 	const checks: AuthorizationRequest["checks"] = {};
 	for (const automation of automations) {
 		for (const action of ["run", "update", "delete"] as const) {
-			checks[`${automation.id}:${action}`] = {
+			checks[chatAutomationPermissionKey(automation, action)] = {
 				action,
 				object: {
 					resource_type: "chat_automation",
@@ -46,7 +57,11 @@ export const chatAutomationPermissionsKey = (
 /** Checks actions against each automation's owner and organization. */
 export const chatAutomationPermissions = (
 	automations: readonly ChatAutomation[],
-) => checkAuthorization(chatAutomationAuthorizationRequest(automations));
+) =>
+	queryOptions({
+		...checkAuthorization(chatAutomationAuthorizationRequest(automations)),
+		placeholderData: keepPreviousData,
+	});
 
 /** Lists the automations the caller can read in an organization. */
 export const chatAutomations = (organizationId: string) =>
