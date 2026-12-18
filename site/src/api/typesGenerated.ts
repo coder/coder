@@ -469,8 +469,8 @@ export interface AIModel {
 	 */
 	readonly org_price_id: string | null;
 	/**
-	 * OrgPrice is the organization's price. When every price is nil, the
-	 * site-wide price applies.
+	 * OrgPrice is the organization's latest recorded price. Read PriceSource
+	 * to tell whether it applies.
 	 */
 	readonly org_price: AIModelTokenPrices;
 	/**
@@ -482,8 +482,8 @@ export interface AIModel {
 	readonly price_source: AIModelEffectivePriceSource;
 	/**
 	 * SiteWidePrice is the site-wide price for the provider's type, preferring
-	 * a custom price over the price book. It applies when the organization sets
-	 * no price, and it is nil when there is none.
+	 * a custom price over the price book. It is nil when there is none. Read
+	 * PriceSource to tell whether it applies.
 	 */
 	readonly site_wide_price: AIModelTokenPrices | null;
 	/**
