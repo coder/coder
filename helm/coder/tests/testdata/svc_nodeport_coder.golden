@@ -95,6 +95,11 @@ spec:
       targetPort: "http"
       protocol: TCP
       nodePort: 30080
+    - name: "https"
+      port: 443
+      targetPort: "https"
+      protocol: TCP
+      nodePort: 30043
   selector:
     app.kubernetes.io/name: coder
     app.kubernetes.io/instance: release-name
@@ -156,7 +161,7 @@ spec:
         - name: CODER_PPROF_ADDRESS
           value: 0.0.0.0:6060
         - name: CODER_ACCESS_URL
-          value: http://coder.coder.svc.cluster.local
+          value: https://coder.coder.svc.cluster.local
         - name: KUBE_POD_IP
           valueFrom:
             fieldRef:
@@ -167,6 +172,14 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
+        - name: CODER_TLS_ENABLE
+          value: "true"
+        - name: CODER_TLS_ADDRESS
+          value: 0.0.0.0:8443
+        - name: CODER_TLS_CERT_FILE
+          value: /etc/ssl/certs/coder/coder-tls/tls.crt
+        - name: CODER_TLS_KEY_FILE
+          value: /etc/ssl/certs/coder/coder-tls/tls.key
         image: ghcr.io/coder/coder:latest
         imagePullPolicy: IfNotPresent
         lifecycle: {}
@@ -174,6 +187,9 @@ spec:
         ports:
         - containerPort: 8080
           name: http
+          protocol: TCP
+        - containerPort: 8443
+          name: https
           protocol: TCP
         readinessProbe:
           httpGet:
@@ -196,8 +212,14 @@ spec:
           runAsUser: 1000
           seccompProfile:
             type: RuntimeDefault
-        volumeMounts: []
+        volumeMounts:
+        - mountPath: /etc/ssl/certs/coder/coder-tls
+          name: tls-coder-tls
+          readOnly: true
       restartPolicy: Always
       serviceAccountName: coder
       terminationGracePeriodSeconds: 60
-      volumes: []
+      volumes:
+      - name: tls-coder-tls
+        secret:
+          secretName: coder-tls

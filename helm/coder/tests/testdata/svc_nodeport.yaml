@@ -6,3 +6,6 @@ coder:
     type: NodePort
     httpNodePort: 30080
     httpsNodePort: 30043
+  tls:
+    secretNames:
+      - coder-tls
