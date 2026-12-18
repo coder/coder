@@ -121,6 +121,7 @@ cd "$temp_dir"
 export DOCKER_BUILDKIT=1
 
 base_image="$DEFAULT_BASE"
+pull=()
 if [[ "$build_base" != "" ]]; then
 	log "--- Building base Docker image for $arch ($build_base)"
 	docker build \
@@ -132,12 +133,14 @@ if [[ "$build_base" != "" ]]; then
 
 	base_image="$build_base"
 else
-	docker pull --platform "$arch" "$base_image" 1>&2
+	# Resolve the base per build instead of racing to pull different platforms
+	# into the same local tag when building architectures in parallel.
+	pull=(--pull)
 fi
 
 log "--- Building Docker image for $arch ($image_tag)"
 
-docker build \
+docker build "${pull[@]}" \
 	--platform "$arch" \
 	--build-arg "BASE_IMAGE=$base_image" \
 	--build-arg "CODER_VERSION=$version" \

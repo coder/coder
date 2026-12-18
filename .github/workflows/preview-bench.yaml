@@ -1,0 +1,48 @@
+name: Preview build timing
+on:
+  push:
+    branches: [perf/preview-bench]
+permissions:
+  contents: read
+jobs:
+  time:
+    strategy:
+      fail-fast: false
+      matrix:
+        cores: [8, 16, 32]
+    runs-on: depot-ubuntu-22.04-${{ matrix.cores }}
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: coder/setup-apple-signing-action/rcodesign@7901d28b3975e01adede2dd2044dde8280ce605a
+      - uses: ./.github/actions/build-coder
+        with:
+          sign: "false"
+          extra-tools: "cosign syft"
+          react-profiling: "true"
+          targets: >-
+            build/coder_@VERSION@_linux_amd64
+            build/coder_@VERSION@_linux_arm64
+            build/coder_@VERSION@_linux_armv7
+            build/coder_@VERSION@_windows_amd64.zip
+            build/coder_@VERSION@_linux_amd64.tar.gz
+            build/coder_@VERSION@_linux_arm64.tar.gz
+            build/coder_@VERSION@_linux_armv7.tar.gz
+            build/coder_@VERSION@_linux_amd64.deb
+            build/coder_@VERSION@_linux_arm64.deb
+            build/coder_@VERSION@_linux_armv7.deb
+      - name: Build images without publishing
+        env:
+          DOCKER_IMAGE_NO_PREREQUISITES: "true"
+        run: |
+          version="$(./scripts/version.sh)"
+          make -j3 build/coder_"$version"_linux_{amd64,arm64,armv7}.tag
+          for arch in amd64 arm64 armv7; do
+            docker inspect --format '{{.Architecture}}' "$(cat "build/coder_${version}_linux_${arch}.tag")"
+          done
