@@ -90,9 +90,7 @@ const AgentAutomationsPageContent: React.FC = () => {
 						permissions={permissions}
 						isCheckingPermissions={
 							permissionsQuery.isFetching &&
-							(permissionsQuery.isError ||
-								permissionsQuery.isPlaceholderData ||
-								permissionsQuery.data === undefined)
+							(permissionsQuery.isPlaceholderData || permissions === undefined)
 						}
 						permissionsError={permissionsQuery.error}
 						onRetryPermissions={() => {
