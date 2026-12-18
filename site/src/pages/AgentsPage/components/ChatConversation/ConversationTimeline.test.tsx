@@ -1389,6 +1389,43 @@ describe("ConversationTimeline in a MessageScroller", () => {
 });
 
 describe("ConversationTimeline lightboxes", () => {
+	it("keeps the image open while navigating to remote text and lets Escape cancel navigation", async () => {
+		const user = userEvent.setup();
+		const response = createDeferred<undefined>();
+		server.use(
+			http.get("/api/v2/chats/files/notes", async () => {
+				await response.promise;
+				return HttpResponse.text("Release notes");
+			}),
+		);
+		renderTimeline({
+			messages: [
+				{
+					...MockWorkingMessages[0],
+					content: [
+						{ type: "file", media_type: "image/png", file_id: "photo" },
+						{
+							type: "file",
+							media_type: "text/plain",
+							file_id: "notes",
+							name: "notes.txt",
+						},
+					],
+				},
+			],
+		});
+		const image = screen.getByRole("button", { name: "View Attached image" });
+		await user.click(image);
+		await user.keyboard("{ArrowRight}");
+		const loading = await screen.findByText("Loading attachment preview…");
+		expect(screen.getByRole("dialog", { name: "Image preview" })).toHaveFocus();
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(loading).not.toBeInTheDocument());
+		response.resolve(undefined);
+		await waitFor(() => expect(image).toHaveFocus());
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
 	it("keeps the open lightbox and its focus return when a text attachment preview loads after it opened", async () => {
 		const user = userEvent.setup();
 		const notesResponse = createDeferred<undefined>();

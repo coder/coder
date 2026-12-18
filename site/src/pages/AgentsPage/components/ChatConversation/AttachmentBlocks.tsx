@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -25,9 +26,13 @@ import {
 	decodeInlineTextAttachment,
 	fetchTextAttachmentContent,
 	formatTextAttachmentPreview,
+	getTextAttachmentErrorMessage,
 } from "../../utils/fetchTextAttachment";
 import { ImageThumbnail } from "../AgentChatInput";
-import { useAttachmentGalleryItems } from "../attachmentGallery";
+import {
+	type AttachmentPreviewAction,
+	useAttachmentGalleryItems,
+} from "../attachmentGallery";
 import {
 	type AttachmentDownload,
 	AttachmentDownloadLink,
@@ -315,15 +320,12 @@ const InlineTextAttachmentButton: React.FC<{
 	block: FileAttachmentBlock;
 	content: string;
 	fileName: string;
-	onPreview: (trigger: HTMLButtonElement) => void | Promise<void>;
+	onPreview: AttachmentPreviewAction;
 	isPlaceholder: boolean;
 	icon?: React.ReactNode;
 }> = ({ block, content, fileName, onPreview, isPlaceholder, icon }) => {
 	const { previewButtonProps } = useAttachmentGalleryItems();
-	const { ref, onClick } = previewButtonProps(
-		block,
-		(trigger) => void onPreview(trigger),
-	);
+	const { ref, onClick } = previewButtonProps(block, onPreview);
 	return (
 		<button
 			type="button"
@@ -403,6 +405,42 @@ const RemoteTextAttachmentButton: React.FC<{
 		);
 	}
 
+	const loadContent = async (navigation?: AbortSignal) => {
+		if (content !== null) return content;
+		if (isLoading && !navigation) return;
+
+		const controller = request.start(navigation);
+		setIsLoading(true);
+		let result: Awaited<ReturnType<typeof fetchTextAttachmentContent>>;
+		try {
+			result = await fetchTextAttachmentContent(fileId, controller.signal);
+		} catch (error) {
+			if (!isAbortError(error)) {
+				result = attachmentFailureFromError(error);
+			} else {
+				if (request.clear(controller)) setIsLoading(false);
+				return;
+			}
+		}
+		if (!request.clear(controller)) return;
+		setIsLoading(false);
+		if (controller.signal.aborted) return;
+		if (result.kind === "loaded") {
+			setContent(result.content);
+			return result.content;
+		}
+		if (result.kind === "expired") {
+			markExpired(fileId);
+			setFailureState(result);
+			if (navigation) toast.error(fileAttachmentFailureLabels.expired);
+		} else if (navigation) {
+			const message = getTextAttachmentErrorMessage(result);
+			if (message) toast.error(message);
+		} else {
+			setFailureState(result);
+		}
+	};
+
 	const button = (
 		<InlineTextAttachmentButton
 			block={block}
@@ -418,50 +456,13 @@ const RemoteTextAttachmentButton: React.FC<{
 				) : undefined
 			}
 			isPlaceholder={content === null}
-			onPreview={async (trigger) => {
-				if (isLoading) {
-					return;
-				}
-				if (content !== null) {
-					void onPreview({ content, fileName, mediaType }, trigger);
-					return;
-				}
-
-				const controller = request.start();
-				setIsLoading(true);
-
-				let result: Awaited<ReturnType<typeof fetchTextAttachmentContent>>;
-				try {
-					result = await fetchTextAttachmentContent(fileId, controller.signal);
-				} catch (error) {
-					if (!request.clear(controller)) {
-						return;
-					}
-					setIsLoading(false);
-					if (isAbortError(error)) {
-						return;
-					}
-					console.warn("Failed to load text attachment:", error);
-					setFailureState(attachmentFailureFromError(error));
-					return;
-				}
-
-				if (!request.clear(controller)) {
-					return;
-				}
-				setIsLoading(false);
-				if (result.kind !== "loaded") {
-					if (result.kind === "expired") {
-						markExpired(fileId);
-					}
-					setFailureState(result);
-					return;
-				}
-				setContent(result.content);
-				void onPreview(
-					{ content: result.content, fileName, mediaType },
-					trigger,
-				);
+			onPreview={{
+				prepare: async (navigation) => {
+					const text = await loadContent(navigation);
+					if (text === undefined) return;
+					return (trigger) =>
+						onPreview({ content: text, fileName, mediaType }, trigger);
+				},
 			}}
 		/>
 	);

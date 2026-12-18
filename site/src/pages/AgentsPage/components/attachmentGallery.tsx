@@ -3,10 +3,18 @@ import { returnFocusTo } from "./useDialogFocusReturn";
 
 type OpenPreview = (trigger: HTMLButtonElement) => void;
 
+// Remote text may not be ready when the user presses an arrow. Only
+// replace the current dialog once the destination can actually open.
+export type AttachmentPreviewAction =
+	| OpenPreview
+	| {
+			prepare: (signal?: AbortSignal) => Promise<OpenPreview | undefined>;
+	  };
+
 type GalleryItem = {
 	/** Where the attachment sits in its list. */
 	position: number;
-	open: OpenPreview;
+	action: AttachmentPreviewAction;
 };
 
 const scrollsHorizontally = (element: Element) => {
@@ -50,6 +58,10 @@ const isDialogKeyTarget = (event: React.KeyboardEvent<HTMLDivElement>) => {
 const createAttachmentGallery = () => {
 	const items = new Map<HTMLButtonElement, GalleryItem>();
 
+	let pending:
+		| { target: HTMLButtonElement; controller: AbortController }
+		| undefined;
+
 	const neighbor = (trigger: HTMLButtonElement, step: -1 | 1) => {
 		const sorted = [...items].sort(([, a], [, b]) => a.position - b.position);
 		const index = sorted.findIndex(([button]) => button === trigger);
@@ -67,11 +79,15 @@ const createAttachmentGallery = () => {
 		},
 		/**
 		 * Props for the preview dialog that `trigger` opened. Closing returns
-		 * focus to `trigger`, and the left and right arrow keys close the
-		 * dialog and open the previous or next attachment's preview.
+		 * focus to `trigger`. Arrow navigation keeps the dialog open until
+		 * the next preview is ready, or the user cancels by closing it.
 		 */
 		dialogProps: (trigger: HTMLButtonElement, onClose: () => void) => ({
-			onClose,
+			onClose: () => {
+				pending?.controller.abort();
+				pending = undefined;
+				onClose();
+			},
 			onCloseAutoFocus: (event: Event) => {
 				// Radix restores focus asynchronously, by which time the next
 				// preview may have taken it.
@@ -79,13 +95,31 @@ const createAttachmentGallery = () => {
 					returnFocusTo(trigger)(event);
 				}
 			},
-			onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+			onKeyDown: async (event: React.KeyboardEvent<HTMLDivElement>) => {
 				if (!isPlainArrowKey(event) || !isDialogKeyTarget(event)) return;
 				const next = neighbor(trigger, event.key === "ArrowLeft" ? -1 : 1);
 				if (!next) return;
-				const [nextTrigger, { open }] = next;
+				const [nextTrigger, { action }] = next;
 				event.preventDefault();
 				event.stopPropagation();
+				if (pending?.target === nextTrigger) return;
+				pending?.controller.abort();
+				pending = undefined;
+				if (typeof action === "function") {
+					onClose();
+					action(nextTrigger);
+					return;
+				}
+				const controller = new AbortController();
+				pending = { target: nextTrigger, controller };
+				let open: OpenPreview | undefined;
+				try {
+					open = await action.prepare(controller.signal);
+				} finally {
+					if (pending?.controller === controller) pending = undefined;
+				}
+				if (controller.signal.aborted) return;
+				if (!open || !items.has(trigger) || !items.has(nextTrigger)) return;
 				onClose();
 				open(nextTrigger);
 			},
@@ -148,17 +182,21 @@ export const useAttachmentGalleryItems = () => {
 	return {
 		dialogProps: gallery.dialogProps,
 		/**
-		 * Props for the button that previews `file` by calling `open`. The
+		 * Props for the button that previews `file`. The
 		 * file takes part in arrow key navigation while the button is mounted.
 		 */
-		previewButtonProps: (file: object, open: OpenPreview) => ({
+		previewButtonProps: (file: object, action: AttachmentPreviewAction) => ({
 			ref: (trigger: HTMLButtonElement | null) => {
 				const position = order.indexOf(file);
 				if (!trigger || position < 0) return;
-				return gallery.register(trigger, { position, open });
+				return gallery.register(trigger, { position, action });
 			},
-			onClick: (event: React.MouseEvent<HTMLButtonElement>) =>
-				open(event.currentTarget),
+			onClick: async (event: React.MouseEvent<HTMLButtonElement>) => {
+				const trigger = event.currentTarget;
+				const open =
+					typeof action === "function" ? action : await action.prepare();
+				open?.(trigger);
+			},
 		}),
 	};
 };

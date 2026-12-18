@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, spyOn, userEvent, within } from "storybook/test";
 import { createMockFile } from "#/testHelpers/files";
 import { AttachmentPreview, type UploadState } from "./AttachmentPreview";
 
@@ -180,6 +180,25 @@ export const NonImageFile: Story = {
 			]),
 		};
 	})(),
+};
+
+export const ExpiredTextAttachment: Story = {
+	args: NonImageFile.args,
+	beforeEach: () => {
+		const fetch = globalThis.fetch;
+		spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+			input === "/api/v2/chats/files/file-txt"
+				? Promise.resolve(new Response(null, { status: 404 }))
+				: fetch(input, init),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "View readme.txt" }),
+		);
+		await canvas.findByText("Expired");
+	},
 };
 
 export const TextAttachment: Story = {
