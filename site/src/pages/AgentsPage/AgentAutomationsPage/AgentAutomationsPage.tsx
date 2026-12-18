@@ -15,21 +15,32 @@ import { DeleteAutomationDialog } from "../components/DeleteAutomationDialog";
 import { useDialogFocusReturn } from "../components/useDialogFocusReturn";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
+const FIFTEEN_MINUTES = 15 * 60_000;
+
 const AgentAutomationsPage: React.FC = () => {
+	const { experiments } = useDashboard();
+	if (!experiments.includes("chat-automations")) {
+		return <Navigate to="/agents" replace />;
+	}
+	return <AgentAutomationsPageContent />;
+};
+
+const AgentAutomationsPageContent: React.FC = () => {
 	const { search } = useLocation();
-	const { organizations, experiments } = useDashboard();
-	const enabled = experiments.includes("chat-automations");
-	const now = useTime(() => Date.now(), { interval: 60_000 });
+	const { organizations } = useDashboard();
+	const now = useTime(
+		() => Math.floor(Date.now() / FIFTEEN_MINUTES) * FIFTEEN_MINUTES,
+		{ interval: 60_000 },
+	);
 	const automationQueries = useQueries({
-		queries: organizations.map((organization) => ({
-			...chatAutomations(organization.id),
-			enabled,
-		})),
+		queries: organizations.map((organization) =>
+			chatAutomations(organization.id),
+		),
 	});
 	const automations = automationQueries.flatMap((query) => query.data ?? []);
 	const permissionsQuery = useQuery({
 		...chatAutomationPermissions(automations),
-		enabled: enabled && automations.length > 0,
+		enabled: automations.length > 0,
 	});
 	const permissions = permissionsQuery.isError
 		? undefined
@@ -47,10 +58,6 @@ const AgentAutomationsPage: React.FC = () => {
 	useEffect(() => {
 		focusFallbackRef.current?.focus();
 	}, []);
-
-	if (!enabled) {
-		return <Navigate to="/agents" replace />;
-	}
 
 	const loadErrors = organizations.flatMap((organization, index) => {
 		const query = automationQueries[index];
@@ -81,13 +88,20 @@ const AgentAutomationsPage: React.FC = () => {
 						automations={automations}
 						organizations={organizations}
 						permissions={permissions}
-						isCheckingPermissions={permissionsQuery.isFetching}
+						isCheckingPermissions={
+							permissionsQuery.isFetching &&
+							(permissionsQuery.isPlaceholderData || permissions === undefined)
+						}
 						permissionsError={permissionsQuery.error}
-						onRetryPermissions={() => void permissionsQuery.refetch()}
+						onRetryPermissions={() => {
+							focusFallbackRef.current?.focus();
+							void permissionsQuery.refetch();
+						}}
 						onFocusLost={() => focusFallbackRef.current?.focus()}
 						isLoading={automationQueries.some((query) => query.isLoading)}
 						loadErrors={loadErrors}
 						onRetry={(organizationId) => {
+							focusFallbackRef.current?.focus();
 							const index = organizations.findIndex(
 								(organization) => organization.id === organizationId,
 							);
