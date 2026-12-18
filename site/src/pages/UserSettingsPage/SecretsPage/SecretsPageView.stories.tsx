@@ -214,8 +214,6 @@ export const AddDialogDuplicateEnvValidationError: Story = {
 	},
 };
 
-const pixelCapture = { pixel: { exclude: false } };
-
 export const EditDialogOpened: Story = {
 	parameters: pixelCapture,
 	play: async ({ canvasElement }) => {
