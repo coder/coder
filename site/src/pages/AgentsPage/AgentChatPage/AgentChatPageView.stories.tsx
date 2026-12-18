@@ -20,8 +20,6 @@ import {
 import { preferenceSettingsKey } from "#/api/queries/users";
 import { workspacesKey } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
-import type { ChatMessagePart } from "#/api/typesGenerated";
-import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
 import { AGENT_BROWSER_APP_SLUG } from "#/modules/apps/apps";
 import {
 	MockChat,
@@ -49,14 +47,19 @@ import {
 	withWebSocket,
 } from "#/testHelpers/storybook";
 import { MessageScroller } from "#/vendor/message-scroller";
-import type { ChatDetailError } from "../components/ChatConversation/chatError";
 import { createChatStore } from "../components/ChatConversation/chatStore";
 import {
+	agentChatViewFixtureID as AGENT_ID,
+	buildAgentChatViewChat,
+	buildAgentChatViewProps,
+	buildGitWatcher,
 	buildLongConversation,
+	buildStoreWithMessages,
+	defaultModelID,
+	MockDefaultModelOptions,
 	MockPendingToolMessage,
 	MockWorkingMessages,
 } from "../components/ChatConversation/storyFixtures";
-import type { EditingTarget } from "../components/ChatConversation/types";
 import { LEFT_SIDEBAR_DEFAULT_WIDTH } from "../components/ChatsSidebar/sidebarWidth";
 import { chatFullWidthStorageKey } from "../hooks/useChatFullWidth";
 import { collapsedSectionsStorageKey } from "../utils/overviewCardStorage";
@@ -72,57 +75,14 @@ import {
 // ---------------------------------------------------------------------------
 // Shared constants & helpers
 // ---------------------------------------------------------------------------
-const AGENT_ID = "agent-detail-view-1";
-
-const defaultModelID = "model-config-1";
-
-const defaultModelOptions: ModelSelectorOption[] = [
-	{
-		id: defaultModelID,
-		provider: "openai",
-		model: "gpt-4o",
-		displayName: "GPT-4o",
-	},
-];
-
 const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-const buildChat = (overrides: Partial<TypesGen.Chat> = {}): TypesGen.Chat => ({
-	...MockChat,
-	id: AGENT_ID,
-	title: "Help me refactor",
-	last_model_config_id: defaultModelID,
-	created_at: oneWeekAgo,
-	updated_at: oneWeekAgo,
-	...overrides,
-});
-
-const buildEditing = (
-	overrides: Partial<
-		React.ComponentProps<typeof AgentChatPageView>["editing"]
-	> = {},
-) => ({
-	chatInputRef: { current: null },
-	editorInitialValue: "",
-	initialEditorState: undefined,
-	remountKey: 0,
-	editingTarget: null as EditingTarget | null,
-	editingFileBlocks: [] as readonly ChatMessagePart[],
-	handleBeginHistoryEdit: fn(),
-	handleCancelEdit: fn(),
-	handleSendFromInput: fn(),
-	handleContentChange: fn(),
-	...overrides,
-});
-
-const buildGitWatcher = (): React.ComponentProps<
-	typeof AgentChatPageView
->["gitWatcher"] => ({
-	repositories: new Map(),
-	everDirty: new Set(),
-	hasReceivedChanges: true,
-	refresh: fn().mockReturnValue(true),
-});
+const buildChat = (overrides: Partial<TypesGen.Chat> = {}): TypesGen.Chat =>
+	buildAgentChatViewChat({
+		created_at: oneWeekAgo,
+		updated_at: oneWeekAgo,
+		...overrides,
+	});
 
 const agentsRouting = [
 	{ path: "/agents/:agentId", useStoryElement: true },
@@ -182,58 +142,12 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 	const [defaultStore] = useState(() => createChatStore());
 	const store = overrides.store ?? defaultStore;
 
-	const props = {
-		chat: buildChat(chat),
-		persistedError: undefined as ChatDetailError | undefined,
-		effectiveSelectedModel: defaultModelID,
-		setSelectedModel: fn(),
-		modelOptions: defaultModelOptions,
-		modelCatalog: undefined,
-		modelSelectorPlaceholder: "Select a model",
-		hasModelOptions: true,
-		isInputDisabled: false,
-		isSubmissionPending: false,
-		isInterruptPending: false,
-		showSidebarPanel: false,
-		onSetShowSidebarPanel: fn(),
-		debugLoggingEnabled: false,
-		openPreviewEnabled: false,
-		gitWatcher: buildGitWatcher(),
-		turnActions: {
-			onInterrupt: fn(),
-			compaction: { onCompact: fn(), isButtonPending: false },
-		},
-		handleDeleteQueuedMessage: fn(),
-		handlePromoteQueuedMessage: fn(),
-		handleEditQueuedMessage: fn(),
-		handleEndQueuedMessageEdit: fn(),
-		queuedMessageUnderEditID: null,
-		hasMoreMessages: false,
-		isFetchingMoreMessages: false,
-		hasFetchMoreError: false,
-		onFetchMoreMessages: fn(async () => {}),
-		mcpServers: [] as React.ComponentProps<
-			typeof AgentChatPageView
-		>["mcpServers"],
-		selectedMCPServerIds: [] as React.ComponentProps<
-			typeof AgentChatPageView
-		>["selectedMCPServerIds"],
-		onMCPSelectionChange: fn(),
-		canConfigureAgentSetup: true,
-		providerCount: 1,
-		modelCount: 1,
-		unsupportedProviderNames: [],
-		onReasoningEffortChange: fn(),
-		isModelCatalogLoading: false,
-		onPlanModeToggle: fn(),
-		isWorkspaceLoading: false,
-		onImplementPlan: fn(),
-		onSendAskUserQuestionResponse: fn(),
-		urlTransform: (url: string) => url,
+	const props = buildAgentChatViewProps(fn, {
 		...overrides,
+		chat: buildChat(chat),
 		store,
-		editing: buildEditing(editing),
-	};
+		editing,
+	});
 	return <AgentChatPageView {...props} />;
 };
 
@@ -767,7 +681,7 @@ export const Loading: Story = {
 			isInputDisabled
 			effectiveSelectedModel={defaultModelID}
 			setSelectedModel={fn()}
-			modelOptions={defaultModelOptions}
+			modelOptions={MockDefaultModelOptions}
 			modelSelectorPlaceholder="Select a model"
 			hasModelOptions
 			isModelCatalogLoading={false}
@@ -790,7 +704,7 @@ export const LoadingWithModelOptions: Story = {
 			isInputDisabled={false}
 			effectiveSelectedModel={defaultModelID}
 			setSelectedModel={fn()}
-			modelOptions={defaultModelOptions}
+			modelOptions={MockDefaultModelOptions}
 			modelSelectorPlaceholder="Select a model"
 			hasModelOptions
 			isModelCatalogLoading={false}
@@ -812,7 +726,7 @@ export const LoadingWithRightPanel: Story = {
 			isInputDisabled
 			effectiveSelectedModel={defaultModelID}
 			setSelectedModel={fn()}
-			modelOptions={defaultModelOptions}
+			modelOptions={MockDefaultModelOptions}
 			modelSelectorPlaceholder="Select a model"
 			hasModelOptions
 			isModelCatalogLoading={false}
@@ -836,7 +750,7 @@ export const LoadingSidebarCollapsed: Story = {
 			isInputDisabled
 			effectiveSelectedModel={defaultModelID}
 			setSelectedModel={fn()}
-			modelOptions={defaultModelOptions}
+			modelOptions={MockDefaultModelOptions}
 			modelSelectorPlaceholder="Select a model"
 			hasModelOptions
 			isModelCatalogLoading={false}
@@ -882,20 +796,6 @@ const replaceStoreMessages = (
 		store.resetHistoryFrom(0, replaceVersion);
 		store.upsertDurableMessages(msgs);
 	});
-};
-
-const buildStoreWithMessages = (
-	msgs: TypesGen.ChatMessage[],
-	status: TypesGen.ChatStatus = "waiting",
-	queuedMessages?: TypesGen.ChatQueuedMessage[],
-) => {
-	const store = createChatStore();
-	store.upsertDurableMessages(msgs);
-	store.applyServerChatStatus(status);
-	if (queuedMessages) {
-		store.setQueuedMessages(queuedMessages);
-	}
-	return store;
 };
 
 const scrollToHistory: Story["play"] = async ({ canvasElement }) => {
@@ -944,7 +844,7 @@ const mockOverviewCardChat: Partial<TypesGen.Chat> = {
 const mockOverviewCardGitWatcher: React.ComponentProps<
 	typeof AgentChatPageView
 >["gitWatcher"] = {
-	...buildGitWatcher(),
+	...buildGitWatcher(fn),
 	repositories: new Map([
 		[
 			"/home/coder/coder",
