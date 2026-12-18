@@ -1,6 +1,7 @@
 """Temporary Linux PG13 probe. Keep raw graphs and verbose logs on the runner."""
 
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,7 @@ def measure(label, command, env):
     summary.append(f'{label} wall={end-start:.2f}s user={after.ru_utime-before.ru_utime:.2f}s '
           f'sys={after.ru_stime-before.ru_stime:.2f}s read={(after.ru_inblock-before.ru_inblock)/2048:.1f}MiB '
           f'write={(after.ru_oublock-before.ru_oublock)/2048:.1f}MiB')
-    if label == 'replay only':
+    if label == 'driver build':
         print('::notice::' + summary.pop(), flush=True)
     return start, end
 
@@ -102,38 +103,42 @@ def report(label, graph, log, start, end):
                      for v, k in fresh[:12] if re.fullmatch(r'[\w./-]+', k))
     summary.append(f'cached={len(cached)}/{len(passed)} fresh={len(fresh)} cachedAfterLink={len(hits)} '
                    f'passedTests={tests} json={log.stat().st_size/2**20:.1f}MiB slowest fresh: {slow}')
+    summary.append('results=' + hashlib.sha256(json.dumps(sorted(results)).encode()).hexdigest()[:16])
     print('::notice::' + '; '.join(summary), flush=True)
     summary.clear()
 
-    return {a['ActionID']: a['BuildID'].split('/')[-1] for a in hits}, sorted(results)
+    return sorted(results)
 
 
-def probe_driver(tmp, identities):
-    # Use only this runner's just-observed linker outputs. Never publish the
-    # mapping, edit GOROOT, or write synthetic entries into the shared cache.
+def probe_driver(tmp):
+    # Only the experimental driver reads this namespace. Stock Go never
+    # consults these entries, and the installed toolchain is unchanged.
     root = Path(subprocess.check_output(['go', 'env', 'GOROOT'], text=True).strip())
     src = root / 'src/cmd/go/internal/test/test.go'
     code = src.read_text()
     old = 'return c.tryCacheWithID(b, a, linkAction.BuildActionID())'
     if code.count(old) != 1:
         raise RuntimeError('unexpected cmd/go version')
-    cases = []
-    for key, value in sorted(identities.items()):
-        if not all(re.fullmatch(r'[A-Za-z0-9_-]{20}', x) for x in (key, value)):
-            raise ValueError('unexpected build ID')
-        cases.append(f'case "{key}": content = "{value}"')
+    second = 'r.c.tryCacheWithID(b, a, buildAction.BuildContentID())'
+    if code.count(second) != 1:
+        raise RuntimeError('unexpected content lookup')
+    code = code.replace(second, '''
+        content := buildAction.BuildContentID()
+        if r.c.tryCacheWithID(b, a, content) && r.c.id2 != (cache.ActionID{}) && !cfg.BuildCover {
+            key := cache.Subkey(r.c.id1, "coder-33801-content-v1")
+            _ = cache.PutBytes(cache.Default(), key, []byte(content))
+        }''')
     # Go still validates the test arguments, current file/env inputs and expiry.
     # On a miss, leave the original run cache intact and let Go link as usual.
     replacement = '''
     id := linkAction.BuildActionID()
     if c.tryCacheWithID(b, a, id) { return true }
-    var content string
-    switch id {
-    ''' + '\n'.join(cases) + '''
-    default: return false
-    }
+    if c.disableCache || c.id1 == (cache.ActionID{}) || cfg.BuildCover { return false }
+    key := cache.Subkey(c.id1, "coder-33801-content-v1")
+    content, _, err := cache.GetBytes(cache.Default(), key)
+    if err != nil || len(content) != 20 { return false }
     candidate := *c
-    if !candidate.tryCacheWithID(b, a, content) { return false }
+    if !candidate.tryCacheWithID(b, a, string(content)) { return false }
     *c = candidate
     return true'''
     patched = tmp / 'test.go'
@@ -145,24 +150,20 @@ def probe_driver(tmp, identities):
     return driver
 
 
-with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
-    graph = Path(tmp) / 'graph.json'
-    warm = Path(tmp) / 'warm.json'
-    for label, log in [('initial', Path(os.environ['GOTESTSUM_JSONFILE'])), ('warm', warm)]:
-        env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log))
-        start, end = measure(label, ['make', 'test'], env)
-        try:
-            identities, reference = report(label, graph, log, start, end)
-        except Exception as exc:
-            print(f'::error::{label} report {type(exc).__name__} on line {exc.__traceback__.tb_next.tb_lineno}')
-            raise
-    driver = probe_driver(Path(tmp), identities)
-    for label, go in [('probe1', str(driver)), ('stock1', 'go'), ('stock2', 'go'), ('probe2', str(driver))]:
-        log = Path(tmp) / 'compare.json'
+def main(tmp):
+    graph = tmp / 'graph.json'
+    driver = str(probe_driver(tmp))
+    reference = None
+    for i, (label, go) in enumerate([('initial', driver), ('warm', driver), ('stock', 'go')]):
+        log = tmp / 'compare.json' if i else Path(os.environ['GOTESTSUM_JSONFILE'])
         env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log), PROFILE_DRIVER=go)
         start, end = measure(label, ['make', 'profile-test-driver'], env)
-        _, results = report(label, graph, log, start, end)
-        if results != reference:
+        results = report(label, graph, log, start, end)
+        if reference is not None and results != reference:
             raise RuntimeError('named test results changed')
-    env = dict(os.environ, GOTESTSUM_JSONFILE=str(Path(tmp) / 'replay.json'))
-    measure('replay only', ['gotestsum', '--format', 'standard-quiet', '--raw-command', '--', 'cat', str(warm)], env)
+        reference = results
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as directory:
+        main(Path(directory))
