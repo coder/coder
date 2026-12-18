@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
 	chatAutomationKey,
+	chatAutomationPermissionKey,
 	chatAutomationsKey,
 } from "#/api/queries/chatAutomations";
 import {
@@ -825,7 +826,9 @@ it("keeps a direct editor visit read-only without update permission", async () =
 			"/api/v2/authcheck",
 			async ({ request }) => {
 				const { checks } = await request.clone().json();
-				if (checks[`${MockNewChatAutomation.id}:update`])
+				if (
+					checks[chatAutomationPermissionKey(MockNewChatAutomation, "update")]
+				)
 					return HttpResponse.json({});
 			},
 		),

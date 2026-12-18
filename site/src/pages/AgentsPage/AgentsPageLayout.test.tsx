@@ -191,11 +191,16 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 		],
 	});
 	await user.click(await screen.findByRole("button", { name: "More options" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: "Automations" }),
-	);
+	const automationsLink = await screen.findByRole("menuitem", {
+		name: "Automations",
+	});
+	act(() => automationsLink.focus());
+	await user.keyboard("{Enter}");
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
 	);
 	await user.click(await screen.findByRole("link", { name: "Back" }));
 	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));

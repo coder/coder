@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { Navigate, useParams } from "react-router";
 import {
 	chatAutomation,
+	chatAutomationPermissionKey,
 	chatAutomationPermissions,
 	updateChatAutomation,
 } from "#/api/queries/chatAutomations";
@@ -93,7 +94,9 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 	}, []);
 	const permissions = useQuery(chatAutomationPermissions([automation]));
 	const canUpdate = permissions.isSuccess
-		? Boolean(permissions.data[`${automation.id}:update`])
+		? Boolean(
+				permissions.data[chatAutomationPermissionKey(automation, "update")],
+			)
 		: undefined;
 	const editable = canUpdate === true && !queryFailed;
 	const { organizations } = useDashboard();
@@ -123,7 +126,7 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 		automation,
 		automation.target_mode === "new_chat",
 	);
-	const isPending = form.isSubmitting;
+	const isPending = update.isPending;
 	const switchDisabled = isPending || !editable;
 	const canSubmit = form.dirty && editable;
 	return (
