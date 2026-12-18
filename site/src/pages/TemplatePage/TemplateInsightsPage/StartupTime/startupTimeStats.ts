@@ -642,6 +642,36 @@ const averageByRow = (starts: readonly WorkspaceStartTiming[]) => {
 	return sums;
 };
 
+export type VersionRow = {
+	version: MockTemplateVersion;
+	latest: boolean;
+	count: number;
+	typicalMs?: number;
+};
+
+/**
+ * One row per template version, newest first. Expects the starts that match
+ * every filter except the version, so each row shows what picking it shows.
+ */
+export const versionRows = (
+	starts: readonly WorkspaceStartTiming[],
+	versions: readonly MockTemplateVersion[],
+	includeFailed: boolean,
+): VersionRow[] =>
+	[...versions].reverse().map((version, index) => {
+		const ofVersion = starts.filter(
+			(start) => start.template_version_name === version.name,
+		);
+		return {
+			version,
+			latest: index === 0,
+			count: ofVersion.length,
+			typicalMs: typicalAndSlow(
+				timedStarts(ofVersion, includeFailed).map((start) => start.duration_ms),
+			).typicalMs,
+		};
+	});
+
 export type QueueHotspot = {
 	start: number;
 	averageMs: number;
@@ -675,6 +705,18 @@ export const queueHotspot = (
 		}
 	}
 	return hotspot && hotspot.averageMs >= 10_000 ? hotspot : undefined;
+};
+
+/** Short relative time, for example "4h ago" or "6d ago". */
+export const formatAgo = (at: number, now: number): string => {
+	const ms = Math.max(0, now - at);
+	if (ms < HOUR) {
+		return `${Math.max(1, Math.round(ms / 60_000))}m ago`;
+	}
+	if (ms < DAY) {
+		return `${Math.round(ms / HOUR)}h ago`;
+	}
+	return `${Math.round(ms / DAY)}d ago`;
 };
 
 /** Formats milliseconds for people: 0.4s, 12s, 1m 32s, 1h 05m. */
