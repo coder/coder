@@ -55,7 +55,9 @@ import {
 	timeWindowFor,
 	trend,
 	versionImpact,
+	versionRows,
 } from "./startupTimeStats";
+import { TemplateVersionMenu } from "./TemplateVersionMenu";
 import { WorkspaceStartsTable } from "./WorkspaceStartsTable";
 
 const RANGE_PARAM = "startup_range";
@@ -155,7 +157,7 @@ const StartupTimeContent: React.FC<StartupTimeContentProps> = ({
 		} else {
 			next.delete(key);
 		}
-		setSearchParams(next, { replace: true });
+		setSearchParams(next, { replace: true, preventScrollReset: true });
 	};
 	const addFilter = (token: string) => {
 		const chips = queryToChips(query, FILTER_KEYS, FILTER_KEYS);
@@ -167,6 +169,20 @@ const StartupTimeContent: React.FC<StartupTimeContentProps> = ({
 				extractFreeText(query, FILTER_KEYS),
 				FILTER_KEYS,
 			),
+		);
+	};
+	const setVersionFilter = (version: string | undefined) => {
+		const others = queryToChips(query, FILTER_KEYS, FILTER_KEYS).filter(
+			(chip) => !chip.startsWith("version:"),
+		);
+		setParam(
+			FILTER_PARAM,
+			composeFilterQuery(
+				version ? [...others, `version:${version}`] : others,
+				FILTER_KEYS,
+				extractFreeText(query, FILTER_KEYS),
+				FILTER_KEYS,
+			) || null,
 		);
 	};
 
@@ -208,6 +224,12 @@ const StartupTimeContent: React.FC<StartupTimeContentProps> = ({
 				dataset.versions,
 			),
 			queueHotspot: queueHotspot(starts),
+			versionRows: versionRows(
+				filterStarts(dataset.starts, { ...filters, versions: [] }, window),
+				dataset.versions,
+				includeFailed,
+			),
+			selectedVersions: filters.versions,
 			excludedAutostarts,
 		};
 	}, [dataset, query, range, includeAutostarts, includeFailed]);
@@ -259,13 +281,24 @@ const StartupTimeContent: React.FC<StartupTimeContentProps> = ({
 						}
 					/>
 				</div>
-				<FilterCombobox
-					value={query}
-					onChange={(value) => setParam(FILTER_PARAM, value)}
-					categories={categories}
-					placeholder="Filter by person, workspace, start type, version, or preset…"
-					className="w-full min-w-0"
-				/>
+				<div className="flex flex-wrap items-center gap-2">
+					<TemplateVersionMenu
+						rows={view.versionRows}
+						selected={view.selectedVersions}
+						rangeLabel={TIME_RANGES[range].label}
+						now={dataset.generatedAt}
+						onChange={setVersionFilter}
+					/>
+					<div className="min-w-64 flex-1">
+						<FilterCombobox
+							value={query}
+							onChange={(value) => setParam(FILTER_PARAM, value)}
+							categories={categories}
+							placeholder="Filter by person, workspace, start type, version, or preset…"
+							className="w-full min-w-0"
+						/>
+					</div>
+				</div>
 			</div>
 
 			<div className="flex flex-col gap-10 border-0 border-t border-solid border-surface-quaternary p-6">
