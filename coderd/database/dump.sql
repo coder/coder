@@ -5591,7 +5591,7 @@ CREATE INDEX idx_agent_stats_created_at ON workspace_agent_stats USING btree (cr
 
 CREATE INDEX idx_agent_stats_user_id ON workspace_agent_stats USING btree (user_id);
 
-CREATE INDEX idx_ai_model_org_prices_model_created ON ai_model_org_prices USING btree (ai_model_id, created_at DESC);
+CREATE INDEX idx_ai_model_org_prices_model_created ON ai_model_org_prices USING btree (ai_model_id, created_at DESC, id DESC);
 
 CREATE INDEX idx_ai_models_provider_id ON ai_models USING btree (provider_id);
 

@@ -60,9 +60,9 @@ CREATE TABLE ai_model_org_prices (
 
 COMMENT ON TABLE ai_model_org_prices IS 'Organization token prices of an AI Governance model. Insert-only: the latest row per model is its price, and a row with every price NULL means the model has no organization price.';
 
--- Serves the latest-price lookup per model.
+-- Serves the latest-price lookup per model, including its id tie-break.
 CREATE INDEX idx_ai_model_org_prices_model_created
-    ON ai_model_org_prices (ai_model_id, created_at DESC);
+    ON ai_model_org_prices (ai_model_id, created_at DESC, id DESC);
 
 INSERT INTO ai_model_org_prices
     (ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_at)
