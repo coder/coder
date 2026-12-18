@@ -985,7 +985,7 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 					<ErrorAlert error={personalModelOverridesQuery.error} />
 				)}
 				{(showOrgSelector || showProjectSelector) && (
-					<div className="flex min-w-0 items-center gap-1">
+					<div className="flex min-w-0 items-center gap-1 pt-2 sm:pt-0">
 						{showOrgSelector && (
 							<CompactOrgSelector
 								value={effectiveOrg}

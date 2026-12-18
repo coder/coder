@@ -461,6 +461,34 @@ export const OrganizationScopedMCPServers: Story = {
 	},
 };
 
+// On a phone the composer's organization and project dropdowns open above
+// the selector row instead of covering the composer.
+export const MobileOrganizationSelectorOpen: Story = {
+	parameters: {
+		...OrganizationScopedMCPServers.parameters,
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByRole("button", { name: /^Organization:/ }),
+		);
+		await screen.findByRole("option", { name: MockOrganization2.display_name });
+	},
+};
+
+export const MobileProjectSelectorOpen: Story = {
+	parameters: MobileOrganizationSelectorOpen.parameters,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByRole("button", { name: /^Project:/ }),
+		);
+		await screen.findByRole("button", { name: "New project" });
+	},
+};
+
 export const WithChatList: Story = {
 	beforeEach: () => {
 		mockChats([

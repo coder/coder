@@ -104,7 +104,7 @@ export const CompactProjectSelector: React.FC<CompactProjectSelectorProps> = ({
 			</PopoverTrigger>
 			<PopoverContent
 				align="start"
-				className="mobile-full-width-dropdown mobile-full-width-dropdown-bottom w-72 overflow-hidden p-0"
+				className="mobile-full-width-dropdown mobile-full-width-dropdown-above-composer mobile-full-width-dropdown-above-composer-toolbar w-72 overflow-hidden p-0"
 				onOpenAutoFocus={(event) => {
 					// Focusing the search input on touch devices opens the software
 					// keyboard, which hides the list.
