@@ -348,7 +348,7 @@ func TestCache_DeploymentStats(t *testing.T) {
 			require.Equal(t, codersdk.SessionCountDeploymentStats{
 				Apps: map[string]codersdk.SessionCountApp{
 					"vscode":           {Count: 1, DisplayName: "VS Code", Icon: "/icon/code.svg", Family: codersdk.AppFamilyVSCode},
-					"cursor":           {Count: 2, DisplayName: "Cursor", Icon: "/icon/cursor.svg", Family: codersdk.AppFamilyVSCode},
+					"cursor":           {Count: 2, DisplayName: "Grok Build", Icon: "/icon/cursor.svg", Family: codersdk.AppFamilyVSCode},
 					"zed":              {Count: 3, DisplayName: "Zed", Icon: "/icon/zed.svg", Family: codersdk.AppFamilySSH},
 					"future_ide":       {Count: 4, DisplayName: "future_ide", Family: codersdk.AppFamilyUnknown},
 					"jetbrains":        {Count: 5, DisplayName: "JetBrains", Icon: "/icon/jetbrains.svg", Family: codersdk.AppFamilyJetBrains},

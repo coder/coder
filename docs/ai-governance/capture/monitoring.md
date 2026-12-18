@@ -232,7 +232,7 @@ Available query filters:
 - `Roo Code`
 - `Coder Agents`
 - `Xum`
-- `Cursor`
+- `Grok Build`
 - `OpenCode`
 - `Charm Crush`
 - `Junie`

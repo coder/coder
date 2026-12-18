@@ -97,12 +97,12 @@ func TestGuessClient(t *testing.T) {
 			name:       "cursor_x_cursor_client_version",
 			userAgent:  "connect-es/1.6.1",
 			headers:    map[string]string{"X-Cursor-client-version": "0.50.0"},
-			wantClient: client.Cursor,
+			wantClient: client.GrokBuild,
 		},
 		{
 			name:       "cursor_x_cursor_some_other_header",
 			headers:    map[string]string{"x-cursor-client-version": "abc123"},
-			wantClient: client.Cursor,
+			wantClient: client.GrokBuild,
 		},
 		{
 			name:       "opencode",

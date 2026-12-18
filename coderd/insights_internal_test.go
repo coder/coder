@@ -368,7 +368,7 @@ func TestConvertTemplateInsightsApps(t *testing.T) {
 			{
 				TemplateIDs: []uuid.UUID{sharedTemplateID, cursorTemplateID},
 				Method:      codersdk.ConnectionLogMethodSSH,
-				DisplayName: "Cursor",
+				DisplayName: "Grok Build",
 				Slug:        "cursor",
 				Icon:        "/icon/cursor.svg",
 				Seconds:     120,
