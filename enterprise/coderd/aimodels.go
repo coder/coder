@@ -12,6 +12,7 @@ import (
 	"cdr.dev/slog/v3"
 	agplcoderd "github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
@@ -198,7 +199,7 @@ func convertAIModel(row database.GetAIModelsRow, configs []database.ChatModelCon
 		Provider: codersdk.AIModelProvider{
 			ID:          row.AIModel.ProviderID,
 			Name:        row.ProviderName,
-			DisplayName: row.ProviderDisplayName.String,
+			DisplayName: db2sdk.AIProviderDisplayName(row.ProviderName, row.ProviderDisplayName),
 			Type:        codersdk.AIProviderType(row.ProviderType),
 			Deleted:     row.ProviderDeleted,
 			Enabled:     row.ProviderEnabled,
