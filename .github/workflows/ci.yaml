@@ -1360,6 +1360,10 @@ jobs:
         env:
           PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
+          # pixel-storybook defaults to GITHUB_SHA, which on pull_request
+          # events is the synthetic merge commit. GitHub only shows commit
+          # statuses for the PR head, so report the head SHA instead.
+          PIXEL_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
           # A fallback cache does not change the PR's comparison baseline.
           PIXEL_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha }}
