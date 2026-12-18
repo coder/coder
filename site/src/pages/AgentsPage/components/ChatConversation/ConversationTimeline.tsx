@@ -21,7 +21,7 @@ import { useAttachmentPreviews } from "../useAttachmentPreviews";
 import { AssistantOutput } from "./AssistantOutput";
 import { isActiveChatStatus, isPendingRowID } from "./chatStore";
 import { FileProbeProvider } from "./FileProbeContext";
-import { FoldFocusRestorer, foldFocusItems } from "./FoldFocusRestorer";
+import { FoldFocusRestorer } from "./FoldFocusRestorer";
 import {
 	emptyLiveBlockKeys,
 	reconcileLiveBlockKeys,
@@ -152,9 +152,8 @@ const ChatMessageItem = memo<{
 	showDesktopPreviews?: boolean;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
-	latestAskUserQuestionToolId?: string;
+	pendingQuestionId?: string;
 	askUserQuestionResponseTextByToolId?: ReadonlyMap<string, string>;
-	hasUserResponseAfterAskQuestion?: boolean;
 	prevUserMessageKey?: string;
 	nextUserMessageKey?: string;
 	onJumpToUserMessage?: (messageKey: string) => void;
@@ -183,9 +182,8 @@ const ChatMessageItem = memo<{
 		onImplementPlan,
 		onSendAskUserQuestionResponse,
 		isChatCompleted,
-		latestAskUserQuestionToolId,
+		pendingQuestionId,
 		askUserQuestionResponseTextByToolId,
-		hasUserResponseAfterAskQuestion = false,
 		prevUserMessageKey,
 		nextUserMessageKey,
 		onJumpToUserMessage,
@@ -310,12 +308,9 @@ const ChatMessageItem = memo<{
 									onImplementPlan={onImplementPlan}
 									onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
 									isChatCompleted={isChatCompleted}
-									latestAskUserQuestionToolId={latestAskUserQuestionToolId}
+									pendingQuestionId={pendingQuestionId}
 									askUserQuestionResponseTextByToolId={
 										askUserQuestionResponseTextByToolId
-									}
-									hasUserResponseAfterAskQuestion={
-										hasUserResponseAfterAskQuestion
 									}
 									attachmentGallery={gallery}
 									onImageClick={openImagePreview}
@@ -508,7 +503,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 	}) => {
 		const { scrollToMessage } = useMessageScroller();
 		const { handleResize } = useMessageScrollerContext();
-		const committedItemKeys = useRef<readonly string[]>([]);
+		const committedPeekCounts = useRef<ReadonlyMap<string, number>>(new Map());
 		const preferences = useQuery(preferenceSettings());
 		const [expandedBlocks, setExpandedBlocks] = useState<
 			ReadonlyMap<string, boolean>
@@ -574,36 +569,23 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			setLiveBlockKeys(nextLiveBlockKeys);
 		}
 
-		let latestAskUserQuestionToolId: string | undefined;
-		let hasUserResponseAfterAskQuestion = false;
-		const askUserQuestionResponseTextByToolId = new Map<string, string>();
-		let pendingAskUserQuestionToolId: string | undefined;
+		const responses = new Map<string, string>();
+		let pendingQuestionId: string | undefined;
 		for (const { message, parsed } of parsedMessages) {
-			for (const tool of parsed.tools) {
-				if (tool.name === "ask_user_question") {
-					pendingAskUserQuestionToolId = tool.id;
-					latestAskUserQuestionToolId = tool.id;
-					hasUserResponseAfterAskQuestion = false;
-				}
+			const question = parsed.tools.findLast(
+				(tool) => tool.name === "ask_user_question",
+			);
+			if (question) {
+				pendingQuestionId = question.id;
 			}
-
-			if (pendingAskUserQuestionToolId && message.role === "user") {
-				hasUserResponseAfterAskQuestion =
-					pendingAskUserQuestionToolId === latestAskUserQuestionToolId;
-				const responseText = getChatMessageTextContent(message.content);
-				if (responseText !== undefined) {
-					askUserQuestionResponseTextByToolId.set(
-						pendingAskUserQuestionToolId,
-						responseText,
-					);
+			if (pendingQuestionId && message.role === "user") {
+				const text = getChatMessageTextContent(message.content);
+				if (text !== undefined) {
+					responses.set(pendingQuestionId, text);
 				}
-				pendingAskUserQuestionToolId = undefined;
+				pendingQuestionId = undefined;
 			}
 		}
-		const historicalAskUserQuestionResponseTextByToolId =
-			askUserQuestionResponseTextByToolId.size > 0
-				? askUserQuestionResponseTextByToolId
-				: undefined;
 
 		const getRowEnvironment = (row: TimelineRow) => ({
 			organizationId,
@@ -612,16 +594,15 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			urlTransform,
 			mcpServers,
 			...(row.type === "live"
-				? { subagentStatusOverrides, hasUserResponseAfterAskQuestion: false }
+				? { subagentStatusOverrides }
 				: {
 						showDesktopPreviews,
 						onImplementPlan,
 						onSendAskUserQuestionResponse,
 						isChatCompleted,
-						latestAskUserQuestionToolId,
+						pendingQuestionId,
 						askUserQuestionResponseTextByToolId:
-							historicalAskUserQuestionResponseTextByToolId,
-						hasUserResponseAfterAskQuestion,
+							responses.size > 0 ? responses : undefined,
 					}),
 		});
 
@@ -648,19 +629,19 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		// scroller's resize observers wait a frame, so sync before paint. Growth
 		// never syncs: while following the end, handleResize would scroll away
 		// from a new prompt.
-		const itemKeys = items.flatMap(({ itemKey, peekRows }) => [
-			itemKey,
-			...Array.from(
-				{ length: peekRows ? getVisiblePeekRows(peekRows) : 0 },
-				(_, slot) => `${itemKey}:peek:${slot}`,
-			),
-		]);
 		useLayoutEffect(() => {
-			const keys = new Set(itemKeys);
-			const removed = committedItemKeys.current.some((key) => !keys.has(key));
-			committedItemKeys.current = itemKeys;
-			if (removed) {
-				handleResize();
+			const previous = committedPeekCounts.current;
+			const next = new Map<string, number>();
+			for (const { itemKey, peekRows } of items) {
+				next.set(itemKey, peekRows ? getVisiblePeekRows(peekRows) : 0);
+			}
+			committedPeekCounts.current = next;
+			for (const [key, count] of previous) {
+				const nextCount = next.get(key);
+				if (nextCount === undefined || nextCount < count) {
+					handleResize();
+					break;
+				}
 			}
 		});
 
@@ -832,7 +813,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 							</MessageScroller.Item>
 						);
 					})}
-					<FoldFocusRestorer items={foldFocusItems(items, renderRows)} />
+					<FoldFocusRestorer items={items} rows={renderRows} />
 				</LightboxHost>
 			</FileProbeProvider>
 		);

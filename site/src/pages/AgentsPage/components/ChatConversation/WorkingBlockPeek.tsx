@@ -5,7 +5,12 @@ import { useQuery } from "react-query";
 import { preferenceSettings } from "#/api/queries/users";
 import { ToolCall } from "../ChatElements/tools/ToolCall";
 import { LiveActivitySlot } from "./AssistantOutput";
-import { isStepRow, prepareSliceRows, type StepBlockRow } from "./blockRows";
+import {
+	createRowKeys,
+	isStepRow,
+	prepareBlockRows,
+	type StepBlockRow,
+} from "./blockRows";
 import type { LiveStatusModel } from "./liveStatusModel";
 import {
 	getBlockRowEnvironment,
@@ -63,7 +68,10 @@ export const getPeekRows = (
 	if (block.state !== "working") {
 		return undefined;
 	}
-	const sources = block.slices.map(({ rowIndex, pieceRange }) => {
+
+	const keys = createRowKeys();
+	const peekRows: PeekRow[] = [];
+	for (const [index, { rowIndex, pieceRange }] of block.slices.entries()) {
 		const timelineRow = rows[rowIndex];
 		const content =
 			timelineRow.type === "live" ? live : timelineRow.entry.parsed;
@@ -74,32 +82,26 @@ export const getPeekRows = (
 		);
 		const liveStatus =
 			timelineRow.type === "live" && endsRow ? live.status : undefined;
-		return {
-			blocks,
-			tools,
-			timelineRow,
-			isStreaming: liveStatus?.phase === "streaming",
-			showsThinking:
-				liveStatus !== undefined &&
-				shouldShowGenericThinking({ liveStatus, blocks, tools }),
-		};
-	});
-	const peekRows: PeekRow[] = prepareSliceRows(sources).flatMap(
-		({ source, row }): PeekRow[] =>
-			isStepRow(row)
-				? [
-						{
-							type: "step",
-							key: row.key,
-							row,
-							environment: environmentOf(source.timelineRow),
-							isStreaming: source.isStreaming,
-						},
-					]
-				: [],
-	);
-	if (sources.at(-1)?.showsThinking) {
-		peekRows.push({ type: "thinking", key: THINKING_KEY });
+		const isStreaming = liveStatus?.phase === "streaming";
+		const environment = environmentOf(timelineRow);
+		for (const row of prepareBlockRows(blocks, tools, { isStreaming }, keys)) {
+			if (isStepRow(row)) {
+				peekRows.push({
+					type: "step",
+					key: row.key,
+					row,
+					environment,
+					isStreaming,
+				});
+			}
+		}
+		if (
+			index === block.slices.length - 1 &&
+			liveStatus !== undefined &&
+			shouldShowGenericThinking({ liveStatus, blocks, tools })
+		) {
+			peekRows.push({ type: "thinking", key: THINKING_KEY });
+		}
 	}
 	return peekRows.length > 0 ? peekRows : undefined;
 };
@@ -192,9 +194,9 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 		);
 	}, [rowKeys]);
 	const visibleRows = getVisiblePeekRows(rows);
-	const first = rows.length - visibleRows;
-	// The rows that slide out above stay mounted for the slide.
-	const start = Math.max(0, first - VISIBLE_ROWS);
+	// Keep one extra window mounted for rows sliding out above the peek.
+	const mountedRows = rows.slice(-2 * VISIBLE_ROWS);
+	const hiddenRows = mountedRows.length - visibleRows;
 	const height = spacing(SUMMARY_GAP + visibleRows * ROW_PITCH - ROW_GAP);
 	return (
 		// The box takes its height at once, which the timeline lays out; the
@@ -223,12 +225,12 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 							ref={list}
 							aria-label="Newest steps"
 							className="m-0 flex list-none flex-col gap-2 p-0 pl-4 transition-none will-change-transform"
-							style={{ marginTop: spacing(-(first - start) * ROW_PITCH) }}
+							style={{ marginTop: spacing(-hiddenRows * ROW_PITCH) }}
 						>
-							{rows.slice(start).map((row, index) => (
+							{mountedRows.map((row, index) => (
 								<li
 									key={row.key}
-									aria-hidden={start + index < first || undefined}
+									aria-hidden={index < hiddenRows || undefined}
 									className="h-6"
 								>
 									{row.type === "step" ? (

@@ -25,7 +25,6 @@ const mockEnvironment: StepListEnvironment = {
 	subagentVariants: new Map(),
 	urlTransform: defaultUrlTransform,
 	mcpServers: [],
-	hasUserResponseAfterAskQuestion: false,
 };
 
 const mockLiveBlock: WorkingBlock = {

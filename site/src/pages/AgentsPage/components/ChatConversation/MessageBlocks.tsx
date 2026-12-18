@@ -66,9 +66,8 @@ type StepRowEnvironment = {
 	onImplementPlan?: () => Promise<void> | void;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
-	latestAskUserQuestionToolId?: string;
+	pendingQuestionId?: string;
 	askUserQuestionResponseTextByToolId?: ReadonlyMap<string, string>;
-	hasUserResponseAfterAskQuestion: boolean;
 	urlTransform: UrlTransform;
 	thinkingDisplayMode: ThinkingDisplayMode;
 	shellToolDisplayMode: TypesGen.AgentDisplayMode;
@@ -129,10 +128,7 @@ export const StepRow: React.FC<StepRowProps> = ({ row, environment }) => {
 						environment.onSendAskUserQuestionResponse
 					}
 					isChatCompleted={environment.isChatCompleted}
-					isLatestAskUserQuestion={
-						tool.id === environment.latestAskUserQuestionToolId &&
-						!environment.hasUserResponseAfterAskQuestion
-					}
+					isLatestAskUserQuestion={tool.id === environment.pendingQuestionId}
 					previousResponseText={environment.askUserQuestionResponseTextByToolId?.get(
 						tool.id,
 					)}

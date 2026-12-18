@@ -1,6 +1,6 @@
 import type * as TypesGen from "#/api/typesGenerated";
 import { MockChatMessage } from "#/testHelpers/chatEntities";
-import { buildDisplayMessages } from "./messageHelpers";
+import { buildDisplayMessages, getVisibleContent } from "./messageHelpers";
 import { parseMessagesWithMergedTools } from "./messageParsing";
 import {
 	workingFixtureTime as at,
@@ -1561,7 +1561,8 @@ describe("splitRowPieces", () => {
 		const [{ parsed }] = parseMessagesWithMergedTools([
 			message("assistant", content),
 		]);
-		return splitRowPieces(parsed.blocks, parsed.tools).pieces;
+		const visible = getVisibleContent(parsed.blocks, parsed.tools);
+		return splitRowPieces(parsed.blocks, visible).pieces;
 	};
 	const work = (...blocks: RenderBlock[]) => ({ kind: "work", blocks });
 	const output = (...blocks: RenderBlock[]) => ({ kind: "output", blocks });
@@ -1682,7 +1683,8 @@ describe("splitRowPieces", () => {
 			}
 
 			expect(piecesOf(persisted)).toEqual(pieces);
-			expect(splitRowPieces(streamState.blocks, streamTools).pieces).toEqual(
+			const visible = getVisibleContent(streamState.blocks, streamTools);
+			expect(splitRowPieces(streamState.blocks, visible).pieces).toEqual(
 				pieces,
 			);
 		},

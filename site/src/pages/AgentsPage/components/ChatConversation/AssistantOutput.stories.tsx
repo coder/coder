@@ -32,7 +32,6 @@ const LiveAssistantOutput = ({
 			liveStatus={liveStatus}
 			subagentTitles={new Map()}
 			subagentVariants={new Map()}
-			hasUserResponseAfterAskQuestion={false}
 			onImageClick={fn()}
 			onTextFileClick={fn()}
 		/>

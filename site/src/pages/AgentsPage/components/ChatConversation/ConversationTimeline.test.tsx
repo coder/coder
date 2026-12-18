@@ -1993,6 +1993,30 @@ describe("ConversationTimeline attachment targets", () => {
 });
 
 describe("ConversationTimeline user message actions", () => {
+	it("disables a pending question after an attachment-only reply", () => {
+		const pending =
+			stories.AskUserQuestionSubmittedAnswer.args?.parsedMessages?.slice(
+				0,
+				-1,
+			) ?? [];
+		const { rerenderStage } = renderTimeline({ parsedMessages: pending });
+		const option = () =>
+			screen.getByRole("radio", { name: /single migration/i });
+		expect(option()).toBeEnabled();
+
+		const reply = parseMessagesWithMergedTools([
+			{
+				...MockChatMessage,
+				id: 4,
+				role: "user",
+				content: [MockChatAttachment.file],
+			},
+		]);
+		rerenderStage({ parsedMessages: [...pending, ...reply] });
+
+		expect(option()).toBeDisabled();
+	});
+
 	it("offers no edit for a row a pending action shows", async () => {
 		const user = userEvent.setup();
 		const userMessage = (id: number, text: string): ChatMessage => ({

@@ -81,7 +81,7 @@ export const getExpansionKeys = (block: WorkingBlock, itemKey: string) =>
 	block.turnKey ? [block.turnKey] : [itemKey, ...block.pieceKeys];
 
 /** The timeline in render order: rows, parts of rows, and working blocks. */
-type TimelineItem =
+export type TimelineItem =
 	| { type: "slice"; slice: RowSlice }
 	| { type: "block"; block: WorkingBlock };
 
@@ -164,13 +164,14 @@ const isNarration = (block: RenderBlock | undefined) =>
 
 /**
  * Work and output pieces alternate, except that labeled narration is an
- * output piece of its own.
+ * output piece of its own. Pass the original blocks alongside their visible
+ * subset so hidden blocks still separate text and retain their indices.
  */
 export const splitRowPieces = (
 	blocks: readonly RenderBlock[],
-	tools: readonly MergedTool[],
+	{ visibleBlocks }: { visibleBlocks: readonly RenderBlock[] },
 ): RowPieces => {
-	const visible = new Set(getVisibleContent(blocks, tools).visibleBlocks);
+	const visible = new Set(visibleBlocks);
 	const pieces: PieceDraft[] = [];
 	const push = (kind: RowPiece["kind"], item: PieceItem) => {
 		const last = pieces.at(-1);
@@ -185,8 +186,7 @@ export const splitRowPieces = (
 		}
 	};
 
-	// Hidden blocks still separate text, so adjacency uses every block but
-	// citations.
+	// Citations don't break text adjacency.
 	let previousIndex = -1;
 	for (const [index, block] of blocks.entries()) {
 		const priorText = textBefore(pieces.at(-1), previousIndex);
@@ -276,7 +276,7 @@ export const getSliceContent = (
 		};
 	}
 
-	const { pieces } = splitRowPieces(blocks, tools);
+	const { pieces } = splitRowPieces(blocks, getVisibleContent(blocks, tools));
 	const sliceBlocks = pieces
 		.slice(pieceRange.start, pieceRange.end)
 		.flatMap((piece) => shownBlocks(piece.blocks));
@@ -477,7 +477,8 @@ const sliceEndsRow = (
 		return false;
 	}
 	const { blocks, tools } = row.entry.parsed;
-	return pieceRange.end === splitRowPieces(blocks, tools).pieces.length;
+	const { pieces } = splitRowPieces(blocks, getVisibleContent(blocks, tools));
+	return pieceRange.end === pieces.length;
 };
 
 /**
@@ -540,13 +541,11 @@ const getMessagePieces = (
 	if (message.role !== "assistant" || parsed.hookNotices.length > 0) {
 		return undefined;
 	}
-	const { visibleBlocks, visibleTools } = getVisibleContent(
-		parsed.blocks,
-		parsed.tools,
-	);
-	return visibleBlocks.length === 0 || keepsRowVisible(visibleTools, options)
+	const visible = getVisibleContent(parsed.blocks, parsed.tools);
+	return visible.visibleBlocks.length === 0 ||
+		keepsRowVisible(visible.visibleTools, options)
 		? undefined
-		: splitRowPieces(parsed.blocks, parsed.tools);
+		: splitRowPieces(parsed.blocks, visible);
 };
 
 /**
@@ -558,18 +557,16 @@ const getMessagePieces = (
 const getLiveRow = (
 	options: GroupWorkingBlocksOptions,
 ): { pieces?: RowPieces; closedState: WorkingBlockState } => {
-	const split = splitRowPieces(options.liveBlocks, options.liveTools);
-	const { visibleTools } = getVisibleContent(
-		options.liveBlocks,
-		options.liveTools,
-	);
-	const staysVisible = keepsRowVisible(visibleTools, options);
+	const visible = getVisibleContent(options.liveBlocks, options.liveTools);
+	if (keepsRowVisible(visible.visibleTools, options)) {
+		return { closedState: "replying" };
+	}
+	const split = splitRowPieces(options.liveBlocks, visible);
 	return {
-		pieces: options.isLiveRowCollapsible && !staysVisible ? split : undefined,
-		closedState:
-			staysVisible || split.pieces.some((piece) => piece.kind === "output")
-				? "replying"
-				: "working",
+		pieces: options.isLiveRowCollapsible ? split : undefined,
+		closedState: split.pieces.some((piece) => piece.kind === "output")
+			? "replying"
+			: "working",
 	};
 };
 
