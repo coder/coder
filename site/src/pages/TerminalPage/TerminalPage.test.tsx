@@ -12,6 +12,7 @@ import {
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { isFramed } from "#/utils/frame";
 import TerminalPage from "./TerminalPage";
 
 const reconnectToken = "terminal-page-test-reconnect-token";
@@ -19,6 +20,7 @@ const reconnectToken = "terminal-page-test-reconnect-token";
 vi.mock("uuid", () => ({
 	v4: () => "terminal-page-test-reconnect-token",
 }));
+vi.mock("#/utils/frame", () => ({ isFramed: vi.fn(() => false) }));
 vi.stubGlobal("jest", vi);
 await import("jest-canvas-mock");
 const { default: WS } = await import("jest-websocket-mock");
@@ -101,6 +103,7 @@ describe("TerminalPage", () => {
 	afterEach(async () => {
 		vi.restoreAllMocks();
 		await WS.clean();
+		vi.mocked(isFramed).mockReturnValue(false);
 	});
 
 	it("loads the right workspace data", async () => {
@@ -236,6 +239,17 @@ describe("TerminalPage", () => {
 		const resizeReq = JSON.parse(new TextDecoder().decode(msg as Uint8Array));
 		expect(resizeReq.height).toBeGreaterThan(0);
 		expect(resizeReq.width).toBeGreaterThan(0);
+	});
+
+	it("ignores the command param when framed", async () => {
+		vi.mocked(isFramed).mockReturnValue(true);
+		const ws = createWorkspaceTerminalWebSocket();
+		await renderTerminal(
+			`/${MockUserOwner.username}/${MockWorkspace.name}/terminal?command=echo+hello`,
+		);
+		await ws.connected;
+		const url = new URL(ws.server.clients()[0].url);
+		expect(url.searchParams.get("command")).toBeNull();
 	});
 
 	it("closes window on cancel", async () => {
