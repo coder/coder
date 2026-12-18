@@ -2094,7 +2094,7 @@ curl -X PUT http://coder-server:8080/api/v2/workspaces/{workspace}/dormant \
 Marks a workspace as dormant, or makes a dormant workspace active again, depending on `dormant` in the request body.
 Returns `304` if the workspace is already in that state, and `409` for prebuilt workspaces.
 When you mark another user's workspace dormant, Coder notifies its owner.
-Requires permission to update the workspace.
+Requires permission to update the workspace. Marking it dormant also requires permission to delete it, because the template can auto-delete dormant workspaces.
 
 > Body parameter
 
