@@ -1915,6 +1915,7 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 				LoginType:          params.LoginType,
 				accountCreatorName: "oauth",
 				RBACRoles:          rbacRoles,
+				SkipNotifications:  userCount == 0,
 			})
 			if err != nil {
 				return xerrors.Errorf("create user: %w", err)
