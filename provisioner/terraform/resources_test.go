@@ -1265,12 +1265,12 @@ func TestConvertState_LegacyInlineScriptsHaveNoAddress(t *testing.T) {
 	}
 }
 
-//nolint:tparallel
+//nolint:tparallel // Subtests mutate shared plan resources and must run sequentially.
 func TestScriptLengthValidation(t *testing.T) {
 	t.Parallel()
 	ctx, logger := ctxAndLogger(t)
 
-	// nolint:dogsled
+	//nolint:dogsled // Only the filename from runtime.Caller is needed.
 	_, filename, _, _ := runtime.Caller(0)
 	dir := filepath.Join(filepath.Dir(filename), "testdata", "resources", "multiple-agents-multiple-scripts")
 	tfPlanRaw, err := os.ReadFile(filepath.Join(dir, "multiple-agents-multiple-scripts.tfplan.json"))
@@ -1310,7 +1310,7 @@ func TestScriptLengthValidation(t *testing.T) {
 		{name: "UnknownOSNotChecked", os: "plan9", script: strings.Repeat("a", 1<<21)},
 	}
 
-	//nolint:paralleltest
+	//nolint:paralleltest // Subtests mutate shared plan resources.
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			agent.AttributeValues["os"] = c.os
