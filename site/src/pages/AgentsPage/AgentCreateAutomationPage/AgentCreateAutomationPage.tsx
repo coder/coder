@@ -134,13 +134,8 @@ const AgentCreateAutomationPage: React.FC = () => {
 		enabled: enabled && organizations.length > 0,
 		placeholderData: keepPreviousData,
 	});
-	// Keep the draft mounted if a new set of dashboard organizations needs authorization.
-	const [initialOrganizationId, setInitialOrganizationId] = useState<string>();
-	if (!initialOrganizationId && permitted.data?.length) {
-		setInitialOrganizationId(
-			getDefaultOrganizationId(permitted.data) ?? permitted.data[0].id,
-		);
-	}
+	const { data: allowed = [] } = permitted;
+	const initialOrganizationId = useInitialOrganizationId(allowed);
 	if (!enabled) return <Navigate to="/agents" replace />;
 	return (
 		<AutomationPageLayout title="Create automation">
@@ -166,13 +161,22 @@ const AgentCreateAutomationPage: React.FC = () => {
 				organizations.length === 0) && (
 				<CreateAutomationForm
 					key={initialOrganizationId}
-					initialOrganizationId={initialOrganizationId ?? ""}
-					organizations={permitted.data ?? []}
+					initialOrganizationId={initialOrganizationId}
+					organizations={allowed}
 					permissionsReady={permitted.isSuccess && !permitted.isPlaceholderData}
 				/>
 			)}
 		</AutomationPageLayout>
 	);
+};
+
+// Hold the first authorized default so refreshing permissions cannot unmount a dirty draft.
+const useInitialOrganizationId = (organizations: readonly Organization[]) => {
+	const [id, setId] = useState("");
+	if (!id && organizations.length > 0) {
+		setId(getDefaultOrganizationId(organizations) ?? organizations[0].id);
+	}
+	return id;
 };
 
 type CreateAutomationFormProps = {

@@ -29,7 +29,11 @@ import {
 	ModelSelector,
 	type ModelSelectorOption,
 } from "#/modules/aiModels/ModelSelector";
-import { countCharacters, getFormHelpers } from "#/utils/formUtils";
+import {
+	countCharacters,
+	type FormHelpers,
+	getFormHelpers,
+} from "#/utils/formUtils";
 import { timeZones } from "#/utils/timeZones";
 import { AutomationSearchField } from "./AutomationSearchField";
 
@@ -70,21 +74,14 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 	automation,
 	form,
 	organizations,
-	modelOptions,
-	projects,
-	chats,
-	loadingModels,
-	loadingProjects,
-	loadingChats,
-	hasMoreChats,
-	loadingMoreChats,
-	onLoadMoreChats,
 	isPending,
 	canSubmit,
 	submitError,
 	onCancel,
+	...targetResources
 }) => {
 	const fieldsDisabled = isPending || Boolean(automation);
+	const submitDisabled = isPending || !form.isValid || !canSubmit;
 	const formRef = useRef<HTMLFormElement>(null);
 	const errorRef = useRef<HTMLDivElement>(null);
 	const focusedSubmit = useRef(0);
@@ -97,17 +94,20 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 			return;
 		}
 		focusedSubmit.current = form.submitCount;
-		const target =
-			formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
-			errorRef.current;
-		const section = target?.closest("details");
-		if (section) section.open = true;
-		target?.focus();
+		focusSubmitError(formRef.current, errorRef.current);
 	}, [form.isSubmitting, form.isValidating, form.submitCount]);
-	const values = automation ? automation : form.values;
-	const getField = automation
-		? getFormHelpers(form)
-		: getFormHelpers(form, submitError);
+
+	const { values, getField, createForm } = automation
+		? {
+				values: automation,
+				getField: getFormHelpers(form),
+				createForm: undefined,
+			}
+		: {
+				values: form.values,
+				getField: getFormHelpers(form, submitError),
+				createForm: form,
+			};
 
 	return (
 		<Form
@@ -152,69 +152,27 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 				)}
 			/>
 
-			<div className="w-full max-w-72">
-				<FormField
-					field={getField("organization_id")}
-					label="Organization"
-					required
-					control={(control) => (
-						<OrganizationAutocomplete
-							triggerClassName="disabled:text-content-secondary"
-							{...control}
-							required
-							value={
-								organizations.find(
-									(org) => org.id === values.organization_id,
-								) ?? null
-							}
-							options={organizations}
-							onChange={(org) => {
-								if (automation || !org || org.id === values.organization_id) {
-									return;
-								}
-								void form.setValues({
-									...form.values,
-									organization_id: org.id,
-									new_chat_model_config_id: "",
-									project_id: "",
-									target_chat_id: "",
-								});
-							}}
-							disabled={fieldsDisabled}
-						/>
-					)}
-				/>
-			</div>
+			<AutomationOrganizationField
+				organizations={organizations}
+				organizationId={values.organization_id}
+				form={createForm}
+				field={getField("organization_id")}
+				disabled={fieldsDisabled}
+			/>
 			<div className="divide-y divide-border rounded-lg border border-border">
-				{automation?.kind === "mcp_event" ? (
-					<AutomationFormSection title="Trigger" description="MCP event">
-						<span className="wrap-anywhere">
-							{automation.event?.event_name || "Event unavailable"}
-						</span>
-					</AutomationFormSection>
-				) : (
-					<ScheduleSection
-						readOnly={Boolean(automation)}
-						values={values}
-						setFieldValue={form.setFieldValue}
-						getField={getField}
-						disabled={fieldsDisabled}
-					/>
-				)}
+				<TriggerSection
+					automation={automation}
+					values={values}
+					setFieldValue={form.setFieldValue}
+					getField={getField}
+					disabled={fieldsDisabled}
+				/>
 				<TargetSection
 					automation={automation}
 					values={values}
 					setFieldValue={form.setFieldValue}
 					getField={getField}
-					modelOptions={modelOptions}
-					projects={projects}
-					chats={chats}
-					loadingModels={loadingModels}
-					loadingProjects={loadingProjects}
-					loadingChats={loadingChats}
-					hasMoreChats={hasMoreChats}
-					loadingMoreChats={loadingMoreChats}
-					onLoadMoreChats={onLoadMoreChats}
+					{...targetResources}
 					disabled={fieldsDisabled}
 				/>
 			</div>
@@ -227,10 +185,7 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 				>
 					Cancel
 				</Button>
-				<Button
-					type="submit"
-					disabled={isPending || !form.isValid || !canSubmit}
-				>
+				<Button type="submit" disabled={submitDisabled}>
 					<Spinner loading={isPending} />
 					{automation ? "Save changes" : "Create automation"}
 				</Button>
@@ -239,6 +194,48 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 	);
 };
 
+type AutomationOrganizationFieldProps = {
+	organizations: readonly Organization[];
+	organizationId: string;
+	form: FormikProps<AutomationFormValues> | undefined;
+	field: FormHelpers;
+	disabled: boolean;
+};
+
+const AutomationOrganizationField: React.FC<
+	AutomationOrganizationFieldProps
+> = ({ organizations, organizationId, form, field, disabled }) => (
+	<div className="w-full max-w-72">
+		<FormField
+			field={field}
+			label="Organization"
+			required
+			control={(control) => (
+				<OrganizationAutocomplete
+					triggerClassName="disabled:text-content-secondary"
+					{...control}
+					required
+					value={organizations.find((org) => org.id === organizationId) ?? null}
+					options={organizations}
+					onChange={(org) => {
+						if (!form || !org || org.id === organizationId) {
+							return;
+						}
+						void form.setValues({
+							...form.values,
+							organization_id: org.id,
+							new_chat_model_config_id: "",
+							project_id: "",
+							target_chat_id: "",
+						});
+					}}
+					disabled={disabled}
+				/>
+			)}
+		/>
+	</div>
+);
+
 type SectionProps = {
 	values: AutomationFormValues | ChatAutomation;
 	setFieldValue: (field: keyof AutomationFormValues, value: string) => void;
@@ -246,22 +243,33 @@ type SectionProps = {
 	getField: ReturnType<typeof getFormHelpers<AutomationFormValues>>;
 };
 
-type ScheduleSectionProps = SectionProps & { readOnly: boolean };
-const ScheduleSection: React.FC<ScheduleSectionProps> = ({
-	readOnly,
+const describeSchedule = (cron: string) => {
+	try {
+		return cronstrue.toString(cron);
+	} catch {
+		return "Enter a five-field cron expression.";
+	}
+};
+
+type TriggerSectionProps = SectionProps & { automation?: ChatAutomation };
+const TriggerSection: React.FC<TriggerSectionProps> = ({
+	automation,
 	values,
 	setFieldValue,
 	getField,
 	disabled,
 }) => {
-	const cron = values.schedule_cron ?? "";
-	let cronHint: string;
-	try {
-		cronHint = cronstrue.toString(cron);
-	} catch {
-		cronHint = "Enter a five-field cron expression.";
+	if (automation?.kind === "mcp_event") {
+		return (
+			<AutomationFormSection title="Trigger" description="MCP event">
+				<span className="wrap-anywhere">
+					{automation.event?.event_name || "Event unavailable"}
+				</span>
+			</AutomationFormSection>
+		);
 	}
-
+	const readOnly = Boolean(automation);
+	const cron = values.schedule_cron ?? "";
 	return (
 		<AutomationFormSection
 			title="Trigger"
@@ -273,7 +281,9 @@ const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 		>
 			<div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
 				<FormField
-					field={getField("schedule_cron", { helperText: cronHint })}
+					field={getField("schedule_cron", {
+						helperText: describeSchedule(cron),
+					})}
 					label="Cron schedule"
 					value={cron}
 					required
@@ -499,3 +509,15 @@ const AutomationFormSection: React.FC<AutomationFormSectionProps> = ({
 		<div className="px-4 pb-4 sm:pl-10">{children}</div>
 	</details>
 );
+
+/** Reveal the first invalid field even when its settings section is collapsed. */
+function focusSubmitError(
+	form: HTMLFormElement | null,
+	error: HTMLDivElement | null,
+) {
+	const target =
+		form?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? error;
+	const section = target?.closest("details");
+	if (section) section.open = true;
+	target?.focus();
+}
