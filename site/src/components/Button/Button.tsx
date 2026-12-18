@@ -39,8 +39,8 @@ const buttonVariants = cva(
 				destructive: cn(
 					"border border-border-destructive font-semibold text-content-primary bg-surface-destructive",
 					"not-aria-disabled:hover:bg-transparent",
-					"disabled:bg-transparent disabled:text-content-disabled",
-					"aria-disabled:bg-transparent aria-disabled:text-content-disabled",
+					"disabled:border-border disabled:bg-transparent disabled:text-content-disabled",
+					"aria-disabled:border-border aria-disabled:bg-transparent aria-disabled:text-content-disabled",
 				),
 			},
 
