@@ -543,7 +543,7 @@ require (
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 
-require github.com/coder/clistat v1.2.1
+require github.com/coder/clistat v1.3.0
 
 require github.com/SherClockHolmes/webpush-go v1.4.0
 
