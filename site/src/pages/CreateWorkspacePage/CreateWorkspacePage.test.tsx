@@ -1210,6 +1210,23 @@ describe("CreateWorkspacePage", () => {
 	});
 
 	describe("Navigation", () => {
+		it("links to the source editor for the template version being used", async () => {
+			mockCheckAuthorization({
+				createWorkspaceForUserID: true,
+				createWorkspaceForAny: true,
+				canUpdateTemplate: true,
+			});
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters: [] });
+
+			expect(
+				await screen.findByRole("link", { name: "View source" }),
+			).toHaveAttribute(
+				"href",
+				"/templates/my-organization/test-template/versions/test-version/edit",
+			);
+		});
+
 		it("navigates to workspace after successful creation", async () => {
 			const { mockPublisher, router } = await renderPageWithSocket();
 			await expectSocketHandshake({ mockPublisher, parameters: [] });

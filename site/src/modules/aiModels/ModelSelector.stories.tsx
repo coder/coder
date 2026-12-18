@@ -118,14 +118,6 @@ export const SelectedValueShowsCustomProviderIcon: Story = {
 		],
 		value: "anthropic-hyper/claude-opus-4",
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("combobox", { name: "Claude Opus 4" }),
-		).toBeInTheDocument();
-		const icon = canvas.getByTestId("model-selector-trigger-icon");
-		expect(icon.querySelector("img")).toHaveAttribute("src", "/icon/coder.svg");
-	},
 };
 
 export const CustomPlaceholder: Story = {

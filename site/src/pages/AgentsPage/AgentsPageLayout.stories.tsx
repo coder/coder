@@ -43,6 +43,7 @@ import {
 	MockPermissions,
 	MockUserOwner,
 	MockUserPreferenceSettings,
+	MockWorkspaceQuota,
 	mockApiError,
 } from "#/testHelpers/entities";
 import {
@@ -275,6 +276,7 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		localStorage.removeItem(LEFT_SIDEBAR_STORAGE_KEY);
 		localStorage.removeItem(emptyInputStorageKey);
 		// Mocks for the queries AgentsPageLayout runs for the sidebar.
+		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);

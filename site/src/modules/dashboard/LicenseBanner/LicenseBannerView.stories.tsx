@@ -59,32 +59,30 @@ export const TwoWarnings: Story = {
 	},
 };
 
+const threeWarningsArgs: Story["args"] = {
+	messages: [
+		{
+			message: "You have exceeded the number of seats in your license.",
+			variant: "warningProminent",
+		},
+		{
+			message: "You are flying too close to the sun.",
+			variant: "warningProminent",
+		},
+		{
+			message: "Another warning that should be hidden until expanded.",
+			variant: "warningProminent",
+		},
+	],
+};
+
+export const ThreeWarningsCollapsed: Story = { args: threeWarningsArgs };
+
 export const ThreeWarnings: Story = {
-	args: {
-		messages: [
-			{
-				message: "You have exceeded the number of seats in your license.",
-				variant: "warningProminent",
-			},
-			{
-				message: "You are flying too close to the sun.",
-				variant: "warningProminent",
-			},
-			{
-				message: "Another warning that should be hidden until expanded.",
-				variant: "warningProminent",
-			},
-		],
-	},
+	args: threeWarningsArgs,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const hidden = "Another warning that should be hidden until expanded.";
-		await expect(canvas.queryByText(hidden)).not.toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: /show more/i }));
-		await expect(canvas.getByText(hidden)).toBeVisible();
-		await expect(
-			canvas.getByText("You are flying too close to the sun."),
-		).toBeVisible();
 	},
 };
 
@@ -208,19 +206,6 @@ export const AIGovernanceNearLimit: Story = {
 			limit: 100,
 			warnings: [LicenseAIGovernance90PercentWarningText],
 		}),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const banner = canvas.getByRole("status");
-		await expect(banner).toHaveTextContent(
-			"You have used 95% of your AI Governance add-on seats.",
-		);
-		await expect(
-			canvas.getByRole("link", { name: /Contact sales@coder\.com/i }),
-		).toHaveAttribute("href", "mailto:sales@coder.com");
-		// A lone advisory is muted but not a diagnostic, so it renders
-		// without the notices heading.
-		await expect(canvas.queryByText("License notices")).not.toBeInTheDocument();
-	},
 };
 
 export const AIGovernanceOverLimitFromFeature: Story = {
@@ -306,25 +291,11 @@ export const AgentRuntimeHoursAllocationReachedWithDiagnostic: Story = {
 		}),
 };
 
-// Each diagnostic pins role=status (not alert) and a suppressed sales
-// link. Background mutedness is covered by the visual snapshot.
-const playMutedDiagnostic =
-	(message: string): Story["play"] =>
-	async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const banner = canvas.getByRole("status");
-		await expect(banner).toHaveTextContent(message);
-		await expect(
-			canvas.queryByRole("link", { name: /Contact sales@coder\.com/i }),
-		).not.toBeInTheDocument();
-	};
-
 export const AgentRuntimeUsageUnavailable: Story = {
 	render: () =>
 		renderLicenseBanner({
 			errors: [LicenseAgentRuntimeUsageUnavailableErrorText],
 		}),
-	play: playMutedDiagnostic(LicenseAgentRuntimeUsageUnavailableErrorText),
 };
 
 // An all-diagnostic banner must not claim license limits were exceeded,

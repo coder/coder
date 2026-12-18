@@ -38,17 +38,30 @@ const openSecretAction = async (
 };
 
 describe("SecretsPageView", () => {
+	it("links to the user secrets documentation", () => {
+		renderComponent(<Loaded />);
+
+		expect(screen.getByRole("link", { name: /View docs/ })).toHaveAttribute(
+			"href",
+			expect.stringMatching(/\/workspaces\/user-secrets$/),
+		);
+	});
+
 	describe("creating secrets", () => {
 		it("enables Save only after required fields are filled and discards canceled input", async () => {
 			const user = userEvent.setup();
 			renderComponent(<Loaded />);
 			const { dialog, trigger } = await openAddDialog(user);
 			const save = dialog.getByRole("button", { name: "Save" });
+			const name = dialog.getByLabelText("Name");
 
-			await user.type(dialog.getByLabelText("Name"), "example-secret");
+			await user.type(name, "example-secret");
 			expect(save).toBeDisabled();
 			await user.type(dialog.getByLabelText("Value"), PLACEHOLDER_INPUT);
 			expect(save).toBeEnabled();
+			await user.clear(name);
+			expect(save).toBeDisabled();
+			await user.type(name, "example-secret");
 
 			await user.click(dialog.getByRole("button", { name: "Cancel" }));
 			await waitFor(() => expect(trigger).toHaveFocus());

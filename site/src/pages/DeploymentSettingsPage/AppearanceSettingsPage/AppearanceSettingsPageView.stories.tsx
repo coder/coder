@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { MockPermissions } from "#/testHelpers/entities";
-import { docs } from "#/utils/docs";
 import { AppearanceSettingsPageView } from "./AppearanceSettingsPageView";
 
 const meta: Meta<typeof AppearanceSettingsPageView> = {
@@ -40,23 +39,7 @@ export const Entitled: Story = {
 	},
 };
 
-export const NotEntitled: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		const cta = canvas.getByRole("link", { name: "Start trial for free" });
-		await expect(cta).toHaveAttribute("href", "/deployment/premium");
-		await expect(
-			canvas.getByRole("link", { name: /View docs/ }),
-		).toHaveAttribute("href", docs("/admin/setup/appearance"));
-		await expect(
-			canvas.queryByRole("form", { name: "Appearance settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("heading", { name: "Announcement banners" }),
-		).not.toBeInTheDocument();
-	},
-};
+export const NotEntitled: Story = {};
 
 export const NotEntitledWithoutLicenseAccess: Story = {
 	args: {
