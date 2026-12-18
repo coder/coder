@@ -50,10 +50,13 @@ export const WithError: Story = {
 		await expect(canvas.getByText("some error")).toBeVisible();
 
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
+		await expect(
+			await canvas.findByRole("button", { name: "Enable" }),
+		).toBeVisible();
 		await expect(canvas.queryByText("some error")).not.toBeInTheDocument();
 
 		await userEvent.click(canvas.getByRole("tab", { name: "Applications" }));
-		await expect(canvas.getByText("some error")).toBeVisible();
+		await expect(await canvas.findByText("some error")).toBeVisible();
 	},
 };
 
@@ -101,7 +104,9 @@ export const SettingsTabWiresDynamicClientRegistration: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
 
-		await userEvent.click(canvas.getByRole("button", { name: "Disable" }));
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "Disable" }),
+		);
 		await expect(
 			args.settings?.onDynamicClientRegistrationChange,
 		).toHaveBeenCalledWith(false);
@@ -122,7 +127,7 @@ export const SettingsTabUpdating: Story = {
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
 
 		await expect(
-			canvas.getByRole("button", { name: "Enable" }),
+			await canvas.findByRole("button", { name: "Enable" }),
 		).toHaveAttribute("aria-disabled", "true");
 	},
 };
@@ -172,6 +177,9 @@ export const AddApplicationIsScopedToApplicationsTab: Story = {
 
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
 		await expect(
+			await canvas.findByRole("button", { name: "Enable" }),
+		).toBeVisible();
+		await expect(
 			canvas.queryByRole("link", { name: "Add application" }),
 		).not.toBeInTheDocument();
 		await expect(
@@ -180,7 +188,7 @@ export const AddApplicationIsScopedToApplicationsTab: Story = {
 
 		await userEvent.click(canvas.getByRole("tab", { name: "Applications" }));
 		await expect(
-			canvas.getByRole("link", { name: "Add application" }),
+			await canvas.findByRole("link", { name: "Add application" }),
 		).toBeVisible();
 	},
 };
@@ -208,7 +216,7 @@ export const SettingsFetchErrorKeepsAppsEmptyState: Story = {
 		).toBeVisible();
 
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(canvas.getByText("settings boom")).toBeVisible();
+		await expect(await canvas.findByText("settings boom")).toBeVisible();
 		await expect(
 			canvas.queryByRole("button", { name: "Enable" }),
 		).not.toBeInTheDocument();
@@ -236,7 +244,7 @@ export const SettingsUpdateErrorKeepsSettingVisible: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
 
-		await expect(canvas.getByText("update boom")).toBeVisible();
+		await expect(await canvas.findByText("update boom")).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Enable" })).toBeVisible();
 	},
 };
@@ -261,7 +269,7 @@ export const UpdateErrorOutranksStaleLoadError: Story = {
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
 
 		await expect(
-			canvas.getByText("forbidden: your role changed"),
+			await canvas.findByText("forbidden: your role changed"),
 		).toBeVisible();
 		await expect(
 			canvas.queryByText("stale refetch failure"),
@@ -291,7 +299,7 @@ export const SettingsValueOmitted: Story = {
 		// retries are off, refetch-on-focus is off, and the control that would
 		// trigger an invalidation is the thing that is missing.
 		await expect(
-			canvas.getByText(
+			await canvas.findByText(
 				/did not return a value for Dynamic Client Registration/,
 			),
 		).toBeVisible();
@@ -329,5 +337,6 @@ export const SettingsTabLoading: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
+		await canvas.findByLabelText("Loading settings");
 	},
 };

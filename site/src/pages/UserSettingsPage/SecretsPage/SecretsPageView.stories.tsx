@@ -23,7 +23,7 @@ const PLACEHOLDER_INPUT = "placeholder input";
 const meta: Meta<typeof SecretsPageView> = {
 	title: "pages/UserSettingsPage/SecretsPageView",
 	component: SecretsPageView,
-	// TODO: Stories in this file fail when pixel runs their play functions. Fix them and remove the exclude.
+	// Keep plays excluded until they settle on a stable frame for Pixel.
 	parameters: { pixel: { exclude: true } },
 	args: {
 		secrets: visibleSecrets,
@@ -117,7 +117,10 @@ export const Empty: Story = {
 	},
 };
 
+const pixelCapture = { pixel: { exclude: false } };
+
 export const Loading: Story = {
+	parameters: pixelCapture,
 	args: {
 		secrets: [],
 		isLoading: true,
@@ -126,6 +129,7 @@ export const Loading: Story = {
 };
 
 export const ListLoadError: Story = {
+	parameters: pixelCapture,
 	args: {
 		secrets: [],
 		hasLoaded: true,

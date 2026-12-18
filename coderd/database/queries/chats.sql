@@ -2555,6 +2555,11 @@ WHERE agent_id = @agent_id::uuid
     AND status IN ('waiting', 'running', 'requires_action', 'paused')
 ORDER BY updated_at DESC;
 
+-- name: GetChatWorkerStartupState :one
+SELECT
+    EXISTS (SELECT 1 FROM chats) AS has_chats,
+    EXISTS (SELECT 1 FROM chat_automations) AS has_automations;
+
 -- name: GetChatWorkerAcquisitionCandidates :many
 -- Returns a bounded, pool-interleaved set of chats that workers may acquire.
 -- Within each pool, interrupting chats finish active work first, and
@@ -2614,7 +2619,8 @@ LIMIT @limit_count::int;
 -- name: GetChatsByIDs :many
 SELECT *
 FROM chats_expanded
-WHERE id = ANY(@ids::uuid[]);
+WHERE id = ANY(@ids::uuid[])
+ORDER BY id ASC;
 
 -- name: GetReadableChatsByIDs :many
 -- Returns the chats among ids that exist. dbauthz leaves out the chats that the
@@ -2622,12 +2628,6 @@ WHERE id = ANY(@ids::uuid[]);
 SELECT *
 FROM chats_expanded
 WHERE id = ANY(@ids::uuid[]);
-
--- name: GetChatsByIDsForRunnerSync :many
-SELECT *
-FROM chats_expanded
-WHERE id = ANY(@ids::uuid[])
-ORDER BY id ASC;
 
 -- name: RenewChatHeartbeats :many
 -- Renews (chat_id, runner_id) leases that are still fresh and still own
