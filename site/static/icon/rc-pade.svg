@@ -1,0 +1,8 @@
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g transform="scale(2)">
+<path d="M28 96V32H68C84 32 96 44 96 60S84 88 68 88H28" stroke="white" stroke-width="10" stroke-linecap="square" stroke-linejoin="round"/>
+<path d="M28 60H64" stroke="white" stroke-width="8"/>
+<circle cx="64" cy="60" r="8" fill="white"/>
+<path d="M84 96L104 76L116 88" stroke="white" stroke-width="8" stroke-linecap="square" stroke-linejoin="round"/>
+</g>
+</svg>
