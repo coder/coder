@@ -131,11 +131,8 @@ export const chatAutomation = (organizationId: string, id: string) =>
 			API.experimental.getChatAutomation(organizationId, id, signal),
 	});
 
-/** A timed-out POST may have succeeded, so retrying could create duplicates. */
 export const createChatAutomation = (queryClient: QueryClient) =>
 	mutationOptions({
-		gcTime: 0,
-		retry: false,
 		mutationFn: ({
 			organizationId,
 			req,
