@@ -1,4 +1,5 @@
-package chattool
+// Package chatproject loads project configuration visible to a chat user.
+package chatproject
 
 import (
 	"context"

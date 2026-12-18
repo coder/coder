@@ -111,6 +111,15 @@ Severity is a deliberate per-rule choice:
 - `suggestion` surfaces a `notice` annotation.
   Use for soft guidance where the right fix is contextual: noun-as-adjective patterns like `desired state`, wordiness, optional sentence reshaping.
 
+The severity also sets what a docs change can leave behind:
+
+- An `error` finding is never allowed.
+  Fix it before the change merges.
+- A `warning` finding is allowed only with a good reason, stated in the PR.
+  A good reason means the rule is wrong for that case, so change the rule to stop flagging it, as the false-positive policy below describes.
+- A `suggestion` finding is optional.
+  Accept or ignore it.
+
 The severity choice and the cleanup discipline are independent, with one exception.
 A rule landing at `warning` or `error` ships with zero baseline findings.
 The rule's purpose is to catch new violations, not to surface a backlog of existing ones.
