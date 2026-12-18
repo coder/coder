@@ -1,0 +1,83 @@
+"""Temporary Linux PG13 probe. Keep raw graphs and verbose logs on the runner."""
+
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import subprocess
+import tempfile
+import time
+
+
+def stamp(value):
+    return datetime.datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+
+
+def measure(label, command, env):
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    start = time.time()
+    subprocess.run(command, env=env, check=True)
+    end = time.time()
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    print(f'::notice::{label} wall={end-start:.2f}s user={after.ru_utime-before.ru_utime:.2f}s '
+          f'sys={after.ru_stime-before.ru_stime:.2f}s read={(after.ru_inblock-before.ru_inblock)/2048:.1f}MiB '
+          f'write={(after.ru_oublock-before.ru_oublock)/2048:.1f}MiB', flush=True)
+    return start, end
+
+
+def report(label, graph, log, start, end):
+    actions = json.loads(graph.read_bytes())
+    active = [a for a in actions if not a['TimeStart'].startswith('0001')]
+    first = min(stamp(a['TimeStart']) for a in active)
+    last = max(stamp(a['TimeDone']) for a in active)
+    stats = []
+    for mode in ('build', 'vet', 'link', 'test run'):
+        group = [a for a in active if a['Mode'] == mode]
+        if not group:
+            continue
+        cpu = sum(a.get('CmdUser', 0) + a.get('CmdSys', 0) for a in group) / 1e9
+        finish = max(stamp(a['TimeDone']) for a in group) - start
+        busy = sum(stamp(a['TimeDone']) - stamp(a['TimeStart']) for a in group)
+        if mode == 'test run':
+            stats.append(f'test actions: sumWall={busy:.1f}s last=+{finish:.1f}s')
+            continue
+        stats.append(f'{mode}: commands={sum(bool(a.get("Cmd")) for a in group)}/{len(group)} '
+                     f'cpu={cpu:.1f}s sumWall={busy:.1f}s last=+{finish:.1f}s')
+    print(f'::notice::{label} preGraph={first-start:.2f}s postGraph={end-last:.2f}s ' + '; '.join(stats))
+
+    cached = set()
+    passed = {}
+    tests = 0
+    with log.open('rb') as events:
+        for line in events:
+            if b'(cached)' not in line and b'"Action":"pass"' not in line:
+                continue
+            event = json.loads(line)
+            if 'Test' in event:
+                tests += event['Action'] == 'pass'
+                continue
+            package = event['Package']
+            if event.get('Output', '').startswith('ok  \t') and '(cached)' in event['Output']:
+                cached.add(package)
+            if event['Action'] == 'pass':
+                passed[package] = event.get('Elapsed', 0)
+    relinked = sum(a['Mode'] == 'link' and bool(a.get('Cmd')) and
+                   a['Package'].removesuffix('.test') in cached for a in active)
+    fresh = sorted(((v, k) for k, v in passed.items() if k not in cached), reverse=True)
+    slow = ', '.join(f'{k.removeprefix("github.com/coder/coder/v2/")}={v:.2f}s'
+                     for v, k in fresh[:12] if re.fullmatch(r'[\w./-]+', k))
+    print(f'::notice::{label} cached={len(cached)}/{len(passed)} fresh={len(fresh)} cachedAfterLink={relinked} '
+          f'passedTests={tests} json={log.stat().st_size/2**20:.1f}MiB slowest fresh: {slow}', flush=True)
+
+
+with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
+    graph = Path(tmp) / 'graph.json'
+    warm = Path(tmp) / 'warm.json'
+    for label, log in [('initial', Path(os.environ['GOTESTSUM_JSONFILE'])), ('warm', warm)]:
+        env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log))
+        start, end = measure(label, ['make', 'test'], env)
+        report(label, graph, log, start, end)
+    env = dict(os.environ, GOTESTSUM_JSONFILE=str(Path(tmp) / 'replay.json'))
+    measure('replay only', ['gotestsum', '--format', 'standard-quiet', '--raw-command', '--', 'cat', str(warm)], env)
