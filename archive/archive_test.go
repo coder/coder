@@ -257,3 +257,70 @@ func assertExtractedFiles(t *testing.T, dir string, checkModePerm bool) {
 		return nil
 	})
 }
+
+func TestCreateZipFromTar_EnforcesMaxSize(t *testing.T) {
+	t.Parallel()
+
+	// Pseudo-random bytes barely compress, so the zip output stays close to
+	// the size of the tar payload.
+	content := func(n int) []byte {
+		b := make([]byte, n)
+		x := uint32(1)
+		for i := range b {
+			x = x*1664525 + 1013904223
+			b[i] = byte(x >> 24)
+		}
+		return b
+	}
+	buildTar := func(t *testing.T, files map[string][]byte) []byte {
+		t.Helper()
+		var tarBytes bytes.Buffer
+		tw := tar.NewWriter(&tarBytes)
+		for name, contents := range files {
+			require.NoError(t, tw.WriteHeader(&tar.Header{
+				Name: name,
+				Size: int64(len(contents)),
+				Mode: 0o644,
+			}))
+			_, err := tw.Write(contents)
+			require.NoError(t, err)
+		}
+		require.NoError(t, tw.Close())
+		return tarBytes.Bytes()
+	}
+
+	t.Run("SingleEntryLargerThanLimit", func(t *testing.T) {
+		t.Parallel()
+		tarBytes := buildTar(t, map[string][]byte{"big.bin": content(128 << 10)})
+
+		zipBytes, err := archive.CreateZipFromTar(tar.NewReader(bytes.NewReader(tarBytes)), 1024)
+
+		require.ErrorIs(t, err, archive.ErrArchiveTooLarge)
+		require.Nil(t, zipBytes)
+	})
+
+	t.Run("AggregateLargerThanLimit", func(t *testing.T) {
+		t.Parallel()
+		tarBytes := buildTar(t, map[string][]byte{
+			"a.bin": content(4 << 10),
+			"b.bin": content(4 << 10),
+		})
+
+		zipBytes, err := archive.CreateZipFromTar(tar.NewReader(bytes.NewReader(tarBytes)), 5<<10)
+
+		require.ErrorIs(t, err, archive.ErrArchiveTooLarge)
+		require.Nil(t, zipBytes)
+	})
+
+	t.Run("Fits", func(t *testing.T) {
+		t.Parallel()
+		tarBytes := buildTar(t, map[string][]byte{"small.txt": []byte("hello")})
+
+		zipBytes, err := archive.CreateZipFromTar(tar.NewReader(bytes.NewReader(tarBytes)), int64(len(tarBytes)))
+		require.NoError(t, err)
+
+		zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+		require.NoError(t, err)
+		require.Len(t, zr.File, 1)
+	})
+}
