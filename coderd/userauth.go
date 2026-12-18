@@ -302,11 +302,22 @@ func (api *API) postRequestOneTimePasscode(rw http.ResponseWriter, r *http.Reque
 	aReq.New = auditUser
 
 	if user.ID != uuid.Nil {
-		// Send the one-time passcode to the user.
-		err = api.notifyUserRequestedOneTimePasscode(ctx, user, passcode.String())
-		if err != nil {
-			logger.Error(ctx, "unable to notify user about one-time passcode request", slog.Error(err))
+		api.passcodeMu.Lock()
+		defer api.passcodeMu.Unlock()
+		if api.ctx.Err() != nil {
+			return
 		}
+		api.passcodeWG.Go(func() {
+			// Let the enqueue outlive the request, but not the API.
+			notifyCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+			defer cancel()
+			stop := context.AfterFunc(api.ctx, cancel)
+			defer stop()
+
+			if err := api.notifyUserRequestedOneTimePasscode(notifyCtx, user, passcode.String()); err != nil {
+				logger.Error(notifyCtx, "unable to notify user about one-time passcode request", slog.Error(err))
+			}
+		})
 	} else {
 		logger.Warn(ctx, "password reset requested for account that does not exist", slog.F("email", req.Email))
 	}

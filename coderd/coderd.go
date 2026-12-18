@@ -2312,6 +2312,10 @@ type API struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	// Serialize notification startup with shutdown so Wait cannot race with Go.
+	passcodeMu sync.Mutex
+	passcodeWG sync.WaitGroup
+
 	// DeploymentID is loaded from the database on startup.
 	DeploymentID string
 
@@ -2484,6 +2488,10 @@ func (api *API) Close() error {
 	default:
 		api.cancel()
 	}
+
+	api.passcodeMu.Lock()
+	api.passcodeWG.Wait()
+	api.passcodeMu.Unlock()
 
 	wsDone := make(chan struct{})
 	timer := time.NewTimer(10 * time.Second)
