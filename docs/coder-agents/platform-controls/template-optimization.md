@@ -134,7 +134,7 @@ This list doesn't apply to workspaces that developers also work in, which usuall
 
 Allowing your git provider's host allows pushes to any repository on that host that the workspace's git credentials can write to, not only your organization's.
 To limit which repositories the agent can push to, scope those credentials as described in [External service credentials](#external-service-credentials).
-For egress methods and what each one can filter, refer to [Network isolation](../../templates/extending-templates/sandbox-agents.md#network-isolation).
+For egress methods and what each one can filter, refer to [Network isolation](../../ai-governance/control/sandbox-agents.md#network-isolation).
 
 ### Why network boundaries are more effective than process-level controls
 
