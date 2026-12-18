@@ -13,6 +13,7 @@ import {
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { generateUUID } from "#/utils/random";
 import TerminalPage from "./TerminalPage";
 
 const reconnectToken = "terminal-page-test-reconnect-token";
@@ -22,7 +23,7 @@ const { mockSessionId } = vi.hoisted(() => ({
 }));
 
 vi.mock("#/utils/random", () => ({
-	generateUUID: () => "terminal-page-test-reconnect-token",
+	generateUUID: vi.fn(() => "terminal-page-test-reconnect-token"),
 	generateConnectionSessionId: () => mockSessionId,
 }));
 vi.stubGlobal("jest", vi);
@@ -131,6 +132,7 @@ const expectTerminalText = (container: HTMLElement, text: string) => {
 
 describe("TerminalPage", () => {
 	afterEach(async () => {
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 		await WS.clean();
 	});
@@ -281,6 +283,43 @@ describe("TerminalPage", () => {
 		const resizeReq = JSON.parse(new TextDecoder().decode(msg as Uint8Array));
 		expect(resizeReq.height).toBeGreaterThan(0);
 		expect(resizeReq.width).toBeGreaterThan(0);
+	});
+
+	it("stops at process exit and confirms the command again on restart", async () => {
+		const websocketProtocol =
+			window.location.protocol === "https:" ? "wss" : "ws";
+		const socketURL = `${websocketProtocol}://${window.location.host}/api/v2/workspaceagents/${MockWorkspaceAgent.id}/pty?reconnect=${reconnectToken}&client_session_id=${mockSessionId}&command=echo+hello&height=24&width=80`;
+		const ws = new WS(socketURL);
+		renderTerminalRaw(
+			`/${MockUserOwner.username}/${MockWorkspace.name}/terminal?command=echo+hello`,
+		);
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Run command" }),
+		);
+		await ws.connected;
+
+		const webSocketSpy = vi.spyOn(window, "WebSocket");
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		ws.close({ code: 4000, reason: "0", wasClean: true });
+		// Past websocket-ts's longest retry backoff.
+		await vi.advanceTimersByTimeAsync(70_000);
+		vi.useRealTimers();
+		expect(webSocketSpy).not.toHaveBeenCalled();
+		webSocketSpy.mockRestore();
+
+		const restartButton = await screen.findByRole("button", {
+			name: "Restart",
+		});
+		const restartedToken = "terminal-page-test-restarted-token";
+		vi.mocked(generateUUID).mockReturnValueOnce(restartedToken);
+		const restartedSocket = new WS(
+			socketURL.replace(reconnectToken, restartedToken),
+		);
+		await userEvent.click(restartButton);
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Run command" }),
+		);
+		await restartedSocket.connected;
 	});
 
 	it("closes window on cancel", async () => {
