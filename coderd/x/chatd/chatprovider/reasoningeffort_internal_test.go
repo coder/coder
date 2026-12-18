@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
+	"github.com/coder/coder/v2/coderd/x/chatd/modelcaps"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -120,62 +121,70 @@ func TestApplyReasoningEffort(t *testing.T) {
 	}
 }
 
-func TestGoogleSupportedThinkingLevels(t *testing.T) {
+func TestReasoningEfforts_AcceptedLevels(t *testing.T) {
 	t.Parallel()
 
-	minimal := fantasygoogle.ThinkingLevelMinimal
-	low := fantasygoogle.ThinkingLevelLow
-	medium := fantasygoogle.ThinkingLevelMedium
-	high := fantasygoogle.ThinkingLevelHigh
-	xhigh := fantasygoogle.ThinkingLevelXHigh
+	scale := codersdk.ChatModelReasoningEffortValues()
+	row := func(capabilities modelcaps.Capabilities) modelReasoning {
+		return modelReasoning{Capabilities: capabilities, Known: true}
+	}
+	gemini := func(model modelReasoning) modelReasoning {
+		model.Gemini = true
+		return model
+	}
+	lowAndHigh := row(modelcaps.Capabilities{Reasoning: true, ReasoningEfforts: []string{"low", "high"}})
+	doesNotReason := row(modelcaps.Capabilities{})
+	budget := func(minTokens int64) modelReasoning {
+		return row(modelcaps.Capabilities{Reasoning: true, ThinkingBudget: &modelcaps.TokenRange{Min: minTokens}})
+	}
 
 	tests := []struct {
-		modelID string
-		want    []fantasygoogle.ThinkingLevel
+		name         string
+		model        modelReasoning
+		capabilities codersdk.ChatModelCapabilities
+		want         []string
 	}{
-		{modelID: "gemini-3-flash-preview", want: []fantasygoogle.ThinkingLevel{minimal, low, medium, high}},
-		{modelID: "gemini-3.5-flash", want: []fantasygoogle.ThinkingLevel{minimal, low, medium, high}},
-		{modelID: "gemini-3.5-flash-lite", want: []fantasygoogle.ThinkingLevel{minimal, low, medium, high}},
-		{modelID: "gemini-3.6-flash", want: []fantasygoogle.ThinkingLevel{minimal, low, medium, high}},
-		{modelID: "gemini-3.7-flash", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "models/gemini-3.7-flash", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: " Gemini-4-Flash ", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-flash-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-flash-lite-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-3-pro-preview", want: []fantasygoogle.ThinkingLevel{low, high}},
-		{modelID: "gemini-3.1-pro-preview", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-4-argon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-4-carbon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-4-neon", want: []fantasygoogle.ThinkingLevel{low, medium, high, xhigh}},
-		{modelID: "gemini-4-hydrogen", want: []fantasygoogle.ThinkingLevel{low, medium, high, xhigh}},
-		{modelID: "gemini-10.5-pro", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-pro-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-3-pro-image-preview", want: []fantasygoogle.ThinkingLevel{high}},
-		{modelID: "gemini-3.1-flash-image", want: []fantasygoogle.ThinkingLevel{minimal, high}},
-		{modelID: "gemini-3.1-pro-preview-customtools", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-3-ultra", want: []fantasygoogle.ThinkingLevel{low, high}},
-		// Specialized variants reject thinking_level or generateContent
-		// outright.
-		{modelID: "gemini-3.1-flash-live-preview", want: nil},
-		{modelID: "gemini-3.1-flash-tts-preview", want: nil},
-		{modelID: "gemini-3.5-transcribe", want: nil},
-		{modelID: "gemini-3.5-flash-native-audio-preview", want: nil},
-		{modelID: "gemini-4-translate", want: nil},
-		{modelID: "gemini-4-embedding", want: nil},
-		{modelID: "gemini-omni-flash-preview", want: nil},
-		{modelID: "gemini-2.5-flash", want: nil},
-		{modelID: "gemini-2.0-flash", want: nil},
-		{modelID: "gemini-1.5-flash-latest", want: nil},
-		{modelID: "gemini-exp-1206", want: nil},
-		{modelID: "gemma-3-27b-it", want: nil},
-		{modelID: "learnlm-2.0-flash", want: nil},
-		{modelID: "", want: nil},
+		{name: "RowLevelsOfGeminiModel", model: gemini(lowAndHigh), want: []string{"low", "high"}},
+		{name: "RowWithNoLevelsTakesTheScale", model: budget(1024), want: scale},
+		{name: "ModelThatDoesNotReason", model: doesNotReason},
+		{name: "GeminiModelThatDoesNotReason", model: gemini(doesNotReason)},
+		{
+			name:         "ReasoningOnOverTheRow",
+			model:        doesNotReason,
+			capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
+			want:         scale,
+		},
+		{
+			name:         "ReasoningOnOverTheRowOfGeminiModel",
+			model:        gemini(doesNotReason),
+			capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
+			want:         []string{"low", "medium", "high"},
+		},
+		{
+			name:         "ListOverRowThatDoesNotReason",
+			model:        doesNotReason,
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"medium"}},
+			want:         []string{"medium"},
+		},
+		{
+			name:         "ListOverRowLevels",
+			model:        lowAndHigh,
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"medium"}},
+			want:         []string{"medium"},
+		},
+		{name: "GeminiBudgetFromZero", model: gemini(budget(0)), want: []string{"none", "low", "medium", "high"}},
+		{name: "GeminiBudgetAboveZero", model: gemini(budget(128)), want: []string{"low", "medium", "high"}},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.modelID, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tt.want, googleSupportedThinkingLevels(tt.modelID))
+
+			got := reasoningEfforts(tt.model, codersdk.ChatModelCallConfig{
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("none"), Max: new("max")},
+				Capabilities:    tt.capabilities,
+			})
+			require.Equal(t, tt.want, got.Selectable)
 		})
 	}
 }

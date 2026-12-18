@@ -741,10 +741,10 @@ func ProviderOptionsForCall(
 	if !model.Valid() {
 		return options
 	}
-	efforts := reasoningEfforts(NormalizeProvider(model.Provider()), model.ModelID(), config)
-	effort := efforts.Resolve(requestedEffort)
+	reasoning := lookupModelReasoning(database.AIProviderType(model.RouteProvider()), model.ModelID())
+	effort := reasoningEfforts(reasoning, config).Resolve(requestedEffort)
 	options = applyReasoningEffort(model, options, effort)
-	options = applyGoogleCompatThinkingConfig(model, options, config, effort)
+	options = applyGoogleCompatThinkingConfig(reasoning, options, config, effort)
 	return ensureOpenAIResponsesIncludes(model, options)
 }
 
