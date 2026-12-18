@@ -7,11 +7,16 @@ import {
 	chatAutomationKey,
 	chatAutomationsKey,
 } from "#/api/queries/chatAutomations";
-import { organizationChatModelsKey } from "#/api/queries/chats";
+import {
+	chatListFamilyKey,
+	organizationChatModelsKey,
+} from "#/api/queries/chats";
 import type {
+	AuthorizationRequest,
 	Chat,
 	CreateChatAutomationRequest,
 	OrganizationChatModelsResponse,
+	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import {
@@ -36,6 +41,7 @@ import {
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import AgentEditAutomationPage from "../AgentEditAutomationPage";
+import { buildAgentAutomationEditPath } from "../utils/navigation";
 import AgentCreateAutomationPage from "./AgentCreateAutomationPage";
 
 vi.mock("../components/AgentPageHeader", () => ({
@@ -132,6 +138,21 @@ const submit = (user: ReturnType<typeof userEvent.setup>) =>
 
 beforeEach(() => {
 	server.use(
+		http.post<never, AuthorizationRequest>(
+			"/api/v2/authcheck",
+			async ({ request }) => {
+				const { checks } = await request.clone().json();
+				if (
+					!Object.values(checks).some(
+						(check) => check.object.resource_type === "chat_automation",
+					)
+				)
+					return;
+				return HttpResponse.json(
+					Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+				);
+			},
+		),
 		http.get(`${endpoint}/:automationId`, () =>
 			HttpResponse.json(MockNewChatAutomation),
 		),
@@ -179,6 +200,11 @@ it("creates a fully configured schedule and invalidates only its organization's 
 		});
 		queryClient.setQueryData(chatAutomationsKey(organization.id), []);
 	}
+	const otherDetail = chatAutomationKey(
+		MockDefaultOrganization.id,
+		MockChatAutomation.id,
+	);
+	queryClient.setQueryData(otherDetail, MockChatAutomation);
 	const name = "🛠".repeat(128);
 	await user.click(await screen.findByRole("textbox", { name: /^Name\b/ }));
 	await user.paste(` ${name} `);
@@ -221,6 +247,7 @@ it("creates a fully configured schedule and invalidates only its organization's 
 			`/agents/automations/${MockNewChatAutomation.organization_id}/${MockNewChatAutomation.id}/edit`,
 		),
 	);
+	expect(queryClient.getQueryState(otherDetail)?.isInvalidated).toBe(false);
 	expect(router.state.historyAction).toBe("REPLACE");
 	await waitFor(() =>
 		expect(
@@ -455,16 +482,25 @@ it("focuses validation errors and retries with the corrected draft", async () =>
 		),
 	);
 	renderPage();
-	await user.click(await screen.findByRole("textbox", { name: /^Name\b/ }));
-	await user.paste(" ");
-	expect(
-		screen.getByRole("button", { name: "Create automation" }),
-	).toBeDisabled();
-	expect(requests).toEqual([]);
-	await user.clear(screen.getByRole("textbox", { name: /^Name\b/ }));
 	await fillDetails(user);
 	await chooseModel(user);
-	await user.clear(screen.getByRole("textbox", { name: /^Cron schedule\b/ }));
+	const name = screen.getByRole("textbox", { name: /^Name/ });
+	const cron = screen.getByRole("textbox", { name: /^Cron schedule/ });
+	const create = screen.getByRole("button", { name: "Create automation" });
+	await user.clear(name);
+	await user.paste(" ");
+	await user.click(create);
+	expect(create).toBeDisabled();
+	expect(requests).toEqual([]);
+	await user.clear(name);
+	await user.paste("Daily report");
+	await waitFor(() => expect(create).toBeEnabled());
+	await user.clear(cron);
+	await user.paste("bad bad bad bad bad");
+	await user.click(create);
+	expect(create).toBeDisabled();
+	expect(requests).toEqual([]);
+	await user.clear(cron);
 	await user.paste("* * * * *");
 	await user.click(screen.getByText("Trigger"));
 	await submit(user);
@@ -509,6 +545,12 @@ it("prevents duplicate creation and navigation while a request is pending", asyn
 		});
 		await user.click(within(dialog).getByRole("button", { name: "Leave" }));
 		expect(router.state.location.pathname).toBe("/agents/automations/new");
+		await user.click(within(dialog).getByRole("button", { name: "Stay" }));
+		await waitFor(() =>
+			expect(
+				screen.getByRole("link", { name: "Back to automations" }),
+			).toHaveFocus(),
+		);
 		expect(requests).toHaveLength(1);
 		response.resolve(undefined);
 		await waitFor(() =>
@@ -527,7 +569,7 @@ it("warns before discarding a draft and restores focus when staying", async () =
 	await fillDetails(user);
 	await user.click(screen.getByRole("button", { name: "Cancel" }));
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Leave this page?" }),
+		await screen.findByRole("dialog", { name: "Unsaved changes" }),
 	);
 	await user.click(dialog.getByRole("button", { name: "Stay" }));
 	expect(router.state.location.pathname).toBe("/agents/automations/new");
@@ -537,7 +579,7 @@ it("warns before discarding a draft and restores focus when staying", async () =
 	await user.click(screen.getByRole("button", { name: "Cancel" }));
 	await user.click(
 		within(
-			await screen.findByRole("dialog", { name: "Leave this page?" }),
+			await screen.findByRole("dialog", { name: "Unsaved changes" }),
 		).getByRole("button", { name: "Leave" }),
 	);
 	await waitFor(() =>
@@ -548,11 +590,18 @@ it("warns before discarding a draft and restores focus when staying", async () =
 it("loads later chat pages and selects only an owned active root chat in the selected organization", async () => {
 	const user = userEvent.setup();
 	const chatRequests: URLSearchParams[] = [];
+	let failNextPage = true;
 	const requests: CreateChatAutomationRequest[] = [];
 	server.use(
 		http.get("/api/v2/chats", ({ request }) => {
 			const params = new URL(request.url).searchParams;
 			chatRequests.push(params);
+			if (params.get("offset") !== "0" && failNextPage) {
+				return HttpResponse.json(
+					{ message: "Could not load chats." },
+					{ status: 503 },
+				);
+			}
 			const limit = Number(params.get("limit"));
 			return HttpResponse.json(
 				params.get("offset") === "0"
@@ -576,7 +625,8 @@ it("loads later chat pages and selects only an owned active root chat in the sel
 			},
 		),
 	);
-	renderPage();
+	const { queryClient } = renderPage();
+	queryClient.setQueryDefaults(chatListFamilyKey, { retryDelay: 0 });
 	await fillDetails(user);
 	await select(user, "Target mode", "Use an existing chat");
 	await waitFor(() => expect(chatRequests).toHaveLength(1));
@@ -584,6 +634,13 @@ it("loads later chat pages and selects only an owned active root chat in the sel
 	await user.tab();
 	expect(screen.getByRole("button", { name: "Load more chats" })).toHaveFocus();
 	await user.keyboard("{Enter}");
+	await user.keyboard("{Escape}");
+	const retry = await screen.findByRole("button", {
+		name: "Retry loading chats",
+	});
+	failNextPage = false;
+	await user.click(retry);
+	await user.click(screen.getByRole("button", { name: /^Existing chat/ }));
 	await user.click(
 		await screen.findByRole("option", { name: MockOwnedChat.title }),
 	);
@@ -600,10 +657,10 @@ it("loads later chat pages and selects only an owned active root chat in the sel
 			},
 		]),
 	);
-	expect(chatRequests.map((params) => params.get("offset"))).toEqual([
-		"0",
-		"50",
-	]);
+	expect(
+		chatRequests.filter((params) => params.get("offset") === "0"),
+	).toHaveLength(1);
+	expect(chatRequests.at(-1)?.get("offset")).toBe("50");
 	expect(chatRequests[0].get("q")).toBe("archived:false source:created_by_me");
 });
 
@@ -633,6 +690,9 @@ it("opens the created automation and disables it", async () => {
 	const path = `/api/experimental/organizations/${MockChatAutomation.organization_id}/chats/automations/${MockChatAutomation.id}`;
 	let automation = MockChatAutomation;
 	const patch = createDeferred<undefined>();
+	const staleRead = createDeferred<undefined>();
+	const started = createDeferred<undefined>();
+	let holdRead = false;
 	let body: unknown;
 	const detailKey = chatAutomationKey(
 		automation.organization_id,
@@ -640,7 +700,14 @@ it("opens the created automation and disables it", async () => {
 	);
 	server.use(
 		http.post(endpoint, () => HttpResponse.json(automation, { status: 201 })),
-		http.get(path, () => HttpResponse.json(automation)),
+		http.get(path, async () => {
+			const snapshot = automation;
+			if (holdRead) {
+				started.resolve(undefined);
+				await staleRead.promise;
+			}
+			return HttpResponse.json(snapshot);
+		}),
 		http.patch(path, async ({ request }) => {
 			body = await request.json();
 			await patch.promise;
@@ -664,6 +731,7 @@ it("opens the created automation and disables it", async () => {
 	expect(cron).toHaveValue(automation.schedule_cron);
 	const save = screen.getByRole("button", { name: "Save changes" });
 	expect(save).toBeDisabled();
+	await waitFor(() => expect(toggle).toBeEnabled());
 	await user.click(toggle);
 	expect(save).toBeEnabled();
 	automation = { ...automation, name: "Renamed elsewhere" };
@@ -676,7 +744,7 @@ it("opens the created automation and disables it", async () => {
 	expect(toggle).not.toBeChecked();
 	await user.click(screen.getByRole("link", { name: "Back to automations" }));
 	const dialog = await screen.findByRole("dialog", {
-		name: "Leave this page?",
+		name: "Unsaved changes",
 	});
 	await user.click(within(dialog).getByRole("button", { name: "Stay" }));
 	expect(toggle).not.toBeChecked();
@@ -685,12 +753,17 @@ it("opens the created automation and disables it", async () => {
 	await user.click(toggle);
 	expect(body).toBeUndefined();
 	try {
+		holdRead = true;
+		const refresh = queryClient.invalidateQueries({ queryKey: detailKey });
+		await started.promise;
 		await user.click(save);
 		await waitFor(() => expect(body).toEqual({ enabled: false }));
 		await user.click(screen.getByRole("link", { name: "Back to automations" }));
 		await screen.findByRole("dialog", { name: "Saving automation" });
 		patch.resolve(undefined);
 		await waitFor(() => expect(toggle).toBeEnabled());
+		staleRead.resolve(undefined);
+		await act(() => refresh);
 		expect(save).toBeDisabled();
 		expect(toggle).not.toBeChecked();
 		expect(queryClient.getQueryData(detailKey)).toEqual(automation);
@@ -700,5 +773,116 @@ it("opens the created automation and disables it", async () => {
 		);
 	} finally {
 		patch.resolve(undefined);
+		staleRead.resolve(undefined);
 	}
+});
+
+it("retries permission checks and defaults to the organization that permits creation", async () => {
+	const user = userEvent.setup();
+	const created: string[] = [];
+	let fail = true;
+	server.use(
+		http.post<never, AuthorizationRequest>(
+			"/api/v2/authcheck",
+			async ({ request }) => {
+				const { checks } = await request.clone().json();
+				const check = checks[MockOrganization2.id];
+				if (!check) return;
+				if (fail) {
+					fail = false;
+					return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+				}
+				return HttpResponse.json({
+					[MockOrganization2.id]:
+						check.action === "create" &&
+						check.object.resource_type === "chat_automation" &&
+						check.object.owner_id === "me" &&
+						check.object.organization_id === MockOrganization2.id,
+				});
+			},
+		),
+		http.post(endpoint, ({ params }) => {
+			created.push(String(params.organizationId));
+			return HttpResponse.json(
+				{ ...MockNewChatAutomation, organization_id: MockOrganization2.id },
+				{ status: 201 },
+			);
+		}),
+	);
+	renderPage();
+	await user.click(await screen.findByRole("button", { name: /Retry/i }));
+	await fillDetails(user);
+	await select(user, "Model", /^Second organization model/);
+	await submit(user);
+	await waitFor(() => expect(created).toEqual([MockOrganization2.id]));
+});
+
+it("keeps a direct editor visit read-only without update permission", async () => {
+	const user = userEvent.setup();
+	const patch = vi.fn();
+	server.use(
+		http.post<never, AuthorizationRequest>(
+			"/api/v2/authcheck",
+			async ({ request }) => {
+				const { checks } = await request.clone().json();
+				if (checks[`${MockNewChatAutomation.id}:update`])
+					return HttpResponse.json({});
+			},
+		),
+		http.patch(`${endpoint}/:automationId`, () => {
+			patch();
+			return HttpResponse.json(MockNewChatAutomation);
+		}),
+	);
+	const { router } = renderPage();
+	await act(() =>
+		router.navigate(buildAgentAutomationEditPath(MockNewChatAutomation)),
+	);
+	await screen.findByText(
+		"You do not have permission to update this automation.",
+	);
+	const toggle = screen.getByRole("switch", { name: "Enable" });
+	await user.click(toggle);
+	await user.click(screen.getByRole("button", { name: "Save changes" }));
+	expect(toggle).toBeDisabled();
+	expect(patch).not.toHaveBeenCalled();
+});
+
+it("reconciles a lost save response and follows later changes without restoring the old draft", async () => {
+	const user = userEvent.setup();
+	let automation = MockNewChatAutomation;
+	server.use(
+		http.get(`${endpoint}/:automationId`, () => HttpResponse.json(automation)),
+		http.patch<never, UpdateChatAutomationRequest>(
+			`${endpoint}/:automationId`,
+			async ({ request }) => {
+				automation = { ...automation, ...(await request.json()) };
+				return HttpResponse.error();
+			},
+		),
+	);
+	const { router, queryClient } = renderPage();
+	await act(() => router.navigate(buildAgentAutomationEditPath(automation)));
+	const toggle = await screen.findByRole("switch", { name: "Enable" });
+	await waitFor(() => expect(toggle).toBeEnabled());
+	await user.click(toggle);
+	const save = screen.getByRole("button", { name: "Save changes" });
+	await user.click(save);
+	const queryKey = chatAutomationKey(automation.organization_id, automation.id);
+	await waitFor(() =>
+		expect(queryClient.getQueryData(queryKey)).toEqual({
+			...MockNewChatAutomation,
+			enabled: true,
+		}),
+	);
+	await waitFor(() => expect(toggle).toBeEnabled());
+	expect(save).toBeDisabled();
+	automation = MockNewChatAutomation;
+	await act(() => queryClient.invalidateQueries({ queryKey }));
+	await waitFor(() => expect(toggle).not.toBeChecked());
+	expect(save).toBeDisabled();
+	await user.click(screen.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
 });

@@ -12,11 +12,12 @@ import {
 	MockDefaultOrganization,
 	MockOrganization2,
 } from "#/testHelpers/entities";
+import { pixelWithPhone } from "#/testHelpers/pixel";
 import { AutomationForm, type AutomationFormValues } from "./AutomationForm";
 
 type AutomationFormStoryProps = Omit<
 	React.ComponentProps<typeof AutomationForm>,
-	"form"
+	"form" | "automation"
 > & {
 	initialValues?: Partial<AutomationFormValues>;
 	initialErrors?: FormikErrors<AutomationFormValues>;
@@ -161,7 +162,7 @@ export const EmptyProjects: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: "Project" }),
+			within(canvasElement).getByRole("button", { name: /^Project\b/ }),
 		);
 	},
 };
@@ -215,25 +216,27 @@ export const Pending: Story = {
 	args: { isPending: true },
 };
 
+const mockLongModelOptions = MockPersonalModelOptions.filter(
+	(option) => option.id === MockPersonalReasoningChatModel.id,
+).map((option) => ({
+	...option,
+	displayName:
+		"Advanced reasoning model for an unusually long release engineering project title",
+}));
+const mockLongProject = {
+	...MockChatProject,
+	name: "Cross-functional launch planning and infrastructure readiness for all regions",
+};
+
 export const LongLabels: Story = {
 	args: {
-		modelOptions: [
-			{
-				...MockPersonalModelOptions[2],
-				displayName:
-					"Advanced reasoning model for an unusually long release engineering project title",
-			},
-		],
-		projects: [
-			{
-				...MockChatProject,
-				name: "Cross-functional launch planning and infrastructure readiness for all regions",
-			},
-		],
+		modelOptions: mockLongModelOptions,
+		projects: [mockLongProject],
 	},
 };
 
 export const Mobile: Story = {
 	...ScheduleNewChat,
+	parameters: { pixel: { matrix: pixelWithPhone } },
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 };

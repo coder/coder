@@ -1,18 +1,16 @@
-import type { FormikProps } from "formik";
 import { ArrowLeftIcon } from "lucide-react";
-import { useRef } from "react";
 import { Link, useNavigate } from "react-router";
-import type { ChatAutomation, Organization } from "#/api/typesGenerated";
+import type { Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
-import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
+import { UnsavedChangesDialog } from "#/components/Dialog/UnsavedChangesDialog/UnsavedChangesDialog";
 import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { pageTitle } from "#/utils/page";
 import { AgentPageHeader } from "../AgentPageHeader";
 import { SectionHeader } from "../SectionHeader";
-import { AutomationForm, type AutomationFormValues } from "./AutomationForm";
+import { AutomationForm, type AutomationFormState } from "./AutomationForm";
 import type { useAutomationResources } from "./useAutomationResources";
 
 type AutomationPageLayoutProps = { title: string; children: React.ReactNode };
@@ -45,32 +43,28 @@ export const AutomationPageLayout: React.FC<AutomationPageLayoutProps> = ({
 	</ScrollArea>
 );
 
-type AutomationSetupSectionProps = {
+type AutomationSetupSectionProps = AutomationFormState & {
 	action?: React.ReactNode;
 	headingRef?: React.Ref<HTMLHeadingElement>;
-	isDirty: boolean;
-	automation?: ChatAutomation;
 	canSubmit: boolean;
-	form: FormikProps<AutomationFormValues>;
 	organizations: readonly Organization[];
 	resources: ReturnType<typeof useAutomationResources>;
 	isPending: boolean;
 	submitError: unknown;
 };
 
-/** Shared create and edit layout for automation settings. */
+/** Keep navigation blocked while the form has unsaved changes or a pending request. */
 export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 	action,
 	headingRef,
-	isDirty,
-	automation,
 	canSubmit,
-	form,
 	organizations,
 	resources,
 	isPending,
 	submitError,
+	...state
 }) => {
+	const { automation, form } = state;
 	const navigate = useNavigate();
 	const {
 		modelsQuery,
@@ -107,9 +101,9 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 					/>
 				)}
 			</div>
-			{!automation && organizations.length === 0 ? (
+			{!automation && organizations.length === 0 && !form.dirty ? (
 				<p className="m-0 text-sm text-content-secondary">
-					You need access to an organization to create an automation.
+					You need permission to create automations in an organization.
 				</p>
 			) : (
 				<>
@@ -124,7 +118,16 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 										<RetryButton
 											aria-label={`Retry loading ${name}`}
 											isRetrying={query.isFetching}
-											onRetry={() => void query.refetch()}
+											onRetry={() => {
+												if (
+													name === "chats" &&
+													chatsQuery.isFetchNextPageError
+												) {
+													void chatsQuery.fetchNextPage();
+												} else {
+													void query.refetch();
+												}
+											}}
 										/>
 									)
 								}
@@ -132,9 +135,8 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 						) : null,
 					)}
 					<AutomationForm
-						automation={automation}
+						{...state}
 						canSubmit={canSubmit}
-						form={form}
 						organizations={organizations}
 						modelOptions={modelOptions}
 						projects={projects}
@@ -151,7 +153,7 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 					/>
 				</>
 			)}
-			{(isDirty || isPending) && (
+			{(form.dirty || isPending) && (
 				<AutomationLeaveDialog
 					editing={Boolean(automation)}
 					isPending={isPending}
@@ -170,42 +172,21 @@ const AutomationLeaveDialog: React.FC<AutomationLeaveDialogProps> = ({
 	editing,
 	isPending,
 }) => {
-	const leaveTriggerRef = useRef<HTMLElement | null>(null);
-	const leavePrompt = useUnsavedChangesPrompt(true);
+	const prompt = useUnsavedChangesPrompt(true);
 	return (
-		<ConfirmDialog
-			open={leavePrompt.isOpen}
-			title={
+		<UnsavedChangesDialog
+			open={prompt.isOpen}
+			onClose={prompt.onCancel}
+			onConfirm={prompt.onConfirm}
+			pending={
 				isPending
-					? editing
-						? "Saving automation"
-						: "Creating automation"
-					: "Leave this page?"
+					? {
+							title: editing ? "Saving automation" : "Creating automation",
+							description:
+								"Wait for the automation to finish saving before leaving.",
+						}
+					: undefined
 			}
-			description={
-				isPending
-					? "Wait for the automation to finish saving before leaving."
-					: "Your automation has not been saved. Leave anyway?"
-			}
-			hideCancel={false}
-			cancelText="Stay"
-			confirmText="Leave"
-			disabled={isPending}
-			onClose={leavePrompt.onCancel}
-			onConfirm={leavePrompt.onConfirm}
-			onOpenAutoFocus={() => {
-				leaveTriggerRef.current =
-					document.activeElement instanceof HTMLElement
-						? document.activeElement
-						: null;
-			}}
-			onCloseAutoFocus={(event) => {
-				const target = leaveTriggerRef.current;
-				if (target?.isConnected) {
-					event.preventDefault();
-					target.focus();
-				}
-			}}
 		/>
 	);
 };

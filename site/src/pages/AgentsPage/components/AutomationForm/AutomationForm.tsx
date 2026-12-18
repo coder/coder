@@ -9,6 +9,7 @@ import type {
 	ChatProject,
 	CreateChatAutomationRequest,
 	Organization,
+	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -39,9 +40,15 @@ export type AutomationFormValues = Required<
 	organization_id: string;
 };
 
-type AutomationFormProps = {
-	automation?: ChatAutomation;
-	form: FormikProps<AutomationFormValues>;
+/** Only enabled is editable after creation. Read other settings from the latest response. */
+export type AutomationFormState =
+	| { automation?: undefined; form: FormikProps<AutomationFormValues> }
+	| {
+			automation: ChatAutomation;
+			form: FormikProps<UpdateChatAutomationRequest>;
+	  };
+
+type AutomationFormProps = AutomationFormState & {
 	organizations: readonly Organization[];
 	modelOptions: readonly ModelSelectorOption[];
 	projects: readonly ChatProject[];
@@ -97,7 +104,10 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 		if (section) section.open = true;
 		target?.focus();
 	}, [form.isSubmitting, form.isValidating, form.submitCount]);
-	const getField = getFormHelpers<AutomationFormValues>(form, submitError);
+	const values = automation ? automation : form.values;
+	const getField = automation
+		? getFormHelpers(form)
+		: getFormHelpers(form, submitError);
 
 	return (
 		<Form
@@ -118,6 +128,7 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 					measureLength: countCharacters,
 				})}
 				label="Name"
+				value={values.name}
 				required
 				placeholder="Weekly update"
 				readOnly={Boolean(automation)}
@@ -130,6 +141,7 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 				control={(control) => (
 					<Textarea
 						{...form.getFieldProps("prompt")}
+						value={values.prompt}
 						{...control}
 						rows={5}
 						required
@@ -152,12 +164,14 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 							required
 							value={
 								organizations.find(
-									(org) => org.id === form.values.organization_id,
+									(org) => org.id === values.organization_id,
 								) ?? null
 							}
 							options={organizations}
 							onChange={(org) => {
-								if (!org || org.id === form.values.organization_id) return;
+								if (automation || !org || org.id === values.organization_id) {
+									return;
+								}
 								void form.setValues({
 									...form.values,
 									organization_id: org.id,
@@ -181,14 +195,16 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 				) : (
 					<ScheduleSection
 						readOnly={Boolean(automation)}
-						form={form}
+						values={values}
+						setFieldValue={form.setFieldValue}
 						getField={getField}
 						disabled={fieldsDisabled}
 					/>
 				)}
 				<TargetSection
 					automation={automation}
-					form={form}
+					values={values}
+					setFieldValue={form.setFieldValue}
 					getField={getField}
 					modelOptions={modelOptions}
 					projects={projects}
@@ -223,7 +239,9 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 	);
 };
 
-type SectionProps = Pick<AutomationFormProps, "form"> & {
+type SectionProps = {
+	values: AutomationFormValues | ChatAutomation;
+	setFieldValue: (field: keyof AutomationFormValues, value: string) => void;
 	disabled: boolean;
 	getField: ReturnType<typeof getFormHelpers<AutomationFormValues>>;
 };
@@ -231,13 +249,15 @@ type SectionProps = Pick<AutomationFormProps, "form"> & {
 type ScheduleSectionProps = SectionProps & { readOnly: boolean };
 const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 	readOnly,
-	form,
+	values,
+	setFieldValue,
 	getField,
 	disabled,
 }) => {
+	const cron = values.schedule_cron ?? "";
 	let cronHint: string;
 	try {
-		cronHint = cronstrue.toString(form.values.schedule_cron);
+		cronHint = cronstrue.toString(cron);
 	} catch {
 		cronHint = "Enter a five-field cron expression.";
 	}
@@ -255,6 +275,7 @@ const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 				<FormField
 					field={getField("schedule_cron", { helperText: cronHint })}
 					label="Cron schedule"
+					value={cron}
 					required
 					placeholder="0 9 * * 1-5"
 					readOnly={readOnly}
@@ -264,9 +285,9 @@ const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 					field={getField("schedule_time_zone")}
 					label="Time zone"
 					required
-					value={form.values.schedule_time_zone}
+					value={values.schedule_time_zone ?? ""}
 					onChange={(value) => {
-						void form.setFieldValue("schedule_time_zone", value);
+						setFieldValue("schedule_time_zone", value);
 					}}
 					options={timeZones.map((zone) => ({ value: zone, label: zone }))}
 					placeholder="Select time zone"
@@ -300,7 +321,7 @@ type ExistingChatFieldsProps = SectionProps &
 type TargetSectionProps = NewChatFieldsProps & ExistingChatFieldsProps;
 
 const TargetSection: React.FC<TargetSectionProps> = (props) => {
-	const { automation, form, getField, disabled } = props;
+	const { automation, values, setFieldValue, getField, disabled } = props;
 	return (
 		<AutomationFormSection
 			title="Target"
@@ -316,9 +337,9 @@ const TargetSection: React.FC<TargetSectionProps> = (props) => {
 					label="Target mode"
 					control={(control) => (
 						<Select
-							value={form.values.target_mode}
+							value={values.target_mode}
 							onValueChange={(value: AutomationFormValues["target_mode"]) => {
-								void form.setFieldValue("target_mode", value);
+								setFieldValue("target_mode", value);
 							}}
 							disabled={disabled}
 						>
@@ -334,7 +355,7 @@ const TargetSection: React.FC<TargetSectionProps> = (props) => {
 						</Select>
 					)}
 				/>
-				{form.values.target_mode === "new_chat" ? (
+				{values.target_mode === "new_chat" ? (
 					<NewChatFields {...props} />
 				) : (
 					<ExistingChatFields {...props} />
@@ -345,7 +366,8 @@ const TargetSection: React.FC<TargetSectionProps> = (props) => {
 };
 
 const NewChatFields: React.FC<NewChatFieldsProps> = ({
-	form,
+	values,
+	setFieldValue,
 	getField,
 	automation,
 	modelOptions,
@@ -369,9 +391,9 @@ const NewChatFields: React.FC<NewChatFieldsProps> = ({
 						{...control}
 						triggerAriaLabel="Model"
 						options={modelOptions}
-						value={form.values.new_chat_model_config_id}
+						value={values.new_chat_model_config_id ?? ""}
 						onValueChange={(value) => {
-							void form.setFieldValue("new_chat_model_config_id", value);
+							setFieldValue("new_chat_model_config_id", value);
 						}}
 						disabled={disabled || loadingModels}
 						placeholder={placeholder}
@@ -386,9 +408,9 @@ const NewChatFields: React.FC<NewChatFieldsProps> = ({
 			<AutomationSearchField
 				field={getField("project_id")}
 				label="Project"
-				value={form.values.project_id}
+				value={values.project_id ?? ""}
 				onChange={(value) => {
-					void form.setFieldValue("project_id", value);
+					setFieldValue("project_id", value);
 				}}
 				options={projects.map((project) => ({
 					value: project.id,
@@ -405,7 +427,8 @@ const NewChatFields: React.FC<NewChatFieldsProps> = ({
 };
 
 const ExistingChatFields: React.FC<ExistingChatFieldsProps> = ({
-	form,
+	values,
+	setFieldValue,
 	getField,
 	automation,
 	chats,
@@ -422,16 +445,20 @@ const ExistingChatFields: React.FC<ExistingChatFieldsProps> = ({
 				field={getField("target_chat_id")}
 				label="Existing chat"
 				required
-				value={form.values.target_chat_id}
+				value={values.target_chat_id ?? ""}
 				onChange={(value) => {
-					void form.setFieldValue("target_chat_id", value);
+					setFieldValue("target_chat_id", value);
 				}}
 				options={targets.map((chat) => ({
 					value: chat.id,
 					label: chat.title || "Untitled chat",
 				}))}
 				placeholder="Select chat"
-				emptyMessage="No active chats found."
+				emptyMessage={
+					hasMoreChats
+						? "No matches in loaded chats. Load more to keep searching."
+						: "No active chats found."
+				}
 				disabled={disabled}
 				loading={loadingChats}
 				hasMore={!automation && hasMoreChats}
