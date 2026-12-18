@@ -544,6 +544,7 @@ export const MockUserPreferenceSettings: TypesGen.UserPreferenceSettings = {
 	agent_chat_send_shortcut: "enter",
 	agent_chat_overview_open: true,
 	chat_overview_section_order: [],
+	favorite_model_ids: [],
 };
 
 export const MockUserChatCompactionThresholds: TypesGen.UserChatCompactionThresholds =

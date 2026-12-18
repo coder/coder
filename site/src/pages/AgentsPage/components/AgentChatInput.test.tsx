@@ -18,7 +18,7 @@ import {
 	organizationSkills,
 } from "#/api/queries/organizationSkills";
 import { userSkills } from "#/api/queries/userSkills";
-import { meKey, preferenceSettingsKey } from "#/api/queries/users";
+import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
@@ -27,7 +27,6 @@ import {
 } from "#/testHelpers/chatEntities";
 import {
 	MockChatProject,
-	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspace,
 } from "#/testHelpers/entities";
@@ -164,15 +163,20 @@ const renderInput = (children: React.ReactNode) => {
 	});
 };
 
-it("saves and removes model favorites for the current user across composers", async ({
-	onTestFinished,
-}) => {
+it("saves and removes model favorites across composers without dropping unavailable models", async () => {
 	const user = userEvent.setup();
-	const key = `agents.favorite-models.${MockUserOwner.id}`;
-	onTestFinished(() => localStorage.removeItem(key));
+	let preferences: TypesGen.UserPreferenceSettings = MockUserPreferenceSettings;
+	vi.spyOn(API, "getUserPreferenceSettings").mockImplementation(
+		async () => preferences,
+	);
+	const update = vi
+		.spyOn(API, "updateUserPreferenceSettings")
+		.mockImplementation(async (request) => {
+			preferences = { ...preferences, ...request };
+			return preferences;
+		});
 	const mount = () => {
 		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(meKey, MockUserOwner);
 		return render(
 			<AppProviders queryClient={queryClient}>
 				<AgentChatInput {...inputProps} />
@@ -183,14 +187,26 @@ it("saves and removes model favorites for the current user across composers", as
 	const first = mount();
 	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
 	await user.hover(screen.getByRole("option", { name: "GPT-4o" }));
-	await user.click(screen.getByLabelText("Add to favorites: GPT-4o"));
-	expect(localStorage.getItem(key)).toBe(JSON.stringify([modelOptions[0].id]));
+	const star = await screen.findByLabelText("Add to favorites: GPT-4o");
+	// Another session starred a model outside this composer's catalog.
+	preferences = { ...preferences, favorite_model_ids: ["unavailable"] };
+	await user.click(star);
+	expect(update).toHaveBeenCalledWith({
+		favorite_model_ids: ["unavailable", modelOptions[0].id],
+	});
 	first.unmount();
 	mount();
 	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
-	const favorites = within(screen.getByRole("group", { name: "Favorites" }));
-	await user.click(favorites.getByLabelText("Remove from favorites: GPT-4o"));
-	expect(localStorage.getItem(key)).toBe("[]");
+	await screen.findByRole("group", { name: "Favorites" });
+	await user.click(
+		await screen.findByRole("button", {
+			name: "Favorite GPT-4o",
+			pressed: true,
+		}),
+	);
+	expect(update).toHaveBeenLastCalledWith({
+		favorite_model_ids: ["unavailable"],
+	});
 });
 
 beforeAll(() => {

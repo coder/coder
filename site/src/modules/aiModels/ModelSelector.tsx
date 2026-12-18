@@ -26,6 +26,7 @@ import {
 import { formatReasoningEffort } from "#/modules/aiModels/helpers";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import { formatProviderLabel as defaultFormatProviderLabel } from "#/utils/aiProviders";
+import { isMac } from "#/utils/platform";
 
 export type ModelSelectorOption = {
 	id: string;
@@ -52,7 +53,6 @@ type ModelSelectorProps = {
 	/** When provided, enables the Favorites group and per-model stars. */
 	favorites?: {
 		ids: ReadonlySet<string>;
-		onOpen?: () => void;
 		onToggle: (id: string) => void;
 	};
 	disabled?: boolean;
@@ -106,12 +106,12 @@ const getSearchText = (option: ModelSelectorOption, providerLabel: string) =>
 		.join(" ")
 		.toLowerCase();
 
-function groupModels(
+const groupModels = (
 	options: readonly ModelSelectorOption[],
 	query: string,
 	formatProviderLabel: (provider: string) => string,
 	favoriteIds?: ReadonlySet<string>,
-) {
+) => {
 	const favoriteOptions: ModelSelectorOption[] = [];
 	const grouped = new Map<string, ModelSelectorOption[]>();
 	for (const option of options) {
@@ -124,6 +124,7 @@ function groupModels(
 		if (providerOptions) providerOptions.push(option);
 		else grouped.set(groupKey, [option]);
 	}
+
 	const groups = Array.from(grouped, ([key, items]) => ({
 		key: `provider:${key}`,
 		items,
@@ -131,12 +132,47 @@ function groupModels(
 	if (favoriteOptions.length)
 		groups.unshift({ key: "favorites", items: favoriteOptions });
 	return groups;
-}
+};
 
-const ModelSearchInput: React.FC<
-	Pick<ModelSelectorProps, "value" | "onValueChange" | "favorites" | "options">
-> = ({ value, onValueChange, favorites, options }) => {
-	const highlighted = useCommandState((state) => state.value);
+type ModelGroupHeadingProps = {
+	firstOption?: ModelSelectorOption;
+	formatProviderLabel: (provider: string) => string;
+};
+
+const ModelGroupHeading: React.FC<ModelGroupHeadingProps> = ({
+	firstOption,
+	formatProviderLabel,
+}) => (
+	<span className="flex items-center gap-1.5">
+		{firstOption ? (
+			<ProviderIcon
+				provider={firstOption.provider}
+				icon={firstOption.providerIcon}
+				className="size-3.5"
+			/>
+		) : (
+			<StarIcon aria-hidden className="size-3.5" />
+		)}
+		<span>
+			{firstOption
+				? getProviderLabel(firstOption, formatProviderLabel)
+				: "Favorites"}
+		</span>
+	</span>
+);
+
+type ModelSearchInputProps = Pick<
+	ModelSelectorProps,
+	"value" | "onValueChange" | "favorites" | "options"
+>;
+
+const ModelSearchInput: React.FC<ModelSearchInputProps> = ({
+	value,
+	onValueChange,
+	favorites,
+	options,
+}) => {
+	const highlightedValue = useCommandState((state) => state.value);
 	return (
 		<CommandInput
 			value={value}
@@ -145,9 +181,9 @@ const ModelSearchInput: React.FC<
 				if (!favorites || !event.altKey || event.key !== "Enter") return;
 				event.preventDefault();
 				event.stopPropagation();
-				const id = highlighted.startsWith(favoritePrefix)
-					? highlighted.slice(favoritePrefix.length)
-					: highlighted;
+				const id = highlightedValue.startsWith(favoritePrefix)
+					? highlightedValue.slice(favoritePrefix.length)
+					: highlightedValue;
 				if (options.some((option) => option.id === id)) favorites.onToggle(id);
 			}}
 			placeholder="Search..."
@@ -179,9 +215,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const handleOpenChange = (nextOpen: boolean) => {
-		if (nextOpen) {
-			favorites?.onOpen?.();
-		} else {
+		if (!nextOpen) {
 			setSearch("");
 		}
 		setOpen(nextOpen);
@@ -310,28 +344,16 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 							</CommandGroup>
 						)}
 						{optionGroups.map(({ key, items }, index) => {
-							const inFavorites = key === "favorites";
-							const firstOption = items[0];
+							const inFavoritesGroup = key === "favorites";
+							const firstOption = inFavoritesGroup ? undefined : items[0];
 							return (
 								<CommandGroup
 									key={key}
 									heading={
-										<span className="flex items-center gap-1.5">
-											{inFavorites ? (
-												<StarIcon aria-hidden className="size-3.5" />
-											) : (
-												<ProviderIcon
-													provider={firstOption.provider}
-													icon={firstOption.providerIcon}
-													className="size-3.5"
-												/>
-											)}
-											<span>
-												{inFavorites
-													? "Favorites"
-													: getProviderLabel(firstOption, formatProviderLabel)}
-											</span>
-										</span>
+										<ModelGroupHeading
+											firstOption={firstOption}
+											formatProviderLabel={formatProviderLabel}
+										/>
 									}
 									className={cn(
 										"p-1 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-semibold **:[[cmdk-group-heading]]:leading-4.5 **:[[cmdk-group-heading]]:text-content-secondary",
@@ -343,12 +365,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 											key={option.id}
 											option={option}
 											isSelected={option.id === value}
-											inFavorites={inFavorites}
-											providerLabel={
-												inFavorites
-													? getProviderLabel(option, formatProviderLabel)
-													: undefined
-											}
+											inFavoritesGroup={inFavoritesGroup}
+											formatProviderLabel={formatProviderLabel}
 											isFavorite={favorites?.ids.has(option.id) ?? false}
 											onToggleFavorite={favorites?.onToggle}
 											onSelect={() => {
@@ -368,17 +386,51 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 						})}
 					</CommandList>
 				</Command>
-				{selectedModel &&
-					reasoningEffort !== undefined &&
-					onReasoningEffortChange && (
-						<ReasoningEffortRow
-							option={selectedModel}
-							value={reasoningEffort}
-							onChange={onReasoningEffortChange}
-						/>
-					)}
+				<ModelSelectorFooter
+					selectedModel={selectedModel}
+					favorites={favorites}
+					reasoningEffort={reasoningEffort}
+					onReasoningEffortChange={onReasoningEffortChange}
+				/>
 			</PopoverContent>
 		</Popover>
+	);
+};
+
+type ModelSelectorFooterProps = Pick<
+	ModelSelectorProps,
+	"favorites" | "reasoningEffort" | "onReasoningEffortChange"
+> & { selectedModel?: ModelSelectorOption };
+
+const ModelSelectorFooter: React.FC<ModelSelectorFooterProps> = ({
+	selectedModel,
+	favorites,
+	reasoningEffort,
+	onReasoningEffortChange,
+}) => {
+	if (!selectedModel) return null;
+	return (
+		<>
+			{/* Touch screen readers need a toggle outside the listbox without a keyboard shortcut. */}
+			{favorites && (
+				<Button
+					type="button"
+					variant="subtle"
+					className="sr-only focus:not-sr-only"
+					aria-pressed={favorites.ids.has(selectedModel.id)}
+					onClick={() => favorites.onToggle(selectedModel.id)}
+				>
+					Favorite {selectedModel.displayName}
+				</Button>
+			)}
+			{reasoningEffort !== undefined && onReasoningEffortChange && (
+				<ReasoningEffortRow
+					option={selectedModel}
+					value={reasoningEffort}
+					onChange={onReasoningEffortChange}
+				/>
+			)}
+		</>
 	);
 };
 
@@ -458,11 +510,43 @@ const ReasoningEffortRow: React.FC<ReasoningEffortRowProps> = ({
 	);
 };
 
+type ModelOptionLabelProps = {
+	option: ModelSelectorOption;
+	isSelected: boolean;
+	hasTrailingAction: boolean;
+};
+
+const ModelOptionLabel: React.FC<ModelOptionLabelProps> = ({
+	option,
+	isSelected,
+	hasTrailingAction,
+}) => (
+	<>
+		<span className="min-w-0 truncate text-left text-xs leading-4.5 text-content-secondary">
+			{option.displayName}
+		</span>
+		{option.contextLimit !== undefined && option.contextLimit > 0 && (
+			<span className="shrink-0 truncate text-left text-xs leading-4.5 text-content-secondary">
+				({formatContextLimit(option.contextLimit)})
+			</span>
+		)}
+		<CheckIcon
+			aria-hidden
+			className={cn(
+				"size-4 shrink-0",
+				!hasTrailingAction && "ml-auto",
+				!isSelected && hasTrailingAction && "hidden",
+				!isSelected && !hasTrailingAction && "opacity-0",
+			)}
+		/>
+	</>
+);
+
 type ModelOptionItemProps = {
 	option: ModelSelectorOption;
 	isSelected: boolean;
-	inFavorites: boolean;
-	providerLabel?: string;
+	inFavoritesGroup: boolean;
+	formatProviderLabel: (provider: string) => string;
 	isFavorite: boolean;
 	onToggleFavorite?: (id: string) => void;
 	onSelect: () => void;
@@ -471,19 +555,25 @@ type ModelOptionItemProps = {
 const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 	option,
 	isSelected,
-	inFavorites,
-	providerLabel,
+	inFavoritesGroup,
+	formatProviderLabel,
 	isFavorite,
 	onToggleFavorite,
 	onSelect,
 }) => {
+	const providerLabel = inFavoritesGroup
+		? getProviderLabel(option, formatProviderLabel)
+		: undefined;
 	const action = isFavorite ? "Remove from favorites" : "Add to favorites";
 	return (
 		<div className="group/model relative">
 			<CommandItem
-				value={inFavorites ? `${favoritePrefix}${option.id}` : option.id}
+				value={inFavoritesGroup ? `${favoritePrefix}${option.id}` : option.id}
 				aria-keyshortcuts={onToggleFavorite && "Alt+Enter"}
-				aria-description={onToggleFavorite && `${action} with Alt+Enter`}
+				aria-description={
+					onToggleFavorite &&
+					`${action} with ${isMac() ? "Option" : "Alt"}+Enter`
+				}
 				aria-selected={isSelected}
 				aria-current={isSelected}
 				onSelect={onSelect}
@@ -493,20 +583,11 @@ const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 					onToggleFavorite && "peer pr-8",
 				)}
 			>
-				<span className="min-w-0 truncate text-left text-xs leading-4.5 text-content-secondary">
-					{option.displayName}
-				</span>
-				{option.contextLimit !== undefined && option.contextLimit > 0 && (
-					<span className="shrink-0 truncate text-left text-xs leading-4.5 text-content-secondary">
-						({formatContextLimit(option.contextLimit)})
-					</span>
-				)}
-				{isSelected && (
-					<CheckIcon
-						aria-hidden
-						className={cn("size-4 shrink-0", !onToggleFavorite && "ml-auto")}
-					/>
-				)}
+				<ModelOptionLabel
+					option={option}
+					isSelected={isSelected}
+					hasTrailingAction={Boolean(onToggleFavorite)}
+				/>
 				{providerLabel && (
 					<span
 						className="min-w-0 truncate text-xs text-content-secondary"

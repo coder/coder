@@ -1527,11 +1527,19 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	);
 };
 
-const ComposerModelSelector: React.FC<
-	Omit<React.ComponentProps<typeof ModelSelector>, "favorites"> & {
-		loading: boolean;
-	}
-> = ({ loading, ...props }) => {
+type ComposerModelSelectorProps = Omit<
+	React.ComponentProps<typeof ModelSelector>,
+	| "favorites"
+	| "className"
+	| "dropdownSide"
+	| "dropdownAlign"
+	| "enableMobileFullWidthDropdown"
+> & { loading: boolean };
+
+const ComposerModelSelector: React.FC<ComposerModelSelectorProps> = ({
+	loading,
+	...props
+}) => {
 	const favorites = useFavoriteModels();
 	if (loading) return <Skeleton className="h-6 w-24 rounded" />;
 	return (

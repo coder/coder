@@ -19,7 +19,13 @@ describe("formatContextLimit", () => {
 });
 
 describe("ModelSelector", () => {
-	it("toggles the highlighted favorite without selecting it", async () => {
+	it("toggles the highlighted favorite without selecting it", async ({
+		onTestFinished,
+	}) => {
+		const platform = vi
+			.spyOn(navigator, "platform", "get")
+			.mockReturnValue("MacIntel");
+		onTestFinished(() => platform.mockRestore());
 		const user = userEvent.setup();
 		const onValueChange = vi.fn();
 		const onToggle = vi.fn();
@@ -38,7 +44,11 @@ describe("ModelSelector", () => {
 		await user.keyboard("{ArrowDown}{ArrowUp}{Alt>}{Enter}{/Alt}");
 		expect(onToggle).toHaveBeenCalledWith(MockModelSelectorOption.id);
 		expect(onValueChange).not.toHaveBeenCalled();
-		await user.click(favorites.getByRole("option"));
+		const option = favorites.getByRole("option");
+		expect(option).toHaveAccessibleDescription(
+			"Remove from favorites with Option+Enter",
+		);
+		await user.click(option);
 		expect(onValueChange).toHaveBeenCalledWith(MockModelSelectorOption.id);
 	});
 

@@ -223,26 +223,21 @@ export const MultipleProviders: Story = {
 };
 
 export const Favorites: Story = {
-	args: { options: allModels, value: openAIModels[0].id },
-	render: function Render(args) {
-		const [ids, setIds] = useState(new Set([openAIModels[0].id]));
-		return (
-			<ModelSelector
-				{...args}
-				favorites={{
-					ids,
-					onToggle(id) {
-						const next = new Set(ids);
-						if (next.has(id)) next.delete(id);
-						else next.add(id);
-						setIds(next);
-					},
-				}}
-			/>
-		);
+	args: {
+		options: allModels,
+		value: openAIModels[0].id,
+		favorites: { ids: new Set([openAIModels[0].id]), onToggle: fn() },
 	},
 	play: async ({ canvasElement }) => {
 		await userEvent.click(within(canvasElement).getByRole("combobox"));
+	},
+};
+
+export const FavoriteFooterFocused: Story = {
+	...Favorites,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		await userEvent.tab();
 	},
 };
 

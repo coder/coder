@@ -37210,6 +37210,23 @@ func (q *sqlQuerier) GetUserDefaultWorkspaceSchedule(ctx context.Context, userID
 	return default_workspace_schedule, err
 }
 
+const getUserFavoriteModelIDs = `-- name: GetUserFavoriteModelIDs :one
+SELECT
+	value AS favorite_model_ids
+FROM
+	user_configs
+WHERE
+	user_id = $1
+	AND key = 'preference_favorite_model_ids'
+`
+
+func (q *sqlQuerier) GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUserFavoriteModelIDs, userID)
+	var favorite_model_ids string
+	err := row.Scan(&favorite_model_ids)
+	return favorite_model_ids, err
+}
+
 const getUserForChatSyntheticAPIKeyByID = `-- name: GetUserForChatSyntheticAPIKeyByID :one
 SELECT id, email, username, hashed_password, created_at, updated_at, status, rbac_roles, login_type, avatar_url, deleted, last_seen_at, quiet_hours_schedule, name, github_com_user_id, hashed_one_time_passcode, one_time_passcode_expires_at, is_system, is_service_account, chat_spend_limit_micros
 FROM users
@@ -38000,6 +38017,33 @@ func (q *sqlQuerier) UpdateUserEmail(ctx context.Context, arg UpdateUserEmailPar
 		&i.ChatSpendLimitMicros,
 	)
 	return i, err
+}
+
+const updateUserFavoriteModelIDs = `-- name: UpdateUserFavoriteModelIDs :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	($1, 'preference_favorite_model_ids', $2::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = $2
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'preference_favorite_model_ids'
+RETURNING value AS favorite_model_ids
+`
+
+type UpdateUserFavoriteModelIDsParams struct {
+	UserID           uuid.UUID `db:"user_id" json:"user_id"`
+	FavoriteModelIDs string    `db:"favorite_model_ids" json:"favorite_model_ids"`
+}
+
+func (q *sqlQuerier) UpdateUserFavoriteModelIDs(ctx context.Context, arg UpdateUserFavoriteModelIDsParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, updateUserFavoriteModelIDs, arg.UserID, arg.FavoriteModelIDs)
+	var favorite_model_ids string
+	err := row.Scan(&favorite_model_ids)
+	return favorite_model_ids, err
 }
 
 const updateUserGithubComUserID = `-- name: UpdateUserGithubComUserID :exec
