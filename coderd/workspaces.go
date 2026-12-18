@@ -2731,6 +2731,16 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var validErrs []codersdk.ValidationError
+	req.UserRoles, req.GroupRoles, validErrs = ValidateACLUpdate(ctx, api.Database, WorkspaceACLUpdateValidator(req))
+	if len(validErrs) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid request to update workspace ACL",
+			Validations: validErrs,
+		})
+		return
+	}
+
 	apiKey := httpmw.APIKey(r)
 	if _, ok := req.UserRoles[apiKey.UserID.String()]; ok {
 		// Block changing your own sharing role unless you can share any
@@ -2743,15 +2753,6 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-	}
-
-	validErrs := acl.Validate(ctx, api.Database, WorkspaceACLUpdateValidator(req))
-	if len(validErrs) > 0 {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message:     "Invalid request to update workspace ACL",
-			Validations: validErrs,
-		})
-		return
 	}
 
 	err := api.Database.InTx(func(tx database.Store) error {

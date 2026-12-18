@@ -249,7 +249,8 @@ func (api *API) patchTemplateACL(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	validErrs := acl.Validate(ctx, api.Database, TemplateACLUpdateValidator(req))
+	var validErrs []codersdk.ValidationError
+	req.UserPerms, req.GroupPerms, validErrs = agpl.ValidateACLUpdate(ctx, api.Database, TemplateACLUpdateValidator(req))
 	if len(validErrs) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid request to update template ACL",

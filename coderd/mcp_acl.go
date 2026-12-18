@@ -328,8 +328,17 @@ func aclGroupMemberCounts(ctx context.Context, db database.Store, groupIDs []uui
 func validateOrganizationACLUpdate[R acl.Role](ctx context.Context, db database.Store, organizationID uuid.UUID, v acl.UpdateValidator[R]) (userRoles, groupRoles map[string]R, validations []codersdk.ValidationError) {
 	users, usersField := v.Users()
 	groups, groupsField := v.Groups()
-	validations = acl.Validate(ctx, db, v)
+	userRoles, groupRoles, validations = ValidateACLUpdate(ctx, db, v)
 	validations = append(validations, validateACLOrganization(ctx, db, organizationID, usersField, users, groupsField, groups)...)
+	return userRoles, groupRoles, validations
+}
+
+// ValidateACLUpdate validates the original keys and returns user and group
+// roles keyed by canonical UUID, rejecting duplicate spellings within each map.
+func ValidateACLUpdate[R acl.Role](ctx context.Context, db database.Store, v acl.UpdateValidator[R]) (userRoles, groupRoles map[string]R, validations []codersdk.ValidationError) {
+	validations = acl.Validate(ctx, db, v)
+	users, usersField := v.Users()
+	groups, groupsField := v.Groups()
 	userRoles, dupErrs := canonicalACLRoles(usersField, users)
 	validations = append(validations, dupErrs...)
 	groupRoles, dupErrs = canonicalACLRoles(groupsField, groups)
