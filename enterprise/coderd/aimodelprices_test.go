@@ -31,6 +31,7 @@ func setupAIModelPricesTest(t *testing.T) (*codersdk.Client, codersdk.CreateFirs
 	t.Helper()
 
 	return coderdenttest.New(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{SeedAIModelPrices: true},
 		LicenseOptions: &coderdenttest.LicenseOptions{
 			Features: license.Features{
 				codersdk.FeatureTemplateRBAC: 1,
@@ -646,7 +647,13 @@ func TestOrganizationUnpricedAIModels(t *testing.T) {
 	dv := coderdtest.DeploymentValues(t)
 	dv.AI.BridgeConfig.Enabled = serpent.Bool(true)
 	ownerClient, owner := coderdenttest.New(t, &coderdenttest.Options{
-		Options: &coderdtest.Options{DeploymentValues: dv, Database: db, Pubsub: ps, Clock: clock},
+		Options: &coderdtest.Options{
+			DeploymentValues:  dv,
+			Database:          db,
+			Pubsub:            ps,
+			Clock:             clock,
+			SeedAIModelPrices: true,
+		},
 		LicenseOptions: &coderdenttest.LicenseOptions{
 			Features: license.Features{
 				codersdk.FeatureTemplateRBAC:          1,
@@ -843,7 +850,7 @@ func TestOrganizationUnpricedAIModels(t *testing.T) {
 		}{
 			{name: "Owner", client: ownerClient},
 			{name: "OrgAdmin", client: orgAdminClient},
-			{name: "OrgAuditor", client: orgAuditorClient, wantStatus: http.StatusForbidden},
+			{name: "OrgAuditor", client: orgAuditorClient},
 			{name: "OrgUserAdmin", client: orgUserAdminClient, wantStatus: http.StatusForbidden},
 			{name: "Member", client: memberClient, wantStatus: http.StatusForbidden},
 			// An admin of another organization cannot see this one, so it is not found.

@@ -30,6 +30,7 @@ import {
 	CommandItem,
 	CommandList,
 } from "#/components/Command/Command";
+import { Kbd, KbdGroup } from "#/components/Kbd/Kbd";
 import {
 	Popover,
 	PopoverContent,
@@ -43,13 +44,20 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import {
 	ModelSelector,
 	type ModelSelectorOption,
 } from "#/modules/aiModels/ModelSelector";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { useFavoriteModels } from "#/pages/AgentsPage/hooks/useFavoriteModels";
 import { countInvisibleCharacters } from "#/utils/invisibleUnicode";
-import { isBelowMdViewport, isMobileViewport } from "#/utils/mobile";
+import {
+	coarsePointerMediaQuery,
+	isBelowMdViewport,
+	isMobileViewport,
+} from "#/utils/mobile";
+import { getOSKey } from "#/utils/platform";
 import { useChatDropdownPosition } from "../hooks/useChatDropdownPosition";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
@@ -57,7 +65,10 @@ import {
 	isWorkspaceUploadInProgress,
 	type WorkspaceFileUpload,
 } from "../hooks/useWorkspaceFileUploads";
-import { getAgentChatSendShortcut } from "../utils/agentChatSendShortcut";
+import {
+	enterSendsAgentChatMessage,
+	getAgentChatSendShortcut,
+} from "../utils/agentChatSendShortcut";
 import {
 	chatAttachmentAcceptAttribute,
 	isChatAttachmentFile,
@@ -74,6 +85,7 @@ import {
 	isUploadInProgress,
 	type UploadState,
 } from "./AttachmentPreview";
+import { AttachmentGalleryProvider } from "./attachmentGallery";
 import { isPendingRowID } from "./ChatConversation/chatStore";
 import type { EditingTarget } from "./ChatConversation/types";
 import {
@@ -84,7 +96,7 @@ import type { SkillMetadata } from "./ChatMessageInput/SkillsTriggerMenu";
 import { type AttachedWorkspaceInfo, ChatToolBadges } from "./ChatToolBadges";
 import type { AgentContextUsage } from "./ContextUsageIndicator";
 import { ContextUsageIndicator } from "./ContextUsageIndicator";
-import { ImageLightbox } from "./ImageLightbox";
+import { LightboxSlot } from "./LightboxHost";
 import { MCPServersMenuContent } from "./MCPServersMenuContent";
 import { getActiveMCPServers } from "./mcpMenuServers";
 import { ProjectSkillActions } from "./ProjectSkillActions";
@@ -92,7 +104,7 @@ import {
 	canSendQueuedMessageNow,
 	QueuedMessagesList,
 } from "./QueuedMessagesList";
-import { TextPreviewDialog } from "./TextPreviewDialog";
+import { useAttachmentPreviews } from "./useAttachmentPreviews";
 import { WorkspaceUploadPreview } from "./WorkspaceUploadPreview";
 
 export {
@@ -130,6 +142,7 @@ type AgentChatInputProps = {
 	isDisabled: boolean;
 	isReadOnly?: boolean;
 	isLoading: boolean;
+	showSendSpinner?: boolean;
 	// Locks the editor while isLoading. Set it when the caller does not
 	// clear the composer at submit, so text typed during the request would
 	// join the sent text.
@@ -203,11 +216,10 @@ type AgentChatInputProps = {
 	// Fields the provider has not reported render as fallback values.
 	// Omit entirely to hide the indicator.
 	contextUsage?: AgentContextUsage;
-	// Re-pins the chat to the workspace's latest context snapshot,
-	// surfaced by the context indicator when the pinned context has
-	// drifted.
-	onRefreshContext?: () => void;
-	isRefreshingContext?: boolean;
+	contextActions?: Omit<
+		React.ComponentProps<typeof ContextUsageIndicator>,
+		"usage" | "onManageServers"
+	>;
 	attachments?: readonly File[];
 	onAttach?: (files: File[]) => void;
 	onRemoveAttachment?: (attachment: number | File) => void;
@@ -269,8 +281,7 @@ const MCPServersMenuRowContent: React.FC<MCPServersMenuRowContentProps> = ({
 type PlusMenuSubmenu = "workspace" | "mcp";
 
 // Below md, swapping the plus menu's views unmounts the focused control.
-// A callback ref moves focus to its replacement, because biome's
-// lint/a11y/noAutofocus rule rejects autoFocus on native buttons.
+// Move focus to its replacement so keyboard navigation can continue.
 const focusOnMount = (element: HTMLElement | null) => {
 	element?.focus();
 };
@@ -306,6 +317,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	isReadOnly = false,
 	lockWhileLoading = false,
 	isLoading,
+	showSendSpinner = isLoading,
 	inputRef,
 	initialValue,
 	initialEditorState,
@@ -344,8 +356,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	onCancelEdit,
 	userPromptHistory = [],
 	contextUsage,
-	onRefreshContext,
-	isRefreshingContext,
+	contextActions,
 	attachments = [],
 	onAttach,
 	onRemoveAttachment,
@@ -402,14 +413,25 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 			internalRef.current?.focus();
 		}
 	}, [highlightKey]);
-	const [previewImage, setPreviewImage] = useState<string | null>(null);
-	const [previewText, setPreviewText] = useState<string | null>(null);
-	const [previewTextFileName, setPreviewTextFileName] = useState<string | null>(
-		null,
-	);
-	const [previewTextMediaType, setPreviewTextMediaType] = useState<
-		string | null
-	>(null);
+	// Browsers treat any contenteditable focus as focus-visible, including
+	// autofocus, so only ring focus that arrived via Tab.
+	const lastInputWasTabRef = useRef(false);
+	const [isEditorKeyboardFocused, setIsEditorKeyboardFocused] = useState(false);
+	useEffect(() => {
+		const handleKeyDown = (event: KeyboardEvent) => {
+			lastInputWasTabRef.current = event.key === "Tab";
+		};
+		const handlePointerDown = () => {
+			lastInputWasTabRef.current = false;
+		};
+		document.addEventListener("keydown", handleKeyDown, true);
+		document.addEventListener("pointerdown", handlePointerDown, true);
+		return () => {
+			document.removeEventListener("keydown", handleKeyDown, true);
+			document.removeEventListener("pointerdown", handlePointerDown, true);
+		};
+	}, []);
+	const attachmentPreviews = useAttachmentPreviews();
 	const [plusMenuOpen, setPlusMenuOpen] = useState(false);
 	const [plusMenuView, setPlusMenuView] = useState<"main" | PlusMenuSubmenu>(
 		"main",
@@ -678,13 +700,15 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 		content: string,
 		fileName: string,
 		mediaType: string,
+		trigger: HTMLButtonElement,
 	) => {
 		if (onTextPreview) {
 			onTextPreview(content, fileName, mediaType);
 		} else {
-			setPreviewText(content);
-			setPreviewTextFileName(fileName);
-			setPreviewTextMediaType(mediaType);
+			attachmentPreviews.openTextPreview(
+				{ content, fileName, mediaType },
+				trigger,
+			);
 		}
 	};
 
@@ -993,7 +1017,11 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 					isChatPaused={isChatPaused}
 					queuedMessageUnderEditID={queuedMessageUnderEditID}
 					composerQueuedMessageID={composerQueuedMessageID}
-					showEnterToSendHint={enterSendsHead}
+					sendShortcutHint={
+						enterSendsHead ? (
+							<QueuedMessageSendShortcutHint sendShortcut={sendShortcut} />
+						) : undefined
+					}
 					className="mb-2"
 				/>
 			)}
@@ -1024,12 +1052,29 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 				ref={setComposerElement}
 				data-testid="chat-composer"
 				className={cn(
-					"relative z-10 rounded-2xl bg-surface-secondary sm:bg-surface-secondary/45 p-1 shadow-xs has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-content-link/40",
+					"relative z-10 rounded-2xl bg-surface-secondary sm:bg-surface-secondary/45 p-1 shadow-xs",
+					isEditorKeyboardFocused && "ring-2 ring-content-link",
 					showAgentSetupNotice && "sm:bg-surface-secondary",
 					isDragging && "ring-2 ring-content-link/40",
 					(isEditingMessage || warning) && "shadow-(--shadow-border-warning)",
 				)}
 				onKeyDown={handleComposerKeyDown}
+				onFocus={(event) => {
+					if (
+						event.target instanceof HTMLElement &&
+						event.target.isContentEditable
+					) {
+						setIsEditorKeyboardFocused(lastInputWasTabRef.current);
+					}
+				}}
+				onBlur={(event) => {
+					if (
+						event.target instanceof HTMLElement &&
+						event.target.isContentEditable
+					) {
+						setIsEditorKeyboardFocused(false);
+					}
+				}}
 				onDragOver={onAttach ? handleDragOver : undefined}
 				onDragLeave={onAttach ? handleDragLeave : undefined}
 				onDrop={onAttach ? handleDrop : undefined}
@@ -1076,16 +1121,21 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 					</div>
 				)}
 				{onRemoveAttachment && (
-					<AttachmentPreview
-						attachments={attachments}
-						onRemove={onRemoveAttachment}
-						uploadStates={uploadStates}
-						previewUrls={previewUrls}
-						onPreview={setPreviewImage}
-						textContents={textContents}
-						onTextPreview={handleTextPreview}
-						onInlineText={handleInlineText}
-					/>
+					<AttachmentGalleryProvider
+						gallery={attachmentPreviews.gallery}
+						order={attachments}
+					>
+						<AttachmentPreview
+							attachments={attachments}
+							onRemove={onRemoveAttachment}
+							uploadStates={uploadStates}
+							previewUrls={previewUrls}
+							onPreview={attachmentPreviews.openImagePreview}
+							textContents={textContents}
+							onTextPreview={handleTextPreview}
+							onInlineText={handleInlineText}
+						/>
+					</AttachmentGalleryProvider>
 				)}
 				{workspaceUploads && (
 					<WorkspaceUploadPreview
@@ -1331,23 +1381,16 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 								)}
 							</PopoverContent>
 						</Popover>
-						{isModelCatalogLoading ? (
-							<Skeleton className="h-6 w-24 rounded" />
-						) : (
-							<ModelSelector
-								value={selectedModel}
-								onValueChange={onModelChange}
-								options={modelOptions}
-								disabled={isDisabled}
-								placeholder={modelSelectorPlaceholder}
-								className="grow shrink-0 basis-[calc(8ch_+_3.125rem)] max-w-max md:h-auto focus-visible:ring-inset"
-								dropdownSide="top"
-								dropdownAlign="start"
-								enableMobileFullWidthDropdown
-								reasoningEffort={reasoningEffort}
-								onReasoningEffortChange={onReasoningEffortChange}
-							/>
-						)}
+						<ComposerModelSelector
+							loading={isModelCatalogLoading}
+							value={selectedModel}
+							onValueChange={onModelChange}
+							options={modelOptions}
+							disabled={isDisabled}
+							placeholder={modelSelectorPlaceholder}
+							reasoningEffort={reasoningEffort}
+							onReasoningEffortChange={onReasoningEffortChange}
+						/>
 						<ChatToolBadges
 							planModeEnabled={planModeEnabled}
 							collapsePlanningBadge={contextUsage !== undefined}
@@ -1376,8 +1419,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 							>
 								<ContextUsageIndicator
 									usage={contextUsage}
-									onRefreshContext={onRefreshContext}
-									isRefreshingContext={isRefreshingContext}
+									{...contextActions}
 									onManageServers={handleManageConnections}
 								/>
 							</div>
@@ -1424,7 +1466,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 								canSend={canSend}
 								offersSendAfterTurn={offersSendAfterTurn}
 								isRecording={speech.isRecording}
-								isSending={isLoading && !isInterruptPending}
+								isSending={showSendSpinner && !isInterruptPending}
 								onSend={handleSubmit}
 								onSendAfterTurn={handleSubmitAfterTurn}
 								onAcceptRecording={handleAcceptRecording}
@@ -1464,25 +1506,55 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	return (
 		<>
 			{content}
-			{previewImage && (
-				<ImageLightbox
-					src={previewImage}
-					onClose={() => setPreviewImage(null)}
-				/>
-			)}
-			{previewText !== null && (
-				<TextPreviewDialog
-					content={previewText}
-					fileName={previewTextFileName ?? undefined}
-					mediaType={previewTextMediaType ?? undefined}
-					onClose={() => {
-						setPreviewText(null);
-						setPreviewTextFileName(null);
-						setPreviewTextMediaType(null);
-					}}
-				/>
-			)}
+			<LightboxSlot lightbox={attachmentPreviews.lightbox} />
 		</>
+	);
+};
+
+type ComposerModelSelectorProps = Omit<
+	React.ComponentProps<typeof ModelSelector>,
+	| "favorites"
+	| "onRetryFavorites"
+	| "className"
+	| "dropdownSide"
+	| "dropdownAlign"
+	| "enableMobileFullWidthDropdown"
+> & { loading: boolean };
+
+const ComposerModelSelector: React.FC<ComposerModelSelectorProps> = ({
+	loading,
+	...props
+}) => {
+	const favoriteProps = useFavoriteModels();
+	if (loading) return <Skeleton className="h-6 w-24 rounded" />;
+	return (
+		<ModelSelector
+			{...props}
+			{...favoriteProps}
+			className="grow shrink-0 basis-[calc(8ch_+_3.125rem)] max-w-max md:h-auto focus-visible:ring-inset"
+			dropdownSide="top"
+			dropdownAlign="start"
+			enableMobileFullWidthDropdown
+		/>
+	);
+};
+
+type QueuedMessageSendShortcutHintProps = {
+	sendShortcut: TypesGen.AgentChatSendShortcut;
+};
+
+const QueuedMessageSendShortcutHint: React.FC<
+	QueuedMessageSendShortcutHintProps
+> = ({ sendShortcut }) => {
+	const isCoarsePointer = useMediaQuery(coarsePointerMediaQuery);
+
+	return (
+		<KbdGroup>
+			{!enterSendsAgentChatMessage(sendShortcut, isCoarsePointer) && (
+				<Kbd>{getOSKey()}</Kbd>
+			)}
+			<Kbd>Enter</Kbd>
+		</KbdGroup>
 	);
 };
 
@@ -1534,6 +1606,7 @@ const WorkspacePickerList: React.FC<WorkspacePickerListProps> = ({
 								key={workspace.id}
 								value={workspace.name}
 								aria-selected={isSelected}
+								aria-current={isSelected}
 								disabled={isUnavailable}
 								onSelect={() => {
 									if (!isUnavailable) {

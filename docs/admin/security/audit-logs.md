@@ -1,5 +1,7 @@
 ---
 title: Audit logs
+description: Track user and administrator actions across your Coder deployment with audit logs.
+state: [premium]
 ---
 
 **Audit Logs** allows Auditors to monitor user operations in their deployment.
@@ -50,6 +52,7 @@ Actions: `create`, `write`, `delete`
 <tr><td><code>name</code></td><td>Yes</td></tr>
 <tr><td><code>settings</code></td><td>Yes</td></tr>
 <tr><td><code>settings_key_id</code></td><td>No</td></tr>
+<tr><td><code>supports_keyless_auth</code></td><td>Yes</td></tr>
 <tr><td><code>type</code></td><td>Yes</td></tr>
 <tr><td><code>updated_at</code></td><td>No</td></tr>
 </tbody>
@@ -178,6 +181,24 @@ Actions: `write`
 </tbody>
 </table>
 
+### AuditableChatUserModelOverride
+
+Actions: `create`, `write`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>context</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>mode</code></td><td>Yes</td></tr>
+<tr><td><code>model_config_id</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>reasoning_effort</code></td><td>Yes</td></tr>
+<tr><td><code>user_id</code></td><td>No</td></tr>
+<tr><td><code>username</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### Group
 
 Actions: `create`, `write`, `delete`
@@ -279,6 +300,7 @@ Actions: `create`, `write`
 <tbody>
 <tr><td><code>agent_id</code></td><td>No</td></tr>
 <tr><td><code>archived</code></td><td>Yes</td></tr>
+<tr><td><code>automation_id</code></td><td>No</td></tr>
 <tr><td><code>build_id</code></td><td>No</td></tr>
 <tr><td><code>client_type</code></td><td>No</td></tr>
 <tr><td><code>compaction_requested_at</code></td><td>No</td></tr>
@@ -327,6 +349,38 @@ Actions: `create`, `write`
 <tr><td><code>user_acl</code></td><td>Yes</td></tr>
 <tr><td><code>worker_id</code></td><td>No</td></tr>
 <tr><td><code>workspace_id</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
+### ChatAutomation
+
+Actions: `create`, `write`, `delete`, `start`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>created_by_chat_id</code></td><td>Yes</td></tr>
+<tr><td><code>enabled</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>Yes</td></tr>
+<tr><td><code>kind</code></td><td>Yes</td></tr>
+<tr><td><code>last_run_at</code></td><td>No</td></tr>
+<tr><td><code>last_run_chat_id</code></td><td>No</td></tr>
+<tr><td><code>last_run_outcome</code></td><td>No</td></tr>
+<tr><td><code>last_run_reason</code></td><td>No</td></tr>
+<tr><td><code>last_run_unaccepted_count</code></td><td>No</td></tr>
+<tr><td><code>name</code></td><td>Yes</td></tr>
+<tr><td><code>new_chat_model_config_id</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>Yes</td></tr>
+<tr><td><code>owner_id</code></td><td>Yes</td></tr>
+<tr><td><code>project_id</code></td><td>Yes</td></tr>
+<tr><td><code>prompt</code></td><td>Yes</td></tr>
+<tr><td><code>schedule_cron</code></td><td>Yes</td></tr>
+<tr><td><code>schedule_next_run_at</code></td><td>No</td></tr>
+<tr><td><code>schedule_time_zone</code></td><td>Yes</td></tr>
+<tr><td><code>target_chat_id</code></td><td>Yes</td></tr>
+<tr><td><code>target_mode</code></td><td>Yes</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
 </tbody>
 </table>
 
@@ -381,6 +435,8 @@ Actions: `write`
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
 <tbody>
+<tr><td><code>advisor_max_output_tokens</code></td><td>Yes</td></tr>
+<tr><td><code>advisor_max_uses_per_run</code></td><td>Yes</td></tr>
 <tr><td><code>chat_auto_archive_days</code></td><td>Yes</td></tr>
 <tr><td><code>chat_debug_retention_days</code></td><td>Yes</td></tr>
 <tr><td><code>chat_retention_days</code></td><td>Yes</td></tr>
@@ -388,6 +444,21 @@ Actions: `write`
 <tr><td><code>id</code></td><td>No</td></tr>
 <tr><td><code>personal_model_overrides_enabled</code></td><td>Yes</td></tr>
 <tr><td><code>workspace_ttl</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
+### ChatOrganizationModelOverride
+
+Actions: `create`, `write`, `delete`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>context</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>model_config_id</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>reasoning_effort</code></td><td>Yes</td></tr>
 </tbody>
 </table>
 
@@ -887,6 +958,13 @@ Actions: `start`, `stop`
 <tr><td><code>created_at</code></td><td>No</td></tr>
 <tr><td><code>daily_cost</code></td><td>No</td></tr>
 <tr><td><code>deadline</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_at</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_avatar_url</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_name</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_username</code></td><td>No</td></tr>
+<tr><td><code>deadline_reason</code></td><td>No</td></tr>
+<tr><td><code>deadline_sources</code></td><td>No</td></tr>
 <tr><td><code>has_external_agent</code></td><td>No</td></tr>
 <tr><td><code>id</code></td><td>No</td></tr>
 <tr><td><code>initiator_by_avatar_url</code></td><td>No</td></tr>
@@ -984,6 +1062,13 @@ You can filter audit logs by the following parameters:
 
 In addition to the Coder dashboard, there are multiple ways to consume or query
 audit trails.
+
+Organization and personal model override entries record successful changes only.
+Rewriting an existing override with identical values or clearing an unset organization override doesn't add an entry.
+Rewriting unchanged advisor runtime limits doesn't add an entry.
+
+Audit entries for failed advisor configuration attempts have empty diffs.
+Use the API's `status_code` or the service log's `StatusCode` to distinguish failed attempts from successful writes.
 
 ### REST API
 

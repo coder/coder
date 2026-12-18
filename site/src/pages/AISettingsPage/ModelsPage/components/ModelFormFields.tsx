@@ -306,7 +306,7 @@ export const ModelFormFields: React.FC<{
 					{organizationField}
 				</div>
 
-				<div className="overflow-hidden rounded-lg border">
+				<div className="rounded-lg border">
 					<CollapsibleSection
 						title="Cost estimate"
 						description={
@@ -315,7 +315,7 @@ export const ModelFormFields: React.FC<{
 								Model prices are managed by AI Gateway.{" "}
 								<Link
 									href={docs(
-										"/ai-governance/ai-gateway/cost-controls#configure-model-prices",
+										"/ai-governance/control/cost-controls#configure-model-prices",
 									)}
 									size="sm"
 									target="_blank"

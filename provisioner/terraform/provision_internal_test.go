@@ -1,6 +1,7 @@
 package terraform
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,6 +33,13 @@ func TestCheckGraphCompleteSize(t *testing.T) {
 		PrerequisiteResourceAddress: "module.setup." + strings.Repeat("x", 90) + ".coder_script.step",
 		Requirement:                 proto.ScriptDependencyRequirement_SCRIPT_DEPENDENCY_REQUIREMENT_SUCCESS,
 	}
+	// Fill the remaining space with whole entries in one step, then let the
+	// loop append the entry that crosses the limit. Measuring the message
+	// after every entry is quadratic in its roughly 30,000 entries, which
+	// takes minutes under the race detector.
+	entrySize := protobuf.Size(&proto.Script{Dependencies: []*proto.ScriptDependency{dependency}})
+	fill := (drpcsdk.MaxMessageSize - protobuf.Size(envelope)) / entrySize
+	script.Dependencies = slices.Repeat([]*proto.ScriptDependency{dependency}, fill)
 	for protobuf.Size(envelope) <= drpcsdk.MaxMessageSize {
 		script.Dependencies = append(script.Dependencies, dependency)
 	}

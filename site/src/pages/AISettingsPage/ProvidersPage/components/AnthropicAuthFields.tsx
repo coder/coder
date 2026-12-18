@@ -133,7 +133,7 @@ export const ClaudePlatformFields: React.FC<ClaudePlatformFieldsProps> = ({
 					<DocsLink
 						size="sm"
 						href={docs(
-							"/ai-governance/ai-gateway/providers#claude-platform-for-aws",
+							"/ai-governance/connect/providers#claude-platform-for-aws",
 						)}
 						target="_blank"
 						rel="noreferrer"

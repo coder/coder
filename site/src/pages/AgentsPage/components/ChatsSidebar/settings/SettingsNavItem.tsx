@@ -16,6 +16,7 @@ type SettingsNavItemProps = {
 	ariaKeyShortcuts?: string;
 	className?: string;
 	disabled?: boolean;
+	ref?: (element: HTMLElement | null) => void;
 	trailing?: React.ReactNode;
 	trailingIcon?: React.FC<{ className?: string }>;
 } & (
@@ -34,10 +35,10 @@ const navItemClassName = (
 	className: string | undefined,
 ) =>
 	cn(
-		"flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm cursor-pointer transition-colors no-underline",
+		"flex w-full items-center gap-2.5 rounded-md bg-transparent px-2.5 py-1.5 text-left text-sm cursor-pointer transition-colors no-underline hover:bg-surface-tertiary/50",
 		active
-			? "bg-surface-quaternary/25 text-content-primary font-medium"
-			: "bg-transparent text-content-secondary hover:bg-surface-tertiary/50 hover:text-content-primary",
+			? "text-content-primary font-medium"
+			: "text-content-secondary hover:text-content-primary",
 		disabled && "opacity-50 pointer-events-none",
 		className,
 	);
@@ -88,11 +89,13 @@ export const SettingsNavItem: React.FC<SettingsNavItemProps> = ({
 	disabled,
 	trailing,
 	trailingIcon,
+	ref,
 	...rest
 }) => {
-	if (rest.to != null) {
+	if (rest.to !== undefined) {
 		return (
 			<Link
+				ref={ref}
 				to={rest.to}
 				replace={rest.replace}
 				state={rest.state}
@@ -116,6 +119,7 @@ export const SettingsNavItem: React.FC<SettingsNavItemProps> = ({
 
 	return (
 		<button
+			ref={ref}
 			type="button"
 			onClick={rest.onClick}
 			disabled={disabled}

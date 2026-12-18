@@ -522,6 +522,9 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			if err != nil {
 				return xerrors.Errorf("parse ssh config options %q: %w", vals.SSHConfig.SSHConfigOptions.String(), err)
 			}
+			if _, ignored := codersdk.FilterSSHConfigOptions(configSSHOptions); len(ignored) > 0 {
+				logger.Warn(ctx, "clients ignore these ssh config options", slog.F("options", ignored))
+			}
 			sshConfigResponse := codersdk.SSHConfigResponse{
 				HostnamePrefix:   vals.SSHConfig.DeploymentName.String(),
 				HostnameSuffix:   vals.WorkspaceHostnameSuffix.String(),
@@ -658,20 +661,32 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				)
 			}
 
+			setupToken, setupTokenNotice, err := resolveSetupToken(inv, vals.SetupToken.String(), tunnel != nil)
+			if err != nil {
+				return err
+			}
+
 			accessURL := vals.AccessURL.String()
+			boxContent := fmt.Sprintf("View the Web UI:\n%s", pretty.Sprint(cliui.DefaultStyles.Hyperlink, accessURL))
+			if setupTokenNotice != "" {
+				boxContent += "\n\n" + setupTokenNotice
+			}
 			cliui.Info(inv.Stdout, lipgloss.NewStyle().
 				Border(lipgloss.DoubleBorder()).
 				Align(lipgloss.Center).
 				Padding(0, 3).
 				BorderForeground(lipgloss.Color("12")).
-				Render(fmt.Sprintf("View the Web UI:\n%s",
-					pretty.Sprint(cliui.DefaultStyles.Hyperlink, accessURL))))
+				Render(boxContent))
 			if buildinfo.HasSite() {
 				err = openURL(inv, accessURL)
 				if err == nil {
 					cliui.Infof(inv.Stdout, "Opening local browser... You can disable this by passing --no-open.\n")
 				}
 			}
+
+			// Startup logs begin with the database connection below, so
+			// this must be printed first.
+			cliui.Infof(inv.Stdout, "\n==> Logs will stream in below (press ctrl+c to gracefully exit):")
 
 			// Used for zero-trust instance identity with Google Cloud.
 			googleTokenValidator, err := idtoken.NewValidator(ctx, option.WithoutAuthentication())
@@ -770,6 +785,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				Pubsub:                      nil,
 				CacheDir:                    cacheDir,
 				GoogleTokenValidator:        googleTokenValidator,
+				SetupToken:                  setupToken,
 				ExternalAuthConfigs:         nil,
 				RealIPConfig:                realIPConfig,
 				SSHKeygenAlgorithm:          sshKeygenAlgorithm,
@@ -1048,14 +1064,6 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			coderd.LogOAuth2ProviderState(ctx, logger, options.Database, vals.OAuth2.Provider)
 
 			options.RuntimeConfig = runtimeconfig.NewManager()
-
-			options.SetupToken, err = resolveSetupToken(ctx, inv, options.Database, vals.SetupToken.String(), tunnel != nil)
-			if err != nil {
-				return err
-			}
-
-			// This should be output before the logs start streaming.
-			cliui.Infof(inv.Stdout, "\n==> Logs will stream in below (press ctrl+c to gracefully exit):")
 
 			deploymentConfigWithoutSecrets, err := vals.WithoutSecrets()
 			if err != nil {
@@ -1393,7 +1401,9 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			jobReaper.Start()
 			defer jobReaper.Close()
 
-			waitForProvisionerJobs := false
+			// A stop signal lets work in flight (provisioner jobs, AI
+			// Gateway requests) complete. Every other exit cancels it.
+			waitForInFlightWork := false
 			// Currently there is no way to ask the server to shut
 			// itself down, so any exit signal will result in a non-zero
 			// exit of the server.
@@ -1401,8 +1411,8 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			select {
 			case <-stopCtx.Done():
 				exitErr = stopCtx.Err()
-				waitForProvisionerJobs = true
-				_, _ = io.WriteString(inv.Stdout, cliui.Bold("Stop caught, waiting for provisioner jobs to complete and gracefully exiting. Use ctrl+\\ to force quit\n"))
+				waitForInFlightWork = true
+				cliui.Info(inv.Stdout, cliui.Bold("Stop caught, waiting for provisioner jobs and AI Gateway requests to complete and gracefully exiting. Use ctrl+\\ to force quit"))
 			case <-interruptCtx.Done():
 				exitErr = interruptCtx.Err()
 				_, _ = io.WriteString(inv.Stdout, cliui.Bold("Interrupt caught, gracefully exiting. Use ctrl+\\ to force quit\n"))
@@ -1412,6 +1422,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				exitErr = xerrors.New("pubsub Watchdog timed out")
 			case exitErr = <-errCh:
 			}
+			shutdownStart := time.Now()
 			if exitErr != nil && !xerrors.Is(exitErr, context.Canceled) {
 				cliui.Errorf(inv.Stderr, "Unexpected error, shutting down server: %s\n", exitErr)
 			}
@@ -1428,6 +1439,41 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				cliui.Errorf(inv.Stderr, "Notify systemd failed: %s", err)
 			}
 
+			// Stop taking new work before waiting for the work in flight.
+			// The exit would cut a chat or a provisioner job that this
+			// server picked up from here on.
+			coderAPI.StopChatAcquisition()
+			var provisionerShutdown sync.WaitGroup
+			for i, provisionerDaemon := range provisionerDaemons {
+				id := i + 1
+				provisionerShutdown.Add(1)
+				go func() {
+					defer provisionerShutdown.Done()
+
+					r.Verbosef(inv, "Shutting down provisioner daemon %d...", id)
+					timeout := 5 * time.Second
+					if waitForInFlightWork {
+						// It can last for a long time...
+						timeout = 30 * time.Minute
+					}
+
+					err := shutdownWithTimeout(func(ctx context.Context) error {
+						// We only want to cancel active jobs if we aren't exiting gracefully.
+						return provisionerDaemon.Shutdown(ctx, !waitForInFlightWork)
+					}, timeout)
+					if err != nil {
+						cliui.Errorf(inv.Stderr, "Failed to shut down provisioner daemon %d: %s\n", id, err)
+						return
+					}
+					err = provisionerDaemon.Close()
+					if err != nil {
+						cliui.Errorf(inv.Stderr, "Close provisioner daemon %d: %s\n", id, err)
+						return
+					}
+					r.Verbosef(inv, "Gracefully shut down provisioner daemon %d", id)
+				}()
+			}
+
 			// Stop accepting new connections without interrupting
 			// in-flight requests, give in-flight requests 5 seconds to
 			// complete.
@@ -1437,6 +1483,18 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				cliui.Errorf(inv.Stderr, "API server shutdown took longer than 3s: %s\n", err)
 			} else {
 				cliui.Info(inv.Stdout, "Gracefully shut down API server\n")
+			}
+			// AI Gateway requests are long but end by themselves, and
+			// canceling one truncates its response. Wait for them here,
+			// while everything they depend on is still running.
+			if waitForInFlightWork && coderAPI.AIGatewayHandler() != nil {
+				cliui.Info(inv.Stdout, "Waiting for AI Gateway requests to complete..."+"\n")
+				err = shutdownWithTimeout(coderAPI.DrainAIGatewayRequests, time.Until(shutdownStart.Add(aiGatewayGracePeriod)))
+				if err != nil {
+					cliui.Warnf(inv.Stderr, "AI Gateway requests did not complete within %s of the stop signal, canceling them: %s\n", aiGatewayGracePeriod, err)
+				} else {
+					cliui.Info(inv.Stdout, "Done waiting for AI Gateway requests\n")
+				}
 			}
 			// Cancel any remaining in-flight requests.
 			shutdownConns()
@@ -1456,39 +1514,9 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				}
 			}
 
-			// Shut down provisioners before waiting for WebSockets
+			// Provisioners must be shut down before the wait for WebSocket
 			// connections to close.
-			var wg sync.WaitGroup
-			for i, provisionerDaemon := range provisionerDaemons {
-				id := i + 1
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-
-					r.Verbosef(inv, "Shutting down provisioner daemon %d...", id)
-					timeout := 5 * time.Second
-					if waitForProvisionerJobs {
-						// It can last for a long time...
-						timeout = 30 * time.Minute
-					}
-
-					err := shutdownWithTimeout(func(ctx context.Context) error {
-						// We only want to cancel active jobs if we aren't exiting gracefully.
-						return provisionerDaemon.Shutdown(ctx, !waitForProvisionerJobs)
-					}, timeout)
-					if err != nil {
-						cliui.Errorf(inv.Stderr, "Failed to shut down provisioner daemon %d: %s\n", id, err)
-						return
-					}
-					err = provisionerDaemon.Close()
-					if err != nil {
-						cliui.Errorf(inv.Stderr, "Close provisioner daemon %d: %s\n", id, err)
-						return
-					}
-					r.Verbosef(inv, "Gracefully shut down provisioner daemon %d", id)
-				}()
-			}
-			wg.Wait()
+			provisionerShutdown.Wait()
 
 			// The in-memory aibridge server participates in the websocket
 			// wait group, so close its client before waiting for that group.
@@ -1665,6 +1693,13 @@ func IsLocalURL(ctx context.Context, u *url.URL) (bool, error) {
 	}
 	return false, nil
 }
+
+// aiGatewayGracePeriod is how long AI Gateway requests may run after a stop
+// signal. It counts from the signal, so the shutdown steps before the wait
+// take from it, and the steps after the wait keep the rest of the pod's
+// terminationGracePeriodSeconds, which is 60 in
+// helm/libcoder/templates/_coder.yaml.
+const aiGatewayGracePeriod = 30 * time.Second
 
 func shutdownWithTimeout(shutdown func(context.Context) error, timeout time.Duration) error {
 	// nolint:gocritic // The magic number is parameterized.
@@ -2468,6 +2503,10 @@ func embeddedPostgresURL(cfg config.Root) (string, error) {
 	return fmt.Sprintf("postgres://coder@localhost:%s/coder?sslmode=disable&password=%s", pgPort, pgPassword), nil
 }
 
+// Set only by the CLI race test binary before tests start. Never inherit a
+// directory of executables from another process or a persistent cache.
+var testPostgresBinariesDir string
+
 func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logger, customCacheDir string) (string, func() error, error) {
 	usr, err := user.Current()
 	if err != nil {
@@ -2476,8 +2515,13 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	if usr.Uid == "0" {
 		return "", nil, xerrors.New("The built-in PostgreSQL cannot run as the root user. Create a non-root user and run again!")
 	}
-	if err := config.ValidateBuiltinPostgresVersion(cfg.PostgresPath()); err != nil {
+	selection, err := config.BuiltinPostgresConfig(cfg.PostgresPath())
+	if err != nil {
 		return "", nil, err
+	}
+	if selection.Version == embeddedpostgres.V13 {
+		logger.Warn(ctx, "built-in PostgreSQL 13 is end-of-life; migrate to an external database",
+			slog.F("guide", "https://coder.com/docs/admin/setup#migrating-from-the-built-in-database-to-an-external-database"))
 	}
 
 	cachePath := filepath.Join(cfg.PostgresPath(), "cache")
@@ -2491,6 +2535,11 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	if flag.Lookup("test.v") != nil {
 		if dir := os.Getenv("EMBEDDED_PG_CACHE_DIR"); dir != "" {
 			cachePath = dir
+		}
+		// embedded-postgres serializes extraction and reuses existing binaries.
+		// Keep runtime and data directories local to each config root.
+		if testPostgresBinariesDir != "" {
+			selection.BinariesPath = filepath.Join(testPostgresBinariesDir, string(selection.Version))
 		}
 	}
 	stdlibLogger := slog.Stdlib(ctx, logger.Named("postgres"), slog.LevelDebug)
@@ -2506,8 +2555,8 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	_, err = cfg.PostgresPort().Read()
 	// Important: if retryPortDiscovery is changed to not include flag.Lookup("test.v") != nil,
 	// the retry logic below also needs to be updated to ensure we don't delete an
-	// existing database
-	retryPortDiscovery := errors.Is(err, os.ErrNotExist) && flag.Lookup("test.v") != nil
+	// existing database.
+	retryPortDiscovery := selection.FreshData && errors.Is(err, os.ErrNotExist) && flag.Lookup("test.v") != nil
 	if retryPortDiscovery {
 		maxAttempts = 10
 	}
@@ -2515,9 +2564,8 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	var startErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if retryPortDiscovery && attempt > 0 {
-			// Clean up the data and runtime directories and the port file from the
-			// previous failed attempt to ensure a clean slate for the next attempt.
-			_ = os.RemoveAll(filepath.Join(cfg.PostgresPath(), "data"))
+			// Discard only data created by the failed fresh-install attempt.
+			_ = os.RemoveAll(selection.DataPath)
 			_ = os.RemoveAll(filepath.Join(cfg.PostgresPath(), "runtime"))
 			_ = cfg.PostgresPort().Delete()
 		}
@@ -2542,11 +2590,11 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 
 		ep := embeddedpostgres.NewDatabase(
 			embeddedpostgres.DefaultConfig().
-				Version(embeddedpostgres.V13).
-				BinariesPath(filepath.Join(cfg.PostgresPath(), "bin")).
+				Version(selection.Version).
+				BinariesPath(selection.BinariesPath).
 				// Default BinaryRepositoryURL repo1.maven.org is flaky.
 				BinaryRepositoryURL("https://repo.maven.apache.org/maven2").
-				DataPath(filepath.Join(cfg.PostgresPath(), "data")).
+				DataPath(selection.DataPath).
 				RuntimePath(filepath.Join(cfg.PostgresPath(), "runtime")).
 				CachePath(cachePath).
 				Username("coder").
@@ -2709,12 +2757,13 @@ func WithMaxIdleConns(n int) PostgresConnectOption {
 
 // ConnectToPostgres takes in the migration command to run on the database once
 // it connects. To avoid running migrations, pass in `nil` or a no-op function.
+// The migration command reports its progress to logger, named "migrations".
 // Regardless of the passed in migration function, if the database is not fully
 // migrated, an error will be returned. This can happen if the database is on a
 // future or past migration version.
 //
 // If no error is returned, the database is fully migrated and up to date.
-func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, dbURL string, migrate func(db *sql.DB) error, opts ...PostgresConnectOption) (*sql.DB, error) {
+func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, dbURL string, migrate func(*sql.DB, ...migrations.Option) error, opts ...PostgresConnectOption) (*sql.DB, error) {
 	// Apply defaults.
 	options := PostgresConnectOptions{
 		MaxOpenConns: 10,
@@ -2791,7 +2840,7 @@ func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, d
 	logger.Debug(ctx, "connected to postgresql", slog.F("version", versionNum))
 
 	if migrate != nil {
-		err = migrate(sqlDB)
+		err = migrate(sqlDB, migrations.WithLogger(logger.Named("migrations")))
 		if err != nil {
 			return nil, xerrors.Errorf("migrate up: %w", err)
 		}

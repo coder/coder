@@ -16,6 +16,8 @@ type TextPreviewDialogProps = {
 	 * otherwise fall to the page body.
 	 */
 	onCloseAutoFocus?: (event: Event) => void;
+	onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+	animateOverlay?: boolean;
 };
 
 /**
@@ -44,15 +46,19 @@ export const TextPreviewDialog: React.FC<TextPreviewDialogProps> = ({
 	mediaType,
 	onClose,
 	onCloseAutoFocus,
+	onKeyDown,
+	animateOverlay,
 }) => {
 	const renderAsMarkdown = isMarkdownPreview(fileName, mediaType);
 
 	return (
 		<Dialog open onOpenChange={(open) => !open && onClose()}>
 			<DialogContent
+				animateOverlay={animateOverlay}
 				className="max-h-[85vh] max-w-[90vw] w-full sm:w-fit sm:min-w-100 flex flex-col gap-0 p-0"
 				aria-describedby={undefined}
 				onCloseAutoFocus={onCloseAutoFocus}
+				onKeyDown={onKeyDown}
 			>
 				<DialogTitle className="px-4 py-3 border-b text-sm font-medium">
 					{fileName ?? "Pasted text"}
@@ -69,7 +75,7 @@ export const TextPreviewDialog: React.FC<TextPreviewDialogProps> = ({
 							<Response className="max-w-3xl">{content}</Response>
 						</LightboxHost>
 					) : (
-						<pre className="whitespace-pre-wrap wrap-break-word text-sm text-content-primary font-mono m-0">
+						<pre className="whitespace-pre-wrap wrap-break-word text-sm text-content-primary font-mono">
 							{content}
 						</pre>
 					)}

@@ -1,5 +1,6 @@
 ---
 title: Web Terminal
+description: Use the browser-based web terminal to run commands in your workspace without any local setup.
 ---
 
 The Web Terminal is a browser-based terminal interface that provides instant access to your workspace's shell environment directly from the Coder dashboard.
@@ -7,7 +8,7 @@ It's automatically enabled for all workspaces and requires no additional configu
 
 ![Terminal Access](../../images/user-guides/terminal-access.png)
 
-## Overview
+## What the Web Terminal provides
 
 The Web Terminal leverages [xterm.js](https://xtermjs.org/), an industry-standard terminal emulator, combined with WebSocket technology to provide a responsive and feature-rich terminal experience in your browser.
 
@@ -178,6 +179,10 @@ https://coder.example.com/@user/workspace/terminal?command=htop
 When a `?command=` parameter is present, a confirmation dialog is shown before the command executes.
 The user must select **Run command** to proceed or **Cancel** to close the terminal window.
 This prevents external links from silently executing arbitrary commands in a workspace.
+
+A terminal shown inside a frame, such as an `<iframe>` on another page, ignores the `?command=` parameter.
+No dialog is shown and a plain shell opens instead.
+To run a command from a link, open the link in its own browser tab or window.
 
 Template-configured apps that use the `command` attribute in [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) are trusted and bypass the confirmation dialog.
 These apps use the `?app=` parameter internally, which resolves the command from the agent's app list.

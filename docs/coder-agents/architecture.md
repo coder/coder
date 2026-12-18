@@ -1,5 +1,6 @@
 ---
 title: Architecture
+description: Learn how the Coder Agents control-plane agent communicates with your workspaces.
 ---
 
 Coder's AI agent interacts with workspaces over the same connection path as a developer's IDE, web terminal, and SSH session already use.
@@ -84,6 +85,7 @@ This happens transparently and keeps long-running sessions productive.
 
 You can also trigger a compaction on demand by sending `/compact` while the agent is idle or in an error state, which clears the error.
 Manual compaction runs the same summarization regardless of current token usage and is labeled as manual in the conversation.
+You can also select **Compact now** in the context usage popover without sending or clearing your draft or attachments.
 
 To start over without a summary, send `/clear` while the agent is idle or in an error state.
 The transcript stays visible, but the next message runs with a fresh context, as if the conversation were new.
@@ -297,6 +299,20 @@ It cannot read files, execute commands, or connect to workspaces belonging to ot
 Template visibility follows the same rule.
 When the agent lists available templates, it sees only the templates the user is authorized to access.
 The agent cannot provision a workspace from a template the user does not have permission to use.
+
+## Chats that share a workspace are not isolated
+
+Chats attached to the same workspace share its files, including the home directory, `/tmp`, git checkouts, and credentials.
+No chat knows the others exist, and Coder can't isolate them without restricting shell commands.
+If two chats write to the same path, one overwrites the other's file, and the agent might still report success.
+
+> [!WARNING]
+> Do not share a workspace between chats that work in repositories with different visibility.
+> Content from a private repository can end up in commits, pushes, or pull requests in another repository, including a public one.
+
+Use a separate workspace for each unrelated chat.
+If chats must share a workspace, give each chat its own git worktree.
+In your personal instructions or [`AGENTS.md`](./getting-started.md#add-workspace-context-with-agentsmd), tell the agent to create temporary files with `mktemp` instead of fixed paths.
 
 ## Scaling and resource impact
 

@@ -163,7 +163,7 @@ func StartWithAssert(t *testing.T, inv *serpent.Invocation, assertCallback func(
 	// StartWithWaiter adds its own `t.Cleanup`, so we need to be sure it's added
 	// before ours.
 	waiter := StartWithWaiter(t, inv)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		waiter.Cancel()
 		<-closeCh
 	})
@@ -281,7 +281,7 @@ func StartWithWaiter(t *testing.T, inv *serpent.Invocation) *ErrorWaiter {
 	}()
 
 	// Don't exit test routine until server is done.
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		cancel()
 		cleaningUp.Store(true)
 		<-doneCh

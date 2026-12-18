@@ -69,6 +69,7 @@ func (r *RootCmd) scaletestCmd() *serpent.Command {
 			r.scaletestNotifications(),
 			r.scaletestSMTP(),
 			r.scaletestPrebuilds(),
+			r.scaletestAIGateway(),
 			r.scaletestBridge(),
 			r.scaletestChat(),
 			r.scaletestLLMMock(),
@@ -2401,7 +2402,8 @@ func createWorkspaceAppConfig(client *codersdk.Client, appHost, app string, work
 
 		c.URL = fmt.Sprintf("%s://%s", client.URL.Scheme, strings.Replace(appHost, "*", agent.Apps[i].SubdomainName, 1))
 	} else {
-		c.URL = fmt.Sprintf("%s/@%s/%s.%s/apps/%s", client.URL.String(), workspace.OwnerName, workspace.Name, agent.Name, agent.Apps[i].Slug)
+		// Dial the canonical app root so proxies need not redirect the handshake.
+		c.URL = fmt.Sprintf("%s/@%s/%s.%s/apps/%s/", client.URL.String(), workspace.OwnerName, workspace.Name, agent.Name, agent.Apps[i].Slug)
 	}
 
 	return c, nil

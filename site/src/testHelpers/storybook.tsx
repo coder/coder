@@ -1,6 +1,7 @@
 import type { StoryContext } from "@storybook/react-vite";
 import { useQueryClient } from "react-query";
-import { withDefaultFeatures } from "#/api/api";
+import { spyOn } from "storybook/test";
+import { API, withDefaultFeatures } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
 import { hasFirstUserKey, meKey } from "#/api/queries/users";
 import type { Entitlements } from "#/api/typesGenerated";
@@ -75,8 +76,27 @@ export const withDashboardProvider = (
 	);
 };
 
-type MessageEvent = Record<"data", string>;
-type CallbackFn = (ev?: MessageEvent) => void;
+/** Keep the inbox subscription idle for the current story. */
+export function mockInboxWatch() {
+	spyOn(API, "watchInboxNotifications").mockReturnValue({
+		url: "",
+		addEventListener() {},
+		removeEventListener() {},
+		close() {},
+	});
+}
+
+/** Provide an empty inbox for stories that include the navbar. */
+export function mockEmptyInbox() {
+	mockInboxWatch();
+	spyOn(API, "getInboxNotifications").mockResolvedValue({
+		notifications: [],
+		unread_count: 0,
+	});
+}
+
+type MessageEvent = Record<"data", string | ArrayBuffer>;
+type CallbackFn = (ev?: MessageEvent | CloseEvent) => void;
 
 // parameters.webSocket accepts two formats:
 //
@@ -89,6 +109,8 @@ type CallbackFn = (ev?: MessageEvent) => void;
 //       "/api/v2/chats/": [{ event: "message", data: "..." }],
 //       "/api/experimental/workspaceagents/": [{ event: "message", data: "..." }],
 //     }
+//
+//   A close event may set `code` and `reason`, which default to 1000 and "".
 export const withWebSocket = (
 	Story: React.FC,
 	{ parameters }: StoryContext,
@@ -143,7 +165,20 @@ export const withWebSocket = (
 
 					if (callback) {
 						if (entry.event === "message") {
-							callback({ data: entry.data });
+							// Fixtures describe text content, not frame types.
+							callback({
+								data:
+									this.binaryType === "arraybuffer"
+										? new TextEncoder().encode(entry.data).buffer
+										: entry.data,
+							});
+						} else if (entry.event === "close") {
+							callback(
+								new CloseEvent("close", {
+									code: entry.code ?? 1000,
+									reason: entry.reason ?? "",
+								}),
+							);
 						} else {
 							callback();
 						}

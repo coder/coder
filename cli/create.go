@@ -232,7 +232,7 @@ func (r *RootCmd) Create(opts CreateOptions) *serpent.Command {
 			// If the user specified an organization via a flag or env var, the template **must**
 			// be in that organization. Otherwise, we should throw an error.
 			orgValue, orgValueSource := orgContext.ValueSource(inv)
-			if orgValue != "" && orgValueSource != serpent.ValueSourceDefault && orgValueSource != serpent.ValueSourceNone {
+			if orgValue != "" && userSetValueSource(orgValueSource) {
 				selectedOrg, err := orgContext.Selected(inv, client)
 				if err != nil {
 					return err
@@ -358,7 +358,9 @@ func (r *RootCmd) Create(opts CreateOptions) *serpent.Command {
 			}
 
 			var ttlMillis *int64
-			if stopAfter > 0 {
+			// An explicit zero is still sent, so the owner's default schedule
+			// does not apply and the template's default TTL does.
+			if stopAfter > 0 || userSetOption(inv, "stop-after") {
 				ttlMillis = new(stopAfter.Milliseconds())
 			}
 

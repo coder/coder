@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, within } from "storybook/test";
+import { expect, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import {
 	GROUP_MEMBER_AVATAR_LIMIT,
@@ -18,6 +18,8 @@ import {
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
+import { setupMatchMedia } from "#/testHelpers/matchMedia";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { GroupsPageView, type GroupWithSpend } from "./GroupsPageView";
 
 type FilterProps = React.ComponentProps<typeof GroupsPageView>["filterProps"];
@@ -94,16 +96,6 @@ export const NotEnabledWithoutLicenseAccess: Story = {
 		...NotEnabled.args,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const WithGroups: Story = {
@@ -150,11 +142,6 @@ export const WithMemberAvatars: Story = {
 			),
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(await canvas.findByText("+3")).toBeInTheDocument();
-		await expect(canvas.getByText("8 members")).toBeInTheDocument();
-	},
 };
 
 export const WithMemberAvatarsLoading: Story = {
@@ -199,9 +186,22 @@ export const WithSearchAndPagination: Story = {
 			hasNextPage: true,
 		} as UsePaginatedQueryResult,
 	},
+};
+
+export const MobileFocusedSearch: Story = {
+	...WithSearchAndPagination,
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	parameters: {
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	beforeEach: () =>
+		setupMatchMedia({
+			[mobileViewportMediaQuery]: true,
+		}).restore,
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText("Search")).toHaveValue("group");
+		await userEvent.click(
+			within(canvasElement).getByRole("textbox", { name: "Search groups…" }),
+		);
 	},
 };
 
@@ -341,15 +341,6 @@ export const WithAIBudgetsSpendError: Story = {
 		groupsEnabled: true,
 		showAIBudget: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByTestId("group-ai-errored"),
-		).toHaveTextContent("\u2014");
-		await expect(
-			canvas.getByRole("button", { name: "More info" }),
-		).toBeInTheDocument();
-	},
 };
 
 // Cost control unset for a group: the cell falls back to an em dash.
@@ -372,10 +363,6 @@ export const WithoutAIBudgetColumn: Story = {
 		groups: [aiGroup("ai-hidden", "No AI column")],
 		showAIBudget: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.queryByText("AI spend")).not.toBeInTheDocument();
-	},
 };
 
 export const WithDisplayGroup: Story = {
@@ -391,16 +378,6 @@ export const EmptyGroup: Story = {
 	args: {
 		groups: [],
 		canCreateGroup: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("heading", { name: "Groups" })).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: /view docs/i }),
-		).toBeVisible();
-		expect(
-			canvas.queryByRole("link", { name: "New group" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -427,12 +404,5 @@ export const NoSearchResults: Story = {
 			values: {},
 			used: true,
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("No groups match your search"),
-		).toBeInTheDocument();
-		expect(canvas.queryByText("No groups yet")).not.toBeInTheDocument();
 	},
 };

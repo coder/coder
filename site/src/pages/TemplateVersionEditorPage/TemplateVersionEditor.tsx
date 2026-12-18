@@ -62,6 +62,7 @@ import {
 	removeFile,
 	updateFile,
 } from "#/utils/filetree";
+import { getOSKey, isPrimaryModifierPressed } from "#/utils/platform";
 import {
 	CreateFileDialog,
 	DeleteFileDialog,
@@ -156,7 +157,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 	// Stop ctrl+s from saving files and make ctrl+enter trigger a preview.
 	useEffect(() => {
 		const keyListener = async (event: KeyboardEvent) => {
-			if (!(navigator.platform.match("Mac") ? event.metaKey : event.ctrlKey)) {
+			if (!isPrimaryModifierPressed(event)) {
 				return;
 			}
 			switch (event.key) {
@@ -273,7 +274,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 
 						<div className="flex gap-1 items-center">
 							<TopbarButton
-								title="Build template (Ctrl + Enter)"
+								title={`Build template (${getOSKey()} + Enter)`}
 								disabled={!canBuild}
 								onClick={async () => {
 									await triggerPreview();

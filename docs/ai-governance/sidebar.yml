@@ -1,0 +1,7 @@
+title: AI Governance
+path: ./index.md
+children:
+  - folder: connect
+  - folder: capture
+  - folder: control
+  - folder: reference

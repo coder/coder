@@ -13,7 +13,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatcontent"
 )
 
 func TestGenerator(t *testing.T) {
@@ -166,7 +166,7 @@ func TestGenerator(t *testing.T) {
 			Deleted:           w.Deleted,
 			Name:              w.Name,
 			AutostartSchedule: w.AutostartSchedule,
-			Ttl:               w.Ttl,
+			TTL:               w.TTL,
 			LastUsedAt:        w.LastUsedAt,
 			DormantAt:         w.DormantAt,
 			DeletingAt:        w.DeletingAt,
@@ -378,7 +378,7 @@ func TestGenerator(t *testing.T) {
 		require.NotZero(t, msg.ID)
 		require.Equal(t, database.ChatMessageRoleUser, msg.Role)
 		require.Equal(t, database.ChatMessageVisibilityBoth, msg.Visibility)
-		require.Equal(t, chatprompt.CurrentContentVersion, msg.ContentVersion)
+		require.Equal(t, chatcontent.CurrentContentVersion, msg.ContentVersion)
 
 		// Overrides.
 		rawContent := json.RawMessage(`[{"type":"text","text":"hello"}]`)

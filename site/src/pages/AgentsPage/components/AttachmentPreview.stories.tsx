@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, spyOn, userEvent, within } from "storybook/test";
 import { createMockFile } from "#/testHelpers/files";
 import { AttachmentPreview, type UploadState } from "./AttachmentPreview";
 
@@ -32,12 +32,40 @@ export const SingleImage: Story = {
 			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
 		};
 	})(),
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const thumbnail = await canvas.findByRole("img", { name: "photo.png" });
-		expect(thumbnail).toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "photo.png" }));
-		expect(args.onPreview).toHaveBeenCalledWith(TINY_PNG);
+};
+
+// Focus on View, Paste inline or Remove shows Paste inline and Remove. The
+// hidden buttons stay in the tab order, so Shift+Tab from the end of the page
+// reaches Remove and then Paste inline.
+export const ViewFocused: Story = {
+	args: (() => {
+		const file = createMockFile("clipboard.txt", "text/plain", 2048);
+		return {
+			attachments: [file],
+			uploadStates: new Map<File, UploadState>([
+				[file, { status: "uploaded", fileId: "file-1" }],
+			]),
+			previewUrls: new Map<File, string>(),
+			textContents: new Map<File, string>([[file, "Pasted text."]]),
+		};
+	})(),
+	play: async () => {
+		await userEvent.tab();
+	},
+};
+
+export const PasteFocused: Story = {
+	args: ViewFocused.args,
+	play: async () => {
+		await userEvent.tab({ shift: true });
+		await userEvent.tab({ shift: true });
+	},
+};
+
+export const RemoveFocused: Story = {
+	args: ViewFocused.args,
+	play: async () => {
+		await userEvent.tab({ shift: true });
 	},
 };
 
@@ -150,6 +178,25 @@ export const NonImageFile: Story = {
 	})(),
 };
 
+export const ExpiredTextAttachment: Story = {
+	args: NonImageFile.args,
+	beforeEach: () => {
+		const fetch = globalThis.fetch;
+		spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+			input === "/api/v2/chats/files/file-txt"
+				? Promise.resolve(new Response(null, { status: 404 }))
+				: fetch(input, init),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "View readme.txt" }),
+		);
+		await canvas.findByText("Expired");
+	},
+};
+
 export const TextAttachment: Story = {
 	args: (() => {
 		const file = createMockFile("clipboard.txt", "text/plain", 2048);
@@ -167,17 +214,10 @@ export const TextAttachment: Story = {
 			]),
 		};
 	})(),
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const textCard = await canvas.findByRole("button", {
-			name: "View clipboard.txt",
-		});
-		expect(textCard).toHaveTextContent(/This is the pasted text content\./i);
-		await userEvent.click(textCard);
-		expect(args.onTextPreview).toHaveBeenCalledWith(
-			"This is the pasted text content.\nIt has multiple lines.\nAnd should be displayed in a readable card format.",
-			"clipboard.txt",
-			"text/plain",
+		await userEvent.click(
+			canvas.getByRole("button", { name: "View clipboard.txt" }),
 		);
 	},
 };

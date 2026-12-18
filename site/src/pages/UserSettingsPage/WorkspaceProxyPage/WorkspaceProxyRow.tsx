@@ -144,7 +144,7 @@ const ProxyMessagesList: React.FC<ProxyMessagesListProps> = ({
 				{title}
 			</div>
 			{messages.map((error, index) => (
-				<pre key={index} className="m-0 text-sm whitespace-pre-wrap">
+				<pre key={index} className="text-sm whitespace-pre-wrap">
 					{error}
 				</pre>
 			))}

@@ -28,6 +28,14 @@ const (
 	CheckAibridgeTokenUsagesOutputPriceMicrosCheck           CheckConstraint = "aibridge_token_usages_output_price_micros_check"           // aibridge_token_usages
 	CheckAPIKeysAllowListNotEmpty                            CheckConstraint = "api_keys_allow_list_not_empty"                             // api_keys
 	CheckBoundaryLogsSequenceNumberCheck                     CheckConstraint = "boundary_logs_sequence_number_check"                       // boundary_logs
+	CheckChatAutomationEventInboxShape                       CheckConstraint = "chat_automation_event_inbox_shape"                         // chat_automation_event_inbox
+	CheckChatAutomationMcpSubscriptionsPollShape             CheckConstraint = "chat_automation_mcp_subscriptions_poll_shape"              // chat_automation_mcp_subscriptions
+	CheckChatAutomationMcpSubscriptionsWebhookShape          CheckConstraint = "chat_automation_mcp_subscriptions_webhook_shape"           // chat_automation_mcp_subscriptions
+	CheckChatAutomationsLastRunShape                         CheckConstraint = "chat_automations_last_run_shape"                           // chat_automations
+	CheckChatAutomationsNameCheck                            CheckConstraint = "chat_automations_name_check"                               // chat_automations
+	CheckChatAutomationsProjectTargetMode                    CheckConstraint = "chat_automations_project_target_mode"                      // chat_automations
+	CheckChatAutomationsScheduleShape                        CheckConstraint = "chat_automations_schedule_shape"                           // chat_automations
+	CheckChatAutomationsTargetShape                          CheckConstraint = "chat_automations_target_shape"                             // chat_automations
 	CheckChatModelConfigsAIProviderRequiredWhenActive        CheckConstraint = "chat_model_configs_ai_provider_required_when_active"       // chat_model_configs
 	CheckChatModelConfigsCompressionThresholdCheck           CheckConstraint = "chat_model_configs_compression_threshold_check"            // chat_model_configs
 	CheckChatModelConfigsContextLimitCheck                   CheckConstraint = "chat_model_configs_context_limit_check"                    // chat_model_configs
@@ -38,6 +46,7 @@ const (
 	CheckChatProjectMemoriesBodyLength                       CheckConstraint = "chat_project_memories_body_length"                         // chat_project_memories
 	CheckChatProjectMemoriesDescriptionLength                CheckConstraint = "chat_project_memories_description_length"                  // chat_project_memories
 	CheckChatProjectMemoriesNameFormat                       CheckConstraint = "chat_project_memories_name_format"                         // chat_project_memories
+	CheckChatProjectPinsPinOrderCheck                        CheckConstraint = "chat_project_pins_pin_order_check"                         // chat_project_pins
 	CheckChatProjectsDefaultPresetOrParameters               CheckConstraint = "chat_projects_default_preset_or_parameters"                // chat_projects
 	CheckChatProjectsDescriptionLength                       CheckConstraint = "chat_projects_description_length"                          // chat_projects
 	CheckChatProjectsGroupAclIsObject                        CheckConstraint = "chat_projects_group_acl_is_object"                         // chat_projects
@@ -107,6 +116,8 @@ const (
 	CheckWorkspaceBuildOrchestrationsNextRetryAfterCheck     CheckConstraint = "workspace_build_orchestrations_next_retry_after_check"     // workspace_build_orchestrations
 	CheckWorkspaceBuildOrchestrationsStatusCheck             CheckConstraint = "workspace_build_orchestrations_status_check"               // workspace_build_orchestrations
 	CheckWorkspaceBuildsDeadlineBelowMaxDeadline             CheckConstraint = "workspace_builds_deadline_below_max_deadline"              // workspace_builds
+	CheckWorkspaceBuildsDeadlineChangeCheck                  CheckConstraint = "workspace_builds_deadline_change_check"                    // workspace_builds
+	CheckWorkspaceBuildsDeadlineSourcesCheck                 CheckConstraint = "workspace_builds_deadline_sources_check"                   // workspace_builds
 	CheckGroupAclIsObject                                    CheckConstraint = "group_acl_is_object"                                       // workspaces
 	CheckUserAclIsObject                                     CheckConstraint = "user_acl_is_object"                                        // workspaces
 	CheckWorkspaceSecretsRequiresTarget                      CheckConstraint = "workspace_secrets_requires_target"                         // workspace_secrets

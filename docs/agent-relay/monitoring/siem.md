@@ -1,11 +1,12 @@
 ---
 title: Send Agent Relay logs to a SIEM
+description: Ingest Agent Relay logs into a SIEM, with the record shape, fields, parsing rules, and log-based alerts.
 ---
 
 > [!NOTE]
-> Agent Relay is in [beta](../../reference/feature-stages.md#beta) and requires a Premium license.
+> Agent Relay requires a Premium license.
 > To try it, [request a Premium trial](https://coder.com/trial).
-> Log messages and fields can change between beta releases.
+> Log messages and fields can change between Agent Relay releases, so review your searches and alerts when you upgrade.
 
 This page is for teams that ingest Agent Relay logs into a security information and event management (SIEM) system or another log platform that reads JSON lines.
 Agent Relay doesn't emit a separate event ID, so build searches and alerts on `msg`, `level`, `logger_names`, and values inside `fields`.
@@ -62,27 +63,27 @@ An alias always carries the same value as the field it mirrors.
 | Claude Code | `org_service_name` | Anthropic service that started an agent session, such as `anthropic:slackbot`. Empty for user sessions.       |
 | Claude Code | `username`         | Alias of `owner`                                                                                              |
 | Claude Code | `user_id`          | Alias of `owner_id`, the Coder user UUID                                                                      |
-| Cursor      | `request_id`       | Alias of `session_id`, Cursor's pending request ID (`bc-...`)                                                 |
-| Cursor      | `worker_id`        | Alias of `delivery_id`, the `cw_...` worker ID that Agent Relay sends to Cursor with the claim                |
-| Cursor      | `provider_user_id` | Cursor's numeric user ID, logged before Agent Relay finds the Coder user                                      |
-| Cursor      | `user_id`          | Alias of `provider_user_id`. Unlike Claude Code's `user_id`, this is a Cursor ID, not a Coder user UUID.      |
-| Cursor      | `user_email`       | The requester's email, on records for requests that Agent Relay refuses                                       |
+| Grok Build  | `request_id`       | Alias of `session_id`, Grok Build's pending request ID (`bc-...`)                                             |
+| Grok Build  | `worker_id`        | Alias of `delivery_id`, the `cw_...` worker ID that Agent Relay sends to Grok Build with the claim            |
+| Grok Build  | `provider_user_id` | Grok Build's numeric user ID, logged before Agent Relay finds the Coder user                                  |
+| Grok Build  | `user_id`          | Alias of `provider_user_id`. Unlike Claude Code's `user_id`, this is a Grok Build ID, not a Coder user UUID.  |
+| Grok Build  | `user_email`       | The requester's email, on records for requests that Agent Relay refuses                                       |
 
 Because `user_id` means different things for each provider, use `owner_id` for the Coder user in reports that cover both.
 
 Startup records also echo pool configuration, such as `organization`, `organization_id`, and `template`.
-Claude Code adds `claude_tag_channel_user`, and Cursor adds `cursor_pool`, `relist_interval`, and `relist_jitter`.
+Claude Code adds `claude_tag_channel_user`, and Grok Build adds `cursor_pool`, `relist_interval`, and `relist_jitter`.
 
 ## Failure and rebuild fields
 
 | Field             | Meaning                                                                                                                                                                                                                                                                      |
 |-------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `error`           | Error detail on most `WARN` and `ERROR` records, such as a failed claim, identity lookup, build, or delete                                                                                                                                                                   |
-| `retryable`       | `true` when the provider retries or the user can try again. `false` when an administrator must fix configuration or identity.                                                                                                                                                |
-| `message`         | Cursor: the exact text shown to the user when Agent Relay fails the claim                                                                                                                                                                                                    |
-| `detail`          | Cursor: the local reason for a failed claim. It's never sent to Cursor and is truncated at 512 characters.                                                                                                                                                                   |
-| `stage`           | Cursor: the step where the claim failed, such as `owner` or `building`                                                                                                                                                                                                       |
-| `reason`          | Reaper: why it deleted the workspace, such as `the runner exited with status 1`. Cursor refusals: `no_email`, `no_match`, `inactive`, or `dormant`.                                                                                                                          |
+| `retryable`       | `true` when the provider retries or the user can try again. `false` when an administrator must fix the cause, such as configuration, identity, or a template whose build fails.                                                                                              |
+| `message`         | Grok Build: the exact text shown to the user when Agent Relay fails the claim                                                                                                                                                                                                |
+| `detail`          | Grok Build: the local reason for a failed claim. It's never sent to Grok Build and is truncated at 512 characters.                                                                                                                                                           |
+| `stage`           | Grok Build: the step where the claim failed, such as `owner` or `building`                                                                                                                                                                                                   |
+| `reason`          | Reaper: why it deleted the workspace, such as `the runner exited with status 1`. Grok Build refusals: `no_email`, `no_match`, `inactive`, or `dormant`.                                                                                                                      |
 | `job_status`      | The final provisioner job status of a failed build, such as `failed` or `canceled`                                                                                                                                                                                           |
 | `job_error`       | Coder's error summary for a failed build                                                                                                                                                                                                                                     |
 | `build_status`    | The latest build's status when Agent Relay rebuilds a workspace or the reaper evaluates it                                                                                                                                                                                   |
@@ -131,7 +132,7 @@ A Claude Code workspace build starting:
 }
 ```
 
-A Cursor claim that failed after a build error. The user sees `message` in Cursor:
+A Grok Build claim that failed after a build error. The user sees `message` in Grok Build:
 
 ```json
 {
@@ -153,8 +154,8 @@ A Cursor claim that failed after a build error. The user sees `message` in Curso
     "owner": "jdoe",
     "owner_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
     "stage": "building",
-    "retryable": true,
-    "message": "agent-relay: workspace build failed. Try again in a few minutes.",
+    "retryable": false,
+    "message": "agent-relay: workspace build failed. Ask your Coder administrator to check the agent-relay pool.",
     "detail": "workspace cur-bc-00000000-1111-4222-8333-4 job failed: terraform apply: exit status 1"
   }
 }
@@ -162,15 +163,15 @@ A Cursor claim that failed after a build error. The user sees `message` in Curso
 
 ID prefixes show where a value comes from:
 
-| Prefix       | Meaning                                                                                        |
-|--------------|------------------------------------------------------------------------------------------------|
-| `cc-`        | Claude Code workspace name: `cc-` and the session UUID, truncated to 32 characters             |
-| `cur-`       | Cursor workspace name: `cur-` and the lowercased Cursor request ID, truncated to 32 characters |
-| `bc-`        | Cursor request ID. Share it with Cursor support.                                               |
-| `cw_`        | Cursor worker ID that Agent Relay created for a claim                                          |
-| `user_`      | Anthropic account ID. Share it with Anthropic support.                                         |
-| `cagt_`      | Claude Tag agent ID, on sessions started by Claude Tag in Slack                                |
-| `anthropic:` | Anthropic service name. Values that start with `anthropic:slack` mark Claude Tag sessions.     |
+| Prefix       | Meaning                                                                                                |
+|--------------|--------------------------------------------------------------------------------------------------------|
+| `cc-`        | Claude Code workspace name: `cc-` and the session UUID, truncated to 32 characters                     |
+| `cur-`       | Grok Build workspace name: `cur-` and the lowercased Grok Build request ID, truncated to 32 characters |
+| `bc-`        | Grok Build request ID. Share it with Grok Build support.                                               |
+| `cw_`        | Grok Build worker ID that Agent Relay created for a claim                                              |
+| `user_`      | Anthropic account ID. Share it with Anthropic support.                                                 |
+| `cagt_`      | Claude Tag agent ID, on sessions started by Claude Tag in Slack                                        |
+| `anthropic:` | Anthropic service name. Values that start with `anthropic:slack` mark Claude Tag sessions.             |
 
 ## Parse records
 
@@ -180,10 +181,10 @@ ID prefixes show where a value comes from:
 - Flatten `fields`, and map IDs and UUIDs as keyword or string types.
 - Set field types explicitly:
   - Claude Code `attempt` is a string, not a number.
-  - Cursor `provider_user_id` and `user_id` are numbers.
+  - Grok Build `provider_user_id` and `user_id` are numbers.
   - `retryable` is a boolean, and `expected_spawn_seconds` is a number.
   - `deadline` is an RFC 3339 timestamp.
-  - Durations such as `interval`, `retry_interval`, `relist_interval`, and `age` are Go duration strings, such as `5s` or `5m0s`.
+  - Durations such as `backoff`, `retry_interval`, `relist_interval`, and `age` are Go duration strings, such as `5s` or `5m0s`.
 - Treat empty strings as missing.
   On Claude Code records, `account_id`, `account_email`, `agent_id`, and `org_service_name` are present but empty when they don't apply.
 - Allow duplicate keys.
@@ -194,11 +195,11 @@ ID prefixes show where a value comes from:
 
 - Select a provider's records by `logger_names`: `claude-code-runners` or `cursor-workers`.
   Some records carry no `provider` field, such as `no claude code runner pools configured, claude provider disabled`, so a filter on `fields.provider` alone misses them.
-- Also collect `reaper` records, and attribute them by `workspace_name` prefix: `cc-` for Claude Code and `cur-` for Cursor.
+- Also collect `reaper` records, and attribute them by `workspace_name` prefix: `cc-` for Claude Code and `cur-` for Grok Build.
   Join them to a session on `workspace_id`.
 - Add `fields.pool` to the filter when one Agent Relay deployment serves more than one pool.
 
-To measure user impact, count distinct session IDs, not records: `session_uuid` for Claude Code and `session_id` for Cursor.
+To measure user impact, count distinct session IDs, not records: `session_uuid` for Claude Code and `session_id` for Grok Build.
 A retried session gets a new `delivery_id` under the same session ID, so one session can fail more than once.
 
 ## Match rules
@@ -213,34 +214,35 @@ A retried session gets a new `delivery_id` under the same session ID, so one ses
 ## Log-based alerts
 
 These alerts complement the [suggested Prometheus alerts](./index.md#suggested-alerts).
-Some conditions, such as a stranded Cursor claim, appear only in logs.
+Some conditions, such as a stranded Grok Build claim, appear only in logs.
 
-| Priority            | `msg`                                                                                                                                      | Provider    | Group by                     | Why                                                                                                                                                          |
-|---------------------|--------------------------------------------------------------------------------------------------------------------------------------------|-------------|------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Page                | `fatal poll error, stopping this pool until agent-relay restarts with fixed config` (`ERROR`)                                              | Claude Code | `pool`                       | The pool stops taking sessions until Agent Relay restarts with fixed configuration, often after an environment key expires or is rotated.                    |
-| Page                | `fatal listing error, degrading the pool until verification passes` (`ERROR`)                                                              | Cursor      | `pool`                       | The pool stops claiming requests until verification passes.                                                                                                  |
-| Page                | `fail claim request failed, claim stranded until Cursor-side expiry`                                                                       | Cursor      | `pool`                       | The user's chat waits with no error until Cursor expires the claim. Only the logs record this.                                                               |
-| Page                | `nack failed, relying on TTL redelivery` or `nack not applied, session will keep redelivering`                                             | Claude Code | `pool`                       | Anthropic didn't record the failure, so the session waits out its spawn budget or keeps redelivering.                                                        |
-| Page when sustained | `pool failed verification, retrying`                                                                                                       | Both        | `pool`, `template`           | A bad API key or environment key, a template without the Agent Relay module, or an organization problem. Alert after several records in a row.               |
-| Rate threshold      | `nacked spawn hint`                                                                                                                        | Claude Code | `pool`, `retryable`          | Sessions handed back to Anthropic. `retryable: false` ends the session and needs an administrator.                                                           |
-| Rate threshold      | `failed the claim upstream, the user sees the message`                                                                                     | Cursor      | `pool`, `retryable`, `stage` | Users saw a failure. `retryable: false` needs an administrator. `retryable: true` usually means a transient or capacity problem.                             |
-| Rate threshold      | `workspace build failed`                                                                                                                   | Both        | `job_error`                  | A template or infrastructure failure, such as exhausted quota. Agent Relay deletes the workspace right away, so `job_error` might be the only record of why. |
-| Rate threshold      | `workspace build passed the session deadline, reporting failure` or `workspace build succeeded after the session deadline`                 | Both        | `pool`                       | Builds take longer than the pool's `dispatch_deadline`.                                                                                                      |
-| Rate threshold      | `session did not finish cleanly, reporting and deleting` (`reaper`)                                                                        | Both        | `reason`                     | Runners that exited non-zero, couldn't start, stopped unexpectedly, or never started.                                                                        |
-| Ticket              | `session owner is unresolvable, nacking non-retryable`                                                                                     | Claude Code | `org_service_name`           | A Claude user has no active Coder account in the pool's organization, or a Claude Tag channel session arrived without `claude_tag_channel_user`.             |
-| Ticket              | `request owner cannot be served, refusing the request`                                                                                     | Cursor      | `reason`                     | A Cursor request has no email, no matching Coder account in the organization, or a suspended or dormant account.                                             |
-| Ticket              | `work order failed verification, nacking non-retryable`                                                                                    | Claude Code | `pool`                       | Agent Relay rejected the Anthropic-signed work order. `error` gives the reason.                                                                              |
-| Ticket              | `workspace delete keeps failing, leaving it for an operator` (`reaper`)                                                                    | Both        | `workspace_id`               | The reaper stopped retrying after repeated delete failures. Clean up the workspace by hand.                                                                  |
-| Ticket              | `delete workspace failed, leaving it for the reaper` or `delete workspace failed, retrying next sweep`                                     | Both        | `workspace_id`               | A workspace might still be running and using resources.                                                                                                      |
-| Dashboard           | `resolved session owner`, `claimed pending request`, `workspace build created`, `workspace built, runner handoff`, or `deleting workspace` | Both        | `pool`, `client_platform`    | The normal session lifecycle, for volume and funnel views.                                                                                                   |
+| Priority            | `msg`                                                                                                                                      | Provider    | Group by                     | Why                                                                                                                                                                                                   |
+|---------------------|--------------------------------------------------------------------------------------------------------------------------------------------|-------------|------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Page                | `fatal poll error, stopping this pool until agent-relay restarts with fixed config` (`ERROR`)                                              | Claude Code | `pool`                       | The pool stops taking sessions until Agent Relay restarts with fixed configuration, often after an environment key expires or is rotated.                                                             |
+| Page                | `fatal listing error, degrading the pool until verification passes` (`ERROR`)                                                              | Grok Build  | `pool`                       | The pool stops claiming requests until verification passes.                                                                                                                                           |
+| Page                | `fail claim request failed, claim stranded until Cursor-side expiry`                                                                       | Grok Build  | `pool`                       | The user's chat waits with no error until Grok Build expires the claim. Only the logs record this.                                                                                                    |
+| Page                | `nack failed, relying on TTL redelivery` or `nack not applied, session will keep redelivering`                                             | Claude Code | `pool`                       | Anthropic didn't record the failure, so the session waits out its spawn budget or keeps redelivering.                                                                                                 |
+| Page when sustained | `pool failed verification, retrying`                                                                                                       | Both        | `pool`, `template`           | A bad API key or environment key, a template without the Agent Relay module, or an organization problem. Alert after several records in a row.                                                        |
+| Rate threshold      | `nacked spawn hint`                                                                                                                        | Claude Code | `pool`, `retryable`          | Sessions handed back to Anthropic. `retryable: false` ends the session and needs an administrator.                                                                                                    |
+| Rate threshold      | `failed the claim upstream, the user sees the message`                                                                                     | Grok Build  | `pool`, `retryable`, `stage` | Users saw a failure. `retryable: false` needs an administrator. `retryable: true` usually means a transient or capacity problem.                                                                      |
+| Rate threshold      | `workspace build failed`                                                                                                                   | Both        | `job_error`                  | A template or infrastructure failure, such as exhausted quota. Agent Relay deletes the workspace right away, so `job_error` might be the only record of why.                                          |
+| Rate threshold      | `workspace build passed the session deadline, reporting failure` or `workspace build succeeded after the session deadline`                 | Both        | `pool`                       | Builds take longer than the pool's `dispatch_deadline`.                                                                                                                                               |
+| Rate threshold      | `session did not finish cleanly, reporting and deleting` (`reaper`)                                                                        | Both        | `reason`                     | Runners that exited non-zero, couldn't start, stopped unexpectedly, or never started.                                                                                                                 |
+| Ticket              | `session owner is unresolvable, nacking non-retryable`                                                                                     | Claude Code | `org_service_name`           | A Claude user has no active Coder account in the pool's organization, or a Claude Tag channel session arrived without `claude_tag_channel_user`.                                                      |
+| Ticket              | `request owner cannot be served, refusing the request`                                                                                     | Grok Build  | `reason`                     | A Grok Build request has no email, no matching Coder account in the organization, or a suspended or dormant account.                                                                                  |
+| Ticket              | `work order failed verification, nacking non-retryable`                                                                                    | Claude Code | `pool`                       | Agent Relay rejected the Anthropic-signed work order. `error` gives the reason.                                                                                                                       |
+| Ticket              | `foreign workspace ignored`                                                                                                                | Both        | `pool`, `workspace_owner`    | Coder returned a workspace outside Agent Relay's search, with the session's ID but another owner, organization, or template. Agent Relay didn't touch it. A copied session ID alone doesn't log this. |
+| Ticket              | `workspace delete keeps failing, leaving it for an operator` (`reaper`)                                                                    | Both        | `workspace_id`               | The reaper stopped retrying after repeated delete failures. Clean up the workspace by hand.                                                                                                           |
+| Ticket              | `delete workspace failed, leaving it for the reaper` or `delete workspace failed, retrying next sweep`                                     | Both        | `workspace_id`               | A workspace might still be running and using resources.                                                                                                                                               |
+| Dashboard           | `resolved session owner`, `claimed pending request`, `workspace build created`, `workspace built, runner handoff`, or `deleting workspace` | Both        | `pool`, `client_platform`    | The normal session lifecycle, for volume and funnel views.                                                                                                                                            |
 
 ## Retention and privacy
 
 - Keep logs for as long as your audit requirements need.
   Agent Relay doesn't keep session history, so your log platform is the record of who ran which session and why it failed.
 - Use Prometheus metrics for rates and latency, and the SIEM for ordered event history, investigations, and the alerts above.
-- Records can contain Coder usernames and user IDs, Anthropic account IDs, and Cursor user IDs.
-  Claude Code records carry `account_email` on every record after work order verification, and Cursor refusal records carry `user_email`.
+- Records can contain Coder usernames and user IDs, Anthropic account IDs, and Grok Build user IDs.
+  Claude Code records carry `account_email` on every record after work order verification, and Grok Build refusal records carry `user_email`.
 - Emails also appear inside `error`, `detail`, and `job_error` strings, such as identity warnings.
   Mask these fields, or restrict them with role-based access, along with the other user-identifying fields.
 
