@@ -8,12 +8,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -224,10 +224,10 @@ func TestInsertCustomRoles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, _ := dbtestutil.NewDB(t)
-			rec := &coderdtest.RecordingAuthorizer{
+			rec := &rbactest.RecordingAuthorizer{
 				Wrapped: rbac.NewAuthorizer(prometheus.NewRegistry()),
 			}
-			az := dbauthz.New(db, rec, slog.Make(), coderdtest.AccessControlStorePointer())
+			az := dbauthz.New(db, rec, slog.Make(), rbactest.AccessControlStorePointer())
 
 			subject := subjectFromRoles(tc.subject)
 			ctx := testutil.Context(t, testutil.WaitMedium)
@@ -316,10 +316,10 @@ func TestSystemRoles(t *testing.T) {
 	subjectWithSystemUpdatePerms.Roles = rbac.Roles([]rbac.Role{canManageOrgRoles, canUpdateSystem})
 
 	db, _ := dbtestutil.NewDB(t)
-	rec := &coderdtest.RecordingAuthorizer{
+	rec := &rbactest.RecordingAuthorizer{
 		Wrapped: rbac.NewAuthorizer(prometheus.NewRegistry()),
 	}
-	az := dbauthz.New(db, rec, slog.Make(), coderdtest.AccessControlStorePointer())
+	az := dbauthz.New(db, rec, slog.Make(), rbactest.AccessControlStorePointer())
 
 	t.Run("insert-requires-system-create", func(t *testing.T) {
 		t.Parallel()

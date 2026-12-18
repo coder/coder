@@ -15,8 +15,7 @@ import (
 func TestMigration000648ChatDiffStatusesRootChats(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 647)
+	sqlDB, _ := testDBAt(t, 647)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	// Historical fixtures must not depend on current sqlc column lists.

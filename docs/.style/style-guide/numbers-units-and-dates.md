@@ -112,6 +112,19 @@ The second line omits the space entirely, which also reads worse.
 In code blocks, configuration values, and CLI output, the original format is preserved (`30s`, `150ms`).
 The non-breaking-space rule applies to prose only.
 
+Decades are an exception.
+Write a decade as 4 digits followed directly by `s`, with no space and no apostrophe, such as `1920s`.
+The `s` is a plural, not a unit, so it takes no non-breaking space.
+Write all 4 digits: the linter reads a 2-digit decade such as `90s` as 90 seconds.
+
+**Do**:
+
+> The 1920s and the 1990s.
+
+**Don't**:
+
+> The 1920&nbsp;s and the 90s.
+
 *Enforced by `Coder.UnitSpacing` (`warning`).
 The rule skips pages generated from Go source, such as the CLI and API reference.*
 
