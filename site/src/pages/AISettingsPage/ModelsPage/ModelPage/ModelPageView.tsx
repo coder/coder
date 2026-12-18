@@ -6,7 +6,10 @@ import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader"
 import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import NotFoundPage from "#/pages/NotFoundPage/NotFoundPage";
 import { pageTitle } from "#/utils/page";
-import { ModelFormBackLink } from "../components/ModelFormHeader";
+import {
+	ModelFormBackLink,
+	ModelLoadError,
+} from "../components/ModelFormHeader";
 import { ModelConfigurationsSection } from "./components/ModelConfigurationsSection";
 import { ModelDetailsSection } from "./components/ModelDetailsSection";
 import { ModelPricingSection } from "./components/ModelPricingSection";
@@ -25,12 +28,7 @@ type ModelPageViewProps =
 /** A refetchError is shown above the last loaded model, which stays on screen. */
 const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
 	if (props.state === "error") {
-		return (
-			<div className="flex flex-col items-start gap-4">
-				<ModelFormBackLink />
-				<ErrorAlert error={props.error} />
-			</div>
-		);
+		return <ModelLoadError error={props.error} />;
 	}
 
 	if (props.state === "notFound") {
