@@ -59,6 +59,7 @@ import {
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { LEFT_SIDEBAR_DEFAULT_WIDTH } from "../components/ChatsSidebar/sidebarWidth";
 import { chatFullWidthStorageKey } from "../hooks/useChatFullWidth";
+import { collapsedSectionsStorageKey } from "../utils/overviewCardStorage";
 import { visibleSingletonTabsStorageKeyPrefix } from "../utils/rightPanelTabStorage";
 import type { SingletonRightPanelTabId } from "../utils/rightPanelTabs";
 import { lastActiveSidebarTabStorageKeyPrefix } from "../utils/sidebarTabStorage";
@@ -1157,9 +1158,11 @@ export const OverviewCardOpensPullRequest: Story = {
 			chat_id: AGENT_ID,
 		});
 		const reset = resetChatFullWidthStorage();
+		localStorage.removeItem(collapsedSectionsStorageKey);
 		localStorage.removeItem(sidebarTabStorageKey);
 		return () => {
 			reset();
+			localStorage.removeItem(collapsedSectionsStorageKey);
 			localStorage.removeItem(sidebarTabStorageKey);
 		};
 	},
@@ -1168,6 +1171,9 @@ export const OverviewCardOpensPullRequest: Story = {
 		const card = await within(canvasElement).findByRole("complementary", {
 			name: "Overview",
 		});
+		await userEvent.click(
+			within(card).getByRole("button", { name: "2 branches" }),
+		);
 		await userEvent.click(within(card).getByRole("button", { name: /#4822/ }));
 	},
 };
