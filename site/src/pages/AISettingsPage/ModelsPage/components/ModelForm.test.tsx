@@ -84,6 +84,56 @@ const renderEditForm = (editingModel: TypesGen.ChatModel) => {
 };
 
 describe("ModelForm", () => {
+	it("blocks edits to blocked domains while allowed domains are set", async () => {
+		const user = userEvent.setup();
+		render(<Add selectedProviderState={MockAnthropicProviderState} />);
+		await user.click(
+			screen.getByRole("button", { name: /provider configuration/i }),
+		);
+		const webSearch = screen.getByRole("radiogroup", {
+			name: /web search enabled/i,
+		});
+		await user.click(within(webSearch).getByRole("radio", { name: "On" }));
+		const allowed = await screen.findByLabelText(/allowed domains/i);
+		const blocked = screen.getByLabelText(/blocked domains/i);
+		await user.type(allowed, "example.com");
+		await user.type(blocked, "other.example");
+		expect(blocked).toHaveValue("");
+
+		await user.clear(allowed);
+		await user.type(blocked, "other.example");
+		expect(blocked).toHaveValue("other.example");
+	});
+
+	it("does not create a model until its required fields are entered", async () => {
+		const user = userEvent.setup();
+		const onCreateModel = vi.fn(async () => undefined);
+		render(<Add onCreateModel={onCreateModel} />);
+		const submit = screen.getByRole("button", { name: /add model/i });
+		expect(submit).toBeDisabled();
+		await user.click(submit);
+		expect(onCreateModel).not.toHaveBeenCalled();
+
+		await user.type(screen.getByLabelText(/model identifier/i), "gpt-5");
+		await user.type(screen.getByLabelText(/context limit/i), "200000");
+		await user.click(submit);
+		await waitFor(() =>
+			expect(onCreateModel).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ model: "gpt-5", context_limit: 200000 }),
+			),
+		);
+	});
+
+	it("allows selecting a different provider while editing", async () => {
+		const user = userEvent.setup();
+		const onProviderChange = vi.fn();
+		render(<Add editingModel={mockGPT5} onProviderChange={onProviderChange} />);
+		await user.click(screen.getByRole("combobox", { name: /provider/i }));
+		await user.click(await screen.findByRole("option", { name: /anthropic/i }));
+		expect(onProviderChange).toHaveBeenCalledExactlyOnceWith(
+			MockAnthropicProviderState.key,
+		);
+	});
 	it("submits a selected OpenAI reasoning mode", async () => {
 		const onUpdateModel = renderEditForm(mockGPT5);
 		const user = userEvent.setup();

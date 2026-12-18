@@ -18876,6 +18876,9 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
   ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
+  "favorite_model_ids": [
+    "string"
+  ],
   "shell_tool_display_mode": "auto",
   "thinking_display_mode": "auto"
 }
@@ -18890,6 +18893,7 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `chat_overview_section_order` | array of string                                                  | false    |              | Replaces the stored chat overview section order when set. Omitting it leaves the order unchanged, and an empty list resets it to the default order. |
 | `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                                     |
 | `collapse_assistant_steps`    | boolean                                                          | false    |              |                                                                                                                                                     |
+| `favorite_model_ids`          | array of string                                                  | false    |              | Replaces the stored favorite model IDs when set. Omitting it leaves the favorites unchanged, and an empty list clears them.                         |
 | `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                                     |
 | `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                                     |
 
@@ -19791,6 +19795,9 @@ Deprecated: use `shareable_workspace_owners` instead|
   ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
+  "favorite_model_ids": [
+    "string"
+  ],
   "shell_tool_display_mode": "auto",
   "thinking_display_mode": "auto"
 }
@@ -19805,6 +19812,7 @@ Deprecated: use `shareable_workspace_owners` instead|
 | `chat_overview_section_order` | array of string                                                  | false    |              | The chat overview section IDs in the user's display order. Empty, never null, when the user keeps the default order.                       |
 | `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
 | `collapse_assistant_steps`    | boolean                                                          | false    |              |                                                                                                                                            |
+| `favorite_model_ids`          | array of string                                                  | false    |              | The IDs of the chat models the user marked as favorites, in the order they were saved. Empty, never null, when the user has no favorites.  |
 | `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
 | `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                            |
 

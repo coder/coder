@@ -1,5 +1,4 @@
 import type * as TypesGen from "#/api/typesGenerated";
-import { groupSequentialReadFileBlocks } from "./blockUtils";
 import type { MergedTool, RenderBlock } from "./types";
 
 type ContentRow =
@@ -19,22 +18,12 @@ type CallRow =
  */
 export type BlockRow = (ContentRow | CallRow) & { key: string };
 
-/** The blocks and tools of a message, or of one slice of it. */
-export type BlockRowSource = {
-	blocks: readonly RenderBlock[];
-	tools: readonly MergedTool[];
-	isStreaming: boolean;
-};
-
 /**
- * Keys rows. Tool rows, placeholders and read groups take their (first) call,
- * and stored files their file: the ID and how often it came before, since
- * providers may reuse a call ID in a later step. Other rows take their kind
- * and ordinal since the last tool block passed (a read group's last member),
- * or since the start. The text before a key's first colon names its kind and
- * occurrence and contains no ID, so no ID can make two keys equal.
+ * Share one key sequence across a working block's slices in display order.
+ * Repeated call and file IDs get distinct keys. A read group uses its first
+ * call's key, but the rows that follow are anchored to its last call.
  */
-const createRowKeys = () => {
+export const createRowKeys = () => {
 	const occurrences = new Map<string, number>();
 	const identify = (kind: "call" | "file", id: string) => {
 		const first = `${kind}:${id}`;
@@ -43,11 +32,11 @@ const createRowKeys = () => {
 		return occurrence === 0 ? first : `${kind}#${occurrence}:${id}`;
 	};
 	let anchor = "";
-	let ordinals = new Map<string, number>();
+	const ordinals = new Map<string, number>();
 	return {
 		toolBlock: (id: string) => {
 			anchor = identify("call", id);
-			ordinals = new Map();
+			ordinals.clear();
 			return anchor;
 		},
 		call: (id: string) => identify("call", id),
@@ -64,8 +53,7 @@ const createRowKeys = () => {
  * Prepares a message's rows. Pass the full block list: reasoning streams only
  * while it is the last block, and any later block ends it, even one that
  * renders no row. While streaming, a tool call whose tool has not resolved
- * renders as a running placeholder. `prepareSliceRows` passes `keys` to
- * continue its walk.
+ * renders as a running placeholder.
  */
 export const prepareBlockRows = (
 	blocks: readonly RenderBlock[],
@@ -74,9 +62,20 @@ export const prepareBlockRows = (
 	keys = createRowKeys(),
 ): BlockRow[] => {
 	const toolByID = new Map(tools.map((tool) => [tool.id, tool]));
-	const displayBlocks = groupSequentialReadFileBlocks(blocks, tools);
+	const blockToolIDs = new Set<string>();
 	const rows: BlockRow[] = [];
-	for (const [index, block] of displayBlocks.entries()) {
+
+	let reads: [MergedTool, ...MergedTool[]] | undefined;
+	const appendRead = (key: string, tool: MergedTool) => {
+		if (reads) {
+			reads.push(tool);
+		} else {
+			reads = [tool];
+			rows.push({ type: "reads", key, tools: reads });
+		}
+	};
+
+	for (const [index, block] of blocks.entries()) {
 		switch (block.type) {
 			case "response":
 				rows.push({
@@ -91,7 +90,7 @@ export const prepareBlockRows = (
 					type: block.type,
 					key: keys.ordinal(block.type),
 					text: block.text,
-					isStreaming: isStreaming && index === displayBlocks.length - 1,
+					isStreaming: isStreaming && index === blocks.length - 1,
 				});
 				break;
 			case "file-reference":
@@ -106,20 +105,16 @@ export const prepareBlockRows = (
 					block,
 				});
 				break;
-			case "tool-group": {
-				const [key] = block.tools.map((tool) => keys.toolBlock(tool.id));
-				rows.push({ type: "reads", key, tools: block.tools });
-				break;
-			}
 			case "tool": {
+				blockToolIDs.add(block.id);
 				const key = keys.toolBlock(block.id);
 				const tool = toolByID.get(block.id);
+				if (tool?.name === "read_file") {
+					appendRead(key, tool);
+					continue;
+				}
 				if (tool) {
-					rows.push(
-						tool.name === "read_file"
-							? { type: "reads", key, tools: [tool] }
-							: { type: "tool", key, tool },
-					);
+					rows.push({ type: "tool", key, tool });
 				} else if (isStreaming) {
 					rows.push({
 						type: "tool",
@@ -144,37 +139,12 @@ export const prepareBlockRows = (
 				return _exhaustive;
 			}
 		}
+		// Even a block with no visible row separates runs of reads.
+		reads = undefined;
 	}
 
-	const blockToolIDs = new Set(
-		blocks.flatMap((block) => (block.type === "tool" ? [block.id] : [])),
-	);
-	rows.push(
-		...tools
-			.filter((tool) => !blockToolIDs.has(tool.id))
-			.map(
-				(tool): BlockRow => ({ type: "tool", key: keys.call(tool.id), tool }),
-			),
-	);
+	for (const tool of tools.filter((tool) => !blockToolIDs.has(tool.id))) {
+		rows.push({ type: "tool", key: keys.call(tool.id), tool });
+	}
 	return rows;
-};
-
-/**
- * Prepares consecutive sources, such as a working block's slices in order,
- * each with its own streaming flag, in one walk. Keys depend on the sequence
- * of blocks, not on where sources split, except inside a run of reads that
- * would group. Prepending a source changes only the keys of rows before the
- * first tool block, and of calls, files and rows after calls whose IDs it
- * reuses.
- */
-export const prepareSliceRows = <Source extends BlockRowSource>(
-	sources: readonly Source[],
-): { source: Source; row: BlockRow }[] => {
-	const keys = createRowKeys();
-	return sources.flatMap((source) =>
-		prepareBlockRows(source.blocks, source.tools, source, keys).map((row) => ({
-			source,
-			row,
-		})),
-	);
 };

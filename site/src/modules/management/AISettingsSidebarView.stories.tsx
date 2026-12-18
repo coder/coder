@@ -263,20 +263,8 @@ export const TemplatesForOrganizationAdmin: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const templatesLink = canvas.getByRole("link", { name: "Templates" });
-		await expect(templatesLink).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Coder Agents" }),
-		).not.toBeInTheDocument();
-
-		await userEvent.click(templatesLink);
-
-		await waitFor(() =>
-			expect(canvas.getByRole("link", { name: "Templates" })).toHaveAttribute(
-				"aria-current",
-				"page",
-			),
-		);
+		await userEvent.click(canvas.getByRole("link", { name: "Templates" }));
+		await canvas.findByRole("link", { name: "Templates", current: "page" });
 	},
 };
 

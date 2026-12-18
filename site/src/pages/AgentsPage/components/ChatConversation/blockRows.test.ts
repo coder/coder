@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MockChatAttachment } from "#/testHelpers/chatEntities";
-import {
-	type BlockRow,
-	type BlockRowSource,
-	prepareBlockRows,
-	prepareSliceRows,
-} from "./blockRows";
+import { type BlockRow, createRowKeys, prepareBlockRows } from "./blockRows";
 import type { MergedTool, RenderBlock } from "./types";
 
 const mockExecuteTool: MergedTool = {
@@ -68,17 +63,17 @@ const mockThirdExecuteBlock: RenderBlock = { type: "tool", id: "execute-3" };
 const mockReadFileBlock: RenderBlock = { type: "tool", id: "read-1" };
 const mockSecondReadFileBlock: RenderBlock = { type: "tool", id: "read-2" };
 
-const mockStepSource: BlockRowSource = {
+const mockStepSource = {
 	blocks: [mockThinkingBlock, mockExecuteBlock, mockThinkingBlock],
 	tools: [mockExecuteTool],
 	isStreaming: false,
 };
-const mockOlderSource: BlockRowSource = {
+const mockOlderSource = {
 	blocks: [mockThinkingBlock, mockThirdExecuteBlock, mockThinkingBlock],
 	tools: [mockThirdExecuteTool],
 	isStreaming: false,
 };
-const mockLiveSource: BlockRowSource = {
+const mockLiveSource = {
 	blocks: [
 		mockThinkingBlock,
 		mockSecondExecuteBlock,
@@ -86,15 +81,6 @@ const mockLiveSource: BlockRowSource = {
 		mockResponseBlock,
 	],
 	tools: [],
-	isStreaming: true,
-};
-const mockSettledFileSource: BlockRowSource = {
-	blocks: [MockChatAttachment.file, mockThinkingBlock],
-	tools: [],
-	isStreaming: false,
-};
-const mockStreamingFileSource: BlockRowSource = {
-	...mockSettledFileSource,
 	isStreaming: true,
 };
 const mockSplitBlocks: RenderBlock[] = [
@@ -117,8 +103,20 @@ const mockSplitTools: MergedTool[] = [
 	mockSecondReadFileTool,
 ];
 
-const keysOf = (sources: readonly BlockRowSource[]) =>
-	prepareSliceRows(sources).map(({ row }) => row.key);
+const keysOf = (
+	slices: {
+		blocks: RenderBlock[];
+		tools: MergedTool[];
+		isStreaming: boolean;
+	}[],
+) => {
+	const keys = createRowKeys();
+	return slices.flatMap(({ blocks, tools, isStreaming }) =>
+		prepareBlockRows(blocks, tools, { isStreaming }, keys).map(
+			(row) => row.key,
+		),
+	);
+};
 
 describe("prepareBlockRows", () => {
 	it("renders reads as groups, a placeholder for an unresolved tool, no rows for sources, and block-less tools last", () => {
@@ -161,6 +159,27 @@ describe("prepareBlockRows", () => {
 				},
 			}),
 			expect.objectContaining({ type: "tool", tool: mockBlocklessTool }),
+		]);
+	});
+
+	it.each<[string, RenderBlock]>([
+		["a response", { type: "response", text: "middle" }],
+		["another tool", { type: "tool", id: mockExecuteTool.id }],
+		["an unresolved tool", { type: "tool", id: "missing" }],
+	])("keeps reads separate across %s", (_, separator) => {
+		const rows = prepareBlockRows(
+			[
+				{ type: "tool", id: mockReadFileTool.id },
+				separator,
+				{ type: "tool", id: mockSecondReadFileTool.id },
+			],
+			[mockReadFileTool, mockSecondReadFileTool, mockExecuteTool],
+			{ isStreaming: false },
+		);
+
+		expect(rows.filter((row) => row.type === "reads")).toMatchObject([
+			{ tools: [mockReadFileTool] },
+			{ tools: [mockSecondReadFileTool] },
 		]);
 	});
 
@@ -285,26 +304,16 @@ describe("prepareBlockRows", () => {
 	);
 });
 
-describe("prepareSliceRows", () => {
-	it("pairs each row with its source, streams each source by its own flag, and keys a repeated file apart", () => {
-		const rows = prepareSliceRows([
-			mockSettledFileSource,
-			mockStreamingFileSource,
-		]);
+describe("prepareBlockRows with shared keys", () => {
+	it("distinguishes repeated files while streaming only the live slice", () => {
+		const blocks = [MockChatAttachment.file, mockThinkingBlock];
+		const keys = createRowKeys();
+		const settled = prepareBlockRows(blocks, [], { isStreaming: false }, keys);
+		const live = prepareBlockRows(blocks, [], { isStreaming: true }, keys);
 
-		expect(rows).toMatchObject([
-			{ source: mockSettledFileSource, row: { type: "file" } },
-			{
-				source: mockSettledFileSource,
-				row: { type: "thinking", isStreaming: false },
-			},
-			{ source: mockStreamingFileSource, row: { type: "file" } },
-			{
-				source: mockStreamingFileSource,
-				row: { type: "thinking", isStreaming: true },
-			},
-		]);
-		expect(rows[0].row.key).not.toBe(rows[2].row.key);
+		expect(settled[0].key).not.toBe(live[0].key);
+		expect(settled[1]).toMatchObject({ type: "thinking", isStreaming: false });
+		expect(live[1]).toMatchObject({ type: "thinking", isStreaming: true });
 	});
 
 	it("keeps every key of later sources when an older source is prepended, except rows before the first tool block", () => {
@@ -320,7 +329,7 @@ describe("prepareSliceRows", () => {
 	it.each([0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11])(
 		"keeps every key when the blocks split into two sources before block %i",
 		(index) => {
-			const sourceOf = (blocks: RenderBlock[]): BlockRowSource => ({
+			const sourceOf = (blocks: RenderBlock[]) => ({
 				blocks,
 				tools: mockSplitTools.filter((tool) =>
 					blocks.some((block) => block.type === "tool" && block.id === tool.id),
@@ -338,7 +347,7 @@ describe("prepareSliceRows", () => {
 	);
 
 	it("keeps later keys when a source gains a block-less tool", () => {
-		const withBlocklessTool: BlockRowSource = {
+		const withBlocklessTool = {
 			...mockStepSource,
 			tools: [...mockStepSource.tools, mockBlocklessTool],
 		};

@@ -7344,6 +7344,21 @@ func (mr *MockStoreMockRecorder) GetUserEveryoneFallbackGroup(ctx, arg any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserEveryoneFallbackGroup", reflect.TypeOf((*MockStore)(nil).GetUserEveryoneFallbackGroup), ctx, arg)
 }
 
+// GetUserFavoriteModelIDs mocks base method.
+func (m *MockStore) GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserFavoriteModelIDs", ctx, userID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserFavoriteModelIDs indicates an expected call of GetUserFavoriteModelIDs.
+func (mr *MockStoreMockRecorder) GetUserFavoriteModelIDs(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserFavoriteModelIDs", reflect.TypeOf((*MockStore)(nil).GetUserFavoriteModelIDs), ctx, userID)
+}
+
 // GetUserForChatSyntheticAPIKeyByID mocks base method.
 func (m *MockStore) GetUserForChatSyntheticAPIKeyByID(ctx context.Context, id uuid.UUID) (database.User, error) {
 	m.ctrl.T.Helper()
@@ -12768,6 +12783,21 @@ func (m *MockStore) UpdateUserEmail(ctx context.Context, arg database.UpdateUser
 func (mr *MockStoreMockRecorder) UpdateUserEmail(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserEmail", reflect.TypeOf((*MockStore)(nil).UpdateUserEmail), ctx, arg)
+}
+
+// UpdateUserFavoriteModelIDs mocks base method.
+func (m *MockStore) UpdateUserFavoriteModelIDs(ctx context.Context, arg database.UpdateUserFavoriteModelIDsParams) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserFavoriteModelIDs", ctx, arg)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserFavoriteModelIDs indicates an expected call of UpdateUserFavoriteModelIDs.
+func (mr *MockStoreMockRecorder) UpdateUserFavoriteModelIDs(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserFavoriteModelIDs", reflect.TypeOf((*MockStore)(nil).UpdateUserFavoriteModelIDs), ctx, arg)
 }
 
 // UpdateUserGithubComUserID mocks base method.

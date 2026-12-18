@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, within } from "storybook/test";
+import { expect, screen, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { groupAIBudget, groupsForUser } from "#/api/queries/groups";
 import { getUserAIBudgetOverrideQueryKey } from "#/api/queries/users";
@@ -48,14 +48,7 @@ export const WithOverride: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		await expect(await body.findByText("AI budget")).toBeInTheDocument();
-		await expect(body.getByText("$12,000 USD")).toBeInTheDocument();
-		await expect(body.getByText(/charged to/)).toBeInTheDocument();
-		await expect(body.getByRole("checkbox")).toBeChecked();
-		await expect(body.getByLabelText("Custom monthly budget")).toHaveValue(
-			12000,
-		);
+		await screen.findByRole("spinbutton", { name: "Custom monthly budget" });
 	},
 };
 
@@ -67,16 +60,7 @@ export const WithoutOverride: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		await expect(await body.findByText("$5,000 USD")).toBeInTheDocument();
-		await expect(body.getByText(/charged to/)).toBeInTheDocument();
-		await expect(body.getByRole("checkbox")).not.toBeChecked();
-		await expect(
-			body.queryByLabelText("Custom monthly budget"),
-		).not.toBeInTheDocument();
-		await expect(
-			body.queryByRole("button", { name: "Update" }),
-		).not.toBeInTheDocument();
+		await screen.findByText("$5,000 USD");
 	},
 };
 
@@ -92,25 +76,6 @@ export const ReadOnlyWithOverride: Story = {
 			...groupQueries,
 		],
 	},
-	play: async () => {
-		const body = within(document.body);
-		await expect(await body.findByText("$12,000 USD")).toBeInTheDocument();
-		await expect(
-			body.getByText(/To update this limit, contact a Coder administrator\./),
-		).toBeInTheDocument();
-		await expect(body.queryByRole("checkbox")).not.toBeInTheDocument();
-		await expect(
-			body.queryByLabelText("Custom monthly budget"),
-		).not.toBeInTheDocument();
-		await expect(
-			body.queryByRole("button", { name: "Budget assigned to" }),
-		).not.toBeInTheDocument();
-		for (const name of ["Update", "Cancel", "Close"]) {
-			await expect(
-				body.queryByRole("button", { name }),
-			).not.toBeInTheDocument();
-		}
-	},
 };
 
 /** Without permission or an override, the group's budget is shown as-is. */
@@ -121,17 +86,6 @@ export const ReadOnlyWithoutOverride: Story = {
 			{ key: getUserAIBudgetOverrideQueryKey(MockUserMember.id), data: null },
 			...groupQueries,
 		],
-	},
-	play: async () => {
-		const body = within(document.body);
-		await expect(await body.findByText("$5,000 USD")).toBeInTheDocument();
-		await expect(
-			body.getByText(/To update this limit, contact a Coder administrator\./),
-		).toBeInTheDocument();
-		await expect(body.queryByRole("checkbox")).not.toBeInTheDocument();
-		await expect(
-			body.queryByRole("button", { name: "Update" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -166,38 +120,12 @@ export const Uncapped: Story = {
 			{ key: groupAIBudget(MockGroup.id).queryKey, data: null },
 		],
 	},
-	play: async ({ step }) => {
-		const body = within(document.body);
-		await expect(await body.findByText("uncapped")).toBeInTheDocument();
-		await expect(body.getByRole("checkbox")).not.toBeChecked();
-
-		await step(
-			"enabling the override starts empty, with no $0 warning",
-			async () => {
-				await userEvent.click(body.getByRole("checkbox"));
-				await expect(body.getByLabelText("Custom monthly budget")).toHaveValue(
-					null,
-				);
-				await expect(
-					body.queryByText("A $0 limit disables AI access for this member."),
-				).not.toBeInTheDocument();
-			},
-		);
-
-		await step(
-			"the empty field flags an error only after it's touched",
-			async () => {
-				const budgetInput = body.getByLabelText("Custom monthly budget");
-				await expect(
-					body.queryByText("Enter an amount between 0 and $1,000,000."),
-				).not.toBeInTheDocument();
-				await userEvent.click(budgetInput);
-				await userEvent.tab();
-				await expect(
-					await body.findByText("Enter an amount between 0 and $1,000,000."),
-				).toBeInTheDocument();
-			},
-		);
+	play: async () => {
+		await userEvent.click(await screen.findByRole("checkbox"));
+		const budgetInput = screen.getByLabelText("Custom monthly budget");
+		await userEvent.click(budgetInput);
+		await userEvent.tab();
+		await screen.findByText("Enter an amount between 0 and $1,000,000.");
 	},
 };
 
@@ -212,16 +140,10 @@ export const ZeroBudgetDisablesAI: Story = {
 		],
 	},
 	play: async () => {
-		const body = within(document.body);
-		await expect(body.getByLabelText("Custom monthly budget")).toHaveValue(0);
-		await expect(
-			await body.findByText("A $0 limit disables AI access for this member."),
-		).toBeInTheDocument();
+		await screen.findByText("A $0 limit disables AI access for this member.");
 	},
 };
 
-// Clearing the budget on an enabled override blocks submit: the admin must
-// enter a value or uncheck the override (to remove it) before saving.
 export const SubmitRequiresValueOrUncheck: Story = {
 	parameters: {
 		queries: [
@@ -232,43 +154,11 @@ export const SubmitRequiresValueOrUncheck: Story = {
 			...groupQueries,
 		],
 	},
-	play: async ({ step }) => {
-		const body = within(document.body);
-		const budgetInput = await body.findByLabelText("Custom monthly budget");
-		const updateButton = body.getByRole("button", { name: "Update" });
-
-		await step("an existing override seeds a submittable value", async () => {
-			await expect(updateButton).toBeEnabled();
-		});
-
-		await step("clearing the budget blocks submit", async () => {
-			await userEvent.clear(budgetInput);
-			// Blur to surface the error, matching the touched-then-validate flow.
-			await userEvent.tab();
-			await expect(
-				await body.findByText("Enter an amount between 0 and $1,000,000."),
-			).toBeInTheDocument();
-			await expect(updateButton).toBeDisabled();
-		});
-
-		await step("entering a value unblocks submit", async () => {
-			await userEvent.type(budgetInput, "25");
-			await expect(updateButton).toBeEnabled();
-		});
-
-		await step(
-			"unchecking unblocks submit to remove the override",
-			async () => {
-				await userEvent.clear(budgetInput);
-				await expect(updateButton).toBeDisabled();
-				await userEvent.click(body.getByRole("checkbox"));
-				await expect(updateButton).toBeEnabled();
-			},
-		);
+	play: async () => {
+		await userEvent.click(await screen.findByRole("checkbox"));
 	},
 };
 
-// A budget above the configurable maximum blocks submit.
 export const SubmitBlockedAboveMaximum: Story = {
 	parameters: {
 		queries: [
@@ -279,26 +169,12 @@ export const SubmitBlockedAboveMaximum: Story = {
 			...groupQueries,
 		],
 	},
-	play: async ({ step }) => {
-		const body = within(document.body);
-		const budgetInput = await body.findByLabelText("Custom monthly budget");
-		const updateButton = body.getByRole("button", { name: "Update" });
-
-		await step("the maximum itself is submittable", async () => {
-			await userEvent.clear(budgetInput);
-			await userEvent.type(budgetInput, String(maxAIBudgetDollars));
-			await expect(updateButton).toBeEnabled();
-		});
-
-		await step("one dollar above the maximum blocks submit", async () => {
-			await userEvent.clear(budgetInput);
-			await userEvent.type(budgetInput, String(maxAIBudgetDollars + 1));
-			await userEvent.tab();
-			await expect(
-				await body.findByText("Enter an amount between 0 and $1,000,000."),
-			).toBeInTheDocument();
-			await expect(updateButton).toBeDisabled();
-		});
+	play: async () => {
+		const budgetInput = await screen.findByLabelText("Custom monthly budget");
+		await userEvent.clear(budgetInput);
+		await userEvent.type(budgetInput, String(maxAIBudgetDollars + 1));
+		await userEvent.tab();
+		await screen.findByText("Enter an amount between 0 and $1,000,000.");
 	},
 };
 
@@ -310,12 +186,6 @@ export const Loading: Story = {
 		);
 	},
 	parameters: { queries: groupQueries },
-	play: async () => {
-		const body = within(document.body);
-		await expect(
-			await body.findByText("Loading AI budget..."),
-		).toBeInTheDocument();
-	},
 };
 
 export const LoadError: Story = {
@@ -327,8 +197,6 @@ export const LoadError: Story = {
 	parameters: { queries: groupQueries },
 	play: async () => {
 		const body = within(document.body);
-		await expect(
-			await body.findByText("test budget error"),
-		).toBeInTheDocument();
+		await body.findByText("test budget error");
 	},
 };

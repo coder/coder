@@ -72,7 +72,7 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 	const hasOutput = output.length > 0;
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			key={`${shellToolDisplayMode}:${autoDisplayState}`}
 			className="group/proc w-full"
 			status={status}
@@ -83,14 +83,17 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 			ariaLabel={(expanded) =>
 				expanded ? "Collapse process output" : "Expand process output"
 			}
-			iconName="process_output"
-			label={getProcessOutputLabel({
-				command,
-				isRunning,
-				isFailed,
-			})}
-			badges={
-				<>
+		>
+			<ToolCall.HeaderLayout>
+				<ToolCall.Header
+					iconName="process_output"
+					label={getProcessOutputLabel({
+						command,
+						isRunning,
+						isFailed,
+					})}
+				/>
+				<ToolCall.HeaderEnd>
 					{killedBySignal && !isRunning && (
 						<SignalBadge signal={killedBySignal} />
 					)}
@@ -99,32 +102,33 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 							exit {exitCode}
 						</span>
 					)}
-				</>
-			}
-			actions={
-				hasOutput && (
-					<CopyButton
-						text={output}
-						label="Copy output"
-						className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/proc:opacity-100 focus-visible:opacity-100"
-					/>
-				)
-			}
-		>
-			<TerminalOutput
-				ariaLabel="Process output"
-				command={command}
-				className="mt-2"
-			>
-				<pre
-					className={cn(
-						"m-0 whitespace-pre-wrap break-all bg-transparent p-0 font-mono text-xs leading-5",
-						isError ? "text-content-destructive" : "text-content-secondary",
+					{hasOutput && (
+						<ToolCall.FullOnly>
+							<CopyButton
+								text={output}
+								label="Copy output"
+								className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/proc:opacity-100 focus-visible:opacity-100"
+							/>
+						</ToolCall.FullOnly>
 					)}
+				</ToolCall.HeaderEnd>
+			</ToolCall.HeaderLayout>
+			<ToolCall.Content>
+				<TerminalOutput
+					ariaLabel="Process output"
+					command={command}
+					className="mt-2"
 				>
-					{output}
-				</pre>
-			</TerminalOutput>
-		</ToolCall.Row>
+					<pre
+						className={cn(
+							"m-0 whitespace-pre-wrap break-all bg-transparent p-0 font-mono text-xs leading-5",
+							isError ? "text-content-destructive" : "text-content-secondary",
+						)}
+					>
+						{output}
+					</pre>
+				</TerminalOutput>
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

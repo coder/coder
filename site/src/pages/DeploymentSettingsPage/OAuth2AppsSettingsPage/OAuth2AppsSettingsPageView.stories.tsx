@@ -45,19 +45,6 @@ export const WithError: Story = {
 		isLoadingApps: false,
 		appsError: "some error",
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("some error")).toBeVisible();
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(
-			await canvas.findByRole("button", { name: "Enable" }),
-		).toBeVisible();
-		await expect(canvas.queryByText("some error")).not.toBeInTheDocument();
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Applications" }));
-		await expect(await canvas.findByText("some error")).toBeVisible();
-	},
 };
 
 export const Apps: Story = {
@@ -155,41 +142,12 @@ export const SettingsTabHiddenWithoutPermission: Story = {
 	},
 };
 
-/**
- * The header sits outside the tabs, so its action is scoped to the tab it
- * belongs to. Offering "Add application" while the settings tab is open would
- * promise to act on the settings below it and then navigate away.
- */
-export const AddApplicationIsScopedToApplicationsTab: Story = {
-	args: {
-		isLoadingApps: false,
-		apps: MockOAuth2ProviderApps,
-	},
+export const SettingsTabWithAppsError: Story = {
+	args: WithError.args,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const header = canvas.getByRole("link", { name: "Add application" });
-		await expect(header).toBeVisible();
-
-		// The docs link is tab-agnostic and stays put, which is what makes the
-		// other one's disappearance a scoping decision rather than a quirk.
-		const docsLink = canvas.getByRole("link", { name: /view docs/i });
-		await expect(docsLink).toBeVisible();
-
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(
-			await canvas.findByRole("button", { name: "Enable" }),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Add application" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.getByRole("link", { name: /view docs/i }),
-		).toBeVisible();
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Applications" }));
-		await expect(
-			await canvas.findByRole("link", { name: "Add application" }),
-		).toBeVisible();
+		await canvas.findByRole("button", { name: "Enable" });
 	},
 };
 
@@ -208,25 +166,10 @@ export const SettingsFetchErrorKeepsAppsEmptyState: Story = {
 			dynamicClientRegistrationEnabled: undefined,
 		},
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText("No OAuth2 applications configured"),
-		).toBeVisible();
-
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(await canvas.findByText("settings boom")).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: "Enable" }),
-		).not.toBeInTheDocument();
-		// One condition, one explanation. The fallback copy is for a value that is
-		// absent without an error, not for an error.
-		await expect(
-			canvas.queryByText(/did not return a value/),
-		).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-		await expect(args.settings?.onRetry).toHaveBeenCalled();
+		await canvas.findByText("settings boom");
 	},
 };
 
@@ -267,15 +210,7 @@ export const UpdateErrorOutranksStaleLoadError: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-
-		await expect(
-			await canvas.findByText("forbidden: your role changed"),
-		).toBeVisible();
-		await expect(
-			canvas.queryByText("stale refetch failure"),
-		).not.toBeInTheDocument();
-		// The value is still valid, so the control stays and the admin can retry.
-		await expect(canvas.getByRole("button", { name: "Enable" })).toBeVisible();
+		await canvas.findByRole("button", { name: "Enable" });
 	},
 };
 

@@ -8,6 +8,7 @@ import { meOrganizationsAISpendKey } from "#/api/queries/users";
 import {
 	MockBuildInfo,
 	MockEntitlements,
+	MockLicenseResponse,
 	MockMultiOrgExceededUserAISpendStatus,
 	MockMultiOrgExceededUserOrganizationsAISpendStatus,
 	MockOrganization,
@@ -137,7 +138,7 @@ describe("UserDropdown AI spend", () => {
 	});
 });
 
-describe("UserDropdown trial license fetch resilience", () => {
+describe("UserDropdown trial", () => {
 	beforeEach(() => {
 		trialEntitlement = true;
 	});
@@ -146,28 +147,53 @@ describe("UserDropdown trial license fetch resilience", () => {
 		trialEntitlement = false;
 	});
 
-	it.each(["error", "pending"])(
-		"allows sign out when the trial license query is %s",
-		async (status) => {
-			const getLicenses = vi.spyOn(API, "getLicenses");
-			if (status === "error") {
-				getLicenses.mockRejectedValue(new Error("licenses unavailable"));
-			} else {
-				getLicenses.mockImplementation(
-					() => new Promise<GetLicensesResponse[]>(() => {}),
-				);
-			}
-			const user = userEvent.setup();
-			const onSignOut = vi.fn();
-			const { queryClient } = render(<TrialCountdown onSignOut={onSignOut} />);
+	it("links the trial countdown to the Premium page", async () => {
+		const [license] = MockLicenseResponse;
+		vi.spyOn(API, "getLicenses").mockResolvedValue([
+			{
+				...license,
+				claims: {
+					...license.claims,
+					trial: true,
+					license_expires: Math.floor(Date.now() / 1000) + 84 * 60 * 60,
+				},
+			},
+		]);
+		const user = userEvent.setup();
+		render(<TrialCountdown />);
 
-			await user.click(screen.getByRole("button", { name: /User menu/ }));
-			await waitFor(() => {
-				expect(getLicenses).toHaveBeenCalledTimes(1);
-				expect(queryClient.getQueryState(licensesKey)?.status).toBe(status);
-			});
-			await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
-			expect(onSignOut).toHaveBeenCalledTimes(1);
-		},
-	);
+		await user.click(screen.getByRole("button", { name: /User menu/ }));
+		expect(
+			await screen.findByRole("menuitem", { name: "3 days left in trial" }),
+		).toHaveAttribute("href", "/deployment/premium");
+	});
+
+	describe("license fetch resilience", () => {
+		it.each(["error", "pending"])(
+			"allows sign out when the trial license query is %s",
+			async (status) => {
+				const getLicenses = vi.spyOn(API, "getLicenses");
+				if (status === "error") {
+					getLicenses.mockRejectedValue(new Error("licenses unavailable"));
+				} else {
+					getLicenses.mockImplementation(
+						() => new Promise<GetLicensesResponse[]>(() => {}),
+					);
+				}
+				const user = userEvent.setup();
+				const onSignOut = vi.fn();
+				const { queryClient } = render(
+					<TrialCountdown onSignOut={onSignOut} />,
+				);
+
+				await user.click(screen.getByRole("button", { name: /User menu/ }));
+				await waitFor(() => {
+					expect(getLicenses).toHaveBeenCalledTimes(1);
+					expect(queryClient.getQueryState(licensesKey)?.status).toBe(status);
+				});
+				await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+				expect(onSignOut).toHaveBeenCalledTimes(1);
+			},
+		);
+	});
 });
