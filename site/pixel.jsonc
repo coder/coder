@@ -3,13 +3,10 @@
 	"platformAccessUrl": "https://pixel.coder.com",
 	"storybook": {
 		"buildCommand": "pnpm exec storybook build --test --disable-telemetry --stats-json storybook-static/",
-		"outputDirectory": "storybook-static/"
+		"outputDirectory": "storybook-static/",
+		"devicePixelRatio": 1
 	},
-	"shotConcurrency": 32,
 	"matrix": {
-		"browsers": ["chrome"],
-		// TODO: Add "phone" and "tablet" when upgrading to pixel-storybook 0.3.
-		"viewports": ["desktop"],
-		"themes": ["dark"]
+		"viewports": ["desktop"]
 	}
 }

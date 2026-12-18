@@ -2080,3 +2080,46 @@ describe("getTurnPillsByRow sources", () => {
 		]).toEqual(completed.slice(0, 1));
 	});
 });
+
+describe("getTurnPillsByRow timestamps", () => {
+	const options: TurnPillOptions = {
+		hidesAttachmentRows: false,
+		isChatActive: false,
+		isCompacting: false,
+	};
+
+	it("stamps each completed turn and names the newest, skipping an active turn", () => {
+		const { rows } = group([
+			user("First"),
+			message("assistant", [text("Working.")], at(1)),
+			message("assistant", [text("First answer.")], at(2)),
+			user("Second"),
+			message("assistant", [text("Second answer.")], at(4)),
+		]);
+
+		const idle = getTurnPillsByRow(rows, options);
+		expect([...idle.completedAtByRow]).toEqual([
+			["message:3", at(2)],
+			["message:5", at(4)],
+		]);
+		expect(idle.latestCompletedRowKey).toBe("message:5");
+
+		const active = getTurnPillsByRow(rows, { ...options, isChatActive: true });
+		expect([...active.completedAtByRow]).toEqual([["message:3", at(2)]]);
+		expect(active.latestCompletedRowKey).toBe("message:3");
+	});
+
+	it("stamps a turn that ends on merged read_file rows with the newest read", () => {
+		const { rows } = group([
+			user("Read the files"),
+			message("assistant", [call("r1", at(1), "read_file")], at(1)),
+			message("tool", [result("r1", at(2), { name: "read_file" })], at(2)),
+			message("assistant", [call("r2", at(3), "read_file")], at(3)),
+			message("tool", [result("r2", at(4), { name: "read_file" })], at(4)),
+		]);
+
+		expect([
+			...getTurnPillsByRow(rows, options).completedAtByRow.values(),
+		]).toEqual([at(3)]);
+	});
+});
