@@ -6882,34 +6882,41 @@ func (q *querier) InsertChatAutomation(ctx context.Context, arg database.InsertC
 	if err := q.authorizeContext(ctx, policy.ActionCreate, object); err != nil {
 		return database.ChatAutomation{}, err
 	}
+	if err := q.authorizeAutomationReferences(ctx, arg.TargetChatID, arg.CreatedByChatID, arg.NewChatModelConfigID, arg.ProjectID); err != nil {
+		return database.ChatAutomation{}, err
+	}
+	return q.db.InsertChatAutomation(ctx, arg)
+}
+
+func (q *querier) authorizeAutomationReferences(ctx context.Context, target, creator, model, project uuid.NullUUID) error {
 	// Every run sends a message to the target chat, so the owner must be
 	// allowed to write to it.
-	if arg.TargetChatID.Valid {
-		chat, err := q.db.GetChatByID(ctx, arg.TargetChatID.UUID)
+	if target.Valid {
+		chat, err := q.db.GetChatByID(ctx, target.UUID)
 		if err != nil {
-			return database.ChatAutomation{}, err
+			return err
 		}
 		if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
-			return database.ChatAutomation{}, err
+			return err
 		}
 	}
 	// The automation shows the title of its creating chat.
-	if arg.CreatedByChatID.Valid {
-		if _, err := q.GetChatByID(ctx, arg.CreatedByChatID.UUID); err != nil {
-			return database.ChatAutomation{}, err
+	if creator.Valid {
+		if _, err := q.GetChatByID(ctx, creator.UUID); err != nil {
+			return err
 		}
 	}
-	if arg.NewChatModelConfigID.Valid {
-		if _, err := q.GetChatModelConfigByID(ctx, arg.NewChatModelConfigID.UUID); err != nil {
-			return database.ChatAutomation{}, err
+	if model.Valid {
+		if _, err := q.GetChatModelConfigByID(ctx, model.UUID); err != nil {
+			return err
 		}
 	}
-	if arg.ProjectID.Valid {
-		if _, err := q.GetChatProjectByID(ctx, arg.ProjectID.UUID); err != nil {
-			return database.ChatAutomation{}, err
+	if project.Valid {
+		if _, err := q.GetChatProjectByID(ctx, project.UUID); err != nil {
+			return err
 		}
 	}
-	return q.db.InsertChatAutomation(ctx, arg)
+	return nil
 }
 
 func (q *querier) InsertChatAutomationInboxEvents(ctx context.Context, arg database.InsertChatAutomationInboxEventsParams) (int64, error) {
@@ -8393,6 +8400,33 @@ func (q *querier) UpdateChatAutomationMCPCursor(ctx context.Context, arg databas
 		return 0, err
 	}
 	return q.db.UpdateChatAutomationMCPCursor(ctx, arg)
+}
+
+func (q *querier) UpdateChatAutomationSettings(ctx context.Context, arg database.UpdateChatAutomationSettingsParams) (database.ChatAutomation, error) {
+	automation, err := q.db.GetChatAutomationByID(ctx, arg.ID)
+	if err != nil {
+		return database.ChatAutomation{}, err
+	}
+	// An administrator may pause someone else's automation, but must never
+	// change the prompt or destination of a run using that person's credentials.
+	actor, ok := ActorFromContext(ctx)
+	if !ok {
+		return database.ChatAutomation{}, ErrNoActor
+	}
+	if actor.ID != automation.OwnerID.String() {
+		return database.ChatAutomation{}, logNotAuthorizedError(ctx, q.log, NotAuthorizedError{
+			Err: xerrors.New("only the owner may edit chat automation settings"),
+		})
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, automation); err != nil {
+		return database.ChatAutomation{}, err
+	}
+	if arg.ReplaceTarget {
+		if err := q.authorizeAutomationReferences(ctx, arg.TargetChatID, uuid.NullUUID{}, arg.NewChatModelConfigID, arg.ProjectID); err != nil {
+			return database.ChatAutomation{}, err
+		}
+	}
+	return q.db.UpdateChatAutomationSettings(ctx, arg)
 }
 
 func (q *querier) UpdateChatAutomationWebhookGrant(ctx context.Context, arg database.UpdateChatAutomationWebhookGrantParams) (int64, error) {

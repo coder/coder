@@ -3,7 +3,7 @@ import { chatProjects } from "#/api/queries/chatProjects";
 import { chatModels, infiniteChats } from "#/api/queries/chats";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { resolveModelSelector } from "../../utils/modelOptions";
-import type { AutomationFormValues } from "./AutomationForm";
+import type { AutomationFormValues } from "./automationValues";
 
 /** Restricts choices to the organization and active root chats owned by the caller. */
 export const useAutomationResources = (
