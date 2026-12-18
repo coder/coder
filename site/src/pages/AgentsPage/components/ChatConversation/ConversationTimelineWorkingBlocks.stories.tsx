@@ -4,11 +4,13 @@ import {
 	fireEvent,
 	fn,
 	screen,
+	spyOn,
 	userEvent,
 	waitFor,
 	within,
 } from "storybook/test";
 import { defaultUrlTransform } from "streamdown";
+import { API } from "#/api/api";
 import { chatFileTextKey } from "#/api/queries/chats";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -17,7 +19,10 @@ import {
 	MockChatFileMetadata,
 	MockChatMessage,
 } from "#/testHelpers/chatEntities";
-import { MockUserPreferenceSettings } from "#/testHelpers/entities";
+import {
+	MockUserPreferenceSettings,
+	mockApiError,
+} from "#/testHelpers/entities";
 import { MessageScroller } from "#/vendor/message-scroller";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { parseMessagesWithMergedTools } from "./messageParsing";
@@ -338,6 +343,13 @@ export const TurnAttachmentsPillOpenMobile: Story = {
 	play: openAttachmentsPill,
 };
 
+const viewFindingsFile: Story["play"] = async (context) => {
+	await openAttachmentsPill(context);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "findings.md View file" }),
+	);
+};
+
 // The preview opens over the popover, which stays open beneath it.
 export const TurnAttachmentsPillViewText: Story = {
 	parameters: {
@@ -352,11 +364,39 @@ export const TurnAttachmentsPillViewText: Story = {
 	args: {
 		parsedMessages: parseMessagesWithMergedTools(MockMixedAttachmentMessages),
 	},
-	play: async (context) => {
-		await openAttachmentsPill(context);
-		await userEvent.click(
-			await screen.findByRole("button", { name: "findings.md View file" }),
+	play: viewFindingsFile,
+};
+
+// Closing the preview leaves the card loading.
+export const TurnAttachmentsPillTextLoadingPreviewClosed: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatFileText").mockReturnValue(
+			new Promise(() => {}),
 		);
+	},
+	args: {
+		parsedMessages: parseMessagesWithMergedTools(MockMixedAttachmentMessages),
+	},
+	play: async (context) => {
+		await viewFindingsFile(context);
+		await userEvent.keyboard("{Escape}");
+	},
+};
+
+export const TurnAttachmentsPillTextFailed: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatFileText").mockRejectedValue(
+			mockApiError({ message: "Internal error reading the file." }),
+		);
+	},
+	args: {
+		parsedMessages: parseMessagesWithMergedTools(MockMixedAttachmentMessages),
+	},
+	play: async (context) => {
+		await viewFindingsFile(context);
+		await screen.findByRole("button", {
+			name: /findings.md Couldn't load preview/,
+		});
 	},
 };
 

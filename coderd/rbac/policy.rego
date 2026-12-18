@@ -24,12 +24,14 @@ default scope_site := 0
 scope_site := check_site_permissions([input.subject.scope])
 
 check_site_permissions(roles) := vote if {
+	resources := [input.object.type, "*"]
+	actions := [input.action, "*"]
 	allow := {is_allowed |
 		# Iterate over all site permissions in all roles, and check which ones match
 		# the action and object type.
 		perm := roles[_].site[_]
-		perm.action in [input.action, "*"]
-		perm.resource_type in [input.object.type, "*"]
+		perm.resource_type in resources
+		perm.action in actions
 
 		# If a negative matching permission was found, then we vote to disallow it.
 		# If the permission is not negative, then we vote to allow it.
@@ -62,12 +64,14 @@ check_user_permissions(roles) := vote if {
 	input.object.org_owner == ""
 	not input.object.any_org
 
+	resources := [input.object.type, "*"]
+	actions := [input.action, "*"]
 	allow := {is_allowed |
 		# Iterate over all user permissions in all roles, and check which ones match
 		# the action and object type.
 		perm := roles[_].user[_]
-		perm.action in [input.action, "*"]
-		perm.resource_type in [input.object.type, "*"]
+		perm.resource_type in resources
+		perm.action in actions
 
 		# If a negative matching permission was found, then we vote to disallow it.
 		# If the permission is not negative, then we vote to allow it.
@@ -118,12 +122,14 @@ org_memberships := {org_id |
 # per-call cost is paid at most once per (roles, key) combination.
 check_all_org_permissions(roles, key) := {org_id: vote |
 	org_id := org_memberships[_]
+	resources := [input.object.type, "*"]
+	actions := [input.action, "*"]
 	allow := {is_allowed |
 		# Iterate over all site permissions in all roles, and check which ones match
 		# the action and object type.
 		perm := roles[_].by_org_id[org_id][key][_]
-		perm.action in [input.action, "*"]
-		perm.resource_type in [input.object.type, "*"]
+		perm.resource_type in resources
+		perm.action in actions
 
 		# If a negative matching permission was found, then we vote to disallow it.
 		# If the permission is not negative, then we vote to allow it.
@@ -281,6 +287,9 @@ scope_org_member := vote if {
 # work on partial values.
 # https://www.openpolicyagent.org/docs/policy-language#unification-
 
+# Only an abstention (0) needs lower-level checks: a site allow already
+# grants role_allow, and a site deny blocks all lower levels. Making the
+# branches disjoint avoids expanding redundant paths in partial evaluation.
 # Site level authorization
 role_allow if {
 	site = 1
@@ -288,21 +297,21 @@ role_allow if {
 
 # User level authorization
 role_allow if {
-	not site = -1
+	site = 0
 
 	user = 1
 }
 
 # Org level authorization
 role_allow if {
-	not site = -1
+	site = 0
 
 	org = 1
 }
 
 # Org member authorization
 role_allow if {
-	not site = -1
+	site = 0
 
 	# For a known org this is always true: `org` never votes -1 for a known org,
 	# because org-level deny is folded into `org_member`. It only blocks here in
@@ -322,6 +331,8 @@ role_allow if {
 # operators do not work on partial values.
 # https://www.openpolicyagent.org/docs/policy-language#unification-
 
+# As with role_allow, only an abstention needs lower-level checks.
+# Every branch still requires the object to be in the scope allow list.
 # Site level scope enforcement
 scope_allow if {
 	object_is_included_in_scope_allow_list
@@ -333,7 +344,7 @@ scope_allow if {
 	# User scope permissions must be allowed by the scope, and not denied
 	# by the site. The object *must not* be owned by an organization.
 	object_is_included_in_scope_allow_list
-	not scope_site = -1
+	scope_site = 0
 
 	scope_user = 1
 }
@@ -343,7 +354,7 @@ scope_allow if {
 	# Org member scope permissions must be allowed by the scope, and not denied
 	# by the site. The object *must* be owned by an organization.
 	object_is_included_in_scope_allow_list
-	not scope_site = -1
+	scope_site = 0
 
 	scope_org = 1
 }
@@ -353,7 +364,7 @@ scope_allow if {
 	# Org member scope permissions must be allowed by the scope, and not denied
 	# by the site or org. The object *must* be owned by an organization.
 	object_is_included_in_scope_allow_list
-	not scope_site = -1
+	scope_site = 0
 
 	# As with `not org = -1` above, this only blocks in the any_org case; for a
 	# known org, scope org-level deny is folded into `scope_org_member`.
