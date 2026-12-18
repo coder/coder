@@ -4,6 +4,7 @@ import {
 	LayoutPanelTopIcon,
 	TagIcon,
 	UserIcon,
+	UsersIcon,
 } from "lucide-react";
 import { useMemo } from "react";
 import { useQueryClient } from "react-query";
@@ -14,11 +15,14 @@ import {
 } from "#/api/errors";
 import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
-import type { FilterCategory } from "#/components/Filter/FilterCombobox/types";
+import type {
+	FilterCategory,
+	FilterOption,
+} from "#/components/Filter/FilterCombobox/types";
 import { getOrganizationFilterOptions } from "#/components/Filter/organizationOptions";
 import {
-	getMeUserFilterOptions,
 	getUserFilterOptions,
+	meUserOption,
 } from "#/components/Filter/userOptions";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
@@ -34,6 +38,15 @@ type WorkspaceFilterProps = Readonly<{
 	error: unknown;
 }>;
 
+// Workspaces shared with the current user directly, excluding their own.
+const sharedWithMeOption: FilterOption = {
+	label: "Shared with you",
+	appliedLabel: "shared with me",
+	value: "shared",
+	token: "shared_with_user:me",
+	startIcon: <UsersIcon aria-hidden className="size-icon-sm" />,
+};
+
 export const WorkspacesFilter: React.FC<WorkspaceFilterProps> = ({
 	filter,
 	error,
@@ -42,36 +55,32 @@ export const WorkspacesFilter: React.FC<WorkspaceFilterProps> = ({
 	const { permissions, user: me } = useAuthenticated();
 	// TODO(CLIENT-421 follow-up): `viewDeploymentConfig` is the wrong capability
 	// for listing users. It is carried over from the legacy page; replace it with
-	// a list-users capability check. Users without it still get an Owner
-	// category scoped to themselves (below) so `user:me` keeps working.
+	// a list-users capability check. Users without it only get the pinned Owner
+	// options (below).
 	const canListUsers = permissions.viewDeploymentConfig;
 	const canFilterDormant =
 		entitlements.features.advanced_template_scheduling.enabled;
 	const queryClient = useQueryClient();
 
 	const categories = useMemo(() => {
-		// Always expose Owner so `owner` and `user` stay recognized chip keys and
-		// the page's default `user:me` renders as a chip rather than free text.
-		// Users who cannot list others only see themselves.
+		// Owner holds one value at a time, so your own and shared workspaces are
+		// never listed together. Users who cannot list others only get the
+		// pinned options.
 		const next: FilterCategory[] = [
 			{
 				key: "owner",
 				optionsKey: "workspaces.owner",
 				label: "Owner",
 				icon: <UserIcon />,
-				scopeToggle: {
-					label: (owner) =>
-						owner
-							? `Include workspaces shared with ${owner}`
-							: "Include shared workspaces",
-					widenedKey: "user",
-					pillLabel: "include shared",
-					pillRemoveLabel: (owner) => `Hide workspaces shared with ${owner}`,
-					searchPhrase: "shared with owner",
-				},
+				singleSelect: true,
+				chipKeys: ["owner", "shared_with_user"],
+				pinnedOptions: [meUserOption(me), sharedWithMeOption],
 				getOptions: canListUsers
-					? (query) => getUserFilterOptions(query, me, queryClient)
-					: (query) => getMeUserFilterOptions(query, me),
+					? async (query) =>
+							(await getUserFilterOptions(query, me, queryClient)).filter(
+								(option) => option.value !== "me",
+							)
+					: async () => [],
 			},
 			{
 				key: "status",

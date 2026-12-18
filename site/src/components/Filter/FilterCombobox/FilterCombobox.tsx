@@ -489,14 +489,13 @@ export function FilterCombobox({
 									? category.scopeToggle
 									: undefined;
 							const labelOnly = category?.chipLabelOnly === true;
-							const labelOption =
-								labelOnly && category
-									? unfilteredOptionsByKey
-											.get(category.key)
-											?.find(
-												(option) => optionToken(category.key, option) === token,
-											)
-									: undefined;
+							const labelOption = category
+								? chipLabelOption(
+										category,
+										token,
+										unfilteredOptionsByKey.get(category.key),
+									)
+								: undefined;
 							// Applied tokens read as query syntax, so they are always
 							// lowercase even when the menu shows a display label.
 							const prefix = (labelOnly ? "" : display.key).toLowerCase();
@@ -696,8 +695,47 @@ const OPTION_ITEM_CLASS = "min-h-8.5 gap-2 px-2 py-1.25";
 const INLINE_GROUP_CLASS =
 	"mt-2 border-t pt-2 first:mt-0 first:border-t-0 first:pt-0";
 
-// Categories with more options than this get a search field in their panel.
+// Categories with more options than this, not counting pinned options, get a
+// search field in their panel.
 export const SEARCHABLE_OPTION_COUNT = 10;
+
+const isSearchable = (
+	category: FilterCategory | undefined,
+	optionCount: number,
+) =>
+	optionCount - (category?.pinnedOptions?.length ?? 0) >
+	SEARCHABLE_OPTION_COUNT;
+
+const splitPinnedOptions = (
+	category: FilterCategory | undefined,
+	options: readonly FilterOption[],
+) => {
+	const key = category?.key ?? "";
+	const pinnedTokens = new Set(
+		(category?.pinnedOptions ?? []).map((option) => optionToken(key, option)),
+	);
+	const isPinned = (option: FilterOption) =>
+		pinnedTokens.has(optionToken(key, option));
+	return {
+		pinned: options.filter(isPinned),
+		rest: options.filter((option) => !isPinned(option)),
+	};
+};
+
+// A pinned option labels its chip right away; other options only label chips
+// of label-only categories, once their options have loaded.
+const chipLabelOption = (
+	category: FilterCategory,
+	token: string,
+	unfilteredOptions: readonly FilterOption[] | undefined,
+) => {
+	const matchesToken = (option: FilterOption) =>
+		optionToken(category.key, option) === token;
+	return (
+		category.pinnedOptions?.find(matchesToken) ??
+		(category.chipLabelOnly ? unfilteredOptions?.find(matchesToken) : undefined)
+	);
+};
 
 const categoryLoadErrorMessage = (category: FilterCategory | undefined) =>
 	optionsLoadErrorMessage(category ? category.label : "filter");
@@ -1132,6 +1170,8 @@ type OptionsPanelProps = Readonly<{
 	scope: ScopeState | undefined;
 	onToggleScope: (categoryKey: string) => void;
 	onMouseEnter?: () => void;
+	/** Rows shown above the search field, divided from what follows. */
+	pinned?: React.ReactNode;
 	children: React.ReactNode;
 }>;
 
@@ -1145,10 +1185,16 @@ function OptionsPanel({
 	scope,
 	onToggleScope,
 	onMouseEnter,
+	pinned,
 	children,
 }: OptionsPanelProps) {
 	const content = (
 		<>
+			{pinned && (
+				<div className="-mx-2 -mt-2 mb-2 border-b p-2 last:mb-0 last:border-b-0">
+					{pinned}
+				</div>
+			)}
 			{search && category && (
 				<FlyoutSearch
 					label={category.label}
@@ -1215,8 +1261,7 @@ const useFlyoutOptions = (
 	const debouncedQuery = debouncedSearchKey === searchKey ? trimmedQuery : "";
 	const searchResults = useQuery(
 		filterComboboxOptions(
-			category?.optionsKey ?? "",
-			category?.getOptions,
+			category,
 			debouncedQuery,
 			category !== undefined && debouncedQuery.length > 0,
 		),
@@ -1236,14 +1281,23 @@ const useFlyoutOptions = (
 		text: trimmedQuery,
 		failed,
 	});
-	const filteredOptions = shownRows ?? [];
-	const empty = !loading && !failed && filteredOptions.length === 0;
+	// Pinned options always show above the search field, so only the rest are
+	// listed as results. A search matching only pinned options is not empty.
+	const { pinned: matchingPinnedOptions, rest: filteredOptions } =
+		splitPinnedOptions(category, shownRows ?? []);
+	const pinnedOptions = category.pinnedOptions ?? [];
+	const empty =
+		!loading &&
+		!failed &&
+		filteredOptions.length === 0 &&
+		matchingPinnedOptions.length === 0;
 	return {
 		category,
 		query,
 		setQuery,
+		pinnedOptions,
 		filteredOptions,
-		searchable: (options?.length ?? 0) > SEARCHABLE_OPTION_COUNT,
+		searchable: isSearchable(category, options?.length ?? 0),
 		loading,
 		failed,
 		retry: optionsError
@@ -1259,6 +1313,38 @@ const useFlyoutOptions = (
 		}),
 	};
 };
+
+type FlyoutOptionButtonProps = Readonly<{
+	option: FilterOption;
+	selected: boolean;
+	onSelect: () => void;
+}>;
+
+function FlyoutOptionButton({
+	option,
+	selected,
+	onSelect,
+}: FlyoutOptionButtonProps) {
+	return (
+		<button
+			className={cn(
+				"flex min-h-8.5 w-full items-center gap-2 rounded-sm px-2 py-1.25 text-left text-sm font-normal text-nowrap text-content-secondary hover:bg-surface-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+				selected && "text-content-primary",
+			)}
+			type="button"
+			aria-pressed={selected}
+			// Keep focus in the combobox input so keyboard navigation continues.
+			onMouseDown={(event) => event.preventDefault()}
+			onClick={onSelect}
+		>
+			<OptionRowContent
+				icon={option.startIcon}
+				label={option.label}
+				selected={selected}
+			/>
+		</button>
+	);
+}
 
 type FlyoutCategoryPanelProps = Readonly<{
 	offset: number;
@@ -1285,6 +1371,7 @@ function FlyoutCategoryPanel({
 		category,
 		query,
 		setQuery,
+		pinnedOptions,
 		filteredOptions,
 		searchable,
 		loading,
@@ -1292,6 +1379,19 @@ function FlyoutCategoryPanel({
 		retry,
 		emptyMessage,
 	} = flyout;
+
+	const optionButtons = (options: readonly FilterOption[]) =>
+		options.map((option) => {
+			const token = optionTokenFor(option);
+			return (
+				<FlyoutOptionButton
+					key={token}
+					option={option}
+					selected={isOptionSelected(option, token)}
+					onSelect={() => onSelectOption(token)}
+				/>
+			);
+		});
 
 	return (
 		<OptionsPanel
@@ -1302,6 +1402,9 @@ function FlyoutCategoryPanel({
 			scope={scope}
 			onToggleScope={onToggleScope}
 			onMouseEnter={onMouseEnter}
+			pinned={
+				pinnedOptions.length > 0 ? optionButtons(pinnedOptions) : undefined
+			}
 		>
 			{loading && <LoadingOptions />}
 			{failed && (
@@ -1310,32 +1413,11 @@ function FlyoutCategoryPanel({
 					onRetry={retry}
 				/>
 			)}
-			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
-				{filteredOptions.map((option) => {
-					const token = optionTokenFor(option);
-					const selected = isOptionSelected(option, token);
-					return (
-						<button
-							className={cn(
-								"flex min-h-8.5 w-full items-center gap-2 rounded-sm px-2 py-1.25 text-left text-sm font-normal text-nowrap text-content-secondary hover:bg-surface-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
-								selected && "text-content-primary",
-							)}
-							key={token}
-							type="button"
-							aria-pressed={selected}
-							// Keep focus in the combobox input so keyboard navigation continues.
-							onMouseDown={(event) => event.preventDefault()}
-							onClick={() => onSelectOption(token)}
-						>
-							<OptionRowContent
-								icon={option.startIcon}
-								label={option.label}
-								selected={selected}
-							/>
-						</button>
-					);
-				})}
-			</div>
+			{filteredOptions.length > 0 && (
+				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+					{optionButtons(filteredOptions)}
+				</div>
+			)}
 		</OptionsPanel>
 	);
 }
@@ -1400,7 +1482,8 @@ function CategoryOptionsList({
 	// results load or shrink.
 	const searchable =
 		!embedded &&
-		(unfilteredOptionCount ?? options?.length ?? 0) > SEARCHABLE_OPTION_COUNT;
+		isSearchable(category, unfilteredOptionCount ?? options?.length ?? 0);
+	const { pinned, rest } = splitPinnedOptions(category, options ?? []);
 
 	return (
 		<OptionsPanel
@@ -1433,7 +1516,7 @@ function CategoryOptionsList({
 					tabIndex={-1}
 					className="min-h-0 flex-1 touch-pan-y scroll-py-1 overflow-y-auto overscroll-contain pr-1 outline-hidden"
 				>
-					{options?.map((option) => {
+					{[...pinned, ...rest].map((option, index) => {
 						const token = optionTokenFor(option);
 						const selected = isOptionSelected(option, token);
 						return (
@@ -1441,6 +1524,10 @@ function CategoryOptionsList({
 								className={cn(
 									OPTION_ITEM_CLASS,
 									selected && "text-content-primary",
+									// Divides the pinned options from the rest.
+									index > 0 &&
+										index === pinned.length &&
+										"mt-1 rounded-t-none border-t",
 								)}
 								key={token}
 								value={token}

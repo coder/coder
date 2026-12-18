@@ -30,6 +30,11 @@ export type FilterCategory = {
 	 */
 	multiSelect?: boolean;
 	getOptions: (query: string) => Promise<readonly FilterOption[]>;
+	/**
+	 * Options listed first and shown above a flyout's search, which never hides
+	 * them. Applied chips take their label without waiting for `getOptions`.
+	 */
+	pinnedOptions?: readonly FilterOption[];
 	icon?: React.ReactNode;
 	/** Extra names for this category, matched as typed text or a `name:` prefix. */
 	aliases?: readonly string[];
