@@ -52,6 +52,14 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 				className="w-(--radix-popper-available-width) max-w-116.5"
 				align="end"
 				aria-labelledby={titleId}
+				// Tab and Shift+Tab wrap around the popover without scrolling,
+				// which can leave the newly focused item out of view. Skip pointer
+				// focus: scrolling on mousedown can move the target and drop the click.
+				onFocus={(event) => {
+					if (event.target.matches(":focus-visible")) {
+						event.target.scrollIntoView({ block: "nearest" });
+					}
+				}}
 			>
 				{/*
 				 * data-radix-scroll-area-viewport is used to set the max-height of the ScrollArea
@@ -59,17 +67,17 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 				 */}
 				<ScrollArea
 					// Keep focused items clear of the sticky header.
-					viewportClassName="scroll-pt-15"
-					className={cn([
-						"[--bottom-offset:48px]",
-						"[--max-height:calc(var(--radix-popover-content-available-height)-var(--bottom-offset))]",
-						"*:data-radix-scroll-area-viewport:max-h-(--max-height)",
-					])}
+					viewportClassName="[@media(min-height:30rem)]:scroll-pt-15"
+					// Subtract the popover's top and bottom borders so it doesn't scroll too.
+					className="*:data-radix-scroll-area-viewport:max-h-[calc(var(--radix-popover-content-available-height)-2px)]"
 				>
 					<div
 						className={cn([
 							"flex items-center justify-between p-3 border-b",
-							"sticky top-0 bg-surface-primary z-10 rounded-t",
+							"bg-surface-primary rounded-t",
+							// On short or zoomed viewports a sticky header would leave
+							// no room for the list and cover focused items.
+							"[@media(min-height:30rem)]:sticky [@media(min-height:30rem)]:top-0 [@media(min-height:30rem)]:z-10",
 						])}
 					>
 						<div className="flex items-center gap-2">
