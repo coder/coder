@@ -53,6 +53,7 @@ import {
 import { getTemplatePageTitle } from "../utils";
 import { ActiveUserChart } from "./ActiveUserChart";
 import { type InsightsInterval, IntervalMenu } from "./IntervalMenu";
+import { WorkspaceStartupTimePanel } from "./StartupTime/WorkspaceStartupTimePanel";
 import {
 	accountingRowDescription,
 	activeTimePercentage,
@@ -108,6 +109,8 @@ export default function TemplateInsightsPage() {
 	return (
 		<RequirePermission isFeatureVisible={canViewInsights}>
 			<title>{getTemplatePageTitle("Insights", template)}</title>
+
+			<WorkspaceStartupTimePanel template={template} />
 
 			<TemplateInsightsPageView
 				controls={
