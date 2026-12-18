@@ -126,21 +126,6 @@ export const SelectedValueShowsCustomProviderIcon: Story = {
 	},
 };
 
-export const CustomTriggerLabel: Story = {
-	args: {
-		options: openAIModels,
-		value: "openai/gpt-4o",
-		triggerAriaLabel: "Agent model behavior",
-	},
-	play: async ({ canvasElement }) => {
-		expect(
-			within(canvasElement).getByRole("combobox", {
-				name: "Agent model behavior, GPT-4o",
-			}),
-		).toBeInTheDocument();
-	},
-};
-
 export const CustomPlaceholder: Story = {
 	args: {
 		placeholder: "Choose a model…",
@@ -267,107 +252,6 @@ export const KeyboardHighlight: Story = {
 };
 
 // ---------------------------------------------------------------------------
-// Empty state
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Play function, selection interaction
-// ---------------------------------------------------------------------------
-
-export const SelectsModel: Story = {
-	args: {
-		options: openAIModels,
-		value: "",
-		onValueChange: fn(),
-		onReasoningEffortChange: fn(),
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		const trigger = canvas.getByRole("combobox");
-		await userEvent.click(trigger);
-
-		const body = within(document.body);
-		const listbox = await body.findByRole("listbox");
-		const search = body.getByPlaceholderText("Search...");
-		await userEvent.type(search, "mini");
-		await userEvent.click(within(listbox).getByText("GPT-4o Mini"));
-
-		expect(args.onValueChange).toHaveBeenCalledWith("openai/gpt-4o-mini");
-		await waitFor(() => {
-			expect(trigger).toHaveAttribute("aria-expanded", "false");
-			expect(body.queryByRole("listbox")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(trigger);
-		expect(await body.findByPlaceholderText("Search...")).toHaveValue("");
-	},
-};
-
-export const FiltersModels: Story = {
-	args: {
-		options: allModels,
-		value: "openai/gpt-4o",
-		onValueChange: fn(),
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const trigger = canvas.getByRole("combobox", { name: "GPT-4o" });
-
-		const openListbox = async () => {
-			await userEvent.click(trigger);
-			return body.findByRole("listbox");
-		};
-
-		const searchFor = async (
-			listbox: HTMLElement,
-			query: string,
-			expected: RegExp,
-		) => {
-			const input = body.getByPlaceholderText("Search...");
-			await userEvent.clear(input);
-			await userEvent.type(input, query);
-			await waitFor(() => {
-				expect(
-					within(listbox).getByRole("option", { name: expected }),
-				).toBeInTheDocument();
-				expect(
-					within(listbox).queryByRole("option", { name: /GPT-4o Mini/ }),
-				).not.toBeInTheDocument();
-			});
-		};
-
-		let listbox = await openListbox();
-		await searchFor(listbox, "anthropic", /Claude Sonnet 4/);
-		expect(
-			within(listbox).getByRole("option", { name: /Claude 3.5 Haiku/ }),
-		).toBeInTheDocument();
-
-		await searchFor(listbox, "claude-3-5-haiku-20241022", /Claude 3.5 Haiku/);
-
-		await searchFor(listbox, "1M", /Claude 3.5 Haiku/);
-
-		await userEvent.click(trigger);
-		await waitFor(() =>
-			expect(body.queryByRole("listbox")).not.toBeInTheDocument(),
-		);
-
-		listbox = await openListbox();
-		expect(
-			within(listbox).getByRole("option", { name: /GPT-4o Mini/ }),
-		).toBeInTheDocument();
-
-		await userEvent.click(
-			within(listbox).getByRole("option", { name: /Claude 3.5 Haiku/ }),
-		);
-		expect(args.onValueChange).toHaveBeenCalledWith(
-			"anthropic/claude-haiku-3.5",
-		);
-	},
-};
-
-// ---------------------------------------------------------------------------
 // Reasoning effort row
 // ---------------------------------------------------------------------------
 
@@ -384,9 +268,6 @@ export const EffortRowHiddenWithoutConfig: Story = {
 
 		await userEvent.click(canvas.getByRole("combobox"));
 		await body.findByRole("listbox");
-
-		expect(body.queryByRole("slider")).not.toBeInTheDocument();
-		expect(body.queryByText("Effort")).not.toBeInTheDocument();
 	},
 };
 

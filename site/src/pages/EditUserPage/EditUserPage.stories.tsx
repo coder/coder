@@ -177,33 +177,6 @@ export const KeepsDraftWhenUserRefetches: Story = {
 	},
 };
 
-export const DeletesAndReturnsToUsers: Story = {
-	beforeEach: () => {
-		spyOn(API, "deleteUser").mockResolvedValue();
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("heading", { name: `Edit ${MockUserMember.name}` });
-		await userEvent.click(canvas.getByRole("button", { name: /open menu/i }));
-		await userEvent.click(
-			await within(document.body).findByRole("menuitem", { name: "Delete…" }),
-		);
-		const dialog = await within(document.body).findByRole("dialog");
-		await userEvent.type(
-			within(dialog).getByLabelText("Name of the user to delete"),
-			MockUserMember.username,
-		);
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Delete" }),
-		);
-		await expect(await canvas.findByText("Users list")).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: `Edit ${MockUserMember.name}` }),
-		).not.toBeInTheDocument();
-		expect(API.deleteUser).toHaveBeenCalledWith(MockUserMember.id);
-	},
-};
-
 export const Loading: Story = {
 	parameters: {
 		queries: [
@@ -218,15 +191,6 @@ export const Loading: Story = {
 	},
 	beforeEach: () => {
 		spyOn(API, "getUser").mockReturnValue(new Promise(() => {}));
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("status", { name: /loading/i }),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: /edit/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

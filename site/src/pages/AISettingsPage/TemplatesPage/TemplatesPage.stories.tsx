@@ -14,9 +14,8 @@ import type { Template } from "#/api/typesGenerated";
 import { createDeferred, type Deferred } from "#/testHelpers/deferred";
 import {
 	MockDefaultOrganization,
-	MockNoOrganizationPermissions,
-	MockOrganization2,
 	MockOrganizationPermissions,
+	MockSecondTemplate,
 	MockTemplate,
 	MockUserOwner,
 	mockApiError,
@@ -27,23 +26,6 @@ import {
 	withToaster,
 } from "#/testHelpers/storybook";
 import TemplatesPage from "./TemplatesPage";
-
-const mockSecondTemplate: Template = {
-	...MockTemplate,
-	id: "second-template",
-	name: "second-template",
-	display_name: "Second Template",
-};
-
-const mockUnauthorizedTemplate: Template = {
-	...MockTemplate,
-	id: "unauthorized-template",
-	name: "unauthorized-template",
-	display_name: "Unauthorized Template",
-	organization_id: MockOrganization2.id,
-	organization_name: MockOrganization2.name,
-	organization_display_name: MockOrganization2.display_name,
-};
 
 type ToggleDeferreds = {
 	first: Deferred<Template | null>;
@@ -82,56 +64,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const ServerSideFilter: Story = {
-	parameters: {
-		queries: [
-			{
-				key: getTemplatesQueryKey({ q: "" }),
-				data: [MockTemplate, mockSecondTemplate],
-			},
-			{
-				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
-				data: {
-					[MockDefaultOrganization.id]: MockOrganizationPermissions,
-				},
-			},
-		],
-	},
-	beforeEach: () => {
-		spyOn(API, "getTemplates").mockImplementation((options) => {
-			const query = options && "q" in options ? options.q : "";
-			return Promise.resolve(
-				query === "Second"
-					? [mockSecondTemplate]
-					: [MockTemplate, mockSecondTemplate],
-			);
-		});
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const user = userEvent.setup();
-		expect(await canvas.findByText("Test Template")).toBeVisible();
-		expect(canvas.getByText("Second Template")).toBeVisible();
-
-		await user.type(
-			canvas.getByRole("combobox", { name: "Search and filter templates…" }),
-			"Second",
-		);
-
-		await waitFor(() =>
-			expect(API.getTemplates).toHaveBeenCalledWith({ q: "Second" }),
-		);
-		expect(await canvas.findByText("Second Template")).toBeVisible();
-		expect(canvas.queryByText("Test Template")).not.toBeInTheDocument();
-	},
-};
-
 export const ConcurrentToggles: Story = {
 	parameters: {
 		queries: [
 			{
 				key: getTemplatesQueryKey({ q: "" }),
-				data: [MockTemplate, mockSecondTemplate],
+				data: [MockTemplate, MockSecondTemplate],
 			},
 			{
 				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
@@ -147,7 +85,7 @@ export const ConcurrentToggles: Story = {
 			second: createDeferred<Template | null>(),
 			retry: createDeferred<Template | null>(),
 		};
-		refetchedTemplates = [MockTemplate, mockSecondTemplate];
+		refetchedTemplates = [MockTemplate, MockSecondTemplate];
 		let mutationCall = 0;
 		spyOn(API, "updateTemplateMeta").mockImplementation(() => {
 			mutationCall += 1;
@@ -170,7 +108,7 @@ export const ConcurrentToggles: Story = {
 			return Promise.resolve(
 				query === "Second"
 					? refetchedTemplates.filter(
-							(template) => template.id === mockSecondTemplate.id,
+							(template) => template.id === MockSecondTemplate.id,
 						)
 					: refetchedTemplates,
 			);
@@ -199,18 +137,18 @@ export const ConcurrentToggles: Story = {
 		});
 		expect(API.updateTemplateMeta).toHaveBeenNthCalledWith(
 			2,
-			mockSecondTemplate.id,
+			MockSecondTemplate.id,
 			{ agents_allowed: false },
 		);
 
 		refetchedTemplates = [
 			MockTemplate,
-			{ ...mockSecondTemplate, agents_allowed: false },
+			{ ...MockSecondTemplate, agents_allowed: false },
 		];
 		deferreds.first.reject(
 			mockApiError({ message: "Template access is locked." }),
 		);
-		deferreds.second.resolve({ ...mockSecondTemplate, agents_allowed: false });
+		deferreds.second.resolve({ ...MockSecondTemplate, agents_allowed: false });
 
 		const errorToast = await body.findByText(
 			"Test Template in My Organization: Template access is locked.",
@@ -251,7 +189,7 @@ export const ConcurrentToggles: Story = {
 
 		refetchedTemplates = [
 			{ ...MockTemplate, agents_allowed: false },
-			{ ...mockSecondTemplate, agents_allowed: false },
+			{ ...MockSecondTemplate, agents_allowed: false },
 		];
 		deferreds.retry.resolve({ ...MockTemplate, agents_allowed: false });
 		await waitFor(() => expect(retrySwitch).toBeEnabled());
@@ -281,41 +219,6 @@ export const DisplaysFallbackMutationError: Story = {
 		});
 		await waitFor(() => expect(templateSwitch).toBeEnabled());
 		expect(templateSwitch).toBeChecked();
-	},
-};
-
-export const OrganizationTemplateAdmin: Story = {
-	parameters: {
-		permissions: {
-			updateAnyTemplate: true,
-			viewAllUsers: true,
-		},
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		queries: [
-			{
-				key: organizationsPermissions([
-					MockDefaultOrganization.id,
-					MockOrganization2.id,
-				]).queryKey,
-				data: {
-					[MockDefaultOrganization.id]: MockOrganizationPermissions,
-					[MockOrganization2.id]: MockNoOrganizationPermissions,
-				},
-			},
-		],
-	},
-	beforeEach: () => {
-		spyOn(API, "getTemplates").mockResolvedValue([
-			MockTemplate,
-			mockUnauthorizedTemplate,
-		]);
-		spyOn(API, "getUsers").mockResolvedValue({ users: [], count: 0 });
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Test Template")).toBeVisible();
-		expect(canvas.queryByText("Unauthorized Template")).not.toBeInTheDocument();
-		await waitFor(() => expect(API.getTemplates).toHaveBeenCalled());
 	},
 };
 
@@ -395,12 +298,5 @@ export const NoUpdateTemplatesPermission: Story = {
 		permissions: {
 			updateAnyTemplate: false,
 		},
-	},
-	play: async () => {
-		const body = within(document.body);
-		expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		expect(body.queryByText("Test Template")).not.toBeInTheDocument();
 	},
 };

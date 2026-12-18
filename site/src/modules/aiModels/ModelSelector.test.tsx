@@ -1,9 +1,13 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { formatContextLimit, ModelSelector } from "./ModelSelector";
+import * as stories from "./ModelSelector.stories";
 import { MockModelSelectorOption } from "./modelSelectorFixtures";
+
+const { WithSelectedValue, MultipleProviders } = composeStories(stories);
 
 describe("formatContextLimit", () => {
 	it.each([
@@ -125,4 +129,69 @@ describe("ModelSelector", () => {
 			"false",
 		);
 	});
+
+	it("selects a searched model from a labeled trigger and clears search on reopen", async () => {
+		const user = userEvent.setup();
+		const onValueChange = vi.fn();
+		renderComponent(
+			<WithSelectedValue
+				triggerAriaLabel="Agent model behavior"
+				onValueChange={onValueChange}
+				onReasoningEffortChange={vi.fn()}
+			/>,
+		);
+
+		const trigger = screen.getByRole("combobox", {
+			name: "Agent model behavior, GPT-4o",
+		});
+		await user.click(trigger);
+		await user.type(
+			screen.getByRole("combobox", { name: "Search models" }),
+			"o3",
+		);
+		await user.keyboard("{Escape}");
+		await user.click(trigger);
+		await user.type(
+			screen.getByRole("combobox", { name: "Search models" }),
+			"mini",
+		);
+		await user.click(screen.getByRole("option", { name: /GPT-4o Mini/ }));
+
+		expect(onValueChange).toHaveBeenCalledWith("openai/gpt-4o-mini");
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+		await user.click(trigger);
+		expect(screen.getByRole("combobox", { name: "Search models" })).toHaveValue(
+			"",
+		);
+	});
+
+	it.each([
+		{ query: "anthropic", expected: "anthropic/claude-sonnet-4" },
+		{
+			query: "claude-3-5-haiku-20241022",
+			expected: "anthropic/claude-haiku-3.5",
+		},
+		{ query: "1M", expected: "anthropic/claude-haiku-3.5" },
+	])(
+		"selects the first matching model by keyboard after searching for $query",
+		async ({ query, expected }) => {
+			const user = userEvent.setup();
+			const onValueChange = vi.fn();
+			renderComponent(
+				<MultipleProviders
+					value="openai/gpt-4o"
+					onValueChange={onValueChange}
+				/>,
+			);
+
+			await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+			await user.type(
+				screen.getByRole("combobox", { name: "Search models" }),
+				query,
+			);
+			await user.keyboard("{Home}{Enter}");
+			expect(onValueChange).toHaveBeenCalledWith(expected);
+		},
+	);
 });

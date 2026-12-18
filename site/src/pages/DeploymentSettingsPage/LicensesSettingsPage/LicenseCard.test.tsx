@@ -1,8 +1,12 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { MockLicenseResponse } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { LicenseCard } from "./LicenseCard";
+import * as stories from "./LicenseCard.stories";
+
+const { Default } = composeStories(stories);
 
 const openRemoveDialog = async (user: UserEvent) => {
 	await user.click(
@@ -83,5 +87,19 @@ describe("LicenseCard", () => {
 
 		await user.click(confirmButton);
 		expect(onRemove).toHaveBeenCalledWith(license.id);
+	});
+
+	it("collapses and re-expands the products section when toggling the header button", async () => {
+		const user = userEvent.setup();
+		render(<Default />);
+
+		const toggleButton = screen.getByRole("button", { name: /#1/ });
+		expect(toggleButton).toHaveAttribute("aria-expanded", "true");
+
+		await user.click(toggleButton);
+		expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+
+		await user.click(toggleButton);
+		expect(toggleButton).toHaveAttribute("aria-expanded", "true");
 	});
 });

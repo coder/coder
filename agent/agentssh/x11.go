@@ -22,6 +22,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/agent/usershell"
 )
 
 const (
@@ -56,6 +57,7 @@ type x11Forwarder struct {
 	logger           slog.Logger
 	x11HandlerErrors *prometheus.CounterVec
 	fs               afero.Fs
+	envInfo          usershell.EnvInfoer
 	displayOffset    int
 	maxPort          int
 
@@ -115,7 +117,7 @@ func (x *x11Forwarder) x11Handler(sshCtx ssh.Context, sshSession ssh.Session) (d
 		}
 	}()
 
-	err = addXauthEntry(ctx, x.fs, hostname, strconv.Itoa(x11session.display), x11.AuthProtocol, x11.AuthCookie)
+	err = addXauthEntry(ctx, x.fs, x.envInfo, hostname, strconv.Itoa(x11session.display), x11.AuthProtocol, x11.AuthCookie)
 	if err != nil {
 		x.logger.Warn(ctx, "failed to add Xauthority entry", slog.Error(err))
 		x.x11HandlerErrors.WithLabelValues("xauthority").Add(1)
@@ -374,9 +376,11 @@ func (x *x11Forwarder) Close() error {
 
 // addXauthEntry adds an Xauthority entry to the Xauthority file.
 // The Xauthority file is located at ~/.Xauthority.
-func addXauthEntry(ctx context.Context, fs afero.Fs, host string, display string, authProtocol string, authCookie string) error {
-	// Get the Xauthority file path
-	homeDir, err := os.UserHomeDir()
+func addXauthEntry(ctx context.Context, fs afero.Fs, envInfo usershell.EnvInfoer, host string, display string, authProtocol string, authCookie string) error {
+	if envInfo == nil {
+		envInfo = usershell.SystemEnvInfo{}
+	}
+	homeDir, err := envInfo.HomeDir()
 	if err != nil {
 		return xerrors.Errorf("failed to get user home directory: %w", err)
 	}

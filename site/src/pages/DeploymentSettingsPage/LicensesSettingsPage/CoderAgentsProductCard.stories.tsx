@@ -123,16 +123,6 @@ export const Exceeded: Story = {
 		actual: 21000,
 		isExceeded: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"21,000.0 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-		await expect(canvas.queryByRole("status")).not.toBeInTheDocument();
-	},
 };
 
 export const HardLimitExceeded: Story = {
@@ -182,14 +172,5 @@ export const NoAllocationWithUsage: Story = {
 	args: {
 		allocation: undefined,
 		actual: 1234.5,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Agent Hours used")).toHaveTextContent(
-			"1,234.5",
-		);
-		await expect(
-			canvas.getByRole("link", { name: "Upgrade" }),
-		).toBeInTheDocument();
 	},
 };

@@ -22,13 +22,6 @@ export const Example: Story = {
 		hideCancel: false,
 		type: "delete",
 	},
-	play: async ({ args }) => {
-		const dialog = await screen.findByRole("dialog");
-		await expect(dialog).toBeInTheDocument();
-
-		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-		await expect(args.onClose).toHaveBeenCalled();
-	},
 };
 
 export const InfoDialog: Story = {

@@ -1089,6 +1089,14 @@ export const MockTemplate: TypesGen.Template = {
 	browser_only: false,
 };
 
+/** A second template in the same organization as MockTemplate. */
+export const MockSecondTemplate: TypesGen.Template = {
+	...MockTemplate,
+	id: "second-template",
+	name: "second-template",
+	display_name: "Second Template",
+};
+
 const _MockTemplateVersionFiles: TemplateVersionFiles = {
 	"README.md": "# Example\n\nThis is an example template.",
 	"main.tf": `// Provides info about the workspace.
@@ -3477,6 +3485,23 @@ export const MockGroup2: TypesGen.Group = {
 	quota_allowance: 5,
 	source: "user",
 	total_member_count: 2,
+};
+
+/** An AI budget assigned to the Front-End group. */
+export const MockGroupAIBudget: TypesGen.GroupAIBudget = {
+	group_id: MockGroup.id,
+	spend_limit_micros: 5_000_000_000,
+	created_at: "2026-01-01T00:00:00Z",
+	updated_at: "2026-01-01T00:00:00Z",
+};
+
+/** A member's custom AI budget charged to the developer group. */
+export const MockUserAIBudgetOverride: TypesGen.UserAIBudgetOverride = {
+	user_id: MockUserMember.id,
+	group_id: MockGroup2.id,
+	spend_limit_micros: 12_000_000_000,
+	created_at: "2026-01-01T00:00:00Z",
+	updated_at: "2026-01-01T00:00:00Z",
 };
 
 export const MockGroup3: TypesGen.Group = {

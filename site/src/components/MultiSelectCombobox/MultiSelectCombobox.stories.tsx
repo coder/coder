@@ -82,9 +82,7 @@ export const WithIcons: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByPlaceholderText("Select organization"));
-		await waitFor(() =>
-			expect(canvas.getByText("My Organization")).toBeInTheDocument(),
-		);
+		await canvas.findByText("My Organization");
 	},
 };
 
@@ -188,8 +186,6 @@ export const WithGroups: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByPlaceholderText("Make a playlist"));
-		await waitFor(() =>
-			expect(canvas.getByText("Papillon")).toBeInTheDocument(),
-		);
+		await canvas.findByText("Papillon");
 	},
 };
