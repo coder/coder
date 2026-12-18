@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, within } from "storybook/test";
+import { expect, screen, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { getGroupByIdQueryKey } from "#/api/queries/groups";
 import type { GroupMemberAISpend } from "#/api/typesGenerated";
@@ -254,6 +254,17 @@ export const NotAttributedOtherOrganization: Story = {
 	play: async ({ canvasElement }) => {
 		const body = await openInfo(canvasElement);
 		await body.findByText(/managed by a group in another organization/);
+	},
+};
+
+export const BudgetGroupTooltipForOtherOrganization: Story = {
+	args: NotAttributedOtherOrganization.args,
+	play: async ({ canvasElement }) => {
+		const [, groupCell] = within(canvasElement).getAllByRole("cell");
+		await userEvent.hover(
+			within(groupCell).getByRole("button", { name: "More info" }),
+		);
+		await screen.findByRole("dialog");
 	},
 };
 
