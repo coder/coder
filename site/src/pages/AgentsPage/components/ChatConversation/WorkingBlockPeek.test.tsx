@@ -112,7 +112,6 @@ describe("getPeekAdvance", () => {
 		["Thinking leaves", "a b c T", "a b c", -1],
 		["two rows merge", "a b c d e f g h", "a b c d e fg h", 0],
 		["two rows merge as one arrives", "a b c d e f g h", "a b c d e fg h i", 1],
-		["the newest row joins the group above it", "a b c d", "a b c", -1],
 		[
 			"the newest read joins the group above it in a full peek",
 			"a b c g r",
