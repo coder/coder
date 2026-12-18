@@ -53,6 +53,11 @@ func TestUpdateRecordsTransitionMetrics(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
+	missing := chatstate.NewChatMachine(f.DB, f.Pub, uuid.New()).WithMetrics(metrics)
+	_, err = missing.Update(ctx, func(_ *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		return nil
+	})
+	require.ErrorIs(t, err, chatstate.ErrChatNotFound)
 
 	counts := histogramCounts(t, reg, "coderd_chatd_transition_duration_seconds", nil)
 	require.Equal(t, uint64(1), counts["Acquire|committed"])
@@ -64,6 +69,13 @@ func TestUpdateRecordsTransitionMetrics(t *testing.T) {
 		phases := histogramCounts(t, reg, "coderd_chatd_transition_phase_seconds", map[string]string{"phase": phase})
 		require.Equal(t, uint64(1), phases["Acquire|committed"], phase)
 		require.Equal(t, uint64(1), phases["SetArchived|rolled_back"], phase)
+	}
+
+	// A failed lock records only the phases that ran.
+	require.Equal(t, uint64(1), counts["none|rolled_back"])
+	for phase, want := range map[string]uint64{"pre_lock": 1, "lock_wait": 1, "callback": 0, "commit": 0} {
+		phases := histogramCounts(t, reg, "coderd_chatd_transition_phase_seconds", map[string]string{"phase": phase})
+		require.Equal(t, want, phases["none|rolled_back"], phase)
 	}
 }
 

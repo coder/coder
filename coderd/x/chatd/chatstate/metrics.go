@@ -41,8 +41,8 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 }
 
 // transitionPhases are the boundaries Update records for one transaction.
-// A zero time means the phase did not start (for example when BeginTx
-// failed), and its duration is not observed.
+// lockStart is zero when BeginTx failed and callbackEnd is zero when the
+// lock failed; phases after a zero boundary are not observed.
 type transitionPhases struct {
 	start       time.Time
 	lockStart   time.Time
@@ -68,14 +68,14 @@ func (m *Metrics) observe(transitions []Transition, err error, phases transition
 		outcome = "rolled_back"
 	}
 	m.duration.WithLabelValues(label, outcome).Observe(phases.end.Sub(phases.start).Seconds())
-	observePhase := func(phase string, from, to time.Time) {
-		if from.IsZero() || to.IsZero() {
-			return
-		}
-		m.phase.WithLabelValues(label, outcome, phase).Observe(to.Sub(from).Seconds())
+	if phases.lockStart.IsZero() {
+		return
 	}
-	observePhase("pre_lock", phases.start, phases.lockStart)
-	observePhase("lock_wait", phases.lockStart, phases.lockEnd)
-	observePhase("callback", phases.lockEnd, phases.callbackEnd)
-	observePhase("commit", phases.callbackEnd, phases.end)
+	m.phase.WithLabelValues(label, outcome, "pre_lock").Observe(phases.lockStart.Sub(phases.start).Seconds())
+	m.phase.WithLabelValues(label, outcome, "lock_wait").Observe(phases.lockEnd.Sub(phases.lockStart).Seconds())
+	if phases.callbackEnd.IsZero() {
+		return
+	}
+	m.phase.WithLabelValues(label, outcome, "callback").Observe(phases.callbackEnd.Sub(phases.lockEnd).Seconds())
+	m.phase.WithLabelValues(label, outcome, "commit").Observe(phases.end.Sub(phases.callbackEnd).Seconds())
 }

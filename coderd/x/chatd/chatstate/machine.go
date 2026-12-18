@@ -232,7 +232,6 @@ func (m *ChatMachine) Update(
 	)
 	err := m.store.InTx(func(store database.Store) error {
 		lockStart = time.Now()
-		defer func() { callbackEnd = time.Now() }()
 		locked, err := store.LockChatAndBumpSnapshotVersion(ctx, m.chatID)
 		lockEnd = time.Now()
 		if err != nil {
@@ -241,6 +240,8 @@ func (m *ChatMachine) Update(
 			}
 			return xerrors.Errorf("lock chat and bump snapshot: %w", err)
 		}
+		// Deferred after the lock so a failed lock records no callback phase.
+		defer func() { callbackEnd = time.Now() }()
 		queue, err := LoadQueueState(ctx, store, m.chatID)
 		if err != nil {
 			return xerrors.Errorf("load queue state: %w", err)
