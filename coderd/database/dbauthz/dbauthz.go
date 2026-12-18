@@ -4802,6 +4802,13 @@ func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context) (database.
 	return q.db.GetMCPServerProducerEventsHead(ctx)
 }
 
+func (q *querier) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.GetMCPServerProducerEventsPendingAge(ctx, eventType)
+}
+
 func (q *querier) GetMCPServerProducerEventsTruncated(ctx context.Context, arg database.GetMCPServerProducerEventsTruncatedParams) (bool, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
 		return false, err

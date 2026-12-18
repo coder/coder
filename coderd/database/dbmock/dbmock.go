@@ -5349,6 +5349,21 @@ func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsHead(ctx any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsHead", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsHead), ctx)
 }
 
+// GetMCPServerProducerEventsPendingAge mocks base method.
+func (m *MockStore) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsPendingAge", ctx, eventType)
+	ret0, _ := ret[0].(float64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerEventsPendingAge indicates an expected call of GetMCPServerProducerEventsPendingAge.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsPendingAge(ctx, eventType any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsPendingAge", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsPendingAge), ctx, eventType)
+}
+
 // GetMCPServerProducerEventsTruncated mocks base method.
 func (m *MockStore) GetMCPServerProducerEventsTruncated(ctx context.Context, arg database.GetMCPServerProducerEventsTruncatedParams) (bool, error) {
 	m.ctrl.T.Helper()
