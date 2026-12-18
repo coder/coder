@@ -126,6 +126,36 @@ func TestUpdate(t *testing.T) {
 		require.Equal(t, workspace.LatestBuild.ID, after.LatestBuild.ID)
 	})
 
+	t.Run("CurrentParameterValueAfterFailedStart", func(t *testing.T) {
+		t.Parallel()
+
+		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+		owner := coderdtest.CreateFirstUser(t, client)
+		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+		responses := mutableParamsResponse()
+		responses.ProvisionApplyMap = map[proto.WorkspaceTransition][]*proto.Response{
+			proto.WorkspaceTransition_START: echo.ApplyFailed,
+		}
+		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, responses)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+		workspace := coderdtest.CreateWorkspace(t, member, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+			cwr.RichParameterValues = []codersdk.WorkspaceBuildParameter{
+				{Name: mutableParameterName, Value: mutableParameterValue},
+			}
+		})
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+
+		// The failed build recorded the value, but it was never applied.
+		inv, root := clitest.New(t, "update", workspace.Name, "-y", "--parameter", mutableParameterName+"="+mutableParameterValue)
+		clitest.SetupConfig(t, member, root)
+		require.Error(t, inv.Run())
+
+		after := coderdtest.MustWorkspace(t, client, workspace.ID)
+		require.Greater(t, after.LatestBuild.BuildNumber, workspace.LatestBuild.BuildNumber)
+		require.Equal(t, codersdk.WorkspaceTransitionStart, after.LatestBuild.Transition)
+	})
+
 	t.Run("InvalidParameterLeavesWorkspaceRunning", func(t *testing.T) {
 		t.Parallel()
 
