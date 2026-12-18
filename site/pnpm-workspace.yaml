@@ -6,7 +6,7 @@ lockfileIncludeTarballUrl: true
 
 # Allow the viewport matrix canary from coder/pixel-storybook commit d4d8e3c.
 minimumReleaseAgeExclude:
-  - '@coder/pixel-storybook@0.4.0-canary.20261217.d4d8e3c'
+  - "@coder/pixel-storybook@0.4.0-canary.20261217.d4d8e3c"
 
 overrides:
   optionator: 0.9.3
