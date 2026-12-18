@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
-          REPS: "2"
+          REPS: "3"
         run: |
           matrix=$(jq -c --argjson reps "$REPS" '[.[] as $c | range(1; $reps + 1) | $c + {rep: .}]' .github/pixel-bench-grid.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"

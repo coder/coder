@@ -1,23 +1,27 @@
 [
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-16", "conc": 24 },
 	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-16", "conc": 32 },
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-16", "conc": 32, "browsers": 2 },
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-16", "conc": 48, "browsers": 4 },
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-16", "conc": 40 },
 
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 24 },
 	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 32 },
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 32, "browsers": 2 },
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 48, "browsers": 2 },
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 64, "browsers": 4 },
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 96, "browsers": 4 },
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 40 },
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 48 },
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-32", "conc": 64 },
 
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-64", "conc": 64, "browsers": 4 },
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-64", "conc": 128, "browsers": 4 },
-	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-64", "conc": 128, "browsers": 8 },
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-64", "conc": 32 },
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-64", "conc": 48 },
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-64", "conc": 64 },
+	{ "engine": "0.3", "runner": "depot-ubuntu-24.04-64", "conc": 96 },
 
+	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-16", "conc": 0 },
 	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-16", "conc": 16 },
-	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-16", "conc": 32, "browsers": 2 },
-	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-32", "conc": 16 },
+	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-16", "conc": 24 },
+	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-16", "conc": 32 },
+	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-32", "conc": 0 },
+	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-32", "conc": 24 },
 	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-32", "conc": 32 },
-	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-32", "conc": 64, "browsers": 4 },
-	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-64", "conc": 64, "browsers": 4 },
-	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-64", "conc": 128, "browsers": 8 }
+	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-32", "conc": 48 },
+	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-64", "conc": 0 },
+	{ "engine": "0.4", "runner": "depot-ubuntu-24.04-64", "conc": 64 }
 ]
