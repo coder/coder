@@ -6,7 +6,7 @@
 import { cn } from "cn";
 import dayjs from "dayjs";
 import { CalendarIcon, CheckIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { DateRange as DayPickerDateRange } from "react-day-picker";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Button, type ButtonProps } from "#/components/Button/Button";
@@ -150,6 +150,7 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 	const [selection, setSelection] = useState<DayPickerDateRange | undefined>();
 	const [timeFields, setTimeFields] =
 		useState<TimeFieldsState>(defaultTimeFields);
+	const quickPickRefs = useRef<(HTMLButtonElement | null)[]>([]);
 	const fromTimeId = useId();
 	const toTimeId = useId();
 	const errorId = useId();
@@ -203,16 +204,18 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 		if (!isNext && !isPrevious) {
 			return;
 		}
-		const radios = Array.from(
-			event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'),
-		);
+		const radios = quickPickRefs.current;
 		const current =
-			event.target instanceof HTMLElement ? radios.indexOf(event.target) : -1;
+			event.target instanceof HTMLButtonElement
+				? radios.indexOf(event.target)
+				: -1;
 		if (current === -1) {
 			return;
 		}
-		const offset = isNext ? 1 : radios.length - 1;
-		radios[(current + offset) % radios.length]?.focus();
+		// Removed presets leave trailing nulls in the ref array.
+		const count = quickPresets.length + 1;
+		const offset = isNext ? 1 : count - 1;
+		radios[(current + offset) % count]?.focus();
 		event.preventDefault();
 	};
 
@@ -344,6 +347,9 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 						{quickPresets.map((preset, index) => (
 							<QuickPickButton
 								key={preset.id}
+								ref={(button) => {
+									quickPickRefs.current[index] = button;
+								}}
 								label={preset.label}
 								selected={!customExpanded && preset.id === activePreset?.id}
 								tabIndex={index === selectedQuickPickIndex ? 0 : -1}
@@ -351,6 +357,9 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 							/>
 						))}
 						<QuickPickButton
+							ref={(button) => {
+								quickPickRefs.current[quickPresets.length] = button;
+							}}
 							label="Custom range"
 							selected={customExpanded}
 							tabIndex={selectedQuickPickIndex === quickPresets.length ? 0 : -1}
@@ -464,6 +473,7 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 };
 
 type QuickPickButtonProps = {
+	ref: React.Ref<HTMLButtonElement>;
 	label: string;
 	selected: boolean;
 	tabIndex: number;
@@ -471,12 +481,14 @@ type QuickPickButtonProps = {
 };
 
 const QuickPickButton: React.FC<QuickPickButtonProps> = ({
+	ref,
 	label,
 	selected,
 	tabIndex,
 	onClick,
 }) => (
 	<button
+		ref={ref}
 		type="button"
 		role="radio"
 		aria-checked={selected}

@@ -134,7 +134,7 @@ function useResizableDrag({
 	onVisualExpandedChange,
 	isSidebarCollapsed,
 	onToggleSidebarCollapsed,
-	getPanelMaxWidth,
+	panelRef,
 }: {
 	isExpanded: boolean;
 	width: number;
@@ -144,7 +144,7 @@ function useResizableDrag({
 	onVisualExpandedChange?: (visualExpanded: boolean | null) => void;
 	isSidebarCollapsed?: boolean;
 	onToggleSidebarCollapsed?: () => void;
-	getPanelMaxWidth: () => number;
+	panelRef: React.RefObject<HTMLDivElement | null>;
 }) {
 	const isDragging = useRef(false);
 	const activePointerId = useRef<number | null>(null);
@@ -172,8 +172,8 @@ function useResizableDrag({
 		setDragSnap(null);
 		sidebarCollapsedByDrag.current = false;
 		startX.current = e.clientX;
-		const panel = e.currentTarget.closest("[data-testid='agents-right-panel']");
-		startWidth.current = panel?.getBoundingClientRect().width ?? width;
+		startWidth.current =
+			panelRef.current?.getBoundingClientRect().width ?? width;
 		e.currentTarget.setPointerCapture(e.pointerId);
 	};
 
@@ -183,7 +183,7 @@ function useResizableDrag({
 		}
 		const delta = startX.current - e.clientX;
 		const raw = startWidth.current + delta;
-		const maxWidth = getPanelMaxWidth();
+		const maxWidth = getSideBySideMaxWidth(panelRef.current);
 
 		// Collapse/uncollapse the sidebar live when the pointer
 		// reaches the left edge of the viewport.
@@ -332,7 +332,7 @@ export const RightPanel = ({
 		onVisualExpandedChange,
 		isSidebarCollapsed,
 		onToggleSidebarCollapsed,
-		getPanelMaxWidth: () => getSideBySideMaxWidth(panelRef.current),
+		panelRef,
 	});
 
 	useEffect(() => {
@@ -397,7 +397,6 @@ export const RightPanel = ({
 	return (
 		<div
 			ref={panelRef}
-			data-testid="agents-right-panel"
 			style={{ "--panel-width": `${width}px` }}
 			className={cn(
 				visualExpanded

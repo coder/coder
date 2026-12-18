@@ -191,6 +191,7 @@ export function FilterCombobox({
 			? scopeMatchKey
 			: null
 		: flyoutCategoryKey;
+	const mainPanelRef = useRef<HTMLDivElement>(null);
 	const categoryRows = useRef(new Map<string, HTMLDivElement>());
 	const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const cancelHoverSwitch = () => {
@@ -239,9 +240,7 @@ export function FilterCombobox({
 				: categoryRows.current.get(panelCategoryKey);
 		// The main menu scrolls, so the row's position is measured within its
 		// visible area.
-		const scrollTop =
-			row?.closest<HTMLElement>('[data-slot="filter-main-panel"]')?.scrollTop ??
-			0;
+		const scrollTop = mainPanelRef.current?.scrollTop ?? 0;
 		setPanelOffset(row ? Math.max(0, row.offsetTop - scrollTop) : 0);
 	}, [panelCategoryKey]);
 	// The flyout follows cmdk's highlight, which pointer and keyboard both move.
@@ -368,6 +367,7 @@ export function FilterCombobox({
 		!typeaheadError;
 
 	const mainPanelProps = {
+		ref: mainPanelRef,
 		listedCategories,
 		categoryPlaceholderCount,
 		valueSuggestions,
@@ -819,6 +819,7 @@ const groupByCategoryLabel = <T extends { categoryLabel: string }>(
 };
 
 type MainPanelProps = Readonly<{
+	ref: React.Ref<HTMLDivElement>;
 	listedCategories: readonly FilterCategory[];
 	/** Nonzero while the category list is still unknown. */
 	categoryPlaceholderCount: number;
@@ -845,6 +846,7 @@ type MainPanelProps = Readonly<{
 }>;
 
 function MainPanel({
+	ref,
 	listedCategories,
 	categoryPlaceholderCount,
 	valueSuggestions,
@@ -862,7 +864,7 @@ function MainPanel({
 }: MainPanelProps) {
 	return (
 		<FilterComboboxList
-			data-slot="filter-main-panel"
+			ref={ref}
 			className={cn(
 				menuMaxHeightClassName,
 				"w-(--radix-popover-trigger-width) max-w-full shrink-0 rounded-md border bg-surface-primary p-2 shadow-md sm:w-64",
