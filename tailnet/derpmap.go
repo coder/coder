@@ -305,6 +305,9 @@ func compareDERPRegions(a *tailcfg.DERPRegion, b *tailcfg.DERPRegion) bool {
 		if aNode.STUNTestIP != bNode.STUNTestIP {
 			return false
 		}
+		if aNode.CanPort80 != bNode.CanPort80 {
+			return false
+		}
 	}
 
 	return true
