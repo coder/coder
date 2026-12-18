@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { ReadFilesTool } from "./ReadFilesTool";
 import { Tool } from "./Tool";
 import { ToolCall } from "./ToolCall";
 
@@ -146,6 +147,29 @@ export const OneLineRows: Story = {
 					}}
 					result={{ success: true }}
 					hookRewritten
+				/>
+				<ReadFilesTool
+					tools={[
+						{
+							id: "read-a",
+							name: "read_file",
+							status: "completed",
+							isError: false,
+							args: { path: "site/src/a.ts" },
+							result: { content: "export const a = 1;" },
+						},
+						{
+							id: "read-b",
+							name: "read_file",
+							status: "completed",
+							isError: false,
+							args: { path: "site/src/b.ts" },
+							result: { content: "export const b = 2;" },
+							hookRewritten: true,
+						},
+					]}
+					expanded={false}
+					onExpandedChange={fn()}
 				/>
 				<Tool
 					{...toolEnvironment}
