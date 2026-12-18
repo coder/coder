@@ -15644,6 +15644,47 @@ const docTemplate = `{
             }
         },
         "/api/v2/users/{user}/external-auth/{externalauth}": {
+            "get": {
+                "description": "Returns whether the user is linked to the external authentication provider and whether the link's token is still valid.\nFor a provider of the type ` + "`" + `github` + "`" + `, ` + "`" + `user` + "`" + ` is the provider account that the link uses, when the provider reports it.\nThe user must be you or a service account.\nUse it to check which provider account you connected for a service account.\nReturns an unauthenticated result instead of an error when the user has no link.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Get external auth for user",
+                "operationId": "get-external-auth-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "string",
+                        "description": "Git Provider ID",
+                        "name": "externalauth",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuth"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
             "delete": {
                 "description": "Deletes the user's link to the external authentication provider and, when the provider supports it, revokes the token at the provider.\nThe response reports whether the token was revoked.\nUse it to disconnect a provider for another user, such as a service account.",
                 "produces": [
@@ -29091,7 +29132,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "redirect": {
-                    "description": "Redirect is the dashboard path the callback redirects to, \"/\" by default.",
+                    "description": "The dashboard path that the callback redirects to. By default, the\ncallback redirects to the page that shows the user's link.",
                     "type": "string"
                 }
             }

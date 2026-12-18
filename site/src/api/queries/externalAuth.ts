@@ -17,6 +17,16 @@ export const externalAuthProvider = (providerId: string) => {
 	};
 };
 
+export const userExternalAuthProviderKey = (user: string, providerId: string) =>
+	["external-auth", providerId, "users", user] as const;
+
+export const userExternalAuthProvider = (user: string, providerId: string) => {
+	return {
+		queryKey: userExternalAuthProviderKey(user, providerId),
+		queryFn: () => API.getUserExternalAuthProvider(user, providerId),
+	};
+};
+
 export const externalAuthDevice = (providerId: string) => {
 	return {
 		queryFn: () => API.getExternalAuthDevice(providerId),
@@ -54,6 +64,21 @@ export const unlinkExternalAuths = (queryClient: QueryClient) => {
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
 				queryKey: ["external-auth"],
+			});
+		},
+	};
+};
+
+export const unlinkUserExternalAuth = (
+	queryClient: QueryClient,
+	user: string,
+	providerId: string,
+) => {
+	return {
+		mutationFn: () => API.unlinkUserExternalAuthProvider(user, providerId),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({
+				queryKey: userExternalAuthProviderKey(user, providerId),
 			});
 		},
 	};

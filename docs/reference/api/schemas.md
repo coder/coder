@@ -10910,9 +10910,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ### Properties
 
-| Name       | Type   | Required | Restrictions | Description                                                               |
-|------------|--------|----------|--------------|---------------------------------------------------------------------------|
-| `redirect` | string | false    |              | Redirect is the dashboard path the callback redirects to, "/" by default. |
+| Name       | Type   | Required | Restrictions | Description                                                                                                                   |
+|------------|--------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------|
+| `redirect` | string | false    |              | The dashboard path that the callback redirects to. By default, the callback redirects to the page that shows the user's link. |
 
 ## codersdk.ExternalAuthConnectResponse
 

@@ -1888,6 +1888,7 @@ func New(options *Options) *API {
 						r.Put("/gitsshkey", api.regenerateGitSSHKey)
 						r.Route("/external-auth/{externalauth}", func(r chi.Router) {
 							r.Use(httpmw.ExtractExternalAuthParam(options.ExternalAuthConfigs))
+							r.Get("/", api.userExternalAuth)
 							r.Post("/connect", api.postUserExternalAuthConnect)
 							r.Post("/device", api.postUserExternalAuthDevice)
 							r.Delete("/", api.deleteUserExternalAuth)

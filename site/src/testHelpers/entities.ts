@@ -5241,6 +5241,23 @@ export const MockGithubAuthLink: TypesGen.ExternalAuthLink = {
 	validate_error: "",
 };
 
+export const MockGithubExternalAuth: TypesGen.ExternalAuth = {
+	authenticated: true,
+	device: false,
+	display_name: "GitHub",
+	supports_revocation: true,
+	user: {
+		id: 1,
+		login: "ci-bot",
+		avatar_url: "",
+		profile_url: "",
+		name: "CI Bot",
+	},
+	app_installable: false,
+	installations: [],
+	app_install_url: "",
+};
+
 export const MockOAuth2ProviderApps: TypesGen.OAuth2ProviderApp[] = [
 	{
 		id: "1",

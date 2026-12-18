@@ -62,15 +62,30 @@ If the flow takes longer, send the request again.
 Before you open the URL, log in to the provider in that browser as the account that the service account must use.
 Otherwise, Coder might connect your own provider account to the service account.
 
+Coder saves the connection as soon as the provider approves it.
+Coder doesn't ask you to confirm the provider account first.
+After you connect, check which provider account the service account uses.
+
+Unless the request body set `redirect`, the browser flow ends on a page that says that the service account is connected.
+You can open that page later, also after a device flow, at `/external-auth/<PROVIDER ID>/users/<USERNAME>` on your deployment.
+`GET /api/v2/users/{user}/external-auth/{externalauth}` returns the same information.
+
+For a GitHub provider, the page names the connected GitHub account when GitHub reports it.
+The API response then has the account in `user.login`.
+The audit log entry for the connection has the account in the `provider_login` field of its `additional_fields`.
+To read that entry, send `GET /api/v2/audit` as a user with the Auditor or Owner role.
+For any other provider type, Coder can't name the account.
+If the page doesn't name the account, check at the provider which account authorized Coder.
+
 GitHub keeps at most 10 tokens for each combination of user, application, and scopes.
 If you connect one GitHub account to more than 10 service accounts, GitHub revokes an earlier token for each new connection.
 The service account that held the revoked token loses access until you connect it again.
 Refer to [Token expiration and revocation](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation#token-revoked-due-to-excess-of-tokens-for-an-oauth-app-with-the-same-scope) in the GitHub documentation.
 
-To remove the connection, send `DELETE /api/v2/users/{user}/external-auth/{externalauth}`.
+To remove the connection, select **Unlink** on the page that shows the connection or send `DELETE /api/v2/users/{user}/external-auth/{externalauth}`.
 
 For a GitHub provider, the default revoke URL ends in `/grant`.
-With that URL, this request revokes every token that GitHub issued to the application for the connected GitHub account.
+With that URL, removing the connection revokes every token that GitHub issued to the application for the connected GitHub account.
 Every other Coder user connected to the same GitHub account through this provider loses access until you connect that user again.
 Those users can include other service accounts and your own user.
 To revoke only the token of the connection that you remove, set the revoke URL of the provider to the GitHub endpoint that deletes one token:
@@ -80,5 +95,7 @@ CODER_EXTERNAL_AUTH_0_REVOKE_URL=https://api.github.com/applications/<CLIENT ID>
 ```
 
 Refer to [Delete an app token](https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-token) in the GitHub documentation.
+
+If the service account uses the wrong provider account, remove the connection, log in to the provider as the right account, and connect the service account again.
 
 To connect a Model Context Protocol (MCP) server for a service account, refer to [MCP server permissions](../../coder-agents/platform-controls/mcp-servers.md#permissions).
