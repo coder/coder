@@ -73,7 +73,7 @@ export const IconField: React.FC<IconFieldProps> = ({
 					{hasIcon && (
 						<span className="flex size-5 items-center justify-center">
 							<ExternalImage
-								alt={getBuiltinImageDescription(stringValue) ?? ""}
+								alt={getBuiltinImageDescription(stringValue)}
 								src={stringValue}
 								className="max-w-full object-contain"
 								onError={(event) => {
