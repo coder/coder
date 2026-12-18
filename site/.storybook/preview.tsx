@@ -124,7 +124,8 @@ const withQuery: Decorator = (Story, { parameters }) => {
 
 const withTheme: Decorator = function WithTheme(Story, context) {
 	const selectedTheme = DecoratorHelpers.pluckThemeFromContext(context);
-	const { themeOverride } = DecoratorHelpers.useThemeParameters() ?? {};
+	const themeOverride: string | undefined =
+		context.parameters.themes?.themeOverride;
 	const selected = themeOverride || selectedTheme || "dark";
 	const concreteName = isConcreteThemeName(selected) ? selected : "dark";
 	const htmlClassName = `${baseModeFor(concreteName)} ${concreteName}`;

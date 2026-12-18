@@ -25,8 +25,12 @@ const {
 } = composeStories(stories);
 
 const mockDialogApi = () => {
-	const getMembers = vi.spyOn(API, "getOrganizationPaginatedMembers");
-	const getGroups = vi.spyOn(API, "getGroupsByOrganization");
+	const getMembers = vi
+		.spyOn(API, "getOrganizationPaginatedMembers")
+		.mockRejectedValue(new Error("Legacy member discovery must not be called"));
+	const getGroups = vi
+		.spyOn(API, "getGroupsByOrganization")
+		.mockRejectedValue(new Error("Legacy group discovery must not be called"));
 	const getACL = vi
 		.spyOn(API.experimental, "getMCPServerConfigACL")
 		.mockResolvedValue(MockMCPServerConfigACL);

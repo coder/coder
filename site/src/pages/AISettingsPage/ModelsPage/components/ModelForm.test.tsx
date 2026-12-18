@@ -110,8 +110,8 @@ describe("ModelForm", () => {
 		const onCreateModel = vi.fn(async () => undefined);
 		render(<Add onCreateModel={onCreateModel} />);
 		const submit = screen.getByRole("button", { name: /add model/i });
+		expect(submit).toBeDisabled();
 		await user.click(submit);
-		expect(submit).not.toHaveFocus();
 		expect(onCreateModel).not.toHaveBeenCalled();
 
 		await user.type(screen.getByLabelText(/model identifier/i), "gpt-5");
