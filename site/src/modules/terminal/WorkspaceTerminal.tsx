@@ -48,6 +48,11 @@ type WorkspaceTerminalProps = {
 	containerName?: string;
 	containerUser?: string;
 	onStatusChange?: (status: ConnectionStatus) => void;
+	/**
+	 * Called when the session's process exits, just before the status changes
+	 * to `exited`. The exit code is undefined when the agent does not know it.
+	 */
+	onExit?: (exitCode: number | undefined) => void;
 	onError?: (error: Error) => void;
 	onContentReady?: () => void;
 	reconnectionToken: string;
@@ -69,6 +74,9 @@ type WorkspaceTerminalProps = {
 
 const DEFAULT_TERMINAL_FONT_FAMILY = "monospace";
 const ESCAPED_CARRIAGE_RETURN = "\x1b\r";
+// Matches workspacesdk.ReconnectingPTYExitedCloseCode. The close reason is the
+// decimal exit code, or empty when it is unknown.
+const PROCESS_EXITED_CLOSE_CODE = 4000;
 
 const encodeTerminalPayload = (payload: Record<string, number | string>) => {
 	return new TextEncoder().encode(JSON.stringify(payload));
@@ -85,6 +93,7 @@ export const WorkspaceTerminal = ({
 	containerName,
 	containerUser,
 	onStatusChange,
+	onExit,
 	onError,
 	onContentReady,
 	reconnectionToken,
@@ -111,6 +120,10 @@ export const WorkspaceTerminal = ({
 	});
 	const handleStatusChange = useEffectEvent((status: ConnectionStatus) => {
 		onStatusChange?.(status);
+	});
+	const handleExit = useEffectEvent((exitCode: number | undefined) => {
+		onExit?.(exitCode);
+		onStatusChange?.("exited");
 	});
 	const handleContentReady = useEffectEvent(() => {
 		onContentReady?.();
@@ -282,6 +295,12 @@ export const WorkspaceTerminal = ({
 		// There is no way to remove this handler, so we must attach it once and
 		// rely on a ref to send it to the current socket.
 		nextTerminal.attachCustomKeyEventHandler((event) => {
+			// Without a live session, let Tab move focus out of the terminal so
+			// keyboard users can reach the notice's buttons.
+			if (event.key === "Tab" && nextTerminal.options.disableStdin) {
+				return false;
+			}
+
 			// Make shift+enter send ^[^M (escaped carriage return). Applications
 			// typically take this to mean to insert a literal newline.
 			if (event.shiftKey && event.key === "Enter") {
@@ -520,11 +539,18 @@ export const WorkspaceTerminal = ({
 					terminal.options.disableStdin = true;
 					handleStatusChange("disconnected");
 				});
-				websocket.addEventListener(WebsocketEvent.close, () => {
+				websocket.addEventListener(WebsocketEvent.close, (ws, event) => {
 					if (disposed) {
 						return;
 					}
 					terminal.options.disableStdin = true;
+					if (event.code === PROCESS_EXITED_CLOSE_CODE) {
+						// Closing from the client side stops websocket-ts from retrying.
+						ws.close();
+						const exitCode = Number.parseInt(event.reason, 10);
+						handleExit(Number.isFinite(exitCode) ? exitCode : undefined);
+						return;
+					}
 					handleStatusChange("disconnected");
 				});
 				websocket.addEventListener(WebsocketEvent.message, (_, event) => {
