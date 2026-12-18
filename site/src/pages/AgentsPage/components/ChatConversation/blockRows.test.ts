@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MockChatAttachment } from "#/testHelpers/chatEntities";
-import { type BlockRow, prepareBlockRows } from "./blockRows";
+import { type BlockRow, createRowKeys, prepareBlockRows } from "./blockRows";
 import type { MergedTool, RenderBlock } from "./types";
 
 const mockExecuteTool: MergedTool = {
@@ -42,6 +42,81 @@ const mockFileKeyShapedTool: MergedTool = {
 	id: `file:${MockChatAttachment.file.file_id}`,
 };
 const mockThirdReadFileTool: MergedTool = { ...mockReadFileTool, id: "read-3" };
+const mockOccurrenceKeyShapedTool: MergedTool = {
+	...mockExecuteTool,
+	id: `1:${mockExecuteTool.id}`,
+};
+const mockSuffixKeyShapedTool: MergedTool = {
+	...mockExecuteTool,
+	id: `${mockExecuteTool.id}#1`,
+};
+const mockThirdExecuteTool: MergedTool = {
+	...mockExecuteTool,
+	id: "execute-3",
+};
+
+const mockThinkingBlock: RenderBlock = { type: "thinking", text: "plan" };
+const mockResponseBlock: RenderBlock = { type: "response", text: "found it" };
+const mockExecuteBlock: RenderBlock = { type: "tool", id: "execute-1" };
+const mockSecondExecuteBlock: RenderBlock = { type: "tool", id: "execute-2" };
+const mockThirdExecuteBlock: RenderBlock = { type: "tool", id: "execute-3" };
+const mockReadFileBlock: RenderBlock = { type: "tool", id: "read-1" };
+const mockSecondReadFileBlock: RenderBlock = { type: "tool", id: "read-2" };
+
+const mockStepSource = {
+	blocks: [mockThinkingBlock, mockExecuteBlock, mockThinkingBlock],
+	tools: [mockExecuteTool],
+	isStreaming: false,
+};
+const mockOlderSource = {
+	blocks: [mockThinkingBlock, mockThirdExecuteBlock, mockThinkingBlock],
+	tools: [mockThirdExecuteTool],
+	isStreaming: false,
+};
+const mockLiveSource = {
+	blocks: [
+		mockThinkingBlock,
+		mockSecondExecuteBlock,
+		mockThinkingBlock,
+		mockResponseBlock,
+	],
+	tools: [],
+	isStreaming: true,
+};
+const mockSplitBlocks: RenderBlock[] = [
+	mockThinkingBlock,
+	mockExecuteBlock,
+	mockResponseBlock,
+	MockChatAttachment.file,
+	mockThinkingBlock,
+	mockReadFileBlock,
+	mockSecondReadFileBlock,
+	mockThinkingBlock,
+	mockExecuteBlock,
+	mockSecondExecuteBlock,
+	mockThinkingBlock,
+];
+const mockSplitTools: MergedTool[] = [
+	mockExecuteTool,
+	mockSecondExecuteTool,
+	mockReadFileTool,
+	mockSecondReadFileTool,
+];
+
+const keysOf = (
+	slices: {
+		blocks: RenderBlock[];
+		tools: MergedTool[];
+		isStreaming: boolean;
+	}[],
+) => {
+	const keys = createRowKeys();
+	return slices.flatMap(({ blocks, tools, isStreaming }) =>
+		prepareBlockRows(blocks, tools, { isStreaming }, keys).map(
+			(row) => row.key,
+		),
+	);
+};
 
 describe("prepareBlockRows", () => {
 	it("renders reads as groups, a placeholder for an unresolved tool, no rows for sources, and block-less tools last", () => {
@@ -115,7 +190,7 @@ describe("prepareBlockRows", () => {
 		expect(keyOf(MockChatAttachment.file)).not.toBe(keyOf(mockReportFile));
 	});
 
-	it("keeps a call ID shaped like another row's key unique", () => {
+	it("keeps reused call IDs and call IDs shaped like another row's key unique", () => {
 		const keys = prepareBlockRows(
 			[
 				{ type: "thinking", text: "plan" },
@@ -123,8 +198,18 @@ describe("prepareBlockRows", () => {
 				mockInlineFile,
 				{ type: "tool", id: mockFileKeyShapedTool.id },
 				MockChatAttachment.file,
+				{ type: "tool", id: mockExecuteTool.id },
+				{ type: "tool", id: mockExecuteTool.id },
+				{ type: "tool", id: mockOccurrenceKeyShapedTool.id },
+				{ type: "tool", id: mockSuffixKeyShapedTool.id },
 			],
-			[mockOrdinalKeyShapedTool, mockFileKeyShapedTool],
+			[
+				mockOrdinalKeyShapedTool,
+				mockFileKeyShapedTool,
+				mockExecuteTool,
+				mockOccurrenceKeyShapedTool,
+				mockSuffixKeyShapedTool,
+			],
 			{ isStreaming: false },
 		).map((row) => row.key);
 
@@ -217,4 +302,58 @@ describe("prepareBlockRows", () => {
 			expect(new Set(afterKeys).size).toBe(afterKeys.length);
 		},
 	);
+});
+
+describe("prepareBlockRows with shared keys", () => {
+	it("distinguishes repeated files while streaming only the live slice", () => {
+		const blocks = [MockChatAttachment.file, mockThinkingBlock];
+		const keys = createRowKeys();
+		const settled = prepareBlockRows(blocks, [], { isStreaming: false }, keys);
+		const live = prepareBlockRows(blocks, [], { isStreaming: true }, keys);
+
+		expect(settled[0].key).not.toBe(live[0].key);
+		expect(settled[1]).toMatchObject({ type: "thinking", isStreaming: false });
+		expect(live[1]).toMatchObject({ type: "thinking", isStreaming: true });
+	});
+
+	it("keeps every key of later sources when an older source is prepended, except rows before the first tool block", () => {
+		const before = keysOf([mockStepSource, mockLiveSource]);
+		const after = keysOf([mockOlderSource, mockStepSource, mockLiveSource]);
+		const later = after.slice(after.length - before.length);
+		const leading = mockStepSource.blocks.indexOf(mockExecuteBlock);
+
+		expect(later.slice(leading)).toEqual(before.slice(leading));
+		expect(later.slice(0, leading)).not.toEqual(before.slice(0, leading));
+	});
+
+	it.each([0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11])(
+		"keeps every key when the blocks split into two sources before block %i",
+		(index) => {
+			const sourceOf = (blocks: RenderBlock[]) => ({
+				blocks,
+				tools: mockSplitTools.filter((tool) =>
+					blocks.some((block) => block.type === "tool" && block.id === tool.id),
+				),
+				isStreaming: false,
+			});
+
+			expect(
+				keysOf([
+					sourceOf(mockSplitBlocks.slice(0, index)),
+					sourceOf(mockSplitBlocks.slice(index)),
+				]),
+			).toEqual(keysOf([sourceOf(mockSplitBlocks)]));
+		},
+	);
+
+	it("keeps later keys when a source gains a block-less tool", () => {
+		const withBlocklessTool = {
+			...mockStepSource,
+			tools: [...mockStepSource.tools, mockBlocklessTool],
+		};
+
+		expect(keysOf([withBlocklessTool, mockLiveSource]).slice(-4)).toEqual(
+			keysOf([mockStepSource, mockLiveSource]).slice(-4),
+		);
+	});
 });
