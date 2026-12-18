@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/modelcaps"
 )
 
@@ -48,7 +49,16 @@ func TestBuildCapabilities(t *testing.T) {
 				},
 				"gpt-no-options": {"reasoning": true},
 				"gpt-plain": {"reasoning": false, "reasoning_options": null},
-				"gpt-not-described": {"name": "GPT Not Described"}
+				"gpt-not-described": {"name": "GPT Not Described"},
+				"gpt-vision": {
+					"reasoning": false,
+					"modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}
+				},
+				"gpt-draws": {
+					"reasoning": false,
+					"modalities": {"input": ["text"], "output": ["text", "image"]}
+				},
+				"gpt-no-input-listed": {"reasoning": false, "modalities": {"output": ["text"]}}
 			}
 		},
 		"google": {
@@ -96,6 +106,9 @@ func TestBuildCapabilities(t *testing.T) {
 			"gpt-unknown-option":    {Reasoning: true, ReasoningEfforts: []string{"low"}},
 			"gpt-no-options":        {Reasoning: true},
 			"gpt-plain":             {},
+			"gpt-vision":            {ImageInput: ptr.Ref(true)},
+			"gpt-draws":             {ImageInput: ptr.Ref(false)},
+			"gpt-no-input-listed":   {},
 		},
 		database.AIProviderTypeGoogle: {
 			"gemini-budget":            {Reasoning: true, ThinkingBudget: &modelcaps.TokenRange{Min: 128, Max: 32768}},
@@ -137,6 +150,24 @@ func TestBuildCapabilitiesErrors(t *testing.T) {
 				"gpt-plain": {"reasoning": false}
 			}}}`,
 			errContains: "no model lists a reasoning effort",
+		},
+		{
+			name: "NoModelListsItsInput",
+			upstream: `{"openai": {"models": {
+				"gpt-x": {"reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low"]}]}
+			}}}`,
+			errContains: "no model takes images as input",
+		},
+		{
+			name: "NoModelListsImageAsInput",
+			upstream: `{"openai": {"models": {
+				"gpt-x": {
+					"reasoning": true,
+					"reasoning_options": [{"type": "effort", "values": ["low"]}],
+					"modalities": {"input": ["text", "vision"]}
+				}
+			}}}`,
+			errContains: "no model takes images as input",
 		},
 	}
 	for _, tt := range tests {

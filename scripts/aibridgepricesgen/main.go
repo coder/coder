@@ -42,6 +42,13 @@ type upstreamModel struct {
 	// Reasoning is nil when upstream does not say whether the model reasons.
 	Reasoning        *bool                     `json:"reasoning"`
 	ReasoningOptions []upstreamReasoningOption `json:"reasoning_options"`
+	Modalities       upstreamModalities        `json:"modalities"`
+}
+
+type upstreamModalities struct {
+	// Input is empty when upstream does not say what the model takes as
+	// input.
+	Input []string `json:"input"`
 }
 
 // Pointer fields in upstreamLimit and upstreamCost distinguish "key absent"

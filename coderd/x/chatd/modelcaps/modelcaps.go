@@ -28,6 +28,9 @@ type Capabilities struct {
 	// ThinkingBudget is set when the model takes a thinking token budget and
 	// no level name. Its Min is 0 when the model can turn thinking off.
 	ThinkingBudget *TokenRange `json:"thinking_budget,omitempty"`
+	// ImageInput reports whether the model takes images as input. It is nil
+	// when the data does not say.
+	ImageInput *bool `json:"image_input,omitempty"`
 }
 
 // TokenRange is a range of token counts. Max is 0 when the data gives no
