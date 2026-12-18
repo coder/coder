@@ -13,6 +13,7 @@ import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { toast } from "#/components/Toaster/toast";
 import { useTime } from "#/hooks/useTime";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { pageTitle } from "#/utils/page";
 import { AgentPageHeader } from "../components/AgentPageHeader";
 import { useDialogFocusReturn } from "../components/useDialogFocusReturn";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
@@ -82,6 +83,7 @@ const AgentAutomationsPage: React.FC = () => {
 
 	return (
 		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
+			<title>{pageTitle("Automations", "Agents")}</title>
 			<AgentPageHeader
 				mobileBack={{
 					to: { pathname: "/agents", search },

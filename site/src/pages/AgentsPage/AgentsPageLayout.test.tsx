@@ -202,8 +202,10 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 	await waitFor(() =>
 		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
 	);
+	expect(document.title).toBe("Automations - Agents - Coder");
 	await user.click(await screen.findByRole("link", { name: "Back" }));
 	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
+	expect(document.title).toBe("Agents - Coder");
 	expect(router.state.location.search).toBe("?archived=archived");
 });
 

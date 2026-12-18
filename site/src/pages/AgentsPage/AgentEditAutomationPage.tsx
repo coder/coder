@@ -51,7 +51,7 @@ const AutomationEditor: React.FC<AutomationEditorProps> = ({
 }) => {
 	const query = useQuery(chatAutomation(organizationId, automationId));
 	return (
-		<AutomationPageLayout title={query.data?.name ?? "Automations"}>
+		<AutomationPageLayout title={query.data?.name ?? "Edit automation"}>
 			{query.isLoading && (
 				<div role="status" className="flex items-center gap-2">
 					<Spinner loading /> Loading automation…

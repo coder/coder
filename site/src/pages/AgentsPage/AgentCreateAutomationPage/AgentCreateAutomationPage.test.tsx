@@ -718,6 +718,7 @@ it("opens the created automation and disables it", async () => {
 	);
 	const { queryClient, router } = renderPage();
 	await fillDetails(user);
+	expect(document.title).toBe("Create automation - Agents - Coder");
 	await chooseModel(user);
 	await submit(user);
 	const toggle = await screen.findByRole("switch", { name: "Enable" });
@@ -742,6 +743,7 @@ it("opens the created automation and disables it", async () => {
 			automation.name,
 		),
 	);
+	expect(document.title).toBe("Renamed elsewhere - Agents - Coder");
 	expect(toggle).not.toBeChecked();
 	await user.click(screen.getByRole("link", { name: "Back to automations" }));
 	const dialog = await screen.findByRole("dialog", {
