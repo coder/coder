@@ -85,7 +85,7 @@ Before creating templates, we must deploy at least one provisioner as the built-
    ```sh
    export CODER_URL=https://<your-coder-url>
    export CODER_PROVISIONER_DAEMON_KEY=<key>
-   coder provisionerd start --org <org-name>
+   coder provisioner start --org <org-name>
    ```
 
 ### 3. Create a template

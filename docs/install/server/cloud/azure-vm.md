@@ -95,7 +95,7 @@ You can now access Coder on your local machine with the relevant `***.try.coder.
 
 ## Create and upload your first template
 
-First, run `coder template init` to create your first template.
+First, run `coder templates init` to create your first template.
 You’ll be given a list of possible templates to use.
 This tutorial will show you how to set up your Coder instance to create a Linux based machine on Azure.
 

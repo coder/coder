@@ -308,7 +308,7 @@ Edit `main.tf` and update the following fields of the Kubernetes pod resource:
 Finally, create the template:
 
 ```sh
-coder template push kubernetes -d .
+coder templates push kubernetes -d .
 ```
 
 This template should be ready to use straight away.

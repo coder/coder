@@ -1,6 +1,7 @@
 // Command docsclicheck fails when the docs use a coder command, subcommand,
-// or flag that the CLI doesn't have, so a PR that renames or removes one
-// also has to fix the docs.
+// or flag that the CLI doesn't have, a deprecated one, or an alias in place
+// of the name that the docs use. A PR that renames, deprecates, or removes
+// one then has to fix the docs too.
 package main
 
 import (
@@ -32,7 +33,7 @@ func main() {
 	if err != nil {
 		flog.Fatalf("build the command tree: %v", err)
 	}
-	tree := newTree(cmd)
+	tree := newTree(cmd, defaultOverrides)
 
 	var problems []problem
 	err = filepath.WalkDir(*docsDir, func(path string, d fs.DirEntry, err error) error {
@@ -67,11 +68,15 @@ func main() {
 	}
 
 	for _, p := range problems {
-		_, _ = fmt.Fprintf(os.Stderr, "%s:%d: %s: %s\n", p.file, p.line, p.msg, p.text)
+		text := p.text
+		if len(text) > 120 {
+			text = text[:117] + "..."
+		}
+		_, _ = fmt.Fprintf(os.Stderr, "%s:%d: %s: %s\n", p.file, p.line, p.msg, text)
 	}
 	if len(problems) > 0 {
-		_, _ = fmt.Fprintf(os.Stderr, "\n%d coder command(s) in the docs don't match the CLI. Fix the docs, or add %q to the line of an intentional mention, such as a removed command in an upgrade guide.\n", len(problems), ignoreMarker)
+		_, _ = fmt.Fprintf(os.Stderr, "\n%d problem(s) with coder commands in the docs. Fix the docs, or add %q to the line of an intentional mention, such as a removed or deprecated command in an upgrade guide.\n", len(problems), ignoreMarker)
 		os.Exit(1)
 	}
-	_, _ = fmt.Fprintln(os.Stdout, "docsclicheck: every coder command in the docs matches the CLI")
+	_, _ = fmt.Fprintln(os.Stdout, "docsclicheck: every coder command in the docs matches the CLI and uses its current name")
 }

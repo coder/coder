@@ -28,38 +28,86 @@ type problem struct {
 	text string
 }
 
+// overrides are choices about command names that the CLI itself doesn't
+// record.
+type overrides struct {
+	// preferred maps a command's canonical path to the name that the docs
+	// use when they prefer one of its aliases. Every other command is
+	// written by its canonical name. Pick by meaning first, then length.
+	preferred map[string]string
+	// deprecated maps a command's canonical path to what to use instead,
+	// for commands that are deprecated but don't set Deprecated.
+	deprecated map[string]string
+}
+
+// defaultOverrides are the overrides for the coder CLI.
+var defaultOverrides = overrides{
+	preferred: map[string]string{
+		// "ls" is canonical here, but every other list command is "list".
+		"coder workspace-proxy ls": "list",
+	},
+	deprecated: map[string]string{
+		// Hidden and kept only for backward compatibility
+		// (enterprise/cli/provisionerdaemons.go).
+		"coder provisionerd": "use 'coder provisioner' instead",
+	},
+}
+
 // node is one command in the CLI tree, with its subcommands by name and alias.
 type node struct {
-	name      string
-	parent    *node
-	children  map[string]*node
-	flags     map[string]bool
+	// name is the name that the docs should use: the canonical name, or the
+	// preferred alias.
+	name       string
+	parent     *node
+	children   map[string]*node
+	deprecated string
+	// flags maps each long flag to what to use instead, or "" when the flag
+	// isn't deprecated.
+	flags     map[string]string
 	takesArgs bool
 }
 
-func newTree(c *serpent.Command) *node {
-	n := buildNode(c, nil)
+func newTree(c *serpent.Command, o overrides) *node {
+	n := buildNode(c, nil, "", o)
 	for _, e := range entrypoints {
-		n.children[e] = &node{name: e, parent: n, children: map[string]*node{}, flags: map[string]bool{}, takesArgs: true}
+		n.children[e] = &node{name: e, parent: n, children: map[string]*node{}, flags: map[string]string{}, takesArgs: true}
 	}
 	return n
 }
 
-func buildNode(c *serpent.Command, parent *node) *node {
+func buildNode(c *serpent.Command, parent *node, parentPath string, o overrides) *node {
+	canonical := strings.TrimSpace(parentPath + " " + c.Name())
 	n := &node{
-		name:      c.Name(),
-		parent:    parent,
-		children:  map[string]*node{},
-		flags:     map[string]bool{"--help": true},
-		takesArgs: takesArgs(c.Use),
+		name:       c.Name(),
+		parent:     parent,
+		children:   map[string]*node{},
+		deprecated: c.Deprecated,
+		flags:      map[string]string{"--help": ""},
+		takesArgs:  takesArgs(c.Use),
 	}
-	for _, o := range c.Options {
-		if o.Flag != "" {
-			n.flags["--"+o.Flag] = true
+	if p, ok := o.preferred[canonical]; ok {
+		n.name = p
+	}
+	if d, ok := o.deprecated[canonical]; ok && n.deprecated == "" {
+		n.deprecated = d
+	}
+	for _, opt := range c.Options {
+		if opt.Flag == "" {
+			continue
+		}
+		var instead []string
+		for _, u := range opt.UseInstead {
+			if u.Flag != "" {
+				instead = append(instead, "--"+u.Flag)
+			}
+		}
+		n.flags["--"+opt.Flag] = ""
+		if len(instead) > 0 {
+			n.flags["--"+opt.Flag] = "use " + strings.Join(instead, " or ") + " instead"
 		}
 	}
 	for _, child := range c.Children {
-		cn := buildNode(child, n)
+		cn := buildNode(child, n, canonical, o)
 		n.children[child.Name()] = cn
 		for _, a := range child.Aliases {
 			n.children[a] = cn
@@ -68,14 +116,15 @@ func buildNode(c *serpent.Command, parent *node) *node {
 	return n
 }
 
-// hasFlag reports whether the command or one of its parents defines the flag.
-func (n *node) hasFlag(f string) bool {
+// flag looks up a long flag on the command and its parents. It returns
+// whether the flag exists and what to use instead when it's deprecated.
+func (n *node) flag(f string) (ok bool, instead string) {
 	for m := n; m != nil; m = m.parent {
-		if m.flags[f] {
-			return true
+		if instead, ok := m.flags[f]; ok {
+			return true, instead
 		}
 	}
-	return false
+	return false, ""
 }
 
 func (n *node) path() string {
@@ -87,7 +136,7 @@ func (n *node) path() string {
 
 var (
 	inlineRe  = regexp.MustCompile("`(coder [^`]+)`")
-	shellCmd  = regexp.MustCompile(`^\s*(?:sudo\s+)?(coder\s.*)$`)
+	shellCmd  = regexp.MustCompile(`^\s*(?:\$\s+)?(?:sudo\s+)?(coder\s.*)$`)
 	promptCmd = regexp.MustCompile(`^\s*\$\s+(?:sudo\s+)?(coder\s.*)$`)
 	wordRe    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	flagRe    = regexp.MustCompile(`^--[a-z0-9][a-z0-9-]*$`)
@@ -106,6 +155,7 @@ func checkMarkdown(tree *node, text string) []problem {
 		fenceLang string
 		off       bool
 		cont      *node
+		seen      = map[string]bool{}
 	)
 	for i, line := range strings.Split(text, "\n") {
 		lineNo := i + 1
@@ -128,7 +178,10 @@ func checkMarkdown(tree *node, text string) []problem {
 			continue
 		}
 		add := func(msg string) {
-			problems = append(problems, problem{line: lineNo, msg: msg, text: trimmed})
+			if key := fmt.Sprint(lineNo, msg); !seen[key] {
+				seen[key] = true
+				problems = append(problems, problem{line: lineNo, msg: msg, text: trimmed})
+			}
 		}
 		if !inFence {
 			for _, m := range inlineRe.FindAllStringSubmatch(line, -1) {
@@ -181,30 +234,40 @@ func cutCommand(s string) string {
 }
 
 // checkCommand resolves a command line that starts with "coder " and returns
-// the command it names and any problems with its subcommands or flags.
+// the command it names and any problems with its subcommands or flags:
+// names that don't exist, deprecated names, and aliases in place of the
+// name that the docs use.
 func checkCommand(tree *node, s string) (*node, []string) {
 	tokens := strings.Fields(cutCommand(s))
 	if len(tokens) < 2 {
 		return nil, nil
 	}
+	var msgs []string
 	n := tree
 	rest := tokens[1:]
 	for len(rest) > 0 && wordRe.MatchString(rest[0]) {
 		child, ok := n.children[rest[0]]
 		if !ok {
 			if n == tree || (len(n.children) > 0 && !n.takesArgs) {
-				return nil, []string{fmt.Sprintf("%q has no subcommand %q", n.path(), rest[0])}
+				return nil, append(msgs, fmt.Sprintf("%q has no subcommand %q", n.path(), rest[0]))
 			}
 			break
+		}
+		if rest[0] != child.name {
+			msgs = append(msgs, fmt.Sprintf("use %q, not %q", child.path(), n.path()+" "+rest[0]))
+		}
+		if child.deprecated != "" {
+			msgs = append(msgs, fmt.Sprintf("%q is deprecated: %s", child.path(), child.deprecated))
 		}
 		n = child
 		rest = rest[1:]
 	}
-	return n, checkFlags(n, rest)
+	return n, append(msgs, checkFlags(n, rest)...)
 }
 
-// checkFlags reports long flags that the command and its parents don't define.
-// It stops at "--", after which arguments belong to another program.
+// checkFlags reports long flags that the command and its parents don't define,
+// and deprecated flags. It stops at "--", after which arguments belong to
+// another program.
 func checkFlags(n *node, tokens []string) []string {
 	var msgs []string
 	for _, t := range tokens {
@@ -212,8 +275,15 @@ func checkFlags(n *node, tokens []string) []string {
 			break
 		}
 		name, _, _ := strings.Cut(t, "=")
-		if flagRe.MatchString(name) && !n.hasFlag(name) {
+		if !flagRe.MatchString(name) {
+			continue
+		}
+		ok, instead := n.flag(name)
+		switch {
+		case !ok:
 			msgs = append(msgs, fmt.Sprintf("%q has no flag %s", n.path(), name))
+		case instead != "":
+			msgs = append(msgs, fmt.Sprintf("%q flag %s is deprecated: %s", n.path(), name, instead))
 		}
 	}
 	return msgs

@@ -32,7 +32,7 @@ You can create template files through the Coder dashboard, CLI, or you can choos
 1. Use the `template init` command to initialize your choice of image:
 
    ```sh
-   coder template init --id kubernetes-devcontainer
+   coder templates init --id kubernetes-devcontainer
    ```
 
    A list of available templates is shown in the [templates_init](../../../../reference/cli/templates/index.md) reference.

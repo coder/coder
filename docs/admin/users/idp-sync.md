@@ -245,7 +245,7 @@ Below is an example that uses the `roles` claim and maps `coder-admins` from the
 
 > [!NOTE]
 > Be sure to use the `name` field for each role, not the display name.
-> Use `coder organization roles show --org=<your-org>` to see roles for your organization.
+> Use `coder organizations roles show --org=<your-org>` to see roles for your organization.
 
 To set these role sync settings, use the following command:
 
