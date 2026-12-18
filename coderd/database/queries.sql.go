@@ -23821,6 +23821,101 @@ func (q *sqlQuerier) GetMCPServerProducerEventsTruncated(ctx context.Context, ar
 	return truncated, err
 }
 
+const getMCPServerProducerWorkspaceEventsAfter = `-- name: GetMCPServerProducerWorkspaceEventsAfter :many
+SELECT
+    e.id,
+    e.xid,
+    e.event_type,
+    e.resource_id,
+    e.data,
+    e.created_at
+FROM (
+    SELECT id, xid, event_type, resource_id, data, created_at
+    FROM mcp_server_producer_events
+    WHERE
+        event_type = $1
+        AND (xid, id) > ($2::bigint, $3::bigint)
+        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND created_at >= $4::timestamptz
+        AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $5::uuid)
+        AND data @> $6::jsonb
+) AS e
+JOIN workspaces_expanded AS workspaces ON workspaces.id = e.resource_id
+WHERE
+    true
+    -- Authorize Filter clause will be injected below in
+    -- GetAuthorizedMCPServerProducerWorkspaceEventsAfter.
+    -- @authorize_filter
+ORDER BY
+    e.xid, e.id
+LIMIT
+    $7::int
+`
+
+type GetMCPServerProducerWorkspaceEventsAfterParams struct {
+	EventType    string          `db:"event_type" json:"event_type"`
+	AfterXid     int64           `db:"after_xid" json:"after_xid"`
+	AfterID      int64           `db:"after_id" json:"after_id"`
+	CreatedAfter time.Time       `db:"created_after" json:"created_after"`
+	ResourceID   uuid.UUID       `db:"resource_id" json:"resource_id"`
+	DataMatch    json.RawMessage `db:"data_match" json:"data_match"`
+	LimitCount   int32           `db:"limit_count" json:"limit_count"`
+}
+
+type GetMCPServerProducerWorkspaceEventsAfterRow struct {
+	ID         int64           `db:"id" json:"id"`
+	Xid        int64           `db:"xid" json:"xid"`
+	EventType  string          `db:"event_type" json:"event_type"`
+	ResourceID uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data       json.RawMessage `db:"data" json:"data"`
+	CreatedAt  time.Time       `db:"created_at" json:"created_at"`
+}
+
+// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
+// read, after the optional filters: resource_id (the nil UUID matches every
+// workspace) and data_match, a JSON object that the payload must contain.
+// dbauthz injects the workspace read filter. A deleted workspace is still
+// readable, so the build that deleted it is still delivered. The subquery
+// leaves out the outbox owner_id and organization_id columns, because the
+// injected filter names owner_id without a table.
+func (q *sqlQuerier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPServerProducerWorkspaceEventsAfter,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.ResourceID,
+		arg.DataMatch,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPServerProducerWorkspaceEventsAfterRow
+	for rows.Next() {
+		var i GetMCPServerProducerWorkspaceEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertMCPServerProducerEvent = `-- name: InsertMCPServerProducerEvent :exec
 INSERT INTO mcp_server_producer_events (
     event_type,

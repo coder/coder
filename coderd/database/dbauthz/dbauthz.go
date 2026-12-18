@@ -4792,6 +4792,16 @@ func (q *querier) GetMCPServerProducerEventsTruncated(ctx context.Context, arg d
 	return q.db.GetMCPServerProducerEventsTruncated(ctx, arg)
 }
 
+// GetMCPServerProducerWorkspaceEventsAfter returns only the events whose
+// workspace the caller can read, with the workspace read filter in SQL.
+func (q *querier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceWorkspace.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx, arg, prep)
+}
+
 func (q *querier) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
 	return fetchWithAction(q.log, q.auth, policy.ActionReadPersonal, q.db.GetMCPServerUserToken)(ctx, arg)
 }
@@ -10707,4 +10717,8 @@ func (q *querier) GetAuthorizedMCPServerConfigs(ctx context.Context, organizatio
 
 func (q *querier) GetAuthorizedOrganizationSkillMetadata(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ListOrganizationSkillMetadataByOrganizationIDRow, error) {
 	return q.db.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
+}
+
+func (q *querier) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	return q.GetMCPServerProducerWorkspaceEventsAfter(ctx, arg)
 }

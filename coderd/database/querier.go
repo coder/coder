@@ -839,6 +839,14 @@ type sqlcQuerier interface {
 	// client that it missed events. Rows are close to creation order in (xid, id)
 	// order, so checking only the first row keeps the check to one index read.
 	GetMCPServerProducerEventsTruncated(ctx context.Context, arg GetMCPServerProducerEventsTruncatedParams) (bool, error)
+	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
+	// read, after the optional filters: resource_id (the nil UUID matches every
+	// workspace) and data_match, a JSON object that the payload must contain.
+	// dbauthz injects the workspace read filter. A deleted workspace is still
+	// readable, so the build that deleted it is still delivered. The subquery
+	// leaves out the outbox owner_id and organization_id columns, because the
+	// injected filter names owner_id without a table.
+	GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error)
 	GetMCPServerUserToken(ctx context.Context, arg GetMCPServerUserTokenParams) (MCPServerUserToken, error)
 	GetMCPServerUserTokenByID(ctx context.Context, id uuid.UUID) (MCPServerUserToken, error)
 	GetMCPServerUserTokensByUserID(ctx context.Context, userID uuid.UUID) ([]MCPServerUserToken, error)
