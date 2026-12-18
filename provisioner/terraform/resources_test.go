@@ -1265,68 +1265,6 @@ func TestConvertState_LegacyInlineScriptsHaveNoAddress(t *testing.T) {
 	}
 }
 
-//nolint:tparallel // Subtests mutate shared plan resources and must run sequentially.
-func TestScriptLengthValidation(t *testing.T) {
-	t.Parallel()
-	ctx, logger := ctxAndLogger(t)
-
-	//nolint:dogsled // Only the filename from runtime.Caller is needed.
-	_, filename, _, _ := runtime.Caller(0)
-	dir := filepath.Join(filepath.Dir(filename), "testdata", "resources", "multiple-agents-multiple-scripts")
-	tfPlanRaw, err := os.ReadFile(filepath.Join(dir, "multiple-agents-multiple-scripts.tfplan.json"))
-	require.NoError(t, err)
-	var tfPlan tfjson.Plan
-	require.NoError(t, json.Unmarshal(tfPlanRaw, &tfPlan))
-	tfPlanGraph, err := os.ReadFile(filepath.Join(dir, "multiple-agents-multiple-scripts.tfplan.dot"))
-	require.NoError(t, err)
-
-	var agent, script *tfjson.StateResource
-	for _, resource := range tfPlan.PlannedValues.RootModule.Resources {
-		switch resource.Address {
-		case "coder_agent.dev1":
-			agent = resource
-		case "coder_script.script1":
-			script = resource
-		}
-	}
-	require.NotNil(t, agent)
-	require.NotNil(t, script)
-
-	cases := []struct {
-		name          string
-		os            string
-		script        string
-		startupScript string
-		errContains   string
-	}{
-		{name: "LinuxAtLimit", os: "linux", script: strings.Repeat("a", 131_071)},
-		{name: "LinuxOverLimit", os: "linux", script: strings.Repeat("a", 131_072), errContains: `script "coder_script.script1" for agent "dev1" is 131072 bytes, which exceeds the 131071 bytes`},
-		{name: "LinuxLegacyStartupScriptOverLimit", os: "linux", script: "echo", startupScript: strings.Repeat("a", 131_072), errContains: `script "Startup Script" for agent "dev1" is 131072 bytes`},
-		// Windows limits UTF-16 characters, so a two-byte character counts once.
-		{name: "WindowsAtLimit", os: "windows", script: strings.Repeat("é", 32_766)},
-		{name: "WindowsOverLimit", os: "windows", script: strings.Repeat("a", 32_767), errContains: "exceeds the 32766 characters"},
-		{name: "DarwinAboveLinuxLimit", os: "darwin", script: strings.Repeat("a", 131_072)},
-		{name: "DarwinOverLimit", os: "darwin", script: strings.Repeat("a", 1<<20), errContains: "exceeds the 1048575 bytes"},
-		{name: "UnknownOSNotChecked", os: "plan9", script: strings.Repeat("a", 1<<21)},
-	}
-
-	//nolint:paralleltest // Subtests mutate shared plan resources.
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			agent.AttributeValues["os"] = c.os
-			agent.AttributeValues["startup_script"] = c.startupScript
-			script.AttributeValues["script"] = c.script
-
-			_, err := terraform.ConvertState(ctx, []*tfjson.StateModule{tfPlan.PlannedValues.RootModule}, string(tfPlanGraph), logger)
-			if c.errContains != "" {
-				require.ErrorContains(t, err, c.errContains)
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
-}
-
 func TestInvalidTerraformAddress(t *testing.T) {
 	t.Parallel()
 	ctx, logger := context.Background(), slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)

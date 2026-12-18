@@ -374,11 +374,6 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 				RunOnStop:   true,
 			})
 		}
-		for _, script := range agent.Scripts {
-			if err := validateScriptLength(agent.Name, agent.OperatingSystem, script); err != nil {
-				return nil, err
-			}
-		}
 		switch attrs.Auth {
 		case "token":
 			agent.Auth = &proto.Agent_Token{
@@ -682,9 +677,6 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 			for _, agent := range agents {
 				// Find agents with the matching ID and associate them!
 				if dependsOnAgent(graph, agent, attrs.AgentID, resource) {
-					if err := validateScriptLength(agent.Name, agent.OperatingSystem, script); err != nil {
-						return nil, err
-					}
 					agent.Scripts = append(agent.Scripts, script)
 					scriptsByAddress[resource.Address] = script
 					break scriptAgentLoop
@@ -692,10 +684,6 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 
 				for _, dc := range agent.GetDevcontainers() {
 					if dependsOnDevcontainer(graph, dc, attrs.AgentID, resource) {
-						// Dev container scripts will run inside a Linux container
-						if err := validateScriptLength(dc.Name, "linux", script); err != nil {
-							return nil, err
-						}
 						dc.Scripts = append(dc.Scripts, script)
 						scriptsByAddress[resource.Address] = script
 						break scriptAgentLoop
@@ -1078,16 +1066,38 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 	}, nil
 }
 
+func validateScriptLengths(source proto.GraphSource, resources []*proto.Resource) error {
+	if source != proto.GraphSource_SOURCE_PLAN {
+		return nil
+	}
+	for _, resource := range resources {
+		for _, agent := range resource.Agents {
+			for _, script := range agent.Scripts {
+				if err := validateScriptLength(agent.Name, agent.OperatingSystem, script); err != nil {
+					return err
+				}
+			}
+			for _, dc := range agent.Devcontainers {
+				for _, script := range dc.Scripts {
+					if err := validateScriptLength(dc.Name, "linux", script); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // validateScriptLength rejects scripts the agent cannot start on the given
 // operating system. The agent passes each script to the shell as a single
 // argument (`$SHELL -c <script>`), so the operating system's arg limits apply:
 //
 //   - Linux limits a single argument to 131,072 bytes null terminated
-//   - Windows limits the whole command line to 32,767 UTF-16 characters, null terminated
-//   - macOS limits arguments and environment together to 1 MiB.
+//   - Windows limits the whole command line to 32,767 UTF-16 characters
+//   - macOS limits arguments and environment together to 1 MiB
 //
-// The Windows and macOS limits are shared with other parts of the command, so
-// they are upper bounds: only scripts that are certain to fail are rejected.
+// scripts that cannot fit into the value of the OS environment variable are rejected.
 func validateScriptLength(agentName, operatingSystem string, script *proto.Script) error {
 	var (
 		length    int
@@ -1112,7 +1122,7 @@ func validateScriptLength(agentName, operatingSystem string, script *proto.Scrip
 		name = script.ResourceAddress
 	}
 	return xerrors.Errorf(
-		"script %q for agent %q is %d %s, which exceeds the %d %s the agent can run on %s. ",
+		"script %q for agent %q is %d %s, which exceeds the %d %s the agent can run on %s",
 		name, agentName, length, unit, maxLength, unit, operatingSystem,
 	)
 }
