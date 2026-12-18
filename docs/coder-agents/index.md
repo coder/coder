@@ -163,8 +163,8 @@ For example, the Azure OpenAI and Google providers reject PDFs, and the Google p
 
 The agent can also attach files to its messages (for example, with the `attach_file` tool).
 After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.
-The **Attachments** section of the chat's **Summary** tab lists the files the agent attached across the chat.
-In either list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+In that list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+The chat's [overview card](#chat-overview) lists the files attached across the chat.
 
 ### Chat overview
 
@@ -195,6 +195,8 @@ Where the card appears depends on the room the chat has:
 
 Select a repository or a pull request to open the **Git** tab in the right panel, or select a sub-agent to open its chat.
 A pull request row opens that pull request's diff, and a repository row with uncommitted changes opens those changes.
+To open a linked GitHub pull request in a new tab, hold <kbd>Cmd</kbd> on macOS or <kbd>Ctrl</kbd> on other systems and select its row.
+The row's context menu has **Open pull request** and **Copy link**.
 What the card does when a row opens the right panel depends on where the card is:
 
 - A card beside the conversation stays if the chat still has room for it.

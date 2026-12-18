@@ -7,27 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/coder/v2/testutil"
 )
-
-// stepTo advances the migrations to version and fails if it is never reached.
-func stepTo(t *testing.T, sqlDB *sql.DB, version uint) {
-	t.Helper()
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		got, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", version)
-		}
-		if got == version {
-			return
-		}
-	}
-}
 
 // sessionAppRow is one row of template_usage_stats_session_apps.
 type sessionAppRow struct {
@@ -62,8 +43,7 @@ func sessionRows(t *testing.T, tx *sql.Tx) []sessionAppRow {
 func TestMigration000596TemplateUsageStatsSessionUsage(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 595)
+	sqlDB, _ := testDBAt(t, 595)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	migrationSQL, err := os.ReadFile("000596_template_usage_stats_session_usage.up.sql")
@@ -201,8 +181,7 @@ func TestMigration000596TemplateUsageStatsSessionUsage(t *testing.T) {
 func TestMigration000596ChainFrom589(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 589)
+	sqlDB, _ := testDBAt(t, 589)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	up590, err := os.ReadFile("000590_workspace_agent_session_counts.up.sql")
@@ -365,8 +344,7 @@ func TestMigration000596ChainFrom589(t *testing.T) {
 func TestMigration000596DownOverlap(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 596)
+	sqlDB, _ := testDBAt(t, 596)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	down596, err := os.ReadFile("000596_template_usage_stats_session_usage.down.sql")
