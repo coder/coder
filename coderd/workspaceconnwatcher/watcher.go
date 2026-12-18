@@ -34,8 +34,8 @@ type Watcher struct {
 	closed bool
 }
 
-// An update runs on the watcher goroutine and returns false to end the watch.
-type update func(*updater) bool
+// resync is local to the watcher, not a published workspace event.
+const resync wspubsub.WorkspaceEventKind = "resync"
 
 func New(ctx context.Context, logger slog.Logger, sub pubsub.Subscriber, db database.Store) *Watcher {
 	ctx, cancel := context.WithCancel(ctx)
@@ -72,28 +72,24 @@ func (w *Watcher) WorkspaceAgentConnectionWatch(rw http.ResponseWriter, r *http.
 	workspace := httpmw.WorkspaceParam(r)
 	agentName := r.URL.Query().Get("agent_name")
 
-	filteredEvents := make(chan update, 1)
-	filteredEvents <- (*updater).resync
+	filteredEvents := make(chan wspubsub.WorkspaceEventKind, 1)
+	filteredEvents <- resync
 	done := make(chan struct{})
 	cancelWorkspaceSubscribe, err := w.sub.SubscribeWithErr(wspubsub.WorkspaceEventChannel(workspace.OwnerID),
 		wspubsub.HandleWorkspaceEvent(
 			func(ctx context.Context, payload wspubsub.WorkspaceEvent, err error) {
-				var next update
+				kind := payload.Kind
 				switch {
 				case err != nil:
-					next = (*updater).resync
+					kind = resync
 				case payload.WorkspaceID != workspace.ID:
 					return
-				case payload.Kind == wspubsub.WorkspaceEventKindStateChange:
-					next = (*updater).buildUpdate
-				case payload.Kind == wspubsub.WorkspaceEventKindAgentLifecycleUpdate:
-					next = (*updater).maybeSendAgentUpdate
-				default:
+				case kind != wspubsub.WorkspaceEventKindStateChange && kind != wspubsub.WorkspaceEventKindAgentLifecycleUpdate:
 					// Periodic stats and other unrelated events must not fill the queue.
 					return
 				}
 				select {
-				case filteredEvents <- next:
+				case filteredEvents <- kind:
 				case <-ctx.Done():
 				case <-done:
 				}
@@ -173,7 +169,7 @@ type updater struct {
 	conn        *websocket.Conn
 	enc         *wsjson.Encoder[workspacesdk.ConnectionWatchEvent]
 	workspaceID uuid.UUID
-	events      <-chan update
+	events      <-chan wspubsub.WorkspaceEventKind
 	agentName   string
 
 	lastBuild database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow
@@ -197,17 +193,23 @@ func (u *updater) run() {
 			return
 		case <-u.connCtx.Done():
 			return
-		case next := <-u.events:
-			if !next(u) {
-				return
+		case kind := <-u.events:
+			switch kind {
+			case resync, wspubsub.WorkspaceEventKindStateChange:
+				if kind == resync {
+					// Send the current build even if it hasn't changed.
+					u.lastBuild = database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow{}
+				}
+				if !u.buildUpdate() {
+					return
+				}
+			case wspubsub.WorkspaceEventKindAgentLifecycleUpdate:
+				if !u.maybeSendAgentUpdate() {
+					return
+				}
 			}
 		}
 	}
-}
-
-func (u *updater) resync() bool {
-	u.lastBuild = database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow{}
-	return u.buildUpdate()
 }
 
 func (u *updater) buildUpdate() bool {
