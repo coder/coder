@@ -253,7 +253,7 @@ RUN sudo --login --user=coder env \
 # still persist across restarts, and registry cleanup in a workspace
 # only removes the symlinks. Node is only needed for the installer, so
 # it lives in a throwaway mise dir.
-ARG PLAYWRIGHT_VERSION=1.63.0
+ARG PLAYWRIGHT_VERSION=1.66.0
 RUN mise_tmp="$(mktemp --directory)" && \
 	PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
 		MISE_DATA_DIR="${mise_tmp}" MISE_CACHE_DIR="${mise_tmp}/cache" mise exec node@22 -- \

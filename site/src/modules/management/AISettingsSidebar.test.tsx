@@ -58,9 +58,11 @@ it("opens Templates for an organization admin and marks it as the current page",
 	renderWithRouter(router);
 	await user.click(await screen.findByRole("link", { name: "Templates" }));
 	expect(router.state.location.pathname).toBe("/ai/settings/templates");
-	expect(screen.getByRole("link", { name: "Templates" })).toHaveAttribute(
-		"aria-current",
-		"page",
+	await waitFor(() =>
+		expect(screen.getByRole("link", { name: "Templates" })).toHaveAttribute(
+			"aria-current",
+			"page",
+		),
 	);
 });
 
