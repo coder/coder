@@ -17,15 +17,21 @@ def stamp(value):
     return datetime.datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
 
 
+# Actions caps annotations per step. Emit one compact notice per run.
+summary = []
+
+
 def measure(label, command, env):
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     start = time.time()
     subprocess.run(command, env=env, check=True)
     end = time.time()
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    print(f'::notice::{label} wall={end-start:.2f}s user={after.ru_utime-before.ru_utime:.2f}s '
+    summary.append(f'{label} wall={end-start:.2f}s user={after.ru_utime-before.ru_utime:.2f}s '
           f'sys={after.ru_stime-before.ru_stime:.2f}s read={(after.ru_inblock-before.ru_inblock)/2048:.1f}MiB '
-          f'write={(after.ru_oublock-before.ru_oublock)/2048:.1f}MiB', flush=True)
+          f'write={(after.ru_oublock-before.ru_oublock)/2048:.1f}MiB')
+    if label == 'replay only':
+        print('::notice::' + summary.pop(), flush=True)
     return start, end
 
 
@@ -56,7 +62,8 @@ def report(label, graph, log, start, end):
             continue
         stats.append(f'{mode}: span={span(group):.1f}s commands={sum(bool(a.get("Cmd")) for a in group)}/{len(group)} '
                      f'cpu={cpu:.1f}s sumWall={busy:.1f}s last=+{finish:.1f}s')
-    print(f'::notice::{label} preGraph={first-start:.2f}s postGraph={end-last:.2f}s ' + '; '.join(stats))
+    if label in ('initial', 'warm'):
+        summary.append(f'preGraph={first-start:.2f}s postGraph={end-last:.2f}s ' + '; '.join(stats))
 
     cached = set()
     sizes = {}
@@ -87,15 +94,16 @@ def report(label, graph, log, start, end):
     hit_cpu = sum(a.get('CmdUser', 0) + a.get('CmdSys', 0) for a in hits) / 1e9
     sizes_text = ', '.join(f'{k.decode().removeprefix("github.com/coder/coder/v2/")}={v/2**20:.1f}MiB'
                            for k, v in sorted(sizes.items(), key=lambda row: -row[1])[:6])
-    print(f'::notice::{label} linked hits CPU={hit_cpu:.1f}s span={span(hits):.1f}s '
-          f'first link=+{min((stamp(a["TimeStart"]) for a in linked), default=end)-start:.1f}s '
-          f'largest JSON: {sizes_text}')
+    summary.append(f'links={len(linked)} hitCPU={hit_cpu:.1f}s hitSpan={span(hits):.1f}s')
+    if label == 'initial':
+        summary.append(f'largest JSON: {sizes_text}')
     fresh = sorted(((v, k) for k, v in passed.items() if k not in cached), reverse=True)
     slow = ', '.join(f'{k.removeprefix("github.com/coder/coder/v2/")}={v:.2f}s'
                      for v, k in fresh[:12] if re.fullmatch(r'[\w./-]+', k))
-    print(f'::notice::{label} cached={len(cached)}/{len(passed)} fresh={len(fresh)} cachedAfterLink={len(hits)} '
-          f'passedTests={tests} json={log.stat().st_size/2**20:.1f}MiB slowest fresh: {slow}', flush=True)
-
+    summary.append(f'cached={len(cached)}/{len(passed)} fresh={len(fresh)} cachedAfterLink={len(hits)} '
+                   f'passedTests={tests} json={log.stat().st_size/2**20:.1f}MiB slowest fresh: {slow}')
+    print('::notice::' + '; '.join(summary), flush=True)
+    summary.clear()
 
     return {a['ActionID']: a['BuildID'].split('/')[-1] for a in hits}, sorted(results)
 
