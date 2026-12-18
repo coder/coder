@@ -87,6 +87,7 @@ describe("UserDropdownContent", () => {
 
 		const status = screen.getByRole("status");
 		expect(status).toBeEmptyDOMElement();
+		expect(screen.getByRole("menu")).not.toContainElement(status);
 		await user.click(
 			screen.getByRole("menuitem", {
 				name: new RegExp(MockBuildInfo.deployment_id),

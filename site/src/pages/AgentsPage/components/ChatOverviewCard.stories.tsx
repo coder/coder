@@ -129,7 +129,7 @@ type Story = StoryObj<typeof ChatOverviewCard>;
 
 export const Default: Story = {};
 
-/** The user's saved order puts Pull requests above Repositories. */
+/** The user's saved order puts Branches above Repositories. */
 export const SavedSectionOrder: Story = {
 	parameters: {
 		queries: [
