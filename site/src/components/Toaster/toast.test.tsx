@@ -119,6 +119,7 @@ describe("toast", () => {
 			pointerEventsCheck: 0,
 		});
 		const onOpenChange = vi.fn();
+		const onDismiss = vi.fn();
 		render(
 			<Dialog defaultOpen onOpenChange={onOpenChange}>
 				<DialogContent>
@@ -126,16 +127,12 @@ describe("toast", () => {
 				</DialogContent>
 			</Dialog>,
 		);
-		toast.error("Cannot add the same user to a group twice!");
+		toast.error("Cannot add the same user to a group twice!", { onDismiss });
 
 		await user.click(
 			await screen.findByRole("button", { name: "Close toast" }),
 		);
-		await waitFor(() =>
-			expect(
-				screen.queryByRole("button", { name: "Close toast" }),
-			).not.toBeInTheDocument(),
-		);
+		await waitFor(() => expect(onDismiss).toHaveBeenCalledOnce());
 		expect(onOpenChange).not.toHaveBeenCalled();
 	});
 

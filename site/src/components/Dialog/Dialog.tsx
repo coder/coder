@@ -7,7 +7,7 @@ import { cn } from "cn";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Button } from "#/components/Button/Button";
 import { Spinner } from "#/components/Spinner/Spinner";
-import { preventDismissFromToast } from "#/components/Toaster/Toaster";
+import { ignoreToastPointerDown } from "#/components/Toaster/Toaster";
 
 export const Dialog = DialogPrimitive.Root;
 
@@ -68,10 +68,7 @@ export const DialogContent: React.FC<DialogContentProps> = ({
 			<DialogOverlay animate={animateOverlay} />
 			<DialogPrimitive.Content
 				className={cn(dialogVariants({ variant }), className)}
-				onPointerDownOutside={(event) => {
-					onPointerDownOutside?.(event);
-					preventDismissFromToast(event);
-				}}
+				onPointerDownOutside={ignoreToastPointerDown(onPointerDownOutside)}
 				{...props}
 			>
 				{children}

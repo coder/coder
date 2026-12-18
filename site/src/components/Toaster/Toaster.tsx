@@ -6,6 +6,7 @@ import {
 	TriangleAlertIcon,
 	XIcon,
 } from "lucide-react";
+import type { Dialog as DialogPrimitive } from "radix-ui";
 import {
 	Toaster as Sonner,
 	type ToasterProps as SonnerProps,
@@ -23,18 +24,24 @@ const SeverityIcon = ({ icon, label }: SeverityIconProps) => (
 	</>
 );
 
+type PointerDownOutsideHandler = React.ComponentProps<
+	typeof DialogPrimitive.Content
+>["onPointerDownOutside"];
+
 /**
- * Keeps a modal layer open when the press lands on a toast, which renders
- * outside the layer but stays interactive above it.
+ * Wraps a modal layer's pointer-down-outside handler so a press on a toast,
+ * which renders outside the layer but stays interactive above it, does not
+ * dismiss the layer.
  */
-export const preventDismissFromToast = (
-	event: CustomEvent<{ originalEvent: PointerEvent }>,
-) => {
-	const { target } = event.detail.originalEvent;
-	if (target instanceof Element && target.closest("[data-sonner-toaster]")) {
-		event.preventDefault();
-	}
-};
+export const ignoreToastPointerDown =
+	(handler: PointerDownOutsideHandler): PointerDownOutsideHandler =>
+	(event) => {
+		handler?.(event);
+		const { target } = event.detail.originalEvent;
+		if (target instanceof Element && target.closest("[data-sonner-toaster]")) {
+			event.preventDefault();
+		}
+	};
 
 export const Toaster = ({ ...props }: SonnerProps) => {
 	const { toasts } = useSonner();
@@ -87,7 +94,9 @@ export const Toaster = ({ ...props }: SonnerProps) => {
 							"shadow-sm rounded-md grid grid-cols-[auto_1fr] w-96 gap-2",
 							// A toast taller than a zoomed-in viewport scrolls instead of being
 							// clipped, and stays usable while a modal blocks pointer events.
-							"max-h-[calc(100dvh-3rem)] overflow-y-auto pointer-events-auto",
+							// Sonner offsets toasts 24px from the edges, or 16px below 600px.
+							"max-h-[calc(100dvh-3rem)] max-[600px]:max-h-[calc(100dvh-2rem)]",
+							"overflow-y-auto pointer-events-auto",
 							"data-[expanded=false]:data-[front=false]:overflow-hidden",
 							"[&[data-expanded=false][data-front=false]>*]:opacity-0",
 						),
