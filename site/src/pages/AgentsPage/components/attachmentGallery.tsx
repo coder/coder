@@ -83,6 +83,9 @@ const createAttachmentGallery = () => {
 		 * the next preview is ready, or the user cancels by closing it.
 		 */
 		dialogProps: (trigger: HTMLButtonElement, onClose: () => void) => ({
+			// Each preview remounts the dialog. Fading in its overlay again
+			// would expose the page between attachments.
+			animateOverlay: false,
 			onClose: () => {
 				pending?.controller.abort();
 				pending = undefined;

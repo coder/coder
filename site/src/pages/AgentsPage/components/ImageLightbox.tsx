@@ -5,6 +5,7 @@ type ImageLightboxProps = {
 	onClose: () => void;
 	onCloseAutoFocus?: (event: Event) => void;
 	onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+	animateOverlay?: boolean;
 };
 
 export const ImageLightbox: React.FC<ImageLightboxProps> = ({
