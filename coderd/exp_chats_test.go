@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -63,6 +65,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
+	"github.com/coder/coder/v2/coderd/x/chatd/modelcaps"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
 	"github.com/coder/coder/v2/testutil"
@@ -4934,6 +4937,38 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.NotNil(t, unused.ModelConfig)
 		require.Equal(t, []string{"none", "high"}, unused.ModelConfig.Capabilities.ReasoningEfforts)
 		require.Empty(t, unused.ReasoningEfforts)
+	})
+
+	t.Run("ImageInput", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := newChatClient(t)
+		firstUser := coderdtest.CreateFirstUser(t, client.Client)
+
+		aiProvider := createAIProviderForTest(t, client, "openrouter", "test-api-key")
+
+		contextLimit := int64(4096)
+		create := func(model string, imageInput *bool) codersdk.ChatModel {
+			created, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+				AIProviderID: &aiProvider.ID,
+				Model:        model,
+				ContextLimit: &contextLimit,
+				ModelConfig: &codersdk.ChatModelCallConfig{
+					Capabilities: codersdk.ChatModelCapabilities{ImageInput: imageInput},
+				},
+			})
+			require.NoError(t, err)
+			return created
+		}
+
+		// A model that the capability data does not know takes images.
+		require.True(t, create("image-model", nil).ImageInput)
+		require.False(t, create("image-model", ptr.Ref(false)).ImageInput)
+
+		textOnly := textOnlyModelForTest(t, database.AIProviderTypeOpenrouter)
+		require.False(t, create(textOnly, nil).ImageInput)
+		require.True(t, create(textOnly, ptr.Ref(true)).ImageInput)
 	})
 
 	t.Run("MissingContextLimit", func(t *testing.T) {
@@ -15024,6 +15059,25 @@ func createAIProviderForTest(
 	aiProvider, err := client.CreateAIProvider(ctx, req)
 	require.NoError(t, err)
 	return aiProvider
+}
+
+// textOnlyModelForTest returns a model that the model capability data says
+// takes no images on an AI provider of the given type. It reads the data
+// file, so a data refresh that changes one model does not break the caller.
+func textOnlyModelForTest(t testing.TB, providerType database.AIProviderType) string {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join("x", "chatd", "modelcaps", "data", "capabilities.json"))
+	require.NoError(t, err)
+	var catalog modelcaps.Catalog
+	require.NoError(t, json.Unmarshal(data, &catalog))
+	for _, modelID := range slices.Sorted(maps.Keys(catalog[providerType])) {
+		if imageInput := catalog[providerType][modelID].ImageInput; imageInput != nil && !*imageInput {
+			return modelID
+		}
+	}
+	t.Fatalf("the model capability data has no %s model that takes no images", providerType)
+	return ""
 }
 
 func aiProviderBaseURLForTest(provider string) string {

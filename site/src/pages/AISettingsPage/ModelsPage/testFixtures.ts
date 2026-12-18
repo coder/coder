@@ -37,6 +37,7 @@ export const mockGPT5: ChatModel = {
 	is_default: true,
 	context_limit: 200000,
 	compression_threshold: 70,
+	image_input: true,
 	created_at: now,
 	updated_at: now,
 };

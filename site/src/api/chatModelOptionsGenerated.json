@@ -91,6 +91,16 @@
 				"input_type": "multiselect"
 			},
 			{
+				"json_name": "capabilities.image_input",
+				"go_name": "Capabilities.ImageInput",
+				"type": "boolean",
+				"description": "Whether this model takes images as input (Auto detects it from the model identifier)",
+				"label": "Image Input",
+				"unset_label": "Auto",
+				"required": false,
+				"input_type": "select"
+			},
+			{
 				"json_name": "openai_config.use_responses_api",
 				"go_name": "OpenaiConfig.UseResponsesAPI",
 				"type": "boolean",

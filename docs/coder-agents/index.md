@@ -155,11 +155,13 @@ Attachments are sent to the model as multimodal content alongside the text promp
 
 This is useful for sharing screenshots of errors, UI mockups, terminal output, logs, or other context that helps the agent understand the task.
 Messages can contain attachments alone or combined with text.
-Image attachments require a model that supports vision input, and Anthropic models (including Bedrock-hosted Claude) cap each inline image at 5&nbsp;MiB.
+Anthropic models (including Bedrock-hosted Claude) cap each inline image at 5&nbsp;MiB.
 Providers differ in which types they accept as native file content.
 A text file the provider rejects reaches the model as text.
 Any other file the provider rejects reaches the model as a short note that names the file.
 For example, the Azure OpenAI and Google providers reject PDFs, and the Google provider rejects GIF images.
+An image also reaches a model that takes no images as that note.
+For how Coder decides whether a model takes images, refer to [General options](./models.md#general-options).
 
 The agent can also attach files to its messages (for example, with the `attach_file` tool).
 After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.

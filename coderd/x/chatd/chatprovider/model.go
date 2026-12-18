@@ -17,6 +17,10 @@ type Model struct {
 	// configuredProvider is the AI provider type the request is routed to.
 	// Empty means the client's own provider.
 	configuredProvider string
+	// imageInput is the capabilities.image_input override of the config the
+	// client was built with. Nil leaves the answer to the model capability
+	// data.
+	imageInput *bool
 }
 
 // NewModel pairs an already-built client with the transport resolved from that

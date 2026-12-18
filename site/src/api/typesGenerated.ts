@@ -3600,6 +3600,11 @@ export interface ChatModel {
 	 */
 	readonly default_reasoning_effort?: string;
 	/**
+	 * Whether the model takes images as input. When false, Coder sends the model
+	 * a text note in place of each image.
+	 */
+	readonly image_input: boolean;
+	/**
 	 * Names the computer use tool that Coder sends for this model. It is omitted
 	 * when computer use can't run on the model.
 	 */
@@ -3670,6 +3675,11 @@ export interface ChatModelCapabilities {
 	 * empty, Coder detects them from the model identifier.
 	 */
 	readonly reasoning_efforts?: readonly string[];
+	/**
+	 * Whether the model takes images as input. When unset, Coder detects it
+	 * from the model identifier.
+	 */
+	readonly image_input?: boolean;
 }
 
 // From codersdk/chats.go

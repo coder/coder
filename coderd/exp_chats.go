@@ -9317,6 +9317,7 @@ func convertChatModelConfig(config database.ChatModelConfig, providerType databa
 		ModelConfig:            modelConfig,
 		ReasoningEfforts:       efforts.Selectable,
 		DefaultReasoningEffort: efforts.Default,
+		ImageInput:             chatprovider.AcceptsImageInput(providerType, config.Model, ptr.NilToEmpty(modelConfig).Capabilities.ImageInput),
 		ComputerUseProvider:    computerUseProvider,
 		CreatedAt:              config.CreatedAt,
 		UpdatedAt:              config.UpdatedAt,
@@ -9445,6 +9446,7 @@ func isZeroChatModelCallConfig(config *codersdk.ChatModelCallConfig) bool {
 		config.ReasoningEffort == nil &&
 		config.Capabilities.Reasoning == nil &&
 		len(config.Capabilities.ReasoningEfforts) == 0 &&
+		config.Capabilities.ImageInput == nil &&
 		isZeroChatModelOpenAIConfig(config.OpenAIConfig) &&
 		isZeroChatModelProviderOptions(config.ProviderOptions)
 }

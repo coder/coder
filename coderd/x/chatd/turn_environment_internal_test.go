@@ -200,9 +200,11 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name      string
-		provider  database.AIProviderType
-		model     string
+		name     string
+		provider database.AIProviderType
+		model    string
+		// options is the stored model config. Empty means no config.
+		options   string
 		mediaType string
 	}{
 		// Anthropic is a native transport. Google shares the OpenAI-compatible
@@ -210,6 +212,11 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 		// rejects it.
 		{name: "AnthropicAudio", provider: database.AIProviderTypeAnthropic, model: "claude-sonnet-4-5", mediaType: "audio/mpeg"},
 		{name: "GoogleGIF", provider: database.AIProviderTypeGoogle, model: "gemini-2.5-flash", mediaType: "image/gif"},
+		// The Anthropic route takes PNG, so only the model config rejects it.
+		{
+			name: "ImageInputOff", provider: database.AIProviderTypeAnthropic, model: "image-input-test-model",
+			options: `{"capabilities":{"image_input":false}}`, mediaType: "image/png",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -231,6 +238,9 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 				OrganizationID: org.ID,
 			}, func(p *database.InsertChatModelConfigParams) {
 				p.Enabled = true
+				if tc.options != "" {
+					p.Options = json.RawMessage(tc.options)
+				}
 			})
 
 			const toolCallID = "call-media-1"
