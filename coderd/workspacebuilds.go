@@ -961,6 +961,24 @@ func (api *API) patchCancelWorkspaceBuild(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	auditReq, commitAudit := audit.InitRequest[database.WorkspaceBuild](rw, &audit.RequestParams{
+		Audit:          *api.Auditor.Load(),
+		Log:            api.Logger,
+		Request:        r,
+		OrganizationID: workspace.OrganizationID,
+		Action:         database.AuditActionCancel,
+		AdditionalFields: audit.AdditionalFields{
+			WorkspaceID:   workspace.ID,
+			WorkspaceName: workspace.Name,
+			BuildNumber:   strconv.FormatInt(int64(workspaceBuild.BuildNumber), 10),
+			BuildReason:   workspaceBuild.Reason,
+		},
+	})
+	defer commitAudit()
+	// Cancellation changes the provisioner job, not the build itself.
+	auditReq.Old = workspaceBuild
+	auditReq.New = workspaceBuild
+
 	api.publishWorkspaceUpdate(ctx, workspace.OwnerID, wspubsub.WorkspaceEvent{
 		Kind:        wspubsub.WorkspaceEventKindStateChange,
 		WorkspaceID: workspace.ID,
