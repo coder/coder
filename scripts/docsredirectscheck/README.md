@@ -57,7 +57,7 @@ These fail the check:
 - **Unsupported syntax.**
   A route outside the grammar above, the old `/docs/...` form, or an external destination outside the allowlist.
 - **A destination that is not a page.**
-  An internal destination must be a route in `docs/manifest.json`.
+  An internal destination must be a route in `docs/manifest.json` or a REST API endpoint page.
   A wildcard destination must point into a section that has pages.
 - **A source that hides a live page.**
   A page always wins over a redirect, and some sites apply redirects first.
@@ -74,10 +74,12 @@ These fail the check:
 ## Removed routes
 
 A route that worked before the change must still work after it.
-Each route in the inventory must be a live route in the head manifest, or be resolved by the head rules to a live route, to `/`, or to an allowed external URL.
+Each route in the inventory must be a live route in the head manifest or a REST API endpoint page of the head Swagger document, or be resolved by the head rules to one, to `/`, or to an allowed external URL.
 The inventory is the union of:
 
 - The routes in `docs/manifest.json` on the base branch.
+- The REST API endpoint pages of `coderd/apidoc/swagger.json` on the base branch.
+  See [REST API endpoint pages](#rest-api-endpoint-pages).
 - The routes in the live production page list for the target branch, when the run reads the list.
   `make lint/docs-redirects` does not read it.
   The list is `https://coder.com/beta-docs/@main/llms.txt` for `main` and `https://coder.com/beta-docs/vX.Y/llms.txt` for `release/X.Y`.
@@ -125,12 +127,35 @@ Until the docs engine fixes it, a live route that equals a head route with `.` r
 ### REST API endpoint pages
 
 The docs site generates one page for each REST API endpoint from `coderd/apidoc/swagger.json`, at `reference/api/<section>/<endpoint>`, such as `reference/api/users/get-user-by-name`.
-`docs/manifest.json` lists only the section pages, such as `reference/api/users`, so the check cannot tell which endpoint pages exist.
-A route of that form in the live page list is therefore not checked while its section page is a live route, and the check prints how many it left out.
+`docs/manifest.json` lists only the section pages, such as `reference/api/users`, so the check derives the endpoint pages from the Swagger document the way the docs engine does:
+
+- The section is the endpoint's first tag, lowercased with everything but letters and digits removed, or `general` when it has no tag.
+- The endpoint part is the GitHub slug of its summary, or of `METHOD /path` when it has none.
+  A slug that repeats within a section gets `-1`, `-2` and so on, in the order the endpoints appear in the document.
+- Each run of characters other than letters, digits and underscores in the slug becomes one hyphen, so `Get thing - by ID` becomes `get-thing-by-id`.
+- An endpoint marked `x-apidocgen.skip` gets no page.
+
+The endpoint pages of the head `coderd/apidoc/swagger.json` count as live routes, so a rule can point at one and a rule's source cannot hide one.
+The endpoint pages of the base branch's `coderd/apidoc/swagger.json` join the inventory.
+So a change that edits an endpoint's summary, changes its first tag, removes it, or frees a numbered slug that another endpoint had fails until a rule keeps the old URL working.
+When the same operation (method and path) still has a page under a new route, the suggested destination is that page.
+For a removed endpoint it is the section page, or `reference/api` when the section is gone too.
+
+A Swagger document the docs site could not build pages from fails the check, for example one where two endpoints' pages share a route.
+A missing head `coderd/apidoc/swagger.json` skips the endpoint pages with a note, and a base one that cannot be read skips the base endpoint pages with a note.
+
+A route of that form in the live page list is still not checked while its section page is a live route, because the live site can run a different engine version from the one this check mirrors.
+The check prints how many it left out.
 Once the section page is gone, its endpoint routes need a rule like any other route.
 
-The endpoint part of the URL comes from the endpoint's summary and the section from its tag.
-A change to either one moves the page, and the check does not notice.
+### Agreement with the docs engine
+
+The docs engine, [coder/docs-engine](https://github.com/coder/docs-engine), names these pages, so this check has to name them the same way.
+`go run ./scripts/docsredirectscheck -print-api-routes` prints the route of every endpoint page as one `route<TAB>METHOD /path` line each, in document order.
+That is the output format of the engine's `apps/docs/scripts/api-routes.mjs`.
+The `docs-api-routes` workflow runs both on `coderd/apidoc/swagger.json`, with the engine at the commit `docs/.engine-ref` pins, and fails when their output differs.
+It skips the comparison with a notice while the pinned engine has no `api-routes.mjs`.
+When the engine changes how it names these pages, change `apiroutes.go` in the same pull request that moves `docs/.engine-ref`.
 
 ## How it decides which pages exist
 
@@ -142,8 +167,12 @@ The empty route is the docs root, and it always exists.
 ## Usage
 
 ```sh
-go run ./scripts/docsredirectscheck [-manifest path] [-redirects path] [-base rev] [-branch name] [-offline]
+go run ./scripts/docsredirectscheck [-manifest path] [-redirects path] [-swagger path] [-base rev] [-branch name] [-offline]
+go run ./scripts/docsredirectscheck -print-api-routes [-swagger path]
 ```
+
+`-swagger` defaults to `coderd/apidoc/swagger.json`.
+`-print-api-routes` prints the REST API endpoint routes and checks nothing.
 
 Exit status is 0 when the file is valid or absent, 1 when it has problems, and 2 when the check itself could not run.
 Examples are an unreadable manifest or a live page list that cannot be read.
