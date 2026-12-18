@@ -468,7 +468,7 @@ export const Automations: Story = {
 					[`${MockChatAutomation.id}:run`]: true,
 					[`${MockChatAutomation.id}:update`]: true,
 					[`${MockChatAutomation.id}:delete`]: true,
-					[`${MockNewChatAutomation.id}:run`]: true,
+					[`${MockNewChatAutomation.id}:run`]: false,
 					[`${MockNewChatAutomation.id}:update`]: true,
 					[`${MockNewChatAutomation.id}:delete`]: true,
 				},

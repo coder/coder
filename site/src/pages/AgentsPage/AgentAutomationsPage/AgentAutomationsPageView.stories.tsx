@@ -18,10 +18,18 @@ import {
 } from "#/testHelpers/entities";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
-const MockScheduledAutomation: ChatAutomation = {
+const MockCoderOrganization = {
+	...MockDefaultOrganization,
+	display_name: "Coder",
+};
+
+const MockWeekdayAutomation: ChatAutomation = {
 	...MockChatAutomation,
-	schedule_next_run_at: "2026-12-17T09:05:00Z",
-	next_run_times: ["2026-12-17T09:05:00Z", "2026-12-17T09:10:00Z"],
+	name: "Test",
+	prompt: "This is a test job :)",
+	owner: { ...MockChatAutomation.owner, name: "John Doe" },
+	schedule_cron: "0 9 * * 1-5",
+	schedule_next_run_at: "2026-12-18T09:00:00Z",
 	last_run: {
 		at: "2026-12-17T09:00:00Z",
 		outcome: "accepted",
@@ -31,31 +39,70 @@ const MockScheduledAutomation: ChatAutomation = {
 	},
 };
 
-const MockDisabledAutomation: ChatAutomation = {
-	...MockChatAutomation,
-	enabled: false,
-};
-
-const MockSkippedAutomation: ChatAutomation = {
+const MockNightlyAutomation: ChatAutomation = {
 	...MockNewChatAutomation,
+	id: "nightly-audit",
+	name: "Nightly dependency audit",
+	prompt: "Opens a PR when lockfiles drift",
+	owner: { ...MockNewChatAutomation.owner, name: "Priya Raman" },
+	enabled: true,
+	schedule_cron: "30 2 * * *",
+	schedule_next_run_at: "2026-12-18T02:30:00Z",
 	last_run: {
-		at: "2026-12-17T08:00:00Z",
-		outcome: "skipped",
-		reason: "overlap",
-		chat_id: null,
-		unaccepted_count: 2,
-	},
-};
-
-const MockRefusedAutomation: ChatAutomation = {
-	...MockEventChatAutomation,
-	last_run: {
-		at: "2026-12-17T08:30:00Z",
+		at: "2026-12-17T02:30:00Z",
 		outcome: "refused",
-		reason: "target_archived",
+		reason: "model_unavailable",
 		chat_id: null,
 		unaccepted_count: 1,
 	},
+};
+
+const MockWeeklyAutomation: ChatAutomation = {
+	...MockChatAutomation,
+	id: "weekly-triage",
+	name: "Weekly triage summary",
+	prompt: "Posts open issues in #eng-triage",
+	owner_id: "marcus",
+	owner: { id: "marcus", username: "marcus", name: "Marcus Lee" },
+	enabled: false,
+	schedule_cron: "0 8 * * 1",
+	updated_at: "2026-12-09T14:00:00Z",
+	last_run: {
+		at: "2026-12-07T08:00:00Z",
+		outcome: "accepted",
+		reason: "",
+		chat_id: MockChatAutomation.target_chat_id,
+		unaccepted_count: 0,
+	},
+};
+
+const MockReleaseNotesAutomation: ChatAutomation = {
+	...MockNewChatAutomation,
+	name: "Release notes draft",
+	prompt: "Summarizes merged PRs by label",
+	owner_id: "ana",
+	owner: { id: "ana", username: "ana", name: "Ana Souza" },
+	enabled: true,
+	schedule_cron: "0 16 * * 5",
+	schedule_next_run_at: "2026-12-18T16:00:00Z",
+	created_at: "2026-12-17T08:00:00Z",
+	updated_at: "2026-12-17T08:00:00Z",
+};
+
+const MockSkippedEvent: ChatAutomation = {
+	...MockEventChatAutomation,
+	last_run: {
+		at: "2026-12-17T10:00:00Z",
+		outcome: "skipped",
+		reason: "chat_busy",
+		chat_id: null,
+		unaccepted_count: 1,
+	},
+};
+
+const MockDisabledAutomation: ChatAutomation = {
+	...MockChatAutomation,
+	enabled: false,
 };
 
 const MockSecondOrganizationAutomation: ChatAutomation = {
@@ -71,6 +118,7 @@ const MockUnavailableTargetAutomation: ChatAutomation = {
 	organization_id: MockOrganization2.id,
 	schedule_cron: "0 9 * * 1",
 	schedule_time_zone: "America/New_York",
+	schedule_next_run_at: "2026-12-21T14:00:00Z",
 	target_chat: null,
 };
 
@@ -78,11 +126,8 @@ const meta = {
 	title: "pages/AgentsPage/AgentAutomationsPageView",
 	component: AgentAutomationsPageView,
 	args: {
-		automations: [
-			MockScheduledAutomation,
-			MockNewChatAutomation,
-			MockEventChatAutomation,
-		],
+		now: Date.parse("2026-12-17T12:00:00Z"),
+		automations: [MockChatAutomation, MockNewChatAutomation, MockSkippedEvent],
 		organizations: [MockDefaultOrganization],
 		permissions: {
 			[`${MockChatAutomation.id}:run`]: true,
@@ -107,7 +152,7 @@ const meta = {
 	},
 	decorators: [
 		(Story) => (
-			<div className="mx-auto w-full max-w-3xl p-4 pt-8">
+			<div className="mx-auto w-full max-w-4xl pt-8">
 				<Story />
 				<Toaster />
 			</div>
@@ -119,6 +164,33 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+export const Schedules: Story = {
+	args: {
+		organizations: [MockCoderOrganization],
+		automations: [
+			MockWeekdayAutomation,
+			MockNightlyAutomation,
+			MockWeeklyAutomation,
+			MockReleaseNotesAutomation,
+		],
+		permissions: {
+			...meta.args.permissions,
+			[`${MockNightlyAutomation.id}:update`]: true,
+			[`${MockNightlyAutomation.id}:delete`]: true,
+			[`${MockWeeklyAutomation.id}:update`]: true,
+			[`${MockWeeklyAutomation.id}:delete`]: true,
+		},
+	},
+};
+
+export const RunFailureReason: Story = {
+	...Schedules,
+	play: async ({ canvasElement }) => {
+		within(canvasElement).getByRole("button", { name: "Failed" }).focus();
+		await screen.findByText("model unavailable");
+	},
+};
 
 export const ActionsMenuOpen: Story = {
 	play: async ({ canvasElement }) => {
@@ -169,6 +241,21 @@ export const PermissionsError: Story = {
 	},
 };
 
+export const UpdatePending: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "updateChatAutomation").mockReturnValue(
+			new Promise(() => {}),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("switch", {
+				name: `Enabled for ${MockChatAutomation.name}`,
+			}),
+		);
+	},
+};
+
 export const RunPending: Story = {
 	beforeEach: () => {
 		let finishRun: (result: ChatAutomationRunResult) => void = () => {};
@@ -208,16 +295,6 @@ export const RunRefused: Story = {
 		);
 		await userEvent.click(screen.getByRole("menuitem", { name: "Run now" }));
 		await screen.findByText("Automation run refused.");
-	},
-};
-
-export const RunOutcomes: Story = {
-	args: {
-		automations: [
-			MockScheduledAutomation,
-			MockSkippedAutomation,
-			MockRefusedAutomation,
-		],
 	},
 };
 

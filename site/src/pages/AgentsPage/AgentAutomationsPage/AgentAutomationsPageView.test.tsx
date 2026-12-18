@@ -4,6 +4,7 @@ import { QueryClientProvider } from "react-query";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatAutomation } from "#/api/typesGenerated";
+import { TooltipProvider } from "#/components/Tooltip/Tooltip";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
 import {
 	MockChatAutomation,
@@ -27,6 +28,7 @@ const renderView = (
 			<ThemeOverride theme={themes[DEFAULT_THEME]}>
 				<MemoryRouter>
 					<AgentAutomationsPageView
+						now={Date.parse("2026-12-17T12:00:00Z")}
 						automations={automations}
 						organizations={[MockDefaultOrganization]}
 						isLoading={false}
@@ -50,12 +52,14 @@ const renderView = (
 				</MemoryRouter>
 			</ThemeOverride>
 		</QueryClientProvider>,
+		{ wrapper: TooltipProvider },
 	);
 
 describe("AgentAutomationsPageView", () => {
 	it.each([
 		{ filter: "status:disabled", selected: MockNewChatAutomation },
 		{ filter: "release", selected: MockNewChatAutomation },
+		{ filter: "09:00 AM, only on Friday UTC", selected: MockNewChatAutomation },
 		{
 			filter: `owner:${MockChatAutomation.owner.username}`,
 			selected: MockChatAutomation,
