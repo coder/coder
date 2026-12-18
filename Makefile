@@ -1743,6 +1743,11 @@ endif
 
 TEST_PACKAGES ?= ./...
 
+.PHONY: profile-test-driver
+profile-test-driver:
+	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
+		"$${PROFILE_DRIVER}" test -json $(GOTEST_FLAGS) $(TEST_PACKAGES)
+
 test:
 ifdef TEST_PG_SHARDS
 	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \

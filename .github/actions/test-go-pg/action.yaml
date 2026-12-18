@@ -86,9 +86,13 @@ runs:
         sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
-      if: runner.os != 'Linux' || github.job != 'test-go-pg' || github.event_name != 'pull_request'
       shell: bash
-      run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+      run: |
+        start=$SECONDS
+        ./.github/scripts/retry.sh --timeout 120 -- go mod download
+        if [[ $RUNNER_OS == Linux && $GITHUB_JOB == test-go-pg ]]; then
+          echo "::notice::module download $((SECONDS-start))s"
+        fi
 
     - name: Install pg-fastclone
       if: inputs.fastclone == 'true'

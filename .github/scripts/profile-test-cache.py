@@ -63,14 +63,17 @@ def report(label, graph, log, start, end):
     pattern = re.compile(rb'"Package":"([\w./-]+)"')
     passed = {}
     tests = 0
+    results = []
     with log.open('rb') as events:
         for line in events:
             match = pattern.search(line, 0, 512)
             if match:
                 sizes[match[1]] = sizes.get(match[1], 0) + len(line)
-            if b'(cached)' not in line and b'"Action":"pass"' not in line:
+            if b'(cached)' not in line and b'"Action":"pass"' not in line and b'"Action":"skip"' not in line:
                 continue
             event = json.loads(line)
+            if event['Action'] in ('pass', 'skip'):
+                results.append((event['Package'], event.get('Test', ''), event['Action']))
             if 'Test' in event:
                 tests += event['Action'] == 'pass'
                 continue
@@ -94,6 +97,46 @@ def report(label, graph, log, start, end):
           f'passedTests={tests} json={log.stat().st_size/2**20:.1f}MiB slowest fresh: {slow}', flush=True)
 
 
+    return {a['ActionID']: a['BuildID'].split('/')[-1] for a in hits}, sorted(results)
+
+
+def probe_driver(tmp, identities):
+    # Use only this runner's just-observed linker outputs. Never publish the
+    # mapping, edit GOROOT, or write synthetic entries into the shared cache.
+    root = Path(subprocess.check_output(['go', 'env', 'GOROOT'], text=True).strip())
+    src = root / 'src/cmd/go/internal/test/test.go'
+    code = src.read_text()
+    old = 'return c.tryCacheWithID(b, a, linkAction.BuildActionID())'
+    if code.count(old) != 1:
+        raise RuntimeError('unexpected cmd/go version')
+    cases = []
+    for key, value in sorted(identities.items()):
+        if not all(re.fullmatch(r'[A-Za-z0-9_-]{20}', x) for x in (key, value)):
+            raise ValueError('unexpected build ID')
+        cases.append(f'case "{key}": content = "{value}"')
+    # Go still validates the test arguments, current file/env inputs and expiry.
+    # On a miss, leave the original run cache intact and let Go link as usual.
+    replacement = '''
+    id := linkAction.BuildActionID()
+    if c.tryCacheWithID(b, a, id) { return true }
+    var content string
+    switch id {
+    ''' + '\n'.join(cases) + '''
+    default: return false
+    }
+    candidate := *c
+    if !candidate.tryCacheWithID(b, a, content) { return false }
+    *c = candidate
+    return true'''
+    patched = tmp / 'test.go'
+    patched.write_text(code.replace(old, replacement))
+    overlay = tmp / 'overlay.json'
+    overlay.write_text(json.dumps({'Replace': {str(src): str(patched)}}))
+    driver = tmp / 'go-probe'
+    measure('driver build', ['go', 'build', '-overlay=' + str(overlay), '-o', str(driver), 'cmd/go'], os.environ)
+    return driver
+
+
 with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
     graph = Path(tmp) / 'graph.json'
     warm = Path(tmp) / 'warm.json'
@@ -101,9 +144,17 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
         env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log))
         start, end = measure(label, ['make', 'test'], env)
         try:
-            report(label, graph, log, start, end)
+            identities, reference = report(label, graph, log, start, end)
         except Exception as exc:
             print(f'::error::{label} report {type(exc).__name__} on line {exc.__traceback__.tb_next.tb_lineno}')
             raise
+    driver = probe_driver(Path(tmp), identities)
+    for label, go in [('probe1', str(driver)), ('stock1', 'go'), ('stock2', 'go'), ('probe2', str(driver))]:
+        log = Path(tmp) / 'compare.json'
+        env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log), PROFILE_DRIVER=go)
+        start, end = measure(label, ['make', 'profile-test-driver'], env)
+        _, results = report(label, graph, log, start, end)
+        if results != reference:
+            raise RuntimeError('named test results changed')
     env = dict(os.environ, GOTESTSUM_JSONFILE=str(Path(tmp) / 'replay.json'))
     measure('replay only', ['gotestsum', '--format', 'standard-quiet', '--raw-command', '--', 'cat', str(warm)], env)
