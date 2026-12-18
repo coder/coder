@@ -3,6 +3,7 @@ package dbtestutil_test
 import (
 	"context"
 	"database/sql"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -64,5 +65,30 @@ func TestPreparedAuthReads(t *testing.T) {
 
 	pool.SetMaxIdleConns(0)
 	_, err = db.GetAPIKeyByID(ctx, key.ID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+}
+
+func TestNewDBTemplateSeed(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("CODER_PG_CONNECTION_URL") != "" || os.Getenv("DB_FROM") != "" {
+		t.Skip("NewDB ignores the seed when the database or its template is given")
+	}
+
+	const deploymentID = "seeded-deployment-id"
+	seed := func(ctx context.Context, db database.Store) error {
+		return db.InsertDeploymentID(ctx, deploymentID)
+	}
+	ctx := testutil.Context(t, testutil.WaitLong)
+	first, _ := dbtestutil.NewDB(t, dbtestutil.WithTemplateSeed("dbtestutil_test", seed))
+	second, _ := dbtestutil.NewDB(t, dbtestutil.WithTemplateSeed("dbtestutil_test", seed))
+	for _, db := range []database.Store{first, second} {
+		got, err := db.GetDeploymentID(ctx)
+		require.NoError(t, err)
+		require.Equal(t, deploymentID, got)
+	}
+
+	// Each test still gets its own copy of the template.
+	require.NoError(t, first.UpsertLastUpdateCheck(ctx, "first"))
+	_, err := second.GetLastUpdateCheck(ctx)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
