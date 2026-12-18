@@ -29,6 +29,9 @@ func TestStartBuiltinPostgresReopen(t *testing.T) {
 		t.SkipNow()
 	}
 
+	// This test bypasses the server command's cleanup of idle connections
+	// from the embedded-postgres download.
+	t.Cleanup(http.DefaultClient.CloseIdleConnections)
 	cfg := config.Root(t.TempDir())
 	ctx := testutil.Context(t, testutil.WaitSuperLong*3)
 	withPostgres := func(fn func(*sql.DB)) {
