@@ -1118,7 +1118,7 @@ The runner maintains the following local state:
 - its own `WorkerID` and `RunnerID`.
 - a list of goroutines it has spawned to perform side effects, each identified by a unique ID, together with cancellation handles and go channels that the goroutines use to notify they have finished.
 - the ID of the currently active goroutine, if there is one.
-<!-- TODO(human): Document the runner's single-slot turnSetupCache (per-turn reuse of MCP sessions, workspace connections, and resolved turn configuration across sequential generation tasks; invalidated on new user turn/steer/edit, chat config change, OAuth token expiry, MCP session drop, workspace tool mutation, compaction, non-running status, or runner exit). -->
+- a single-slot turn setup cache, holding at most one prepared turn setup (resolved turn configuration, MCP sessions, and workspace connection) for reuse across sequential generation steps within a turn. See [Turn setup reuse](#turn-setup-reuse).
 
 ### Event processing
 
@@ -1213,6 +1213,28 @@ The generation goroutine supports:
 - provider-specific tools like web search and computer use
 - turn limit after a user message (the LLM shouldn't be able to spin forever in loop)
 - and other things
+
+##### Turn setup reuse
+
+A single user turn spans multiple generation goroutines (for example: model call, local tool batch, follow-up model call, finish). Rather than reconnecting MCP servers, redialing the workspace agent, and reloading turn configuration on every step, the runner keeps a single-slot cache that passes one prepared turn setup across sequential generation steps of the same turn. Steps that can finish the turn without calling the model or executing tools skip building a setup altogether and drop any cached entry.
+
+Ownership and handoff contracts:
+
+- Exclusive ownership: checking out the cached setup removes it from the slot, so at most one generation goroutine uses a setup's connections and workspace state at a time. Each checkout invalidates older checkouts, so a cancelled or late goroutine cannot park its setup over a newer step's entry and must close it instead.
+- Commit-ordered handoff: a generation step parks its setup back into the cache immediately before committing a non-terminal assistant response or a non-advisor local tool batch, so the next generation goroutine triggered by that commit finds the setup waiting. If the commit itself fails, that parked entry is dropped without disturbing any newer checkout.
+- Guaranteed cleanup: any setup that is not parked back (including compaction steps, advisor tool batches, fail-closed hook errors, pre-commit errors, retries, and cancelled steps) is closed when the step exits. Leaving `running` status (including archiving), losing runner ownership, or shutting down the runner immediately drops and closes any parked entry; shutdown and ownership loss close the cache permanently so in-flight steps close their setups instead of parking them.
+
+Per-turn vs. per-step freshness:
+
+- Cached per turn: owner RBAC subject, resolved model and provider route, compaction trigger policy, user/org/project/workspace instructions and skills, MCP sessions (external, inline, and in-process), and the workspace agent connection. Mid-turn administrative or policy changes outside the chat row (such as disabling a model, provider, or MCP server, tightening tool allow/deny lists, revoking an owner role, or a queued message carrying different inline MCP servers) take effect on the next turn rather than mid-turn; user suspension or deletion still blocks requests at the AI Gateway.
+- Rebuilt per step: prompt messages and foreign-provider history sanitization, per-step deferred MCP tool search state and active tool set, per-step model client state (including encrypted-reasoning rejection tracking and synthetic API key resolution before model calls), compaction options, and debug metadata. External workspace agent liveness is re-checked against the latest agent row on dial preflight so a reconnected agent is not rejected from an earlier offline snapshot.
+
+Invalidation boundaries (any of these discards the cached setup and builds a fresh one):
+
+- New turn boundary: the latest visible user prompt row changes (a new user message, a delivered steer, or an edited prompt).
+- Chat configuration change: any turn-affecting chat column changes from the build-time baseline, including owner, organization, parent chat, model config, reasoning effort, chat mode, plan mode, project, automation, workspace/build/agent binding, selected MCP server IDs, dynamic tools, or pinned context hash.
+- Session or credential invalidation: a connected MCP session ends, an HTTP MCP server rejects credentials or a session (HTTP 401, a streamable HTTP POST 404 with a session ID, or any SSE POST 404), or a refreshable OAuth2 token for a connected MCP server enters its refresh window. OIDC-authenticated MCP servers do not expose token expiry ahead of time and recover reactively on HTTP 401.
+- Workspace or turn-structure transitions: a workspace lifecycle tool updates the chat's workspace binding, a step executes an advisor tool batch or context compaction, or the chat leaves `running` status.
 
 ##### Project memory
 
