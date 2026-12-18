@@ -263,7 +263,7 @@ const AutomationMenuItem: React.FC<AutomationMenuItemProps> = ({
 	return (
 		<DropdownMenuItem
 			className={cn(
-				"items-start aria-disabled:opacity-100 aria-disabled:text-content-secondary",
+				"aria-disabled:opacity-100 aria-disabled:text-content-secondary",
 				className,
 			)}
 			aria-label={label}
