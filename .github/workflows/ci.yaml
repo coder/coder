@@ -1312,6 +1312,11 @@ jobs:
     # trusted runs snapshot it against Pixel instead.
     env:
       PIXEL_ENABLED: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') }}
+      PIXEL_CACHE_MODE: >-
+        ${{ github.repository == 'coder/coder' &&
+            (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+            && 'shadow' || 'off' }}
+      PIXEL_CACHE_PREFIX: pixel-storybook-shadow-v1-
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1336,16 +1341,37 @@ jobs:
         name: Build
         if: env.PIXEL_ENABLED != 'true'
 
+      # Depot shares caches across branches. Main never restores a PR-writable cache.
+      - name: Restore Pixel shadow candidates
+        if: github.event_name == 'pull_request' && env.PIXEL_ENABLED == 'true' && env.PIXEL_CACHE_MODE == 'shadow'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/pixel-storybook
+          key: ${{ env.PIXEL_CACHE_PREFIX }}${{ github.event.pull_request.base.sha }}
+          restore-keys: ${{ env.PIXEL_CACHE_PREFIX }}
+
       - run: pnpm pixel-storybook:ci
         working-directory: site/
         name: Snapshot
         if: env.PIXEL_ENABLED == 'true'
         env:
+          # The runner label is only a hint in shadow mode. Pixel still captures every story.
+          PIXEL_RENDERER_ID: depot-ubuntu-24.04-16
+          PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
           PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
           # Compare pull requests against the base branch build at the PR's
           # base commit. Every push to main snapshots, so that build exists.
           PIXEL_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha }}
+
+      - name: Save Pixel shadow candidates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.PIXEL_CACHE_MODE == 'shadow'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/pixel-storybook
+          key: ${{ env.PIXEL_CACHE_PREFIX }}${{ github.sha }}
 
   offlinedocs:
     name: offlinedocs
