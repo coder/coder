@@ -52,17 +52,31 @@ const setup = (
 		.mockImplementation(async (organizationId) => getServers(organizationId));
 };
 
+// jsdom navigates a window only to a fragment of its current URL, so the
+// popup starts on the page of the URL that the connect request returns.
+const popupURL = "https://coder.example.com/mcp-connect";
+const signInURL = `${popupURL}#flow`;
+
 // An iframe's window stands in for the sign-in popup that
 // window.open returns.
 const stubSignInPopup = () => {
 	const iframe = document.createElement("iframe");
+	iframe.src = popupURL;
 	document.body.appendChild(iframe);
 	const popup = iframe.contentWindow;
-	const open = vi.spyOn(window, "open").mockReturnValue(popup);
-	return { popup, open, removePopup: () => iframe.remove() };
+	if (!popup) {
+		throw new Error("iframe contentWindow unavailable");
+	}
+	vi.spyOn(window, "open").mockReturnValue(popup);
+	return { popup, removePopup: () => iframe.remove() };
 };
 
-const completeSignIn = (popup: Window | null, serverID: string) => {
+const mockConnect = () =>
+	vi
+		.spyOn(API.experimental, "connectMCPServerOAuth2")
+		.mockResolvedValue({ url: signInURL });
+
+const completeSignIn = (popup: Window, serverID: string) => {
 	act(() => {
 		window.dispatchEvent(
 			new MessageEvent("message", {
@@ -135,20 +149,24 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 		expect(available).toHaveFocus();
 	});
 
-	it("connects through the organization's popup and refreshes the list when sign-in completes", async () => {
+	it("connects the signed-in user in the organization and refreshes the list when sign-in completes", async () => {
 		const user = userEvent.setup();
 		const getServers = setup(() => [mockGitHubMCP]);
-		const { popup, open, removePopup } = stubSignInPopup();
+		const { popup, removePopup } = stubSignInPopup();
+		const connect = mockConnect();
 		renderPage();
 
 		await user.click(
 			await screen.findByRole("button", { name: "Connect GitHub" }),
 		);
-		expect(open).toHaveBeenCalledWith(
-			`/api/v2/organizations/${MockDefaultOrganization.id}/mcp-servers/${mockGitHubMCP.id}/oauth2/connect`,
-			"_blank",
-			"width=900,height=600",
+		await waitFor(() =>
+			expect(connect).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+				MockUserMember.id,
+				mockGitHubMCP.id,
+			),
 		);
+		await waitFor(() => expect(popup.location.href).toBe(signInURL));
 
 		getServers.mockResolvedValue([{ ...mockGitHubMCP, auth_connected: true }]);
 		completeSignIn(popup, mockGitHubMCP.id);
@@ -164,6 +182,7 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 				: [mockNotionMCP],
 		);
 		const { popup, removePopup } = stubSignInPopup();
+		mockConnect();
 		const toastSuccess = vi.spyOn(toast, "success");
 		renderPage();
 
@@ -186,6 +205,45 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 		await waitFor(() =>
 			expect(toastSuccess).toHaveBeenCalledWith("Connected GitHub."),
 		);
+		removePopup();
+	});
+
+	it("does not start a sign-in when the popup is blocked", async () => {
+		const user = userEvent.setup();
+		setup(() => [mockGitHubMCP]);
+		vi.spyOn(window, "open").mockReturnValue(null);
+		const connect = mockConnect();
+		renderPage();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Connect GitHub" }),
+		);
+		expect(connect).not.toHaveBeenCalled();
+	});
+
+	it("closes the popup, reports the error and allows a retry when the request fails", async () => {
+		const user = userEvent.setup();
+		setup(() => [mockGitHubMCP]);
+		const { popup, removePopup } = stubSignInPopup();
+		const close = vi.spyOn(popup, "close");
+		vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockRejectedValue(
+			new Error("connect failed"),
+		);
+		const toastError = vi.spyOn(toast, "error");
+		renderPage();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Connect GitHub" }),
+		);
+		await waitFor(() =>
+			expect(toastError).toHaveBeenCalledWith("connect failed"),
+		);
+		expect(close).toHaveBeenCalledTimes(1);
+
+		await user.click(
+			await screen.findByRole("button", { name: "Connect GitHub" }),
+		);
+		await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
 		removePopup();
 	});
 

@@ -410,10 +410,11 @@ func TestMCPServerConfigItemCrossOrganizationConcealment(t *testing.T) {
 			requireMCPServerConfigRequestStatus(t, otherClient, test.method, test.path, test.body, wantStatus)
 
 			// Read-gated routes 404 in the param middleware before any
-			// handler runs, and disconnect does not audit, so nothing
-			// is audited.
+			// handler runs, and a disconnect that removes no token does
+			// not audit, so nothing is audited.
 			for _, log := range mAudit.AuditLogs() {
 				require.NotEqual(t, database.ResourceTypeMCPServerConfig, log.ResourceType)
+				require.NotEqual(t, database.ResourceTypeMCPServerUserToken, log.ResourceType)
 			}
 		})
 	}
@@ -492,19 +493,19 @@ func TestMCPServerConfigsOAuth2CallbackTokenBinding(t *testing.T) {
 	}
 	completeCallback := func(config codersdk.MCPServerConfig) {
 		t.Helper()
-		state := "state-" + config.ID.String()
+		authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, memberClient, config.OrganizationID, config.ID, member.ID)
 		callbackURL, err := memberClient.URL.Parse(
 			"/api/experimental/mcp/servers/" + config.ID.String() + "/oauth2/callback",
 		)
 		require.NoError(t, err)
 		query := callbackURL.Query()
 		query.Set("code", "auth-code-"+config.ID.String())
-		query.Set("state", state)
+		query.Set("state", authURL.Query().Get("state"))
 		callbackURL.RawQuery = query.Encode()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, callbackURL.String(), nil)
 		require.NoError(t, err)
 		req.AddCookie(&http.Cookie{Name: codersdk.SessionTokenCookie, Value: memberClient.SessionToken()})
-		req.AddCookie(&http.Cookie{Name: "mcp_oauth2_state_" + config.ID.String(), Value: state})
+		req.AddCookie(flowCookie)
 		res, err := memberClient.HTTPClient.Do(req)
 		require.NoError(t, err)
 		defer res.Body.Close()

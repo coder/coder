@@ -449,6 +449,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Sealed flow issued by the connect endpoint. Present only in the URL that the connect endpoint returns.",
+                        "name": "flow",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Authorization code issued by the provider. Required together with state on success.",
                         "name": "code",
                         "in": "query"
@@ -10441,6 +10447,7 @@ const docTemplate = `{
                 ],
                 "summary": "Initiate MCP server OAuth2 connect",
                 "operationId": "initiate-mcp-server-oauth2-connect",
+                "deprecated": true,
                 "parameters": [
                     {
                         "type": "string",
@@ -10948,6 +10955,110 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/v2/organizations/{organization}/members/{user}/mcp-servers/{mcpserverconfig}/oauth2/connect": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MCP"
+                ],
+                "summary": "Start MCP server OAuth2 connect for user",
+                "operationId": "start-mcp-server-oauth2-connect-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization name or ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "MCP server config ID",
+                        "name": "mcpserverconfig",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.MCPServerOAuth2ConnectResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/v2/organizations/{organization}/members/{user}/mcp-servers/{mcpserverconfig}/oauth2/disconnect": {
+            "delete": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MCP"
+                ],
+                "summary": "Disconnect MCP server OAuth2 token for user",
+                "operationId": "disconnect-mcp-server-oauth2-token-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization name or ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "MCP server config ID",
+                        "name": "mcpserverconfig",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.MCPServerOAuth2DisconnectResponse"
+                        }
                     }
                 },
                 "security": [
@@ -27759,6 +27870,7 @@ const docTemplate = `{
                 "workspace_apps_token",
                 "oidc_convert",
                 "chat_files_token",
+                "mcp_oauth2_connect",
                 "tailnet_resume",
                 "nats_ca"
             ],
@@ -27767,6 +27879,7 @@ const docTemplate = `{
                 "CryptoKeyFeatureWorkspaceAppsToken",
                 "CryptoKeyFeatureOIDCConvert",
                 "CryptoKeyFeatureChatFilesToken",
+                "CryptoKeyFeatureMCPOAuth2Connect",
                 "CryptoKeyFeatureTailnetResume",
                 "CryptoKeyFeatureNATSCA"
             ]
@@ -29913,6 +30026,15 @@ const docTemplate = `{
                 "MCPServerOAuth2ClientRegistrationDynamic",
                 "MCPServerOAuth2ClientRegistrationMetadataDocument"
             ]
+        },
+        "codersdk.MCPServerOAuth2ConnectResponse": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "description": "URL starts the flow in the browser that opens it. The browser must be\nlogged in to Coder as the user who sent the request.",
+                    "type": "string"
+                }
+            }
         },
         "codersdk.MCPServerOAuth2DisconnectResponse": {
             "type": "object",
@@ -33292,6 +33414,7 @@ const docTemplate = `{
                 "chat_project_memory",
                 "mcp_server_config",
                 "chat_model_config",
+                "mcp_server_user_token",
                 "chat_automation",
                 "user_secret",
                 "user_skill",
@@ -33344,6 +33467,7 @@ const docTemplate = `{
                 "ResourceTypeChatProjectMemory",
                 "ResourceTypeMCPServerConfig",
                 "ResourceTypeChatModelConfig",
+                "ResourceTypeMCPServerUserToken",
                 "ResourceTypeChatAutomation",
                 "ResourceTypeUserSecret",
                 "ResourceTypeUserSkill",

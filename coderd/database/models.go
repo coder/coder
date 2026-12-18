@@ -2815,6 +2815,7 @@ const (
 	CryptoKeyFeatureTailnetResume       CryptoKeyFeature = "tailnet_resume"
 	CryptoKeyFeatureNATSCA              CryptoKeyFeature = "nats_ca"
 	CryptoKeyFeatureChatFilesToken      CryptoKeyFeature = "chat_files_token"
+	CryptoKeyFeatureMCPOAuth2Connect    CryptoKeyFeature = "mcp_oauth2_connect"
 )
 
 func (e *CryptoKeyFeature) Scan(src interface{}) error {
@@ -2859,7 +2860,8 @@ func (e CryptoKeyFeature) Valid() bool {
 		CryptoKeyFeatureOIDCConvert,
 		CryptoKeyFeatureTailnetResume,
 		CryptoKeyFeatureNATSCA,
-		CryptoKeyFeatureChatFilesToken:
+		CryptoKeyFeatureChatFilesToken,
+		CryptoKeyFeatureMCPOAuth2Connect:
 		return true
 	}
 	return false
@@ -2873,6 +2875,7 @@ func AllCryptoKeyFeatureValues() []CryptoKeyFeature {
 		CryptoKeyFeatureTailnetResume,
 		CryptoKeyFeatureNATSCA,
 		CryptoKeyFeatureChatFilesToken,
+		CryptoKeyFeatureMCPOAuth2Connect,
 	}
 }
 
@@ -4320,6 +4323,7 @@ const (
 	ResourceTypeChatProjectSkill              ResourceType = "chat_project_skill"
 	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
 	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
+	ResourceTypeMCPServerUserToken            ResourceType = "mcp_server_user_token"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -4408,7 +4412,8 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeOrganizationSkill,
 		ResourceTypeChatProjectSkill,
 		ResourceTypeChatOrganizationModelOverride,
-		ResourceTypeChatUserModelOverride:
+		ResourceTypeChatUserModelOverride,
+		ResourceTypeMCPServerUserToken:
 		return true
 	}
 	return false
@@ -4466,6 +4471,7 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatProjectSkill,
 		ResourceTypeChatOrganizationModelOverride,
 		ResourceTypeChatUserModelOverride,
+		ResourceTypeMCPServerUserToken,
 	}
 }
 
