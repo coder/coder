@@ -38,14 +38,14 @@ For production deployments running multiple replicas (HA), active connections fr
      This momentarily prevents application access to the database, allowing migrations to acquire locks immediately:
 
      ```sh
-     kubectl scale deployment coder --replicas=0
+     kubectl scale deployment coder -n <namespace> --replicas=0
      ```
 
    - **Scale to one** if you prefer to minimize downtime.
      This keeps one pod running but eliminates contention from multiple replicas:
 
      ```sh
-     kubectl scale deployment coder --replicas=1
+     kubectl scale deployment coder -n <namespace> --replicas=1
      ```
 
 1. **Perform upgrade:**
@@ -76,18 +76,22 @@ kubectl logs -l app.kubernetes.io/name=coder -n <namespace> --tail=-1 -f | jq -R
 
 ### Migration progress
 
-| Message                                      | Description                                     |
-|----------------------------------------------|-------------------------------------------------|
-| `database migration required`                | Migrations are pending.                         |
-| `applying database migration`                | A migration has started.                        |
-| `database migration applied, pending commit` | A migration has finished but hasn't committed.  |
-| `still applying database migration`          | A migration is still in progress.               |
-| `still waiting for database migration lock`  | Coder is waiting to acquire the migration lock. |
+| Message                                      | Description                                                                |
+|----------------------------------------------|----------------------------------------------------------------------------|
+| `database migration required`                | Migrations are pending.                                                    |
+| `applying database migration`                | A migration has started.                                                   |
+| `database migration applied, pending commit` | A migration has finished but hasn't committed.                             |
+| `still applying database migration`          | A migration is still in progress.                                          |
+| `still waiting for database migration lock`  | Coder is waiting for another Coder instance to release the migration lock. |
 
-Coder reports progress every 10&nbsp;seconds during long-running migrations and migration lock waits.
+Coder logs `still applying database migration` and `still waiting for database migration lock` every 10&nbsp;seconds until the migration or the lock wait ends.
+Each message has a `state` field with one of three values:
 
-If a line shows `state=waiting_on_lock`, a database lock is delaying the migration, and the `blocked_by` field lists the PostgreSQL process IDs of the sessions blocking it.
-On `still waiting for database migration lock`, another Coder instance holds the migration lock.
+- `running`: The migration is running.
+- `waiting_on_lock`: A database lock is delaying the migration.
+  The `blocked_by` field lists the PostgreSQL process IDs of the sessions blocking it.
+- `unknown`: Coder couldn't read the migration's state from PostgreSQL.
+
 To clear locks held by old pods, refer to [Workaround steps](#workaround-steps).
 
 ### Migration outcomes
@@ -111,7 +115,7 @@ To recover, refer to [Recover from failed database migrations](#recover-from-fai
 
 ## Kubernetes liveness probes and long-running migrations
 
-Liveness probes can cause pods to be killed during long-running database migrations.
+Liveness probes can cause pods to be killed during long-running database migrations, because `coderd` doesn't respond to `/healthz` until the migrations finish.
 Starting with Coder v2.30.0, liveness probes are *disabled by default* in the Helm chart.
 
 This change was made because:
@@ -142,20 +146,31 @@ Look for events indicating `Liveness probe failed` or `Container coder failed li
 If you have liveness probes enabled and experience issues during upgrades, disable them before upgrading:
 
 ```sh
-kubectl edit deployment coder
+kubectl edit deployment coder -n <namespace>
 ```
 
 Remove the `livenessProbe` section entirely, then proceed with the upgrade.
 
 > [!NOTE]
 > For versions prior to v2.30.0, liveness probes were enabled by default.
-> You can disable them by editing the Deployment directly with `kubectl edit deployment coder` or by using a ConfigMap override.
+> You can disable them by editing the Deployment directly with `kubectl edit deployment coder -n <namespace>` or by using a ConfigMap override.
 > See the [Helm chart values](https://artifacthub.io/packages/helm/coder-v2/coder?modal=values&path=coder.livenessProbe) for configuration options available in v2.30.0+.
 
 ### Workaround steps
 
 1. **Remove or adjust liveness probes:**
    Temporarily remove the `livenessProbe` from your Deployment configuration to prevent Kubernetes from restarting the pod during migrations.
+
+1. **Find the sessions blocking the migration:**
+   In PostgreSQL, look up the process IDs from the `blocked_by` field, separated by commas:
+
+   ```sql
+   SELECT pid, application_name, client_addr
+   FROM pg_stat_activity
+   WHERE pid IN (<blocked_by process IDs>);
+   ```
+
+   If `client_addr` is the IP address of an old pod, that pod is blocking the migration.
 
 1. **Isolate the migration:**
    Make sure all extra replica sets are shut down.
@@ -178,7 +193,7 @@ If an upgrade gets stuck in a restart loop due to database locks:
    Scale the Coder deployment to 0 to stop all application activity.
 
    ```sh
-   kubectl scale deployment coder --replicas=0
+   kubectl scale deployment coder -n <namespace> --replicas=0
    ```
 
 1. **Clear connections:**
