@@ -227,6 +227,28 @@ func TestFailureExamples(t *testing.T) {
 	assert.True(t, strings.Contains(out.String(), "HTTP 503"), "do not group server errors with authorization errors")
 }
 
+func TestResultsGroupNetworkFailures(t *testing.T) {
+	t.Parallel()
+
+	runs := make(map[string]harness.RunResult)
+	for i, msg := range []string{
+		"dial tcp 10.0.101.17:443 timed out after 312ms",
+		"dial tcp 10.0.142.21:444 timed out after 450ms",
+		"expected handshake response status code 101 but got 403",
+		"expected handshake response status code 101 but got 502",
+	} {
+		id := fmt.Sprintf("app/%d", i)
+		runs[id] = harness.RunResult{FullID: id, TestName: "app", Error: xerrors.New(msg)}
+	}
+	results := harness.Results{Runs: runs, TotalRuns: len(runs), TotalFail: len(runs)}
+	var out bytes.Buffer
+	results.PrintText(&out)
+	assert.Equal(t, 3, strings.Count(out.String(), "== FAIL:"))
+	assert.Contains(t, out.String(), "Runs:  app/0, app/1")
+	assert.Contains(t, out.String(), "but got 403")
+	assert.Contains(t, out.String(), "but got 502")
+}
+
 func Test_ResultsPrintTextBounded(t *testing.T) {
 	t.Parallel()
 
@@ -247,9 +269,9 @@ func Test_ResultsPrintTextBounded(t *testing.T) {
 		}
 		runs[id] = run
 	}
-	// Errors that cannot be grouped exceed the tracked group limit.
+	// Sort the largest group after more than a thousand unrelated failures.
 	for i := range 1005 {
-		id := fmt.Sprintf("unique/%04d", i)
+		id := fmt.Sprintf("a-unique/%04d", i)
 		runs[id] = harness.RunResult{
 			FullID:    id,
 			TestName:  "unique",
@@ -269,9 +291,8 @@ func Test_ResultsPrintTextBounded(t *testing.T) {
 	assert.Contains(t, text, "\tRuns:  big/00, big/01, big/02, big/03, big/04, and 25 more\n")
 	assert.Contains(t, text, "\tLast:  big/29 at 2023-10-05T12:00:29.000Z (+29s)\n")
 	assert.Contains(t, text, "bytes truncated ...]")
-	// 1 big group and 999 unique groups are tracked, 9 unique groups are
-	// printed, and the 6 untracked failures are only counted.
-	assert.Contains(t, text, "\n== 996 more failed runs in 991+ other groups not shown, see JSON output for all results\n")
+	// Nine of the singletons fit alongside the largest group.
+	assert.Contains(t, text, "\n== 996 more failed runs in 996 other groups not shown, see JSON output for all results\n")
 }
 
 // lettersFor encodes i without digits so that each error forms its own group.
