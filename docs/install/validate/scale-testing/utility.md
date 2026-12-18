@@ -105,6 +105,11 @@ The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
    - `wsec`: WebSocket echo
    - `wsra`: WebSocket read
 
+### Progress and results
+
+Each run keeps the first 4&nbsp;KiB and the last 28&nbsp;KiB of its logs.
+When a run logs more, a marker in its logs reports how many bytes the command truncated, and the JSON results report the same count in `logs_dropped_bytes`.
+
 ### Cleanup
 
 The scaletest utility will attempt to clean up all workspaces it creates.
