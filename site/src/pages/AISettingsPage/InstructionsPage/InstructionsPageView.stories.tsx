@@ -43,6 +43,9 @@ const baseArgs: InstructionsPageViewProps = {
 	organizationInstructions: null,
 };
 
+// Stories without a play can opt back into Pixel capture.
+const pixelCapture = { pixel: { exclude: false } };
+
 const meta = {
 	title: "pages/AISettingsPage/InstructionsPage/InstructionsPageView",
 	component: InstructionsPageView,
@@ -229,6 +232,7 @@ export const PlanModeInstructionsSaveError: Story = {
 	args: {
 		isSavePlanModeInstructionsError: true,
 	},
+	parameters: pixelCapture,
 };
 
 export const SavesBothSections: Story = {
@@ -306,9 +310,6 @@ const organizationInstructionsArgs = {
 		/>
 	),
 } satisfies Partial<InstructionsPageViewProps>;
-
-// These stories have no play function, so Pixel can capture them.
-const pixelCapture = { pixel: { exclude: false } };
 
 export const WithOrganizationInstructions: Story = {
 	args: organizationInstructionsArgs,

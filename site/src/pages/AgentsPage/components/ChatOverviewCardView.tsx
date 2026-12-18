@@ -49,6 +49,7 @@ import {
 } from "./ChatsSidebar/tree/statusConfig";
 import { DiffStatBadge } from "./DiffViewer/DiffStats";
 import { type DiffStats, type GitView, viewIdFor } from "./GitPanel/gitViews";
+import { OverviewPullRequestMenu } from "./OverviewPullRequestMenu";
 
 /**
  * Subagent rows the card shows, with no toggle: a chat can have 100+
@@ -195,28 +196,32 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				render={({ number, status, isSelectable }) => {
 					const iconConfig = getPRIconConfig(status);
 					return (
-						<OverviewRow
+						<OverviewPullRequestMenu
 							key={status.url ?? number}
-							icon={iconConfig?.icon ?? GitBranchIcon}
-							iconClassName={iconConfig?.className}
-							iconLabel={iconConfig?.label}
-							label={`#${number} ${status.pull_request_title || "Pull request"}`}
-							detail={
-								<DiffStatBadge
-									additions={status.additions}
-									deletions={status.deletions}
-								/>
-							}
-							onClick={
-								isSelectable
-									? () =>
-											onOpenTarget({
-												tabId: "git",
-												view: { type: "remote", refId: viewIdFor(status) },
-											})
-									: undefined
-							}
-						/>
+							url={isSelectable ? status.url : undefined}
+						>
+							<OverviewRow
+								icon={iconConfig?.icon ?? GitBranchIcon}
+								iconClassName={iconConfig?.className}
+								iconLabel={iconConfig?.label}
+								label={`#${number} ${status.pull_request_title || "Pull request"}`}
+								detail={
+									<DiffStatBadge
+										additions={status.additions}
+										deletions={status.deletions}
+									/>
+								}
+								onClick={
+									isSelectable
+										? () =>
+												onOpenTarget({
+													tabId: "git",
+													view: { type: "remote", refId: viewIdFor(status) },
+												})
+										: undefined
+								}
+							/>
+						</OverviewPullRequestMenu>
 					);
 				}}
 			/>
