@@ -834,6 +834,7 @@ it("edits a schedule and replaces its target without resending the enabled state
 	await user.paste("report  ");
 	await user.clear(prompt);
 	await user.paste("Share a summary.");
+	await user.click(screen.getByText("Trigger"));
 	const cron = screen.getByRole("textbox", { name: /^Cron schedule/ });
 	await user.clear(cron);
 	await user.paste("bad schedule");
@@ -841,6 +842,7 @@ it("edits a schedule and replaces its target without resending the enabled state
 	await user.clear(cron);
 	await user.paste("30 8 * * 1");
 	await select(user, "Time zone", "America/New_York");
+	await user.click(screen.getByText("Target"));
 	await select(user, "Target mode", "Start a new chat");
 	expect(save).toBeDisabled();
 	await chooseModel(user);
@@ -897,6 +899,7 @@ it("keeps an event prompt draft on refresh and saves only the changed prompt", a
 			automation.name,
 		),
 	);
+	await user.click(screen.getByText("Target"));
 	expect(screen.getByLabelText(/^Target mode/)).toBeDisabled();
 	await user.click(screen.getByRole("button", { name: "Save changes" }));
 	await waitFor(() =>

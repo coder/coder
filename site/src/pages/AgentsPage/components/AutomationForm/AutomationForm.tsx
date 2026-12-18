@@ -261,6 +261,7 @@ const TriggerSection: React.FC<TriggerSectionProps> = ({
 	return (
 		<AutomationFormSection
 			title="Trigger"
+			defaultOpen={!automation}
 			description={
 				readOnly
 					? "When this automation runs."
@@ -318,6 +319,7 @@ const TargetSection: React.FC<TargetSectionProps> = (props) => {
 	return (
 		<AutomationFormSection
 			title="Target"
+			defaultOpen={!props.automation}
 			description={
 				readOnly
 					? "Where each run sends the prompt."
@@ -473,17 +475,19 @@ const ExistingChatFields: React.FC<ExistingChatFieldsProps> = ({
 };
 
 type AutomationFormSectionProps = {
+	defaultOpen?: boolean;
 	title: string;
 	description: string;
 	children: React.ReactNode;
 };
 
 const AutomationFormSection: React.FC<AutomationFormSectionProps> = ({
+	defaultOpen = false,
 	title,
 	description,
 	children,
 }) => (
-	<details open className="group">
+	<details open={defaultOpen} className="group">
 		<summary className="flex cursor-pointer list-none items-start gap-2 p-4 [&::-webkit-details-marker]:hidden">
 			<ChevronRightIcon
 				aria-hidden="true"
