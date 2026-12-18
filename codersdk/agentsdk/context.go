@@ -97,6 +97,9 @@ func validateContextPluginName(r *agentproto.ContextResource) error {
 	return workspacesdk.ValidatePluginName(name)
 }
 
+// marshalContextResourceBody returns the stored ProtoJSON body using proto
+// field names. Readers use body_kind to select the message type. Empty
+// variants encode as {}. Nested plugin resources are stored separately.
 func marshalContextResourceBody(r *agentproto.ContextResource) ([]byte, error) {
 	var payload proto.Message
 	switch b := r.Body.(type) {

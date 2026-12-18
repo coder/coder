@@ -915,21 +915,26 @@ func TestPushContextState(t *testing.T) {
 		t.Run("AggregateTooLarge", func(t *testing.T) {
 			t.Parallel()
 			api, _ := makeAPI(t)
-			// 25 resources just under the per-resource cap together
-			// exceed the 4MiB aggregate cap.
+
+			// After base64 encoding, 21 bodies fit in 4 MiB but 22 do not.
 			content := strings.Repeat("x", 140*1024)
-			resources := make([]*agentproto.ContextResource, 0, 25)
-			for i := 0; i < 25; i++ {
-				resources = append(resources, instructionResource("/agg/"+uuid.NewString(), content))
+			resources := make([]*agentproto.ContextResource, 22)
+			for i := range resources {
+				resources[i] = instructionResource("/agg/"+uuid.NewString(), content)
 			}
-			resp, err := api.PushContextState(context.Background(), &agentproto.PushContextStateRequest{
-				Version:   1,
-				Initial:   true,
-				Resources: resources,
-			})
-			require.Error(t, err)
-			require.Nil(t, resp)
-			require.Contains(t, err.Error(), "aggregate body size")
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			for _, status := range []agentproto.ContextResource_Status{agentproto.ContextResource_OK, 99} {
+				resources[len(resources)-1].Status = status
+				resp, err := api.PushContextState(ctx, &agentproto.PushContextStateRequest{
+					Version:   1,
+					Initial:   true,
+					Resources: resources,
+				})
+				require.ErrorContains(t, err, "aggregate body size", "last status: %v", status)
+				require.NotContains(t, err.Error(), "unknown status")
+				require.Nil(t, resp)
+			}
 		})
 
 		t.Run("ContentHashTooLong", func(t *testing.T) {

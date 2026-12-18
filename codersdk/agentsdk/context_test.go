@@ -28,8 +28,6 @@ func TestValidateContextResource(t *testing.T) {
 	longError.Error = strings.Repeat("e", agentsdk.MaxContextErrorBytes+1)
 	overflow := skill()
 	overflow.SizeBytes = math.MaxInt64 + 1
-	unknownStatus := skill()
-	unknownStatus.Status = agentproto.ContextResource_Status(99)
 
 	for name, tc := range map[string]struct {
 		resource *agentproto.ContextResource
@@ -40,7 +38,6 @@ func TestValidateContextResource(t *testing.T) {
 		"SourcePathTooLong":  {resource: longPath, wantErr: "source path"},
 		"ErrorTooLong":       {resource: longError, wantErr: "error is"},
 		"SizeOverflowsInt64": {resource: overflow, wantErr: "int64 range"},
-		"UnknownStatus":      {resource: unknownStatus, wantErr: "unknown status"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -53,6 +50,18 @@ func TestValidateContextResource(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+
+	t.Run("UnknownStatus", func(t *testing.T) {
+		t.Parallel()
+
+		resource := skill()
+		resource.Status = agentproto.ContextResource_Status(99)
+		resource.Body = &agentproto.ContextResource_Skill{Skill: &agentproto.SkillMetaBody{Name: "example"}}
+
+		body, err := agentsdk.ValidateContextResource(resource, "skill")
+		require.ErrorContains(t, err, "unknown status")
+		require.JSONEq(t, `{"name":"example"}`, string(body))
+	})
 }
 
 // TestPluginBodyHasKnownFields fails when PluginBody gains a field. The
