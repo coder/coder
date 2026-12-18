@@ -64,6 +64,30 @@ COMMENT ON TABLE ai_model_org_prices IS 'Organization token prices of an AI Gove
 CREATE INDEX idx_ai_model_org_prices_model_created
     ON ai_model_org_prices (ai_model_id, created_at DESC, id DESC);
 
+-- The price in effect for each model. Every lookup reads it here, so they all
+-- break ties the same way. The per-model LIMIT 1 keeps a lookup for one model
+-- on the index above; a DISTINCT ON view would read every price row instead.
+CREATE VIEW ai_model_latest_org_prices AS
+SELECT
+    latest.id,
+    ai_models.id AS ai_model_id,
+    latest.input_price,
+    latest.output_price,
+    latest.cache_read_price,
+    latest.cache_write_price,
+    latest.created_by,
+    latest.created_at
+FROM ai_models
+CROSS JOIN LATERAL (
+    SELECT *
+    FROM ai_model_org_prices
+    WHERE ai_model_org_prices.ai_model_id = ai_models.id
+    ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
+    LIMIT 1
+) AS latest;
+
+COMMENT ON VIEW ai_model_latest_org_prices IS 'The latest ai_model_org_prices row of each AI Governance model, which is its organization price. A row with every price NULL means the model has no organization price.';
+
 INSERT INTO ai_model_org_prices
     (ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_at)
 SELECT id, input_price, output_price, cache_read_price, cache_write_price, updated_at

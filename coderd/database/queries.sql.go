@@ -3134,13 +3134,8 @@ WITH prices AS (
 		org_price.cache_read_price,
 		org_price.cache_write_price
 	FROM ai_models
-	JOIN LATERAL (
-		SELECT id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
-		FROM ai_model_org_prices
-		WHERE ai_model_org_prices.ai_model_id = ai_models.id
-		ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
-		LIMIT 1
-	) AS org_price ON TRUE
+	JOIN ai_model_latest_org_prices AS org_price
+		ON org_price.ai_model_id = ai_models.id
 	WHERE ai_models.organization_id = $4::uuid
 		AND ai_models.provider_id = $5::uuid
 		AND ai_models.model IN ($1::text, $3::text)
@@ -3298,14 +3293,8 @@ SELECT
 	org_price.cache_read_price,
 	org_price.cache_write_price
 FROM ai_models
-LEFT JOIN ai_model_org_prices AS org_price
-	ON org_price.id = (
-		SELECT latest.id
-		FROM ai_model_org_prices AS latest
-		WHERE latest.ai_model_id = ai_models.id
-		ORDER BY latest.created_at DESC, latest.id DESC
-		LIMIT 1
-	)
+LEFT JOIN ai_model_latest_org_prices AS org_price
+	ON org_price.ai_model_id = ai_models.id
 WHERE ai_models.organization_id = $1::uuid
 	AND ai_models.state = ANY($2::text[])
 ORDER BY
@@ -4010,13 +3999,8 @@ WHERE providers.type::text = ANY($1::text[])
 	AND NOT EXISTS (
 		SELECT 1
 		FROM ai_models AS models
-		JOIN LATERAL (
-			SELECT id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
-			FROM ai_model_org_prices
-			WHERE ai_model_org_prices.ai_model_id = models.id
-			ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
-			LIMIT 1
-		) AS org_price ON TRUE
+		JOIN ai_model_latest_org_prices AS org_price
+			ON org_price.ai_model_id = models.id
 		WHERE models.organization_id = unpriced_usage.organization_id
 			AND models.provider_id = providers.id
 			AND models.model = unpriced_usage.model

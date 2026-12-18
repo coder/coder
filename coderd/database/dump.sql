@@ -1896,6 +1896,50 @@ CREATE TABLE ai_model_org_prices (
 
 COMMENT ON TABLE ai_model_org_prices IS 'Organization token prices of an AI Governance model. Insert-only: the latest row per model is its price, and a row with every price NULL means the model has no organization price.';
 
+CREATE TABLE ai_models (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    provider_id uuid NOT NULL,
+    model text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    display_name text DEFAULT ''::text NOT NULL,
+    state text DEFAULT 'active'::text NOT NULL,
+    CONSTRAINT ai_models_model_check CHECK ((model <> ''::text)),
+    CONSTRAINT ai_models_state_check CHECK ((state <> ''::text))
+);
+
+COMMENT ON TABLE ai_models IS 'AI Governance model: one model on one configured AI provider within one organization. Models are retired, never deleted, so anything that references one keeps its meaning.';
+
+COMMENT ON COLUMN ai_models.display_name IS 'Display name of the AI Governance model. Empty when the model has none.';
+
+COMMENT ON COLUMN ai_models.state IS 'Lifecycle state of the model: active or retired. A retired model is kept for history and does not block a new active model for the same key.';
+
+CREATE VIEW ai_model_latest_org_prices AS
+ SELECT latest.id,
+    ai_models.id AS ai_model_id,
+    latest.input_price,
+    latest.output_price,
+    latest.cache_read_price,
+    latest.cache_write_price,
+    latest.created_by,
+    latest.created_at
+   FROM (ai_models
+     CROSS JOIN LATERAL ( SELECT ai_model_org_prices.id,
+            ai_model_org_prices.ai_model_id,
+            ai_model_org_prices.input_price,
+            ai_model_org_prices.output_price,
+            ai_model_org_prices.cache_read_price,
+            ai_model_org_prices.cache_write_price,
+            ai_model_org_prices.created_by,
+            ai_model_org_prices.created_at
+           FROM ai_model_org_prices
+          WHERE (ai_model_org_prices.ai_model_id = ai_models.id)
+          ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
+         LIMIT 1) latest);
+
+COMMENT ON VIEW ai_model_latest_org_prices IS 'The latest ai_model_org_prices row of each AI Governance model, which is its organization price. A row with every price NULL means the model has no organization price.';
+
 CREATE TABLE ai_model_prices (
     provider text NOT NULL,
     model text NOT NULL,
@@ -1915,25 +1959,6 @@ CREATE TABLE ai_model_prices (
 COMMENT ON TABLE ai_model_prices IS 'Per-model token prices used by AI Bridge to compute interception cost.';
 
 COMMENT ON COLUMN ai_model_prices.source IS 'Where the price came from: default for the embedded price book, custom for a price set through the API. Both can exist for the same model.';
-
-CREATE TABLE ai_models (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    provider_id uuid NOT NULL,
-    model text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    display_name text DEFAULT ''::text NOT NULL,
-    state text DEFAULT 'active'::text NOT NULL,
-    CONSTRAINT ai_models_model_check CHECK ((model <> ''::text)),
-    CONSTRAINT ai_models_state_check CHECK ((state <> ''::text))
-);
-
-COMMENT ON TABLE ai_models IS 'AI Governance model: one model on one configured AI provider within one organization. Models are retired, never deleted, so anything that references one keeps its meaning.';
-
-COMMENT ON COLUMN ai_models.display_name IS 'Display name of the AI Governance model. Empty when the model has none.';
-
-COMMENT ON COLUMN ai_models.state IS 'Lifecycle state of the model: active or retired. A retired model is kept for history and does not block a new active model for the same key.';
 
 CREATE TABLE ai_provider_keys (
     id uuid DEFAULT gen_random_uuid() NOT NULL,

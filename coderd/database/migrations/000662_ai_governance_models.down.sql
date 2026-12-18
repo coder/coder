@@ -32,6 +32,7 @@ FROM (
 ) latest
 WHERE latest.ai_model_id = m.id;
 
+DROP VIEW ai_model_latest_org_prices;
 DROP TABLE ai_model_org_prices;
 
 ALTER TABLE ai_models DROP CONSTRAINT ai_models_id_key_unique;

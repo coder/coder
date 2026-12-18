@@ -5697,6 +5697,18 @@ type AIModel struct {
 	State string `db:"state" json:"state"`
 }
 
+// The latest ai_model_org_prices row of each AI Governance model, which is its organization price. A row with every price NULL means the model has no organization price.
+type AIModelLatestOrgPrice struct {
+	ID              uuid.UUID     `db:"id" json:"id"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+	CreatedAt       time.Time     `db:"created_at" json:"created_at"`
+}
+
 // Organization token prices of an AI Governance model. Insert-only: the latest row per model is its price, and a row with every price NULL means the model has no organization price.
 type AIModelOrgPrice struct {
 	ID              uuid.UUID     `db:"id" json:"id"`
