@@ -32,6 +32,9 @@ type Runner struct {
 
 	// workspace name to workspace
 	workspaces map[string]*workspace
+	// expectedNames is fixed before the watcher starts so it can ignore
+	// workspaces the user already owned, such as when the user is reused.
+	expectedNames map[string]struct{}
 }
 
 type workspace struct {
@@ -69,12 +72,27 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 	r.client.SetLogger(logger)
 	r.client.SetLogBodies(true)
 
-	r.createUserRunner = createusers.NewRunner(r.client, r.cfg.User)
-	newUserAndToken, err := r.createUserRunner.RunReturningUser(ctx, id, logs)
-	if err != nil {
-		return xerrors.Errorf("create user: %w", err)
+	var (
+		newUser      codersdk.User
+		sessionToken string
+	)
+	if r.cfg.SessionToken != "" {
+		// Reuse mode: run as the pre-created user and do not create one. The user
+		// is not cleaned up afterwards (createUserRunner stays nil).
+		newUser = r.cfg.PreCreatedUser
+		sessionToken = r.cfg.SessionToken
+		logger.Info(ctx, fmt.Sprintf("reusing existing user %q", newUser.Username), slog.F("id", newUser.ID.String()))
+	} else {
+		r.createUserRunner = createusers.NewRunner(r.client, r.cfg.User)
+		newUserAndToken, err := r.createUserRunner.RunReturningUser(ctx, id, logs)
+		if err != nil {
+			return xerrors.Errorf("create user: %w", err)
+		}
+		newUser = newUserAndToken.User
+		sessionToken = newUserAndToken.SessionToken
+		logger.Info(ctx, fmt.Sprintf("user %q created", newUser.Username), slog.F("id", newUser.ID.String()))
 	}
-	newUser := newUserAndToken.User
+
 	// Create a user client with an independent HTTP transport cloned from the
 	// runner's client. Using codersdk.New directly would inherit
 	// http.DefaultTransport, which is shared across all runners. That causes
@@ -84,11 +102,9 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 	if err != nil {
 		return xerrors.Errorf("create user client: %w", err)
 	}
-	newUserClient.SetSessionToken(newUserAndToken.SessionToken)
+	newUserClient.SetSessionToken(sessionToken)
 	newUserClient.SetLogger(logger)
 	newUserClient.SetLogBodies(true)
-
-	logger.Info(ctx, fmt.Sprintf("user %q created", newUser.Username), slog.F("id", newUser.ID.String()))
 
 	dialCtx, cancel := context.WithTimeout(ctx, r.cfg.DialTimeout)
 	defer cancel()
@@ -100,6 +116,17 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 	}
 	defer clients.Closer.Close()
 	logger.Info(ctx, "connected to workspace updates stream")
+
+	workspaceNames := make([]string, 0, r.cfg.WorkspaceCount)
+	r.expectedNames = make(map[string]struct{}, r.cfg.WorkspaceCount)
+	for range r.cfg.WorkspaceCount {
+		workspaceName, err := loadtestutil.GenerateWorkspaceName(id)
+		if err != nil {
+			return xerrors.Errorf("generate random name for workspace: %w", err)
+		}
+		workspaceNames = append(workspaceNames, workspaceName)
+		r.expectedNames[workspaceName] = struct{}{}
+	}
 
 	watchCtx, cancelWatch := context.WithCancel(ctx)
 	defer cancelWatch()
@@ -114,11 +141,7 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 	r.cfg.DialBarrier.Wait()
 
 	r.workspacebuildRunners = make([]*workspacebuild.Runner, 0, r.cfg.WorkspaceCount)
-	for i := range r.cfg.WorkspaceCount {
-		workspaceName, err := loadtestutil.GenerateWorkspaceName(id)
-		if err != nil {
-			return xerrors.Errorf("generate random name for workspace: %w", err)
-		}
+	for i, workspaceName := range workspaceNames {
 		workspaceBuildConfig := r.cfg.Workspace
 		workspaceBuildConfig.OrganizationID = r.cfg.User.OrganizationID
 		workspaceBuildConfig.UserID = newUser.ID.String()
@@ -223,6 +246,9 @@ func (r *Runner) watchWorkspaceUpdates(ctx context.Context, clients *tailnet.Con
 		recvTime := time.Now()
 
 		for _, ws := range update.UpsertedWorkspaces {
+			if _, ok := r.expectedNames[ws.Name]; !ok {
+				continue
+			}
 			seenWorkspaces[ws.Name] = recvTime
 		}
 

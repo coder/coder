@@ -35,38 +35,7 @@ func TestRun(t *testing.T) {
 	userWorkspaces := 2
 	numWorkspaces := numUsers * userWorkspaces
 
-	authToken := uuid.NewString()
-	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
-		Parse:         echo.ParseComplete,
-		ProvisionPlan: echo.PlanComplete,
-		ProvisionGraph: []*proto.Response{
-			{
-				Type: &proto.Response_Graph{
-					Graph: &proto.GraphComplete{
-						Resources: []*proto.Resource{
-							{
-								Name: "example",
-								Type: "aws_instance",
-								Agents: []*proto.Agent{
-									{
-										Id:   uuid.NewString(),
-										Name: "agent",
-										Auth: &proto.Agent_Token{
-											Token: authToken,
-										},
-										Apps: []*proto.App{},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	})
-
-	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
-	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := createTemplateWithAgent(t, client, user.OrganizationID)
 
 	barrier := new(sync.WaitGroup)
 	barrier.Add(numUsers)
@@ -136,4 +105,96 @@ func TestRun(t *testing.T) {
 		require.Contains(t, metrics, workspaceupdates.WorkspaceUpdatesLatencyMetric)
 		require.Len(t, metrics[workspaceupdates.WorkspaceUpdatesLatencyMetric], userWorkspaces)
 	}
+}
+
+// TestRunReuseUserWithExistingWorkspaces verifies that a reused user's existing
+// workspaces, which arrive in the initial updates snapshot, are not counted as
+// workspaces the runner created, and that Cleanup leaves them in place.
+func TestRunReuseUserWithExistingWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	client := coderdtest.New(t, &coderdtest.Options{
+		IncludeProvisionerDaemon: true,
+	})
+	owner := coderdtest.CreateFirstUser(t, client)
+	template := createTemplateWithAgent(t, client, owner.OrganizationID)
+
+	reuseClient, reuseUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	existing := coderdtest.CreateWorkspace(t, reuseClient, template.ID)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, existing.LatestBuild.ID)
+
+	const workspaceCount = 2
+	barrier := new(sync.WaitGroup)
+	barrier.Add(1)
+	cfg := workspaceupdates.Config{
+		User:           createusers.Config{OrganizationID: owner.OrganizationID},
+		SessionToken:   reuseClient.SessionToken(),
+		PreCreatedUser: reuseUser,
+		Workspace: workspacebuild.Config{
+			OrganizationID: owner.OrganizationID,
+			Request: codersdk.CreateWorkspaceRequest{
+				TemplateID: template.ID,
+			},
+			NoWaitForAgents: true,
+		},
+		WorkspaceCount:          workspaceCount,
+		DialTimeout:             testutil.WaitMedium,
+		WorkspaceUpdatesTimeout: testutil.WaitLong,
+		Metrics:                 workspaceupdates.NewMetrics(prometheus.NewRegistry()),
+		DialBarrier:             barrier,
+	}
+	require.NoError(t, cfg.Validate())
+
+	runner := workspaceupdates.NewRunner(client, cfg)
+	require.NoError(t, runner.Run(ctx, "0", io.Discard))
+
+	latencies, ok := runner.GetMetrics()[workspaceupdates.WorkspaceUpdatesLatencyMetric].(map[string]float64)
+	require.True(t, ok)
+	require.Len(t, latencies, workspaceCount)
+	require.NotContains(t, latencies, existing.Name)
+
+	require.NoError(t, runner.Cleanup(ctx, "0", io.Discard))
+	workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{})
+	require.NoError(t, err)
+	require.Len(t, workspaces.Workspaces, 1)
+	require.Equal(t, existing.ID, workspaces.Workspaces[0].ID)
+}
+
+func createTemplateWithAgent(t *testing.T, client *codersdk.Client, orgID uuid.UUID) codersdk.Template {
+	t.Helper()
+
+	version := coderdtest.CreateTemplateVersion(t, client, orgID, &echo.Responses{
+		Parse:         echo.ParseComplete,
+		ProvisionPlan: echo.PlanComplete,
+		ProvisionGraph: []*proto.Response{
+			{
+				Type: &proto.Response_Graph{
+					Graph: &proto.GraphComplete{
+						Resources: []*proto.Resource{
+							{
+								Name: "example",
+								Type: "aws_instance",
+								Agents: []*proto.Agent{
+									{
+										Id:   uuid.NewString(),
+										Name: "agent",
+										Auth: &proto.Agent_Token{
+											Token: uuid.NewString(),
+										},
+										Apps: []*proto.App{},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	})
+
+	template := coderdtest.CreateTemplate(t, client, orgID, version.ID)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	return template
 }
