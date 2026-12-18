@@ -156,7 +156,10 @@ export const buildAgentChatViewProps = (
 		debugLoggingEnabled: false,
 		openPreviewEnabled: false,
 		gitWatcher: buildGitWatcher(mock),
-		handleInterrupt: mock(),
+		turnActions: {
+			onInterrupt: mock(),
+			compaction: { onCompact: mock(), isButtonPending: false },
+		},
 		handleDeleteQueuedMessage: mock(),
 		handlePromoteQueuedMessage: mock(),
 		handleEditQueuedMessage: mock(),

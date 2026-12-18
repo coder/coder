@@ -41,7 +41,23 @@ func TestMain(m *testing.M) {
 		// See: https://github.com/coder/coder/issues/8954
 		os.Exit(m.Run())
 	}
-	goleak.VerifyTestMain(m, testutil.GoleakOptions...)
+	opts := testutil.GoleakOptions
+	if runtime.GOOS == "linux" && testutil.RaceEnabled() {
+		// XZ extraction under -race takes tens of seconds per config root.
+		dir, err := os.MkdirTemp("", "coder-test-postgres-*")
+		if err != nil {
+			panic(err)
+		}
+		testPostgresBinariesDir = dir
+		opts = append(opts, goleak.Cleanup(func(code int) {
+			if err := os.RemoveAll(dir); err != nil {
+				_, _ = fmt.Fprintln(os.Stderr, err)
+				code = 1
+			}
+			os.Exit(code)
+		}))
+	}
+	goleak.VerifyTestMain(m, opts...)
 }
 
 func Test_formatExamples(t *testing.T) {
