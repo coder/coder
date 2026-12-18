@@ -76,11 +76,10 @@ export const WithTallToast: Story = {
 			within(canvasElement).getByRole("button", { name: "Open Dialog" }),
 		);
 		toast.error("Cannot add the same user to a group twice!", {
-			description: Array.from(
-				{ length: 12 },
-				(_, i) =>
-					`insert group member ${i + 1}: pq: duplicate key value violates unique constraint "group_members_user_id_group_id_key"`,
-			).join(" "),
+			description:
+				'pq: duplicate key value violates unique constraint "group_members_user_id_group_id_key". '.repeat(
+					12,
+				),
 		});
 	},
 };
