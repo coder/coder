@@ -945,32 +945,36 @@ const GenericToolRenderer: React.FC<ToolRendererProps> = ({
 	});
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || fallbackErrorMessage}
 			hasContent={hasContent}
-			iconName={name}
-			iconUrl={mcpServer?.icon_url}
-			serverName={mcpServer?.display_name}
-			label={
-				formatModelIntentLabel(modelIntent) || (
-					<ToolLabel
-						name={name}
-						args={args}
-						result={result}
-						mcpSlug={mcpServer?.slug}
-					/>
-				)
-			}
 		>
-			<GenericToolContent
-				toolInput={toolInput}
-				isDark={isDark}
-				resultOutput={resultOutput}
+			<ToolCall.Header
+				iconName={name}
+				iconUrl={mcpServer?.icon_url}
+				serverName={mcpServer?.display_name}
+				label={
+					formatModelIntentLabel(modelIntent) || (
+						<ToolLabel
+							name={name}
+							args={args}
+							result={result}
+							mcpSlug={mcpServer?.slug}
+						/>
+					)
+				}
 			/>
-			{mediaResult && <ToolResultMedia media={mediaResult} />}
-		</ToolCall.Row>
+			<ToolCall.Content>
+				<GenericToolContent
+					toolInput={toolInput}
+					isDark={isDark}
+					resultOutput={resultOutput}
+				/>
+				{mediaResult && <ToolResultMedia media={mediaResult} />}
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };
 

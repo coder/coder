@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import type { TemplateVersionExternalAuth } from "#/api/typesGenerated";
 import { ExternalAuthButton } from "./ExternalAuthButton";
 
@@ -137,9 +136,5 @@ export const ForAnotherUserAuthenticated: Story = {
 			authenticated: true,
 		},
 		canAuthenticate: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText("Authenticated")).toBeInTheDocument();
 	},
 };

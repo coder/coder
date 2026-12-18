@@ -44,7 +44,7 @@ export const ComputerTool: React.FC<ComputerToolProps> = ({
 	}
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			className="w-full"
 			status={status}
 			isError={isError}
@@ -54,25 +54,26 @@ export const ComputerTool: React.FC<ComputerToolProps> = ({
 			}
 			hasContent={hasContent}
 			defaultExpanded={hasImage}
-			iconName="computer"
-			label={label}
 		>
-			{errorDetail && (
-				<ToolCall.ErrorDetail>{errorDetail}</ToolCall.ErrorDetail>
-			)}
-			{hasImage ? (
-				<ToolResultImage
-					data={imageData}
-					mimeType={mimeType}
-					alt="Screenshot from computer tool"
-				/>
-			) : hasText ? (
-				<div className="mt-1.5 rounded-md border px-3 py-2">
-					<pre className="whitespace-pre-wrap text-xs text-content-secondary">
-						{text}
-					</pre>
-				</div>
-			) : null}
-		</ToolCall.Row>
+			<ToolCall.Header iconName="computer" label={label} />
+			<ToolCall.Content>
+				{errorDetail && (
+					<ToolCall.ErrorDetail>{errorDetail}</ToolCall.ErrorDetail>
+				)}
+				{hasImage ? (
+					<ToolResultImage
+						data={imageData}
+						mimeType={mimeType}
+						alt="Screenshot from computer tool"
+					/>
+				) : hasText ? (
+					<div className="mt-1.5 rounded-md border px-3 py-2">
+						<pre className="whitespace-pre-wrap text-xs text-content-secondary">
+							{text}
+						</pre>
+					</div>
+				) : null}
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

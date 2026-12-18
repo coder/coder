@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { StatusIconTooltip } from "./StatusIconTooltip";
 
 const meta: Meta<typeof StatusIconTooltip> = {
@@ -15,11 +15,9 @@ export const Info: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.hover(canvas.getByRole("button", { name: "More info" }));
-		await expect(
-			await within(document.body).findByText(
-				"Spend compared to the budget for the active period.",
-			),
-		).toBeInTheDocument();
+		await within(document.body).findByText(
+			"Spend compared to the budget for the active period.",
+		);
 	},
 };
 

@@ -116,16 +116,17 @@ export const ListSubagentModelsTool: React.FC<{
 		: `Listed ${models.length} subagent ${models.length === 1 ? "model" : "models"}`;
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			className="max-w-sm"
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || "Failed to list subagent models"}
 			hasContent={hasContent}
-			iconName="list_subagent_models"
-			label={label}
 		>
-			<ListSubagentModelsContent models={models} />
-		</ToolCall.Row>
+			<ToolCall.Header iconName="list_subagent_models" label={label} />
+			<ToolCall.Content>
+				<ListSubagentModelsContent models={models} />
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

@@ -84,7 +84,7 @@ export const ReadFileTool: React.FC<{
 	const label = isRunning ? `Reading ${filename}…` : `Read ${filename}`;
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			className="w-full"
 			status={status}
 			isError={isError}
@@ -92,15 +92,18 @@ export const ReadFileTool: React.FC<{
 			hasContent={hasContent}
 			expanded={expanded}
 			onExpandedChange={onExpandedChange}
-			iconName="read_file"
-			label={label}
 		>
-			{isError && (
-				<div className="mt-1 text-xs text-content-destructive">
-					{errorMessage || "Failed to read file"}
-				</div>
-			)}
-			{content.length > 0 && <ReadFileContent path={path} content={content} />}
-		</ToolCall.Row>
+			<ToolCall.Header iconName="read_file" label={label} />
+			<ToolCall.Content>
+				{isError && (
+					<div className="mt-1 text-xs text-content-destructive">
+						{errorMessage || "Failed to read file"}
+					</div>
+				)}
+				{content.length > 0 && (
+					<ReadFileContent path={path} content={content} />
+				)}
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

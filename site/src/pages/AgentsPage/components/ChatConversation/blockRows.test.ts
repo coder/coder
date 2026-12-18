@@ -87,6 +87,27 @@ describe("prepareBlockRows", () => {
 		]);
 	});
 
+	it.each<[string, RenderBlock]>([
+		["a response", { type: "response", text: "middle" }],
+		["another tool", { type: "tool", id: mockExecuteTool.id }],
+		["an unresolved tool", { type: "tool", id: "missing" }],
+	])("keeps reads separate across %s", (_, separator) => {
+		const rows = prepareBlockRows(
+			[
+				{ type: "tool", id: mockReadFileTool.id },
+				separator,
+				{ type: "tool", id: mockSecondReadFileTool.id },
+			],
+			[mockReadFileTool, mockSecondReadFileTool, mockExecuteTool],
+			{ isStreaming: false },
+		);
+
+		expect(rows.filter((row) => row.type === "reads")).toMatchObject([
+			{ tools: [mockReadFileTool] },
+			{ tools: [mockSecondReadFileTool] },
+		]);
+	});
+
 	it("keys stored files by their file ID", () => {
 		const keyOf = (file: RenderBlock) =>
 			prepareBlockRows([file], [], { isStreaming: true })[0].key;

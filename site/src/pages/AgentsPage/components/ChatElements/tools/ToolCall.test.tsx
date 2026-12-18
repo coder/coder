@@ -303,22 +303,21 @@ describe("ToolCall in a MessageScroller", () => {
 	});
 });
 
-describe("ToolCall.Row", () => {
+describe("ToolCall.PolicyProvider", () => {
 	it("names a policy-modified call's toggle with the policy note", async () => {
 		const user = userEvent.setup();
 		const onExpandedChange = vi.fn();
 		render(
 			<ToolCall.PolicyProvider hookRewritten>
-				<ToolCall.Row
+				<ToolCall.Root
 					status="completed"
 					hasContent
 					onExpandedChange={onExpandedChange}
 					ariaLabel="Ran echo"
-					iconName="execute"
-					label="Ran echo"
 				>
-					<div>Output</div>
-				</ToolCall.Row>
+					<ToolCall.Header iconName="execute" label="Ran echo" />
+					<ToolCall.Content>Output</ToolCall.Content>
+				</ToolCall.Root>
 			</ToolCall.PolicyProvider>,
 		);
 
@@ -436,16 +435,20 @@ describe("ToolCall.OneLine", () => {
 		};
 		render(
 			<ToolCall.OneLine>
-				<ToolCall.Row
-					status="completed"
-					hasContent
-					alwaysButton
-					label="Ran tests"
-					actions={<Part name="actions" />}
-					detail={<Part name="detail" />}
-				>
-					<Part name="body" />
-				</ToolCall.Row>
+				<ToolCall.Root status="completed" hasContent expanded>
+					<ToolCall.HeaderButton alwaysButton>
+						<ToolCall.Label>Ran tests</ToolCall.Label>
+					</ToolCall.HeaderButton>
+					<ToolCall.HeaderActions>
+						<Part name="actions" />
+					</ToolCall.HeaderActions>
+					<ToolCall.FullOnly>
+						<Part name="detail" />
+					</ToolCall.FullOnly>
+					<ToolCall.Content>
+						<Part name="body" />
+					</ToolCall.Content>
+				</ToolCall.Root>
 			</ToolCall.OneLine>,
 		);
 

@@ -297,6 +297,9 @@ type UserPreferenceSettings struct {
 	// The chat overview section IDs in the user's display order. Empty, never
 	// null, when the user keeps the default order.
 	ChatOverviewSectionOrder []string `json:"chat_overview_section_order"`
+	// The IDs of the chat models the user marked as favorites, in the order
+	// they were saved. Empty, never null, when the user has no favorites.
+	FavoriteModelIDs []string `json:"favorite_model_ids"`
 }
 
 type UpdateUserPreferenceSettingsRequest struct {
@@ -310,6 +313,9 @@ type UpdateUserPreferenceSettingsRequest struct {
 	// leaves the order unchanged, and an empty list resets it to the default
 	// order.
 	ChatOverviewSectionOrder []string `json:"chat_overview_section_order,omitzero"`
+	// Replaces the stored favorite model IDs when set. Omitting it leaves
+	// the favorites unchanged, and an empty list clears them.
+	FavoriteModelIDs []string `json:"favorite_model_ids,omitzero"`
 }
 
 const (
@@ -319,6 +325,12 @@ const (
 	// ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
 	// ChatOverviewSectionOrder.
 	ChatOverviewSectionIDMaxLength = 32
+	// FavoriteModelIDsMaxEntries is the most model IDs FavoriteModelIDs can
+	// hold.
+	FavoriteModelIDsMaxEntries = 100
+	// FavoriteModelIDMaxLength is the longest allowed model ID, in bytes, in
+	// FavoriteModelIDs.
+	FavoriteModelIDMaxLength = 64
 )
 
 type AgentChatSendShortcut string

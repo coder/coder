@@ -41,21 +41,22 @@ export const WorkspaceLifecycleTool: React.FC<WorkspaceLifecycleToolProps> = ({
 	const hasBuildLogs = (isRunning || Boolean(buildId)) && !noBuild;
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			className="w-full"
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || `Failed to ${action} workspace`}
 			hasContent={hasBuildLogs}
 			defaultExpanded={isRunning}
-			iconName={`${action}_workspace`}
-			label={label}
 		>
-			<WorkspaceBuildLogSection status={status} buildId={buildId} />
-			{/* The backend does not wait for an agent after a stop build. */}
-			{action === "start" && (
-				<WorkspaceAgentLogSection status={status} buildId={buildId} />
-			)}
-		</ToolCall.Row>
+			<ToolCall.Header iconName={`${action}_workspace`} label={label} />
+			<ToolCall.Content>
+				<WorkspaceBuildLogSection status={status} buildId={buildId} />
+				{/* The backend does not wait for an agent after a stop build. */}
+				{action === "start" && (
+					<WorkspaceAgentLogSection status={status} buildId={buildId} />
+				)}
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

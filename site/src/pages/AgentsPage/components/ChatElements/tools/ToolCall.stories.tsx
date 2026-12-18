@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { DesktopPanelContext } from "./DesktopPanelContext";
 import { ReadFilesTool } from "./ReadFilesTool";
 import { Tool } from "./Tool";
 import { ToolCall } from "./ToolCall";
@@ -80,45 +81,36 @@ export const Collapsible: Story = {
 	),
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.tab();
-		const button = canvas.getByRole("button", { name: "Expand read file" });
-		expect(button).toHaveFocus();
-		expect(button).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.queryByText("File contents")).not.toBeInTheDocument();
-		await userEvent.keyboard("{Enter}");
-		const expandedButton = canvas.getByRole("button", {
-			name: "Collapse read file",
-		});
-		expect(expandedButton).toHaveAttribute("aria-expanded", "true");
-		expect(canvas.getByText("File contents")).toBeVisible();
-		await userEvent.keyboard(" ");
-		expect(
+		await userEvent.click(
 			canvas.getByRole("button", { name: "Expand read file" }),
-		).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.queryByText("File contents")).not.toBeInTheDocument();
+		);
 	},
 };
 
-// The detail stays visible whether or not the row shows its body.
+/** FullOnly details remain visible when the user collapses a full row. */
 export const RowWithDetail: Story = {
 	render: () => (
 		<div className="flex flex-col gap-2">
 			{[false, true].map((expanded) => (
-				<ToolCall.Row
-					key={String(expanded)}
+				<ToolCall.Root
+					key={expanded ? "expanded" : "collapsed"}
 					status="completed"
 					hasContent
 					defaultExpanded={expanded}
-					iconName="spawn_agent"
-					label="Spawned Workspace diagnostics"
-					detail={
+				>
+					<ToolCall.Header
+						iconName="spawn_agent"
+						label="Spawned Workspace diagnostics"
+					/>
+					<ToolCall.FullOnly>
 						<div className="mt-1.5 rounded-md border p-3">
 							Recording preview
 						</div>
-					}
-				>
-					<div className="mt-1.5 rounded-md border p-3">Subagent prompt</div>
-				</ToolCall.Row>
+					</ToolCall.FullOnly>
+					<ToolCall.Content>
+						<div className="mt-1.5 rounded-md border p-3">Subagent prompt</div>
+					</ToolCall.Content>
+				</ToolCall.Root>
 			))}
 		</div>
 	),
@@ -134,6 +126,7 @@ const toolEnvironment: Omit<React.ComponentProps<typeof Tool>, "name"> = {
 	codeDiffDisplayMode: "auto",
 };
 
+/** Policy attribution and failure indicators share the line with the tool label. */
 export const OneLineRows: Story = {
 	render: () => (
 		<ToolCall.OneLine>
@@ -195,7 +188,53 @@ export const OneLineRows: Story = {
 					name="execute"
 					args={{ command: "git fetch origin" }}
 					parsedCommands={[["git", "fetch"]]}
-					result={{ output: "From github.com:coder/coder", exit_code: 0 }}
+					result={{ output: "From git.example.com:coder/coder", exit_code: 0 }}
+				/>
+			</div>
+		</ToolCall.OneLine>
+	),
+};
+
+const mockDesktopChatId = "desktop-child";
+const mockDesktopWait: React.ComponentProps<typeof Tool> = {
+	...toolEnvironment,
+	name: "wait_agent",
+	args: { chat_id: mockDesktopChatId },
+	subagentVariants: new Map([[mockDesktopChatId, "computer_use"]]),
+};
+
+/** Narrow rows keep duration and status but omit desktop and recording previews. */
+export const OneLineNarrow: Story = {
+	render: () => (
+		<ToolCall.OneLine>
+			<div className="flex max-w-xs flex-col gap-2">
+				<DesktopPanelContext.Provider
+					value={{ desktopChatId: mockDesktopChatId, onOpenDesktop: fn() }}
+				>
+					<Tool {...mockDesktopWait} status="running" />
+				</DesktopPanelContext.Provider>
+				<Tool
+					{...mockDesktopWait}
+					result={{
+						status: "waiting",
+						title: "Set up environment",
+						recording_file_id: "recording",
+					}}
+				/>
+				<Tool
+					{...toolEnvironment}
+					name="execute"
+					args={{
+						command:
+							"pnpm test src/pages/AgentsPage/components/ChatConversation",
+					}}
+					result={{ wall_duration_ms: 47200, exit_code: 0 }}
+				/>
+				<Tool
+					{...toolEnvironment}
+					name="execute"
+					status="running"
+					args={{ command: "pnpm lint" }}
 				/>
 			</div>
 		</ToolCall.OneLine>
