@@ -151,3 +151,36 @@ func TestResolveWorkingDirectory(t *testing.T) {
 		require.Equal(t, home, dir, "symlink to a non-directory should fall back to home")
 	})
 }
+
+type envOverride struct {
+	usershell.SystemEnvInfo
+	environ []string
+}
+
+func (e envOverride) Environ() []string { return e.environ }
+
+func TestExpandEnv(t *testing.T) {
+	t.Parallel()
+
+	ei := envOverride{
+		environ: []string{
+			"MALFORMED",
+			"=empty-key",
+			"FOO=bar=baz",
+			"DUP=first",
+			"DUP=second",
+			"UserProfile=C:\\Users\\coder",
+		},
+	}
+
+	require.Equal(t, "bar=baz/second/", usershell.ExpandEnv(ei, "$FOO/${DUP}/$MISSING"))
+	require.Equal(t, "", usershell.ExpandEnv(ei, "$MALFORMED"))
+	require.Equal(t, "C:\\Users\\coder", usershell.ExpandEnv(ei, "$UserProfile"))
+	if runtime.GOOS == "windows" {
+		require.Equal(t, "C:\\Users\\coder", usershell.ExpandEnv(ei, "$USERPROFILE"))
+	} else {
+		require.Equal(t, "", usershell.ExpandEnv(ei, "$USERPROFILE"))
+	}
+	// Host env vars not in ei.Environ() must not leak.
+	require.Equal(t, "", usershell.ExpandEnv(ei, "$PATH"))
+}

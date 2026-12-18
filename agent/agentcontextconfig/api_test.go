@@ -1,6 +1,9 @@
 package agentcontextconfig_test
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
 // filterParts returns only the parts matching the given type.
@@ -166,7 +170,7 @@ func TestResolve(t *testing.T) {
 		setupConfigTestEnv(t, nil)
 
 		workDir := platformAbsPath("work")
-		cfg, mcpFiles := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, mcpFiles := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		// Parts is always non-nil.
 		require.NotNil(t, cfg.Parts)
@@ -200,7 +204,7 @@ func TestResolve(t *testing.T) {
 		))
 
 		workDir := platformAbsPath("work")
-		cfg, mcpFiles := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, mcpFiles := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		require.Equal(t, []string{optMCP}, mcpFiles)
 		ctxFiles := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeContextFile)
@@ -223,7 +227,7 @@ func TestResolve(t *testing.T) {
 		// Create a file matching the trimmed name.
 		require.NoError(t, os.WriteFile(filepath.Join(fakeHome, "CLAUDE.md"), []byte("hello"), 0o600))
 
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		ctxFiles := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeContextFile)
 		require.Len(t, ctxFiles, 1)
@@ -243,7 +247,7 @@ func TestResolve(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(b, "AGENTS.md"), []byte("from b"), 0o600))
 
 		workDir := t.TempDir()
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		ctxFiles := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeContextFile)
 		require.Len(t, ctxFiles, 2)
@@ -265,7 +269,7 @@ func TestResolve(t *testing.T) {
 			0o600,
 		))
 
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		ctxFiles := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeContextFile)
 		require.NotNil(t, cfg.Parts)
@@ -287,7 +291,7 @@ func TestResolve(t *testing.T) {
 			0o600,
 		))
 
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		// Should find the working dir file (not in instruction dirs).
 		ctxFiles := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeContextFile)
@@ -304,7 +308,7 @@ func TestResolve(t *testing.T) {
 		largeContent := strings.Repeat("a", 64*1024+100)
 		require.NoError(t, os.WriteFile(filepath.Join(workDir, "AGENTS.md"), []byte(largeContent), 0o600))
 
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		ctxFiles := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeContextFile)
 		require.Len(t, ctxFiles, 1)
@@ -344,7 +348,7 @@ func TestResolve(t *testing.T) {
 				0o600,
 			))
 
-			cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+			cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 			ctxFiles := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeContextFile)
 			require.Len(t, ctxFiles, 1)
@@ -375,7 +379,7 @@ func TestResolve(t *testing.T) {
 			0o600,
 		))
 
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		skillParts := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeSkill)
 		require.Len(t, skillParts, 1)
@@ -394,7 +398,7 @@ func TestResolve(t *testing.T) {
 		})
 
 		workDir := t.TempDir()
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		// Non-nil empty slice (signals agent supports new format).
 		require.NotNil(t, cfg.Parts)
@@ -410,7 +414,7 @@ func TestResolve(t *testing.T) {
 		t.Setenv(agentcontextconfig.EnvInstructionsDirs, fakeHome)
 
 		workDir := t.TempDir()
-		_, mcpFiles := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		_, mcpFiles := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 
 		require.Equal(t, []string{optMCP}, mcpFiles)
 	})
@@ -433,7 +437,7 @@ func TestResolve(t *testing.T) {
 			0o600,
 		))
 
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 		skillParts := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeSkill)
 		require.Empty(t, skillParts)
 	})
@@ -459,7 +463,7 @@ func TestResolve(t *testing.T) {
 			))
 		}
 
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.ReadEnvConfig())
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.ReadEnvConfig())
 		skillParts := filterParts(cfg.Parts, codersdk.ChatMessagePartTypeSkill)
 		require.Len(t, skillParts, 1)
 		require.Equal(t, "from skills1", skillParts[0].SkillDescription)
@@ -480,7 +484,7 @@ func TestResolve(t *testing.T) {
 
 		// Construct the Config directly with the package defaults
 		// to verify the default skills list (and only the defaults).
-		cfg, _ := agentcontextconfig.Resolve(workDir, agentcontextconfig.Config{
+		cfg, _ := agentcontextconfig.Resolve(nil, workDir, agentcontextconfig.Config{
 			SkillsDirs:    agentcontextconfig.DefaultSkillsDir,
 			SkillMetaFile: agentcontextconfig.DefaultSkillMetaFile,
 		})
@@ -570,9 +574,51 @@ func TestResolve_ConfigOverridesEnv(t *testing.T) {
 	cfg.InstructionsDirs = cfgDir
 
 	workDir := t.TempDir()
-	result, _ := agentcontextconfig.Resolve(workDir, cfg)
+	result, _ := agentcontextconfig.Resolve(nil, workDir, cfg)
 
 	ctxFiles := filterParts(result.Parts, codersdk.ChatMessagePartTypeContextFile)
 	require.Len(t, ctxFiles, 1)
 	require.Equal(t, "from config", ctxFiles[0].ContextFileContent)
+}
+
+func TestNewAPI_WithEnvInfo(t *testing.T) {
+	t.Parallel()
+
+	injectedHome := t.TempDir()
+	workDir := t.TempDir()
+
+	coderDir := filepath.Join(injectedHome, ".coder")
+	require.NoError(t, os.MkdirAll(coderDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(coderDir, "AGENTS.md"), []byte("injected home instructions"), 0o600))
+	writeSkillMetaFileInRoot(t, filepath.Join(coderDir, "skills"), "injected-skill", "from injected home")
+
+	api := agentcontextconfig.NewAPI(
+		func() string { return workDir },
+		agentcontextconfig.Config{
+			InstructionsDirs: "~/.coder",
+			SkillsDirs:       "~/.coder/skills",
+			MCPConfigFiles:   "~/.coder/.mcp.json",
+		},
+		agentcontextconfig.WithEnvInfo(fixedHomeEnvInfo{home: injectedHome}),
+	)
+
+	require.Equal(t, []string{filepath.Join(coderDir, ".mcp.json")}, api.MCPConfigFiles())
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	api.Routes().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var resp workspacesdk.ContextConfigResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+
+	ctxFiles := filterParts(resp.Parts, codersdk.ChatMessagePartTypeContextFile)
+	require.Len(t, ctxFiles, 1)
+	require.Equal(t, filepath.Join(coderDir, "AGENTS.md"), ctxFiles[0].ContextFilePath)
+	require.Equal(t, "injected home instructions", ctxFiles[0].ContextFileContent)
+
+	skillParts := filterParts(resp.Parts, codersdk.ChatMessagePartTypeSkill)
+	require.Len(t, skillParts, 1)
+	require.Equal(t, "injected-skill", skillParts[0].SkillName)
+	require.Equal(t, filepath.Join(coderDir, "skills", "injected-skill"), skillParts[0].SkillDir)
 }

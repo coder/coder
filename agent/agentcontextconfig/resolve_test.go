@@ -6,9 +6,21 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
+	"github.com/coder/coder/v2/agent/usershell"
 )
+
+type fixedHomeEnvInfo struct {
+	usershell.SystemEnvInfo
+	home string
+	err  error
+}
+
+func (e fixedHomeEnvInfo) HomeDir() (string, error) {
+	return e.home, e.err
+}
 
 // platformAbsPath constructs an absolute path that is valid
 // on the current platform. On Windows paths must include a
@@ -23,12 +35,12 @@ func platformAbsPath(parts ...string) string {
 func TestResolvePath(t *testing.T) { //nolint:tparallel // subtests using t.Setenv cannot be parallel
 	t.Run("EmptyInput", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, "", agentcontextconfig.ResolvePath("", platformAbsPath("base")))
+		require.Equal(t, "", agentcontextconfig.ResolvePath(nil, "", platformAbsPath("base")))
 	})
 
 	t.Run("WhitespaceOnly", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, "", agentcontextconfig.ResolvePath("   ", platformAbsPath("base")))
+		require.Equal(t, "", agentcontextconfig.ResolvePath(nil, "   ", platformAbsPath("base")))
 	})
 
 	// Tests that use t.Setenv cannot be parallel.
@@ -36,7 +48,7 @@ func TestResolvePath(t *testing.T) { //nolint:tparallel // subtests using t.Sete
 		fakeHome := t.TempDir()
 		t.Setenv("HOME", fakeHome)
 		t.Setenv("USERPROFILE", fakeHome)
-		got := agentcontextconfig.ResolvePath("~", platformAbsPath("base"))
+		got := agentcontextconfig.ResolvePath(nil, "~", platformAbsPath("base"))
 		require.Equal(t, fakeHome, got)
 	})
 
@@ -44,63 +56,86 @@ func TestResolvePath(t *testing.T) { //nolint:tparallel // subtests using t.Sete
 		fakeHome := t.TempDir()
 		t.Setenv("HOME", fakeHome)
 		t.Setenv("USERPROFILE", fakeHome)
-		got := agentcontextconfig.ResolvePath("~/docs/readme", platformAbsPath("base"))
+		got := agentcontextconfig.ResolvePath(nil, "~/docs/readme", platformAbsPath("base"))
 		require.Equal(t, filepath.Join(fakeHome, "docs", "readme"), got)
 	})
 
 	t.Run("AbsolutePath", func(t *testing.T) {
 		t.Parallel()
 		p := platformAbsPath("etc", "coder")
-		got := agentcontextconfig.ResolvePath(p, platformAbsPath("base"))
+		got := agentcontextconfig.ResolvePath(nil, p, platformAbsPath("base"))
 		require.Equal(t, p, got)
 	})
 
 	t.Run("RelativePath", func(t *testing.T) {
 		t.Parallel()
 		base := platformAbsPath("work")
-		got := agentcontextconfig.ResolvePath("foo/bar", base)
+		got := agentcontextconfig.ResolvePath(nil, "foo/bar", base)
 		require.Equal(t, filepath.Join(base, "foo", "bar"), got)
 	})
 
 	t.Run("RelativePathWithWhitespace", func(t *testing.T) {
 		t.Parallel()
 		base := platformAbsPath("work")
-		got := agentcontextconfig.ResolvePath("  foo/bar  ", base)
+		got := agentcontextconfig.ResolvePath(nil, "  foo/bar  ", base)
 		require.Equal(t, filepath.Join(base, "foo", "bar"), got)
 	})
 
 	t.Run("RelativePathWithEmptyBaseDir", func(t *testing.T) {
 		t.Parallel()
-		got := agentcontextconfig.ResolvePath(".agents/skills", "")
+		got := agentcontextconfig.ResolvePath(nil, ".agents/skills", "")
 		require.Equal(t, "", got)
 	})
 }
 
-func TestResolvePath_HomeUnset(t *testing.T) {
-	// Cannot be parallel — modifies HOME env var.
-	t.Setenv("HOME", "")
-	// Also clear USERPROFILE for Windows compatibility.
-	t.Setenv("USERPROFILE", "")
+func TestResolvePath_HomeUnavailable(t *testing.T) {
+	t.Parallel()
+	base := platformAbsPath("base")
 
-	require.Equal(t, "", agentcontextconfig.ResolvePath("~", platformAbsPath("base")))
-	require.Equal(t, "", agentcontextconfig.ResolvePath("~/docs", platformAbsPath("base")))
+	for _, tc := range []struct {
+		name string
+		ei   usershell.EnvInfoer
+	}{
+		{name: "Error", ei: fixedHomeEnvInfo{err: xerrors.New("no home")}},
+		{name: "Empty", ei: fixedHomeEnvInfo{home: ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, "", agentcontextconfig.ResolvePath(tc.ei, "~", base))
+			require.Equal(t, "", agentcontextconfig.ResolvePath(tc.ei, "~/docs", base))
+		})
+	}
+}
+
+func TestResolvePaths_WithEnvInfo(t *testing.T) {
+	t.Parallel()
+
+	injectedHome := platformAbsPath("injected", "home")
+	ei := fixedHomeEnvInfo{home: injectedHome}
+	base := platformAbsPath("work")
+
+	require.Equal(t, []string{
+		injectedHome,
+		filepath.Join(injectedHome, ".coder"),
+		filepath.Join(base, "rel"),
+	}, agentcontextconfig.ResolvePaths(ei, "~,~/.coder,rel", base))
 }
 
 func TestResolvePaths(t *testing.T) { //nolint:tparallel // subtests using t.Setenv cannot be parallel
 	t.Run("EmptyString", func(t *testing.T) {
 		t.Parallel()
-		require.Nil(t, agentcontextconfig.ResolvePaths("", platformAbsPath("base")))
+		require.Nil(t, agentcontextconfig.ResolvePaths(nil, "", platformAbsPath("base")))
 	})
 
 	t.Run("WhitespaceOnly", func(t *testing.T) {
 		t.Parallel()
-		require.Nil(t, agentcontextconfig.ResolvePaths("   ", platformAbsPath("base")))
+		require.Nil(t, agentcontextconfig.ResolvePaths(nil, "   ", platformAbsPath("base")))
 	})
 
 	t.Run("SingleEntry", func(t *testing.T) {
 		t.Parallel()
 		p := platformAbsPath("abs", "path")
-		got := agentcontextconfig.ResolvePaths(p, platformAbsPath("base"))
+		got := agentcontextconfig.ResolvePaths(nil, p, platformAbsPath("base"))
 		require.Equal(t, []string{p}, got)
 	})
 
@@ -111,7 +146,7 @@ func TestResolvePaths(t *testing.T) { //nolint:tparallel // subtests using t.Set
 		t.Setenv("USERPROFILE", fakeHome)
 		b := platformAbsPath("b")
 		base := platformAbsPath("base")
-		got := agentcontextconfig.ResolvePaths("~/a,"+b+",rel", base)
+		got := agentcontextconfig.ResolvePaths(nil, "~/a,"+b+",rel", base)
 		require.Equal(t, []string{
 			filepath.Join(fakeHome, "a"),
 			b,
@@ -123,7 +158,7 @@ func TestResolvePaths(t *testing.T) { //nolint:tparallel // subtests using t.Set
 		t.Parallel()
 		a := platformAbsPath("a")
 		b := platformAbsPath("b")
-		got := agentcontextconfig.ResolvePaths("  "+a+" , "+b+"  ", platformAbsPath("base"))
+		got := agentcontextconfig.ResolvePaths(nil, "  "+a+" , "+b+"  ", platformAbsPath("base"))
 		require.Equal(t, []string{a, b}, got)
 	})
 
@@ -131,14 +166,14 @@ func TestResolvePaths(t *testing.T) { //nolint:tparallel // subtests using t.Set
 		t.Parallel()
 		a := platformAbsPath("a")
 		b := platformAbsPath("b")
-		got := agentcontextconfig.ResolvePaths(a+",,"+b+",", platformAbsPath("base"))
+		got := agentcontextconfig.ResolvePaths(nil, a+",,"+b+",", platformAbsPath("base"))
 		require.Equal(t, []string{a, b}, got)
 	})
 
 	t.Run("TrailingComma", func(t *testing.T) {
 		t.Parallel()
 		p := platformAbsPath("only")
-		got := agentcontextconfig.ResolvePaths(p+",", platformAbsPath("base"))
+		got := agentcontextconfig.ResolvePaths(nil, p+",", platformAbsPath("base"))
 		require.Equal(t, []string{p}, got)
 	})
 
@@ -146,7 +181,7 @@ func TestResolvePaths(t *testing.T) { //nolint:tparallel // subtests using t.Set
 		fakeHome := t.TempDir()
 		t.Setenv("HOME", fakeHome)
 		t.Setenv("USERPROFILE", fakeHome)
-		got := agentcontextconfig.ResolvePaths("~/.coder,.agents/skills", "")
+		got := agentcontextconfig.ResolvePaths(nil, "~/.coder,.agents/skills", "")
 		require.Equal(t, []string{filepath.Join(fakeHome, ".coder")}, got)
 	})
 }
