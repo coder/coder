@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useQuery } from "react-query";
+import { meKey } from "#/api/queries/users";
+import type { User } from "#/api/typesGenerated";
 
 const storageKey = (userId: string) => `agents.favorite-models.${userId}`;
 
@@ -19,7 +22,10 @@ function readFavorites(userId: string) {
 }
 
 /** Persists favorites per user in this browser once the user ID is known. */
-export function useFavoriteModels(userId: string | undefined) {
+export function useFavoriteModels() {
+	// AuthProvider owns the request. Only observe the cached identity here.
+	const { data: user } = useQuery<User>({ queryKey: meKey, enabled: false });
+	const userId = user?.id;
 	const [ids, setIds] = useState(() => new Set<string>());
 	const [unsaved, setUnsaved] = useState(false);
 	if (!userId) return undefined;

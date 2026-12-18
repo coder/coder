@@ -1,3 +1,4 @@
+import { useCommandState } from "cmdk";
 import { cn } from "cn";
 import { CheckIcon, InfoIcon, StarIcon } from "lucide-react";
 import { useId, useState } from "react";
@@ -105,6 +106,56 @@ const getSearchText = (option: ModelSelectorOption, providerLabel: string) =>
 		.join(" ")
 		.toLowerCase();
 
+function groupModels(
+	options: readonly ModelSelectorOption[],
+	query: string,
+	formatProviderLabel: (provider: string) => string,
+	favoriteIds?: ReadonlySet<string>,
+) {
+	const favoriteOptions: ModelSelectorOption[] = [];
+	const grouped = new Map<string, ModelSelectorOption[]>();
+	for (const option of options) {
+		const providerLabel = getProviderLabel(option, formatProviderLabel);
+		if (query && !getSearchText(option, providerLabel).includes(query))
+			continue;
+		if (favoriteIds?.has(option.id)) favoriteOptions.push(option);
+		const groupKey = option.providerId?.trim() || option.provider;
+		const providerOptions = grouped.get(groupKey);
+		if (providerOptions) providerOptions.push(option);
+		else grouped.set(groupKey, [option]);
+	}
+	const groups = Array.from(grouped, ([key, items]) => ({
+		key: `provider:${key}`,
+		items,
+	}));
+	if (favoriteOptions.length)
+		groups.unshift({ key: "favorites", items: favoriteOptions });
+	return groups;
+}
+
+const ModelSearchInput: React.FC<
+	Pick<ModelSelectorProps, "value" | "onValueChange" | "favorites" | "options">
+> = ({ value, onValueChange, favorites, options }) => {
+	const highlighted = useCommandState((state) => state.value);
+	return (
+		<CommandInput
+			value={value}
+			onValueChange={onValueChange}
+			onKeyDown={(event) => {
+				if (!favorites || !event.altKey || event.key !== "Enter") return;
+				event.preventDefault();
+				event.stopPropagation();
+				const id = highlighted.startsWith(favoritePrefix)
+					? highlighted.slice(favoritePrefix.length)
+					: highlighted;
+				if (options.some((option) => option.id === id)) favorites.onToggle(id);
+			}}
+			placeholder="Search..."
+			className="h-auto py-0 text-xs font-normal leading-4.5 text-content-primary placeholder:text-content-secondary"
+		/>
+	);
+};
+
 export const ModelSelector: React.FC<ModelSelectorProps> = ({
 	options,
 	value,
@@ -127,11 +178,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 }) => {
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
-	const [highlighted, setHighlighted] = useState("");
 	const handleOpenChange = (nextOpen: boolean) => {
 		if (nextOpen) {
 			favorites?.onOpen?.();
-			setHighlighted("");
 		} else {
 			setSearch("");
 		}
@@ -144,34 +193,12 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 	const isDisabled = disabled || (options.length === 0 && !unsetLabel);
 	const contentId = useId();
 	const query = search.trim().toLowerCase();
-	const optionGroups = (() => {
-		const favoriteOptions: ModelSelectorOption[] = [];
-		const grouped = new Map<string, ModelSelectorOption[]>();
-
-		for (const option of options) {
-			const providerLabel = getProviderLabel(option, formatProviderLabel);
-			if (query && !getSearchText(option, providerLabel).includes(query)) {
-				continue;
-			}
-
-			if (favorites?.ids.has(option.id)) favoriteOptions.push(option);
-			const groupKey = option.providerId?.trim() || option.provider;
-			const providerOptions = grouped.get(groupKey);
-			if (providerOptions) {
-				providerOptions.push(option);
-				continue;
-			}
-			grouped.set(groupKey, [option]);
-		}
-
-		const groups = Array.from(grouped, ([key, items]) => ({
-			key: `provider:${key}`,
-			items,
-		}));
-		if (favoriteOptions.length)
-			groups.unshift({ key: "favorites", items: favoriteOptions });
-		return groups;
-	})();
+	const optionGroups = groupModels(
+		options,
+		query,
+		formatProviderLabel,
+		favorites?.ids,
+	);
 
 	return (
 		<Popover open={open} onOpenChange={handleOpenChange}>
@@ -236,26 +263,13 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 				<Command
 					shouldFilter={false}
 					label="Search models"
-					value={favorites ? highlighted : undefined}
-					onValueChange={setHighlighted}
 					className="**:[[cmdk-input-wrapper]]:border-b **:[[cmdk-input-wrapper]]:px-3 **:[[cmdk-input-wrapper]]:py-2 [&_[cmdk-input-wrapper]>svg]:size-3.5"
 				>
-					<CommandInput
+					<ModelSearchInput
 						value={search}
 						onValueChange={setSearch}
-						onKeyDown={(event) => {
-							if (favorites && event.altKey && event.key === "Enter") {
-								event.preventDefault();
-								event.stopPropagation();
-								const id = highlighted.startsWith(favoritePrefix)
-									? highlighted.slice(favoritePrefix.length)
-									: highlighted;
-								if (options.some((option) => option.id === id))
-									favorites.onToggle(id);
-							}
-						}}
-						placeholder="Search..."
-						className="h-auto py-0 text-xs font-normal leading-4.5 text-content-primary placeholder:text-content-secondary"
+						favorites={favorites}
+						options={options}
 					/>
 					<CommandList
 						role="listbox"
@@ -268,41 +282,36 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 						<CommandEmpty className="py-3 text-xs font-normal leading-4.5 text-content-secondary">
 							{emptyMessage}
 						</CommandEmpty>
-						{unsetLabel &&
-							(!query || unsetLabel.toLowerCase().includes(query)) && (
-								<CommandGroup className="p-1">
-									<CommandItem
-										value="__unset__"
-										aria-selected={!value}
-										aria-current={!value}
-										onSelect={() => {
-											onValueChange("");
-											handleOpenChange(false);
-										}}
+						{unsetLabel && unsetLabel.toLowerCase().includes(query) && (
+							<CommandGroup className="p-1">
+								<CommandItem
+									value="__unset__"
+									aria-selected={!value}
+									aria-current={!value}
+									onSelect={() => {
+										onValueChange("");
+										handleOpenChange(false);
+									}}
+									className={cn(
+										"gap-2 px-2 py-1 font-medium text-content-secondary data-[selected=true]:bg-surface-tertiary",
+										!value && "bg-surface-secondary",
+									)}
+								>
+									<span className="min-w-0 truncate text-left text-xs leading-4.5 text-content-secondary">
+										{unsetLabel}
+									</span>
+									<CheckIcon
 										className={cn(
-											"gap-2 px-2 py-1 font-medium text-content-secondary data-[selected=true]:bg-surface-tertiary",
-											!value && "bg-surface-secondary",
+											"ml-auto size-4 shrink-0",
+											value && "opacity-0",
 										)}
-									>
-										<span className="min-w-0 truncate text-left text-xs leading-4.5 text-content-secondary">
-											{unsetLabel}
-										</span>
-										<CheckIcon
-											className={cn(
-												"ml-auto size-4 shrink-0",
-												value && "opacity-0",
-											)}
-										/>
-									</CommandItem>
-								</CommandGroup>
-							)}
+									/>
+								</CommandItem>
+							</CommandGroup>
+						)}
 						{optionGroups.map(({ key, items }, index) => {
 							const inFavorites = key === "favorites";
 							const firstOption = items[0];
-							const providerLabel = getProviderLabel(
-								firstOption,
-								formatProviderLabel,
-							);
 							return (
 								<CommandGroup
 									key={key}
@@ -317,7 +326,11 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 													className="size-3.5"
 												/>
 											)}
-											<span>{inFavorites ? "Favorites" : providerLabel}</span>
+											<span>
+												{inFavorites
+													? "Favorites"
+													: getProviderLabel(firstOption, formatProviderLabel)}
+											</span>
 										</span>
 									}
 									className={cn(
@@ -330,11 +343,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 											key={option.id}
 											option={option}
 											isSelected={option.id === value}
-											itemValue={
-												inFavorites
-													? `${favoritePrefix}${option.id}`
-													: option.id
-											}
+											inFavorites={inFavorites}
 											providerLabel={
 												inFavorites
 													? getProviderLabel(option, formatProviderLabel)
@@ -452,7 +461,7 @@ const ReasoningEffortRow: React.FC<ReasoningEffortRowProps> = ({
 type ModelOptionItemProps = {
 	option: ModelSelectorOption;
 	isSelected: boolean;
-	itemValue: string;
+	inFavorites: boolean;
 	providerLabel?: string;
 	isFavorite: boolean;
 	onToggleFavorite?: (id: string) => void;
@@ -462,7 +471,7 @@ type ModelOptionItemProps = {
 const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 	option,
 	isSelected,
-	itemValue,
+	inFavorites,
 	providerLabel,
 	isFavorite,
 	onToggleFavorite,
@@ -472,7 +481,7 @@ const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 	return (
 		<div className="group/model relative">
 			<CommandItem
-				value={itemValue}
+				value={inFavorites ? `${favoritePrefix}${option.id}` : option.id}
 				aria-keyshortcuts={onToggleFavorite && "Alt+Enter"}
 				aria-description={onToggleFavorite && `${action} with Alt+Enter`}
 				aria-selected={isSelected}
