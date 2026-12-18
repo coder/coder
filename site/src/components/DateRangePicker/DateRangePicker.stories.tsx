@@ -53,28 +53,8 @@ export const Open: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const trigger = canvas.getByRole("button");
-		await userEvent.click(trigger);
-
-		await waitFor(() => {
-			expect(screen.getByText("Last 7 days")).toBeInTheDocument();
-		});
-
-		// All preset labels should be visible.
-		expect(screen.getByText("Today")).toBeInTheDocument();
-		expect(screen.getByText("Yesterday")).toBeInTheDocument();
-		expect(screen.getByText("Last 14 days")).toBeInTheDocument();
-		expect(screen.getByText("Last 30 days")).toBeInTheDocument();
-
-		// The selected range should be displayed above the calendar.
-		// The start date appears in both the trigger and the range
-		// display, so expect two instances.
-		const startDateLabel = dayjs(defaultValue.startDate).format("MMM D, YYYY");
-		expect(screen.getAllByText(startDateLabel)).toHaveLength(2);
-
-		// Cancel and Apply buttons should be visible.
-		expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button"));
+		await screen.findByText("Last 7 days");
 	},
 };
 

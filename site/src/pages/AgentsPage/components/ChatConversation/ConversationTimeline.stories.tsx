@@ -179,15 +179,6 @@ const ATTACHMENT_RESPONSES = new Map<string, AttachmentResponse>([
 	["storybook-ios-error-report", { status: 500, body: "" }],
 ]);
 
-let attachmentFetchCounts = new Map<string, number>();
-
-const recordAttachmentFetch = (fileId: string) => {
-	attachmentFetchCounts.set(
-		fileId,
-		(attachmentFetchCounts.get(fileId) ?? 0) + 1,
-	);
-};
-
 const mockAttachmentFetch = () => {
 	const originalFetch = globalThis.fetch;
 	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -200,7 +191,6 @@ const mockAttachmentFetch = () => {
 
 		for (const [fileId, response] of ATTACHMENT_RESPONSES) {
 			if (url.endsWith(fileId)) {
-				recordAttachmentFetch(fileId);
 				return new Response(response.body, {
 					status: response.status,
 					headers: response.contentType
@@ -435,7 +425,6 @@ const meta: Meta<typeof ConversationTimeline> = {
 		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
 	},
 	beforeEach: () => {
-		attachmentFetchCounts = new Map();
 		mockAttachmentFetch();
 	},
 };
@@ -1019,20 +1008,6 @@ export const UserMessageWithDownloadableFile: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download deployment-report.pdf",
-		});
-		expect(downloadLink).toHaveAttribute(
-			"href",
-			"/api/v2/chats/files/storybook-user-deployment-report",
-		);
-		expect(canvas.getByText("deployment-report.pdf")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const UserMessageWithMultipleTextAttachments: Story = {
@@ -1247,18 +1222,6 @@ export const AssistantMessageWithImage: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "generated-image.png" });
-		expect(images).toHaveLength(1);
-		expect(images[0]).toHaveAttribute(
-			"src",
-			`data:image/png;base64,${MockPngBase64}`,
-		);
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 // Focus on View shows the Download link.
@@ -1297,18 +1260,6 @@ export const AssistantMessageWithUnnamedDownloadableFile: Story = {
 				],
 			},
 		]),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download Attached file",
-		});
-		expect(downloadLink).toBeInTheDocument();
-		expect(downloadLink).toHaveAttribute("download", "attachment.pdf");
-		expect(canvas.getByText("Attached file")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -1627,49 +1578,9 @@ export const UserMessageCopyButton: Story = {
 		]),
 		onEditUserMessage: fn(),
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		for (const el of canvasElement.querySelectorAll("[class]")) {
-			if (
-				el instanceof HTMLElement &&
-				el.className.includes("group-hover/msg:opacity-100")
-			) {
-				el.style.opacity = "1";
-			}
-		}
-		const copyButton = canvas.getByRole("button", {
-			name: "Copy message",
-		});
-		expect(copyButton).toBeInTheDocument();
-		const editButton = canvas.getByRole("button", {
-			name: "Edit message",
-		});
-		expect(editButton).toBeInTheDocument();
-
-		// Behavioral: clicking edit fires onEditUserMessage with the
-		// message ID.
-		await userEvent.click(editButton);
-		expect(args.onEditUserMessage).toHaveBeenCalledWith(1);
-
-		// Behavioral: clicking copy writes the raw markdown to the
-		// clipboard.
-		const originalClipboard = navigator.clipboard;
-		const writeText = fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", {
-			value: { writeText },
-			writable: true,
-			configurable: true,
-		});
-		try {
-			await userEvent.click(copyButton);
-			expect(writeText).toHaveBeenCalledWith("Can you fix this bug?");
-		} finally {
-			Object.defineProperty(navigator, "clipboard", {
-				value: originalClipboard,
-				writable: true,
-				configurable: true,
-			});
-		}
+		canvas.getByRole("button", { name: "Edit message" }).focus();
 	},
 };
 

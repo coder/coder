@@ -1698,6 +1698,48 @@ describe("ConversationTimeline attachment previews", () => {
 	});
 });
 
+describe("ConversationTimeline attachment targets", () => {
+	const {
+		AssistantMessageWithImage,
+		AssistantMessageWithUnnamedDownloadableFile,
+		UserMessageWithDownloadableFile,
+	} = composeStories(stories);
+
+	it.each([
+		{
+			contract: "downloads the user attachment from its file endpoint",
+			Story: UserMessageWithDownloadableFile,
+			role: "link",
+			name: "Download deployment-report.pdf",
+			attribute: "href",
+			value: "/api/v2/chats/files/storybook-user-deployment-report",
+		},
+		{
+			contract: "uses the inline image data as the assistant image source",
+			Story: AssistantMessageWithImage,
+			role: "img",
+			name: "generated-image.png",
+			attribute: "src",
+			value: `data:image/png;base64,${MockPngBase64}`,
+		},
+		{
+			contract: "downloads an unnamed assistant PDF as attachment.pdf",
+			Story: AssistantMessageWithUnnamedDownloadableFile,
+			role: "link",
+			name: "Download Attached file",
+			attribute: "download",
+			value: "attachment.pdf",
+		},
+	])("$contract", ({ Story, role, name, attribute, value }) => {
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<Story />
+			</QueryClientProvider>,
+		);
+		expect(screen.getByRole(role, { name })).toHaveAttribute(attribute, value);
+	});
+});
+
 describe("ConversationTimeline user message actions", () => {
 	it("offers no edit for a row a pending action shows", async () => {
 		const user = userEvent.setup();
