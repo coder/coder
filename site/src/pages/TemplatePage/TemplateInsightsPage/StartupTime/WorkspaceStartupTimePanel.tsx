@@ -76,8 +76,10 @@ import {
 	timeWindowFor,
 	trend,
 	versionImpact,
+	versionRows,
 	weeklyHeatmap,
 } from "./startupTimeStats";
+import { TemplateVersionMenu } from "./TemplateVersionMenu";
 import { WorkspaceStartsTable } from "./WorkspaceStartsTable";
 
 const RANGE_PARAM = "startup_range";
@@ -233,6 +235,10 @@ const StartupTimeContent: React.FC<StartupTimeContentProps> = ({
 				: [...chips, token],
 		);
 	};
+	const setVersionFilter = (version: string | undefined) => {
+		const others = chips.filter((chip) => !chip.startsWith("version:"));
+		setFilterChips(version ? [...others, `version:${version}`] : others);
+	};
 
 	const setMetric = (value: HeatmapMetric) =>
 		setParam(METRIC_PARAM, value === "typical" ? null : value);
@@ -276,6 +282,7 @@ const StartupTimeContent: React.FC<StartupTimeContentProps> = ({
 				dataset.versions,
 			),
 			queueHotspot: queueHotspot(starts),
+			includeFailed,
 		});
 	}, [dataset, range, includeAutostarts, includeFailed]);
 	const activeIssue =
@@ -319,6 +326,12 @@ const StartupTimeContent: React.FC<StartupTimeContentProps> = ({
 			),
 			typeRows: startTypeRows(starts, includeFailed),
 			presetRows: presetRows(starts, includeFailed),
+			versionRows: versionRows(
+				filterStarts(dataset.starts, { ...filters, versions: [] }, window),
+				dataset.versions,
+				includeFailed,
+			),
+			selectedVersions: filters.versions,
 			excludedAutostarts,
 		};
 	}, [dataset, query, range, includeAutostarts, includeFailed]);
@@ -410,13 +423,24 @@ const StartupTimeContent: React.FC<StartupTimeContentProps> = ({
 								down follows the filter.
 							</p>
 						</div>
-						<FilterCombobox
-							value={query}
-							onChange={(value) => setParam(FILTER_PARAM, value)}
-							categories={categories}
-							placeholder="Filter by person, workspace, start type, version, or preset…"
-							className="w-full min-w-0"
-						/>
+						<div className="flex flex-wrap items-center gap-2">
+							<TemplateVersionMenu
+								rows={view.versionRows}
+								selected={view.selectedVersions}
+								rangeLabel={TIME_RANGES[range].label}
+								now={dataset.generatedAt}
+								onChange={setVersionFilter}
+							/>
+							<div className="min-w-64 flex-1">
+								<FilterCombobox
+									value={query}
+									onChange={(value) => setParam(FILTER_PARAM, value)}
+									categories={categories}
+									placeholder="Filter by person, workspace, start type, version, or preset…"
+									className="w-full min-w-0"
+								/>
+							</div>
+						</div>
 						{view.starts.length === 0 ? (
 							<div className="flex flex-col items-center gap-3 py-12 text-sm text-content-secondary">
 								No workspace starts match these filters.

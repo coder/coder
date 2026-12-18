@@ -64,8 +64,10 @@ type InsightInput = {
 	starts: readonly WorkspaceStartTiming[];
 	summary: StartupSummary;
 	prebuilds: PrebuildSummary;
+	/** Compared over the last 30 days, so a new version has enough starts. */
 	versionImpact: VersionImpact | undefined;
 	queueHotspot: QueueHotspot | undefined;
+	includeFailed: boolean;
 };
 
 const slug = (value: string) =>
@@ -90,7 +92,7 @@ const lastAt = (starts: readonly WorkspaceStartTiming[]) =>
 	starts.reduce((latest, start) => Math.max(latest, requestedAt(start)), 0);
 
 const versionItem = (
-	{ dataset, versionImpact, summary }: InsightInput,
+	{ dataset, versionImpact, summary, includeFailed }: InsightInput,
 	causes: readonly FailureCause[],
 ): AttentionItem | undefined => {
 	if (!versionImpact) {
@@ -166,7 +168,7 @@ const versionItem = (
 						basedOn: [
 							{
 								kind: "filter",
-								label: `${versionImpact.startCount} starts on ${version.name}`,
+								label: `${versionImpact.startCount} ${includeFailed ? "starts" : "ready starts"} on ${version.name} in the last 30 days`,
 								token: `version:${version.name}`,
 							},
 							{
