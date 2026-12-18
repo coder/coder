@@ -7,19 +7,21 @@ import { ModelPriceForm, type ModelPriceFormProps } from "./ModelPriceForm";
 /** Everything the price form needs except the current price. */
 export type ModelPriceEditing = Omit<
 	ModelPriceFormProps,
-	"orgPrice" | "siteWidePrice"
+	"orgPrice" | "siteWidePrice" | "onUnsavedChangesChange"
 >;
 
 type ModelPricingSectionProps = {
 	pricing: ModelPricing;
 	/** Omitted when the user can't change the organization price. */
 	priceEditing?: ModelPriceEditing;
+	onUnsavedChangesChange: (hasUnsavedChanges: boolean) => void;
 };
 
 /** Renders nothing when the provider is deleted or the model is retired. */
 export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 	pricing,
 	priceEditing,
+	onUnsavedChangesChange,
 }) => {
 	if (pricing.kind === "unavailable") {
 		return null;
@@ -47,6 +49,7 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 							: null
 				}
 				{...priceEditing}
+				onUnsavedChangesChange={onUnsavedChangesChange}
 			/>
 		</div>
 	) : (
