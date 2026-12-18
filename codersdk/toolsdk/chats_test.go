@@ -62,6 +62,8 @@ func (t *signalPathTransport) RoundTrip(req *http.Request) (*http.Response, erro
 // TestTools. Subtests run sequentially and share the deployment.
 // nolint:tparallel,paralleltest
 func TestChatTools(t *testing.T) {
+	t.Parallel()
+
 	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		DeploymentValues:      coderdtest.DeploymentValues(t),
 		ChatFileTokenKeyCache: jwtutils.StaticKey{ID: "1", Key: bytes.Repeat([]byte("k"), 64)},
