@@ -377,7 +377,7 @@ func TestAutomationEvents(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			worker.automationLoop(loopCtx)
+			worker.automationLoop(loopCtx, database.GetChatWorkerStartupStateRow{HasAutomations: true})
 		}()
 		defer func() {
 			cancel()
