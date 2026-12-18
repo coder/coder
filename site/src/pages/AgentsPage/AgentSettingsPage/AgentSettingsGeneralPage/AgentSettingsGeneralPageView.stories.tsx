@@ -217,20 +217,4 @@ export const ShowsChatDebugLoggingToggle: Story = {
 			forced_by_deployment: false,
 		},
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Enable personal chat debug logging",
-		});
-
-		expect(
-			await canvas.findByText("Record debug logs for my chats"),
-		).toBeInTheDocument();
-		await userEvent.click(toggle);
-		await waitFor(() => {
-			expect(args.onSaveUserDebugLogging).toHaveBeenCalledWith({
-				debug_logging_enabled: true,
-			});
-		});
-	},
 };

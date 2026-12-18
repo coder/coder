@@ -15,18 +15,11 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/coder/coder/v2/agent/agentexec"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
-
-type testEnv struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e testEnv) HomeDir() (string, error) { return e.home, nil }
 
 func newTestManager(t *testing.T, mode fakeHarnessMode) (manager *Manager, directory, configsDirectory string) {
 	t.Helper()
@@ -36,7 +29,7 @@ func newTestManager(t *testing.T, mode fakeHarnessMode) (manager *Manager, direc
 		Clock:      quartz.NewMock(t),
 		Execer:     agentexec.DefaultExecer,
 		Filesystem: afero.NewOsFs(),
-		EnvInfo:    testEnv{home: home},
+		EnvInfo:    usershelltest.HomeEnvInfo(home),
 		WorkingDir: func() string { return dir },
 	})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })

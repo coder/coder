@@ -335,10 +335,13 @@ describe("ChatOverviewCard collapsed sections", () => {
 		);
 		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
 			"repositories",
+			"pull_requests",
 		]);
 
 		await user.click(screen.getByRole("button", { name: "Repositories" }));
-		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([]);
+		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+			"pull_requests",
+		]);
 	});
 
 	it("collapses the section it shows expanded after another tab collapsed it", async () => {
@@ -354,6 +357,7 @@ describe("ChatOverviewCard collapsed sections", () => {
 
 		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
 			"repositories",
+			"pull_requests",
 			"attachments",
 		]);
 	});

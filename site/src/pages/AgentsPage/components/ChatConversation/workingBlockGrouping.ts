@@ -1,4 +1,5 @@
 import type * as TypesGen from "#/api/typesGenerated";
+import { CONTEXT_BOUNDARY_TOOLS } from "./chatHelpers";
 import {
 	getMessageFileAttachments,
 	getVisibleContent,
@@ -107,11 +108,6 @@ export type GroupWorkingBlocksOptions = {
 	 */
 	keptBlockKeys?: ReadonlySet<string>;
 };
-
-const CONTEXT_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
-	"chat_summarized",
-	"chat_cleared",
-]);
 
 /** Tools that need the user's attention or record a transcript boundary. */
 const UNCOLLAPSIBLE_TOOLS: ReadonlySet<string> = new Set([
@@ -391,8 +387,9 @@ const hasNewestTurnEnded = (
 };
 
 /**
- * Files and deduplicated citations, keyed by each completed turn's last
- * eligible assistant row.
+ * Files, deduplicated citations, and the finish time, keyed by each completed
+ * turn's last eligible assistant row. latestCompletedRowKey names the newest
+ * completed turn's row.
  */
 export const getTurnPillsByRow = (
 	rows: readonly TimelineRow[],
@@ -400,10 +397,14 @@ export const getTurnPillsByRow = (
 ): {
 	attachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>;
 	sourcesByRow: ReadonlyMap<string, SourceLink[]>;
+	completedAtByRow: ReadonlyMap<string, string>;
+	latestCompletedRowKey: string | undefined;
 } => {
 	const turns = splitIntoTurns(rows);
 	const attachmentsByRow = new Map<string, readonly MessageAttachment[]>();
 	const sourcesByRow = new Map<string, SourceLink[]>();
+	const completedAtByRow = new Map<string, string>();
+	let latestCompletedRowKey: string | undefined;
 	for (const [turnIndex, turnRows] of turns.entries()) {
 		const pillRowIndex = turnRows.findLastIndex((row) =>
 			canHostPill(row, options.hidesAttachmentRows),
@@ -416,30 +417,49 @@ export const getTurnPillsByRow = (
 			continue;
 		}
 
-		const attachments: MessageAttachment[] = [];
-		const sources = new Map<string, SourceLink>();
-		for (const row of turnRows) {
-			attachments.push(...getMessageFileAttachments(row.entry.message));
-			for (const source of row.entry.parsed.sources) {
-				const previous = sources.get(source.url);
-				if (
-					!previous ||
-					((!previous.title || previous.title === previous.url) && source.title)
-				) {
-					sources.set(source.url, source);
-				}
-			}
-		}
+		const attachments = turnRows.flatMap((row) =>
+			getMessageFileAttachments(row.entry.message),
+		);
+		const sources = dedupeTurnSources(turnRows);
 
-		const rowKey = turnRows[pillRowIndex].key;
+		const pillRow = turnRows[pillRowIndex];
+		completedAtByRow.set(
+			pillRow.key,
+			pillRow.entry.latestCreatedAt ?? pillRow.entry.message.created_at,
+		);
+		latestCompletedRowKey = pillRow.key;
 		if (attachments.length > 0) {
-			attachmentsByRow.set(rowKey, attachments);
+			attachmentsByRow.set(pillRow.key, attachments);
 		}
-		if (sources.size > 0) {
-			sourcesByRow.set(rowKey, [...sources.values()]);
+		if (sources.length > 0) {
+			sourcesByRow.set(pillRow.key, sources);
 		}
 	}
-	return { attachmentsByRow, sourcesByRow };
+	return {
+		attachmentsByRow,
+		sourcesByRow,
+		completedAtByRow,
+		latestCompletedRowKey,
+	};
+};
+
+/** One source per URL, preferring a real title over a bare URL. */
+const dedupeTurnSources = (
+	turnRows: readonly TimelineMessageRow[],
+): SourceLink[] => {
+	const sources = new Map<string, SourceLink>();
+	for (const row of turnRows) {
+		for (const source of row.entry.parsed.sources) {
+			const previous = sources.get(source.url);
+			if (
+				!previous ||
+				((!previous.title || previous.title === previous.url) && source.title)
+			) {
+				sources.set(source.url, source);
+			}
+		}
+	}
+	return [...sources.values()];
 };
 
 const sliceEndsRow = (
@@ -462,11 +482,20 @@ export const getBlockTurnAttachments = (
 	rows: readonly TimelineRow[],
 	turnAttachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>,
 ): readonly MessageAttachment[] | undefined => {
+	const rowKey = getBlockTurnRowKey(block, rows, turnAttachmentsByRow);
+	return rowKey === undefined ? undefined : turnAttachmentsByRow.get(rowKey);
+};
+
+/** The key of a row in byRow that ends inside the block. */
+export const getBlockTurnRowKey = (
+	block: WorkingBlock,
+	rows: readonly TimelineRow[],
+	byRow: ReadonlyMap<string, unknown>,
+): string | undefined => {
 	for (const slice of block.slices) {
 		const row = rows[slice.rowIndex];
-		const attachments = turnAttachmentsByRow.get(row.key);
-		if (attachments && sliceEndsRow(row, slice)) {
-			return attachments;
+		if (byRow.has(row.key) && sliceEndsRow(row, slice)) {
+			return row.key;
 		}
 	}
 	return undefined;

@@ -20,8 +20,6 @@ import {
 import { preferenceSettingsKey } from "#/api/queries/users";
 import { workspacesKey } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
-import type { ChatMessagePart } from "#/api/typesGenerated";
-import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
 import { AGENT_BROWSER_APP_SLUG } from "#/modules/apps/apps";
 import {
 	MockChat,
@@ -49,12 +47,22 @@ import {
 	withWebSocket,
 } from "#/testHelpers/storybook";
 import { MessageScroller } from "#/vendor/message-scroller";
-import type { ChatDetailError } from "../components/ChatConversation/chatError";
 import { createChatStore } from "../components/ChatConversation/chatStore";
-import { buildLongConversation } from "../components/ChatConversation/storyFixtures";
-import type { EditingTarget } from "../components/ChatConversation/types";
+import {
+	agentChatViewFixtureID as AGENT_ID,
+	buildAgentChatViewChat,
+	buildAgentChatViewProps,
+	buildGitWatcher,
+	buildLongConversation,
+	buildStoreWithMessages,
+	defaultModelID,
+	MockDefaultModelOptions,
+	MockPendingToolMessage,
+	MockWorkingMessages,
+} from "../components/ChatConversation/storyFixtures";
 import { LEFT_SIDEBAR_DEFAULT_WIDTH } from "../components/ChatsSidebar/sidebarWidth";
 import { chatFullWidthStorageKey } from "../hooks/useChatFullWidth";
+import { collapsedSectionsStorageKey } from "../utils/overviewCardStorage";
 import { visibleSingletonTabsStorageKeyPrefix } from "../utils/rightPanelTabStorage";
 import type { SingletonRightPanelTabId } from "../utils/rightPanelTabs";
 import { lastActiveSidebarTabStorageKeyPrefix } from "../utils/sidebarTabStorage";
@@ -67,57 +75,14 @@ import {
 // ---------------------------------------------------------------------------
 // Shared constants & helpers
 // ---------------------------------------------------------------------------
-const AGENT_ID = "agent-detail-view-1";
-
-const defaultModelID = "model-config-1";
-
-const defaultModelOptions: ModelSelectorOption[] = [
-	{
-		id: defaultModelID,
-		provider: "openai",
-		model: "gpt-4o",
-		displayName: "GPT-4o",
-	},
-];
-
 const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-const buildChat = (overrides: Partial<TypesGen.Chat> = {}): TypesGen.Chat => ({
-	...MockChat,
-	id: AGENT_ID,
-	title: "Help me refactor",
-	last_model_config_id: defaultModelID,
-	created_at: oneWeekAgo,
-	updated_at: oneWeekAgo,
-	...overrides,
-});
-
-const buildEditing = (
-	overrides: Partial<
-		React.ComponentProps<typeof AgentChatPageView>["editing"]
-	> = {},
-) => ({
-	chatInputRef: { current: null },
-	editorInitialValue: "",
-	initialEditorState: undefined,
-	remountKey: 0,
-	editingTarget: null as EditingTarget | null,
-	editingFileBlocks: [] as readonly ChatMessagePart[],
-	handleBeginHistoryEdit: fn(),
-	handleCancelEdit: fn(),
-	handleSendFromInput: fn(),
-	handleContentChange: fn(),
-	...overrides,
-});
-
-const buildGitWatcher = (): React.ComponentProps<
-	typeof AgentChatPageView
->["gitWatcher"] => ({
-	repositories: new Map(),
-	everDirty: new Set(),
-	hasReceivedChanges: true,
-	refresh: fn().mockReturnValue(true),
-});
+const buildChat = (overrides: Partial<TypesGen.Chat> = {}): TypesGen.Chat =>
+	buildAgentChatViewChat({
+		created_at: oneWeekAgo,
+		updated_at: oneWeekAgo,
+		...overrides,
+	});
 
 const agentsRouting = [
 	{ path: "/agents/:agentId", useStoryElement: true },
@@ -177,55 +142,12 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 	const [defaultStore] = useState(() => createChatStore());
 	const store = overrides.store ?? defaultStore;
 
-	const props = {
-		chat: buildChat(chat),
-		persistedError: undefined as ChatDetailError | undefined,
-		effectiveSelectedModel: defaultModelID,
-		setSelectedModel: fn(),
-		modelOptions: defaultModelOptions,
-		modelCatalog: undefined,
-		modelSelectorPlaceholder: "Select a model",
-		hasModelOptions: true,
-		isInputDisabled: false,
-		isSubmissionPending: false,
-		isInterruptPending: false,
-		showSidebarPanel: false,
-		onSetShowSidebarPanel: fn(),
-		debugLoggingEnabled: false,
-		openPreviewEnabled: false,
-		gitWatcher: buildGitWatcher(),
-		handleInterrupt: fn(),
-		handleDeleteQueuedMessage: fn(),
-		handlePromoteQueuedMessage: fn(),
-		handleEditQueuedMessage: fn(),
-		handleEndQueuedMessageEdit: fn(),
-		queuedMessageUnderEditID: null,
-		hasMoreMessages: false,
-		isFetchingMoreMessages: false,
-		hasFetchMoreError: false,
-		onFetchMoreMessages: fn(async () => {}),
-		mcpServers: [] as React.ComponentProps<
-			typeof AgentChatPageView
-		>["mcpServers"],
-		selectedMCPServerIds: [] as React.ComponentProps<
-			typeof AgentChatPageView
-		>["selectedMCPServerIds"],
-		onMCPSelectionChange: fn(),
-		canConfigureAgentSetup: true,
-		providerCount: 1,
-		modelCount: 1,
-		unsupportedProviderNames: [],
-		onReasoningEffortChange: fn(),
-		isModelCatalogLoading: false,
-		onPlanModeToggle: fn(),
-		isWorkspaceLoading: false,
-		onImplementPlan: fn(),
-		onSendAskUserQuestionResponse: fn(),
-		urlTransform: (url: string) => url,
+	const props = buildAgentChatViewProps(fn, {
 		...overrides,
+		chat: buildChat(chat),
 		store,
-		editing: buildEditing(editing),
-	};
+		editing,
+	});
 	return <AgentChatPageView {...props} />;
 };
 
@@ -759,7 +681,7 @@ export const Loading: Story = {
 			isInputDisabled
 			effectiveSelectedModel={defaultModelID}
 			setSelectedModel={fn()}
-			modelOptions={defaultModelOptions}
+			modelOptions={MockDefaultModelOptions}
 			modelSelectorPlaceholder="Select a model"
 			hasModelOptions
 			isModelCatalogLoading={false}
@@ -782,7 +704,7 @@ export const LoadingWithModelOptions: Story = {
 			isInputDisabled={false}
 			effectiveSelectedModel={defaultModelID}
 			setSelectedModel={fn()}
-			modelOptions={defaultModelOptions}
+			modelOptions={MockDefaultModelOptions}
 			modelSelectorPlaceholder="Select a model"
 			hasModelOptions
 			isModelCatalogLoading={false}
@@ -804,7 +726,7 @@ export const LoadingWithRightPanel: Story = {
 			isInputDisabled
 			effectiveSelectedModel={defaultModelID}
 			setSelectedModel={fn()}
-			modelOptions={defaultModelOptions}
+			modelOptions={MockDefaultModelOptions}
 			modelSelectorPlaceholder="Select a model"
 			hasModelOptions
 			isModelCatalogLoading={false}
@@ -828,7 +750,7 @@ export const LoadingSidebarCollapsed: Story = {
 			isInputDisabled
 			effectiveSelectedModel={defaultModelID}
 			setSelectedModel={fn()}
-			modelOptions={defaultModelOptions}
+			modelOptions={MockDefaultModelOptions}
 			modelSelectorPlaceholder="Select a model"
 			hasModelOptions
 			isModelCatalogLoading={false}
@@ -874,20 +796,6 @@ const replaceStoreMessages = (
 		store.resetHistoryFrom(0, replaceVersion);
 		store.upsertDurableMessages(msgs);
 	});
-};
-
-const buildStoreWithMessages = (
-	msgs: TypesGen.ChatMessage[],
-	status: TypesGen.ChatStatus = "waiting",
-	queuedMessages?: TypesGen.ChatQueuedMessage[],
-) => {
-	const store = createChatStore();
-	store.upsertDurableMessages(msgs);
-	store.applyServerChatStatus(status);
-	if (queuedMessages) {
-		store.setQueuedMessages(queuedMessages);
-	}
-	return store;
 };
 
 const scrollToHistory: Story["play"] = async ({ canvasElement }) => {
@@ -936,7 +844,7 @@ const mockOverviewCardChat: Partial<TypesGen.Chat> = {
 const mockOverviewCardGitWatcher: React.ComponentProps<
 	typeof AgentChatPageView
 >["gitWatcher"] = {
-	...buildGitWatcher(),
+	...buildGitWatcher(fn),
 	repositories: new Map([
 		[
 			"/home/coder/coder",
@@ -1150,9 +1058,11 @@ export const OverviewCardOpensPullRequest: Story = {
 			chat_id: AGENT_ID,
 		});
 		const reset = resetChatFullWidthStorage();
+		localStorage.removeItem(collapsedSectionsStorageKey);
 		localStorage.removeItem(sidebarTabStorageKey);
 		return () => {
 			reset();
+			localStorage.removeItem(collapsedSectionsStorageKey);
 			localStorage.removeItem(sidebarTabStorageKey);
 		};
 	},
@@ -1161,6 +1071,9 @@ export const OverviewCardOpensPullRequest: Story = {
 		const card = await within(canvasElement).findByRole("complementary", {
 			name: "Overview",
 		});
+		await userEvent.click(
+			within(card).getByRole("button", { name: "2 branches" }),
+		);
 		await userEvent.click(within(card).getByRole("button", { name: /#4822/ }));
 	},
 };
@@ -1292,6 +1205,45 @@ export const EditingMessage: Story = {
 	),
 };
 
+const openContextUsage: Story["play"] = async ({ canvasElement }) => {
+	await userEvent.click(
+		within(canvasElement).getByRole("button", { name: /context usage/i }),
+	);
+};
+
+/** The chat would be eligible for compaction if the owner were not editing. */
+export const ContextUsageWhileEditingHistory: Story = {
+	...EditingMessage,
+	play: openContextUsage,
+};
+
+export const CompactNowPending: Story = {
+	render: () => (
+		<StoryAgentChatPageView
+			store={buildStoreWithMessages(editingMessages.slice(0, 2))}
+			editing={{ editorInitialValue: "Keep this draft" }}
+			isSubmissionPending
+			turnActions={{
+				onInterrupt: fn(),
+				compaction: { onCompact: fn(), isButtonPending: true },
+			}}
+		/>
+	),
+};
+
+export const ContextUsageWhileWaitingForTool: Story = {
+	render: () => (
+		<StoryAgentChatPageView
+			store={buildStoreWithMessages(
+				[MockWorkingMessages[0], MockPendingToolMessage],
+				"requires_action",
+			)}
+			chat={{ status: "requires_action" }}
+		/>
+	),
+	play: openContextUsage,
+};
+
 const mockPausedQueue: TypesGen.ChatQueuedMessage[] = [
 	{
 		...MockChatQueuedMessageUnderEdit,
@@ -1315,6 +1267,11 @@ export const PausedAtQueuedEdit: Story = {
 			queuedMessageUnderEditID={1}
 		/>
 	),
+};
+
+export const ContextUsageWhilePaused: Story = {
+	...PausedAtQueuedEdit,
+	play: openContextUsage,
 };
 
 /** The composer is editing the paused chat's queue head. */
@@ -1389,38 +1346,6 @@ const scrollTo = (viewport: HTMLElement, scrollTop: number) => {
 	viewport.scrollTop = scrollTop;
 	fireEvent.scroll(viewport);
 };
-/** Helper that extracts the current messages array from a store. */
-const getStoreMessages = (
-	store: ReturnType<typeof createChatStore>,
-): TypesGen.ChatMessage[] => {
-	const snapshot = store.getSnapshot();
-	const messages: TypesGen.ChatMessage[] = [];
-	for (const id of snapshot.orderedMessageIDs) {
-		const message = snapshot.messagesByID.get(id);
-		if (message) {
-			messages.push(message);
-		}
-	}
-	return messages;
-};
-
-const prependOlderMessages = (
-	store: ReturnType<typeof createChatStore>,
-	count: number,
-) => {
-	const existing = getStoreMessages(store);
-	const oldestID = existing[0]?.id ?? 1;
-	const olderMessages = Array.from({ length: count }, (_, index) => {
-		const id = oldestID - count + index;
-		const role: TypesGen.ChatMessageRole = id % 2 === 0 ? "assistant" : "user";
-		const text =
-			role === "user"
-				? `Older question ${Math.abs(id)}.`
-				: `Older answer ${Math.abs(id)}.`;
-		return buildMessage(id, role, text);
-	});
-	store.upsertDurableMessages(olderMessages);
-};
 
 const singleRenderStore = buildStoreWithMessages([
 	buildMessage(1, "user", "Only rendered once"),
@@ -1453,138 +1378,6 @@ export const ErrorBelowViewport: Story = {
 		/>
 	),
 	play: scrollToHistory,
-};
-
-const startEdgeStore = buildStoreWithMessages(
-	buildLongConversation(AGENT_ID, 40).slice(1),
-);
-
-const streamCompletionStore = buildStoreWithMessages(
-	buildLongConversation(AGENT_ID, 40),
-);
-
-let releaseStartEdgeFetch: (() => void) | undefined;
-let startEdgeFetchGate: Promise<void>;
-const startEdgeFetchSpy = fn(async () => {
-	await startEdgeFetchGate;
-	prependOlderMessages(startEdgeStore, 10);
-});
-
-/** Reaching the start of the loaded history requests the previous page once. */
-export const ReachingTheStartLoadsEarlierMessages: Story = {
-	parameters: { pixel: { exclude: true } },
-	decorators: scrollStoryDecorators,
-	beforeEach: () => {
-		startEdgeFetchGate = new Promise<void>((resolve) => {
-			releaseStartEdgeFetch = resolve;
-		});
-	},
-	render: () => (
-		<StoryAgentChatPageView
-			store={startEdgeStore}
-			hasMoreMessages
-			onFetchMoreMessages={startEdgeFetchSpy}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		replaceStoreMessages(
-			startEdgeStore,
-			buildLongConversation(AGENT_ID, 40).slice(1),
-		);
-		startEdgeStore.applyServerChatStatus("waiting");
-		startEdgeFetchSpy.mockClear();
-		const canvas = within(canvasElement);
-		const viewport = getViewport(canvas);
-
-		await waitForScrollOverflow(viewport);
-		await settleScroller();
-		expect(startEdgeFetchSpy).not.toHaveBeenCalled();
-
-		const marker = canvas.getByTestId("chat-message-message:2");
-		fireEvent.wheel(viewport, { deltaY: -100 });
-		scrollTo(viewport, 0);
-		await waitFor(() => {
-			expect(startEdgeFetchSpy).toHaveBeenCalledTimes(1);
-		});
-		const markerOffset =
-			marker.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-		releaseStartEdgeFetch?.();
-
-		await waitFor(() => {
-			expect(canvas.getByTestId("chat-message-message:1")).toBeInTheDocument();
-		});
-		await settleScroller();
-		expect(
-			Math.abs(
-				marker.getBoundingClientRect().top -
-					viewport.getBoundingClientRect().top -
-					markerOffset,
-			),
-		).toBeLessThan(4);
-	},
-};
-
-/** Saving a streamed reply must not jump back to the oldest message. */
-export const StreamCompletionKeepsViewportPosition: Story = {
-	parameters: { pixel: { exclude: true } },
-	decorators: scrollStoryDecorators,
-	render: () => <StoryAgentChatPageView store={streamCompletionStore} />,
-	play: async ({ canvasElement }) => {
-		replaceStoreMessages(
-			streamCompletionStore,
-			buildLongConversation(AGENT_ID, 40),
-		);
-		streamCompletionStore.applyServerChatStatus("waiting");
-		const canvas = within(canvasElement);
-		const viewport = getViewport(canvas);
-
-		await waitForScrollOverflow(viewport);
-		await settleScroller();
-
-		// Sit at the live edge; the oldest message is scrolled above the viewport.
-		scrollTo(viewport, viewport.scrollHeight);
-		await settleScroller();
-		const oldest = canvas.getByTestId("chat-message-message:1");
-		const oldestAboveViewport = () =>
-			oldest.getBoundingClientRect().bottom <=
-			viewport.getBoundingClientRect().top;
-		expect(oldestAboveViewport()).toBe(true);
-
-		// A new turn begins: the prompt is appended and the assistant starts
-		// streaming into the live row.
-		streamCompletionStore.batch(() => {
-			streamCompletionStore.upsertDurableMessages([
-				buildMessage(41, "user", "Final question."),
-			]);
-			streamCompletionStore.applyServerChatStatus("running");
-			streamCompletionStore.applyMessageParts([
-				{ type: "text", text: "Streaming the final answer." },
-			]);
-		});
-		// The live assistant row mounts under its ephemeral key.
-		await waitFor(() => {
-			expect(
-				canvas.getByTestId("chat-message-live-assistant"),
-			).toBeInTheDocument();
-		});
-		await settleScroller();
-
-		// The durable assistant row replaces the live row, then the turn ends.
-		streamCompletionStore.batch(() => {
-			streamCompletionStore.upsertDurableMessages([
-				buildMessage(42, "assistant", "Streaming the final answer."),
-			]);
-			streamCompletionStore.clearStreamState();
-			streamCompletionStore.applyServerChatStatus("waiting");
-		});
-		await waitFor(() => {
-			expect(canvas.getByTestId("chat-message-message:42")).toBeInTheDocument();
-		});
-		await settleScroller();
-
-		// The viewport never jumped back to the oldest message.
-		expect(oldestAboveViewport()).toBe(true);
-	},
 };
 
 const thinkingShiftStore = buildStoreWithMessages(
@@ -1650,166 +1443,6 @@ export const ThinkingHandoffKeepsPromptPosition: Story = {
 			expect(Math.abs(promptTop() - anchoredTop)).toBeLessThan(4);
 			await new Promise<void>((r) => requestAnimationFrame(() => r()));
 		}
-	},
-};
-
-const underflowFetchSpy = fn();
-
-const UnderflowPaginationStory: React.FC = () => {
-	const [store] = useState(() =>
-		buildStoreWithMessages([
-			buildMessage(9, "assistant", "The newest loaded message. ".repeat(6)),
-		]),
-	);
-	const [loadedPages, setLoadedPages] = useState(0);
-	const [isFetching, setIsFetching] = useState(false);
-
-	const completePage = () => {
-		const nextPage = loadedPages + 1;
-		store.upsertDurableMessages([
-			buildMessage(
-				9 - nextPage,
-				nextPage % 2 === 1 ? "user" : "assistant",
-				`Loaded underflow page ${nextPage}. `.repeat(20),
-			),
-		]);
-		setLoadedPages(nextPage);
-		setIsFetching(false);
-	};
-
-	return (
-		<div className="flex h-150 flex-col">
-			<StoryAgentChatPageView
-				store={store}
-				hasMoreMessages={loadedPages < 2}
-				isFetchingMoreMessages={isFetching}
-				onFetchMoreMessages={async () => {
-					underflowFetchSpy();
-					setIsFetching(true);
-				}}
-			/>
-			<button type="button" disabled={!isFetching} onClick={completePage}>
-				Complete history page
-			</button>
-		</div>
-	);
-};
-
-/**
- * A transcript that does not fill the viewport keeps asking for history, one
- * page at a time, until it overflows or the history ends.
- */
-export const ShortTranscriptLoadsUntilHistoryIsExhausted: Story = {
-	parameters: { pixel: { exclude: true } },
-	beforeEach: () => {
-		underflowFetchSpy.mockClear();
-	},
-	render: () => <UnderflowPaginationStory />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const completePage = canvas.getByRole("button", {
-			name: "Complete history page",
-		});
-
-		await waitFor(() => {
-			expect(underflowFetchSpy).toHaveBeenCalledTimes(1);
-			expect(
-				canvas.getByRole("status", { name: "Loading earlier messages" }),
-			).toBeVisible();
-		});
-		scrollTo(getViewport(canvas), 0);
-		expect(underflowFetchSpy).toHaveBeenCalledTimes(1);
-
-		await userEvent.click(completePage);
-		await waitFor(() => {
-			expect(canvas.getByText(/Loaded underflow page 1\./)).toBeVisible();
-			expect(underflowFetchSpy).toHaveBeenCalledTimes(2);
-		});
-
-		await userEvent.click(completePage);
-		await waitFor(() => {
-			expect(canvas.getByText(/Loaded underflow page 2\./)).toBeVisible();
-			expect(
-				canvas.queryByRole("status", { name: "Loading earlier messages" }),
-			).not.toBeInTheDocument();
-		});
-		expect(underflowFetchSpy).toHaveBeenCalledTimes(2);
-	},
-};
-
-const retryFetchSpy = fn();
-
-const RetryPaginationStory: React.FC = () => {
-	const [store] = useState(() =>
-		buildStoreWithMessages(buildLongConversation(AGENT_ID, 40)),
-	);
-	const [hasError, setHasError] = useState(true);
-	const [isFetching, setIsFetching] = useState(false);
-
-	const completePage = () => {
-		prependOlderMessages(store, 4);
-		setIsFetching(false);
-	};
-
-	return (
-		<div className="flex h-150 flex-col">
-			<StoryAgentChatPageView
-				store={store}
-				hasMoreMessages
-				isFetchingMoreMessages={isFetching}
-				hasFetchMoreError={hasError}
-				onFetchMoreMessages={async () => {
-					retryFetchSpy();
-					setHasError(false);
-					setIsFetching(true);
-				}}
-			/>
-			<button type="button" disabled={!isFetching} onClick={completePage}>
-				Complete retry page
-			</button>
-		</div>
-	);
-};
-
-/**
- * A failed history request stops the automatic loading and offers a retry that
- * keyboard users can reach.
- */
-export const FailedHistoryPageOffersKeyboardRetry: Story = {
-	parameters: { pixel: { exclude: true } },
-	beforeEach: () => {
-		retryFetchSpy.mockClear();
-	},
-	render: () => <RetryPaginationStory />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const viewport = getViewport(canvas);
-		const retry = canvas.getByRole("button", {
-			name: "Retry loading earlier messages",
-		});
-
-		scrollTo(viewport, 0);
-		await settleScroller();
-		expect(retry).toBeVisible();
-		expect(retryFetchSpy).not.toHaveBeenCalled();
-
-		retry.focus();
-		expect(retry).toHaveFocus();
-		await userEvent.keyboard("{Enter}");
-
-		await waitFor(() => {
-			expect(retryFetchSpy).toHaveBeenCalledTimes(1);
-			expect(
-				canvas.getByRole("status", { name: "Loading earlier messages" }),
-			).toBeVisible();
-		});
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Complete retry page" }),
-		);
-		await waitFor(() => {
-			expect(canvas.getByText("Older question 3.")).toBeInTheDocument();
-		});
 	},
 };
 

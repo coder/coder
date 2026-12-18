@@ -85,6 +85,7 @@ This happens transparently and keeps long-running sessions productive.
 
 You can also trigger a compaction on demand by sending `/compact` while the agent is idle or in an error state, which clears the error.
 Manual compaction runs the same summarization regardless of current token usage and is labeled as manual in the conversation.
+You can also select **Compact now** in the context usage popover without sending or clearing your draft or attachments.
 
 To start over without a summary, send `/clear` while the agent is idle or in an error state.
 The transcript stays visible, but the next message runs with a fresh context, as if the conversation were new.

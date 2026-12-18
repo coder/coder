@@ -12,7 +12,7 @@ export type OverviewSectionId = (typeof overviewSectionIds)[number];
 /** What the card calls each section. */
 export const overviewSectionNames: Record<OverviewSectionId, string> = {
 	repositories: "Repositories",
-	pull_requests: "Pull requests",
+	pull_requests: "Branches",
 	subagents: "Subagents",
 	attachments: "Attachments",
 };

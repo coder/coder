@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, spyOn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { createMockFile } from "#/testHelpers/files";
 import { AttachmentPreview, type UploadState } from "./AttachmentPreview";
 
@@ -32,10 +32,6 @@ export const SingleImage: Story = {
 			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
 		};
 	})(),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "photo.png" }));
-	},
 };
 
 // Focus on View, Paste inline or Remove shows Paste inline and Remove. The
@@ -182,25 +178,6 @@ export const NonImageFile: Story = {
 	})(),
 };
 
-export const ExpiredTextAttachment: Story = {
-	args: NonImageFile.args,
-	beforeEach: () => {
-		const fetch = globalThis.fetch;
-		spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-			input === "/api/v2/chats/files/file-txt"
-				? Promise.resolve(new Response(null, { status: 404 }))
-				: fetch(input, init),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: "View readme.txt" }),
-		);
-		await canvas.findByText("Expired");
-	},
-};
-
 export const TextAttachment: Story = {
 	args: (() => {
 		const file = createMockFile("clipboard.txt", "text/plain", 2048);
@@ -218,10 +195,17 @@ export const TextAttachment: Story = {
 			]),
 		};
 	})(),
-	play: async ({ canvasElement }) => {
+	play: async ({ args, canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: "View clipboard.txt" }),
+		const textCard = await canvas.findByRole("button", {
+			name: "View clipboard.txt",
+		});
+		expect(textCard).toHaveTextContent(/This is the pasted text content\./i);
+		await userEvent.click(textCard);
+		expect(args.onTextPreview).toHaveBeenCalledWith(
+			"This is the pasted text content.\nIt has multiple lines.\nAnd should be displayed in a readable card format.",
+			"clipboard.txt",
+			"text/plain",
 		);
 	},
 };

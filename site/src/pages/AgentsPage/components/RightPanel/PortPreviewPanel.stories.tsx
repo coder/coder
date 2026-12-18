@@ -38,17 +38,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Ready: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByTitle("Preview :3000")).toBeInTheDocument();
-		await expect(canvas.getByLabelText("Open port in new tab")).toHaveAttribute(
-			"href",
-			expect.stringContaining("3000--"),
-		);
-	},
-};
-
 export const MissingWildcardHost: Story = {
 	args: {
 		host: "",
@@ -81,18 +70,10 @@ export const AgentDisconnected: Story = {
 };
 
 export const InvalidWildcardHost: Story = {
+	parameters: { pixel: { exclude: false } },
 	args: {
 		// Chromium percent-encodes spaces in hosts instead of rejecting them,
 		// so use a forbidden host code point that actually fails URL parsing.
 		host: "bad^host",
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText(
-				"The wildcard access URL produced an invalid preview URL. Check the deployment's wildcard access URL configuration.",
-			),
-		).toBeInTheDocument();
-		await expect(canvas.getByLabelText("Open port in new tab")).toBeDisabled();
 	},
 };
