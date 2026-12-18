@@ -190,7 +190,6 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	organizationFilterMatchesNone,
 	addModelOrganization,
 }) => {
-	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
@@ -337,15 +336,11 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 									providerEnabled={
 										providerEnabledByModelId.get(model.id) ?? false
 									}
-									onClick={() =>
-										void navigate(
-											organizationModelPath(
-												modelOrganization,
-												model.id,
-												searchParams,
-											),
-										)
-									}
+									to={organizationModelPath(
+										modelOrganization,
+										model.id,
+										searchParams,
+									)}
 								/>
 							);
 						})}

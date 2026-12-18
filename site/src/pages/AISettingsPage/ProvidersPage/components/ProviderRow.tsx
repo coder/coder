@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
+import { useNavigate } from "react-router";
 import {
 	AgentsUnsupportedProviderTypes,
 	type AIProvider,
@@ -7,7 +8,7 @@ import {
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
-import { TableCell, TableRow } from "#/components/Table/Table";
+import { TableCell, TableRow, TableRowLink } from "#/components/Table/Table";
 import {
 	Tooltip,
 	TooltipContent,
@@ -19,15 +20,14 @@ import { getProviderDisplayType } from "./providerFormApiMap";
 
 type ProviderRowProps = {
 	provider: AIProvider;
-	onClick?: () => void;
+	/** Path of the provider's edit page. */
+	to: string;
 };
 
-export const ProviderRow: React.FC<ProviderRowProps> = ({
-	provider,
-	onClick,
-}) => {
+export const ProviderRow: React.FC<ProviderRowProps> = ({ provider, to }) => {
+	const navigate = useNavigate();
 	const clickableProps = useClickableTableRow({
-		onClick: () => onClick?.(),
+		onClick: () => navigate(to),
 	});
 	const displayName = provider.display_name || provider.name;
 	const disabled = !provider.enabled;
@@ -47,7 +47,7 @@ export const ProviderRow: React.FC<ProviderRowProps> = ({
 							<span
 								className={cn("truncate", disabled && "text-content-secondary")}
 							>
-								{displayName}
+								<TableRowLink to={to}>{displayName}</TableRowLink>
 							</span>
 							{disabled && (
 								<Badge asChild size="sm" variant="default">

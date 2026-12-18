@@ -4,6 +4,8 @@
  */
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { Link as RouterLink } from "react-router";
+import { Link } from "#/components/Link/Link";
 
 type TableProps = React.ComponentProps<"table"> & {
 	wrapperClassName?: string;
@@ -143,5 +145,37 @@ export const TableCell: React.FC<React.ComponentProps<"td">> = ({
 				className,
 			)}
 		/>
+	);
+};
+
+/**
+ * Opens a clickable row's target for keyboard and screen reader users. Render
+ * it on the row's name; `useClickableTableRow` only handles mouse clicks.
+ */
+export const TableRowLink: React.FC<
+	React.ComponentProps<typeof RouterLink>
+> = ({ className, onClick, onAuxClick, ...props }) => {
+	return (
+		<Link
+			asChild
+			showExternalIcon={false}
+			className={cn(
+				"my-0 py-0 pl-0 [font-weight:inherit] text-inherit visited:text-inherit",
+				className,
+			)}
+		>
+			<RouterLink
+				// The row would otherwise handle the same click a second time.
+				onClick={(event) => {
+					event.stopPropagation();
+					onClick?.(event);
+				}}
+				onAuxClick={(event) => {
+					event.stopPropagation();
+					onAuxClick?.(event);
+				}}
+				{...props}
+			/>
+		</Link>
 	);
 };

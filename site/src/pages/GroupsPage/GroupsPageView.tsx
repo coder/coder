@@ -16,7 +16,6 @@ import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { EmptyState } from "#/components/EmptyState/EmptyState";
 import type { useFilter } from "#/components/Filter/Filter";
-import { Link } from "#/components/Link/Link";
 import { PaginationContainer } from "#/components/PaginationWidget/PaginationContainer";
 import {
 	SettingsHeader,
@@ -32,6 +31,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
+	TableRowLink,
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import {
@@ -261,9 +261,7 @@ type GroupRowProps = {
 
 const GroupRow: React.FC<GroupRowProps> = ({ group, showAIBudget }) => {
 	const navigate = useNavigate();
-	// Mouse-only shortcut; keyboard and screen reader users open the group from
-	// the name link, so the row keeps its table semantics.
-	const { onClick, className } = useClickableTableRow({
+	const rowProps = useClickableTableRow({
 		onClick: () => navigate(group.name),
 	});
 
@@ -285,12 +283,7 @@ const GroupRow: React.FC<GroupRowProps> = ({ group, showAIBudget }) => {
 	);
 
 	return (
-		<TableRow
-			data-testid={`group-${group.id}`}
-			onClick={onClick}
-			className={className}
-			hover
-		>
+		<TableRow data-testid={`group-${group.id}`} {...rowProps}>
 			<TableHead scope="row">
 				<AvatarData
 					avatar={
@@ -302,15 +295,9 @@ const GroupRow: React.FC<GroupRowProps> = ({ group, showAIBudget }) => {
 						/>
 					}
 					title={
-						<Link
-							asChild
-							showExternalIcon={false}
-							className="my-0 py-0 pl-0 font-semibold text-inherit visited:text-inherit"
-						>
-							<RouterLink to={group.name} onClick={(e) => e.stopPropagation()}>
-								{group.display_name || group.name}
-							</RouterLink>
-						</Link>
+						<TableRowLink to={group.name}>
+							{group.display_name || group.name}
+						</TableRowLink>
 					}
 					subtitle={`${group.total_member_count.toLocaleString("en-US")} ${group.total_member_count === 1 ? "member" : "members"}`}
 				/>

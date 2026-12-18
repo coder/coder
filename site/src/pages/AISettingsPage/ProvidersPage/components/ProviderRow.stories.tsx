@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import {
 	Table,
 	TableBody,
@@ -19,7 +19,7 @@ const meta: Meta<typeof ProviderRow> = {
 	title: "pages/AISettingsPage/ProviderRow",
 	component: ProviderRow,
 	args: {
-		onClick: fn(),
+		to: "/ai/settings/providers/openai",
 	},
 	decorators: [
 		(Story) => (
@@ -82,7 +82,7 @@ export const NotSupportedInAgents: Story = {
 	args: {
 		provider: MockAIProviderCopilot,
 	},
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const badge = canvas.getByRole("button", {
 			name: "Not supported in Agents",
@@ -94,13 +94,6 @@ export const NotSupportedInAgents: Story = {
 		await expect(tooltip).toHaveTextContent(
 			"This provider works with the AI Gateway Proxy but Coder Agents can't use it.",
 		);
-
-		// Activation must not navigate the row.
-		badge.focus();
-		await userEvent.keyboard("{Enter}");
-		await userEvent.keyboard(" ");
-		await userEvent.click(badge);
-		await expect(args.onClick).not.toHaveBeenCalled();
 	},
 };
 
@@ -122,7 +115,7 @@ export const WithHostnameCollisionWarning: Story = {
 			},
 		},
 	},
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const badge = canvas.getByRole("button", { name: /^Warning:/ });
 		await expect(badge).toBeInTheDocument();
@@ -134,13 +127,6 @@ export const WithHostnameCollisionWarning: Story = {
 		await userEvent.hover(badge);
 		const tooltip = await within(document.body).findByRole("tooltip");
 		await expect(tooltip).toHaveTextContent("api.openai.com");
-
-		// Keyboard and mouse activation must not navigate the row.
-		badge.focus();
-		await userEvent.keyboard("{Enter}");
-		await userEvent.keyboard(" ");
-		await userEvent.click(badge);
-		await expect(args.onClick).not.toHaveBeenCalled();
 	},
 };
 

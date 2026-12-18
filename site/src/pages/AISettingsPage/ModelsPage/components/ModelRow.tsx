@@ -1,9 +1,10 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
+import { useNavigate } from "react-router";
 import type { ChatModel, Organization } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { Badge } from "#/components/Badge/Badge";
-import { TableCell, TableRow } from "#/components/Table/Table";
+import { TableCell, TableRow, TableRowLink } from "#/components/Table/Table";
 import {
 	Tooltip,
 	TooltipContent,
@@ -23,7 +24,8 @@ type ModelRowProps = {
 	providerIcon?: string;
 	hasProvider: boolean;
 	providerEnabled: boolean;
-	onClick: () => void;
+	/** Path of the model's edit page. */
+	to: string;
 };
 
 export const ModelRow: React.FC<ModelRowProps> = ({
@@ -34,9 +36,10 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 	providerIcon,
 	hasProvider,
 	providerEnabled,
-	onClick,
+	to,
 }) => {
-	const clickableProps = useClickableTableRow({ onClick });
+	const navigate = useNavigate();
+	const clickableProps = useClickableTableRow({ onClick: () => navigate(to) });
 	const displayName = model.display_name || model.model;
 	const providerType = providerTypeByID.get(model.ai_provider_id) ?? "";
 	// Models whose provider is missing or disabled cannot be used, so the
@@ -93,7 +96,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 							)}
 							title={displayName}
 						>
-							{displayName}
+							<TableRowLink to={to}>{displayName}</TableRowLink>
 						</span>
 						{model.is_default && (
 							<Badge variant="default" className="shrink-0">

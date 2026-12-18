@@ -1,28 +1,32 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
+import { useNavigate } from "react-router";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Badge } from "#/components/Badge/Badge";
-import { TableCell, TableRow } from "#/components/Table/Table";
+import { TableCell, TableRow, TableRowLink } from "#/components/Table/Table";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
 import { MCPServerIcon } from "#/modules/mcpServers/MCPServerIcon";
 import { AUTH_TYPE_LABELS, AVAILABILITY_LABELS } from "./mcpServerFormLogic";
 
 type MCPServerRowProps = {
 	server: TypesGen.MCPServerConfig;
-	onClick?: () => void;
+	/** Path of the server's edit page; omit when the user cannot open it. */
+	to?: string;
 };
 
-export const MCPServerRow: React.FC<MCPServerRowProps> = ({
-	server,
-	onClick,
-}) => {
+export const MCPServerRow: React.FC<MCPServerRowProps> = ({ server, to }) => {
+	const navigate = useNavigate();
 	const clickableProps = useClickableTableRow({
-		onClick: () => onClick?.(),
+		onClick: () => {
+			if (to) {
+				navigate(to);
+			}
+		},
 	});
 	const enabled = server.enabled;
 
 	return (
-		<TableRow {...(onClick ? clickableProps : {})}>
+		<TableRow {...(to ? clickableProps : {})}>
 			<TableCell className="min-w-0 px-4 py-3">
 				<div className="flex min-w-0 items-center gap-3">
 					<MCPServerIcon
@@ -35,7 +39,11 @@ export const MCPServerRow: React.FC<MCPServerRowProps> = ({
 							enabled ? "text-content-primary" : "text-content-secondary",
 						)}
 					>
-						{server.display_name}
+						{to ? (
+							<TableRowLink to={to}>{server.display_name}</TableRowLink>
+						) : (
+							server.display_name
+						)}
 					</span>
 					{!enabled && (
 						<Badge variant="default" className="shrink-0">
@@ -55,7 +63,7 @@ export const MCPServerRow: React.FC<MCPServerRowProps> = ({
 				{AVAILABILITY_LABELS[server.availability] ?? server.availability}
 			</TableCell>
 			<TableCell className="w-12">
-				{onClick && (
+				{to && (
 					<ChevronRightIcon className="size-icon-sm text-content-secondary" />
 				)}
 			</TableCell>
