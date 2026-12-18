@@ -57,7 +57,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof InstructionsPageView>;
 
-export const Default: Story = {};
+export const Default: Story = {
+	parameters: pixelCapture,
+};
 
 export const AdminWithDefaultToggleOff: Story = {
 	parameters: pixelCapture,
