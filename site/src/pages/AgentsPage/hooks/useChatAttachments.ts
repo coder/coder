@@ -26,11 +26,9 @@ export type EarlierAttachmentsRequest = {
 type UseChatAttachmentsOptions = {
 	chatId: string;
 	store: ChatStore;
-	/** The files the chat record lists. Undefined until the chat loads. */
+	/** The files the chat record lists. */
 	chatFiles: readonly ChatFileMetadata[] | undefined;
 	hasMoreMessages: boolean;
-	/** Whether to fetch the attachments of messages that are not loaded. */
-	enabled: boolean;
 };
 
 /**
@@ -45,7 +43,6 @@ export const useChatAttachments = ({
 	store,
 	chatFiles,
 	hasMoreMessages,
-	enabled,
 }: UseChatAttachmentsOptions) => {
 	const queryClient = useQueryClient();
 	const messages = useChatMessages(store);
@@ -57,7 +54,7 @@ export const useChatAttachments = ({
 	);
 	const earlierAttachmentsQuery = useQuery({
 		...chatAttachments(queryClient, chatId, oldestLoadedMessageId),
-		enabled: enabled && hasMoreMessages,
+		enabled: hasMoreMessages,
 	});
 	const earlierAttachments =
 		hasMoreMessages && earlierAttachmentsQuery.data

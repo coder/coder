@@ -117,8 +117,9 @@ const StoryChatPageInput: React.FC<{
 			onDeleteQueuedMessage={fn()}
 			onPromoteQueuedMessage={fn()}
 			onInterrupt={fn()}
+			compaction={{ onCompact: fn(), isButtonPending: false }}
 			isInputDisabled={false}
-			isSendPending={false}
+			isSubmissionPending={false}
 			isInterruptPending={false}
 			hasModelOptions
 			selectedModel="model-config-1"
@@ -163,7 +164,7 @@ export const ContextUsageAfterCompaction: Story = {
 		return <StoryChatPageInput store={store} contextLimit={200000} />;
 	},
 	play: async ({ canvasElement }) => {
-		await userEvent.hover(
+		await userEvent.click(
 			within(canvasElement).getByRole("button", { name: /context usage/i }),
 		);
 	},
@@ -568,8 +569,9 @@ const CompactionChatPageInput: React.FC = () => {
 				onDeleteQueuedMessage={fn()}
 				onPromoteQueuedMessage={fn()}
 				onInterrupt={fn()}
+				compaction={{ onCompact: fn(), isButtonPending: false }}
 				isInputDisabled={false}
-				isSendPending={false}
+				isSubmissionPending={false}
 				isInterruptPending={false}
 				hasModelOptions={false}
 				selectedModel={MockChat.last_model_config_id}

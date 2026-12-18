@@ -3112,5 +3112,9 @@
     {"kind":"ALTER TABLE","table":"workspace_quota_fences"},
     {"kind":"CREATE TRIGGER","table":"workspace_builds"},
     {"kind":"CREATE TRIGGER","table":"workspaces"}
+  ],
+  "000661": [
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"SCAN","table":"workspace_builds"}
   ]
 }
