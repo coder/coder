@@ -214,8 +214,9 @@ type EventReadParams struct {
 
 // EventPage is one EventSource.Read result. Next is the cursor after the
 // last row the source examined, which can be past the last returned event
-// when rows were filtered out. Truncated reports that rows after the
-// cursor were skipped because they are older than MaxAge.
+// when rows were filtered out. Truncated reports that the reader can
+// have missed events: rows after the cursor were older than MaxAge, or
+// were purged.
 type EventPage struct {
 	Events    []ProducedEvent
 	Next      EventCursor

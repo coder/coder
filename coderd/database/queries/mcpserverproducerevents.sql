@@ -142,3 +142,16 @@ SELECT COALESCE((
     ORDER BY xid, id
     LIMIT 1
 ), false)::boolean AS truncated;
+
+-- name: DeleteOldMCPServerProducerEvents :execrows
+-- Deletes up to limit_count events created before before_time. Readers never
+-- deliver an event older than one day, so older rows only serve the
+-- truncated check.
+DELETE FROM mcp_server_producer_events
+WHERE id IN (
+    SELECT id
+    FROM mcp_server_producer_events
+    WHERE created_at < @before_time::timestamptz
+    ORDER BY id
+    LIMIT @limit_count::int
+);
