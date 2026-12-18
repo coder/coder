@@ -13,12 +13,12 @@ import type {
 	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Switch } from "#/components/Switch/Switch";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import {
 	AutomationPageLayout,
+	AutomationRetryButton,
 	AutomationSetupSection,
 } from "./components/AutomationForm/AutomationPageLayout";
 import { useAutomationResources } from "./components/AutomationForm/useAutomationResources";
@@ -61,7 +61,7 @@ const AutomationEditor: React.FC<AutomationEditorProps> = ({
 				<ErrorAlert
 					error={query.error}
 					actions={
-						<RetryButton
+						<AutomationRetryButton
 							isRetrying={query.isFetching}
 							onRetry={() => void query.refetch()}
 						/>
@@ -135,7 +135,7 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 				<ErrorAlert
 					error={permissions.error}
 					actions={
-						<RetryButton
+						<AutomationRetryButton
 							isRetrying={permissions.isFetching}
 							onRetry={() => void permissions.refetch()}
 						/>

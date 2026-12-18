@@ -122,26 +122,7 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 			);
 		},
 	});
-	const updateOptions = updateChatAutomation(
-		queryClient,
-		automation.organization_id,
-		automation.id,
-	);
-	const updateMutation = useMutation({
-		...updateOptions,
-		onSuccess: async (updated, ...args) => {
-			await updateOptions.onSuccess?.(updated, ...args);
-			toast.success(
-				updated.enabled ? "Automation enabled." : "Automation disabled.",
-			);
-		},
-		onError: (error) => {
-			toast.error(getErrorMessage(error, "Failed to update automation."));
-		},
-	});
-	const checked = updateMutation.isPending
-		? updateMutation.variables
-		: automation.enabled;
+
 	const canRun = permissions?.[chatAutomationPermissionKey(automation, "run")];
 	const canUpdate =
 		permissions?.[chatAutomationPermissionKey(automation, "update")];
@@ -157,39 +138,19 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 	);
 	const runDisabledReason =
 		unavailableReason || getRunDisabledReason(automation, Boolean(canRun));
-	const updateDisabledReason =
-		unavailableReason ||
-		(!canUpdate
-			? "You do not have permission to update this automation."
-			: undefined);
 
 	return (
 		<>
 			<TableCell className="w-0">
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<Switch
-							aria-label={`Enabled for ${automation.name}`}
-							aria-disabled={Boolean(updateDisabledReason)}
-							aria-busy={updateMutation.isPending}
-							checked={checked}
-							// TooltipTrigger otherwise overrides the switch's data-state.
-							data-state={checked ? "checked" : "unchecked"}
-							onCheckedChange={(enabled) => {
-								if (
-									!updateDisabledReason &&
-									!queryClient.isMutating(mutationFilter)
-								) {
-									updateMutation.mutate(enabled);
-								}
-							}}
-						/>
-					</TooltipTrigger>
-					<TooltipContent>
-						{updateDisabledReason ??
-							(automation.enabled ? "Disable automation" : "Enable automation")}
-					</TooltipContent>
-				</Tooltip>
+				<AutomationEnabledSwitch
+					automation={automation}
+					disabledReason={
+						unavailableReason ||
+						(!canUpdate
+							? "You do not have permission to update this automation."
+							: undefined)
+					}
+				/>
 			</TableCell>
 			<TableCell className="w-0 pl-0">
 				<DropdownMenu>
@@ -273,6 +234,65 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 				</DropdownMenu>
 			</TableCell>
 		</>
+	);
+};
+
+type AutomationEnabledSwitchProps = {
+	automation: ChatAutomation;
+	disabledReason: string | undefined;
+};
+
+const AutomationEnabledSwitch: React.FC<AutomationEnabledSwitchProps> = ({
+	automation,
+	disabledReason,
+}) => {
+	const queryClient = useQueryClient();
+	const mutationFilter = {
+		mutationKey: chatAutomationKey(automation.organization_id, automation.id),
+	};
+	const updateOptions = updateChatAutomation(
+		queryClient,
+		automation.organization_id,
+		automation.id,
+	);
+	const updateMutation = useMutation({
+		...updateOptions,
+		onSuccess: async (updated, ...args) => {
+			await updateOptions.onSuccess?.(updated, ...args);
+			toast.success(
+				updated.enabled ? "Automation enabled." : "Automation disabled.",
+			);
+		},
+		onError: (error) => {
+			toast.error(getErrorMessage(error, "Failed to update automation."));
+		},
+	});
+	const checked = updateMutation.isPending
+		? updateMutation.variables
+		: automation.enabled;
+
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<Switch
+					aria-label={`Enabled for ${automation.name}`}
+					aria-disabled={Boolean(disabledReason)}
+					aria-busy={updateMutation.isPending}
+					checked={checked}
+					// TooltipTrigger otherwise overrides the switch's data-state.
+					data-state={checked ? "checked" : "unchecked"}
+					onCheckedChange={(enabled) => {
+						if (!disabledReason && !queryClient.isMutating(mutationFilter)) {
+							updateMutation.mutate(enabled);
+						}
+					}}
+				/>
+			</TooltipTrigger>
+			<TooltipContent>
+				{disabledReason ??
+					(automation.enabled ? "Disable automation" : "Enable automation")}
+			</TooltipContent>
+		</Tooltip>
 	);
 };
 

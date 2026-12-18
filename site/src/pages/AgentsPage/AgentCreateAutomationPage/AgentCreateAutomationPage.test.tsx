@@ -195,6 +195,11 @@ it("creates a fully configured schedule and invalidates only its organization's 
 		),
 	);
 	const { router, queryClient } = renderPage();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("region", { name: "Create automation" }),
+		).toHaveFocus(),
+	);
 	for (const organization of [MockDefaultOrganization, MockOrganization2]) {
 		queryClient.setQueryDefaults(chatAutomationsKey(organization.id), {
 			gcTime: Number.POSITIVE_INFINITY,
@@ -364,13 +369,19 @@ it("clears organization-scoped selections without discarding the automation draf
 it("retries a failed catalog and preserves edits through a background refetch", async () => {
 	const user = userEvent.setup();
 	let modelRequests = 0;
+	const modelRetry = createDeferred<undefined>();
 	const requests: CreateChatAutomationRequest[] = [];
 	server.use(
-		http.get(modelsEndpoint, () => {
+		http.get(modelsEndpoint, async () => {
 			modelRequests++;
-			return modelRequests === 1
-				? HttpResponse.json({ message: "Models unavailable" }, { status: 503 })
-				: HttpResponse.json(mockModelCatalog);
+			if (modelRequests === 1) {
+				return HttpResponse.json(
+					{ message: "Models unavailable" },
+					{ status: 503 },
+				);
+			}
+			await modelRetry.promise;
+			return HttpResponse.json(mockModelCatalog);
 		}),
 		http.post<{ organizationId: string }, CreateChatAutomationRequest>(
 			endpoint,
@@ -382,9 +393,18 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 	);
 	const { queryClient } = renderPage();
 	await fillDetails(user);
-	await user.click(
-		await screen.findByRole("button", { name: "Retry loading models" }),
-	);
+	const retry = await screen.findByRole("button", {
+		name: "Retry loading models",
+	});
+	act(() => retry.focus());
+	try {
+		await user.keyboard("{Enter}");
+		expect(
+			screen.getByRole("region", { name: "Create automation" }),
+		).toHaveFocus();
+	} finally {
+		modelRetry.resolve(undefined);
+	}
 	await waitFor(() =>
 		expect(
 			queryClient.getQueryState(
@@ -392,6 +412,9 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 			)?.status,
 		).toBe("success"),
 	);
+	expect(
+		screen.getByRole("region", { name: "Create automation" }),
+	).toHaveFocus();
 	await chooseModel(user);
 	await select(user, "Model", /^gpt-5\b/);
 	await act(() =>
@@ -820,10 +843,20 @@ it("retries permission checks and defaults to the organization that permits crea
 	await waitFor(() => expect(created).toEqual([MockOrganization2.id]));
 });
 
-it("keeps a direct editor visit read-only without update permission", async () => {
+it("retries a failed editor load and keeps it read-only without update permission", async () => {
 	const user = userEvent.setup();
 	const patch = vi.fn();
+	let detailRequests = 0;
+	const detailRetry = createDeferred<undefined>();
 	server.use(
+		http.get(`${endpoint}/:automationId`, async () => {
+			detailRequests++;
+			if (detailRequests === 1) {
+				return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+			}
+			await detailRetry.promise;
+			return HttpResponse.json(MockNewChatAutomation);
+		}),
 		http.post<never, AuthorizationRequest>(
 			"/api/v2/authcheck",
 			async ({ request }) => {
@@ -843,9 +876,22 @@ it("keeps a direct editor visit read-only without update permission", async () =
 	await act(() =>
 		router.navigate(buildAgentAutomationEditPath(MockNewChatAutomation)),
 	);
+	const retry = await screen.findByRole("button", { name: "Retry" });
+	act(() => retry.focus());
+	try {
+		await user.keyboard("{Enter}");
+		expect(
+			screen.getByRole("region", { name: "Edit automation" }),
+		).toHaveFocus();
+	} finally {
+		detailRetry.resolve(undefined);
+	}
 	await screen.findByText(
 		"You do not have permission to update this automation.",
 	);
+	expect(
+		screen.getByRole("heading", { name: MockNewChatAutomation.name }),
+	).toHaveFocus();
 	const toggle = screen.getByRole("switch", { name: "Enable" });
 	await user.click(toggle);
 	await user.click(screen.getByRole("button", { name: "Save changes" }));

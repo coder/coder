@@ -124,6 +124,28 @@ const MockUnavailableTargetAutomation: ChatAutomation = {
 	target_chat: null,
 };
 
+const MockLongTextOrganization = {
+	...MockDefaultOrganization,
+	display_name: "InternationalEngineeringAndPlatformOperations",
+};
+
+const MockLongTextAutomation: ChatAutomation = {
+	...MockChatAutomation,
+	name: "DailyDependencyReviewForInternationalEngineeringAndPlatformOperations",
+	owner: {
+		...MockChatAutomation.owner,
+		name: "Alexandria Catherine Montgomery-Wellington",
+	},
+	prompt: [
+		"Review dependency changes across the workspace.",
+		...Array.from(
+			{ length: 16 },
+			(_, index) =>
+				`${index + 1}. Check the release notes, compatibility requirements, and security advisories. Summarize the impact and recommend the next action without modifying any files.`,
+		),
+	].join("\n\n"),
+};
+
 const meta = {
 	title: "pages/AgentsPage/AgentAutomationsPageView",
 	component: AgentAutomationsPageView,
@@ -163,6 +185,28 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+export const LongText: Story = {
+	args: {
+		automations: [MockLongTextAutomation],
+		organizations: [MockLongTextOrganization],
+	},
+};
+
+export const FullPrompt: Story = {
+	...LongText,
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: /^Review dependency changes/ })
+			.focus();
+		await screen.findByRole("dialog");
+	},
+};
+
+export const FullPromptMobile: Story = {
+	...FullPrompt,
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+};
 
 export const Schedules: Story = {
 	args: {
@@ -399,6 +443,21 @@ export const PartialLoadError: Story = {
 				isRetrying: false,
 			},
 		],
+	},
+};
+
+export const MultipleErrors: Story = {
+	args: {
+		organizations: [MockDefaultOrganization, MockOrganization2],
+		permissions: undefined,
+		permissionsError: mockApiError({ message: "Network error." }),
+		loadErrors: [MockDefaultOrganization, MockOrganization2].map(
+			(organization) => ({
+				organization,
+				error: mockApiError({ message: "Network error." }),
+				isRetrying: false,
+			}),
+		),
 	},
 };
 

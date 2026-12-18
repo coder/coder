@@ -17,7 +17,6 @@ import type {
 	Organization,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
 	getDefaultOrganizationId,
@@ -28,6 +27,7 @@ import { timeZones } from "#/utils/timeZones";
 import type { AutomationFormValues } from "../components/AutomationForm/AutomationForm";
 import {
 	AutomationPageLayout,
+	AutomationRetryButton,
 	AutomationSetupSection,
 } from "../components/AutomationForm/AutomationPageLayout";
 import { useAutomationResources } from "../components/AutomationForm/useAutomationResources";
@@ -149,7 +149,7 @@ const AgentCreateAutomationPage: React.FC = () => {
 				<ErrorAlert
 					error={permitted.error}
 					actions={
-						<RetryButton
+						<AutomationRetryButton
 							isRetrying={permitted.isFetching}
 							onRetry={() => void permitted.refetch()}
 						/>
