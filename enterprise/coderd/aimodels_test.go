@@ -195,6 +195,8 @@ func TestListOrganizationAIModels(t *testing.T) {
 
 	require.False(t, byModel["claude-disabled"].Provider.Enabled)
 	require.True(t, byModel["claude-org"].Provider.Enabled)
+	// A provider without a display name shows its name, as in /ai/providers.
+	require.Equal(t, s.provider.Name, byModel["claude-org"].Provider.DisplayName)
 
 	t.Run("Filter", func(t *testing.T) {
 		t.Parallel()

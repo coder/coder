@@ -21964,7 +21964,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "display_name": {
-                    "description": "DisplayName is empty when the provider has none.",
+                    "description": "DisplayName is the provider's display name, or its name when it has\nnone.",
                     "type": "string"
                 },
                 "enabled": {

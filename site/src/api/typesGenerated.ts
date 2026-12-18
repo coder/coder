@@ -562,7 +562,8 @@ export interface AIModelProvider {
 	 */
 	readonly name: string;
 	/**
-	 * DisplayName is empty when the provider has none.
+	 * DisplayName is the provider's display name, or its name when it has
+	 * none.
 	 */
 	readonly display_name: string;
 	readonly type: AIProviderType;

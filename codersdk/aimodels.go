@@ -62,7 +62,8 @@ type AIModelProvider struct {
 	ID uuid.UUID `json:"id" format:"uuid"`
 	// Name is unique among providers that are not deleted.
 	Name string `json:"name"`
-	// DisplayName is empty when the provider has none.
+	// DisplayName is the provider's display name, or its name when it has
+	// none.
 	DisplayName string         `json:"display_name"`
 	Type        AIProviderType `json:"type"`
 	// Deleted is true when the provider is deleted. Its models stay listed
