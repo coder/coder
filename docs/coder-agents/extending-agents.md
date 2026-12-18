@@ -330,7 +330,7 @@ To make a project skill manual-only, turn off **Agents can use it automatically*
 Importing a `SKILL.md` file that sets `disable-model-invocation: true` while you add a project skill turns the switch off.
 In the API, the setting is the `model_invocable` field, which is on by default.
 
-When you create or update a skill through the API without setting `model_invocable`, Coder reads the `disable-model-invocation` frontmatter key that Claude Code, Cursor, and VS Code use:
+When you create or update a skill through the API without setting `model_invocable`, Coder reads the `disable-model-invocation` frontmatter key that Claude Code, Grok Build, and VS Code use:
 
 - `disable-model-invocation: true` makes the skill manual-only, and `disable-model-invocation: false` turns automatic use back on.
   The value must be the YAML boolean `true` or `false`.
