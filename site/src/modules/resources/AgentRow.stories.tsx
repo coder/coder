@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
 import { workspaceAgentContainersKey } from "#/api/queries/workspaces";
 import type { WorkspaceAgentLogSource } from "#/api/typesGenerated";
@@ -186,6 +186,13 @@ export const Disconnected: Story = {
 	args: {
 		agent: M.MockWorkspaceAgentDisconnected,
 		initialMetadata: [],
+	},
+};
+
+export const DisconnectedWithRestart: Story = {
+	args: {
+		...Disconnected.args,
+		onRestartWorkspace: fn(),
 	},
 };
 
