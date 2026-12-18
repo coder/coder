@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Dialog, DialogContent, DialogTitle } from "#/components/Dialog/Dialog";
 import { Toaster } from "./Toaster";
 import { toast } from "./toast";
 
@@ -109,6 +110,34 @@ describe("toast", () => {
 			expect(onClick).toHaveBeenCalledOnce();
 		},
 	);
+
+	it("dismisses a toast over an open dialog without closing the dialog", async () => {
+		// Modal dialogs set pointer-events: none on the body, and jsdom does not
+		// apply the toast's Tailwind override.
+		const user = userEvent.setup({
+			advanceTimers: vi.advanceTimersByTime,
+			pointerEventsCheck: 0,
+		});
+		const onOpenChange = vi.fn();
+		render(
+			<Dialog defaultOpen onOpenChange={onOpenChange}>
+				<DialogContent>
+					<DialogTitle>Add users</DialogTitle>
+				</DialogContent>
+			</Dialog>,
+		);
+		toast.error("Cannot add the same user to a group twice!");
+
+		await user.click(
+			await screen.findByRole("button", { name: "Close toast" }),
+		);
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("button", { name: "Close toast" }),
+			).not.toBeInTheDocument(),
+		);
+		expect(onOpenChange).not.toHaveBeenCalled();
+	});
 
 	it("still auto-dismisses success toasts", async () => {
 		toast.success("Member added.");
