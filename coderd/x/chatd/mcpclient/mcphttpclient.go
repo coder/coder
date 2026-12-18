@@ -162,6 +162,31 @@ func httpClientWithHeaders(base *http.Client, headers map[string]string, signing
 	return &client
 }
 
+func wrapHTTPStatusObserver(base *http.Client, onStatus func(req *http.Request, resp *http.Response)) *http.Client {
+	if base == nil || base.Transport == nil {
+		base = NewHTTPClient(base)
+	}
+	client := *base
+	client.Transport = &statusObserverRoundTripper{
+		base:     base.Transport,
+		onStatus: onStatus,
+	}
+	return &client
+}
+
+type statusObserverRoundTripper struct {
+	base     http.RoundTripper
+	onStatus func(req *http.Request, resp *http.Response)
+}
+
+func (s *statusObserverRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := s.base.RoundTrip(req)
+	if err == nil && resp != nil {
+		s.onStatus(req, resp)
+	}
+	return resp, err
+}
+
 type signingRoundTripper struct {
 	base          http.RoundTripper
 	headers       map[string]string

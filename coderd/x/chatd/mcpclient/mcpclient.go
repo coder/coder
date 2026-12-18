@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -227,6 +228,27 @@ func ServerFromConfig(cfg database.MCPServerConfig) (Server, error) {
 	return srv, nil
 }
 
+// WithSessionInvalidated attaches a callback to ctx that ConnectAll,
+// ConnectInline, and ConnectInProcess invoke at most once per connected
+// session (with at least one allowed tool) when the session ends externally
+// or receives HTTP 401 or a POST 404 carrying Mcp-Session-Id. Calling the
+// returned cleanup function disarms its sessions before closing them, so
+// caller-initiated teardown does not invoke fn. fn may be called from the
+// transport or wait goroutine and must not block.
+func WithSessionInvalidated(ctx context.Context, fn func()) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionInvalidatedKey{}, fn)
+}
+
+type sessionInvalidatedKey struct{}
+
+func sessionInvalidatedFromContext(ctx context.Context) func() {
+	fn, _ := ctx.Value(sessionInvalidatedKey{}).(func())
+	return fn
+}
+
 // ConnectAll connects to all configured MCP servers, discovers
 // their tools, and returns them as fantasy.AgentTool values.
 // Tools are sorted by their prefixed name so callers
@@ -323,6 +345,11 @@ type connectOptions struct {
 	inProcessServers map[uuid.UUID]*mcp.Server
 }
 
+type connectedSession struct {
+	session *mcp.ClientSession
+	disarm  func()
+}
+
 func connectWithOptions(
 	ctx context.Context,
 	logger slog.Logger,
@@ -333,6 +360,7 @@ func connectWithOptions(
 	coderHeaders map[string]string,
 	opts connectOptions,
 ) ([]fantasy.AgentTool, []ConnectSummary, func()) {
+	onInvalidated := sessionInvalidatedFromContext(ctx)
 	// Index tokens by server config ID so auth header
 	// construction is O(1) per server.
 	tokensByConfigID := make(
@@ -344,25 +372,30 @@ func connectWithOptions(
 
 	var (
 		mu        sync.Mutex
-		sessions  []*mcp.ClientSession
+		sessions  []connectedSession
 		tools     []fantasy.AgentTool
 		summaries []ConnectSummary
 	)
 
 	// Build cleanup eagerly so it always closes any sessions
-	// that connected, even if a later connection fails. Each
-	// close runs in a detached goroutine: the sessions are
-	// discarded either way, and Close on a server that stopped
-	// responding mid-turn can block until the transport abandons
-	// the connection (the SDK detaches the request context), which
-	// must not stall the generation loop at step boundaries.
+	// that connected, even if a later connection fails. Disarm
+	// before closing so caller-initiated teardown never fires
+	// the invalidation callback. Each close runs in a detached
+	// goroutine: the sessions are discarded either way, and Close
+	// on a server that stopped responding mid-turn can block until
+	// the transport abandons the connection (the SDK detaches the
+	// request context), which must not stall the generation loop
+	// at step boundaries.
 	cleanup := func() {
 		mu.Lock()
 		toClose := sessions
 		sessions = nil
 		mu.Unlock()
 		for _, s := range toClose {
-			go func() { _ = s.Close() }()
+			if s.disarm != nil {
+				s.disarm()
+			}
+			go func() { _ = s.session.Close() }()
 		}
 	}
 
@@ -371,9 +404,9 @@ func connectWithOptions(
 		eg.Go(func() error {
 			redactor := newServerRedactor(opts.kind, srv)
 			start := time.Now()
-			serverTools, session, connectErr := connectOne(
+			serverTools, session, disarm, connectErr := connectOne(
 				ctx, logger, srv, tokensByConfigID, userID, oidcSrc, coderHeaders,
-				opts, redactor,
+				opts, redactor, onInvalidated,
 			)
 			duration := time.Since(start)
 			summary := ConnectSummary{
@@ -417,7 +450,7 @@ func connectWithOptions(
 			summaries = append(summaries, summary)
 			if connectErr == nil {
 				if session != nil {
-					sessions = append(sessions, session)
+					sessions = append(sessions, connectedSession{session: session, disarm: disarm})
 				}
 				tools = append(tools, serverTools...)
 			}
@@ -505,12 +538,26 @@ func connectOne(
 	coderHeaders map[string]string,
 	opts connectOptions,
 	redactor secretRedactor,
-) ([]fantasy.AgentTool, *mcp.ClientSession, error) {
+	onInvalidated func(),
+) ([]fantasy.AgentTool, *mcp.ClientSession, func(), error) {
 	limits, capped := opts.kind.toolLimits()
 	var (
-		tr  mcp.Transport
-		err error
+		tr                mcp.Transport
+		err               error
+		armed             atomic.Bool
+		invalidateIfArmed func() bool
+		disarm            func()
 	)
+	if onInvalidated != nil {
+		invalidateIfArmed = func() bool {
+			if armed.CompareAndSwap(true, false) {
+				onInvalidated()
+				return true
+			}
+			return false
+		}
+		disarm = func() { armed.Store(false) }
+	}
 	if opts.kind == connectionKindInProcess {
 		tr, err = inMemoryTransport(opts.inProcessServers[srv.ID])
 	} else {
@@ -520,10 +567,31 @@ func connectOne(
 		if opts.kind == connectionKindInline {
 			maxEventSize = maxInlineHTTPResponseBytes
 		}
-		tr, err = createTransport(srv, headers, opts.httpClient, maxEventSize)
+		httpClient := opts.httpClient
+		if invalidateIfArmed != nil {
+			redactedSlug := redactor.redactString(srv.Slug)
+			httpClient = wrapHTTPStatusObserver(httpClient, func(req *http.Request, resp *http.Response) {
+				// go-sdk returns a 401 or a POST 404 with a JSON-RPC error body
+				// as ErrRejected and keeps the StreamableHTTP session open, so
+				// the transport must detect it. GET 404 only means the optional
+				// standalone stream is unsupported.
+				if resp.StatusCode == http.StatusUnauthorized ||
+					(req.Method == http.MethodPost && resp.StatusCode == http.StatusNotFound &&
+						req.Header.Get("Mcp-Session-Id") != "") {
+					if invalidateIfArmed() {
+						logger.Debug(context.Background(), "mcp session invalidated by HTTP status",
+							slog.F("server_slug", redactedSlug),
+							slog.F("method", req.Method),
+							slog.F("status_code", resp.StatusCode),
+						)
+					}
+				}
+			})
+		}
+		tr, err = createTransport(srv, headers, httpClient, maxEventSize)
 	}
 	if err != nil {
-		return nil, nil, xerrors.Errorf(
+		return nil, nil, nil, xerrors.Errorf(
 			"create transport: %w", err,
 		)
 	}
@@ -533,14 +601,30 @@ func connectOne(
 		Version: buildinfo.Version(),
 	}, nil)
 
-	// The timeout covers the entire connect+list sequence, not
-	// each phase individually. The SDK negotiates the protocol
-	// version during Connect; the session outlives connectCtx.
+	// The timeout covers the entire connect+list sequence, not each phase
+	// individually. StreamableHTTP detaches its session context from the ctx
+	// passed to Connect; SSE binds its long-lived GET stream to that ctx, so
+	// passing connectCtx would end the stream when this function returns. For
+	// SSE, give Connect a context detached from connectCtx. Every return
+	// before the session is handed to the caller cancels it; after that, the
+	// session.Wait goroutine below cancels it when the session ends.
 	connectCtx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
 
+	sessionCtx := connectCtx
+	var sseCancel context.CancelFunc
+	if srv.Transport == TransportSSE {
+		sessionCtx, sseCancel = context.WithCancel(context.WithoutCancel(connectCtx))
+	}
+	keepSSEStream := false
+	defer func() {
+		if !keepSSEStream && sseCancel != nil {
+			sseCancel()
+		}
+	}()
+
 	res := awaitConnect(connectCtx, func() connectResult {
-		session, err := mcpClient.Connect(connectCtx, tr, nil)
+		session, err := mcpClient.Connect(sessionCtx, tr, nil)
 		if err != nil {
 			return connectResult{err: xerrors.Errorf("connect: %w", err)}
 		}
@@ -554,7 +638,7 @@ func connectOne(
 		return connectResult{session: session, tools: toolsResult}
 	})
 	if res.err != nil {
-		return nil, nil, res.err
+		return nil, nil, nil, res.err
 	}
 	session, toolsResult := res.session, res.tools
 
@@ -562,7 +646,7 @@ func connectOne(
 	for _, mcpTool := range toolsResult.Tools {
 		if mcpTool == nil {
 			go func() { _ = session.Close() }()
-			return nil, nil, xerrors.New("MCP server returned a null tool definition")
+			return nil, nil, nil, xerrors.New("MCP server returned a null tool definition")
 		}
 		if !isToolAllowed(
 			mcpTool.Name,
@@ -584,7 +668,7 @@ func connectOne(
 	if capped {
 		if err := validateToolDefinitions(tools, limits); err != nil {
 			go func() { _ = session.Close() }()
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 
@@ -592,10 +676,29 @@ func connectOne(
 		// Close asynchronously because HTTP session cleanup can block
 		// on a DELETE request after the connection budget expires.
 		go func() { _ = session.Close() }()
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
-	return tools, session, nil
+	keepSSEStream = true
+	if sseCancel != nil || invalidateIfArmed != nil {
+		armed.Store(true)
+		go func() {
+			if err := session.Wait(); err != nil {
+				logger.Debug(context.Background(), "mcp session ended",
+					slog.F("server_slug", redactor.redactString(srv.Slug)),
+					slog.Error(err),
+				)
+			}
+			if sseCancel != nil {
+				sseCancel()
+			}
+			if invalidateIfArmed != nil {
+				invalidateIfArmed()
+			}
+		}()
+	}
+
+	return tools, session, disarm, nil
 }
 
 type connectResult struct {

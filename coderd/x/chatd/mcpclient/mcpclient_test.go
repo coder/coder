@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -21,6 +22,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
+	"github.com/coder/coder/v2/testutil"
 )
 
 type testTool struct {
@@ -1829,4 +1831,313 @@ func TestToolCallCarriesToolCallID(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, resp.IsError)
 	require.Equal(t, "<none>", resp.Content, "an empty tool call ID must not set the _meta key")
+}
+
+func TestWithSessionInvalidated(t *testing.T) {
+	t.Parallel()
+
+	connect := func(t *testing.T, ctx context.Context, servers ...mcpclient.Server) ([]fantasy.AgentTool, []mcpclient.ConnectSummary, func()) {
+		t.Helper()
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+		return mcpclient.ConnectAll(ctx, logger, servers, nil, uuid.Nil, nil, nil, loopbackHTTPClient())
+	}
+
+	t.Run("ServerCloseFiresCallbackOnce", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+		srv := mcp.NewServer(&mcp.Implementation{Name: "inproc", Version: "1.0.0"}, nil)
+		srv.AddTool(echoTool().tool, echoTool().handler)
+
+		var calls atomic.Int32
+		invalidated := make(chan struct{}, 2)
+		connectCtx := mcpclient.WithSessionInvalidated(ctx, func() {
+			calls.Add(1)
+			invalidated <- struct{}{}
+		})
+		tools, summaries, cleanup := mcpclient.ConnectInProcess(connectCtx, logger, []mcpclient.InProcessServer{{
+			ID:     uuid.New(),
+			Slug:   "inproc",
+			Server: srv,
+		}})
+		defer cleanup()
+		require.Len(t, summaries, 1)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+		require.Len(t, tools, 1)
+
+		select {
+		case <-invalidated:
+			t.Fatal("callback must not fire while session is healthy")
+		default:
+		}
+
+		for ss := range srv.Sessions() {
+			require.NoError(t, ss.Close())
+		}
+		select {
+		case <-invalidated:
+		case <-time.After(testutil.WaitLong):
+			t.Fatal("timed out waiting for invalidation callback on server-initiated close")
+		}
+		require.Equal(t, int32(1), calls.Load())
+	})
+
+	t.Run("CleanupDisarmsCallback", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+		srv := mcp.NewServer(&mcp.Implementation{Name: "inproc", Version: "1.0.0"}, nil)
+		srv.AddTool(echoTool().tool, echoTool().handler)
+
+		var serverSession *mcp.ServerSession
+		var calls atomic.Int32
+		connectCtx := mcpclient.WithSessionInvalidated(ctx, func() {
+			calls.Add(1)
+		})
+		tools, summaries, cleanup := mcpclient.ConnectInProcess(connectCtx, logger, []mcpclient.InProcessServer{{
+			ID:     uuid.New(),
+			Slug:   "inproc",
+			Server: srv,
+		}})
+		require.Len(t, summaries, 1)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+		require.Len(t, tools, 1)
+		for ss := range srv.Sessions() {
+			serverSession = ss
+		}
+		require.NotNil(t, serverSession)
+
+		cleanup()
+		waitDone := make(chan struct{})
+		go func() {
+			_ = serverSession.Wait()
+			close(waitDone)
+		}()
+		select {
+		case <-waitDone:
+		case <-time.After(testutil.WaitLong):
+			t.Fatal("timed out waiting for server session to close after cleanup")
+		}
+		require.Zero(t, calls.Load(), "caller-initiated cleanup must not fire invalidation callback")
+	})
+
+	t.Run("FailedConnectDoesNotInvalidateHealthyPeer", func(t *testing.T) {
+		t.Parallel()
+		healthyTS := newTestMCPServer(t, echoTool())
+		brokenTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		}))
+		t.Cleanup(brokenTS.Close)
+
+		var invalidatedCount atomic.Int32
+		connectCtx := mcpclient.WithSessionInvalidated(t.Context(), func() {
+			invalidatedCount.Add(1)
+		})
+		tools, summaries, cleanup := connect(t, connectCtx,
+			makeConfig("healthy", healthyTS.URL),
+			makeConfig("broken", brokenTS.URL),
+		)
+		defer cleanup()
+		require.Len(t, summaries, 2)
+		require.Len(t, tools, 1)
+		require.Zero(t, invalidatedCount.Load(), "an initial failed server must not invalidate healthy peers")
+	})
+
+	t.Run("HTTPStatusInvalidationRules", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+
+		for _, tc := range []struct {
+			name           string
+			stateless      bool
+			code           int32
+			wantInvalidate bool
+			msg            string
+		}{
+			{"Stateful429Ignored", false, http.StatusTooManyRequests, false, "HTTP 429 must not invalidate the session"},
+			{"StatefulPOST404Invalidates", false, http.StatusNotFound, true, "session-bearing POST 404 with JSON-RPC body must invalidate"},
+			{"StatefulPOST401Invalidates", false, http.StatusUnauthorized, true, "POST 401 must invalidate"},
+			{"StatelessPOST404Ignored", true, http.StatusNotFound, false, "sessionless POST 404 must not invalidate the session"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				srv := mcp.NewServer(&mcp.Implementation{Name: "mcp-srv", Version: "1.0.0"}, nil)
+				srv.AddTool(echoTool().tool, echoTool().handler)
+				mcpHandler := mcp.NewStreamableHTTPHandler(
+					func(*http.Request) *mcp.Server { return srv },
+					&mcp.StreamableHTTPOptions{Stateless: tc.stateless},
+				)
+
+				var overrideStatus atomic.Int32
+				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost {
+						if code := int(overrideStatus.Load()); code != 0 {
+							w.Header().Set("Content-Type", "application/json")
+							w.WriteHeader(code)
+							_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"injected"}}`))
+							return
+						}
+					}
+					mcpHandler.ServeHTTP(w, r)
+				}))
+				t.Cleanup(ts.Close)
+
+				var invalidated atomic.Int32
+				connectCtx := mcpclient.WithSessionInvalidated(ctx, func() {
+					invalidated.Add(1)
+				})
+				tools, summaries, cleanup := connect(t, connectCtx, makeConfig("srv", ts.URL))
+				defer cleanup()
+				require.Len(t, summaries, 1)
+				require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+				require.Len(t, tools, 1)
+
+				overrideStatus.Store(tc.code)
+				resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "c1", Name: tools[0].Info().Name, Input: `{"input":"a"}`})
+				require.NoError(t, err)
+				require.True(t, resp.IsError)
+				if tc.wantInvalidate {
+					require.Equal(t, int32(1), invalidated.Load(), tc.msg)
+					// A second failing call on the same session must not fire again.
+					resp, err = tools[0].Run(ctx, fantasy.ToolCall{ID: "c2", Name: tools[0].Info().Name, Input: `{"input":"b"}`})
+					require.NoError(t, err)
+					require.True(t, resp.IsError)
+					require.Equal(t, int32(1), invalidated.Load(), "invalidation must fire at most once per session")
+				} else {
+					require.Zero(t, invalidated.Load(), tc.msg)
+				}
+			})
+		}
+	})
+
+	t.Run("StreamableHTTPSessionOutlivesConnectContext", func(t *testing.T) {
+		t.Parallel()
+		ts := newTestMCPServer(t, echoTool())
+		connectCtx, cancelConnect := context.WithCancel(t.Context())
+		tools, summaries, cleanup := connect(t, connectCtx, makeConfig("srv", ts.URL))
+		defer cleanup()
+		require.Len(t, summaries, 1)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+		require.Len(t, tools, 1)
+
+		cancelConnect()
+		resp, err := tools[0].Run(t.Context(), fantasy.ToolCall{
+			ID:    "after-cancel",
+			Name:  tools[0].Info().Name,
+			Input: `{"input":"still alive"}`,
+		})
+		require.NoError(t, err)
+		require.False(t, resp.IsError, resp.Content)
+		require.Equal(t, "echo: still alive", resp.Content)
+	})
+
+	t.Run("SSESessionOutlivesConnectAndInvalidatesOn404", func(t *testing.T) {
+		t.Parallel()
+		srv := mcp.NewServer(&mcp.Implementation{Name: "sse-srv", Version: "1.0.0"}, nil)
+		srv.AddTool(echoTool().tool, echoTool().handler)
+		sseHandler := mcp.NewSSEHandler(func(*http.Request) *mcp.Server {
+			return srv
+		}, nil)
+
+		var return404 atomic.Bool
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && return404.Load() {
+				http.Error(w, "session gone", http.StatusNotFound)
+				return
+			}
+			sseHandler.ServeHTTP(w, r)
+		}))
+		t.Cleanup(ts.Close)
+
+		var calls atomic.Int32
+		invalidated := make(chan struct{}, 2)
+		connectCtx, cancelConnect := context.WithCancel(t.Context())
+		connectCtx = mcpclient.WithSessionInvalidated(connectCtx, func() {
+			calls.Add(1)
+			invalidated <- struct{}{}
+		})
+		cfg := makeConfig("sse", ts.URL)
+		cfg.Transport = mcpclient.TransportSSE
+
+		tools, summaries, cleanup := connect(t, connectCtx, cfg)
+		defer cleanup()
+		require.Len(t, summaries, 1)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+		require.Len(t, tools, 1)
+
+		// Run fails if the SSE GET stream ended with connectCtx.
+		cancelConnect()
+		resp, err := tools[0].Run(t.Context(), fantasy.ToolCall{
+			ID:    "sse-ok",
+			Name:  tools[0].Info().Name,
+			Input: `{"input":"hello sse"}`,
+		})
+		require.NoError(t, err)
+		require.False(t, resp.IsError, resp.Content)
+		require.Equal(t, "echo: hello sse", resp.Content)
+		require.Zero(t, calls.Load(), "healthy SSE session must not invalidate after connect returns")
+
+		return404.Store(true)
+		resp, err = tools[0].Run(t.Context(), fantasy.ToolCall{
+			ID:    "sse-404",
+			Name:  tools[0].Info().Name,
+			Input: `{"input":"gone"}`,
+		})
+		require.NoError(t, err)
+		require.True(t, resp.IsError)
+		select {
+		case <-invalidated:
+		case <-time.After(testutil.WaitLong):
+			t.Fatal("timed out waiting for SSE POST 404 invalidation")
+		}
+		require.Equal(t, int32(1), calls.Load())
+	})
+
+	t.Run("SSENoAllowedToolsCancelsDetachedStream", func(t *testing.T) {
+		t.Parallel()
+		srv := mcp.NewServer(&mcp.Implementation{Name: "sse-empty", Version: "1.0.0"}, nil)
+		srv.AddTool(echoTool().tool, echoTool().handler)
+		sseHandler := mcp.NewSSEHandler(func(*http.Request) *mcp.Server {
+			return srv
+		}, nil)
+
+		getCanceled := make(chan struct{}, 1)
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				defer func() {
+					if r.Context().Err() != nil {
+						select {
+						case getCanceled <- struct{}{}:
+						default:
+						}
+					}
+				}()
+			}
+			sseHandler.ServeHTTP(w, r)
+		}))
+		t.Cleanup(ts.Close)
+
+		cfg := makeConfig("sse-empty", ts.URL)
+		cfg.Transport = mcpclient.TransportSSE
+		cfg.ToolDenyList = []string{"echo"}
+
+		var calls atomic.Int32
+		connectCtx := mcpclient.WithSessionInvalidated(t.Context(), func() {
+			calls.Add(1)
+		})
+		tools, summaries, cleanup := connect(t, connectCtx, cfg)
+		defer cleanup()
+		require.Len(t, summaries, 1)
+		require.Equal(t, mcpclient.ConnectOutcomeNoTools, summaries[0].Outcome)
+		require.Empty(t, tools)
+
+		select {
+		case <-getCanceled:
+		case <-time.After(testutil.WaitLong):
+			t.Fatal("timed out waiting for detached SSE GET stream to cancel when no tools are allowed")
+		}
+		require.Zero(t, calls.Load())
+	})
 }
