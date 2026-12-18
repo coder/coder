@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { createMemoryRouter, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import { API } from "#/api/api";
 import {
 	organizationSkillPreferencesKey,
@@ -75,6 +75,14 @@ const stubViewport = (
 		return query === mediaQuery ? { ...result, matches } : result;
 	});
 };
+
+const mobileDropdownVariables = [
+	"--mobile-dropdown-bottom",
+	"--mobile-dropdown-left",
+	"--mobile-dropdown-width",
+	"--mobile-dropdown-above-composer-bottom",
+	"--mobile-dropdown-above-composer-max-height",
+];
 
 const modelOptions = [
 	{
@@ -520,6 +528,38 @@ describe("AgentChatInput", () => {
 		expect(
 			screen.getByRole("button", { name: "Attach workspace" }),
 		).toHaveFocus();
+	});
+
+	it("marks only the attached workspace as current in the workspace picker", async () => {
+		const user = userEvent.setup();
+		stubViewport(true, belowMdViewportMediaQuery);
+		const mockOtherWorkspace = {
+			...MockWorkspace,
+			id: "other-workspace-id",
+			name: "other-workspace",
+		};
+		renderInput(
+			<AgentChatInput
+				{...inputProps}
+				workspaceOptions={[MockWorkspace, mockOtherWorkspace]}
+				selectedWorkspaceId={mockOtherWorkspace.id}
+				onWorkspaceChange={vi.fn()}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "More options" }));
+		await user.click(
+			await screen.findByRole("button", { name: "Attach workspace" }),
+		);
+
+		const chosen = await screen.findByRole("option", {
+			name: mockOtherWorkspace.name,
+		});
+		expect(chosen).toHaveAttribute("aria-selected", "true");
+		expect(chosen).toHaveAttribute("aria-current", "true");
+		const other = screen.getByRole("option", { name: MockWorkspace.name });
+		expect(other).toHaveAttribute("aria-selected", "false");
+		expect(other).toHaveAttribute("aria-current", "false");
 	});
 
 	it("enables an unselected MCP server from the MCP servers submenu", async () => {
@@ -1558,6 +1598,41 @@ describe("AgentChatInput", () => {
 			);
 		} else {
 			expect(onPromoteQueuedMessage).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not write mobile dropdown variables on the root element at desktop widths", async () => {
+		stubViewport(false, belowMdViewportMediaQuery);
+		const user = userEvent.setup();
+		const setProperty = vi.spyOn(document.documentElement.style, "setProperty");
+
+		renderInput(<AgentChatInput {...inputProps} />);
+		const textbox = screen.getByRole("textbox", { name: "Chat message" });
+		await user.click(textbox);
+		await user.keyboard("when");
+
+		const rootWrites = setProperty.mock.calls.filter(([name]) =>
+			name.startsWith("--mobile-dropdown-"),
+		);
+		expect(rootWrites).toEqual([]);
+		for (const name of mobileDropdownVariables) {
+			expect(document.documentElement.style.getPropertyValue(name)).toBe("");
+		}
+	});
+
+	it("writes mobile dropdown variables below the md breakpoint and removes them on unmount", () => {
+		stubViewport(true, belowMdViewportMediaQuery);
+
+		const { unmount } = renderInput(<AgentChatInput {...inputProps} />);
+		for (const name of mobileDropdownVariables) {
+			expect(document.documentElement.style.getPropertyValue(name)).toMatch(
+				/^\d+px$/,
+			);
+		}
+
+		unmount();
+		for (const name of mobileDropdownVariables) {
+			expect(document.documentElement.style.getPropertyValue(name)).toBe("");
 		}
 	});
 });

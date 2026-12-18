@@ -15,6 +15,8 @@ updates:
       github-actions:
         patterns:
           - "*"
+        exclude-patterns:
+          - "coder/setup-apple-signing-action*"
 
   - package-ecosystem: "gomod"
     directory: "/"
@@ -37,6 +39,11 @@ updates:
       - dependency-name: "*"
         update-types:
           - version-update:semver-patch
+      # proxy.golang.org still lists a stale v1.0.0 that no longer resolves,
+      # which fails every weekly run.
+      - dependency-name: "github.com/coder/boundary"
+        versions:
+          - "1.0.0"
 
   # Update our Dockerfile.
   - package-ecosystem: "docker"
@@ -56,7 +63,7 @@ updates:
     labels: []
     ignore:
       # We need to coordinate terraform updates with the version hardcoded in
-      # our Go code.
+      # our Go code. .github/workflows/terraform-bump.yaml handles them.
       - dependency-name: "terraform"
 
   - package-ecosystem: "npm"

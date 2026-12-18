@@ -49,7 +49,10 @@ import {
 } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { rewriteLocalhostURL } from "#/utils/portForward";
-import { MessageScroller, useMessageScroller } from "#/vendor/message-scroller";
+import {
+	MessageScroller,
+	useMessageScrollerContext,
+} from "#/vendor/message-scroller";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import type { ChatMessageInputRef } from "../components/AgentChatInput";
 import {
@@ -67,6 +70,7 @@ import {
 	useChatSelector,
 	useChatStore,
 } from "../components/ChatConversation/chatStore";
+import { queuedPromptKey } from "../components/ChatConversation/messageHelpers";
 import { submitChatTurn } from "../components/ChatConversation/submitChatTurn";
 import { useChatToolInvalidations } from "../components/ChatConversation/useChatToolInvalidations";
 import { useWorkspaceWatch } from "../components/ChatConversation/useWorkspaceWatch";
@@ -102,7 +106,7 @@ import {
 	resolveModelOptionId,
 	resolveModelSelector,
 } from "../utils/modelOptions";
-import { pickReasoningEffort } from "../utils/reasoningEffort";
+import { resolveReasoningEffort } from "../utils/reasoningEffort";
 import { activeOrganizationSkills } from "../utils/skills";
 import { AgentChatPageErrorView } from "./AgentChatPageErrorView";
 import {
@@ -388,7 +392,6 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const aiGatewayDisabled = !useAIGatewayEnabled();
-	const { scrollToEnd } = useMessageScroller();
 	const {
 		store,
 		loadStatus,
@@ -481,9 +484,9 @@ const AgentChatPage: React.FC = () => {
 		(option) => option.id === effectiveSelectedModel,
 	);
 	const effectiveReasoningEffort = effectiveModelOption
-		? pickReasoningEffort(
+		? resolveReasoningEffort(
 				selectedReasoningEffort || chat?.last_reasoning_effort,
-				effectiveModelOption.reasoningEfforts ?? [],
+				effectiveModelOption.reasoningEfforts,
 				effectiveModelOption.reasoningEffortDefault,
 			)
 		: undefined;
@@ -582,17 +585,22 @@ const AgentChatPage: React.FC = () => {
 		}
 	};
 
+	const { preparePin } = useMessageScrollerContext();
 	const requestPromoteQueuedMessage = async (id: number) => {
 		store.clearClientError();
 		clearChatErrorReason(agentId);
+		const finishPin = preparePin();
 		try {
 			await store.runPendingAction(
 				{ kind: "promoteQueued", queuedMessageID: id },
 				() => promoteQueuedMessage(id),
 			);
 		} catch (error) {
+			finishPin(undefined);
 			handleRequestError(error);
+			return;
 		}
+		finishPin(queuedPromptKey(id));
 	};
 
 	const saveQueuedMessage = (
@@ -725,6 +733,7 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const chatTurnDeps = {
+		preparePin,
 		isSubmissionPending,
 		hasModelOptions,
 		isEditReasoningEffortDirtyRef,
@@ -763,7 +772,6 @@ const AgentChatPage: React.FC = () => {
 		invalidateChat: (chatId: string) => {
 			void invalidateChatEntity(queryClient, chatId);
 		},
-		scrollToEnd,
 		setCachedChatPlanMode,
 	};
 
@@ -854,6 +862,7 @@ const AgentChatPage: React.FC = () => {
 					persistedError={persistedError}
 					workspace={workspace}
 					workspaceAgent={workspaceAgent}
+					isWorkspaceUnavailable={workspaceQuery.isError}
 					store={store}
 					editing={{ ...editing, handleBeginHistoryEdit, handleCancelEdit }}
 					effectiveSelectedModel={effectiveSelectedModel}
@@ -894,6 +903,7 @@ const AgentChatPage: React.FC = () => {
 					showSidebarPanel={showSidebarPanel}
 					onSetShowSidebarPanel={handleSetShowSidebarPanel}
 					debugLoggingEnabled={debugLoggingEnabled}
+					openPreviewEnabled={experiments.includes("open-preview")}
 					gitWatcher={gitWatcher}
 					handleInterrupt={handleInterrupt}
 					handleDeleteQueuedMessage={handleDeleteQueuedMessage}

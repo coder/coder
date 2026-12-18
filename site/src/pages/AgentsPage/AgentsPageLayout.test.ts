@@ -906,7 +906,7 @@ const chatForFilterInvalidation = (
 		...overrides,
 	}) as TypesGen.Chat;
 
-describe(shouldInvalidateFilteredChatList.name, () => {
+describe("shouldInvalidateFilteredChatList", () => {
 	const mockPRStatusFilters: AgentSidebarFilters = {
 		...DEFAULT_AGENT_SIDEBAR_FILTERS,
 		prStatuses: ["open"],
@@ -961,7 +961,7 @@ describe(shouldInvalidateFilteredChatList.name, () => {
 	});
 });
 
-describe(shouldEvaluateChime.name, () => {
+describe("shouldEvaluateChime", () => {
 	it.each<{
 		name: string;
 		updatedChat: TypesGen.Chat;
@@ -994,7 +994,7 @@ describe(shouldEvaluateChime.name, () => {
 	});
 });
 
-describe(chatCostIdToInvalidate.name, () => {
+describe("chatCostIdToInvalidate", () => {
 	it.each<{
 		name: string;
 		updatedChat: TypesGen.Chat;

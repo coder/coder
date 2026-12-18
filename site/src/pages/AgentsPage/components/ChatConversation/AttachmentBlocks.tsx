@@ -167,13 +167,52 @@ export const getAttachmentDownload = (
 	mediaType: block.media_type,
 });
 
-const DownloadOverlay: React.FC<AttachmentDownload> = (download) => (
+/**
+ * On an element, shows the download links inside it that read `--download-*`
+ * while it is hovered or holds focus, and always on a touch screen. Not
+ * `group-focus-within`, which slows WebKit focus changes, or `visibility`,
+ * which makes Shift+Tab skip the link.
+ */
+export const downloadRevealClassName = cn(
+	"[--download-opacity:0] [--download-pointer-events:none] [--download-backdrop-filter:none]",
+	"hover:[--download-opacity:1] hover:[--download-pointer-events:auto] hover:[--download-backdrop-filter:blur(var(--blur-xs))]",
+	"focus-within:[--download-opacity:1] focus-within:[--download-pointer-events:auto] focus-within:[--download-backdrop-filter:blur(var(--blur-xs))]",
+	"[@media(hover:none)]:[--download-opacity:1] [@media(hover:none)]:[--download-pointer-events:auto] [@media(hover:none)]:[--download-backdrop-filter:blur(var(--blur-xs))]",
+);
+
+// Blur only while shown: a hidden overlay with a backdrop filter still gets a compositing layer.
+const downloadOverlayClassName =
+	"absolute right-1 top-1 flex size-6 items-center justify-center rounded bg-surface-primary/80 text-content-secondary opacity-(--download-opacity) shadow-xs [backdrop-filter:var(--download-backdrop-filter)] transition-[opacity,backdrop-filter]";
+
+/** A download link in a corner of a {@link downloadRevealClassName} element. */
+export const DownloadOverlay: React.FC<
+	AttachmentDownload & { className?: string }
+> = ({ className, ...download }) => (
 	<AttachmentDownloadLink
 		{...download}
-		className="invisible absolute right-1 top-1 flex size-6 items-center justify-center rounded bg-surface-primary/80 text-content-secondary opacity-0 shadow-xs backdrop-blur-xs transition-opacity hover:text-content-primary group-hover/attachment:visible group-hover/attachment:opacity-100 group-focus-within/attachment:visible group-focus-within/attachment:opacity-100 [@media(hover:none)]:visible [@media(hover:none)]:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+		className={cn(
+			downloadOverlayClassName,
+			"[pointer-events:var(--download-pointer-events)] hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+			className,
+		)}
 	>
 		<DownloadIcon aria-hidden="true" className="size-3.5" />
 	</AttachmentDownloadLink>
+);
+
+/**
+ * Looks like a {@link DownloadOverlay}, for an element that is itself the
+ * download link, so it holds no second one.
+ */
+export const DownloadOverlayIcon: React.FC<{ className?: string }> = ({
+	className,
+}) => (
+	<span
+		aria-hidden="true"
+		className={cn(downloadOverlayClassName, "pointer-events-none", className)}
+	>
+		<DownloadIcon className="size-3.5" />
+	</span>
 );
 
 const AttachmentPreviewFrame: React.FC<{
@@ -184,7 +223,12 @@ const AttachmentPreviewFrame: React.FC<{
 	children: React.ReactNode;
 }> = ({ href, displayName, downloadName, mediaType, children }) => {
 	return (
-		<div className="group/attachment relative inline-flex flex-col items-start">
+		<div
+			className={cn(
+				"relative inline-flex flex-col items-start",
+				downloadRevealClassName,
+			)}
+		>
 			{children}
 			<DownloadOverlay
 				href={href}
@@ -647,7 +691,7 @@ export const AttachmentBlock: React.FC<{
 				/>
 			);
 		}
-		if (block.data == null) {
+		if (block.data === undefined) {
 			return null;
 		}
 		const content = decodeInlineTextAttachment(block.data);

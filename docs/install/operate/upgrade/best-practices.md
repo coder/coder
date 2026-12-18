@@ -1,5 +1,6 @@
 ---
 title: Upgrade best practices
+description: Follow best practices and troubleshooting tips to plan and carry out Coder upgrades.
 ---
 
 This guide provides best practices for upgrading Coder, along with troubleshooting steps for common issues encountered during upgrades, particularly with database migrations in high availability (HA) deployments.
@@ -61,9 +62,66 @@ For production deployments running multiple replicas (HA), active connections fr
 1. **Scale back:**
    Once the upgrade is healthy, scale back to your desired replica count.
 
+## Monitor database migrations in the `coderd` logs
+
+Starting with Coder v2.40.0, `coderd` logs database migration progress and outcomes during startup.
+You can collect these logs with your existing logging configuration and tools.
+For details, refer to [Logs](../../../admin/monitoring/logs.md).
+
+After the upgraded pods start, filter the logs by the `migrations` logger:
+
+```sh
+kubectl logs -l app.kubernetes.io/name=coder -n <namespace> --prefix --tail=-1 -f | grep 'migrations:'
+```
+
+If you write JSON logs to `/dev/stderr` with [`CODER_LOGGING_JSON`](../../../reference/cli/server/index.md#--log-json), filter on the logger name:
+
+```sh
+kubectl logs -l app.kubernetes.io/name=coder -n <namespace> --tail=-1 -f | jq -R 'fromjson? | select(.logger_names == ["migrations"])'
+```
+
+### Migration progress
+
+| Message                                      | Description                                                                |
+|----------------------------------------------|----------------------------------------------------------------------------|
+| `database migration required`                | Migrations are pending.                                                    |
+| `applying database migration`                | A migration has started.                                                   |
+| `database migration applied, pending commit` | A migration has finished but hasn't committed.                             |
+| `still applying database migration`          | A migration is still in progress.                                          |
+| `still waiting for database migration lock`  | Coder is waiting for another Coder instance to release the migration lock. |
+
+Coder logs `still applying database migration` and `still waiting for database migration lock` every 10&nbsp;seconds until the migration or the lock wait ends.
+Each message has a `state` field with one of three values:
+
+- `running`: The migration is running.
+- `waiting_on_lock`: A database lock is delaying the migration.
+  The `blocked_by` field lists the PostgreSQL process IDs of the sessions blocking it.
+- `unknown`: Coder couldn't read the migration's state from PostgreSQL.
+
+To clear locks held by old pods, refer to [Workaround steps](#workaround-steps).
+
+### Migration outcomes
+
+Look for log messages with `status=success` or `status=failure`.
+In JSON logs, `status` is in the `fields` object.
+
+| Message                                                       | Description                                                                  |
+|---------------------------------------------------------------|------------------------------------------------------------------------------|
+| `committed database migrations`                               | All pending migrations committed successfully.                               |
+| `database migration outcome: no change`                       | The database schema is up to date. Logged only at the debug level.           |
+| `migration failed, transaction rolled back, no changes saved` | The migrations rolled back.                                                  |
+| `gave up waiting for database migration lock`                 | Coder timed out waiting for the migration lock.                              |
+| `database migration commit outcome unknown`                   | Coder couldn't determine whether the migrations committed.                   |
+| `committed database migrations before failure`                | The migrations committed and the schema is upgraded, but Coder got an error. |
+| `database schema is dirty`                                    | A migration is recorded as incomplete.                                       |
+| `database migration failed before it started`                 | The migration run failed before applying any migrations.                     |
+
+If the outcome line shows `status=failure`, read its `error` field.
+To recover, refer to [Recover from failed database migrations](#recover-from-failed-database-migrations).
+
 ## Kubernetes liveness probes and long-running migrations
 
-Liveness probes can cause pods to be killed during long-running database migrations.
+Liveness probes can cause pods to be killed during long-running database migrations, because `coderd` doesn't respond to `/healthz` until the migrations finish.
 Starting with Coder v2.30.0, liveness probes are *disabled by default* in the Helm chart.
 
 This change was made because:
@@ -94,20 +152,31 @@ Look for events indicating `Liveness probe failed` or `Container coder failed li
 If you have liveness probes enabled and experience issues during upgrades, disable them before upgrading:
 
 ```sh
-kubectl edit deployment coder
+kubectl edit deployment coder -n <namespace>
 ```
 
 Remove the `livenessProbe` section entirely, then proceed with the upgrade.
 
 > [!NOTE]
 > For versions prior to v2.30.0, liveness probes were enabled by default.
-> You can disable them by editing the Deployment directly with `kubectl edit deployment coder` or by using a ConfigMap override.
+> You can disable them by editing the Deployment directly with `kubectl edit deployment coder -n <namespace>` or by using a ConfigMap override.
 > See the [Helm chart values](https://artifacthub.io/packages/helm/coder-v2/coder?modal=values&path=coder.livenessProbe) for configuration options available in v2.30.0+.
 
 ### Workaround steps
 
 1. **Remove or adjust liveness probes:**
    Temporarily remove the `livenessProbe` from your Deployment configuration to prevent Kubernetes from restarting the pod during migrations.
+
+1. **Find the sessions blocking the migration:**
+   In PostgreSQL, look up the process IDs from the `blocked_by` field, separated by commas:
+
+   ```sql
+   SELECT pid, application_name, client_addr
+   FROM pg_stat_activity
+   WHERE pid IN (<blocked_by process IDs>);
+   ```
+
+   If `client_addr` is the IP address of an old pod, that pod is blocking the migration.
 
 1. **Isolate the migration:**
    If an old pod is blocking the migration, scale the deployment to zero to stop every old pod.
@@ -129,7 +198,7 @@ If an upgrade gets stuck in a restart loop due to database locks:
    Scale the Coder deployment to 0 to stop all application activity.
 
    ```sh
-   kubectl scale deployment coder --replicas=0
+   kubectl scale deployment coder -n <namespace> --replicas=0
    ```
 
 1. **Clear connections:**

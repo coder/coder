@@ -1,5 +1,6 @@
 ---
 title: Image management
+description: Learn how to build and manage the container images that back your Coder templates.
 ---
 
 While Coder provides example [container images](https://github.com/coder/images) for workspaces, it's often best to create custom images that match the needs of your users.
@@ -82,4 +83,8 @@ Instead of maintaining an image for every combination, developers can layer thei
 - [Nix(OS)](../../admin/integrations/nix.md): developers declare their project's tech stack in a Nix dev shell in their Git repository, on top of your existing image.
   Template administrators can also replace the base image itself with a NixOS flake.
 - [mise](https://mise.jdx.dev/): developers install and pin language runtimes and CLI tools at workspace startup without rebuilding the image.
-  Visit the [install command-line tools guide](../../get-started/customize-your-template/install-command-line-tools.md).
+  Visit the [Template Fundamentals course](https://coder.com/learn/coder-quickstart).
+
+## Roll out a patched image
+
+To get a security fix in a rebuilt image into every new and existing workspace, refer to [Roll out a security update to every workspace](./roll-out-security-updates.md).

@@ -25,7 +25,7 @@ const Row: React.FC<{
 	);
 };
 
-describe(useClickableTableRow.name, () => {
+describe("useClickableTableRow", () => {
 	it("handles double-clicks in the row but ignores double-clicks from portaled content", async () => {
 		const user = userEvent.setup();
 		const onDoubleClick = vi.fn();

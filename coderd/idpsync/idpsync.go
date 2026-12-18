@@ -6,13 +6,13 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/runtimeconfig"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/site"
@@ -32,7 +32,7 @@ type IDPSync interface {
 	OrganizationSyncEnabled(ctx context.Context, db database.Store) bool
 	// ParseOrganizationClaims takes claims from an OIDC provider, and returns the
 	// organization sync params for assigning users into organizations.
-	ParseOrganizationClaims(ctx context.Context, mergedClaims jwt.MapClaims) (OrganizationParams, *HTTPError)
+	ParseOrganizationClaims(ctx context.Context, mergedClaims map[string]any) (OrganizationParams, *HTTPError)
 	// SyncOrganizations assigns and removed users from organizations based on the
 	// provided params.
 	SyncOrganizations(ctx context.Context, tx database.Store, user database.User, params OrganizationParams) error
@@ -40,7 +40,7 @@ type IDPSync interface {
 	GroupSyncEntitled() bool
 	// ParseGroupClaims takes claims from an OIDC provider, and returns the params
 	// for group syncing. Most of the logic happens in SyncGroups.
-	ParseGroupClaims(ctx context.Context, mergedClaims jwt.MapClaims) (GroupParams, *HTTPError)
+	ParseGroupClaims(ctx context.Context, mergedClaims map[string]any) (GroupParams, *HTTPError)
 	// SyncGroups assigns and removes users from groups based on the provided params.
 	SyncGroups(ctx context.Context, db database.Store, user database.User, params GroupParams) error
 	// GroupSyncSettings is exposed for the API to implement CRUD operations
@@ -60,10 +60,20 @@ type IDPSync interface {
 	// RoleSyncSettings is similar to GroupSyncSettings. See GroupSyncSettings for
 	// rational.
 	RoleSyncSettings(ctx context.Context, orgID uuid.UUID, db database.Store) (*RoleSyncSettings, error)
-	UpdateRoleSyncSettings(ctx context.Context, orgID uuid.UUID, db database.Store, settings RoleSyncSettings) error
+
+	// Role sync has two sections: config (claim field) and mappings (claim values to roles).
+	// Each section can be updated independently or both can be replaced together.
+	// Each update checks permissions for the changes and returns both versions for audit.
+
+	// UpdateRoleSyncSettings replaces both sections.
+	UpdateRoleSyncSettings(ctx context.Context, orgID uuid.UUID, db database.Store, req codersdk.RoleSyncSettings) (old, next RoleSyncSettings, err error)
+	// UpdateRoleSyncConfig replaces only the claim field.
+	UpdateRoleSyncConfig(ctx context.Context, orgID uuid.UUID, db database.Store, req codersdk.PatchRoleIDPSyncConfigRequest) (old, next RoleSyncSettings, err error)
+	// UpdateRoleSyncMapping applies a diff to the existing role mappings.
+	UpdateRoleSyncMapping(ctx context.Context, orgID uuid.UUID, db database.Store, req codersdk.PatchRoleIDPSyncMappingRequest) (old, next RoleSyncSettings, err error)
 	// ParseRoleClaims takes claims from an OIDC provider, and returns the params
 	// for role syncing. Most of the logic happens in SyncRoles.
-	ParseRoleClaims(ctx context.Context, mergedClaims jwt.MapClaims) (RoleParams, *HTTPError)
+	ParseRoleClaims(ctx context.Context, mergedClaims map[string]any) (RoleParams, *HTTPError)
 	// SyncRoles assigns and removes users from roles based on the provided params.
 	// Site & org roles are handled in this method.
 	SyncRoles(ctx context.Context, db database.Store, user database.User, params RoleParams) error
@@ -75,8 +85,9 @@ var _ IDPSync = AGPLIDPSync{}
 // AGPLIDPSync is the configuration for syncing user information from an external
 // IDP. All related code to syncing user information should be in this package.
 type AGPLIDPSync struct {
-	Logger  slog.Logger
-	Manager *runtimeconfig.Manager
+	authorizer rbac.Authorizer
+	Logger     slog.Logger
+	Manager    *runtimeconfig.Manager
 
 	SyncSettings
 }
@@ -159,10 +170,11 @@ type SyncSettings struct {
 	Organization runtimeconfig.RuntimeEntry[*OrganizationSyncSettings]
 }
 
-func NewAGPLSync(logger slog.Logger, manager *runtimeconfig.Manager, settings DeploymentSyncSettings) *AGPLIDPSync {
+func NewAGPLSync(auth rbac.Authorizer, logger slog.Logger, manager *runtimeconfig.Manager, settings DeploymentSyncSettings) *AGPLIDPSync {
 	return &AGPLIDPSync{
-		Logger:  logger.Named("idp-sync"),
-		Manager: manager,
+		authorizer: auth,
+		Logger:     logger.Named("idp-sync"),
+		Manager:    manager,
 		SyncSettings: SyncSettings{
 			DeploymentSyncSettings: settings,
 			Group:                  runtimeconfig.MustNew[*GroupSyncSettings]("group-sync-settings"),

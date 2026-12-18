@@ -23,7 +23,13 @@ export type FilterCategory = {
 	label: string;
 	/** Picking a value replaces other values in this category. */
 	singleSelect?: boolean;
-	getOptions: (query: string) => Promise<FilterOption[]>;
+	/**
+	 * Keeps a chip per picked value, repeating the key in the query. Only for
+	 * pages that read every value, since `parseFilterQuery` keeps the last one.
+	 * Ignored with `singleSelect` or `scopeToggle`.
+	 */
+	multiSelect?: boolean;
+	getOptions: (query: string) => Promise<readonly FilterOption[]>;
 	icon?: React.ReactNode;
 	/** Extra names for this category, matched as typed text or a `name:` prefix. */
 	aliases?: readonly string[];

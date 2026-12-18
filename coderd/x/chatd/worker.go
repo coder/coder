@@ -22,6 +22,7 @@ type chatWorker struct {
 	started     bool
 	ctx         context.Context
 	cancel      context.CancelFunc
+	stopAcquire context.CancelFunc
 	manager     *runnerManager
 	unsubscribe func()
 	wakeCh      chan struct{}
@@ -76,26 +77,51 @@ func (w *chatWorker) Start(ctx context.Context) error {
 		return xerrors.Errorf("subscribe ownership hints: %w", err)
 	}
 
+	acquisitionCtx, stopAcquire := context.WithCancel(workerCtx)
+
 	w.started = true
 	w.ctx = workerCtx
 	w.cancel = cancel
+	w.stopAcquire = stopAcquire
 	w.manager = manager
 	w.unsubscribe = unsubscribe
 	w.wakeCh = wakeCh
 
 	manager.start()
-	w.wg.Go(func() {
-		w.acquisitionLoop(workerCtx, workerID, manager, wakeCh)
+	// Share one initial read instead of opening separate connections for
+	// acquisition, archival and automations on an empty deployment. Only
+	// the startup passes use this snapshot; subsequent wakes and ticks
+	// always check for work. On error, run all the usual startup passes.
+	startup := sync.OnceValue(func() database.GetChatWorkerStartupStateRow {
+		state, err := w.opts.Store.GetChatWorkerStartupState(workerCtx)
+		if workerCtx.Err() != nil {
+			return database.GetChatWorkerStartupStateRow{}
+		}
+		if err != nil {
+			return database.GetChatWorkerStartupStateRow{HasChats: true, HasAutomations: true}
+		}
+		return state
 	})
 	w.wg.Go(func() {
-		w.archiveLoop(workerCtx)
+		// Ownership hints received during the read are already queued.
+		if startup().HasChats {
+			wake(wakeCh)
+		}
+		w.acquisitionLoop(acquisitionCtx, workerID, manager, wakeCh)
 	})
+	w.wg.Go(func() {
+		w.archiveLoop(workerCtx, startup())
+	})
+	if w.server.automationsEnabled != nil {
+		w.wg.Go(func() {
+			w.automationLoop(workerCtx, startup())
+		})
+	}
 	if w.opts.CapacityMetrics != nil {
 		w.wg.Go(func() {
 			w.capacityMetricsLoop(workerCtx)
 		})
 	}
-	wake(wakeCh)
 	return nil
 }
 
@@ -106,6 +132,17 @@ func (w *chatWorker) Wake() {
 	w.mu.Unlock()
 	if wakeCh != nil {
 		wake(wakeCh)
+	}
+}
+
+// StopAcquisition stops the worker from acquiring more chats. The runners of
+// the chats it owns keep running until Close.
+func (w *chatWorker) StopAcquisition() {
+	w.mu.Lock()
+	stopAcquire := w.stopAcquire
+	w.mu.Unlock()
+	if stopAcquire != nil {
+		stopAcquire()
 	}
 }
 
@@ -121,6 +158,7 @@ func (w *chatWorker) Close() error {
 	manager := w.manager
 	w.started = false
 	w.cancel = nil
+	w.stopAcquire = nil
 	w.unsubscribe = nil
 	w.manager = nil
 	w.wakeCh = nil

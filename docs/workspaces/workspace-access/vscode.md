@@ -1,5 +1,6 @@
 ---
 title: Visual Studio Code
+description: Develop in your Coder workspace remotely with VS Code, using the desktop app or the browser.
 ---
 
 You can develop in your Coder workspace remotely with [VS Code](https://code.visualstudio.com/download).
@@ -128,11 +129,11 @@ The extension merges SSH options from these sources, from highest to lowest prec
 When you connect to a workspace, the extension writes these `remote.SSH.*` settings, in seconds, to your user settings.
 They apply to all SSH hosts, not only Coder workspaces.
 
-| Purpose                          | Setting                                                                              | Set on connect                   | Recommended              |
-|----------------------------------|--------------------------------------------------------------------------------------|----------------------------------|--------------------------|
-| Connection timeout               | `connectTimeout`                                                                     | Raised to at least `1800`        | `1800` (30&nbsp;minutes) |
-| Server lifetime after disconnect | `reconnectionGraceTime` (VS Code, Devin Desktop) or `serverShutdownTimeout` (Cursor) | `28800` (8&nbsp;hours), if unset | `86400` (24&nbsp;hours)  |
-| Reconnection attempts            | `maxReconnectionAttempts` (VS Code, Devin Desktop)                                   | `null` (8 attempts), if unset    | `null` (8 attempts)      |
+| Purpose                          | Setting                                                                                  | Set on connect                   | Recommended              |
+|----------------------------------|------------------------------------------------------------------------------------------|----------------------------------|--------------------------|
+| Connection timeout               | `connectTimeout`                                                                         | Raised to at least `1800`        | `1800` (30&nbsp;minutes) |
+| Server lifetime after disconnect | `reconnectionGraceTime` (VS Code, Devin Desktop) or `serverShutdownTimeout` (Grok Build) | `28800` (8&nbsp;hours), if unset | `86400` (24&nbsp;hours)  |
+| Reconnection attempts            | `maxReconnectionAttempts` (VS Code, Devin Desktop)                                       | `null` (8 attempts), if unset    | `null` (8 attempts)      |
 
 To apply the recommended values, run **Coder: Apply Recommended SSH Settings** from the Command Palette.
 This command overwrites any values you set for these settings.

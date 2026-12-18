@@ -10,6 +10,12 @@ import { retrieveRedirect, sanitizeRedirect } from "#/utils/redirect";
 import { sendDeploymentEvent } from "#/utils/telemetry";
 import { LoginPageView } from "./LoginPageView";
 
+/**
+ * Returns the login page's document title. Pass it as the only child of
+ * `<title>`: React leaves the title empty when it has more than one child.
+ */
+const getLoginPageTitle = (): string => `Sign in to ${getApplicationName()}`;
+
 const LoginPage: React.FC = () => {
 	const routerLocation = useLocation();
 	const {
@@ -23,7 +29,6 @@ const LoginPage: React.FC = () => {
 	} = useAuthContext();
 	const authMethodsQuery = useQuery(authMethods());
 	const redirectTo = retrieveRedirect(routerLocation.search);
-	const applicationName = getApplicationName();
 	const { metadata } = useEmbeddedMetadata();
 	const buildInfoQuery = useQuery(buildInfo(metadata["build-info"]));
 	let redirectError: Error | null = null;
@@ -65,21 +70,16 @@ const LoginPage: React.FC = () => {
 
 	return (
 		<>
-			<title>Sign in to {applicationName}</title>
+			<title>{getLoginPageTitle()}</title>
 			<LoginPageView
 				authMethods={authMethodsQuery.data}
 				error={signInError ?? redirectError}
 				isLoading={isLoading || authMethodsQuery.isLoading}
 				buildInfo={buildInfoQuery.data}
 				isSigningIn={isSigningIn}
-				onSignIn={async ({ email, password }) => {
-					await signIn(email, password);
-					// Use a hard reload instead of React Router navigation
-					// so the server re-renders the HTML with all metadata
-					// tags populated (userAppearance, user, permissions,
-					// etc.) using the new session cookie.
-					location.href = sanitizeRedirect(redirectTo);
-				}}
+				onSignIn={({ email, password }) =>
+					signIn(email, password, sanitizeRedirect(redirectTo))
+				}
 				redirectTo={redirectTo}
 			/>
 		</>

@@ -172,10 +172,15 @@ func TestTemplateBuilderBases(t *testing.T) {
 func TestTemplateBuilderModules(t *testing.T) {
 	t.Parallel()
 
+	client := coderdtest.New(t, nil)
+	_ = coderdtest.CreateFirstUser(t, client)
+	// Let auth middleware update the new session's last-used time
+	// before the parallel catalog reads share it.
+	_, err := client.User(testutil.Context(t, testutil.WaitLong), codersdk.Me)
+	require.NoError(t, err)
+
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -192,8 +197,6 @@ func TestTemplateBuilderModules(t *testing.T) {
 
 	t.Run("FilteredByBase", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -211,8 +214,6 @@ func TestTemplateBuilderModules(t *testing.T) {
 
 	t.Run("BaseExcludesIncludedModules", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -244,8 +245,6 @@ func TestTemplateBuilderModules(t *testing.T) {
 
 	t.Run("ComputedVariablesExcluded", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -270,8 +269,6 @@ func TestTemplateBuilderModules(t *testing.T) {
 
 	t.Run("UnknownBaseReturns400", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -514,11 +511,42 @@ func TestTemplateBuilderCreateTemplateFailureTelemetry(t *testing.T) {
 		var sdkErr *codersdk.Error
 		require.ErrorAs(t, err, &sdkErr)
 		require.Equal(t, http.StatusConflict, sdkErr.StatusCode())
+		require.Len(t, sdkErr.Validations, 1)
+		require.Equal(t, "name", sdkErr.Validations[0].Field)
 
 		event := receiveTemplateBuilderSession(ctx, t, reporter)
 		require.Equal(t, telemetry.TemplateBuilderSessionEventBuildFailure, event.EventType)
 		require.Equal(t, telemetry.TemplateBuilderFailureNameConflict, event.FailureReason)
 		require.Equal(t, "docker", event.BaseTemplateID)
+	})
+
+	t.Run("OrganizationNotFound", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		reporter := newFakeTelemetryReporter(ctx, t, 100)
+		client := coderdtest.New(t, &coderdtest.Options{
+			TelemetryReporter: reporter,
+		})
+		_ = coderdtest.CreateFirstUser(t, client)
+
+		_, err := client.TemplateBuilderCreateTemplate(ctx, codersdk.TemplateBuilderCreateTemplateRequest{
+			SessionID:      uuid.New(),
+			BaseTemplateID: "docker",
+			OrganizationID: uuid.New(),
+			Name:           "missing-org",
+		})
+		require.Error(t, err)
+
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
+		require.Len(t, sdkErr.Validations, 1)
+		require.Equal(t, "organization_id", sdkErr.Validations[0].Field)
+
+		event := receiveTemplateBuilderSession(ctx, t, reporter)
+		require.Equal(t, telemetry.TemplateBuilderSessionEventBuildFailure, event.EventType)
+		require.Equal(t, telemetry.TemplateBuilderFailureInvalidRequest, event.FailureReason)
 	})
 }
 

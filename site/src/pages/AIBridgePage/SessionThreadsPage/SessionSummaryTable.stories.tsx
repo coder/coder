@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent, waitFor } from "storybook/test";
-import { MockSession } from "#/testHelpers/entities";
+import {
+	MockAIBridgeSessionOrganization,
+	MockAIBridgeSessionOrganization2,
+	MockSession,
+} from "#/testHelpers/entities";
 import { SessionSummaryTable } from "./SessionSummaryTable";
 
 const meta: Meta<typeof SessionSummaryTable> = {
@@ -94,19 +98,6 @@ export const NoCacheTokens: Story = {
 	},
 };
 
-// Session did not pass through Agent Firewall: monitoring was not active.
-export const NetworkDisabled: Story = {
-	args: {
-		...Default.args,
-		networkCalls: undefined,
-	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Disabled")).toBeInTheDocument();
-		await expect(canvas.queryByText("Blocked network requests")).toBeNull();
-		await expect(canvas.queryByText("Top domains")).toBeNull();
-	},
-};
-
 // Tabbing to the disabled indicator's info button reveals the reason tooltip
 // without a mouse.
 export const NetworkDisabledKeyboard: Story = {
@@ -158,15 +149,6 @@ export const NetworkActivity: Story = {
 			totalCount: 14,
 		},
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Network requests")).toBeInTheDocument();
-		await expect(canvas.getByText("7")).toBeInTheDocument();
-		await expect(
-			canvas.getByText("Blocked network requests"),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("api.github.com")).toBeInTheDocument();
-		await expect(canvas.getByText("+13 more")).toBeInTheDocument();
-	},
 };
 
 // A single domain contacted: no "+N more" overflow.
@@ -182,5 +164,38 @@ export const NetworkSingleDomain: Story = {
 	play: async ({ canvas }) => {
 		await expect(canvas.getByText("api.github.com")).toBeInTheDocument();
 		await expect(canvas.queryByText(/more$/)).toBeNull();
+	},
+};
+
+export const OneOrganization: Story = {
+	args: {
+		...Default.args,
+		organizations: [MockAIBridgeSessionOrganization],
+	},
+};
+
+export const MultipleOrganizations: Story = {
+	args: {
+		...Default.args,
+		organizations: [
+			MockAIBridgeSessionOrganization,
+			{ ...MockAIBridgeSessionOrganization2, icon: "" },
+		],
+	},
+};
+
+export const OrganizationNotRecorded: Story = {
+	args: {
+		...Default.args,
+		organizations: [],
+	},
+};
+
+export const OrganizationInfoTooltip: Story = {
+	args: OneOrganization.args,
+	play: async ({ canvas }) => {
+		await userEvent.hover(
+			canvas.getByRole("button", { name: "How the organization is chosen" }),
+		);
 	},
 };

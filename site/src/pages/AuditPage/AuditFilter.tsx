@@ -22,6 +22,7 @@ import {
 } from "#/api/typesGenerated";
 import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
+import { filterOptionsByText } from "#/components/Filter/FilterCombobox/filterQuery";
 import type {
 	FilterCategory,
 	FilterOption,
@@ -79,10 +80,12 @@ const resourceTypeLabels: Partial<Record<ResourceType, string>> = {
 	template_version: "Template version",
 	workspace_build: "Workspace build",
 	chat_instruction_settings: "Chat instruction settings",
+	chat_organization_model_override: "Chat organization model override",
 	chat_organization_system_prompt: "Chat organization system prompt",
 	chat_project_instructions: "Chat project instructions",
 	chat_project_skill: "Chat project skill",
 	chat_operational_settings: "Chat operational settings",
+	chat_user_model_override: "Chat personal model override",
 	experiment_rule: "Experiment rule",
 };
 
@@ -105,14 +108,15 @@ export const AuditFilter: React.FC<AuditFilterProps> = ({ filter, error }) => {
 				label: "Resource type",
 				aliases: ["resource"],
 				icon: <BoxIcon />,
-				getOptions: async () => resourceOptions,
+				getOptions: async (query) =>
+					filterOptionsByText(resourceOptions, query),
 			},
 			{
 				key: "action",
 				optionsKey: "audit.action",
 				label: "Action",
 				icon: <ActivityIcon />,
-				getOptions: async () => actionOptions,
+				getOptions: async (query) => filterOptionsByText(actionOptions, query),
 			},
 			{
 				key: "username",
@@ -129,11 +133,14 @@ export const AuditFilter: React.FC<AuditFilterProps> = ({ filter, error }) => {
 				optionsKey: "audit.build_reason",
 				label: "Build reason",
 				icon: <HammerIcon />,
-				getOptions: async () =>
-					BuildReasons.map((reason) => ({
-						value: reason,
-						label: getBuildReasonLabel(reason) ?? reason,
-					})),
+				getOptions: async (query) =>
+					filterOptionsByText(
+						BuildReasons.map((reason) => ({
+							value: reason,
+							label: getBuildReasonLabel(reason) ?? reason,
+						})),
+						query,
+					),
 			},
 		];
 		if (showOrganizations) {
@@ -157,7 +164,7 @@ export const AuditFilter: React.FC<AuditFilterProps> = ({ filter, error }) => {
 			inlineOptions: true,
 			inlineOptionsLabel: "Show…",
 			inlineOptionsIcons: true,
-			getOptions: async () => presets,
+			getOptions: async (query) => filterOptionsByText(presets, query),
 		});
 		return next.map((category) => ({ ...category, singleSelect: true }));
 	}, [me, permissions.viewAllUsers, queryClient, showOrganizations]);

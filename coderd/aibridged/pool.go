@@ -100,7 +100,7 @@ type CachedBridgePool struct {
 	// providers is the live provider set used by new RequestBridge
 	// instances. Includes disabled providers.
 	providers       atomic.Pointer[[]aibridge.Provider]
-	providerVersion atomic.Int64
+	providerVersion int64 // guarded by cacheMu
 	logger          slog.Logger
 	options         PoolOptions
 
@@ -115,8 +115,8 @@ type CachedBridgePool struct {
 	// those for bridges already evicted from the cache.
 	drainCancel context.CancelFunc
 
-	// cacheMu + cacheWG order cache use against Shutdown. Without it,
-	// (*ristretto.Cache).Close may race against cache usage.
+	// cacheMu orders cache lookups and insertions against provider reloads.
+	// cacheWG keeps the cache open for builds that release cacheMu for MCP setup.
 	cacheMu sync.RWMutex
 	cacheWG sync.WaitGroup
 }
@@ -189,26 +189,28 @@ func NewCachedBridgePool(options PoolOptions, providers []aibridge.Provider, log
 // It is safe to call concurrently with Acquire and is a no-op after
 // Shutdown.
 func (p *CachedBridgePool) ReplaceProviders(providers []aibridge.Provider) {
-	p.cacheMu.RLock()
+	p.cacheMu.Lock()
+	unlock := sync.OnceFunc(p.cacheMu.Unlock)
+	defer unlock()
+
 	select {
 	case <-p.shuttingDownCh:
-		p.cacheMu.RUnlock()
 		return
 	default:
 	}
-	p.cacheWG.Add(1)
-	p.cacheMu.RUnlock()
-	defer p.cacheWG.Done()
 
 	snapshot := slices.Clone(providers)
 	p.providers.Store(&snapshot)
-	version := p.clock.Now("provider_reload_version").UnixNano()
-	p.providerVersion.Store(version)
+	// Distinguish reloads even if the clock hasn't advanced.
+	version := max(p.providerVersion+1, p.clock.Now("provider_reload_version").UnixNano())
+	p.providerVersion = version
 	// Clear evicts every cached bridge; OnEvict shuts each one down in
 	// the background. Wait for buffered writes to drain so a replacement
 	// immediately followed by an Acquire always sees the cleared cache.
 	p.cache.Clear()
 	p.cache.Wait()
+	unlock() // A slow log sink must not block acquisitions.
+
 	p.logger.Info(context.Background(), "request bridge pool reloaded",
 		slog.F("provider_count", len(snapshot)),
 		slog.F("provider_version", version),
@@ -246,36 +248,36 @@ func (p *CachedBridgePool) Acquire(ctx context.Context, req Request, clientFn Cl
 		return nil, xerrors.Errorf("acquire: %w", err)
 	}
 
-	p.cacheMu.RLock()
-	select {
-	case <-p.shuttingDownCh:
-		p.cacheMu.RUnlock()
-		return nil, xerrors.New("pool shutting down")
-	default:
+	cacheKey := req.InitiatorID.String() + "|" + req.APIKeyID
+	cached, providerVersion, err := func() (*aibridge.RequestBridge, int64, error) {
+		p.cacheMu.RLock()
+		defer p.cacheMu.RUnlock()
+
+		select {
+		case <-p.shuttingDownCh:
+			return nil, 0, xerrors.New("pool shutting down")
+		default:
+		}
+		p.cacheWG.Add(1)
+		bridge, _ := p.cache.Get(cacheKey)
+		return bridge, p.providerVersion, nil
+	}()
+	if err != nil {
+		return nil, err
 	}
-	p.cacheWG.Add(1)
-	p.cacheMu.RUnlock()
 	defer p.cacheWG.Done()
 
-	// Wait for all buffered writes to be applied, otherwise multiple calls in quick succession
-	// may visit the slow path unnecessarily.
-	defer p.cache.Wait()
-
-	// Fast path.
-	cacheKey := req.InitiatorID.String() + "|" + req.APIKeyID
-	bridge, ok := p.cache.Get(cacheKey)
-	if ok && bridge != nil {
+	if cached != nil {
 		// TODO: future improvement:
 		// Once we can detect token expiry against an MCP server, we no longer need to let these instances
 		// expire after the original TTL; we can extend the TTL on each Acquire() call.
 		// For now, we need to let the instance expiry to keep the MCP connections fresh.
 
 		span.AddEvent("cache_hit")
-		return bridge, nil
+		return cached, nil
 	}
 
 	span.AddEvent("cache_miss")
-	providerVersion := p.providerVersion.Load()
 	rec := newRecorder(p.logger, p.tracer, p.options.StructuredLogging, p.options.DisableContentRecording, clientFn)
 
 	// Slow path.
@@ -315,8 +317,12 @@ func (p *CachedBridgePool) Acquire(ctx context.Context, req Request, clientFn Cl
 			return nil, xerrors.Errorf("create new request bridge: %w", err)
 		}
 
-		if p.providerVersion.Load() == providerVersion {
+		p.cacheMu.RLock()
+		defer p.cacheMu.RUnlock()
+		if p.providerVersion == providerVersion {
 			p.cache.SetWithTTL(cacheKey, bridge, cacheCost, p.options.TTL)
+			// Publish the buffered write before releasing the singleflight result.
+			p.cache.Wait()
 		}
 
 		return bridge, nil

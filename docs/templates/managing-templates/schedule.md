@@ -1,5 +1,6 @@
 ---
 title: Workspace scheduling
+description: Configure template settings that control how workspaces autostart, autostop, and stay available.
 ---
 
 You can configure a template to control how workspaces are started and stopped.
@@ -78,16 +79,22 @@ It cannot be changed from the default of 1 if you have selected "Daily" for "Day
 When using a value greater than 1, workspaces will be automatically stopped every N weeks on the day specified by "Days" and the user's quiet hours.
 The autostop week is synchronized for all workspaces on the same template.
 
+Saving a change to a template's schedule can change the required stop for running workspaces.
+When Coder schedules a new required stop, it selects the first eligible start of the workspace owner's quiet hours at least two hours after the save.
+
+If a clock change skips the start of quiet hours on a required day, Coder can use the next quiet-hours start.
+That start can fall on a weekday or in a week outside the template's schedule.
+
 ## User quiet hours
 
 > [!NOTE]
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-User quiet hours can be configured in the user's schedule settings page.
+Users set their own quiet hours in **Account** > **Quiet hours**, which they open from their avatar menu.
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the start of the user's quiet hours.
 
-![User schedule settings](../../images/admin/templates/schedule/user-quiet-hours.png)
+![Quiet hours settings](../../images/admin/templates/schedule/user-quiet-hours.png)
 
 Admins can define the default quiet hours for all users with the [CODER_QUIET_HOURS_DEFAULT_SCHEDULE](../../reference/cli/server/index.md#--default-quiet-hours-schedule) environment variable.
 The value should be a cron expression such as `CRON_TZ=America/Chicago 30 2 * * *` which would set the default quiet hours to 2:30 AM in the America/Chicago timezone.

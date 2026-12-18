@@ -7,7 +7,6 @@ import type {
 import { API } from "#/api/api";
 import { isApiError } from "#/api/errors";
 import type {
-	AuthorizationRequest,
 	GenerateAPIKeyResponse,
 	GetUsersResponse,
 	MinimalUser,
@@ -21,6 +20,7 @@ import type {
 	UserAIBudgetOverride,
 	UserAISpendStatus,
 	UserAppearanceSettings,
+	UserOrganizationsAISpendStatus,
 	UserPreferenceSettings,
 	UsersRequest,
 } from "#/api/typesGenerated";
@@ -30,7 +30,6 @@ import {
 } from "#/hooks/useEmbeddedMetadata";
 import type { UsePaginatedQueryOptions } from "#/hooks/usePaginatedQuery";
 import { prepareQuery } from "#/utils/filters";
-import { getAuthorizationKey } from "./authCheck";
 import { invalidateGroupMembersAISpend } from "./groups";
 import { cachedQuery } from "./util";
 
@@ -172,13 +171,29 @@ export const meAISpend = (): UseQueryOptions<UserAISpendStatus> => {
 	};
 };
 
+export const meOrganizationsAISpendKey = [
+	...meAISpendKey,
+	"organizations",
+] as const;
+
+export const meOrganizationsAISpend =
+	(): UseQueryOptions<UserOrganizationsAISpendStatus> => {
+		return {
+			queryKey: meOrganizationsAISpendKey,
+			queryFn: () => API.getUserOrganizationsAISpend(),
+			// Polled with meAISpend so the avatar badge follows the selected
+			// organization's spend.
+			refetchInterval: 60_000,
+		};
+	};
+
 export const userKey = (usernameOrId: string) =>
 	["user", usernameOrId] as const;
 
-export const user = (usernameOrId: string) => {
+export const user = (usernameOrId: string): UseQueryOptions<User> => {
 	return {
 		queryKey: userKey(usernameOrId),
-		queryFn: () => API.getUser(usernameOrId),
+		queryFn: ({ signal }) => API.getUser(usernameOrId, signal),
 	};
 };
 
@@ -260,43 +275,6 @@ export const hasFirstUser = (userMetadata: MetadataState<User>) => {
 		queryKey: hasFirstUserKey,
 		queryFn: API.hasFirstUser,
 	});
-};
-
-export const login = (
-	authorization: AuthorizationRequest,
-	queryClient: QueryClient,
-) => {
-	return {
-		mutationFn: async (credentials: { email: string; password: string }) =>
-			loginFn({ ...credentials, authorization }),
-		onSuccess: async (data: Awaited<ReturnType<typeof loginFn>>) => {
-			queryClient.setQueryData(meKey, data.user);
-			queryClient.setQueryData(
-				getAuthorizationKey(authorization),
-				data.permissions,
-			);
-		},
-	};
-};
-
-const loginFn = async ({
-	email,
-	password,
-	authorization,
-}: {
-	email: string;
-	password: string;
-	authorization: AuthorizationRequest;
-}) => {
-	await API.login(email, password);
-	const [user, permissions] = await Promise.all([
-		API.getAuthenticatedUser(),
-		API.checkAuthorization(authorization),
-	]);
-	return {
-		user,
-		permissions,
-	};
 };
 
 export const logout = (queryClient: QueryClient): MutationOptions => {

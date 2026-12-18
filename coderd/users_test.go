@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +65,51 @@ func TestFirstUser(t *testing.T) {
 			Username: "exampleuser",
 			Password: "SomeSecurePassword!",
 		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusConflict, apiErr.StatusCode())
+	})
+
+	t.Run("SetupToken", func(t *testing.T) {
+		t.Parallel()
+		const token = "0123456789abcdefghijklmnopqrstuv"
+		client := coderdtest.New(t, &coderdtest.Options{SetupToken: token})
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		methods, err := client.AuthMethods(ctx)
+		require.NoError(t, err)
+		require.True(t, methods.SetupTokenRequired)
+
+		req := codersdk.CreateFirstUserRequest{
+			Email:    coderdtest.FirstUserParams.Email,
+			Username: coderdtest.FirstUserParams.Username,
+			Password: coderdtest.FirstUserParams.Password,
+		}
+
+		// A missing token, a token wrong in one character and a token
+		// of the wrong length must look the same to the caller.
+		var refusals []codersdk.Response
+		for _, wrong := range []string{"", "0123456789abcdefghijklmnopqrstuX", "short"} {
+			req.SetupToken = wrong
+			_, err := client.CreateFirstUser(ctx, req)
+			var apiErr *codersdk.Error
+			require.ErrorAs(t, err, &apiErr)
+			require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+			refusals = append(refusals, apiErr.Response)
+		}
+		require.Equal(t, "A setup token is required to create the first user. Find it in the output of coder server.", refusals[0].Message)
+		require.Equal(t, refusals[0], refusals[1])
+		require.Equal(t, refusals[0], refusals[2])
+
+		has, err := client.HasFirstUser(ctx)
+		require.NoError(t, err)
+		require.False(t, has)
+
+		req.SetupToken = token
+		_, err = client.CreateFirstUser(ctx, req)
+		require.NoError(t, err)
+
+		_, err = client.CreateFirstUser(ctx, req)
 		var apiErr *codersdk.Error
 		require.ErrorAs(t, err, &apiErr)
 		require.Equal(t, http.StatusConflict, apiErr.StatusCode())
@@ -1052,7 +1096,7 @@ func TestPostUsers(t *testing.T) {
 		require.NoError(t, err)
 
 		// Try to log in with OIDC.
-		userClient, _ := fake.Login(t, client, jwt.MapClaims{
+		userClient, _ := fake.Login(t, client, map[string]any{
 			"email":          email,
 			"email_verified": true,
 			"sub":            uuid.NewString(),
@@ -2740,6 +2784,38 @@ func TestUserCollapseAssistantSteps(t *testing.T) {
 	}
 }
 
+func TestUserAgentChatOverviewOpen(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, nil)
+	coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	// A user without a stored choice has the card open.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.True(t, settings.AgentChatOverviewOpen)
+
+	for _, open := range []bool{false, true} {
+		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			AgentChatOverviewOpen: &open,
+		})
+		require.NoError(t, err)
+		require.Equal(t, open, updated.AgentChatOverviewOpen)
+
+		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, open, settings.AgentChatOverviewOpen)
+
+		// An update that leaves the field out keeps the stored choice.
+		updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+		})
+		require.NoError(t, err)
+		require.Equal(t, open, updated.AgentChatOverviewOpen)
+	}
+}
+
 func TestThinkingDisplayMode(t *testing.T) {
 	t.Parallel()
 
@@ -2898,6 +2974,80 @@ func TestAgentChatSendShortcutPreference(t *testing.T) {
 		require.Equal(t, codersdk.ThinkingDisplayModeAlwaysExpanded, updated.ThinkingDisplayMode)
 		require.Equal(t, codersdk.AgentChatSendShortcutModifierEnter, updated.AgentChatSendShortcut)
 	})
+}
+
+func TestChatOverviewSectionOrderPreference(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The default is an empty list, not null.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
+
+	order := []string{"subagents", "pull_requests", "attachments"}
+	updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ChatOverviewSectionOrder: order,
+	})
+	require.NoError(t, err)
+	require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+	// Updating another field keeps the stored order.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+	})
+	require.NoError(t, err)
+	require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+	tooMany := make([]string, codersdk.ChatOverviewSectionOrderMaxEntries+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("section_%d", i)
+	}
+	for _, tt := range []struct {
+		name  string
+		order []string
+	}{
+		{name: "too many entries", order: tooMany},
+		{name: "invalid characters", order: []string{"Pull-Requests"}},
+		{name: "empty ID", order: []string{""}},
+		{name: "overlong ID", order: []string{strings.Repeat("a", codersdk.ChatOverviewSectionIDMaxLength+1)}},
+		{name: "duplicate", order: []string{"subagents", "attachments", "subagents"}},
+	} {
+		_, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ChatOverviewSectionOrder: tt.order,
+		})
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr, tt.name)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode(), tt.name)
+		require.Len(t, sdkErr.Validations, 1, tt.name)
+		require.Equal(t, "chat_overview_section_order", sdkErr.Validations[0].Field, tt.name)
+	}
+
+	// Rejected updates leave the stored order in place.
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, order, settings.ChatOverviewSectionOrder)
+
+	// An empty list resets the order.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ChatOverviewSectionOrder: []string{},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{}, updated.ChatOverviewSectionOrder)
+
+	// A stored value that no longer validates reads as the default.
+	//nolint:gocritic // The test writes a value the API would reject.
+	_, err = db.UpdateUserChatOverviewSectionOrder(dbauthz.AsSystemRestricted(ctx), database.UpdateUserChatOverviewSectionOrderParams{
+		UserID:                   owner.UserID,
+		ChatOverviewSectionOrder: `["subagents","Not Valid"]`,
+	})
+	require.NoError(t, err)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
 }
 
 func TestAgentDisplayModePreferences(t *testing.T) {

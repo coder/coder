@@ -10,6 +10,8 @@ import (
 	"hash/fnv"
 	"io"
 	"maps"
+	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -44,6 +46,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/agentfiles"
 	"github.com/coder/coder/v2/agent/agentgit"
+	"github.com/coder/coder/v2/agent/agentpreview"
 	"github.com/coder/coder/v2/agent/agentproc"
 	"github.com/coder/coder/v2/agent/agentscripts"
 	"github.com/coder/coder/v2/agent/agentsocket"
@@ -66,7 +69,6 @@ import (
 	"github.com/coder/coder/v2/tailnet"
 	tailnetproto "github.com/coder/coder/v2/tailnet/proto"
 	"github.com/coder/quartz"
-	"github.com/coder/retry"
 )
 
 const (
@@ -80,6 +82,19 @@ const (
 const (
 	EnvProcPrioMgmt = "CODER_PROC_PRIO_MGMT"
 	EnvProcOOMScore = "CODER_PROC_OOM_SCORE"
+)
+
+const (
+	// reconnectFloor and reconnectCeil bound the backoff between redials.
+	reconnectFloor = 100 * time.Millisecond
+	reconnectCeil  = 10 * time.Second
+	// reconnectJitter is the upper bound of the random delay added to every
+	// redial after the first.
+	reconnectJitter = time.Second
+	// reconnectStable is how long a connection must last before the next
+	// failure starts a new backoff. A connection that fails sooner, even
+	// after the manifest, keeps growing the backoff.
+	reconnectStable = reconnectCeil
 )
 
 var ErrAgentClosing = xerrors.New("agent is closing")
@@ -344,6 +359,7 @@ type agent struct {
 	filesAPI         *agentfiles.API
 	gitAPI           *agentgit.API
 	processAPI       *agentproc.API
+	previewAPI       *agentpreview.API
 	toolCalls        *agenttoolcall.Table
 	desktopAPI       *agentdesktop.API
 	mcpManager       *agentmcp.Manager
@@ -457,6 +473,7 @@ func (a *agent) init() {
 		return ""
 	}
 	a.processAPI = agentproc.NewAPI(a.logger.Named("processes"), a.execer, a.filesystem, pathStore, a.envInfo, a.updateCommandEnv, workingDirFn)
+	a.previewAPI = agentpreview.NewAPI(a.logger.Named("preview"))
 	a.toolCalls = agenttoolcall.New(a.clock, a.processAPI.CancelToolCall)
 	gitOpts := append([]agentgit.Option{agentgit.WithClock(a.clock), agentgit.WithExecer(a.execer)}, a.gitAPIOptions...)
 	a.gitAPI = agentgit.NewAPI(a.logger.Named("git"), pathStore, gitOpts...)
@@ -520,7 +537,7 @@ func (a *agent) init() {
 		}
 	}()
 
-	go a.runLoop()
+	a.closeWaitGroup.Go(a.runLoop)
 }
 
 // initSocketServer initializes server that allows direct communication with a workspace agent using IPC.
@@ -570,9 +587,19 @@ func (a *agent) runLoop() {
 	// messages.
 	ctx := a.hardCtx
 	defer a.logger.Info(ctx, "agent main loop exited")
-	for retrier := retry.New(100*time.Millisecond, 10*time.Second); retrier.Wait(ctx); {
+	var backoff time.Duration
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 && !a.waitReconnect(ctx, backoff) {
+			return
+		}
 		a.logger.Info(ctx, "connecting to coderd")
+		start := a.clock.Now()
 		err := a.run()
+		if a.clock.Since(start) >= reconnectStable {
+			backoff = 0
+		} else {
+			backoff = nextReconnectBackoff(backoff)
+		}
 		if err == nil {
 			continue
 		}
@@ -602,6 +629,27 @@ func (a *agent) runLoop() {
 		// is available in the logs.
 		a.logger.Flush(ctx)
 		a.logger.Warn(ctx, "run exited with error", slog.Error(err))
+	}
+}
+
+// nextReconnectBackoff grows the backoff by the golden ratio, within
+// [reconnectFloor, reconnectCeil].
+func nextReconnectBackoff(d time.Duration) time.Duration {
+	return min(max(time.Duration(float64(d)*math.Phi), reconnectFloor), reconnectCeil)
+}
+
+// waitReconnect waits for the backoff plus a random time up to reconnectJitter,
+// so that agents that lost the same replica do not redial together. It returns
+// false if ctx ends first.
+func (a *agent) waitReconnect(ctx context.Context, backoff time.Duration) bool {
+	//nolint:gosec // Jitter does not need cryptographic randomness.
+	timer := a.clock.NewTimer(backoff+rand.N(reconnectJitter), "agent", "reconnect")
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return ctx.Err() == nil
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -2297,6 +2345,8 @@ func (a *agent) Close() error {
 	if err := a.containerAPI.Close(); err != nil {
 		a.logger.Error(a.hardCtx, "container API close", slog.Error(err))
 	}
+
+	a.previewAPI.Close()
 
 	if err := a.processAPI.Close(); err != nil {
 		a.logger.Error(a.hardCtx, "process API close", slog.Error(err))

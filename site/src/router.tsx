@@ -8,6 +8,7 @@ import {
 	ScrollRestoration,
 	useParams,
 } from "react-router";
+import { encodePathSegment } from "./api/api";
 import { GlobalErrorBoundary } from "./components/ErrorBoundary/GlobalErrorBoundary";
 import { Loader } from "./components/Loader/Loader";
 import { RequireAuth } from "./contexts/auth/RequireAuth";
@@ -58,6 +59,12 @@ const AppearancePage = lazy(
 );
 const SchedulePage = lazy(
 	() => import("./pages/UserSettingsPage/SchedulePage/SchedulePage"),
+);
+const UserWorkspaceSchedulePage = lazy(
+	() =>
+		import(
+			"./pages/UserSettingsPage/WorkspaceSchedulePage/UserWorkspaceSchedulePage"
+		),
 );
 const SecurityPage = lazy(
 	() => import("./pages/UserSettingsPage/SecurityPage/SecurityPage"),
@@ -376,6 +383,9 @@ const DesktopPopoutPage = lazy(
 const AgentCreatePage = lazy(
 	() => import("./pages/AgentsPage/AgentCreatePage/AgentCreatePage"),
 );
+const ProjectsPage = lazy(
+	() => import("./pages/AgentsPage/ProjectsPage/ProjectsPage"),
+);
 const AgentSettingsLayout = lazy(
 	() => import("./pages/AgentsPage/AgentSettingsPage/AgentSettingsLayout"),
 );
@@ -466,7 +476,7 @@ const AISettingsGatewayKeysPage = lazy(
 	() => import("./pages/AISettingsPage/GatewayKeysPage/GatewayKeysPage"),
 );
 const AISettingsSpendPage = lazy(
-	() => import("./pages/AISettingsPage/SpendPage/SpendPage"),
+	() => import("./pages/AISettingsPage/AISpendPage/AISpendPage"),
 );
 const AISettingsModelsPage = lazy(
 	() => import("./pages/AISettingsPage/ModelsPage/ModelsPage"),
@@ -570,7 +580,12 @@ const groupsRouter = () => {
 /** Redirect /aibridge/sessions/:sessionId to /ai-gateway/sessions/:sessionId. */
 const RedirectAIBridgeSession = () => {
 	const { sessionId } = useParams() as { sessionId: string };
-	return <Navigate to={`/ai-gateway/sessions/${sessionId}`} replace />;
+	return (
+		<Navigate
+			to={`/ai-gateway/sessions/${encodePathSegment(sessionId)}`}
+			replace
+		/>
+	);
 };
 
 openChatListFirst();
@@ -708,6 +723,10 @@ export const router = createBrowserRouter(
 						<Route path="account" element={<AccountPage />} />
 						<Route path="appearance" element={<AppearancePage />} />
 						<Route path="schedule" element={<SchedulePage />} />
+						<Route
+							path="workspace-schedule"
+							element={<UserWorkspaceSchedulePage />}
+						/>
 						<Route path="security" element={<SecurityPage />} />
 						<Route path="ssh-keys" element={<SSHKeysPage />} />
 						<Route
@@ -931,6 +950,7 @@ export const router = createBrowserRouter(
 							element={<Navigate to="/ai/settings/templates" replace />}
 						/>
 					</Route>
+					<Route path="projects" element={<ProjectsPage />} />
 					<Route path="projects/:projectId" element={<AgentCreatePage />} />
 					<Route
 						path=":agentId"

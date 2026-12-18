@@ -1,5 +1,7 @@
 ---
 title: Access your workspace
+description: Connect to your Coder workspace using SSH, your IDE, a web terminal, remote desktop, and more.
+icon_path: ./images/icons/access.svg
 ---
 
 There are many ways to connect to your workspace, the options are only limited by the template configuration.
@@ -151,12 +153,12 @@ We support connecting with the desktop client and VS Code in the browser with [c
 
 Read more details on [using VS Code in your workspace](./vscode.md).
 
-## Cursor
+## Grok Build
 
-[Cursor](https://cursor.sh/) is an IDE built on VS Code with enhanced AI capabilities.
-Cursor connects using the Coder extension.
+[Grok Build](https://grok.com/product/build) (formerly Cursor) is an AI coding app whose desktop app includes an IDE built on VS Code.
+The Grok Build IDE connects using the Coder extension.
 
-Read more about [using Cursor with your workspace](./cursor.md).
+Read more about [using Grok Build with your workspace](./cursor.md).
 
 ## Devin Desktop
 

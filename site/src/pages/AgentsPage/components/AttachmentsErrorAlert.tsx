@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { RetryButton } from "./RetryButton";
+import { RetryButton } from "#/components/RetryButton/RetryButton";
 
 type AttachmentsErrorAlertProps = {
 	isRetrying: boolean;
@@ -10,8 +10,8 @@ type AttachmentsErrorAlertProps = {
 
 /**
  * One line, because the attachments request error is too tall for the
- * overview card and the attachments list. The request message wraps, and
- * ErrorAlert also renders the error detail and stack trace.
+ * overview card. The request message wraps, and ErrorAlert also renders the
+ * error detail and stack trace.
  */
 export const AttachmentsErrorAlert: React.FC<AttachmentsErrorAlertProps> = ({
 	isRetrying,

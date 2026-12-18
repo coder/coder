@@ -1,20 +1,21 @@
 ---
 title: Configure Slack for Agent Relay
+description: Configure Claude Code and Grok Build Slack integrations to run sessions on Agent Relay pools, and choose who owns their workspaces.
 ---
 
 > [!NOTE]
-> Agent Relay is in [beta](../reference/feature-stages.md#beta) and requires a Premium license.
+> Agent Relay requires a Premium license.
 > To try it, [request a Premium trial](https://coder.com/trial).
 
-This page is for Coder administrators who configure the Claude Code and Cursor Slack integrations to run agent sessions on Agent Relay pools.
+This page is for Coder administrators who configure the Claude Code and Grok Build Slack integrations to run agent sessions on Agent Relay pools.
 Developers don't need to know that Agent Relay serves their Slack sessions.
-Claude Code and Cursor handle Slack differently, and the difference decides who owns the workspace.
+Claude Code and Grok Build handle Slack differently, and the difference decides who owns the workspace.
 
 | Provider    | Slack surface                                       | Workspace owner                                      |
 |-------------|-----------------------------------------------------|------------------------------------------------------|
 | Claude Code | DM with Claude                                      | The person's matched Coder user (individual)         |
 | Claude Code | `@claude` in a channel (Claude Tag channel session) | The pool's `claude_tag_channel_user` (shared)        |
-| Cursor      | `@Cursor` in a channel or DM                        | The tagging person's matched Coder user (individual) |
+| Grok Build  | `@Build` in a channel or DM                         | The tagging person's matched Coder user (individual) |
 
 Before you start, deploy Agent Relay with a pool for the provider.
 Refer to [Set up Agent Relay](./setup.md).
@@ -160,52 +161,52 @@ To change how long sessions run, set these inputs on the template's `agent-relay
 
 After an idle release, the next message rebuilds the workspace with the same name on a fresh disk, so unpushed work is lost.
 
-## Cursor in Slack
+## Grok Build in Slack
 
-Tagging `@Cursor` in a Slack channel or DM starts a cloud agent in a new thread.
-Agent Relay builds the workspace as the tagging person's matched Coder user, the same as an agent started from the Cursor client.
+Tagging `@Build` in a Slack channel or DM starts a cloud agent in a new thread.
+Agent Relay builds the workspace as the tagging person's matched Coder user, the same as an agent started from the Grok Build client.
 
 - Each agent gets its own workspace.
   Follow-ups in a thread reuse it while the worker is live.
-- `@Cursor agent` in a thread starts a new agent with a new workspace.
+- `@Build agent` in a thread starts a new agent with a new workspace.
 - If a second person starts an agent in the same thread, that agent's workspace belongs to the second person.
 - Workspace names start with `cur-`.
-  Slack workspaces look the same in Coder as workspaces started from the Cursor client.
+  Slack workspaces look the same in Coder as workspaces started from the Grok Build client.
 
-### Set up Cursor in Slack
+### Set up Grok Build in Slack
 
 > [!IMPORTANT]
-> The Cursor Slack integration must already be connected to your Slack workspace, and **Allow Self-Hosted Machines** must be on.
+> The Grok Build Slack integration must already be connected to your Slack workspace, and **Enable self-hosted machines** must be on.
 
-1. To route mentions to Agent Relay by default for the whole team, have a Cursor team admin run `@Cursor pool set <cursor_pool_name>` in Slack.
+1. To route mentions to Agent Relay by default for the whole team, have a Grok Build team admin run `@Build pool set <cursor_pool_name>` in Slack.
 
-1. To route one public channel instead, run `@Cursor pool set <cursor_pool_name> channel` in that channel.
+1. To route one public channel instead, run `@Build pool set <cursor_pool_name> channel` in that channel.
 
-1. In the Cursor Cloud Agents dashboard's security settings, set **Team follow-ups** to **Disabled**.
+1. In the Grok Build Cloud Agents dashboard's security settings, set **Team follow-ups** to **Disabled**.
 
-1. In a channel that routes to your pool, tag `@Cursor` with a task that needs a workspace.
+1. In a channel that routes to your pool, tag `@Build` with a task that needs a workspace.
 
 1. In Coder, confirm that a workspace whose name starts with `cur-` is owned by your matched Coder user.
 
-Cursor picks a pool in this order:
+Grok Build picks a pool in this order:
 
-1. Options in the message: `pool=<name>`, `worker=` or `machine=`, or `sh=0` for Cursor's managed infrastructure.
+1. Options in the message: `pool=<name>`, `worker=` or `machine=`, or `sh=0` for Grok Build's managed infrastructure.
 1. The person's own default worker for the repository.
 1. The channel's default pool.
 1. The team's default pool.
 
-Cursor applies channel defaults only in public channels.
+Grok Build applies channel defaults only in public channels.
 Private channels and DMs need the team default or `pool=` in the message.
-Any member of the Cursor team can change a public channel's default pool.
+Any member of the Grok Build team can change a public channel's default pool.
 
 > [!WARNING]
 > A follow-up runs in the original person's workspace, with their credentials and source control access.
 > With **Team follow-ups** set to **All**, a teammate with less access can direct an agent that holds someone else's credentials.
-> Refer to [Cursor's cloud agent settings](https://cursor.com/docs/cloud-agent/settings).
+> Refer to [Grok Build's cloud agent settings](https://docs.grok.com/build/agents-window/cloud-agent/settings).
 
-Unless **Require Self-Hosted Machines** is on, people can send a mention to Cursor's managed infrastructure with `sh=0`.
+Unless **Require self-hosted and personal machines** is on, people can send a mention to Grok Build's managed infrastructure with `sh=0`.
 
-### Cursor in Slack lifecycle
+### Grok Build in Slack lifecycle
 
 After each turn, the worker waits for a follow-up for the pool's `idle_release_timeout`, `1h` by default.
 Then Agent Relay deletes the workspace.
@@ -218,6 +219,6 @@ Refer to the [Slack section of Troubleshoot Agent Relay](./troubleshooting.md#sl
 ## Learn more
 
 - [Agent Relay for Claude Code](./claude-code.md)
-- [Agent Relay for Cursor](./cursor.md)
+- [Agent Relay for Grok Build](./cursor.md)
 - [Monitor Agent Relay](./monitoring/index.md)
 - [Troubleshoot Agent Relay](./troubleshooting.md)

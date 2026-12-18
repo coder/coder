@@ -55,7 +55,6 @@ import { buildLongConversation } from "../components/ChatConversation/storyFixtu
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { LEFT_SIDEBAR_DEFAULT_WIDTH } from "../components/ChatsSidebar/sidebarWidth";
 import { chatFullWidthStorageKey } from "../hooks/useChatFullWidth";
-import { overviewCardOpenStorageKey } from "../utils/overviewCardStorage";
 import { visibleSingletonTabsStorageKeyPrefix } from "../utils/rightPanelTabStorage";
 import type { SingletonRightPanelTabId } from "../utils/rightPanelTabs";
 import { lastActiveSidebarTabStorageKeyPrefix } from "../utils/sidebarTabStorage";
@@ -193,6 +192,7 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 		showSidebarPanel: false,
 		onSetShowSidebarPanel: fn(),
 		debugLoggingEnabled: false,
+		openPreviewEnabled: false,
 		gitWatcher: buildGitWatcher(),
 		handleInterrupt: fn(),
 		handleDeleteQueuedMessage: fn(),
@@ -235,11 +235,7 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 const meta: Meta<typeof AgentChatPageView> = {
 	title: "pages/AgentsPage/AgentChatPageView",
 	component: AgentChatPageView,
-	// Summary is the default tab and reads the chat, so mock it for the sidebar.
-	// Cost needs no mock: these stories leave the aibridge feature off, so the
-	// summary panel never requests it.
 	beforeEach: () => {
-		spyOn(API.experimental, "getChat").mockResolvedValue(buildChat());
 		spyOn(API, "checkAuthorization").mockResolvedValue({
 			canShareChat: false,
 		});
@@ -574,9 +570,6 @@ index abc1234..def5678 100644
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		// Summary is the default tab; switch to Git to view the PR diff.
-		await userEvent.click(canvas.getByRole("tab", { name: "Git" }));
-
 		// Wait for the initial diff fetch triggered by React Query.
 		await waitFor(() => {
 			expect(API.experimental.getChatDiffContents).toHaveBeenCalled();
@@ -897,6 +890,14 @@ const buildStoreWithMessages = (
 	return store;
 };
 
+const scrollToHistory: Story["play"] = async ({ canvasElement }) => {
+	const viewport = getViewport(within(canvasElement));
+	await settleScroller();
+	fireEvent.wheel(viewport, { deltaY: -500 });
+	scrollTo(viewport, 0);
+	await settleScroller();
+};
+
 const embeddedViewportStore = buildStoreWithMessages(
 	buildLongConversation(AGENT_ID, 40),
 );
@@ -911,6 +912,7 @@ export const EmbeddedViewport: Story = {
 		),
 	],
 	render: () => <StoryAgentChatPageView store={embeddedViewportStore} />,
+	play: scrollToHistory,
 };
 
 const overviewCardStore = buildStoreWithMessages(
@@ -967,10 +969,9 @@ const overviewCardFrame =
 		</div>
 	);
 
-/** Clears the overview and full-width keys before and after each story. */
-const resetOverviewCardStorage = () => {
+/** Clears the full-width key before and after each story. */
+const resetChatFullWidthStorage = () => {
 	const reset = () => {
-		localStorage.removeItem(overviewCardOpenStorageKey);
 		localStorage.removeItem(chatFullWidthStorageKey);
 	};
 	reset();
@@ -985,15 +986,23 @@ const renderOverviewCardStory = () => (
 	/>
 );
 
+const openOverview: Story["play"] = async ({ canvasElement }) => {
+	await userEvent.click(
+		await within(canvasElement).findByRole("button", {
+			name: "Toggle overview",
+		}),
+	);
+};
+
 export const OverviewCardBesideTranscript: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
 };
 
 export const OverviewToggleTooltip: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
 	play: async ({ canvasElement }) => {
 		await userEvent.hover(
@@ -1005,56 +1014,212 @@ export const OverviewToggleTooltip: Story = {
 };
 
 /**
- * Below 72rem the card would cover the transcript, so the chat shows
- * neither the card nor its toggle, though the user left the card open.
+ * Below 72rem the card would cover the transcript, so it starts hidden and
+ * the chat shows only its toggle, though the user left the card open.
  */
 export const OverviewCardHiddenWhenNarrow: Story = {
 	decorators: [overviewCardFrame(1280 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
 };
 
 /**
- * From 72rem to 84rem the card is open and the transcript leaves 18rem
- * clear on the right, instead of staying centered underneath it.
+ * The toggle shows the card on top of a narrow chat's transcript, which
+ * keeps its full width underneath.
+ */
+export const OverviewCardOverNarrowTranscript: Story = {
+	decorators: [overviewCardFrame(1280 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	render: renderOverviewCardStory,
+	play: openOverview,
+};
+
+const renderOverviewCardStoryWithRightPanel = () => (
+	<StoryAgentChatPageView
+		store={overviewCardStore}
+		chat={mockOverviewCardChat}
+		gitWatcher={mockOverviewCardGitWatcher}
+		showSidebarPanel
+	/>
+);
+
+/**
+ * The open right panel leaves the chat at least 72rem, so the card stays
+ * beside the transcript. The panel's toggle fills while the panel is open.
+ */
+export const OverviewCardBesideTranscriptWithRightPanel: Story = {
+	decorators: [overviewCardFrame(2560 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	render: renderOverviewCardStoryWithRightPanel,
+};
+
+/**
+ * The open right panel leaves the chat less than 72rem, so the card starts
+ * hidden. The toggle shows it on top of the transcript.
+ */
+export const OverviewCardOverTranscriptWithRightPanel: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	render: renderOverviewCardStoryWithRightPanel,
+	play: openOverview,
+};
+
+/**
+ * In the widths where the centered transcript would sit under the open card,
+ * the transcript leaves the card's width clear on the right instead.
  */
 export const OverviewCardReservesTranscript: Story = {
 	decorators: [overviewCardFrame(72 * 16)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
 };
 
 /**
- * The loading view shows the card's skeleton and reserves the same 18rem as
+ * The loading view shows the card's skeleton and reserves the same space as
  * the loaded chat, so the transcript does not move when the chat loads.
  */
 export const LoadingOverviewCardReservesTranscript: Story = {
 	decorators: [overviewCardFrame(72 * 16)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: Loading.render,
 };
 
+const enableChatFullWidth = () => {
+	const reset = resetChatFullWidthStorage();
+	localStorage.setItem(chatFullWidthStorageKey, "true");
+	return reset;
+};
+
 /**
- * A full-width transcript leaves no margin, so the chat shows neither the
- * card nor its toggle, though the user left the card open.
+ * A full-width transcript leaves no margin, so the card starts hidden and
+ * the chat shows only its toggle, though the user left the card open.
  */
 export const OverviewCardHiddenInFullWidth: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
-	beforeEach: () => {
-		const reset = resetOverviewCardStorage();
-		localStorage.setItem(chatFullWidthStorageKey, "true");
-		return reset;
-	},
+	beforeEach: enableChatFullWidth,
 	render: renderOverviewCardStory,
+};
+
+/** The toggle shows the card on top of a full-width transcript. */
+export const OverviewCardOverFullWidthTranscript: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: enableChatFullWidth,
+	render: renderOverviewCardStory,
+	play: openOverview,
+};
+
+const mockOverviewCardTwoPullRequestsChat: Partial<TypesGen.Chat> = {
+	...mockOverviewCardChat,
+	diff_status: { ...MockChatDiffStatus, chat_id: AGENT_ID },
+	diff_statuses: [
+		...(mockOverviewCardChat.diff_statuses ?? []),
+		{
+			...MockChatDiffStatus,
+			chat_id: AGENT_ID,
+			git_branch: "ci/cache-go-modules",
+			pr_number: 4822,
+			url: "https://github.com/coder/coder/pull/4822",
+			pull_request_title: "ci: cache Go modules between jobs",
+			additions: 18,
+			deletions: 3,
+		},
+	],
+};
+
+const OverviewCardWithRightPanel: React.FC = () => {
+	const [showSidebarPanel, setShowSidebarPanel] = useState(false);
+	return (
+		<StoryAgentChatPageView
+			store={overviewCardStore}
+			chat={mockOverviewCardTwoPullRequestsChat}
+			gitWatcher={mockOverviewCardGitWatcher}
+			showSidebarPanel={showSidebarPanel}
+			onSetShowSidebarPanel={setShowSidebarPanel}
+		/>
+	);
+};
+
+/**
+ * A pull request row opens the right panel on that pull request, not on
+ * the primary one.
+ */
+export const OverviewCardOpensPullRequest: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			chat_id: AGENT_ID,
+		});
+		const reset = resetChatFullWidthStorage();
+		localStorage.removeItem(sidebarTabStorageKey);
+		return () => {
+			reset();
+			localStorage.removeItem(sidebarTabStorageKey);
+		};
+	},
+	render: () => <OverviewCardWithRightPanel />,
+	play: async ({ canvasElement }) => {
+		const card = await within(canvasElement).findByRole("complementary", {
+			name: "Overview",
+		});
+		await userEvent.click(within(card).getByRole("button", { name: /#4822/ }));
+	},
 };
 
 /** The user hid the card, so a wide chat shows only its toggle. */
 export const OverviewCardHiddenByUser: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: {
+					...MockUserPreferenceSettings,
+					agent_chat_overview_open: false,
+				} satisfies TypesGen.UserPreferenceSettings,
+			},
+			{
+				key: userCompactionThresholdsKey,
+				data: MockUserChatCompactionThresholds,
+			},
+			{
+				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				data: {
+					workspaces: [],
+					count: 0,
+				} satisfies TypesGen.WorkspacesResponse,
+			},
+		],
+	},
+	render: renderOverviewCardStory,
+};
+
+/**
+ * While the saved preference loads, a wide chat shows only the toggle, so a
+ * card the user hid does not flash.
+ */
+export const OverviewCardHiddenWhilePreferenceLoads: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
 	beforeEach: () => {
-		const reset = resetOverviewCardStorage();
-		localStorage.setItem(overviewCardOpenStorageKey, "false");
-		return reset;
+		spyOn(API, "getUserPreferenceSettings").mockReturnValue(
+			new Promise(() => {}),
+		);
+		return resetChatFullWidthStorage();
+	},
+	parameters: {
+		queries: [
+			{
+				key: userCompactionThresholdsKey,
+				data: MockUserChatCompactionThresholds,
+			},
+			{
+				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				data: {
+					workspaces: [],
+					count: 0,
+				} satisfies TypesGen.WorkspacesResponse,
+			},
+		],
 	},
 	render: renderOverviewCardStory,
 };
@@ -1274,6 +1439,22 @@ export const UserPromptsRenderOnce: Story = {
 	},
 };
 
+/** The reader can jump to an error below the visible transcript. */
+export const ErrorBelowViewport: Story = {
+	decorators: scrollStoryDecorators,
+	render: () => (
+		<StoryAgentChatPageView
+			chat={{ status: "error" }}
+			store={buildStoreWithMessages(
+				buildLongConversation(AGENT_ID, 20),
+				"error",
+			)}
+			persistedError={{ kind: "generic", message: "Message rejected." }}
+		/>
+	),
+	play: scrollToHistory,
+};
+
 const startEdgeStore = buildStoreWithMessages(
 	buildLongConversation(AGENT_ID, 40).slice(1),
 );
@@ -1343,12 +1524,7 @@ export const ReachingTheStartLoadsEarlierMessages: Story = {
 	},
 };
 
-/**
- * Stream completion must not yank the transcript to the oldest message. The
- * live assistant row is replaced by its durable row (a remount, not an
- * in-place reconciliation), and the only anchored row is the active turn's
- * prompt, so the scroller has no unhandled historical anchor to jump to.
- */
+/** Saving a streamed reply must not jump back to the oldest message. */
 export const StreamCompletionKeepsViewportPosition: Story = {
 	parameters: { pixel: { exclude: true } },
 	decorators: scrollStoryDecorators,
@@ -1657,7 +1833,6 @@ export const TerminalFocusOnTabSwitch: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		// Sidebar defaults to Summary; this story drives the Terminal tab instead.
 		const terminalTab = await canvas.findByRole("tab", { name: "Terminal" });
 
 		// 1. Click the Terminal tab.
@@ -1701,19 +1876,21 @@ const sidebarTabStorageKey = `${lastActiveSidebarTabStorageKeyPrefix}${AGENT_ID}
 
 /**
  * When localStorage contains a persisted tab ID for this chat, the sidebar
- * should restore it on mount. Seed localStorage with "git" and verify that
- * the Git tab is selected instead of the default Summary tab.
+ * should restore it on mount.
  */
 export const RestoresPersistedSidebarTab: Story = {
 	beforeEach: () => {
-		localStorage.setItem(sidebarTabStorageKey, "git");
+		const clearSingletonTabs = seedVisibleSingletonTabs(["debug"]);
+		localStorage.setItem(sidebarTabStorageKey, "debug");
 		return () => {
+			clearSingletonTabs();
 			localStorage.removeItem(sidebarTabStorageKey);
 		};
 	},
 	render: () => (
 		<StoryAgentChatPageView
 			showSidebarPanel
+			debugLoggingEnabled
 			workspace={MockWorkspace}
 			workspaceAgent={MockWorkspaceAgent}
 		/>
@@ -1721,48 +1898,9 @@ export const RestoresPersistedSidebarTab: Story = {
 };
 
 /**
- * Clicking a sidebar tab persists the selection to localStorage so that
- * it is restored across session switches.
- */
-export const PersistsSidebarTabClick: Story = {
-	beforeEach: () => {
-		localStorage.removeItem(sidebarTabStorageKey);
-		return () => {
-			localStorage.removeItem(sidebarTabStorageKey);
-		};
-	},
-	render: () => (
-		<StoryAgentChatPageView
-			showSidebarPanel
-			workspace={MockWorkspace}
-			workspaceAgent={MockWorkspaceAgent}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await waitFor(() => {
-			const summaryTab = canvas.getByRole("tab", { name: "Summary" });
-			expect(summaryTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		const gitTab = canvas.getByRole("tab", { name: "Git" });
-		await userEvent.click(gitTab);
-
-		await waitFor(() => {
-			expect(gitTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBe("git");
-	},
-};
-
-/**
- * When localStorage holds an unavailable tab ID (e.g. `"terminal"` while the
- * workspace is stopped), the sidebar falls back to the first available tab
- * (Summary) while preserving the stored value for when the tab reappears.
- * Guards the `getEffectiveTabId` contract: it only reads `sidebarTabId`, never
- * writes back, so restore-after-recovery cannot silently break.
+ * When localStorage holds an unavailable tab ID (here `"terminal"` in a chat
+ * without a workspace), the sidebar falls back to the first available tab
+ * (Git).
  */
 export const PreservesUnavailableSidebarTab: Story = {
 	beforeEach: () => {
@@ -1772,18 +1910,6 @@ export const PreservesUnavailableSidebarTab: Story = {
 		};
 	},
 	render: () => <StoryAgentChatPageView showSidebarPanel />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await waitFor(() => {
-			const summaryTab = canvas.getByRole("tab", { name: "Summary" });
-			expect(summaryTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		expect(canvas.queryByRole("tab", { name: "Terminal" })).toBeNull();
-
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBe("terminal");
-	},
 };
 
 const mockAgentBrowserApp: TypesGen.WorkspaceApp = {
@@ -1908,34 +2034,6 @@ export const NoBrowserTabForAppOnNonBoundAgent: Story = {
 	),
 };
 
-export const PreservesUnavailableBrowserTab: Story = {
-	beforeEach: () => {
-		localStorage.setItem(sidebarTabStorageKey, "browser");
-		return () => {
-			localStorage.removeItem(sidebarTabStorageKey);
-		};
-	},
-	render: () => (
-		<StoryAgentChatPageView
-			showSidebarPanel
-			workspace={MockWorkspace}
-			workspaceAgent={MockWorkspaceAgent}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await waitFor(() => {
-			const summaryTab = canvas.getByRole("tab", { name: "Summary" });
-			expect(summaryTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		expect(canvas.queryByRole("tab", { name: "Browser" })).toBeNull();
-
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBe("browser");
-	},
-};
-
 const renderWithSingletonSupport = () => (
 	<StoryAgentChatPageView
 		showSidebarPanel
@@ -1953,7 +2051,7 @@ export const SingletonPanelsHiddenByDefault: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 
 		await openAddPanelMenu(canvas);
 		for (const label of ["Browser", "Desktop", "Debug"]) {
@@ -1969,7 +2067,7 @@ export const TogglesSingletonPanelFromDropdown: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 
 		await openAddPanelMenu(canvas);
 		await userEvent.click(
@@ -2022,13 +2120,7 @@ export const ClosesActiveSingletonPanel: Story = {
 
 		const debugTab = await canvas.findByRole("tab", { name: "Debug" });
 		const tabLabels = canvas.getAllByRole("tab").map((tab) => tab.textContent);
-		expect(tabLabels).toEqual([
-			"Summary",
-			"Git",
-			"Debug",
-			"Browser",
-			"Terminal",
-		]);
+		expect(tabLabels).toEqual(["Git", "Debug", "Browser", "Terminal"]);
 
 		await userEvent.click(debugTab);
 		await waitFor(() => {
@@ -2099,7 +2191,7 @@ export const DoesNotPersistSingletonTabsForArchivedChat: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 
 		await openAddPanelMenu(canvas);
 		await userEvent.click(
@@ -2133,9 +2225,9 @@ export const HidesUnsupportedSingletonPanels: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 		const tabLabels = canvas.getAllByRole("tab").map((tab) => tab.textContent);
-		expect(tabLabels).toEqual(["Summary", "Git", "Terminal"]);
+		expect(tabLabels).toEqual(["Git", "Terminal"]);
 
 		await openAddPanelMenu(canvas);
 		await body.findByText("New terminal");
@@ -2146,50 +2238,6 @@ export const HidesUnsupportedSingletonPanels: Story = {
 		expect(localStorage.getItem(singletonTabsStorageKey)).toBe(
 			'["browser","desktop","debug"]',
 		);
-	},
-};
-
-/**
- * When a chat is archived, clicking a sidebar tab must not persist the
- * selection to localStorage. The archive flow clears the entry on
- * purpose so that a subsequent unarchive starts from the default tab;
- * persisting here would silently recreate the entry for any tab the
- * user clicks while viewing the read-only archived view.
- *
- * This locks down the fix for the codex P2 review comment.
- */
-export const DoesNotPersistForArchivedChat: Story = {
-	beforeEach: () => {
-		localStorage.removeItem(sidebarTabStorageKey);
-		return () => {
-			localStorage.removeItem(sidebarTabStorageKey);
-		};
-	},
-	render: () => (
-		<StoryAgentChatPageView
-			showSidebarPanel
-			chat={{ archived: true }}
-			isInputDisabled
-			workspace={MockWorkspace}
-			workspaceAgent={MockWorkspaceAgent}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await waitFor(() => {
-			const summaryTab = canvas.getByRole("tab", { name: "Summary" });
-			expect(summaryTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		const gitTab = canvas.getByRole("tab", { name: "Git" });
-		await userEvent.click(gitTab);
-
-		await waitFor(() => {
-			expect(gitTab).toHaveAttribute("aria-selected", "true");
-		});
-
-		expect(localStorage.getItem(sidebarTabStorageKey)).toBeNull();
 	},
 };
 

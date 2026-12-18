@@ -11,6 +11,7 @@ import {
 	renderTranscript,
 	row,
 	SCROLLBAR_WIDTH,
+	scrollByWheel,
 	setupMessageScrollerLayout,
 	VIEWPORT_WIDTH,
 	viewport,
@@ -163,22 +164,37 @@ describe("ToolCall in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toContain("next");
 	});
 
-	it("resumes following when output lands during a scrollbar press at the bottom", async () => {
-		const user = userEvent.setup();
-		const update = renderTranscript([history, <ToolRow key="reply" />]);
+	it.each([
+		["at the bottom", 0],
+		["in history", -200],
+	])(
+		"keeps the reader %s when output lands during a scrollbar press",
+		async (_, delta) => {
+			const user = userEvent.setup();
+			const update = renderTranscript([history, <ToolRow key="reply" />]);
+			if (delta) {
+				scrollByWheel(delta);
+			}
 
-		// At the bottom, a press and release that move nothing fire no scroll.
-		await user.pointer({
-			keys: "[MouseLeft>]",
-			target: viewport(),
-			coords: { offsetX: VIEWPORT_WIDTH - SCROLLBAR_WIDTH / 2 },
-		});
-		await update([history, <ToolRow key="reply" />, nextRow]);
-		await visibleRowsAfterLayout();
-		await user.pointer({ keys: "[/MouseLeft]", target: viewport() });
+			const before = await visibleRowsAfterLayout();
+			// A press and release that move nothing fire no scroll.
+			await user.pointer({
+				keys: "[MouseLeft>]",
+				target: viewport(),
+				coords: { offsetX: VIEWPORT_WIDTH - SCROLLBAR_WIDTH / 2 },
+			});
+			await update([history, <ToolRow key="reply" />, nextRow]);
+			await visibleRowsAfterLayout();
+			await user.pointer({ keys: "[/MouseLeft]", target: viewport() });
 
-		expect(await visibleRowsAfterLayout()).toContain("next");
-	});
+			const after = await visibleRowsAfterLayout();
+			if (delta) {
+				expect(after).toEqual(before);
+			} else {
+				expect(after).toContain("next");
+			}
+		},
+	);
 
 	it.each([
 		["a wheel down", () => fireEvent.wheel(viewport(), { deltaY: 100 })],

@@ -1,5 +1,7 @@
 ---
 title: Upgrade
+description: Learn how to upgrade your Coder deployment to a newer version, with steps for each install method.
+icon_path: ./images/icons/upgrade.svg
 ---
 
 This article describes how to upgrade your Coder deployment.
@@ -8,6 +10,7 @@ This article describes how to upgrade your Coder deployment.
 > Prior to upgrading a production Coder deployment, take a database snapshot since Coder does not support rollbacks.
 
 For upgrade recommendations and troubleshooting, see [Upgrading Best Practices](./upgrade/best-practices.md).
+For database migration progress and outcomes in the `coderd` logs, refer to [Monitor database migrations in the `coderd` logs](./upgrade/best-practices.md#monitor-database-migrations-in-the-coderd-logs).
 
 ## Reinstall Coder to upgrade
 

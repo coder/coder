@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/openai/openai-go/v3/option"
+	"github.com/tidwall/gjson"
 
 	"github.com/coder/coder/v2/coderd/x/googleopenai"
 )
@@ -29,6 +30,10 @@ func (i *interceptionBase) chatCompletionRequestBody() ([]byte, error) {
 	// Gemini settings such as thinking_config reach Google.
 	if len(i.req.ExtraBody) > 0 {
 		payload["extra_body"] = i.req.ExtraBody
+		// Google rejects reasoning_effort next to a thinking_config.
+		if gjson.GetBytes(i.req.ExtraBody, "google.thinking_config").Exists() {
+			delete(payload, "reasoning_effort")
+		}
 	}
 	googleopenai.AddThoughtSignaturesToLatestTurn(payload)
 	patched, err := json.Marshal(payload)
