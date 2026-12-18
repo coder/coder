@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,15 +35,10 @@ type Server struct {
 	smtpPort    int
 	apiPort     int
 
-	// indexMu serializes index refreshes, lookups, and purges so the index
-	// always mirrors a prefix of the SMTP server's message list.
+	// Serialize draining the SMTP inbox with lookups and explicit purges.
 	indexMu sync.Mutex
-	// indexRefreshes counts completed index refreshes. Requests use it to
-	// share a refresh that started after they arrived instead of each copying
-	// and scanning every stored message.
-	indexRefreshes atomic.Uint64
-	// indexed is the number of SMTP server messages already summarized.
-	indexed int
+	// Count accepted deliveries even if their summaries cannot be parsed.
+	deliveries int
 	// allSummaries holds every parsed message in arrival order.
 	allSummaries []EmailSummary
 	// summariesByRecipient holds parsed messages keyed by lowercased RCPT TO
@@ -74,6 +68,9 @@ func (s *Server) Start(ctx context.Context, cfg Config) error {
 	s.apiPort = cfg.APIPort
 	s.logger = cfg.Logger
 
+	s.indexMu.Lock()
+	s.resetIndexLocked()
+	s.indexMu.Unlock()
 	s.smtpServer = smtpmocklib.New(smtpmocklib.ConfigurationAttr{
 		LogToStdout:       false,
 		LogServerActivity: true,
@@ -121,11 +118,15 @@ func (s *Server) APIAddress() string {
 	return fmt.Sprintf("http://%s:%d", s.hostAddress, s.apiPort)
 }
 
+// MessageCount returns the number of accepted deliveries since the last purge.
 func (s *Server) MessageCount() int {
 	if s.smtpServer == nil {
 		return 0
 	}
-	return len(s.smtpServer.Messages())
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+	s.drainLocked(context.Background())
+	return s.deliveries
 }
 
 // Purge removes all stored messages. The index is reset under the same lock so
@@ -141,7 +142,7 @@ func (s *Server) Purge() {
 }
 
 func (s *Server) resetIndexLocked() {
-	s.indexed = 0
+	s.deliveries = 0
 	s.allSummaries = nil
 	s.summariesByRecipient = nil
 }
@@ -196,21 +197,11 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// summaries returns the parsed messages addressed to email, or every parsed
-// message when email is empty. The result reflects at least every message the
-// SMTP server had stored when the call started.
+// summaries returns a snapshot that can be encoded after releasing the lock.
 func (s *Server) summaries(ctx context.Context, email string) []EmailSummary {
-	arrival := s.indexRefreshes.Load()
-
 	s.indexMu.Lock()
 	defer s.indexMu.Unlock()
-
-	// A refresh in progress at arrival may have copied the message list before
-	// this call started, but the one after it cannot have, so two completed
-	// refreshes since arrival mean the index is fresh enough.
-	if s.indexRefreshes.Load() < arrival+2 {
-		s.refreshIndexLocked(ctx)
-	}
+	s.drainLocked(ctx)
 
 	if email == "" {
 		return slices.Clone(s.allSummaries)
@@ -218,19 +209,16 @@ func (s *Server) summaries(ctx context.Context, email string) []EmailSummary {
 	return slices.Clone(s.summariesByRecipient[strings.ToLower(email)])
 }
 
-// refreshIndexLocked summarizes messages received since the previous refresh,
-// so each message is parsed once instead of once per request.
-func (s *Server) refreshIndexLocked(ctx context.Context) {
-	defer s.indexRefreshes.Add(1)
-
-	msgs := s.smtpServer.Messages()
-	if len(msgs) < s.indexed {
-		// Messages are only removed through purge, which resets the index;
-		// rebuild rather than serve summaries for removed messages.
-		s.resetIndexLocked()
-	}
-
-	for _, msg := range msgs[s.indexed:] {
+// drainLocked takes only new records. The library atomically copies and
+// clears its inbox, so a concurrent arrival belongs to this drain or the
+// next. HTTP reads keep seeing the summaries until an explicit purge.
+func (s *Server) drainLocked(ctx context.Context) {
+	for _, msg := range s.smtpServer.MessagesAndPurge() {
+		// The mock records sessions that ended before DATA was accepted too.
+		if !msg.IsConsistent() {
+			continue
+		}
+		s.deliveries++
 		recipients := recipientAddresses(msg.RcpttoRequestResponse())
 		summary, err := parseEmailSummary(msg.MsgRequest())
 		if err != nil {
@@ -246,7 +234,6 @@ func (s *Server) refreshIndexLocked(ctx context.Context) {
 			s.summariesByRecipient[addr] = append(s.summariesByRecipient[addr], summary)
 		}
 	}
-	s.indexed = len(msgs)
 }
 
 // recipientAddresses returns the distinct lowercased RCPT TO addresses of a

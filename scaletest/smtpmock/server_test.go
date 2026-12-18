@@ -33,8 +33,20 @@ func TestServer_StartStop(t *testing.T) {
 	require.NotEmpty(t, srv.SMTPAddress())
 	require.NotEmpty(t, srv.APIAddress())
 
-	err = srv.Stop()
-	require.NoError(t, err)
+	const recipient = "test@example.com"
+	require.NoError(t, sendTestEmail(srv.SMTPAddress(), recipient, "Before restart", "Body"))
+	require.Eventually(t, func() bool { return srv.MessageCount() == 1 }, testutil.WaitShort, testutil.IntervalMedium)
+	require.Len(t, getMessages(ctx, t, srv, recipient), 1)
+	require.NoError(t, srv.Stop())
+
+	// The new inbox reaches the same length before the first read.
+	require.NoError(t, srv.Start(ctx, smtpmock.Config{HostAddress: "127.0.0.1", Logger: slogtest.Make(t, nil)}))
+	defer srv.Stop()
+	require.NoError(t, sendTestEmail(srv.SMTPAddress(), recipient, "After restart", "Body"))
+	require.Eventually(t, func() bool { return srv.MessageCount() == 1 }, testutil.WaitShort, testutil.IntervalMedium)
+	got := getMessages(ctx, t, srv, recipient)
+	require.Len(t, got, 1)
+	require.Equal(t, "After restart", got[0].Subject)
 }
 
 func TestServer_SendAndReceiveEmail(t *testing.T) {
@@ -51,8 +63,19 @@ func TestServer_SendAndReceiveEmail(t *testing.T) {
 	require.NoError(t, err)
 	defer srv.Stop()
 
-	err = sendTestEmail(srv.SMTPAddress(), "test@example.com", "Test Subject", "Test Body")
+	client, err := smtp.Dial(srv.SMTPAddress())
 	require.NoError(t, err)
+	defer client.Close()
+	require.NoError(t, client.Mail("from@example.com"))
+	require.NoError(t, client.Rcpt("test@example.com"))
+	data, err := client.Data()
+	require.NoError(t, err)
+	_, err = fmt.Fprint(data, "Subject: Test Subject\r\n\r\nTest Body")
+	require.NoError(t, err)
+	// Poll while DATA is open, then finish the very same transaction.
+	require.Empty(t, getMessages(ctx, t, srv, "test@example.com"))
+	require.NoError(t, data.Close())
+	require.NoError(t, client.Quit())
 
 	require.Eventually(t, func() bool {
 		return srv.MessageCount() == 1
@@ -73,6 +96,21 @@ func TestServer_SendAndReceiveEmail(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, summaries, 1)
 	require.Equal(t, "Test Subject", summaries[0].Subject)
+}
+
+func TestServer_AbortedDelivery(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+	srv := new(smtpmock.Server)
+	require.NoError(t, srv.Start(ctx, smtpmock.Config{HostAddress: "127.0.0.1", Logger: slogtest.Make(t, nil)}))
+	client, err := smtp.Dial(srv.SMTPAddress())
+	require.NoError(t, err)
+	require.NoError(t, client.Mail("from@example.com"))
+	require.NoError(t, client.Rcpt("test@example.com"))
+	require.NoError(t, client.Quit())
+	// Stop waits for the session handler to publish its final record.
+	require.NoError(t, srv.Stop())
+	require.Zero(t, srv.MessageCount(), "a recipient without DATA is not a delivery")
 }
 
 func TestServer_FilterByEmail(t *testing.T) {
