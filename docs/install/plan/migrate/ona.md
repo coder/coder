@@ -4,7 +4,7 @@ description: Move an Ona Enterprise deployment, including runners, projects, pol
 ---
 
 This guide is for platform engineers who run an Ona Enterprise organization with runners in AWS or Google Cloud and want to move it to a self-hosted Coder deployment.
-It maps each part of an Ona deployment to its Coder equivalent, then walks through the migration in the order most teams do it.
+It maps each part of an Ona deployment to its Coder equivalent, then describes the migration in the order most teams do it.
 
 Ona was previously named Gitpod, and some Ona paths, such as the `/home/gitpod` home directory, still use the old name.
 This guide uses "Ona" throughout.

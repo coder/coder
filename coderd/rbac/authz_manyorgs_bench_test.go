@@ -37,14 +37,16 @@ func BenchmarkRBACManyOrgs(b *testing.B) {
 		// isolates policy evaluation rather than role expansion.
 		member, err := rbac.RoleByName(rbac.RoleMember())
 		require.NoError(b, err)
-		roles := make(rbac.Roles, 0, n+1)
+		roles := make(rbac.Roles, 0, 2*n+1)
 		roles = append(roles, member)
-		// Org-scoped built-in roles are not resolvable via RoleByName, so
-		// build the organization-member system role directly, the same way
-		// rolestore materializes it.
+		// Materialize the organization-member permissions from org settings
+		// as rolestore does, separately from the built-in workspace role.
 		memberPerms := rbac.OrgMemberPermissions(rbac.OrgSettings{})
 		for _, org := range orgs {
-			roles = append(roles, rbac.Role{
+			// Organization membership alone does not grant workspace access.
+			access, err := rbac.RoleByName(rbac.ScopedRoleOrgWorkspaceAccess(org))
+			require.NoError(b, err)
+			roles = append(roles, access, rbac.Role{
 				Identifier: rbac.RoleIdentifier{Name: rbac.RoleOrgMember(), OrganizationID: org},
 				ByOrgID: map[string]rbac.OrgPermissions{
 					org.String(): {

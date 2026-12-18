@@ -244,8 +244,7 @@ describe("submitChatTurn", () => {
 		);
 	});
 
-	it("reports a failed compaction without sending", async () => {
-		const store = createChatStore();
+	it("propagates a failed compaction without sending", async () => {
 		const compact = vi.fn().mockRejectedValue(new Error("compact failed"));
 		const sendMessage = vi.fn();
 
@@ -253,7 +252,6 @@ describe("submitChatTurn", () => {
 			submitChatTurn(
 				buildParams({
 					message: "/compact",
-					store,
 					compact,
 					sendMessage,
 				}),
@@ -262,7 +260,6 @@ describe("submitChatTurn", () => {
 
 		expect(compact).toHaveBeenCalledTimes(1);
 		expect(sendMessage).not.toHaveBeenCalled();
-		expect(toast.error).toHaveBeenCalled();
 	});
 
 	it("edits with a recovered model", async () => {

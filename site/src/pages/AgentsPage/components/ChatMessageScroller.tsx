@@ -10,11 +10,8 @@ import {
 } from "#/vendor/message-scroller";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
 
-/**
- * Paging state for a chat's older messages. A page that any consumer loads
- * reaches every consumer.
- */
-export type EarlierMessagesProps = {
+/** Paging state for a chat's older messages. */
+type EarlierMessagesProps = {
 	hasMoreMessages: boolean;
 	isFetchingMoreMessages: boolean;
 	hasFetchMoreError: boolean;
