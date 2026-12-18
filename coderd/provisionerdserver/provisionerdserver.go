@@ -72,6 +72,11 @@ const (
 	// StaleInterval is the amount of time after the last heartbeat for which
 	// the provisioner will be reported as 'stale'.
 	StaleInterval = 90 * time.Second
+
+	// minHeartbeatQueryTimeout is the shortest timeout given to each database
+	// query made on a heartbeat tick. A short HeartbeatInterval must not cancel
+	// slow queries, or the key check would never observe a deleted key.
+	minHeartbeatQueryTimeout = 10 * time.Second
 )
 
 type Options struct {
@@ -334,21 +339,25 @@ func (s *server) heartbeatLoop() {
 				return
 			}
 			start := s.timeNow()
-			hbCtx, hbCancel := context.WithTimeout(s.lifecycleCtx, s.heartbeatInterval)
+			queryTimeout := max(s.heartbeatInterval, minHeartbeatQueryTimeout)
+			hbCtx, hbCancel := context.WithTimeout(s.lifecycleCtx, queryTimeout)
 			if err := s.heartbeat(hbCtx); err != nil && !database.IsQueryCanceledError(err) {
 				s.Logger.Warn(hbCtx, "heartbeat failed", slog.Error(err))
 			}
+			hbCancel()
 			// The key check rides the heartbeat tick so a session whose deletable
-			// key is gone terminates within one interval. Transient errors are
-			// logged and the session is left running.
-			if deleted, err := s.keyDeleted(hbCtx); err != nil && !database.IsQueryCanceledError(err) {
-				s.Logger.Warn(hbCtx, "check provisioner key on heartbeat", slog.Error(err))
+			// key is gone terminates within one interval. It gets its own timeout
+			// so a slow heartbeat query cannot exhaust its budget. Transient
+			// errors are logged and the session is left running.
+			keyCtx, keyCancel := context.WithTimeout(s.lifecycleCtx, queryTimeout)
+			if deleted, err := s.keyDeleted(keyCtx); err != nil && !database.IsQueryCanceledError(err) {
+				s.Logger.Warn(keyCtx, "check provisioner key on heartbeat", slog.Error(err))
 			} else if deleted {
-				s.Logger.Warn(hbCtx, "provisioner key deleted, canceling session",
+				s.Logger.Warn(keyCtx, "provisioner key deleted, canceling session",
 					slog.F("provisioner_key_id", s.KeyID))
 				s.TerminateSession()
 			}
-			hbCancel()
+			keyCancel()
 			elapsed := s.timeNow().Sub(start)
 			nextBeat := s.heartbeatInterval - elapsed
 			// avoid negative interval
