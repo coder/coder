@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -163,6 +164,11 @@ type Options struct {
 	AgentStatsRefreshInterval     time.Duration
 	DeploymentValues              *codersdk.DeploymentValues
 
+	// MCPAllowedPrivateCIDRs exempts IP ranges from the guard for MCP server
+	// and OAuth2 traffic. Nil defaults to loopback for httptest servers.
+	// An empty, non-nil list allows no private destinations.
+	MCPAllowedPrivateCIDRs []netip.Prefix
+
 	// Set update check options to enable update check.
 	UpdateCheckOptions *updatecheck.Options
 
@@ -292,6 +298,13 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	}
 	if options.CoordinatorResumeTokenProvider == nil {
 		options.CoordinatorResumeTokenProvider = tailnet.NewInsecureTestResumeTokenProvider()
+	}
+
+	if options.MCPAllowedPrivateCIDRs == nil {
+		options.MCPAllowedPrivateCIDRs = []netip.Prefix{
+			netip.MustParsePrefix("127.0.0.0/8"),
+			netip.MustParsePrefix("::1/128"),
+		}
 	}
 
 	if options.NotificationsEnqueuer == nil {
@@ -590,6 +603,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			// agents are not marked as disconnected during slow tests.
 			AgentInactiveDisconnectTimeout: testutil.WaitShort,
 			ChatdInstructionLookupTimeout:  options.ChatdInstructionLookupTimeout,
+			MCPAllowedPrivateCIDRs:         options.MCPAllowedPrivateCIDRs,
 			ChatProviderAPIKeys:            options.ChatProviderAPIKeys,
 			AccessURL:                      accessURL,
 			SetupToken:                     options.SetupToken,

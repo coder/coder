@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -59,6 +60,7 @@ import (
 	proto "github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
+	"github.com/coder/safedial"
 )
 
 type recordedOpenAIRequest struct {
@@ -5786,6 +5788,13 @@ func waitForChatProcessed(
 	chatd.WaitUntilIdleForTest(server)
 }
 
+func testMCPHTTPClient() *http.Client {
+	return safedial.NewHTTPClient(nil, safedial.WithAllowedPrefixes(
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("::1/128"),
+	))
+}
+
 // newTestServer creates a passive server that never calls
 // processOnce on its own.
 func newTestServer(
@@ -5803,6 +5812,7 @@ func newTestServer(
 		ReplicaID:                  replicaID,
 		Pubsub:                     ps,
 		PendingChatAcquireInterval: testutil.WaitLong,
+		MCPHTTPClient:              testMCPHTTPClient(),
 	})
 	t.Cleanup(func() {
 		require.NoError(t, server.Close())
@@ -5909,6 +5919,7 @@ func newActiveTestServer(
 		Pubsub:                     ps,
 		PendingChatAcquireInterval: 10 * time.Millisecond,
 		InFlightChatStaleAfter:     testutil.WaitSuperLong,
+		MCPHTTPClient:              testMCPHTTPClient(),
 	}
 	for _, o := range overrides {
 		o(&cfg)
