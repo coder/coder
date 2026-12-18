@@ -35,7 +35,6 @@ import {
 	resolveOverviewSectionOrder,
 } from "../utils/overviewSections";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
-import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
 import {
 	type ChatStore,
@@ -48,12 +47,7 @@ import {
 	ChatOverviewCardView,
 	type OverviewTarget,
 } from "./ChatOverviewCardView";
-import {
-	countRepoChanges,
-	isSelectableRef,
-	primaryRefIdFor,
-	repoLabel,
-} from "./GitPanel/gitViews";
+import { countRepoChanges, repoLabel } from "./GitPanel/gitViews";
 
 type ChatOverviewCardProps = {
 	ref?: React.Ref<HTMLElement>;
@@ -137,8 +131,6 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const isWorkspaceLoading =
 		Boolean(chat.workspace_id) && !workspace && !isWorkspaceUnavailable;
 
-	const primaryRefId = primaryRefIdFor(chat.diff_status);
-
 	const overview: ChatOverview = {
 		cost: getOverviewCost(showCost, costQuery),
 		isSubagent: Boolean(chat.parent_chat_id),
@@ -156,19 +148,8 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				...countRepoChanges(repo),
 			}))
 			.sort((a, b) => a.root.localeCompare(b.root)),
-		// Branch rows have no number, so they stay out.
-		pullRequests: (chat.diff_statuses ?? []).flatMap((status) => {
-			const number = prNumber(status);
-			return number
-				? [
-						{
-							number,
-							status,
-							isSelectable: isSelectableRef(status, primaryRefId),
-						},
-					]
-				: [];
-		}),
+		branches: chat.diff_statuses ?? [],
+		primaryBranch: chat.diff_status,
 		subagents: (activeChatChildren ?? chat.children).map((child) => ({
 			id: child.id,
 			title: child.title,
