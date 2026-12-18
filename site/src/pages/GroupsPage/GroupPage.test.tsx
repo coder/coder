@@ -63,14 +63,14 @@ function renderMemberWithSpend(
 }
 
 async function activateManageBudget(user: ReturnType<typeof userEvent.setup>) {
-	await user.click(
-		await screen.findByRole("button", {
-			name: `Open menu for ${MockUserMember.username}`,
-		}),
-	);
+	const trigger = await screen.findByRole("button", {
+		name: `Open menu for ${MockUserMember.username}`,
+	});
+	await user.click(trigger);
 	await screen.findByRole("menuitem", { name: "Manage AI budget" });
 	// Use the menu's typeahead so it can skip disabled items without relying on CSS.
 	await user.keyboard("m{Enter}");
+	return trigger;
 }
 
 describe("GroupPage AI budget action", () => {
@@ -125,7 +125,11 @@ describe("GroupPage AI budget action", () => {
 			name: new RegExp(MockUserMember.username),
 		});
 		await within(row).findAllByRole("button", { name: "More info" });
-		await activateManageBudget(user);
+		const trigger = await activateManageBudget(user);
+		await user.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(trigger).toHaveAttribute("aria-expanded", "false"),
+		);
 
 		expect(getBudgetOverride).not.toHaveBeenCalled();
 	});

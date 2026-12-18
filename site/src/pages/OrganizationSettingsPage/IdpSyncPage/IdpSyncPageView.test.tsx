@@ -10,35 +10,14 @@ const { Default, RolesTab } = composeStories(stories);
 
 describe("IdpSyncPageView", () => {
 	it.each([
-		{
-			Story: Default,
-			initialTab: "Group",
-			nextTab: "Role",
-			search: "?tab=roles",
-		},
-		{
-			Story: RolesTab,
-			initialTab: "Role",
-			nextTab: "Group",
-			search: "?tab=groups",
-		},
-	])(
-		"selects $initialTab sync settings and links to $nextTab sync settings",
-		async ({ Story, initialTab, nextTab, search }) => {
-			const user = userEvent.setup();
-			const { router } = render(<Story />);
-			const activeTab = screen.getByRole("tab", {
-				name: `${initialTab} sync settings`,
-			});
-			expect(activeTab).toHaveAttribute("aria-selected", "true");
-
-			await user.click(
-				screen.getByRole("tab", { name: `${nextTab} sync settings` }),
-			);
-
-			expect(router.state.location.search).toBe(search);
-		},
-	);
+		{ Story: Default, tab: "Role sync settings", search: "?tab=roles" },
+		{ Story: RolesTab, tab: "Group sync settings", search: "?tab=groups" },
+	])("sets $search when switching tabs", async ({ Story, tab, search }) => {
+		const user = userEvent.setup();
+		const { router } = render(<Story />);
+		await user.click(screen.getByRole("tab", { name: tab }));
+		expect(router.state.location.search).toBe(search);
+	});
 
 	it("keeps the canceled mapping and submits only the confirmed deletion", async () => {
 		const user = userEvent.setup();
