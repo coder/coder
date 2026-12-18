@@ -246,6 +246,8 @@ def main(tmp):
         log = tmp / 'compare.json' if i else Path(os.environ['GOTESTSUM_JSONFILE'])
         env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log),
                    TEST_NUM_PARALLEL_PACKAGES=parallel, PROFILE_DRIVER=go, PROFILE_LOOKUPS=str(tmp / 'lookups.txt'))
+        if go != 'go':
+            env['GOROOT'] = subprocess.check_output(['go', 'env', 'GOROOT'], text=True).strip()
         start, end = measure(label, ['make', 'profile-test-driver'], env)
         results = report(label, graph, log, start, end)
         if reference is not None and results != reference:

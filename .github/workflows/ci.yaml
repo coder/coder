@@ -835,10 +835,15 @@ jobs:
         env:
           EXPECTED: ${{ needs.cache-driver.outputs.digest }}
         run: |
-          cd "$RUNNER_TEMP/driver"
-          [[ "$(sha256sum go-probe | cut -d ' ' -f1)" == "$EXPECTED" ]]
-          chmod 700 go-probe
-          [[ "$(./go-probe version)" == "$(go version)" ]]
+          probe="$RUNNER_TEMP/driver/go-probe"
+          [[ -f "$probe" ]] || { echo '::error::Missing driver'; exit 1; }
+          [[ "$(sha256sum "$probe" | cut -d ' ' -f1)" == "$EXPECTED" ]] || { echo '::error::Driver checksum mismatch'; exit 1; }
+          chmod 700 "$probe"
+          GOROOT=$(go env GOROOT)
+          export GOROOT
+          version=$(go version)
+          actual=$("$probe" version) || { echo '::error::Driver did not start'; exit 1; }
+          [[ "$actual" == "$version" ]] || { echo '::error::Go version mismatch'; exit 1; }
 
       - name: Test with PostgreSQL Database (Linux)
         if: runner.os == 'Linux'
