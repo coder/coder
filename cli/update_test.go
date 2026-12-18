@@ -3,7 +3,11 @@ package cli_test
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
+	"regexp"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -355,6 +359,90 @@ func TestUpdate(t *testing.T) {
 			require.NoError(t, err)
 			require.Contains(t, buildParams, codersdk.WorkspaceBuildParameter{Name: "region", Value: "eu-west"})
 		})
+	})
+
+	// A client such as `coder ssh` starts a stopped workspace on its previous
+	// template version. If it does that between the stop and start builds of
+	// an update, the update's start conflicts with it (#32516).
+	t.Run("ClientStartsWorkspaceDuringUpdate", func(t *testing.T) {
+		t.Parallel()
+
+		// The middleware lets the update's stop through. When the update's start
+		// arrives, it stops the provisioner and queues a start on the old
+		// version, as another client would, so that start is still pending
+		// when the update's start reaches the server.
+		var (
+			armed            atomic.Bool
+			buildRequests    atomic.Int32
+			provisioner      io.Closer
+			member           *codersdk.Client
+			ws               codersdk.Workspace
+			version1         codersdk.TemplateVersion
+			concurrentQueued = make(chan struct{})
+		)
+		buildsPath := regexp.MustCompile(`^/api/v2/workspaces/[^/]+/builds$`)
+		middleware := func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !armed.Load() || r.Method != http.MethodPost || !buildsPath.MatchString(r.URL.Path) {
+					next.ServeHTTP(w, r)
+					return
+				}
+				if buildRequests.Add(1) != 2 {
+					next.ServeHTTP(w, r)
+					return
+				}
+				assert.NoError(t, provisioner.Close())
+				_, err := member.CreateWorkspaceBuild(r.Context(), ws.ID, codersdk.CreateWorkspaceBuildRequest{
+					Transition:        codersdk.WorkspaceTransitionStart,
+					TemplateVersionID: version1.ID,
+					Reason:            codersdk.CreateWorkspaceBuildReasonSSHConnection,
+				})
+				assert.NoError(t, err)
+				next.ServeHTTP(w, r)
+				close(concurrentQueued)
+			})
+		}
+
+		client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			IncludeProvisionerDaemon: true,
+			APIMiddleware:            middleware,
+		})
+		provisioner = closer
+		owner := coderdtest.CreateFirstUser(t, client)
+		member, _ = coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+		version1 = coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version1.ID)
+		template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version1.ID)
+		ws = coderdtest.CreateWorkspace(t, member, template.ID)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, member, ws.LatestBuild.ID)
+
+		version2 := coderdtest.UpdateTemplateVersion(t, client, owner.OrganizationID, nil, template.ID)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version2.ID)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		require.NoError(t, client.UpdateActiveTemplateVersion(ctx, template.ID, codersdk.UpdateActiveTemplateVersion{ID: version2.ID}))
+		armed.Store(true)
+
+		inv, root := clitest.New(t, "update", ws.Name, "-y")
+		clitest.SetupConfig(t, member, root)
+		var runErr error
+		done := testutil.Go(t, func() {
+			runErr = inv.WithContext(ctx).Run()
+		})
+
+		// The concurrent start is queued and the update's start has been
+		// answered. Bring a provisioner back so the queued builds can run.
+		_ = testutil.TryReceive(ctx, t, concurrentQueued)
+		_ = coderdtest.NewProvisionerDaemon(t, api)
+		_ = testutil.TryReceive(ctx, t, done)
+		require.NoError(t, runErr)
+
+		// Builds: create, update stop, concurrent start, stop, start.
+		got, err := member.Workspace(ctx, ws.ID)
+		require.NoError(t, err)
+		require.Equal(t, int32(5), got.LatestBuild.BuildNumber)
+		require.Equal(t, codersdk.WorkspaceTransitionStart, got.LatestBuild.Transition)
+		require.Equal(t, codersdk.WorkspaceStatusRunning, got.LatestBuild.Status)
+		require.Equal(t, version2.ID, got.LatestBuild.TemplateVersionID)
 	})
 }
 

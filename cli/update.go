@@ -3,7 +3,9 @@ package cli
 import (
 	"fmt"
 	"io"
+	"net/http"
 
+	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/cli/cliui"
@@ -99,12 +101,33 @@ func (r *RootCmd) update() *serpent.Command {
 				stoppedForUpdate = true
 			}
 
-			build, err := startWorkspace(inv, client, workspace, parameterFlags, bflags, WorkspaceUpdate, versionID)
-			if err != nil {
+			startFailed := func(err error) error {
 				if stoppedForUpdate {
 					return xerrors.Errorf("start workspace after stopping (workspace is stopped; run 'coder start' to retry): %w", err)
 				}
 				return xerrors.Errorf("start workspace: %w", err)
+			}
+			if err := activateDormantWorkspace(inv, client, workspace); err != nil {
+				return startFailed(err)
+			}
+			// The request is built once, so a retry after a conflict does not
+			// ask for parameter values again.
+			startReq, err := buildWorkspaceStartRequest(inv, client, workspace, parameterFlags, bflags, WorkspaceUpdate, versionID)
+			if err != nil {
+				return startFailed(err)
+			}
+			build, err := createWorkspaceStartBuild(inv, client, workspace, startReq)
+			if stoppedForUpdate && isConflictError(err) {
+				if err := stopAfterConcurrentStart(inv, client, workspace.ID, stopVersionID, bflags); err != nil {
+					return err
+				}
+				build, err = createWorkspaceStartBuild(inv, client, workspace, startReq)
+				if isConflictError(err) {
+					return xerrors.Errorf("another build began while the workspace was stopped for the update, so the update did not finish; run 'coder update' again: %w", err)
+				}
+			}
+			if err != nil {
+				return startFailed(err)
 			}
 
 			logs, closer, err := client.WorkspaceBuildLogsAfter(inv.Context(), build.ID, 0)
@@ -141,4 +164,44 @@ func (r *RootCmd) update() *serpent.Command {
 	cmd.Options = append(cmd.Options, parameterFlags.allOptions()...)
 	cmd.Options = append(cmd.Options, bflags.cliOptions()...)
 	return cmd
+}
+
+// stopAfterConcurrentStart handles a start that another client, such as
+// `coder ssh`, queued while update had the workspace stopped. It waits for
+// that build and stops the workspace again so update can retry its start.
+func stopAfterConcurrentStart(inv *serpent.Invocation, client *codersdk.Client, workspaceID, stopVersionID uuid.UUID, bflags buildFlags) error {
+	ctx := inv.Context()
+	workspace, err := client.Workspace(ctx, workspaceID)
+	if err != nil {
+		return xerrors.Errorf("get workspace: %w", err)
+	}
+	concurrent := workspace.LatestBuild
+	if concurrent.Transition != codersdk.WorkspaceTransitionStart {
+		return xerrors.Errorf("a %s build began while the workspace was stopped for the update, so the update did not finish; run 'coder update' again", concurrent.Transition)
+	}
+
+	cliui.Warn(inv.Stderr, "Another start build began while the workspace was stopped for the update. Waiting for it, then stopping the workspace again.")
+	if err := cliui.WorkspaceBuild(ctx, inv.Stdout, client, concurrent.ID); err != nil {
+		if ctx.Err() != nil {
+			return xerrors.Errorf("wait for the other start build: %w", err)
+		}
+		return xerrors.Errorf("the other start build did not succeed, so the update did not finish; run 'coder update' again: %w", err)
+	}
+	workspace, err = client.Workspace(ctx, workspaceID)
+	if err != nil {
+		return xerrors.Errorf("get workspace: %w", err)
+	}
+	build, err := stopWorkspace(inv, client, workspace, bflags, stopVersionID)
+	if err != nil {
+		return xerrors.Errorf("stop workspace: %w", err)
+	}
+	if err := cliui.WorkspaceBuild(ctx, inv.Stdout, client, build.ID); err != nil {
+		return xerrors.Errorf("wait for stop: %w", err)
+	}
+	return nil
+}
+
+func isConflictError(err error) bool {
+	sdkErr, ok := codersdk.AsError(err)
+	return ok && sdkErr.StatusCode() == http.StatusConflict
 }
