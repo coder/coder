@@ -20,6 +20,7 @@ import {
 	MockWorkingMessages,
 	pinFixtureClock,
 	workingFixtureTime,
+	workingStepMessages,
 } from "./storyFixtures";
 
 const meta: Meta<typeof ConversationTimeline> = {
@@ -143,11 +144,6 @@ export const ReasoningBeforeFirstToolFolds: Story = {
 	},
 };
 
-const MockSummaryReasoning: ChatMessagePart = {
-	type: "reasoning",
-	text: "Summarizing the inspection",
-	created_at: workingFixtureTime(13),
-};
 const MockAnswerText: ChatMessagePart = {
 	type: "text",
 	text: "The workspace looks healthy.",
@@ -160,7 +156,14 @@ export const AnswerStreamsAfterBlock: Story = {
 		parsedMessages: parseMessagesWithMergedTools(
 			MockWorkingMessages.slice(0, 5),
 		),
-		...buildStreamRenderState([MockSummaryReasoning, MockAnswerText]),
+		...buildStreamRenderState([
+			{
+				type: "reasoning",
+				text: "Summarizing the inspection",
+				created_at: workingFixtureTime(13),
+			},
+			MockAnswerText,
+		]),
 	},
 	play: expandBlock(/^Working for 12s/),
 };
@@ -270,10 +273,12 @@ export const PromptlessLiveBlock: Story = {
 	play: expandBlock("Working for at least 12s (2 steps or more)"),
 };
 
+/** The first step appears before the turn has any persisted work. */
 export const PeekShowsFirstStep: Story = {
 	args: StreamingFirstStep.args,
 };
 
+/** Reasoning and its tool call occupy separate lines. */
 export const PeekShowsReasoningThenTool: Story = {
 	args: {
 		parsedMessages: parseMessagesWithMergedTools(
@@ -296,6 +301,7 @@ export const PeekShowsReasoningThenTool: Story = {
 	},
 };
 
+/** A running step shares the window with two persisted steps. */
 export const PeekShowsNewestSteps: Story = {
 	args: {
 		parsedMessages: parseMessagesWithMergedTools(
@@ -313,6 +319,7 @@ export const PeekShowsNewestSteps: Story = {
 	},
 };
 
+/** Thinking fills the last slot while the next step starts. */
 export const PeekShowsThinking: Story = {
 	args: NextStepStartsInsideBlock.args,
 };
@@ -325,6 +332,7 @@ const MockRewrittenSecondStepMessage: ChatMessage = {
 	})),
 };
 
+/** Policy attribution stays on the same line as the step. */
 export const PeekMarksRewrittenStep: Story = {
 	args: {
 		...PeekShowsNewestSteps.args,
@@ -345,6 +353,7 @@ const MockCanceledSecondResultMessage: ChatMessage = {
 	),
 };
 
+/** A canceled command keeps its signal badge in the preview. */
 export const PeekShowsStepBadges: Story = {
 	args: {
 		...PeekShowsNewestSteps.args,
@@ -355,8 +364,7 @@ export const PeekShowsStepBadges: Story = {
 	},
 };
 
-// Each attach_file step stores its file in a message of its own, a slice the
-// peek renders no row for.
+/** Attachment-only slices take no space in the preview. */
 export const PeekShowsStepsThatAttachFiles: Story = {
 	args: {
 		parsedMessages: parseMessagesWithMergedTools([
@@ -388,6 +396,7 @@ export const PeekShowsStepsThatAttachFiles: Story = {
 	},
 };
 
+/** An answer without preceding live work leaves the block collapsed without a peek. */
 export const TextAnswerKeepsPeekFromStarting: Story = {
 	args: {
 		parsedMessages: parseMessagesWithMergedTools(
@@ -397,48 +406,27 @@ export const TextAnswerKeepsPeekFromStarting: Story = {
 	},
 };
 
-const MockReadMessages = (id: string, messageId: number): ChatMessage[] => [
-	{
-		...MockWorkingMessages[1],
-		id: messageId,
-		content: [
-			{
-				type: "tool-call",
-				tool_call_id: id,
-				tool_name: "read_file",
-				args: { path: `/home/coder/${id}.ts` },
-				created_at: workingFixtureTime(14),
-			},
-		],
-	},
-	{
-		...MockWorkingMessages[2],
-		id: messageId + 1,
-		content: [
-			{
-				type: "tool-result",
-				tool_call_id: id,
-				tool_name: "read_file",
-				result: { content: id },
-				created_at: workingFixtureTime(15),
-			},
-		],
-	},
-];
-
-// Consecutive persisted reads render as one group row.
+/** Consecutive persisted reads render as one group row. */
 export const PeekShowsReadGroup: Story = {
 	args: {
 		parsedMessages: parseMessagesWithMergedTools([
 			...MockWorkingMessages.slice(0, 3),
-			...MockReadMessages("one", 10),
-			...MockReadMessages("two", 12),
+			...["one", "two"].flatMap((toolCallId, index) =>
+				workingStepMessages({
+					id: 10 + index * 2,
+					toolCallId,
+					callAt: 14,
+					resultAt: 15,
+					toolName: "read_file",
+					args: { path: `/home/coder/${toolCallId}.ts` },
+					result: { content: toolCallId },
+				}),
+			),
 		]),
 	},
 };
 
-// The summary's hit area covers the peek, so a click on a row expands the
-// block.
+/** Clicking a preview row expands the block through the summary's hit area. */
 export const ExpandsFromPeek: Story = {
 	args: PeekShowsNewestSteps.args,
 	play: async ({ canvasElement }) => {

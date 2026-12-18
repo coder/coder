@@ -61,6 +61,7 @@ import {
 	MockWorkingMessages,
 	pinFixtureClock,
 	workingFixtureTime,
+	workingStepMessages,
 } from "./storyFixtures";
 import { createEmptyStreamState } from "./streamState";
 
@@ -609,40 +610,19 @@ const streamingStage = (
 
 const mockRecordedWaitMessages: ChatMessage[] = [
 	MockWorkingMessages[0],
-	{
-		...MockChatMessage,
+	...workingStepMessages({
 		id: 2,
-		role: "assistant",
-		created_at: workingFixtureTime(1),
-		content: [
-			{
-				type: "tool-call",
-				tool_call_id: "wait",
-				tool_name: "wait_agent",
-				args: { chat_id: "computer-use-chat" },
-				created_at: workingFixtureTime(1),
-			},
-		],
-	},
-	{
-		...MockChatMessage,
-		id: 3,
-		role: "tool",
-		created_at: workingFixtureTime(4),
-		content: [
-			{
-				type: "tool-result",
-				tool_call_id: "wait",
-				tool_name: "wait_agent",
-				result: {
-					type: "computer_use",
-					status: "completed",
-					recording_file_id: "recording",
-				},
-				created_at: workingFixtureTime(4),
-			},
-		],
-	},
+		toolCallId: "wait",
+		callAt: 1,
+		resultAt: 4,
+		toolName: "wait_agent",
+		args: { chat_id: "computer-use-chat" },
+		result: {
+			type: "computer_use",
+			status: "completed",
+			recording_file_id: "recording",
+		},
+	}),
 ];
 
 describe("ConversationTimeline live working blocks", () => {
@@ -1515,39 +1495,23 @@ describe("ConversationTimeline working block peek in a MessageScroller", () => {
 	it("keeps the anchored prompt in place in the commit where its block's peek loses a row", async () => {
 		const { rerenderStage, messages, committedScrollTops } =
 			await renderPeekingTurn();
-		const call = (id: string): ChatMessagePart => ({
-			type: "tool-call",
-			tool_call_id: id,
-			tool_name: "read_file",
-			args: { path: `/home/coder/${id}.ts` },
-			created_at: workingFixtureTime(6),
-		});
-		const read = (id: string, messageId: number): ChatMessage[] => [
-			{
-				...MockChatMessage,
-				id: messageId,
-				role: "assistant",
-				content: [call(id)],
-			},
-			{
-				...MockChatMessage,
-				id: messageId + 1,
-				role: "tool",
-				content: [
-					{
-						type: "tool-result",
-						tool_call_id: id,
-						tool_name: "read_file",
-						result: { content: id },
-					},
-				],
-			},
-		];
+		const read = (toolCallId: string, id: number) =>
+			workingStepMessages({
+				id,
+				toolCallId,
+				callAt: 6,
+				resultAt: 6,
+				toolName: "read_file",
+				args: { path: `/home/coder/${toolCallId}.ts` },
+				result: { content: toolCallId },
+			});
+		const first = read("one", 30);
+		const second = read("two", 32);
 		blockHeight = 134;
 		rerenderStage({
-			messages: [...messages, ...read("one", 30)],
+			messages: [...messages, ...first],
 			chatStatus: "running",
-			...buildStreamRenderState([call("two")]),
+			...buildStreamRenderState(second[0].content),
 		});
 		await flushLayout();
 		const anchoredScrollTop = viewport().scrollTop;
@@ -1556,19 +1520,18 @@ describe("ConversationTimeline working block peek in a MessageScroller", () => {
 		// The persisted read joins the one before it in a group.
 		blockHeight = 102;
 		rerenderStage({
-			messages: [...messages, ...read("one", 30), ...read("two", 32)],
+			messages: [...messages, ...first, ...second],
 			chatStatus: "running",
 		});
 
 		expect(committedScrollTops).toEqual([anchoredScrollTop]);
 	});
 
-	it("reveals a block that expands from its peek", async () => {
+	it("reveals the expanded block when the reader toggles its summary", async () => {
 		const user = userEvent.setup();
 		await renderPeekingTurn();
 
 		blockHeight = 300;
-		// The summary's hit area covers the peek.
 		await user.click(screen.getByRole("button", { name: /^Working for/ }));
 
 		expect(await visibleRowsAfterLayout()).toEqual([

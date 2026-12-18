@@ -58,7 +58,7 @@ import type {
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
 import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
-import { getPeekRows, getVisiblePeekRows } from "./WorkingBlockPeek";
+import { getPeekRows, getVisiblePeekRowCount } from "./WorkingBlockPeek";
 import {
 	getBlockSources,
 	getBlockTurnAttachments,
@@ -152,7 +152,7 @@ const ChatMessageItem = memo<{
 	showDesktopPreviews?: boolean;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
-	pendingQuestionId?: string;
+	pendingQuestionToolId?: string;
 	askUserQuestionResponseTextByToolId?: ReadonlyMap<string, string>;
 	prevUserMessageKey?: string;
 	nextUserMessageKey?: string;
@@ -182,7 +182,7 @@ const ChatMessageItem = memo<{
 		onImplementPlan,
 		onSendAskUserQuestionResponse,
 		isChatCompleted,
-		pendingQuestionId,
+		pendingQuestionToolId,
 		askUserQuestionResponseTextByToolId,
 		prevUserMessageKey,
 		nextUserMessageKey,
@@ -308,7 +308,7 @@ const ChatMessageItem = memo<{
 									onImplementPlan={onImplementPlan}
 									onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
 									isChatCompleted={isChatCompleted}
-									pendingQuestionId={pendingQuestionId}
+									pendingQuestionToolId={pendingQuestionToolId}
 									askUserQuestionResponseTextByToolId={
 										askUserQuestionResponseTextByToolId
 									}
@@ -570,20 +570,20 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		}
 
 		const responses = new Map<string, string>();
-		let pendingQuestionId: string | undefined;
+		let pendingQuestionToolId: string | undefined;
 		for (const { message, parsed } of parsedMessages) {
 			const question = parsed.tools.findLast(
 				(tool) => tool.name === "ask_user_question",
 			);
 			if (question) {
-				pendingQuestionId = question.id;
+				pendingQuestionToolId = question.id;
 			}
-			if (pendingQuestionId && message.role === "user") {
+			if (pendingQuestionToolId && message.role === "user") {
 				const text = getChatMessageTextContent(message.content);
 				if (text !== undefined) {
-					responses.set(pendingQuestionId, text);
+					responses.set(pendingQuestionToolId, text);
 				}
-				pendingQuestionId = undefined;
+				pendingQuestionToolId = undefined;
 			}
 		}
 
@@ -600,7 +600,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 						onImplementPlan,
 						onSendAskUserQuestionResponse,
 						isChatCompleted,
-						pendingQuestionId,
+						pendingQuestionToolId,
 						askUserQuestionResponseTextByToolId:
 							responses.size > 0 ? responses : undefined,
 					}),
@@ -625,15 +625,13 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			return { ...item, itemKey, expansionKeys, expanded, peekRows };
 		});
 
-		// Removing an item or a peek row can shrink the timeline, and the
-		// scroller's resize observers wait a frame, so sync before paint. Growth
-		// never syncs: while following the end, handleResize would scroll away
-		// from a new prompt.
+		// Sync removals before paint because the resize observer waits a frame.
+		// Growth alone must not scroll past a newly sent prompt.
 		useLayoutEffect(() => {
 			const previous = committedPeekCounts.current;
 			const next = new Map<string, number>();
 			for (const { itemKey, peekRows } of items) {
-				next.set(itemKey, peekRows ? getVisiblePeekRows(peekRows) : 0);
+				next.set(itemKey, peekRows ? getVisiblePeekRowCount(peekRows) : 0);
 			}
 			committedPeekCounts.current = next;
 			for (const [key, count] of previous) {

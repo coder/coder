@@ -51,7 +51,9 @@ export const createRowKeys = () => {
 		},
 		call: (id: string) => identify("call", id),
 		file: (id: string) => identify("file", id),
-		ordinal: (kind: string) => {
+		ordinal: (
+			kind: "response" | "thinking" | "file-reference" | "inline-file",
+		) => {
 			const ordinal = ordinals.get(kind) ?? 0;
 			ordinals.set(kind, ordinal + 1);
 			return anchor ? `${kind}:${ordinal}:${anchor}` : `${kind}:${ordinal}`;

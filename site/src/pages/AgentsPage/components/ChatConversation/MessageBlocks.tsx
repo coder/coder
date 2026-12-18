@@ -66,7 +66,7 @@ type StepRowEnvironment = {
 	onImplementPlan?: () => Promise<void> | void;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
-	pendingQuestionId?: string;
+	pendingQuestionToolId?: string;
 	askUserQuestionResponseTextByToolId?: ReadonlyMap<string, string>;
 	urlTransform: UrlTransform;
 	thinkingDisplayMode: ThinkingDisplayMode;
@@ -87,7 +87,7 @@ type StepRowProps = {
 	environment: StepRowEnvironment;
 };
 
-/** Renders a reasoning, read, or tool row. */
+/** Renders a reasoning, read, or tool step in the transcript or its preview. */
 export const StepRow: React.FC<StepRowProps> = ({ row, environment }) => {
 	switch (row.type) {
 		case "thinking":
@@ -128,7 +128,9 @@ export const StepRow: React.FC<StepRowProps> = ({ row, environment }) => {
 						environment.onSendAskUserQuestionResponse
 					}
 					isChatCompleted={environment.isChatCompleted}
-					isLatestAskUserQuestion={tool.id === environment.pendingQuestionId}
+					isLatestAskUserQuestion={
+						tool.id === environment.pendingQuestionToolId
+					}
 					previousResponseText={environment.askUserQuestionResponseTextByToolId?.get(
 						tool.id,
 					)}

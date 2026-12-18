@@ -5,11 +5,14 @@ import { describe, expect, it } from "vitest";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import type { StepListEnvironment } from "./MessageBlocks";
+import { buildDisplayMessages } from "./messageHelpers";
+import { parseMessagesWithMergedTools } from "./messageParsing";
 import {
 	MockCollapsedStepsPreferences,
 	MockWorkingBlock,
+	MockWorkingMessages,
 } from "./storyFixtures";
-import type { TimelineRow } from "./timelineRows";
+import { assignTimelineRows, type TimelineRow } from "./timelineRows";
 import type { MergedTool } from "./types";
 import {
 	getPeekAdvance,
@@ -55,19 +58,24 @@ const mockStep = (id: string): PeekRow => ({
 });
 
 describe("getPeekRows", () => {
-	it("ends with Thinking while the live row shows it", () => {
+	it("distinguishes reused call IDs across persisted and live steps before Thinking", () => {
+		const entries = parseMessagesWithMergedTools(
+			MockWorkingMessages.slice(0, 3),
+		);
+		const reusedId = entries[1].parsed.tools[0].id;
 		const rows = getPeekRows(
-			mockLiveBlock,
-			mockLiveRows,
+			{ ...mockLiveBlock, slices: MockWorkingBlock.slices },
+			assignTimelineRows(buildDisplayMessages(entries), true),
 			{
-				blocks: [{ type: "tool", id: "a" }],
-				tools: [mockTool("a")],
+				blocks: [{ type: "tool", id: reusedId }],
+				tools: [mockTool(reusedId)],
 				status: { phase: "streaming", hasAccumulatedOutput: true },
 			},
 			() => mockEnvironment,
 		);
 
-		expect(rows?.map((row) => row.type)).toEqual(["step", "thinking"]);
+		expect(rows?.map((row) => row.type)).toEqual(["step", "step", "thinking"]);
+		expect(rows?.[0].key).not.toBe(rows?.[1].key);
 	});
 
 	it("leaves out a working block with no step to show", () => {

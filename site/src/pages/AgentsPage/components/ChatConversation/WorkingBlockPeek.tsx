@@ -80,9 +80,8 @@ export const getPeekRows = (
 			content.tools,
 			{ pieceRange, hideAttachments: false },
 		);
-		const liveStatus =
-			timelineRow.type === "live" && endsRow ? live.status : undefined;
-		const isStreaming = liveStatus?.phase === "streaming";
+		const endsLiveRow = timelineRow.type === "live" && endsRow;
+		const isStreaming = endsLiveRow && live.status.phase === "streaming";
 		const environment = environmentOf(timelineRow);
 		for (const row of prepareBlockRows(blocks, tools, { isStreaming }, keys)) {
 			if (isStepRow(row)) {
@@ -96,9 +95,9 @@ export const getPeekRows = (
 			}
 		}
 		if (
+			endsLiveRow &&
 			index === block.slices.length - 1 &&
-			liveStatus !== undefined &&
-			shouldShowGenericThinking({ liveStatus, blocks, tools })
+			shouldShowGenericThinking({ liveStatus: live.status, blocks, tools })
 		) {
 			peekRows.push({ type: "thinking", key: THINKING_KEY });
 		}
@@ -107,17 +106,14 @@ export const getPeekRows = (
 };
 
 /** How many of a block's rows its peek shows, which sets the peek's height. */
-export const getVisiblePeekRows = (rows: readonly PeekRow[]) =>
+export const getVisiblePeekRowCount = (rows: readonly PeekRow[]) =>
 	Math.min(rows.length, VISIBLE_ROWS);
 
 const firstShown = (count: number) => Math.max(0, count - VISIBLE_ROWS);
 
 /**
- * How many slots the peek's rows moved up between two renders, negative when
- * they moved down, or undefined when no row stays. It follows the survivor,
- * the newest step in the next rows that the previous rows hold. The
- * survivor's move is limited to between zero and the rows that the net change
- * after it pushed out of the top, so changes above it snap.
+ * Slots to slide up, negative for down, or undefined if no step survives.
+ * The newest surviving step anchors the slide so changes above it snap.
  */
 export const getPeekAdvance = (
 	previous: readonly string[],
@@ -171,12 +167,9 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 		) {
 			return;
 		}
-		// A slide never starts with more than one empty slot. An arrival can
-		// use the rows rendered above the window, but a departure starts with
-		// the departed rows' slots empty, so the distance on screen stays
-		// within -1 and VISIBLE_ROWS and the rest snaps. The easing is on the
-		// timing and the keyframes are linear, so the progress gives the
-		// distance left.
+		// With linear keyframes, eased progress gives the distance left in an
+		// interrupted slide. Limit travel to the mounted rows above or one
+		// empty slot below.
 		const progress =
 			animation.current?.effect?.getComputedTiming().progress ?? 1;
 		from.current = clamp(
@@ -193,11 +186,11 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 			{ duration: 300, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
 		);
 	}, [rowKeys]);
-	const visibleRows = getVisiblePeekRows(rows);
+	const visibleRowCount = getVisiblePeekRowCount(rows);
 	// Keep one extra window mounted for rows sliding out above the peek.
 	const mountedRows = rows.slice(-2 * VISIBLE_ROWS);
-	const hiddenRows = mountedRows.length - visibleRows;
-	const height = spacing(SUMMARY_GAP + visibleRows * ROW_PITCH - ROW_GAP);
+	const hiddenRowCount = mountedRows.length - visibleRowCount;
+	const height = spacing(SUMMARY_GAP + visibleRowCount * ROW_PITCH - ROW_GAP);
 	return (
 		// The box takes its height at once, which the timeline lays out; the
 		// clip inside eases to it, revealing a new row top-down.
@@ -209,9 +202,7 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 				className={cn(
 					"relative overflow-hidden transition-[height]",
 					MOTION,
-					// Rows fade in the unit of margin around their icon as they
-					// slide past the edges. The two newest rows, 13 units from the
-					// bottom, keep full contrast, so the top fade covers a third.
+					// Keep the two newest rows at full contrast between edge fades.
 					"mask-[linear-gradient(to_top,transparent,black_var(--spacing),black_calc(var(--spacing)*13),transparent)]",
 				)}
 				style={{ height }}
@@ -225,12 +216,12 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 							ref={list}
 							aria-label="Newest steps"
 							className="m-0 flex list-none flex-col gap-2 p-0 pl-4 transition-none will-change-transform"
-							style={{ marginTop: spacing(-hiddenRows * ROW_PITCH) }}
+							style={{ marginTop: spacing(-hiddenRowCount * ROW_PITCH) }}
 						>
 							{mountedRows.map((row, index) => (
 								<li
 									key={row.key}
-									aria-hidden={index < hiddenRows || undefined}
+									aria-hidden={index < hiddenRowCount || undefined}
 									className="h-6"
 								>
 									{row.type === "step" ? (
