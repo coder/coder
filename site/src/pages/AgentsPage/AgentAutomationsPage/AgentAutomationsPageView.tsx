@@ -181,8 +181,9 @@ export const AgentAutomationsPageView: React.FC<
 	return (
 		<div className="flex flex-col gap-8">
 			<SectionHeader
-				level="title"
-				label="Automations"
+				label={
+					<span className="block text-2xl font-semibold">Automations</span>
+				}
 				description="Manage automations for your agents."
 				badge={<Badge variant="purple">Experimental</Badge>}
 				action={

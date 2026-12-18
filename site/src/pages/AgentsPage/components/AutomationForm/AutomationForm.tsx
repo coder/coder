@@ -376,7 +376,7 @@ const NewChatFields: React.FC<NewChatFieldsProps> = ({
 						disabled={disabled || loadingModels}
 						placeholder={placeholder}
 						className={cn(
-							"h-10 w-full shrink-0 justify-between gap-2 rounded-md pl-3 pr-1.5",
+							"h-10 w-full shrink-0 justify-between gap-2 rounded-md px-3",
 							"border border-solid border-border bg-transparent text-sm font-medium text-content-primary",
 							"disabled:text-content-secondary not-aria-disabled:hover:bg-surface-secondary [&>svg]:size-icon-sm!",
 						)}

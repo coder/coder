@@ -71,7 +71,7 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 						<ComboboxButton
 							{...control}
 							type="button"
-							className="w-full min-w-0 disabled:text-content-secondary"
+							className="w-full min-w-0 pr-3 disabled:text-content-secondary [&>svg]:size-icon-sm [&>svg]:p-0"
 							disabled={disabled || (loading && options.length === 0)}
 							selectedOption={options.find((option) => option.value === value)}
 							placeholder={triggerPlaceholder}
