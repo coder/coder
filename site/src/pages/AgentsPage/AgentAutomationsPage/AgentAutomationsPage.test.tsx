@@ -44,6 +44,7 @@ import {
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import themes, { DEFAULT_THEME } from "#/theme";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import AgentAutomationsPage from "./AgentAutomationsPage";
 
 vi.mock("#/hooks/useAuthenticated", () => ({
@@ -406,6 +407,36 @@ it("retries only the failed organization while keeping the filter and usable row
 	await user.click(screen.getByRole("button", { name: /More actions for/ }));
 	await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
 	await user.click(await screen.findByRole("button", { name: "Cancel" }));
+});
+
+it("opens the correct organization’s editor from a mobile card title", async () => {
+	const user = userEvent.setup();
+	const matchMedia = window.matchMedia.bind(window);
+	vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+		query === mobileViewportMediaQuery
+			? { ...matchMedia(query), matches: true }
+			: matchMedia(query),
+	);
+	server.use(
+		http.get(endpoint, ({ params }) =>
+			HttpResponse.json(
+				params.organizationId === MockOrganization2.id
+					? [MockSecondOrganizationAutomation]
+					: [MockChatAutomation],
+			),
+		),
+	);
+	const { router } = renderPage();
+	await user.click(
+		await screen.findByRole("link", {
+			name: MockSecondOrganizationAutomation.name,
+		}),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`/agents/automations/${MockOrganization2.id}/${MockSecondOrganizationAutomation.id}/edit`,
+		),
+	);
 });
 
 it("navigates to the target chat, editor, and creation page", async () => {

@@ -11,8 +11,10 @@ import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery"
 import { parseFilterTokens } from "#/components/Filter/filterQuery";
 import { listedOrganizations } from "#/components/Filter/organizationOptions";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useTime } from "#/hooks/useTime";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { pageTitle } from "#/utils/page";
 import { AgentPageHeader } from "../components/AgentPageHeader";
 import { DeleteAutomationDialog } from "../components/DeleteAutomationDialog";
@@ -67,6 +69,7 @@ const AgentAutomationsPage: React.FC = () => {
 
 const AgentAutomationsPageContent: React.FC = () => {
 	const { organizations } = useDashboard();
+	const isMobile = useMediaQuery(mobileViewportMediaQuery);
 	const now = useTime(
 		() => Math.floor(Date.now() / FIFTEEN_MINUTES) * FIFTEEN_MINUTES,
 		{ interval: 60_000 },
@@ -116,16 +119,20 @@ const AgentAutomationsPageContent: React.FC = () => {
 	});
 
 	return (
-		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
+		<ScrollArea
+			className="min-h-0 flex-1 max-sm:mt-2"
+			viewportClassName="[&>div]:relative [&>div]:block!"
+		>
 			<title>{pageTitle("Automations", "Agents")}</title>
 			<AgentPageHeader
+				floating={isMobile}
 				mobileBack={{
 					to: { pathname: "/agents", search: agentsBackSearch(searchParams) },
 					label: "Back",
 					alignWithChatTopBar: true,
 				}}
 			/>
-			<div className="p-4 pt-8">
+			<div className="sm:p-4 sm:pt-8">
 				<section
 					ref={focusFallbackRef}
 					tabIndex={-1}
