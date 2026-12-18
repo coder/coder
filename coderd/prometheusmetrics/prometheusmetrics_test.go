@@ -1022,6 +1022,57 @@ func TestAgentStatsSessionCounts(t *testing.T) {
 	}
 }
 
+// Agents sharing a name collapse onto one series when aggregating by agent
+// name, so each count gauge must report the total across those agents.
+func TestAgentStatsAggregatedCounts(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	store := &sessionStatsStore{responses: make(chan sessionStatsResponse)}
+	registry := prometheus.NewRegistry()
+	// template_name is accepted but dropped, leaving agent_name.
+	closeFn, err := prometheusmetrics.AgentStats(ctx, slogtest.Make(t, nil), registry, store,
+		time.Now().Add(-time.Minute), time.Millisecond,
+		[]string{agentmetrics.LabelAgentName, agentmetrics.LabelTemplateName}, false)
+	require.NoError(t, err)
+	t.Cleanup(closeFn)
+
+	select {
+	case store.responses <- sessionStatsResponse{rows: []database.GetWorkspaceAgentStatsAndLabelsRow{
+		{
+			Username: "alice", WorkspaceName: "ws-a", AgentName: "main",
+			ConnectionCount: 2,
+			SessionCounts:   json.RawMessage(`{"vscode":1,"intellij":2,"reconnecting_pty":3,"ssh":4}`),
+		},
+		{
+			Username: "bob", WorkspaceName: "ws-b", AgentName: "main",
+			ConnectionCount: 5,
+			SessionCounts:   json.RawMessage(`{"cursor":10,"goland":20,"reconnecting_pty":30,"zed":40}`),
+		},
+	}}:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	// AgentStats records the execution sample after committing the gauges.
+	require.Eventually(t, func() bool {
+		executions := promhelp.MetricValue(t, registry,
+			"coderd_prometheusmetrics_agentstats_execution_seconds", prometheus.Labels{})
+		return executions.GetHistogram().GetSampleCount() >= 1
+	}, testutil.WaitShort, testutil.IntervalFast)
+
+	expected := map[string]int{
+		"coderd_agentstats_connection_count":               7,
+		"coderd_agentstats_session_count_vscode":           11,
+		"coderd_agentstats_session_count_jetbrains":        22,
+		"coderd_agentstats_session_count_reconnecting_pty": 33,
+		"coderd_agentstats_session_count_ssh":              44,
+	}
+	labels := prometheus.Labels{agentmetrics.LabelAgentName: "main"}
+	for name, want := range expected {
+		assert.Equal(t, want, promhelp.GaugeValue(t, registry, name, labels), name)
+	}
+}
+
 func TestExperimentsMetric(t *testing.T) {
 	t.Parallel()
 

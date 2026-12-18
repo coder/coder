@@ -678,6 +678,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 
 				prebuildWsCtx, prebuildWsCancel := cleanupStrategy.toContext(ctx)
 				defer prebuildWsCancel()
+				prebuildWsHarness.SetProgressWriter(inv.Stderr)
 				if err := prebuildWsHarness.Run(prebuildWsCtx); err != nil {
 					return xerrors.Errorf("run test harness to delete prebuild workspaces (harness failure, not a test failure): %w", err)
 				}
@@ -712,6 +713,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 
 				prebuildTplCtx, prebuildTplCancel := cleanupStrategy.toContext(ctx)
 				defer prebuildTplCancel()
+				prebuildTplHarness.SetProgressWriter(inv.Stderr)
 				if err := prebuildTplHarness.Run(prebuildTplCtx); err != nil {
 					return xerrors.Errorf("run test harness to delete prebuilds templates (harness failure, not a test failure): %w", err)
 				}
@@ -744,6 +746,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 
 				ctx, cancel := cleanupStrategy.toContext(ctx)
 				defer cancel()
+				harness.SetProgressWriter(inv.Stderr)
 				err := harness.Run(ctx)
 				if err != nil {
 					return xerrors.Errorf("run test harness to delete workspaces (harness failure, not a test failure): %w", err)
@@ -780,6 +783,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 
 				ctx, cancel := cleanupStrategy.toContext(ctx)
 				defer cancel()
+				harness.SetProgressWriter(inv.Stderr)
 				err := harness.Run(ctx)
 				if err != nil {
 					return xerrors.Errorf("run test harness to delete users (harness failure, not a test failure): %w", err)
