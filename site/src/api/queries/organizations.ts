@@ -294,11 +294,14 @@ export const provisionerJobs = (
 	};
 };
 
-export const permittedOrganizationsKey = (check: AuthorizationCheck) => [
-	"organizations",
-	"permitted",
-	check,
-];
+/** Scope permission results to the supplied organizations, if any. */
+export const permittedOrganizationsKey = (
+	check: AuthorizationCheck,
+	organizations?: readonly Organization[],
+) => {
+	const key = ["organizations", "permitted", check];
+	return organizations ? [...key, organizations.map((org) => org.id)] : key;
+};
 
 /**
  * Fetch organizations the current user is permitted to use for a given
@@ -311,13 +314,7 @@ export const permittedOrganizations = (
 	organizations?: readonly Organization[],
 ) => {
 	return {
-		queryKey:
-			organizations === undefined
-				? permittedOrganizationsKey(check)
-				: [
-						...permittedOrganizationsKey(check),
-						organizations.map((org) => org.id),
-					],
+		queryKey: permittedOrganizationsKey(check, organizations),
 		queryFn: async (): Promise<Organization[]> => {
 			const orgs = organizations ?? (await API.getOrganizations());
 			const checks = Object.fromEntries(

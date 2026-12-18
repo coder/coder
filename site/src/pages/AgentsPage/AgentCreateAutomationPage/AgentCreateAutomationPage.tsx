@@ -1,22 +1,29 @@
+import cronParser from "cron-parser";
 import { useFormik } from "formik";
-import { useRef, useState } from "react";
-import { useMutation, useQueryClient } from "react-query";
-import { Navigate } from "react-router";
+import { useState } from "react";
 import {
-	type ApiErrorResponse,
-	isApiError,
-	mapApiErrorToFieldErrors,
-} from "#/api/errors";
+	keepPreviousData,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
+import { Navigate } from "react-router";
+import * as Yup from "yup";
+import { isApiError, mapApiErrorToFieldErrors } from "#/api/errors";
 import { createChatAutomation } from "#/api/queries/chatAutomations";
+import { permittedOrganizations } from "#/api/queries/organizations";
 import type {
-	ChatAutomation,
 	CreateChatAutomationRequest,
+	Organization,
 } from "#/api/typesGenerated";
+import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import { RetryButton } from "#/components/RetryButton/RetryButton";
+import { Spinner } from "#/components/Spinner/Spinner";
 import {
 	getDefaultOrganizationId,
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
-import { countCharacters } from "#/utils/formUtils";
+import { maxCharacters } from "#/utils/formUtils";
 import { timeZones } from "#/utils/timeZones";
 import type { AutomationFormValues } from "../components/AutomationForm/AutomationForm";
 import {
@@ -26,46 +33,53 @@ import {
 import { useAutomationResources } from "../components/AutomationForm/useAutomationResources";
 import { buildAgentAutomationEditPath } from "../utils/navigation";
 
-const validateAutomationText = (values: AutomationFormValues) => {
-	const errors: Partial<Record<keyof AutomationFormValues, string>> = {};
-	const name = values.name.trim();
-	if (!name) {
-		errors.name = "Enter a name.";
-	} else if (countCharacters(name) > 128) {
-		errors.name = "Use 128 characters or fewer.";
-	} else if (name.includes("\0")) {
-		errors.name = "The name cannot contain null characters.";
-	}
-	if (!values.prompt.trim()) {
-		errors.prompt = "Enter a prompt.";
-	} else if (new TextEncoder().encode(values.prompt).length > 131_072) {
-		errors.prompt = "Use a prompt of 131,072 bytes or fewer.";
-	} else if (values.prompt.includes("\0")) {
-		errors.prompt = "The prompt cannot contain null characters.";
-	}
-	return errors;
-};
-
-const validate = (values: AutomationFormValues) => {
-	const errors = validateAutomationText(values);
-	if (!values.organization_id) {
-		errors.organization_id = "Select an organization.";
-	}
-	if (values.target_mode === "new_chat") {
-		if (!values.new_chat_model_config_id) {
-			errors.new_chat_model_config_id = "Select a model.";
-		}
-	} else if (!values.target_chat_id) {
-		errors.target_chat_id = "Select a chat.";
-	}
-	if (values.schedule_cron.trim().split(/\s+/).length !== 5) {
-		errors.schedule_cron = "Enter a five-field cron expression.";
-	}
-	if (!timeZones.includes(values.schedule_time_zone)) {
-		errors.schedule_time_zone = "Select a time zone.";
-	}
-	return errors;
-};
+const validationSchema = Yup.object({
+	organization_id: Yup.string().required("Select an organization."),
+	name: maxCharacters("Name", 128)
+		.required("Enter a name.")
+		.test(
+			"no-null",
+			"The name cannot contain null characters.",
+			(value) => !value?.includes("\0"),
+		),
+	prompt: Yup.string()
+		.required("Enter a prompt.")
+		.test("nonblank", "Enter a prompt.", (value) => Boolean(value?.trim()))
+		.test(
+			"bytes",
+			"Use a prompt of 131,072 bytes or fewer.",
+			(value) => new TextEncoder().encode(value).length <= 131_072,
+		)
+		.test(
+			"no-null",
+			"The prompt cannot contain null characters.",
+			(value) => !value?.includes("\0"),
+		),
+	schedule_cron: Yup.string()
+		.trim()
+		.required("Enter a five-field cron expression.")
+		.test("cron", "Enter a valid five-field cron expression.", (value) => {
+			if (value?.split(/\s+/).length !== 5) return false;
+			// The server checks the minimum interval between scheduled runs.
+			try {
+				cronParser.parseExpression(value);
+				return true;
+			} catch {
+				return false;
+			}
+		}),
+	schedule_time_zone: Yup.string()
+		.required("Select a time zone.")
+		.oneOf(timeZones, "Select a time zone."),
+	new_chat_model_config_id: Yup.string().when("target_mode", {
+		is: "new_chat",
+		then: (schema) => schema.required("Select a model."),
+	}),
+	target_chat_id: Yup.string().when("target_mode", {
+		is: "existing_chat",
+		then: (schema) => schema.required("Select a chat."),
+	}),
+});
 
 const validateResources = (
 	values: AutomationFormValues,
@@ -109,15 +123,73 @@ const validateResources = (
 const AgentCreateAutomationPage: React.FC = () => {
 	const { organizations, experiments } = useDashboard();
 	const enabled = experiments.includes("chat-automations");
-	const createMutation = useMutation(createChatAutomation(useQueryClient()));
-	const submissionInFlight = useRef(false);
-	const [submitError, setSubmitError] = useState<ApiErrorResponse>();
-	const [created, setCreated] = useState<ChatAutomation>();
+	const permitted = useQuery({
+		...permittedOrganizations(
+			{
+				object: { resource_type: "chat_automation", owner_id: "me" },
+				action: "create",
+			},
+			organizations,
+		),
+		enabled: enabled && organizations.length > 0,
+		placeholderData: keepPreviousData,
+	});
+	// Keep the draft mounted if a new set of dashboard organizations needs authorization.
+	const [initialOrganizationId, setInitialOrganizationId] = useState<string>();
+	if (!initialOrganizationId && permitted.data?.length) {
+		setInitialOrganizationId(
+			getDefaultOrganizationId(permitted.data) ?? permitted.data[0].id,
+		);
+	}
+	if (!enabled) return <Navigate to="/agents" replace />;
+	return (
+		<AutomationPageLayout title="Create automation">
+			{permitted.isLoading && (
+				<div role="status" className="flex items-center gap-2">
+					<Spinner loading />
+					Loading organizations…
+				</div>
+			)}
+			{permitted.error && (
+				<ErrorAlert
+					error={permitted.error}
+					actions={
+						<RetryButton
+							isRetrying={permitted.isFetching}
+							onRetry={() => void permitted.refetch()}
+						/>
+					}
+				/>
+			)}
+			{(initialOrganizationId ||
+				permitted.data ||
+				organizations.length === 0) && (
+				<CreateAutomationForm
+					key={initialOrganizationId}
+					initialOrganizationId={initialOrganizationId ?? ""}
+					organizations={permitted.data ?? []}
+					permissionsReady={permitted.isSuccess && !permitted.isPlaceholderData}
+				/>
+			)}
+		</AutomationPageLayout>
+	);
+};
 
+type CreateAutomationFormProps = {
+	initialOrganizationId: string;
+	organizations: readonly Organization[];
+	permissionsReady: boolean;
+};
+
+const CreateAutomationForm: React.FC<CreateAutomationFormProps> = ({
+	initialOrganizationId,
+	organizations,
+	permissionsReady,
+}) => {
+	const createMutation = useMutation(createChatAutomation(useQueryClient()));
 	const form = useFormik<AutomationFormValues>({
 		initialValues: {
-			organization_id:
-				getDefaultOrganizationId(organizations) ?? organizations[0]?.id ?? "",
+			organization_id: initialOrganizationId,
 			name: "",
 			prompt: "",
 			target_mode: "new_chat",
@@ -128,19 +200,11 @@ const AgentCreateAutomationPage: React.FC = () => {
 			project_id: "",
 		},
 		validateOnMount: true,
-		validate,
-		onSubmit: (values, helpers) => {
-			if (submissionInFlight.current) {
-				return;
-			}
-			const errors = validateResources(
-				values,
-				resources,
-				enabled && Boolean(organization),
-			);
+		validationSchema,
+		onSubmit: async (values, helpers) => {
+			const errors = validateResources(values, resources, canCreate);
 			if (Object.keys(errors).length > 0) {
 				helpers.setErrors(errors);
-				helpers.setSubmitting(false);
 				return;
 			}
 
@@ -159,71 +223,54 @@ const AgentCreateAutomationPage: React.FC = () => {
 							target_chat_id: values.target_chat_id,
 						}),
 			};
-			submissionInFlight.current = true;
-			setSubmitError(undefined);
-			createMutation.mutate(
-				{ organizationId: values.organization_id, req },
-				{
-					onSuccess: (response) => {
-						setCreated(response);
-						helpers.resetForm();
-					},
-					onError: (error) => {
-						if (isApiError(error)) {
-							helpers.setErrors(mapApiErrorToFieldErrors(error.response.data));
-							setSubmitError({
-								message: error.response.data.message,
-								detail: error.response.data.detail,
-							});
-						} else {
-							setSubmitError({
-								message: "Could not confirm automation creation.",
-								detail:
-									"Check the automations list before retrying. The request may have succeeded.",
-							});
-						}
-					},
-					onSettled: () => {
-						submissionInFlight.current = false;
-						helpers.setSubmitting(false);
-						createMutation.reset();
-					},
-				},
-			);
+			try {
+				await createMutation.mutateAsync({
+					organizationId: values.organization_id,
+					req,
+				});
+			} catch (error) {
+				if (isApiError(error)) {
+					helpers.setErrors(mapApiErrorToFieldErrors(error.response.data));
+				}
+			}
 		},
 	});
-	const organization = organizations.find(
-		(item) => item.id === form.values.organization_id,
-	);
+	const canCreate =
+		permissionsReady &&
+		organizations.some((org) => org.id === form.values.organization_id);
 	const resources = useAutomationResources(
 		form.values,
-		enabled && Boolean(organization) && !created,
+		canCreate && !createMutation.isSuccess,
 	);
-	const isPending = createMutation.isPending || form.isSubmitting;
-
-	if (!enabled) {
-		return <Navigate to="/agents" replace />;
-	}
-
-	if (created) {
-		return <Navigate to={buildAgentAutomationEditPath(created)} replace />;
-	}
-	return (
-		<AutomationPageLayout title="Create automation">
-			<AutomationSetupSection
-				isDirty={form.dirty}
-				canSubmit={
-					Object.keys(
-						validateResources(form.values, resources, Boolean(organization)),
-					).length === 0
-				}
-				form={form}
-				organizations={organizations}
-				resources={resources}
-				isPending={isPending}
-				submitError={submitError}
+	if (createMutation.isSuccess) {
+		return (
+			<Navigate
+				to={buildAgentAutomationEditPath(createMutation.data)}
+				replace
 			/>
-		</AutomationPageLayout>
+		);
+	}
+	const { error } = createMutation;
+	const submitError =
+		isApiError(error) && error.response.status < 500
+			? error.response.data
+			: error && {
+					message: "Could not confirm automation creation.",
+					detail:
+						"Check the automations list before retrying. The request may have succeeded.",
+				};
+	return (
+		<AutomationSetupSection
+			canSubmit={
+				Object.keys(validateResources(form.values, resources, canCreate))
+					.length === 0
+			}
+			form={form}
+			organizations={organizations}
+			resources={resources}
+			isPending={createMutation.isPending || form.isSubmitting}
+			submitError={submitError}
+		/>
 	);
 };
 

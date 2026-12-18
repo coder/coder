@@ -1,5 +1,6 @@
 import { mutationOptions, type QueryClient, queryOptions } from "react-query";
 import { API } from "#/api/api";
+import { getErrorStatus } from "#/api/errors";
 import type {
 	AuthorizationRequest,
 	ChatAutomation,
@@ -83,11 +84,18 @@ export const updateChatAutomation = (
 					current?.map((item) => (item.id === id ? automation : item)),
 			);
 		},
-		onSettled: () =>
-			queryClient.invalidateQueries({
-				queryKey: chatAutomationsKey(organizationId),
-				exact: true,
-			}),
+		onSettled: (_data, error) =>
+			Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: chatAutomationsKey(organizationId),
+					exact: true,
+				}),
+				error &&
+					queryClient.invalidateQueries({
+						queryKey: chatAutomationKey(organizationId, id),
+						exact: true,
+					}),
+			]),
 	});
 
 /** Runs a schedule once without retrying a potentially accepted prompt. */
@@ -131,11 +139,9 @@ export const chatAutomation = (organizationId: string, id: string) =>
 			API.experimental.getChatAutomation(organizationId, id, signal),
 	});
 
-/** A timed-out POST may have succeeded, so retrying could create duplicates. */
+/** Creates a schedule without invalidating other open editors. */
 export const createChatAutomation = (queryClient: QueryClient) =>
 	mutationOptions({
-		gcTime: 0,
-		retry: false,
 		mutationFn: ({
 			organizationId,
 			req,
@@ -158,17 +164,19 @@ export const deleteChatAutomation = (queryClient: QueryClient) =>
 				automation.organization_id,
 				automation.id,
 			),
-		onSettled: (_data, _error, automation) =>
-			Promise.all([
-				queryClient.invalidateQueries({
-					queryKey: chatAutomationsKey(automation.organization_id),
-					exact: true,
-				}),
-				queryClient.invalidateQueries({
-					queryKey: chatAutomationKey(
-						automation.organization_id,
-						automation.id,
-					),
-				}),
-			]),
+		onSettled: (_data, error, { organization_id, id }) => {
+			const detail = {
+				queryKey: chatAutomationKey(organization_id, id),
+				exact: true,
+			};
+			if (!error || getErrorStatus(error) === 404) {
+				queryClient.removeQueries(detail);
+			} else {
+				void queryClient.invalidateQueries(detail);
+			}
+			return queryClient.invalidateQueries({
+				queryKey: chatAutomationsKey(organization_id),
+				exact: true,
+			});
+		},
 	});

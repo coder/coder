@@ -1,18 +1,21 @@
 import { useFormik } from "formik";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { Navigate, useParams } from "react-router";
 import {
 	chatAutomation,
+	chatAutomationPermissions,
 	updateChatAutomation,
 } from "#/api/queries/chatAutomations";
-import type { ChatAutomation } from "#/api/typesGenerated";
+import type {
+	ChatAutomation,
+	UpdateChatAutomationRequest,
+} from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Switch } from "#/components/Switch/Switch";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
-import type { AutomationFormValues } from "./components/AutomationForm/AutomationForm";
 import {
 	AutomationPageLayout,
 	AutomationSetupSection,
@@ -88,9 +91,10 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 	useEffect(() => {
 		headingRef.current?.focus();
 	}, []);
-	const [draftEnabled, setDraftEnabled] = useState<boolean>();
-	const enabled = draftEnabled ?? automation.enabled;
-	const dirty = enabled !== automation.enabled;
+	const permissions = useQuery(chatAutomationPermissions([automation]));
+	const canUpdate =
+		permissions.isSuccess &&
+		Boolean(permissions.data[`${automation.id}:update`]);
 	const { organizations } = useDashboard();
 	const update = useMutation(
 		updateChatAutomation(
@@ -99,64 +103,77 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 			automation.id,
 		),
 	);
-	const form = useFormik<AutomationFormValues>({
-		initialValues: {
-			organization_id: automation.organization_id,
-			name: automation.name,
-			prompt: automation.prompt,
-			target_mode: automation.target_mode,
-			schedule_cron: automation.schedule_cron ?? "",
-			schedule_time_zone: automation.schedule_time_zone ?? "",
-			target_chat_id: automation.target_chat_id ?? "",
-			new_chat_model_config_id: automation.new_chat_model_config_id ?? "",
-			project_id: automation.project_id ?? "",
-		},
+	const form = useFormik<UpdateChatAutomationRequest>({
+		initialValues: { enabled: automation.enabled },
 		enableReinitialize: true,
-		onSubmit: (_, helpers) => {
-			if (!dirty || queryFailed || update.isPending) {
+		onSubmit: ({ enabled }, helpers) => {
+			if (
+				!canUpdate ||
+				queryFailed ||
+				update.isPending ||
+				enabled === automation.enabled
+			) {
 				helpers.setSubmitting(false);
 				return;
 			}
 			update.mutate(enabled, {
-				onSuccess: () => setDraftEnabled(undefined),
+				onSuccess: (saved) =>
+					helpers.resetForm({ values: { enabled: saved.enabled } }),
 				onSettled: () => helpers.setSubmitting(false),
 			});
 		},
 	});
 	const resources = useAutomationResources(
-		form.values,
+		automation,
 		automation.target_mode === "new_chat",
 	);
 	const isPending = update.isPending || form.isSubmitting;
 	return (
-		<AutomationSetupSection
-			automation={automation}
-			headingRef={headingRef}
-			action={
-				<label
-					htmlFor={switchId}
-					className="ml-auto flex shrink-0 items-center gap-2 self-center text-sm font-medium"
-				>
-					<Switch
-						id={switchId}
-						checked={enabled}
-						disabled={isPending || queryFailed}
-						onCheckedChange={(value) => {
-							update.reset();
-							setDraftEnabled(value === automation.enabled ? undefined : value);
-						}}
-					/>
-					Enable
-				</label>
-			}
-			isDirty={dirty}
-			canSubmit={dirty && !queryFailed}
-			form={form}
-			organizations={organizations}
-			resources={resources}
-			isPending={isPending}
-			submitError={update.error}
-		/>
+		<>
+			{permissions.error && (
+				<ErrorAlert
+					error={permissions.error}
+					actions={
+						<RetryButton
+							isRetrying={permissions.isFetching}
+							onRetry={() => void permissions.refetch()}
+						/>
+					}
+				/>
+			)}
+			{permissions.isSuccess && !canUpdate && (
+				<p className="m-0 text-sm text-content-secondary">
+					You do not have permission to update this automation.
+				</p>
+			)}
+			<AutomationSetupSection
+				automation={automation}
+				headingRef={headingRef}
+				action={
+					<label
+						htmlFor={switchId}
+						className="ml-auto flex shrink-0 items-center gap-2 self-center text-sm font-medium"
+					>
+						<Switch
+							id={switchId}
+							checked={form.values.enabled}
+							disabled={isPending || queryFailed || !canUpdate}
+							onCheckedChange={(value) => {
+								update.reset();
+								void form.setFieldValue("enabled", value);
+							}}
+						/>
+						Enable
+					</label>
+				}
+				canSubmit={form.dirty && canUpdate && !queryFailed}
+				form={form}
+				organizations={organizations}
+				resources={resources}
+				isPending={isPending}
+				submitError={update.error}
+			/>
+		</>
 	);
 };
 

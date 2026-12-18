@@ -28,7 +28,7 @@ import {
 	chatStoreKey,
 	organizationChatModelsKey,
 } from "#/api/queries/chats";
-import { permittedOrganizations } from "#/api/queries/organizations";
+import { permittedOrganizationsKey } from "#/api/queries/organizations";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
@@ -58,6 +58,7 @@ import {
 	MockUserPreferenceSettings,
 	mockApiError,
 } from "#/testHelpers/entities";
+import { pixelWithPhone } from "#/testHelpers/pixel";
 import {
 	withAuthProvider,
 	withDashboardProvider,
@@ -306,23 +307,6 @@ const meta: Meta<typeof AgentsPageLayout> = {
 			MockChatAutomation,
 			MockNewChatAutomation,
 		]);
-		spyOn(API.experimental, "getChatAutomation").mockImplementation(
-			async (organizationId, id) => {
-				const automation = [
-					MockChatAutomation,
-					MockNewChatAutomation,
-					MockEventChatAutomation,
-				].find(
-					(automation) =>
-						automation.organization_id === organizationId &&
-						automation.id === id,
-				);
-				if (!automation) {
-					throw mockApiError({ message: "Automation not found." });
-				}
-				return automation;
-			},
-		);
 		spyOn(
 			API.experimental,
 			"getUserChatPersonalModelOverrides",
@@ -481,10 +465,22 @@ export const Automations: Story = {
 	},
 };
 
+const createAutomationOrganizationsKey = permittedOrganizationsKey(
+	{
+		object: { resource_type: "chat_automation", owner_id: "me" },
+		action: "create",
+	},
+	[MockDefaultOrganization],
+);
+
 export const CreateAutomationDefault: Story = {
 	parameters: {
 		experiments: ["chat-automations"],
 		queries: [
+			{
+				key: createAutomationOrganizationsKey,
+				data: [MockDefaultOrganization],
+			},
 			{
 				key: organizationChatModelsKey(MockDefaultOrganization.id),
 				data: {
@@ -504,6 +500,10 @@ export const CreateAutomationDefault: Story = {
 
 export const CreateAutomationMobile: Story = {
 	...CreateAutomationDefault,
+	parameters: {
+		...CreateAutomationDefault.parameters,
+		pixel: { matrix: pixelWithPhone },
+	},
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 };
 
@@ -521,7 +521,13 @@ export const CreateAutomationNoOrganizations: Story = {
 export const CreateAutomationResourceError: Story = {
 	parameters: {
 		experiments: ["chat-automations"],
-		queries: [{ key: chatProjectsKey, data: [MockChatProject] }],
+		queries: [
+			{
+				key: createAutomationOrganizationsKey,
+				data: [MockDefaultOrganization],
+			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+		],
 		reactRouter: reactRouterParameters({
 			location: { path: "/agents/automations/new" },
 			routing: [agentsRouting, aiSettingsRouting],
@@ -559,6 +565,10 @@ export const EditAutomation: Story = {
 				data: MockNewChatAutomation,
 			},
 			{
+				key: chatAutomationPermissionsKey([MockNewChatAutomation]),
+				data: { [`${MockNewChatAutomation.id}:update`]: true },
+			},
+			{
 				key: organizationChatModelsKey(MockNewChatAutomation.organization_id),
 				data: {
 					models: [MockDefaultChatModel],
@@ -567,6 +577,29 @@ export const EditAutomation: Story = {
 				},
 			},
 			{ key: chatProjectsKey, data: [MockChatProject] },
+		],
+	},
+};
+
+export const EditAutomationReadOnly: Story = {
+	parameters: {
+		experiments: ["chat-automations"],
+		reactRouter: reactRouterParameters({
+			location: { path: buildAgentAutomationEditPath(MockChatAutomation) },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+		queries: [
+			{
+				key: chatAutomationKey(
+					MockChatAutomation.organization_id,
+					MockChatAutomation.id,
+				),
+				data: MockChatAutomation,
+			},
+			{
+				key: chatAutomationPermissionsKey([MockChatAutomation]),
+				data: { [`${MockChatAutomation.id}:update`]: false },
+			},
 		],
 	},
 };
@@ -595,7 +628,7 @@ export const EditAutomationLoadError: Story = {
 export const EditEventAutomationMobile: Story = {
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	parameters: {
-		pixel: { matrix: { viewports: ["phone"] } },
+		pixel: { matrix: pixelWithPhone },
 		experiments: ["chat-automations"],
 		queries: [
 			{
@@ -604,6 +637,10 @@ export const EditEventAutomationMobile: Story = {
 					MockEventChatAutomation.id,
 				),
 				data: MockEventChatAutomation,
+			},
+			{
+				key: chatAutomationPermissionsKey([MockEventChatAutomation]),
+				data: { [`${MockEventChatAutomation.id}:update`]: true },
 			},
 		],
 		reactRouter: reactRouterParameters({
@@ -715,10 +752,10 @@ export const OrganizationScopedMCPServers: Story = {
 		organizations: [MockDefaultOrganization, MockOrganization2],
 		queries: [
 			{
-				key: permittedOrganizations({
+				key: permittedOrganizationsKey({
 					object: { resource_type: "chat", owner_id: "me" },
 					action: "create",
-				}).queryKey,
+				}),
 				data: [MockDefaultOrganization, MockOrganization2],
 			},
 		],

@@ -48,6 +48,7 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 	loadingMore,
 	onLoadMore,
 }) => {
+	const selectedOption = options.find((option) => option.value === value);
 	let triggerPlaceholder = placeholder;
 	if (loading && options.length === 0) {
 		triggerPlaceholder = `Loading ${label.toLowerCase()}...`;
@@ -64,7 +65,7 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 				<Combobox
 					value={value}
 					onValueChange={(next) => {
-						if (next && next !== "__none__") onChange(next);
+						if (next) onChange(next === "__none__" ? "" : next);
 					}}
 				>
 					<ComboboxTrigger asChild>
@@ -73,14 +74,15 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 							type="button"
 							className="w-full min-w-0 pr-3 disabled:text-content-secondary [&>svg]:size-icon-sm [&>svg]:p-0"
 							disabled={disabled || (loading && options.length === 0)}
-							selectedOption={options.find((option) => option.value === value)}
+							selectedOption={selectedOption}
+							aria-label={`${label}, ${selectedOption?.label ?? triggerPlaceholder}`}
 							placeholder={triggerPlaceholder}
 						/>
 					</ComboboxTrigger>
 					<ComboboxContent
 						aria-label={`${label} options`}
 						label={`Search ${label.toLowerCase()}`}
-						className="w-72 max-w-[calc(100vw-2rem)] p-0"
+						className="w-72 p-0"
 					>
 						<ComboboxInput
 							placeholder={`Search ${label.toLowerCase()}...`}
@@ -88,11 +90,7 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 						/>
 						<ComboboxList className="max-h-64 overflow-y-auto">
 							{allowNone && (
-								<ComboboxItem
-									value="__none__"
-									onSelect={() => onChange("")}
-									disabled={disabled}
-								>
+								<ComboboxItem value="__none__" disabled={disabled}>
 									{placeholder}
 								</ComboboxItem>
 							)}

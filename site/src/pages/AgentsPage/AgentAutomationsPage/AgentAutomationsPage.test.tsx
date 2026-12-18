@@ -9,7 +9,10 @@ import {
 } from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-import { chatAutomationsKey } from "#/api/queries/chatAutomations";
+import {
+	chatAutomationKey,
+	chatAutomationsKey,
+} from "#/api/queries/chatAutomations";
 import { chatListFamilyKey, chatPromptsKey } from "#/api/queries/chats";
 import type {
 	AuthorizationRequest,
@@ -175,6 +178,12 @@ it("fetches both organizations, cancels safely, then deletes in the right organi
 			queryClient.getQueryData(chatAutomationsKey(MockOrganization2.id)),
 		).toEqual([mockSecondAutomation]),
 	);
+	const detailKey = chatAutomationKey(
+		MockOrganization2.id,
+		mockSecondAutomation.id,
+	);
+	queryClient.setQueryDefaults(detailKey, { gcTime: Number.POSITIVE_INFINITY });
+	queryClient.setQueryData(detailKey, mockSecondAutomation);
 	await openDelete(user, mockSecondAutomation);
 	await user.click(screen.getByRole("button", { name: "Cancel" }));
 	expect(deleted).toEqual([]);
@@ -202,6 +211,7 @@ it("fetches both organizations, cancels safely, then deletes in the right organi
 	await waitFor(() =>
 		expect(fetched.filter((id) => id === MockOrganization2.id)).toHaveLength(2),
 	);
+	expect(queryClient.getQueryData(detailKey)).toBeUndefined();
 	expect(
 		fetched.filter((id) => id === MockDefaultOrganization.id),
 	).toHaveLength(1);

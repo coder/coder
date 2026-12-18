@@ -7,7 +7,7 @@ import type { AutomationFormValues } from "./AutomationForm";
 
 /** Restricts choices to the organization and active root chats owned by the caller. */
 export const useAutomationResources = (
-	values: AutomationFormValues,
+	values: Pick<AutomationFormValues, "organization_id" | "target_mode">,
 	enabled: boolean,
 ) => {
 	const { user } = useAuthenticated();
