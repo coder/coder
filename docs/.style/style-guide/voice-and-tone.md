@@ -40,43 +40,110 @@ Rewrite in the second person or in a neutral voice.
 
 *Enforced by `Coder.FirstPersonSingular` (planned).*
 
-## Reserve first-person plural for Coder Technologies
+## Leave out first-person plural
 
-`We`, `us`, and `our` refer to **Coder Technologies, Inc.**, the company that makes the Coder platform.
-For formal references to the company, use the full name ("Coder Technologies, Inc.").
-For informal references in body prose, use `we`, `us`, or `our`.
+Do not use `we`, `us`, `our`, or `ours` in the docs.
+The docs describe what the product does and what the reader does.
+A first-person voice adds a third party that the reader can't act on, and it's ambiguous: "we" can mean the company, the product, or the docs and the reader together.
 
-Do not use first-person plural for:
+Rewrite with the product, a release, a feature, or the reader as the subject.
+For a formal reference to the company, use its full name, "Coder Technologies, Inc."
 
-- The product itself.
-  The product is `Coder`, not "we".
-  Rewrite to put the product, a release, or a feature as the subject.
-- A combined "you and the docs" or "you and the author".
-  That construction obscures who is taking the action.
+The one exception is "Contact us" in the licensing statement for a Premium feature, as [Describe the product, not the sale](#describe-the-product-not-the-sale) describes.
 
 **Do**:
 
-> For more information about Premium licensing, [contact us](https://coder.com/contact/sales).
+> Each release includes a new agent binary.
+> You can install the agent with the workspace template.
 >
 > Coder Technologies, Inc. publishes a new agent binary in each release.
 >
-> Each release includes a new agent binary.
-> You can install the agent with the workspace template.
+> Workspace quotas require a Premium license.
+> [Contact us](https://coder.com/contact/sales) for more information.
 
 **Don't**:
 
 > We ship a new agent binary in each release.
 >
-> Coder ships new agent binaries: we release them on the first of each month.
+> Our agent binary is published with each release.
 >
 > We can install the agent by running this command on our workspace.
 
-The first **Don't** uses "we" to mean the product rather than the company.
-Rewrite with the product, release, or feature as the subject ("Each release includes ...").
-The second **Don't** uses "we" to refer to the product's release behavior.
-The third **Don't** uses "we" to mean "the docs and the reader together," which obscures who runs the command.
+The first **Don't** uses "we" to mean the product.
+The second uses "our" for the company in body prose.
+The third uses "we" to mean "the docs and the reader together," which obscures who runs the command.
 
 *Enforced by `Coder.FirstPersonPlural` (planned).*
+
+### Write recommendations without "we"
+
+State a recommendation as something the reader does: "you should do X" or "the recommendation is to do X."
+Do not write "we recommend," "we suggest," or "we advise."
+
+Use `should` only for a recommendation.
+For an obligation, use `must`, and for an expected result, use the present tense, as [Choose words that have one meaning](./word-choice.md#choose-words-that-have-one-meaning) describes.
+Back the recommendation with data where you can, as [Back recommendations with data](../content-guidelines.md#back-recommendations-with-data) describes.
+
+**Do**:
+
+> You should set an autostop schedule on every template.
+>
+> The recommendation is to run external provisioners on hosts separate from the control plane.
+
+**Don't**:
+
+> We recommend setting an autostop schedule on every template.
+>
+> We suggest running external provisioners on hosts separate from the control plane.
+
+*Enforced by `Coder.WeRecommend` (planned).
+`Coder.AmbiguousWords` flags every `should` at `suggestion` severity, including a recommendation that uses it correctly, so a writer can dismiss that notice for a recommendation.*
+
+## Describe the product, not the sale
+
+The docs describe what the product does.
+Assume the reader already chose Coder.
+Do not persuade the reader, compare plans, or praise a feature.
+
+The only licensing statement in the docs is factual gating, in this form, with the feature's name in place of X:
+
+> X requires a Premium license.
+> Contact us for more information.
+
+Link "Contact us" to the [sales contact page](https://coder.com/contact/sales).
+
+**Do**:
+
+> Workspace quotas require a Premium license.
+> [Contact us](https://coder.com/contact/sales) for more information.
+
+**Don't**:
+
+> Upgrade to Premium to unlock powerful workspace quotas that save your team money.
+>
+> Workspace quotas are one of the many reasons teams choose Coder.
+
+*Documentation-only.
+No Vale rule.*
+
+## Keep humor to a minimum
+
+Write in a warm, welcoming voice, and keep humor to a minimum.
+A joke rarely translates, it can read as flippant to a reader who is stuck, and it goes stale.
+Warmth comes from clear, direct, respectful instructions.
+
+**Do**:
+
+> Your workspace is ready.
+> Open it in the browser, or connect from your IDE.
+
+**Don't**:
+
+> Your workspace is alive!
+> Time to grab a coffee and get hacking.
+
+*Documentation-only.
+No Vale rule.*
 
 ## Active voice by default
 

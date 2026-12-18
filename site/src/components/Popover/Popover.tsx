@@ -18,6 +18,9 @@ export const PopoverTrigger = PopoverPrimitive.Trigger;
 
 export const PopoverAnchor = PopoverPrimitive.Anchor;
 
+/** Closes the current popover unless the click's default action is prevented. */
+export const PopoverClose = PopoverPrimitive.Close;
+
 export const PopoverContent: React.FC<PopoverContentProps> = ({
 	className,
 	align = "center",

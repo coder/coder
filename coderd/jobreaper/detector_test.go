@@ -15,7 +15,6 @@ import (
 	"go.uber.org/goleak"
 
 	"cdr.dev/slog/v3"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
@@ -25,6 +24,7 @@ import (
 	"github.com/coder/coder/v2/coderd/jobreaper"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -798,6 +798,6 @@ func wrapDBAuthz(db database.Store, logger slog.Logger) database.Store {
 		db,
 		rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()),
 		logger,
-		coderdtest.AccessControlStorePointer(),
+		rbactest.AccessControlStorePointer(),
 	)
 }
