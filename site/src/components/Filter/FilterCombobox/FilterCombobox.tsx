@@ -181,15 +181,14 @@ export function FilterCombobox({
 	const [highlightedCategoryKey, setHighlightedCategoryKey] = useState<
 		string | null | undefined
 	>(undefined);
-	const scopeMatchShown =
+	const matchedFlyoutKey =
 		!isCoarsePointer &&
-		scopeMatchKey !== null &&
 		(highlightedCategoryKey === scopeMatchKey ||
-			highlightedCategoryKey === undefined);
-	const shownFlyoutKey = categoriesNarrowedByText
-		? scopeMatchShown
+			highlightedCategoryKey === undefined)
 			? scopeMatchKey
-			: null
+			: null;
+	const shownFlyoutKey = categoriesNarrowedByText
+		? matchedFlyoutKey
 		: flyoutCategoryKey;
 	const mainPanelRef = useRef<HTMLDivElement>(null);
 	const categoryRows = useRef(new Map<string, HTMLDivElement>());

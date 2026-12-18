@@ -195,30 +195,6 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 		}
 	};
 
-	// Roving focus for the quick-pick radiogroup.
-	const handleQuickPickKeyDown = (
-		event: React.KeyboardEvent<HTMLDivElement>,
-	) => {
-		const isNext = event.key === "ArrowDown" || event.key === "ArrowRight";
-		const isPrevious = event.key === "ArrowUp" || event.key === "ArrowLeft";
-		if (!isNext && !isPrevious) {
-			return;
-		}
-		const radios = quickPickRefs.current;
-		const current =
-			event.target instanceof HTMLButtonElement
-				? radios.indexOf(event.target)
-				: -1;
-		if (current === -1) {
-			return;
-		}
-		// Removed presets leave trailing nulls in the ref array.
-		const count = quickPresets.length + 1;
-		const offset = isNext ? 1 : count - 1;
-		radios[(current + offset) % count]?.focus();
-		event.preventDefault();
-	};
-
 	const parsedFrom = parseClockTime(timeFields.from);
 	const parsedTo = parseClockTime(timeFields.to);
 	const fromTimeError =
@@ -270,10 +246,9 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 		}
 	};
 
-	const activePreset =
-		value.preset === undefined
-			? undefined
-			: quickPresets.find((preset) => preset.id === value.preset);
+	const activePreset = quickPresets.find(
+		(preset) => preset.id === value.preset,
+	);
 	const isPlaceholder = activePreset?.placeholder !== undefined;
 	const triggerLabel =
 		activePreset?.placeholder ??
@@ -338,7 +313,9 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 					<div
 						role="radiogroup"
 						aria-label="Quick ranges"
-						onKeyDown={handleQuickPickKeyDown}
+						onKeyDown={(event) =>
+							handleQuickPickKeyDown(event, quickPickRefs.current)
+						}
 						className={cn(
 							"flex flex-col gap-0.5 p-2 text-sm",
 							customExpanded && "border-r",
@@ -470,6 +447,28 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 			</PopoverContent>
 		</Popover>
 	);
+};
+
+const handleQuickPickKeyDown = (
+	event: React.KeyboardEvent<HTMLDivElement>,
+	buttons: readonly (HTMLButtonElement | null)[],
+) => {
+	const isNext = event.key === "ArrowDown" || event.key === "ArrowRight";
+	const isPrevious = event.key === "ArrowUp" || event.key === "ArrowLeft";
+	if (!isNext && !isPrevious) {
+		return;
+	}
+	const radios = buttons.filter((button) => button !== null);
+	const current =
+		event.target instanceof HTMLButtonElement
+			? radios.indexOf(event.target)
+			: -1;
+	if (current === -1) {
+		return;
+	}
+	const offset = isNext ? 1 : radios.length - 1;
+	radios[(current + offset) % radios.length]?.focus();
+	event.preventDefault();
 };
 
 type QuickPickButtonProps = {
