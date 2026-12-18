@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import resource
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -34,8 +35,12 @@ def measure(label, command, env):
     metrics = Path(env['CACHE_PROFILE_GRAPH']).parent / 'lookups.txt' if 'CACHE_PROFILE_GRAPH' in env else None
     if metrics and metrics.exists():
         rows = [list(map(int, line.split())) for line in metrics.read_text().splitlines()]
-        count, ns, slow, peak = max(rows)
-        summary.append(f'cacheGets={count} cumulative={ns/1e9:.2f}s over10ms={slow} peak={peak}')
+        count, ns, slow, peak, dup, write, stat, read, *groups = max(rows)
+        summary.append(f'cacheGets={count} cumulative={ns/1e9:.2f}s over10ms={slow} peak={peak} dup={dup} '
+                       f'send={write/1e9:.3f}s stat={stat/1e9:.3f}s read+hash={read/1e9:.3f}s')
+        for i, name in enumerate(('miss', '<4KiB', '4KiB-1MiB', '>=1MiB')):
+            n, duration, size = groups[3*i:3*i+3]
+            summary.append(f'{name} replies={n} wait={duration/1e9:.2f}s size={size/2**20:.1f}MiB')
         metrics.unlink()
     if label == 'driver build':
         print('::notice::' + summary.pop(), flush=True)
@@ -159,8 +164,12 @@ def probe_driver(tmp):
         raise RuntimeError('unexpected cache provider version')
     provider_code = provider_code.replace(get, '''
 var gets, elapsedNS, over10ms, pending, peak atomic.Int64
+var seenIDs sync.Map
+var duplicates, sendNS, statNS, readNS atomic.Int64
+var buckets [4]struct { n, ns, bytes atomic.Int64 }
 ''' + get + '''
     start := time.Now()
+    if _, seen := seenIDs.LoadOrStore(a, true); seen { duplicates.Add(1) }
     n := pending.Add(1)
     for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {}
     defer func() {
@@ -171,15 +180,53 @@ var gets, elapsedNS, over10ms, pending, peak atomic.Int64
         if d >= 10*time.Millisecond { over10ms.Add(1) }
     }()
 ''')
+    def insert(code, marker, extra):
+        if code.count(marker) != 1:
+            raise RuntimeError('unexpected Go cache source: ' + marker)
+        return code.replace(marker, marker + extra)
+
+    provider_code = insert(provider_code, 'resc := make(chan *cacheprog.Response, 1)', '''
+        started := time.Now()''')
+    provider_code = insert(provider_code, 'if err := c.writeToChild(req, resc); err != nil {\n\t\treturn nil, err\n\t}', '''
+        sent := time.Now()
+        if req.Command == cacheprog.CmdGet { sendNS.Add(int64(sent.Sub(started))) }''')
+    provider_code = insert(provider_code, 'case res := <-resc:', '''
+        if res != nil && req.Command == cacheprog.CmdGet {
+            i := 0
+            if !res.Miss {
+                i = 1
+                if res.Size >= 4096 { i++ }
+                if res.Size >= 1<<20 { i++ }
+            }
+            buckets[i].n.Add(1)
+            buckets[i].ns.Add(int64(time.Since(sent)))
+            buckets[i].bytes.Add(res.Size)
+        }''')
     provider_code = provider_code.replace(close, close + r'''
     if f, err := os.OpenFile(os.Getenv("PROFILE_LOOKUPS"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); err == nil {
-        fmt.Fprintf(f, "%d %d %d %d\n", gets.Load(), elapsedNS.Load(), over10ms.Load(), peak.Load())
+        row := fmt.Sprintf("%d %d %d %d %d %d %d %d", gets.Load(), elapsedNS.Load(), over10ms.Load(), peak.Load(), duplicates.Load(), sendNS.Load(), statNS.Load(), readNS.Load())
+        for i := range buckets {
+            b := &buckets[i]
+            row += fmt.Sprintf(" %d %d %d", b.n.Load(), b.ns.Load(), b.bytes.Load())
+        }
+        fmt.Fprintln(f, row)
         f.Close()
     }
 ''')
     counters = tmp / 'prog.go'
     counters.write_text(provider_code)
-    overlay.write_text(json.dumps({'Replace': {str(src): str(patched), str(provider): str(counters)}}))
+    local = provider.with_name('cache.go')
+    local_code = local.read_text()
+    for marker, counter in [('file = c.OutputFile(entry.OutputID)', 'statNS'),
+                            ('data, _ := os.ReadFile(c.OutputFile(entry.OutputID))', 'readNS')]:
+        if local_code.count(marker) != 1:
+            raise RuntimeError('unexpected cache access')
+        local_code = local_code.replace(marker, 'started := time.Now()\n defer func() { ' + counter +
+                                       '.Add(int64(time.Since(started))) }()\n' + marker)
+    files = tmp / 'cache.go'
+    files.write_text(local_code)
+    overlay.write_text(json.dumps({'Replace': {str(src): str(patched), str(provider): str(counters),
+                                               str(local): str(files)}}))
     driver = tmp / 'go-probe'
     measure('driver build', ['go', 'build', '-overlay=' + str(overlay), '-o', str(driver), 'cmd/go'], os.environ)
     return driver
@@ -189,8 +236,8 @@ def main(tmp):
     graph = tmp / 'graph.json'
     trial = os.environ['CACHE_TRIAL']
     probe = trial.startswith('probe')
-    parallel = '64' if trial.endswith('2') else '16'
-    driver = str(probe_driver(tmp)) if probe else 'go'
+    parallel = '16'
+    driver = str(Path(os.environ['RUNNER_TEMP']) / 'driver/go-probe') if probe else 'go'
     print(f'::notice::custom cache provider={bool(os.getenv("GOCACHEPROG"))}')
     reference = None
     for i, (label, go) in enumerate([('initial', driver), ('warm', driver), ('stock', 'go')]):
@@ -208,4 +255,9 @@ def main(tmp):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as directory:
-        main(Path(directory))
+        if sys.argv[1:] == ['--build']:
+            probe_driver(Path(directory)).replace(Path(os.environ['RUNNER_TEMP']) / 'go-probe')
+        elif len(sys.argv) == 1:
+            main(Path(directory))
+        else:
+            raise SystemExit('expected no arguments or --build')
