@@ -58,3 +58,35 @@ export function supportsCoderDesktop(): boolean {
 export function getOSKey(): string {
 	return isMac() ? "⌘" : "Ctrl";
 }
+
+type ShortcutEvent = Pick<
+	KeyboardEvent,
+	"key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
+>;
+
+/**
+ * Returns true for Ctrl+V, Cmd+V, or Shift+Insert.
+ */
+export function isPasteShortcut(event: ShortcutEvent): boolean {
+	const key = event.key.toLowerCase();
+	return (
+		(key === "v" && (event.ctrlKey || event.metaKey) && !event.altKey) ||
+		(key === "insert" && event.shiftKey && !event.ctrlKey && !event.metaKey)
+	);
+}
+
+/**
+ * Returns true for Cmd+C without Ctrl or Alt.
+ */
+export function isMacCopyShortcut(event: ShortcutEvent): boolean {
+	const key = event.key.toLowerCase();
+	return key === "c" && event.metaKey && !event.ctrlKey && !event.altKey;
+}
+
+/**
+ * Returns true for Cmd+X without Ctrl or Alt.
+ */
+export function isMacCutShortcut(event: ShortcutEvent): boolean {
+	const key = event.key.toLowerCase();
+	return key === "x" && event.metaKey && !event.ctrlKey && !event.altKey;
+}
