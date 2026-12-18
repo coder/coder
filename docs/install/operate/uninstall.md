@@ -5,7 +5,7 @@ icon_path: ./images/icons/trash.svg
 ---
 
 <!-- markdownlint-disable MD024 -->
-This article walks you through how to uninstall Coder.
+This article explains how to uninstall Coder.
 
 To uninstall Coder, delete the following directories.
 
