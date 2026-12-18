@@ -276,6 +276,9 @@ func TestUpdateCommandEnv(t *testing.T) {
 		"CUSTOM=from-session",
 		"USER=session-user",
 		"UserProfile=" + sessionHome,
+		// Predefined keys present in current must neither replace the predefined
+		// export nor leak into manifest expansion.
+		"CODER_AGENT_TOKEN=stale-token",
 		// Duplicate keys: expansion must agree with the exported value (first wins).
 		"DUP=first",
 		"DUP=second",

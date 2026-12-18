@@ -1568,13 +1568,19 @@ func (a *agent) createOrUpdateNetwork(manifestOK, networkOK *checkpoint) func(co
 	}
 }
 
-// updateCommandEnv updates the provided command environment with the
-// following set of environment variables:
-// - Predefined workspace environment variables
-// - Environment variables currently set (overriding predefined)
-// - Environment variables passed via the agent manifest (overriding predefined and current)
-// - User secret variables passed via the agent manifest (overriding predefined, current, and manifest env vars)
-// - Agent-level environment variables (overriding all)
+// updateCommandEnv returns current merged with the following, from lowest to
+// highest precedence:
+//   - Variables from current (first occurrence wins; keys already defined as
+//     predefined workspace variables are not replaced)
+//   - Predefined workspace environment variables (CODER_*, GIT_SSH_COMMAND, etc.)
+//   - Environment variables passed via the agent manifest ($VAR expands against
+//     current, with PATH falling back to a.envInfo, excluding predefined keys
+//     and sibling manifest entries)
+//   - User secret variables passed via the agent manifest (assigned without expansion)
+//   - Agent-level environment variables
+//
+// The agent script bin directory is prepended to PATH. On Windows, keys match
+// case-insensitively.
 func (a *agent) updateCommandEnv(current []string) (updated []string, err error) {
 	manifest := a.manifest.Load()
 	if manifest == nil {
@@ -1632,8 +1638,9 @@ func (a *agent) updateCommandEnv(current []string) (updated []string, err error)
 	for k := range envs {
 		canonical[keyOf(k)] = k
 	}
-	// sessionEnv holds the deduplicated session variables (excluding predefined
-	// workspace vars like CODER_AGENT_TOKEN) used to expand manifest values.
+	// sessionEnv holds the non-predefined session variables used to expand
+	// manifest values (excluding predefined keys such as CODER_AGENT_TOKEN even
+	// if they also appear in current).
 	sessionEnv := make(map[string]string, len(current))
 	for _, env := range current {
 		k, v, ok := strings.Cut(env, "=")
@@ -1641,12 +1648,10 @@ func (a *agent) updateCommandEnv(current []string) (updated []string, err error)
 			continue
 		}
 		norm := keyOf(k)
-		if _, exists := sessionEnv[norm]; !exists {
-			sessionEnv[norm] = v
-		}
 		if _, exists := canonical[norm]; !exists {
 			canonical[norm] = k
 			envs[k] = v
+			sessionEnv[norm] = v
 		}
 	}
 
