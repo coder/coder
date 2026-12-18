@@ -24,8 +24,10 @@ This guide provides best practices for upgrading Coder, along with troubleshooti
   Plan your maintenance window when the fewest developers are actively using their workspaces.
 - **The larger the version jump, the more migrations will run.**
   If you are upgrading across multiple minor versions, expect longer migration times.
-- **Expect large upgrades to complete in under 15&nbsp;minutes.**
-  If your upgrade takes longer than an hour, there might be an issue requiring investigation.
+- **Upgrade time depends on your deployment.**
+  Database size, hardware, and the migrations in each release all affect how long an upgrade takes.
+  Most finish in a few minutes, but a migration that rewrites a large table can take much longer.
+  To size your maintenance window, time the upgrade against a copy of your production database.
 - **Check for known issues affecting your upgrade path.**
   Some version upgrades have known issues that might require a larger maintenance window or additional steps.
   For example, upgrades from v2.26.0 to v2.27.8 might encounter issues with the `api_keys` table.
@@ -42,14 +44,13 @@ For production deployments running multiple replicas (HA), active connections fr
 ### Upgrade to a new minor version
 
 1. **Scale down before upgrading:**
-   Before running `helm upgrade`, scale your Coder deployment down to eliminate database connection contention from existing pods.
-
-   Scale to zero for a clean cutover with no active database connections when the upgrade starts.
-   Scaling to zero causes full downtime: Coder is unavailable until the upgrade completes.
-   With no old pods connected to the database, migrations can acquire locks immediately:
+   Before running `helm upgrade`, scale your Coder deployment to zero so that no old pods are connected to the database.
+   This causes full downtime until the upgrade completes, but running workspaces keep running.
+   In exchange, the migrations acquire their locks immediately and run without contention, so the upgrade finishes faster and is less likely to fail.
+   Keeping old pods running doesn't make the upgrade faster, because the migrations have to wait for the locks those pods hold.
 
    ```sh
-   kubectl scale deployment coder --replicas=0
+   kubectl scale deployment coder -n <namespace> --replicas=0
    ```
 
 1. **Perform upgrade:**
@@ -109,9 +110,8 @@ Remove the `livenessProbe` section entirely, then proceed with the upgrade.
    Temporarily remove the `livenessProbe` from your Deployment configuration to prevent Kubernetes from restarting the pod during migrations.
 
 1. **Isolate the migration:**
-   Make sure all extra replica sets are shut down.
-
-   If you have clear evidence of database locks from old pods, scale the deployment to 1 replica to prevent old pods from holding locks on the tables being upgraded.
+   If an old pod is blocking the migration, scale the deployment to zero to stop every old pod.
+   Then restart the upgrade as described in [Upgrade to a new minor version](#upgrade-to-a-new-minor-version), so a single new pod runs the migrations.
 
 1. **Clear database locks:**
    Monitor database activity.
@@ -174,8 +174,9 @@ If an upgrade gets stuck in a restart loop due to database locks:
 
 If you encounter any of the following issues, contact [Coder support](../../../support/index.md):
 
-- Locking issues that cannot be mitigated by the steps in this guide
-- Migrations taking significantly longer than expected (more than an hour) without evidence of lock contention, which might indicate database resource constraints requiring investigation
+- The [migration outcome](#migration-outcomes) is a failure
+- [Migration progress](#migration-progress) still shows a lock wait after you follow the [workaround steps](#workaround-steps)
+- [Migration progress](#migration-progress) shows a migration running without a lock wait while PostgreSQL is near its CPU, memory, or disk I/O limits
 - Resource consumption issues (excessive memory, CPU, or out-of-memory (OOM) kills) during upgrades
 - Any other upgrade problems not covered by this documentation
 
