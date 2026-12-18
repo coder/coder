@@ -1312,6 +1312,11 @@ jobs:
     # trusted runs snapshot it against Pixel instead.
     env:
       PIXEL_ENABLED: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') }}
+      PIXEL_CACHE_MODE: >-
+        ${{ github.repository == 'coder/coder' &&
+            (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+            && 'shadow' || 'off' }}
+      PIXEL_CACHE_PREFIX: pixel-storybook-shadow-v1-
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1336,19 +1341,40 @@ jobs:
         name: Build
         if: env.PIXEL_ENABLED != 'true'
 
+      # Depot restricts default-branch restores to caches saved on that branch.
+      # https://depot.dev/docs/cache/integrations/github-actions#branch-isolation
+      - name: Restore Pixel snapshots
+        if: env.PIXEL_ENABLED == 'true' && env.PIXEL_CACHE_MODE == 'shadow'
+        id: pixel-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/pixel-storybook
+          key: ${{ env.PIXEL_CACHE_PREFIX }}${{ github.event.pull_request.base.sha || github.event.before }}
+          # A cold main run must seed a fresh cache, even if older snapshots would mismatch.
+          restore-keys: ${{ github.event_name == 'pull_request' && env.PIXEL_CACHE_PREFIX || '' }}
+
       - run: pnpm pixel-storybook:ci
         working-directory: site/
         name: Snapshot
         if: env.PIXEL_ENABLED == 'true'
         env:
+          # A fallback cache can inform shadow comparisons, but not skip captures.
+          PIXEL_CACHE_MODE: ${{ steps.pixel-cache.outputs.cache-hit == 'true' && 'reuse' || env.PIXEL_CACHE_MODE }}
+          PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
           PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
           # Compare pull requests against the base branch build at the PR's
           # base commit. Every push to main snapshots, so that build exists.
-          # pixel-storybook 0.3.0 does not derive this itself, and without it
-          # Pixel falls back to the newest approval on any branch. Empty on
-          # push events, which the engine treats as unset.
           PIXEL_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha }}
+
+      - name: Save Pixel snapshots
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.PIXEL_CACHE_MODE == 'shadow'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/pixel-storybook
+          key: ${{ env.PIXEL_CACHE_PREFIX }}${{ github.sha }}
 
   offlinedocs:
     name: offlinedocs

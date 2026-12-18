@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -20,6 +21,9 @@ import {
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { MessageScroller } from "#/vendor/message-scroller";
 import { ToolCall } from "./ToolCall";
+import * as stories from "./ToolCall.stories";
+
+const { Collapsible } = composeStories(stories);
 
 const ToolRow: React.FC<{
 	defaultExpanded?: boolean;
@@ -367,5 +371,30 @@ describe("ToolCall.Scrollable", () => {
 		growContent(400);
 
 		expect(log().scrollTop).toBe(40);
+	});
+});
+
+describe("ToolCall.Root disclosure", () => {
+	it("toggles expanded state and dynamic aria-label via Enter and Space", async () => {
+		const user = userEvent.setup();
+		render(<Collapsible />);
+
+		await user.tab();
+		const expandButton = screen.getByRole("button", {
+			name: "Expand read file",
+		});
+		expect(expandButton).toHaveFocus();
+		expect(expandButton).toHaveAttribute("aria-expanded", "false");
+
+		await user.keyboard("{Enter}");
+		const collapseButton = screen.getByRole("button", {
+			name: "Collapse read file",
+		});
+		expect(collapseButton).toHaveAttribute("aria-expanded", "true");
+
+		await user.keyboard(" ");
+		expect(
+			screen.getByRole("button", { name: "Expand read file" }),
+		).toHaveAttribute("aria-expanded", "false");
 	});
 });

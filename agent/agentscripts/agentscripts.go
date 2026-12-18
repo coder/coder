@@ -524,6 +524,13 @@ func (r *Runner) run(ctx context.Context, script codersdk.WorkspaceAgentScript, 
 		}
 		err = cmdCtx.Err()
 	case err = <-cmdDone:
+		// When cmdCtx ends and the command is killed before this select
+		// runs, both cases are ready and either may be chosen. Wait then
+		// returns the signal's exit error, so report the context error as
+		// the case above does.
+		if err != nil && !errors.Is(err, exec.ErrWaitDelay) && cmdCtx.Err() != nil {
+			err = cmdCtx.Err()
+		}
 	}
 	switch {
 	case errors.Is(err, exec.ErrWaitDelay):

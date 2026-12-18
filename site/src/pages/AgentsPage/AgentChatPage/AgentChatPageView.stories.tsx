@@ -51,7 +51,11 @@ import {
 import { MessageScroller } from "#/vendor/message-scroller";
 import type { ChatDetailError } from "../components/ChatConversation/chatError";
 import { createChatStore } from "../components/ChatConversation/chatStore";
-import { buildLongConversation } from "../components/ChatConversation/storyFixtures";
+import {
+	buildLongConversation,
+	MockPendingToolMessage,
+	MockWorkingMessages,
+} from "../components/ChatConversation/storyFixtures";
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { LEFT_SIDEBAR_DEFAULT_WIDTH } from "../components/ChatsSidebar/sidebarWidth";
 import { chatFullWidthStorageKey } from "../hooks/useChatFullWidth";
@@ -194,7 +198,10 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 		debugLoggingEnabled: false,
 		openPreviewEnabled: false,
 		gitWatcher: buildGitWatcher(),
-		handleInterrupt: fn(),
+		turnActions: {
+			onInterrupt: fn(),
+			compaction: { onCompact: fn(), isButtonPending: false },
+		},
 		handleDeleteQueuedMessage: fn(),
 		handlePromoteQueuedMessage: fn(),
 		handleEditQueuedMessage: fn(),
@@ -1292,6 +1299,45 @@ export const EditingMessage: Story = {
 	),
 };
 
+const openContextUsage: Story["play"] = async ({ canvasElement }) => {
+	await userEvent.click(
+		within(canvasElement).getByRole("button", { name: /context usage/i }),
+	);
+};
+
+/** The chat would be eligible for compaction if the owner were not editing. */
+export const ContextUsageWhileEditingHistory: Story = {
+	...EditingMessage,
+	play: openContextUsage,
+};
+
+export const CompactNowPending: Story = {
+	render: () => (
+		<StoryAgentChatPageView
+			store={buildStoreWithMessages(editingMessages.slice(0, 2))}
+			editing={{ editorInitialValue: "Keep this draft" }}
+			isSubmissionPending
+			turnActions={{
+				onInterrupt: fn(),
+				compaction: { onCompact: fn(), isButtonPending: true },
+			}}
+		/>
+	),
+};
+
+export const ContextUsageWhileWaitingForTool: Story = {
+	render: () => (
+		<StoryAgentChatPageView
+			store={buildStoreWithMessages(
+				[MockWorkingMessages[0], MockPendingToolMessage],
+				"requires_action",
+			)}
+			chat={{ status: "requires_action" }}
+		/>
+	),
+	play: openContextUsage,
+};
+
 const mockPausedQueue: TypesGen.ChatQueuedMessage[] = [
 	{
 		...MockChatQueuedMessageUnderEdit,
@@ -1315,6 +1361,11 @@ export const PausedAtQueuedEdit: Story = {
 			queuedMessageUnderEditID={1}
 		/>
 	),
+};
+
+export const ContextUsageWhilePaused: Story = {
+	...PausedAtQueuedEdit,
+	play: openContextUsage,
 };
 
 /** The composer is editing the paused chat's queue head. */
