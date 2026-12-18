@@ -9645,6 +9645,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "refresh_default_duration": 0
     },
     "setup_token": "string",
+    "shutdown_drain_period": 0,
     "ssh_keygen_algorithm": "string",
     "stats_collection": {
       "usage_stats": {
@@ -10288,6 +10289,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     "refresh_default_duration": 0
   },
   "setup_token": "string",
+  "shutdown_drain_period": 0,
   "ssh_keygen_algorithm": "string",
   "stats_collection": {
     "usage_stats": {
@@ -10449,6 +10451,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 | `scim_use_legacy`                              | boolean                                                                                              | false    |              |                                                                           |
 | `session_lifetime`                             | [codersdk.SessionLifetime](#codersdksessionlifetime)                                                 | false    |              |                                                                           |
 | `setup_token`                                  | string                                                                                               | false    |              |                                                                           |
+| `shutdown_drain_period`                        | integer                                                                                              | false    |              |                                                                           |
 | `ssh_keygen_algorithm`                         | string                                                                                               | false    |              |                                                                           |
 | `stats_collection`                             | [codersdk.StatsCollectionConfig](#codersdkstatscollectionconfig)                                     | false    |              |                                                                           |
 | `strict_transport_security`                    | integer                                                                                              | false    |              |                                                                           |
