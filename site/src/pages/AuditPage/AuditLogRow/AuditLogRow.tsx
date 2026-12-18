@@ -174,16 +174,6 @@ export const AuditLogRow: React.FC<AuditLogRowProps> = ({
 																	</div>
 																</div>
 															)}
-														{auditLog.additional_fields?.api_key_id && (
-															<div>
-																<h4 className="m-0 text-content-primary leading-normal font-semibold">
-																	API key:
-																</h4>
-																<div>
-																	{auditLog.additional_fields.api_key_id}
-																</div>
-															</div>
-														)}
 													</div>
 												</TooltipContent>
 											</Tooltip>
@@ -221,14 +211,6 @@ export const AuditLogRow: React.FC<AuditLogRowProps> = ({
 															</strong>
 														</span>
 													)}
-												{auditLog.additional_fields?.api_key_id && (
-													<span className="text-xs text-content-secondary block">
-														<span>API key: </span>
-														<strong>
-															{auditLog.additional_fields.api_key_id}
-														</strong>
-													</span>
-												)}
 											</div>
 										)}
 									</div>
