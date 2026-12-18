@@ -27,15 +27,18 @@ type Results struct {
 
 // RunResult is the result of a single test run.
 type RunResult struct {
-	FullID     string           `json:"full_id"`
-	TestName   string           `json:"test_name"`
-	ID         string           `json:"id"`
-	Logs       string           `json:"logs"`
-	Error      error            `json:"error"`
-	StartedAt  time.Time        `json:"started_at"`
-	Duration   httpapi.Duration `json:"duration"`
-	DurationMS int64            `json:"duration_ms"`
-	Metrics    map[string]any   `json:"metrics,omitempty"`
+	FullID   string `json:"full_id"`
+	TestName string `json:"test_name"`
+	ID       string `json:"id"`
+	Logs     string `json:"logs"`
+	// LogsDroppedBytes is the number of bytes removed from the middle of Logs
+	// because the run exceeded its log limit.
+	LogsDroppedBytes int64            `json:"logs_dropped_bytes,omitempty"`
+	Error            error            `json:"error"`
+	StartedAt        time.Time        `json:"started_at"`
+	Duration         httpapi.Duration `json:"duration"`
+	DurationMS       int64            `json:"duration_ms"`
+	Metrics          map[string]any   `json:"metrics,omitempty"`
 }
 
 // MarshalJSON implements json.Marhshaler for RunResult.
@@ -59,16 +62,18 @@ func (r *TestRun) Result() RunResult {
 		panic("cannot get results of a test run that is not done yet")
 	}
 
+	logs, dropped := r.logs.snapshot()
 	return RunResult{
-		FullID:     r.FullID(),
-		TestName:   r.testName,
-		ID:         r.id,
-		Logs:       r.logs.String(),
-		Error:      r.err,
-		StartedAt:  r.started,
-		Duration:   httpapi.Duration(r.duration),
-		DurationMS: r.duration.Milliseconds(),
-		Metrics:    r.metrics,
+		FullID:           r.FullID(),
+		TestName:         r.testName,
+		ID:               r.id,
+		Logs:             logs,
+		LogsDroppedBytes: dropped,
+		Error:            r.err,
+		StartedAt:        r.started,
+		Duration:         httpapi.Duration(r.duration),
+		DurationMS:       r.duration.Milliseconds(),
+		Metrics:          r.metrics,
 	}
 }
 

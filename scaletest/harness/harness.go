@@ -23,6 +23,7 @@ type TestHarness struct {
 	started bool
 	done    chan struct{}
 	elapsed time.Duration
+	logs    *logCounters
 }
 
 // NewTestHarness creates a new TestHarness with the given execution strategies.
@@ -34,7 +35,17 @@ func NewTestHarness(runStrategy, cleanupStrategy ExecutionStrategy) *TestHarness
 		runIDs:          map[string]struct{}{},
 		runs:            []*TestRun{},
 		done:            make(chan struct{}),
+		logs:            &logCounters{},
 	}
+}
+
+// LogBytes returns the number of log bytes currently retained across all
+// registered runs and the number discarded because a run exceeded its log
+// limit. Each run keeps at most the first 4 KiB and the last 28 KiB of its
+// logs. It is safe to call concurrently at any time, including before Run,
+// and is cheap enough to poll.
+func (h *TestHarness) LogBytes() (retained, discarded int64) {
+	return h.logs.retained.Load(), h.logs.discarded.Load()
 }
 
 // Run runs the registered tests using the given ExecutionStrategy. The provided
