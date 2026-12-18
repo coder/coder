@@ -216,10 +216,13 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 			>
 				<div className="absolute top-1.5 right-0 bottom-0 left-2 border-l">
 					<ToolCall.OneLine>
+						{/* The list keeps its own compositor layer: when a slide ends,
+						    Chromium otherwise drops the layer and can paint the rows
+						    blank for a frame while it redraws them. */}
 						<ul
 							ref={list}
 							aria-label="Newest steps"
-							className="m-0 flex list-none flex-col gap-2 p-0 pl-4 transition-none"
+							className="m-0 flex list-none flex-col gap-2 p-0 pl-4 transition-none will-change-transform"
 							style={{ marginTop: spacing(-(first - start) * ROW_PITCH) }}
 						>
 							{rows.slice(start).map((row, index) => (
