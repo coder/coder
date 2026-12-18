@@ -138,7 +138,7 @@ By default, `coder server` automatically creates an Internet-accessible reverse 
 If you are doing a standalone install, for example, on a MacBook and want to build workspaces in Docker Desktop, everything is self-contained and workspaces (containers in Docker Desktop) can reach the control plane.
 
 ```sh
-coder server --access-url http://localhost:3000 --address 0.0.0.0:3000
+coder server --access-url http://localhost:3000 --http-address 0.0.0.0:3000
 ```
 
 Even `coder server` which creates a reverse proxy, will let you use <http://localhost> to access Coder from a browser.

@@ -35,7 +35,7 @@ Create the workspace proxy and make sure to save the returned authentication tok
 This is the token the workspace proxy will use to authenticate back to the control plane.
 
 ```sh
-$ coder wsproxy create --name=newyork --display-name="USA East" --icon="/emojis/2194.png"
+$ coder workspace-proxy create --name=newyork --display-name="USA East" --icon="/emojis/2194.png"
 Workspace Proxy "newyork" created successfully. Save this token, it will not be shown again.
 Token: 2fb6500b-bb47-4783-a0db-dedde895b865:05271b4ef9432bac14c02b3c56b5a2d7f05453718a1f85ba7e772c0a096c7175
 ```
@@ -43,7 +43,7 @@ Token: 2fb6500b-bb47-4783-a0db-dedde895b865:05271b4ef9432bac14c02b3c56b5a2d7f054
 To verify it was created.
 
 ```sh
-$ coder wsproxy ls
+$ coder workspace-proxy list
 NAME         URL                    STATUS STATUS
 newyork                             unregistered
 ```
@@ -51,10 +51,10 @@ newyork                             unregistered
 ## Step 2: Deploy the proxy
 
 Deploying the workspace proxy will also register the proxy with the control plane and make the workspace proxy usable.
-If the proxy deployment is successful, `coder wsproxy ls` will show an `ok` status code:
+If the proxy deployment is successful, `coder workspace-proxy list` will show an `ok` status code:
 
 ```sh
-$ coder wsproxy ls
+$ coder workspace-proxy list
 NAME              URL                         STATUS STATUS
 primary           https://coder.example.com   ok
 brazil-saopaulo   https://brazil.example.com   ok
@@ -68,13 +68,13 @@ Other Status codes:
 - `unreachable` : The workspace proxy was registered, but is not responding.
   Likely the proxy went offline.
 - `unhealthy` : The workspace proxy is reachable, but has some issue that is preventing the proxy from being used.
-  `coder wsproxy ls` should show the error message.
+  `coder workspace-proxy list` should show the error message.
 - `ok` : The workspace proxy is healthy and working properly!
 
 ### Configuration
 
 Workspace proxy configuration overlaps with a subset of the `coderd` configuration.
-To see the full list of configuration options: `coder wsproxy server --help`
+To see the full list of configuration options: `coder workspace-proxy server --help`
 
 ```sh
 # Proxy specific configuration. These are REQUIRED
@@ -143,7 +143,7 @@ If for some reason, the Coder dashboard still shows the workspace proxy is `UNHE
 
 ```sh
 # Set configuration options via environment variables, a config file, or cmd flags
-coder wsproxy server
+coder workspace-proxy server
 ```
 
 <a id="running-as-a-system-service"></a>
@@ -180,7 +180,7 @@ Change the provided [`compose.yml`](../../../compose.yaml) file to include a cus
 
 ```diff
   image: ghcr.io/coder/coder:${CODER_VERSION:-latest}
-+ entrypoint: /opt/coder wsproxy server
++ entrypoint: /opt/coder workspace-proxy server
 ```
 
 #### Docker run

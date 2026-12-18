@@ -27,7 +27,7 @@ List your workspaces
 
 ```sh
 # CLI
-coder ls \
+coder list \
   --url https://coder.example.com \
   --token <your-token> \
   --output json

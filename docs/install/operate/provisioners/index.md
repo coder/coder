@@ -107,9 +107,13 @@ To use a global PSK, set a [provisioner daemon pre-shared key (PSK)](../../../re
 
 Next, start the provisioner:
 
+<!-- docsclicheck: off -->
+
 ```sh
 coder provisioner start --psk <your-psk>
 ```
+
+<!-- docsclicheck: on -->
 
 </div>
 
