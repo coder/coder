@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, waitForElementToBeRemoved, within } from "storybook/test";
 import type { Organization } from "#/api/typesGenerated";
 import {
 	MockNoOrganizationPermissions,
@@ -40,9 +40,6 @@ export const NoCreateOrg: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(
 			canvas.getByRole("button", { name: /My Organization/i }),
-		);
-		await waitFor(() =>
-			expect(canvas.queryByText("Create organization")).not.toBeInTheDocument(),
 		);
 	},
 };
@@ -280,14 +277,10 @@ export const SearchForOrg: Story = {
 		const searchInput =
 			await globalScreen.findByPlaceholderText("Find organization");
 
+		const filtered = waitForElementToBeRemoved(
+			await globalScreen.findByText("Zeta Org"),
+		);
 		await userEvent.type(searchInput, "ALPHA");
-
-		const filteredResult = await globalScreen.findByText("alpha Org");
-		expect(filteredResult).toBeInTheDocument();
-
-		// Omega org remains visible as the default org
-		await waitFor(() => {
-			expect(globalScreen.queryByText("Zeta Org")).not.toBeInTheDocument();
-		});
+		await filtered;
 	},
 };

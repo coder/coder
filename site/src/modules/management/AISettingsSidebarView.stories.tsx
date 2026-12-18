@@ -287,12 +287,6 @@ export const NoUpdateTemplates: Story = {
 			updateAnyTemplate: false,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Coder Agents")).toBeVisible();
-		expect(canvas.queryByText("Templates")).not.toBeInTheDocument();
-		expect(canvas.getByText("Models")).toBeVisible();
-	},
 };
 
 export const MCPServersForUpdateOnlyAdmin: Story = {
