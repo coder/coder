@@ -1306,7 +1306,9 @@ jobs:
     # the Pixel baseline current.
     if: needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
 
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
+    # Screenshots are bound by single Chromium and Node.js threads, so they
+    # stop speeding up beyond 32 vCPUs. See #33802 for the benchmarks.
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-32' || 'ubuntu-latest' }}
 
     # Forks and Dependabot receive no secrets, so they only build Storybook;
     # trusted runs snapshot it against Pixel instead.
