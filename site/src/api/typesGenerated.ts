@@ -6663,7 +6663,8 @@ export const ExternalAuthConnectCookie = "coder_external_auth_connect_jwt";
 // From codersdk/externalauth.go
 export interface ExternalAuthConnectRequest {
 	/**
-	 * Redirect is the dashboard path the callback redirects to, "/" by default.
+	 * The dashboard path that the callback redirects to. By default, the
+	 * callback redirects to the page that shows the user's link.
 	 */
 	readonly redirect?: string;
 }

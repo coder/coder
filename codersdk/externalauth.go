@@ -133,7 +133,8 @@ type ExternalAuthDeviceExchange struct {
 }
 
 type ExternalAuthConnectRequest struct {
-	// Redirect is the dashboard path the callback redirects to, "/" by default.
+	// The dashboard path that the callback redirects to. By default, the
+	// callback redirects to the page that shows the user's link.
 	Redirect string `json:"redirect,omitempty"`
 }
 
@@ -203,6 +204,21 @@ func (c *Client) UserExternalAuthDeviceExchange(ctx context.Context, user, provi
 // ExternalAuthByID returns the external auth for the given provider by ID.
 func (c *Client) ExternalAuthByID(ctx context.Context, provider string) (ExternalAuth, error) {
 	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/external-auth/%s", provider), nil)
+	if err != nil {
+		return ExternalAuth{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ExternalAuth{}, ReadBodyAsError(res)
+	}
+	var extAuth ExternalAuth
+	return extAuth, ReadBodyAsJSON(res, &extAuth)
+}
+
+// UserExternalAuthByID returns the external auth of the user for the given
+// provider. The user must be the caller or a service account.
+func (c *Client) UserExternalAuthByID(ctx context.Context, user, provider string) (ExternalAuth, error) {
+	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/users/%s/external-auth/%s", user, provider), nil)
 	if err != nil {
 		return ExternalAuth{}, err
 	}

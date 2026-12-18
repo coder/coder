@@ -1155,9 +1155,11 @@ func TestRefreshToken(t *testing.T) {
 
 		ctx := oidc.ClientContext(testutil.Context(t, testutil.WaitLong), fake.HTTPClient(nil))
 
-		_, err := config.RefreshToken(ctx, mDB, link)
+		got, err := config.RefreshToken(ctx, mDB, link)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "persist refreshed token")
+		require.Equal(t, link.OAuthAccessToken, got.OAuthAccessToken,
+			"the returned link should be the one passed in, not an empty one")
 		require.False(t, externalauth.IsInvalidTokenError(err),
 			"DB errors should not be treated as invalid token")
 	})
