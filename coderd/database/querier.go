@@ -46,7 +46,9 @@ type sqlcQuerier interface {
 	// the workspace was to autostart from a stopped state.
 	//
 	// Max deadline is respected, and the deadline will never be bumped past it.
-	// The deadline will never decrease.
+	// The deadline will never decrease. A bump that moves it records the reason and
+	// sources; other bumps are skipped.
+	// We only bump if the deadline moves forward.
 	// We only bump if the template has an activity bump duration set.
 	// We only bump if the raw interval is positive and non-zero.
 	// We only bump if workspace shutdown is manual.
@@ -88,6 +90,12 @@ type sqlcQuerier interface {
 	// Calculates the telemetry summary for a given provider, model, and client
 	// combination for telemetry reporting.
 	CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Context, arg CalculateAIBridgeInterceptionsTelemetrySummaryParams) (CalculateAIBridgeInterceptionsTelemetrySummaryRow, error)
+	// Admits a build's daily cost against its owner's quota and records it, in
+	// one statement. The caller must hold the owner's quota locks. A build is
+	// admitted if it fits the allowance or costs less than the workspace's
+	// previous build. consumed and allowance match GetQuotaConsumedForUser and
+	// GetQuotaAllowanceForUser.
+	ChargeWorkspaceBuildQuota(ctx context.Context, arg ChargeWorkspaceBuildQuotaParams) (ChargeWorkspaceBuildQuotaRow, error)
 	// Leases subscriptions of enabled automations with undelivered inbox rows
 	// whose drain_after has passed by moving drain_after to @lease_until.
 	ClaimChatAutomationInboxDrains(ctx context.Context, arg ClaimChatAutomationInboxDrainsParams) ([]ChatAutomationMCPSubscription, error)
@@ -691,13 +699,13 @@ type sqlcQuerier interface {
 	// a saturated pool's refused high-priority rows cannot crowd the other pool's
 	// candidates out of the limit.
 	GetChatWorkerAcquisitionCandidates(ctx context.Context, arg GetChatWorkerAcquisitionCandidatesParams) ([]GetChatWorkerAcquisitionCandidatesRow, error)
+	GetChatWorkerStartupState(ctx context.Context) (GetChatWorkerStartupStateRow, error)
 	// Returns the global TTL for chat workspaces as a Go duration string.
 	// Returns "0s" (disabled) when no value has been configured.
 	GetChatWorkspaceTTL(ctx context.Context) (string, error)
 	GetChats(ctx context.Context, arg GetChatsParams) ([]GetChatsRow, error)
 	GetChatsByChatFileID(ctx context.Context, fileID uuid.UUID) ([]Chat, error)
 	GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]Chat, error)
-	GetChatsByIDsForRunnerSync(ctx context.Context, ids []uuid.UUID) ([]Chat, error)
 	GetChatsByWorkspaceIDs(ctx context.Context, ids []uuid.UUID) ([]Chat, error)
 	// Retrieves chats updated after the given timestamp for telemetry
 	// snapshot collection. Uses updated_at so that long-running chats
@@ -975,6 +983,17 @@ type sqlcQuerier interface {
 	GetProvisionerKeyByName(ctx context.Context, arg GetProvisionerKeyByNameParams) (ProvisionerKey, error)
 	GetProvisionerLogsAfterID(ctx context.Context, arg GetProvisionerLogsAfterIDParams) ([]ProvisionerJobLog, error)
 	GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaAllowanceForUserParams) (int64, error)
+	// Sum the daily cost of the latest build of each of the user's non-deleted
+	// workspaces in the organization. The LATERAL subquery reads one row per
+	// workspace through the unique (workspace_id, build_number) index instead of
+	// every build in the user's history. CommitQuota runs this query under
+	// SERIALIZABLE isolation, where a sequential scan of workspace_builds takes a
+	// relation-level SIRead lock that makes every concurrent quota commit
+	// conflict. The index reads can still be promoted: to a page lock when more
+	// than max_pred_locks_per_page rows on one page are locked, and to locks on
+	// the whole table and the whole index for owners with about 32 or more
+	// workspaces, such as the prebuilds system user. In those cases commits for
+	// unrelated owners can still conflict.
 	GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error)
 	// Returns the chats among ids that exist. dbauthz leaves out the chats that the
 	// caller cannot read, where GetChatsByIDs fails when one of them is unreadable.
@@ -1153,6 +1172,7 @@ type sqlcQuerier interface {
 	// no organization membership. When organization_id is set, returns that
 	// organization's Everyone group only if the user is a member of it.
 	GetUserEveryoneFallbackGroup(ctx context.Context, arg GetUserEveryoneFallbackGroupParams) (uuid.UUID, error)
+	GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error)
 	GetUserForChatSyntheticAPIKeyByID(ctx context.Context, id uuid.UUID) (User, error)
 	// GetUserLatencyInsights returns the median and 95th percentile connection
 	// latency that users have experienced. The result can be filtered on
@@ -1302,6 +1322,7 @@ type sqlcQuerier interface {
 	// reminder notification (which only stamps a marker, no transition).
 	GetWorkspacesEligibleForLifecycleAction(ctx context.Context, now time.Time) ([]GetWorkspacesEligibleForLifecycleActionRow, error)
 	GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]GetWorkspacesForWorkspaceMetricsRow, error)
+	HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error)
 	// Returns true when any of the given daemons is making progress, using the
 	// progress rule from GetProvisionerJobsToBeReaped (keep the two in sync). It
 	// does not check heartbeat or eligibility, so callers must pass only online,
@@ -1483,6 +1504,8 @@ type sqlcQuerier interface {
 	InsertWorkspaceAgentStats(ctx context.Context, arg InsertWorkspaceAgentStatsParams) error
 	InsertWorkspaceAppStats(ctx context.Context, arg InsertWorkspaceAppStatsParams) error
 	InsertWorkspaceAppStatus(ctx context.Context, arg InsertWorkspaceAppStatusParams) (WorkspaceAppStatus, error)
+	// Records the initial deadline as a build change. The actor is derived from the
+	// initiator and build reason, so callers cannot attribute it to another user.
 	InsertWorkspaceBuild(ctx context.Context, arg InsertWorkspaceBuildParams) error
 	InsertWorkspaceBuildOrchestration(ctx context.Context, arg InsertWorkspaceBuildOrchestrationParams) (WorkspaceBuildOrchestration, error)
 	InsertWorkspaceBuildParameters(ctx context.Context, arg InsertWorkspaceBuildParametersParams) error
@@ -1614,6 +1637,10 @@ type sqlcQuerier interface {
 	// is held the key cannot be deleted, and a committed deletion is observed as
 	// no rows by later calls.
 	LockProvisionerKeyByIDForShare(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Locks and bumps the quota fence row of an owner and organization, creating
+	// it on first use. RETURNING runs once the row is locked and restores
+	// lock_timeout to restore_lock_timeout.
+	LockWorkspaceQuotaFence(ctx context.Context, arg LockWorkspaceQuotaFenceParams) error
 	MarkAllInboxNotificationsAsRead(ctx context.Context, arg MarkAllInboxNotificationsAsReadParams) error
 	MarkChatAutomationInboxDelivered(ctx context.Context, arg MarkChatAutomationInboxDeliveredParams) (int64, error)
 	// Flips active, already-hydrated chats for an agent to dirty when the
@@ -1697,6 +1724,18 @@ type sqlcQuerier interface {
 	// refresh endpoint. Does not bump updated_at: context pinning is
 	// background state and must not reorder chat lists.
 	SetChatContextSnapshot(ctx context.Context, arg SetChatContextSnapshotParams) error
+	// Sets transaction-local lock and idle timeouts for a quota commit and
+	// returns the previous lock_timeout. lock_timeout_ms <= 0 leaves lock_timeout
+	// unchanged, and a stricter non-zero idle timeout is kept. The CTE reads the
+	// settings before set_config changes them.
+	SetQuotaCommitTimeouts(ctx context.Context, arg SetQuotaCommitTimeoutsParams) (SetQuotaCommitTimeoutsRow, error)
+	// Bounds how long the current transaction may sit idle between statements.
+	// After idle_timeout_ms of idleness the server ends the session, which
+	// rolls back the transaction and releases its locks. The setting only
+	// tightens: it is left alone when idle_in_transaction_session_timeout is
+	// already at most idle_timeout_ms. The setting reverts when the
+	// transaction ends.
+	SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error
 	// Bounds how long later lock waits in the current transaction may block.
 	// A wait longer than lock_timeout_ms fails with lock_not_available
 	// instead of blocking. The setting reverts when the transaction ends.
@@ -1946,6 +1985,7 @@ type sqlcQuerier interface {
 	UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg UpdateUserDefaultWorkspaceScheduleParams) (UserConfig, error)
 	UpdateUserDeletedByID(ctx context.Context, id uuid.UUID) error
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (User, error)
+	UpdateUserFavoriteModelIDs(ctx context.Context, arg UpdateUserFavoriteModelIDsParams) (string, error)
 	UpdateUserGithubComUserID(ctx context.Context, arg UpdateUserGithubComUserIDParams) error
 	UpdateUserHashedOneTimePasscode(ctx context.Context, arg UpdateUserHashedOneTimePasscodeParams) error
 	UpdateUserHashedPassword(ctx context.Context, arg UpdateUserHashedPasswordParams) error
@@ -1985,6 +2025,9 @@ type sqlcQuerier interface {
 	UpdateWorkspaceAutomaticUpdates(ctx context.Context, arg UpdateWorkspaceAutomaticUpdatesParams) error
 	UpdateWorkspaceAutostart(ctx context.Context, arg UpdateWorkspaceAutostartParams) error
 	UpdateWorkspaceBuildCostByID(ctx context.Context, arg UpdateWorkspaceBuildCostByIDParams) error
+	// Records why the deadline changed only when it changes, so rewriting the same
+	// deadline keeps the previous explanation. A build change derives its actor
+	// from the build itself; other reasons use deadline_changed_by.
 	UpdateWorkspaceBuildDeadlineByID(ctx context.Context, arg UpdateWorkspaceBuildDeadlineByIDParams) error
 	UpdateWorkspaceBuildFlagsByID(ctx context.Context, arg UpdateWorkspaceBuildFlagsByIDParams) error
 	// Stamps the deadline value that an autostop reminder was last sent for. Once

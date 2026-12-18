@@ -392,9 +392,6 @@ export const SlimWindowPopupBlocked: Story = {
 		const link = await canvas.findByRole("link");
 		const user = userEvent.setup();
 		await user.click(link);
-		const toastMessage = await screen.findByText(
-			"Popup blocked. Allow popups to open this app.",
-		);
-		expect(toastMessage).toBeInTheDocument();
+		await screen.findByText("Popup blocked. Allow popups to open this app.");
 	},
 };

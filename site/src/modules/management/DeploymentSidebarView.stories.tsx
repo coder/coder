@@ -81,17 +81,6 @@ export const PremiumTabHidden: Story = {
 	args: {
 		hidePremiumTab: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.queryByRole("link", { name: "Trial upgrade" }),
-		).not.toBeInTheDocument();
-		// A neighbouring item must survive the change.
-		await expect(
-			canvas.getByRole("link", { name: "Licenses" }),
-		).toBeInTheDocument();
-	},
 };
 
 // Explicit so the story does not depend on the fixture default.

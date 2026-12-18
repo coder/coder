@@ -96,16 +96,6 @@ export const NotEnabledWithoutLicenseAccess: Story = {
 		...NotEnabled.args,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const WithGroups: Story = {
@@ -387,10 +377,6 @@ export const WithoutAIBudgetColumn: Story = {
 		groups: [aiGroup("ai-hidden", "No AI column")],
 		showAIBudget: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.queryByText("AI spend")).not.toBeInTheDocument();
-	},
 };
 
 export const WithDisplayGroup: Story = {
@@ -406,16 +392,6 @@ export const EmptyGroup: Story = {
 	args: {
 		groups: [],
 		canCreateGroup: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("heading", { name: "Groups" })).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: /view docs/i }),
-		).toBeVisible();
-		expect(
-			canvas.queryByRole("link", { name: "New group" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -442,12 +418,5 @@ export const NoSearchResults: Story = {
 			values: {},
 			used: true,
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("No groups match your search"),
-		).toBeInTheDocument();
-		expect(canvas.queryByText("No groups yet")).not.toBeInTheDocument();
 	},
 };

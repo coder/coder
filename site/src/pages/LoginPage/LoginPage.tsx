@@ -77,14 +77,9 @@ const LoginPage: React.FC = () => {
 				isLoading={isLoading || authMethodsQuery.isLoading}
 				buildInfo={buildInfoQuery.data}
 				isSigningIn={isSigningIn}
-				onSignIn={async ({ email, password }) => {
-					await signIn(email, password);
-					// Use a hard reload instead of React Router navigation
-					// so the server re-renders the HTML with all metadata
-					// tags populated (userAppearance, user, permissions,
-					// etc.) using the new session cookie.
-					location.href = sanitizeRedirect(redirectTo);
-				}}
+				onSignIn={({ email, password }) =>
+					signIn(email, password, sanitizeRedirect(redirectTo))
+				}
 				redirectTo={redirectTo}
 			/>
 		</>

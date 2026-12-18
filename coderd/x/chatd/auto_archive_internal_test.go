@@ -689,7 +689,7 @@ func TestWorker_AutoArchiveLoopRunsImmediatelyAndOnTick(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		worker.archiveLoop(loopCtx)
+		worker.archiveLoop(loopCtx, database.GetChatWorkerStartupStateRow{HasChats: true})
 	}()
 
 	nowTrap.MustWait(ctx).MustRelease(ctx)

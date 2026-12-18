@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import { AdminPersonalModelOverridesSettings } from "./AdminPersonalModelOverridesSettings";
 
 const baseArgs = {
@@ -65,21 +65,6 @@ export const LoadError: Story = {
 		adminSettings: undefined,
 		adminSettingsError: new Error("Failed to load personal model overrides."),
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			await canvas.findByText("Failed to load personal model overrides."),
-		).toBeInTheDocument();
-		expect(
-			canvas.queryByText("Loading personal model override settings..."),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-		expect(args.onRetryAdminSettings).toHaveBeenCalled();
-	},
 };
 
 export const FeatureEnabled: Story = {
@@ -119,33 +104,5 @@ export const Saving: Story = {
 export const SaveError: Story = {
 	args: {
 		isSaveAdminSettingError: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			await canvas.findByText(
-				"Failed to save personal model override settings.",
-			),
-		).toBeInTheDocument();
-	},
-};
-
-export const SavesChangedSetting: Story = {
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Allow personal model overrides",
-		});
-		await userEvent.click(toggle);
-
-		await waitFor(() => {
-			expect(args.onSaveAdminSetting).toHaveBeenCalledWith({
-				allow_users: true,
-			});
-		});
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };

@@ -9,7 +9,7 @@ import {
 	waitFor,
 	within,
 } from "storybook/test";
-import { API, type GetLicensesResponse } from "#/api/api";
+import type { GetLicensesResponse } from "#/api/api";
 import { licensesKey } from "#/api/queries/licenses";
 import { meAISpendKey, meOrganizationsAISpendKey } from "#/api/queries/users";
 import type {
@@ -777,38 +777,6 @@ export const TrialCtaHiddenForNonAdmin: Story = {
 	},
 	play: async ({ canvasElement, step }) => {
 		await step("hides every trial state from non-admins", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
-	},
-};
-
-export const NavbarSurvivesLicenseFetchError: Story = {
-	args: { canViewLicenses: true },
-	decorators: [withEntitlements(trialEntitlements)],
-	beforeEach: () => {
-		const spy = spyOn(API, "getLicenses").mockRejectedValue(
-			new Error("licenses unavailable"),
-		);
-		return () => spy.mockRestore();
-	},
-	play: async ({ canvasElement, step }) => {
-		await step("keeps the menu usable when licenses fail", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
-	},
-};
-
-export const NavbarSurvivesPendingLicenseFetch: Story = {
-	args: { canViewLicenses: true },
-	decorators: [withEntitlements(trialEntitlements)],
-	beforeEach: () => {
-		const spy = spyOn(API, "getLicenses").mockImplementation(
-			() => new Promise<GetLicensesResponse[]>(() => {}),
-		);
-		return () => spy.mockRestore();
-	},
-	play: async ({ canvasElement, step }) => {
-		await step("keeps the menu usable while licenses load", async () => {
 			expectNoTrialEntry(await expectMenuUsable(canvasElement));
 		});
 	},

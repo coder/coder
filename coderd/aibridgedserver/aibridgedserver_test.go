@@ -38,7 +38,6 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	agplaiseats "github.com/coder/coder/v2/coderd/aiseats"
 	"github.com/coder/coder/v2/coderd/apikey"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
@@ -55,6 +54,7 @@ import (
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/testutil"
@@ -961,7 +961,7 @@ func TestAuthorization_WorkspaceOrgResolution(t *testing.T) {
 			logger := testutil.Logger(t)
 
 			rawDB, _ := dbtestutil.NewDB(t)
-			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 			org := dbgen.Organization(t, rawDB, database.Organization{})
 			user := dbgen.User(t, rawDB, database.User{})
@@ -1069,7 +1069,7 @@ func TestAuthorization_DelegatedOrgResolution(t *testing.T) {
 			logger := testutil.Logger(t)
 
 			rawDB, _ := dbtestutil.NewDB(t)
-			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 			org := dbgen.Organization(t, rawDB, database.Organization{})
 			user := dbgen.User(t, rawDB, database.User{})
@@ -1205,7 +1205,7 @@ func TestAuthorization_EffectiveGroupOrgResolution(t *testing.T) {
 			logger := testutil.Logger(t)
 
 			rawDB, _ := dbtestutil.NewDB(t)
-			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 			f := fixture{
 				user: dbgen.User(t, rawDB, database.User{}),
@@ -1504,7 +1504,7 @@ func TestIsBudgetExceeded_Enforcement(t *testing.T) {
 		logger := testutil.Logger(t)
 
 		rawDB, _ := dbtestutil.NewDB(t)
-		authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+		authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 		org := dbgen.Organization(t, rawDB, database.Organization{})
 		user := dbgen.User(t, rawDB, database.User{})
@@ -1628,7 +1628,7 @@ func TestIsBudgetExceeded_Enforcement(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		logger := testutil.Logger(t)
 		rawDB, _ := dbtestutil.NewDB(t)
-		authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+		authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 		// An org member with no group budget and no override: spend is
 		// unlimited, so enforcement never blocks them.
@@ -3454,7 +3454,7 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 	logger := testutil.Logger(t)
 
 	rawDB, _ := dbtestutil.NewDB(t)
-	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 	// Seed prerequisites via the raw (unauthorized) store. The user belongs to a
 	// group with a budget, so the effective group resolves to that group.
@@ -3581,7 +3581,7 @@ func TestRecordTokenUsageUsesStoredOrganization(t *testing.T) {
 	logger := testutil.Logger(t)
 
 	rawDB, _ := dbtestutil.NewDB(t)
-	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 	// The user has a budgeted group in org A and in org B. A's limit is higher,
 	// so A's group wins site-wide.
@@ -3696,7 +3696,7 @@ func TestBudgetNotificationAuthorized(t *testing.T) {
 	logger := testutil.Logger(t)
 
 	rawDB, _ := dbtestutil.NewDB(t)
-	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 	// Seed prerequisites via the raw (unauthorized) store. The user belongs to a
 	// group with a budget, so the effective group resolves to that group.
@@ -3982,7 +3982,7 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 			logger := testutil.Logger(t)
 
 			rawDB, _ := dbtestutil.NewDB(t)
-			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+			authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 			org := dbgen.Organization(t, rawDB, database.Organization{})
 			user := dbgen.User(t, rawDB, database.User{})
@@ -4114,7 +4114,7 @@ func TestRecordTokenUsageProviderResolution(t *testing.T) {
 	logger := testutil.Logger(t)
 
 	rawDB, _ := dbtestutil.NewDB(t)
-	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 
 	user := dbgen.User(t, rawDB, database.User{})
 

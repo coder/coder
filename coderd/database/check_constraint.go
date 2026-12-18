@@ -13,12 +13,12 @@ const (
 	CheckAIModelOrgPricesCacheWritePriceCheck                CheckConstraint = "ai_model_org_prices_cache_write_price_check"               // ai_model_org_prices
 	CheckAIModelOrgPricesInputPriceCheck                     CheckConstraint = "ai_model_org_prices_input_price_check"                     // ai_model_org_prices
 	CheckAIModelOrgPricesOutputPriceCheck                    CheckConstraint = "ai_model_org_prices_output_price_check"                    // ai_model_org_prices
+	CheckAIModelsModelCheck                                  CheckConstraint = "ai_models_model_check"                                     // ai_models
+	CheckAIModelsStateCheck                                  CheckConstraint = "ai_models_state_check"                                     // ai_models
 	CheckAIModelPricesCacheReadPriceCheck                    CheckConstraint = "ai_model_prices_cache_read_price_check"                    // ai_model_prices
 	CheckAIModelPricesCacheWritePriceCheck                   CheckConstraint = "ai_model_prices_cache_write_price_check"                   // ai_model_prices
 	CheckAIModelPricesInputPriceCheck                        CheckConstraint = "ai_model_prices_input_price_check"                         // ai_model_prices
 	CheckAIModelPricesOutputPriceCheck                       CheckConstraint = "ai_model_prices_output_price_check"                        // ai_model_prices
-	CheckAIModelsModelCheck                                  CheckConstraint = "ai_models_model_check"                                     // ai_models
-	CheckAIModelsStateCheck                                  CheckConstraint = "ai_models_state_check"                                     // ai_models
 	CheckAIProvidersNameCheck                                CheckConstraint = "ai_providers_name_check"                                   // ai_providers
 	CheckAIUserDailySpendSpendMicrosCheck                    CheckConstraint = "ai_user_daily_spend_spend_micros_check"                    // ai_user_daily_spend
 	CheckAibridgeInterceptionsOrganizationSourceCheck        CheckConstraint = "aibridge_interceptions_organization_source_check"          // aibridge_interceptions
@@ -117,6 +117,8 @@ const (
 	CheckWorkspaceBuildOrchestrationsNextRetryAfterCheck     CheckConstraint = "workspace_build_orchestrations_next_retry_after_check"     // workspace_build_orchestrations
 	CheckWorkspaceBuildOrchestrationsStatusCheck             CheckConstraint = "workspace_build_orchestrations_status_check"               // workspace_build_orchestrations
 	CheckWorkspaceBuildsDeadlineBelowMaxDeadline             CheckConstraint = "workspace_builds_deadline_below_max_deadline"              // workspace_builds
+	CheckWorkspaceBuildsDeadlineChangeCheck                  CheckConstraint = "workspace_builds_deadline_change_check"                    // workspace_builds
+	CheckWorkspaceBuildsDeadlineSourcesCheck                 CheckConstraint = "workspace_builds_deadline_sources_check"                   // workspace_builds
 	CheckGroupAclIsObject                                    CheckConstraint = "group_acl_is_object"                                       // workspaces
 	CheckUserAclIsObject                                     CheckConstraint = "user_acl_is_object"                                        // workspaces
 	CheckWorkspaceSecretsRequiresTarget                      CheckConstraint = "workspace_secrets_requires_target"                         // workspace_secrets

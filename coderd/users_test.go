@@ -3050,6 +3050,79 @@ func TestChatOverviewSectionOrderPreference(t *testing.T) {
 	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
 }
 
+func TestFavoriteModelIDsPreference(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The default is an empty list, not null.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.FavoriteModelIDs)
+
+	favorites := []string{uuid.NewString(), uuid.NewString()}
+	updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		FavoriteModelIDs: favorites,
+	})
+	require.NoError(t, err)
+	require.Equal(t, favorites, updated.FavoriteModelIDs)
+
+	// Updating another field keeps the stored favorites.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+	})
+	require.NoError(t, err)
+	require.Equal(t, favorites, updated.FavoriteModelIDs)
+
+	tooMany := make([]string, codersdk.FavoriteModelIDsMaxEntries+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("model-%d", i)
+	}
+	for _, tt := range []struct {
+		name string
+		ids  []string
+	}{
+		{name: "too many entries", ids: tooMany},
+		{name: "empty ID", ids: []string{""}},
+		{name: "overlong ID", ids: []string{strings.Repeat("a", codersdk.FavoriteModelIDMaxLength+1)}},
+		{name: "duplicate", ids: []string{favorites[0], favorites[1], favorites[0]}},
+	} {
+		_, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			FavoriteModelIDs: tt.ids,
+		})
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr, tt.name)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode(), tt.name)
+		require.Len(t, sdkErr.Validations, 1, tt.name)
+		require.Equal(t, "favorite_model_ids", sdkErr.Validations[0].Field, tt.name)
+	}
+
+	// Rejected updates leave the stored favorites in place.
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, favorites, settings.FavoriteModelIDs)
+
+	// An empty list clears the favorites.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		FavoriteModelIDs: []string{},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{}, updated.FavoriteModelIDs)
+
+	// A stored value that no longer validates reads as the default.
+	//nolint:gocritic // The test writes a value the API would reject.
+	_, err = db.UpdateUserFavoriteModelIDs(dbauthz.AsSystemRestricted(ctx), database.UpdateUserFavoriteModelIDsParams{
+		UserID:           owner.UserID,
+		FavoriteModelIDs: `["model","model"]`,
+	})
+	require.NoError(t, err)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.FavoriteModelIDs)
+}
+
 func TestAgentDisplayModePreferences(t *testing.T) {
 	t.Parallel()
 
