@@ -115,10 +115,7 @@ const firstShown = (count: number) => Math.max(0, count - VISIBLE_ROWS);
  * they moved down. It follows the survivor, the newest step in the next rows
  * that the previous rows hold, and is zero without one. The survivor's move
  * is limited to between zero and the rows that the net change after it pushed
- * out of the top, so changes above it snap. A slide never starts with more
- * than one empty slot: an arrival can use the rows rendered above the window,
- * but a departure starts with the departed rows' slots empty, so it moves at
- * most one row and snaps the rest.
+ * out of the top, so changes above it snap.
  */
 export const getPeekAdvance = (
 	previous: readonly PeekRow[],
@@ -137,11 +134,7 @@ export const getPeekAdvance = (
 				previousIndex -
 				firstShown(previous.length) -
 				(index - firstShown(next.length));
-			return clamp(
-				clamp(movedUp, Math.min(0, push), Math.max(0, push)),
-				-1,
-				VISIBLE_ROWS,
-			);
+			return clamp(movedUp, Math.min(0, push), Math.max(0, push));
 		}
 	}
 	return 0;
@@ -158,14 +151,27 @@ type WorkingBlockPeekProps = {
  */
 export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 	const preferences = useQuery(preferenceSettings()).data;
-	const [motion, setMotion] = useState({ rows, advanced: 0 });
+	// `unsettled` sums the advances since the outer layer last came to rest,
+	// which bounds how far it is from rest. A slide never starts with more
+	// than one empty slot: an arrival can use the rows rendered above the
+	// window, but a departure starts with the departed rows' slots empty. So
+	// `unsettled` stays within -1 and VISIBLE_ROWS, and the rest snaps. Under
+	// reduced motion the layer never transitions, so it never reports rest and
+	// later advances are zero, which is right since nothing slides.
+	const [motion, setMotion] = useState({ rows, advanced: 0, unsettled: 0 });
 	if (
 		rows.length !== motion.rows.length ||
 		rows.some((row, index) => row.key !== motion.rows[index].key)
 	) {
+		const unsettled = clamp(
+			motion.unsettled + getPeekAdvance(motion.rows, rows),
+			-1,
+			VISIBLE_ROWS,
+		);
 		setMotion({
 			rows,
-			advanced: motion.advanced + getPeekAdvance(motion.rows, rows),
+			advanced: motion.advanced + unsettled - motion.unsettled,
+			unsettled,
 		});
 	}
 	const visibleRows = getVisiblePeekRows(rows);
@@ -198,6 +204,14 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 						className={cn("transition-transform", MOTION)}
 						style={{
 							transform: `translateY(${spacing(-motion.advanced * ROW_PITCH)})`,
+						}}
+						onTransitionEnd={(event) => {
+							if (
+								event.target === event.currentTarget &&
+								event.propertyName === "transform"
+							) {
+								setMotion((current) => ({ ...current, unsettled: 0 }));
+							}
 						}}
 					>
 						<ToolCall.OneLine>
