@@ -1359,7 +1359,6 @@ jobs:
         env:
           # A fallback cache can inform shadow comparisons, but not skip captures.
           PIXEL_CACHE_MODE: ${{ steps.pixel-cache.outputs.cache-hit == 'true' && 'reuse' || env.PIXEL_CACHE_MODE }}
-          PIXEL_RENDERER_ID: depot-ubuntu-24.04-16
           PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
           PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
