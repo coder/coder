@@ -1533,7 +1533,10 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 			}
 			if pprofPort != 0 {
 				addr := fmt.Sprintf("127.0.0.1:%d", pprofPort)
-				closeProfiles := ServeHandler(ctx, inv.Logger, trafficProfiles(), addr, "pprof")
+				closeProfiles, err := listenAndServeHandler(ctx, inv.Logger, trafficProfiles(), addr, "pprof")
+				if err != nil {
+					return xerrors.Errorf("serve profiles for --pprof-port %d: %w", pprofPort, err)
+				}
 				defer closeProfiles()
 			}
 

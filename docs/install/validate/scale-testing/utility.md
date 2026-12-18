@@ -130,8 +130,9 @@ To monitor the generator process itself, the same address serves Go runtime and 
 - `coderd_scaletest_log_discarded_bytes_total`: test log bytes the generator dropped because a run exceeded its log limit.
 - `coderd_scaletest_scrape_duration_seconds`: time to serve each scrape, reported on the next scrape.
 
-To profile a generator, add `--pprof-port 6060`.
+To profile a generator, add `--pprof-port 6070`.
 Profiling is off by default.
+If the port is already in use, the command exits with an error before it starts traffic.
 The generator listens only on `127.0.0.1` and serves CPU profiles at `/debug/pprof/profile` and heap profiles at `/debug/pprof/heap`.
 
 When you run several generators, confirm in Prometheus that `up` is `1` for each generator's `--scaletest-prometheus-address` target before you interpret traffic totals.
