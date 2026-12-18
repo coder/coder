@@ -449,6 +449,49 @@ func hasExclusiveToolCall(toolCalls []fantasy.ToolCallContent, exclusiveToolName
 	return false
 }
 
+// hasUnansweredAdvisorCall reports whether the latest assistant message has an
+// unanswered advisor tool call.
+func hasUnansweredAdvisorCall(messages []database.ChatMessage) bool {
+	stepCalls, answered, _, err := lastStepToolCalls(messages)
+	if err != nil {
+		return false
+	}
+	for _, call := range stepCalls {
+		if !answered[call.ToolCallID] && call.ToolName == chatadvisor.ToolName {
+			return true
+		}
+	}
+	return false
+}
+
+// bestEffortPublisher logs notification errors after a committed
+// ChatMachine.Update and always returns nil so a pubsub failure never turns a
+// committed transition into an ambiguous step error.
+type bestEffortPublisher struct {
+	inner  chatstate.Publisher
+	logger slog.Logger
+	chatID uuid.UUID
+}
+
+func (a bestEffortPublisher) Publish(channel string, message []byte) error {
+	if err := a.inner.Publish(channel, message); err != nil {
+		a.logger.Warn(context.Background(), "chatworker generation state publish failed",
+			slog.F("chat_id", a.chatID),
+			slog.F("channel", channel),
+			slogError(err),
+		)
+	}
+	return nil
+}
+
+func noteCommittedStep(input chatWorkerTaskStartInput, res stepResult) stepResult {
+	if input.generation != nil && res.committed.ID != uuid.Nil {
+		input.generation.committed = res.committed
+		input.generation.wantNext = res.wantNext
+	}
+	return res
+}
+
 type sessionStartResult struct {
 	Chat database.Chat
 }
@@ -552,39 +595,43 @@ func (s *taskStarter) startGenerationSession(
 	return result, true, nil
 }
 
-func (s *taskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskStartInput) error {
+func (s *taskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskStartInput) (stepResult, error) {
 	if input.StopNudges == nil {
 		input.StopNudges = &stopNudgeTracker{}
 	}
 	if input.TurnID == uuid.Nil {
 		input.TurnID = uuid.New()
 	}
-	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID)
-	deletedToolCallsChecked := false
-	for {
-		chat, messages, promptRows, err := loadGenerationState(ctx, machine, input)
-		if err != nil {
-			return xerrors.Errorf("load generation state: %w", err)
-		}
-		if !deletedToolCallsChecked {
-			deletedToolCallsChecked = true
-			if currentTurnStepCount(messages) == 0 {
-				if err := s.cancelDeletedToolCalls(ctx, machine, input, chat, messages); err != nil {
-					return err
-				}
+	machine := chatstate.NewChatMachine(s.opts.Store, bestEffortPublisher{
+		inner:  s.opts.Pubsub,
+		logger: s.opts.Logger,
+		chatID: input.ChatID,
+	}, input.ChatID)
+
+	var localTurn generationTurn
+	if input.generation == nil {
+		input.generation = &localTurn
+		defer localTurn.closeSetup(s.opts.Logger, input.ChatID)
+	}
+
+	chat, messages, promptRows, err := loadGenerationState(ctx, machine, input)
+	if err != nil {
+		return stepResult{}, xerrors.Errorf("load generation state: %w", err)
+	}
+	if !input.generation.checkedDeleted {
+		if currentTurnStepCount(messages) == 0 {
+			if err := s.cancelDeletedToolCalls(ctx, machine, input, chat, messages); err != nil {
+				return stepResult{}, err
 			}
 		}
-		var turnCtx context.Context
-		turnCtx, input.TurnToken = input.TurnSpan.Ensure(ctx, input.TaskID, chat, turnTriggerTime(chat, messages))
-		var again bool
-		input, again, err = s.runGenerationStep(turnCtx, machine, input, chat, messages, promptRows)
-		if again {
-			continue
-		}
-		// After the step's stage ends so the turn includes it.
-		input.TurnSpan.Settle(input.TurnToken)
-		return err
+		input.generation.checkedDeleted = true
 	}
+	var turnCtx context.Context
+	turnCtx, input.TurnToken = input.TurnSpan.Ensure(ctx, input.TaskID, chat, turnTriggerTime(chat, messages))
+	res, err := s.runGenerationStep(turnCtx, machine, input, chat, messages, promptRows)
+	// After the step's stage ends so the turn includes it.
+	input.TurnSpan.Settle(input.TurnToken)
+	return res, err
 }
 
 // cancelDeletedToolCalls sends the chat's agent a cancel request for each
@@ -636,8 +683,9 @@ func (s *taskStarter) cancelDeletedToolCalls(
 	return nil
 }
 
-// runGenerationStep runs one step of a turn. again means reload state
-// and run another step.
+// runGenerationStep runs one step of a turn and returns its committed progress.
+// It leaves input.generation.setup open only when the step committed a
+// continuing assistant or non-advisor local tool step without error.
 func (s *taskStarter) runGenerationStep(
 	ctx context.Context,
 	machine *chatstate.ChatMachine,
@@ -645,7 +693,7 @@ func (s *taskStarter) runGenerationStep(
 	chat database.Chat,
 	messages []database.ChatMessage,
 	promptRows []database.ChatMessage,
-) (next chatWorkerTaskStartInput, again bool, err error) {
+) (res stepResult, err error) {
 	ctx, stepSpan := s.server.stages.Start(ctx, chatloop.StageGenerationStep,
 		attribute.String(chatloop.AttrChatID, input.ChatID.String()),
 	)
@@ -654,68 +702,94 @@ func (s *taskStarter) runGenerationStep(
 	if s.server.hooks.Enabled() {
 		result, dispatched, err := s.startGenerationSession(ctx, machine, input, chat, messages)
 		if err != nil {
-			if errors.Is(err, errTaskExpectedExit) {
-				return input, false, err
+			input.generation.closeSetup(s.opts.Logger, input.ChatID)
+			if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
+				return stepResult{}, err
 			}
-			return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+			return s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
 		}
 		if dispatched {
-			input.HistoryVersion = result.Chat.HistoryVersion
-			return input, true, nil
+			if result.Chat.HistoryVersion != input.HistoryVersion {
+				return stepResult{committed: result.Chat, wantNext: true}, nil
+			}
+			return stepResult{wantNext: true}, nil
 		}
 	}
 	if synced, err := s.syncMemoryIndex(ctx, machine, input, chat, messages, promptRows); err != nil {
-		return input, false, err
+		input.generation.closeSetup(s.opts.Logger, input.ChatID)
+		return stepResult{}, err
 	} else if synced.Chat.ID != uuid.Nil {
-		input.HistoryVersion = synced.Chat.HistoryVersion
-		return input, true, nil
+		return stepResult{committed: synced.Chat, wantNext: true}, nil
 	}
 
 	if !input.StopNudges.isPending(stopNudgeKey(messages)) {
 		preDecision, done, preErr := decidePreBuildFinishAction(chat, messages, s.server.chatLimits.MaxStepsPerTurn)
 		if preErr != nil {
-			return input, false, s.finishGenerationError(ctx, machine, input, preErr, generationAttemptNotRequired)
+			input.generation.closeSetup(s.opts.Logger, input.ChatID)
+			return s.finishGenerationError(ctx, machine, input, preErr, generationAttemptNotRequired)
 		}
 		if done {
+			input.generation.closeSetup(s.opts.Logger, input.ChatID)
 			stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(preDecision.kind)))
-			return input, false, s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
+			return s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
 		}
 	}
 
-	prepareInput := generationPrepareInput{
-		Chat:                      chat,
-		Messages:                  messages,
-		PromptRows:                promptRows,
-		RecordMCPConnectSummaries: input.DebugTurn.RecordMCPConnectSummaries,
-		RecordStageModel: func(model chatloop.StageModel) {
-			input.TurnSpan.SetProvider(input.TurnToken, model)
-		},
+	setup := input.generation.setup
+	reused := setup != nil && setup.reusableFor(chat)
+	// Never reuse a setup for an advisor tool batch: the advisor tool holds a
+	// nested model client bound to build-time gateway attribution and per-turn
+	// quota state.
+	if reused && hasUnansweredAdvisorCall(messages) {
+		reused = false
 	}
-	prepareCtx, prepareSpan := s.server.stages.Start(ctx, chatloop.StagePrepare)
-	setup, err := retryGenerationPhase(prepareCtx, s, "prepare", func() (*turnSetup, error) {
-		return s.server.buildTurnSetup(prepareCtx, prepareInput)
-	})
-	if err == nil {
-		prepareSpan.SetModel(setup.stageModel)
+	if !reused && setup != nil {
+		input.generation.closeSetup(s.opts.Logger, input.ChatID)
+		setup = nil
+	}
+	if reused {
+		setup.syncChat(chat)
+		input.TurnSpan.SetProvider(input.TurnToken, setup.stageModel)
 		stepSpan.SetModel(setup.stageModel)
-	}
-	prepareSpan.End(err)
-	if err != nil {
-		if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
-			return input, false, xerrors.Errorf("prepare generation: %w", err)
+	} else {
+		prepareInput := generationPrepareInput{
+			Chat:                      chat,
+			Messages:                  messages,
+			PromptRows:                promptRows,
+			RecordMCPConnectSummaries: input.DebugTurn.RecordMCPConnectSummaries,
+			RecordStageModel: func(model chatloop.StageModel) {
+				input.TurnSpan.SetProvider(input.TurnToken, model)
+			},
 		}
-		return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+		prepareCtx, prepareSpan := s.server.stages.Start(ctx, chatloop.StagePrepare)
+		setup, err = retryGenerationPhase(prepareCtx, s, "prepare", func() (*turnSetup, error) {
+			return s.server.buildTurnSetup(prepareCtx, prepareInput)
+		})
+		if err == nil {
+			prepareSpan.SetModel(setup.stageModel)
+			stepSpan.SetModel(setup.stageModel)
+		}
+		prepareSpan.End(err)
+		if err != nil {
+			if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
+				return stepResult{}, xerrors.Errorf("prepare generation: %w", err)
+			}
+			return s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+		}
+		input.generation.setup = setup
 	}
+	keepSetup := false
 	defer func() {
-		if setup != nil {
-			setup.Close()
+		if !keepSetup {
+			input.generation.closeSetup(s.opts.Logger, input.ChatID)
 		}
 	}()
 
 	stepChat := setup.currentChat(chat)
 	var (
-		decision  generationDecision
-		sanitized *sanitizedPrompt
+		decision             generationDecision
+		sanitized            *sanitizedPrompt
+		credentialsRefreshed bool
 	)
 	if input.StopNudges.consume(stopNudgeKey(messages)) {
 		decision = generationDecision{kind: generationActionGenerateAssistant}
@@ -727,14 +801,28 @@ func (s *taskStarter) runGenerationStep(
 		hasUnanswered, callErr := hasUnansweredStepToolCalls(messages)
 		usageRows := promptRows
 		if callErr == nil && !hasUnanswered {
+			if reused {
+				// Refresh per-call credentials before sanitization so mid-turn
+				// BYOK key addition or deletion updates reasoning provenance
+				// before sanitizePromptRows filters encrypted reasoning blocks.
+				if _, err := retryGenerationPhase(ctx, s, "refresh-credentials", func() (struct{}, error) {
+					return struct{}{}, setup.refreshModelCredentials(ctx, stepChat)
+				}); err != nil {
+					if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
+						return stepResult{}, xerrors.Errorf("refresh model credentials: %w", err)
+					}
+					return s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+				}
+				credentialsRefreshed = true
+			}
 			san, err := retryGenerationPhase(ctx, s, "sanitize", func() (sanitizedPrompt, error) {
 				return setup.sanitizePromptRows(ctx, stepChat, promptRows)
 			})
 			if err != nil {
 				if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
-					return input, false, xerrors.Errorf("sanitize prompt rows: %w", err)
+					return stepResult{}, xerrors.Errorf("sanitize prompt rows: %w", err)
 				}
-				return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+				return s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
 			}
 			sanitized = &san
 			usageRows = sanitized.rows
@@ -763,7 +851,7 @@ func (s *taskStarter) runGenerationStep(
 	}
 	if err != nil {
 		if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
-			return input, false, xerrors.Errorf("decide generation: %w", err)
+			return stepResult{}, xerrors.Errorf("decide generation: %w", err)
 		}
 		if errors.Is(err, errCompactionStillOverLimit) {
 			metricProvider, metricModel := compactionMetricIdentity(&generationCompaction{
@@ -783,92 +871,101 @@ func (s *taskStarter) runGenerationStep(
 				errCompactionStillOverLimit,
 			)
 		}
-		return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+		return s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
 	}
 
 	stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(decision.kind)))
 	switch decision.kind {
 	case generationActionEnterRequiresAction:
-		setup.Close()
-		setup = nil
-		return input, false, s.enterRequiresAction(ctx, machine, input)
+		input.generation.closeSetup(s.opts.Logger, input.ChatID)
+		return s.enterRequiresAction(ctx, machine, input)
 	case generationActionFinishTurn:
-		setup.Close()
-		setup = nil
-		return input, false, s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
+		input.generation.closeSetup(s.opts.Logger, input.ChatID)
+		return s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
 	}
 
-	needsPrompt := decision.kind != generationActionExecuteLocalTools ||
+	hasAdvisorCall := decision.kind == generationActionExecuteLocalTools &&
 		slices.ContainsFunc(decision.localToolCalls, func(call fantasy.ToolCallContent) bool {
 			return call.ToolName == chatadvisor.ToolName
 		})
+	needsPrompt := decision.kind != generationActionExecuteLocalTools || hasAdvisorCall
 	renderInput := stepRenderInput{
-		Chat:       stepChat,
-		Messages:   messages,
-		PromptRows: promptRows,
-		FullPrompt: needsPrompt,
-		Sanitized:  sanitized,
+		Chat:                 stepChat,
+		Messages:             messages,
+		PromptRows:           promptRows,
+		FullPrompt:           needsPrompt,
+		FreshModel:           reused && needsPrompt,
+		CredentialsRefreshed: credentialsRefreshed,
+		Sanitized:            sanitized,
 	}
 	prepared, err := retryGenerationPhase(ctx, s, "render", func() (turnEnvironment, error) {
 		return setup.renderStep(ctx, renderInput)
 	})
 	if err != nil {
 		if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
-			return input, false, xerrors.Errorf("render generation: %w", err)
+			return stepResult{}, xerrors.Errorf("render generation: %w", err)
 		}
-		return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+		return s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
 	}
 
+	var actionRes stepResult
 	var actionErr error
 	switch decision.kind {
 	case generationActionGenerateAssistant:
-		actionErr = s.generateAssistant(ctx, machine, input, prepared)
+		actionRes, actionErr = s.generateAssistant(ctx, machine, input, prepared)
 	case generationActionExecuteLocalTools:
-		actionErr = s.executeLocalTools(ctx, machine, input, prepared, decision)
+		actionRes, actionErr = s.executeLocalTools(ctx, machine, input, prepared, decision)
 	case generationActionCompact:
-		actionErr = s.generateCompaction(ctx, machine, input, prepared, compactionSourceForDecision(decision))
+		actionRes, actionErr = s.generateCompaction(ctx, machine, input, prepared, compactionSourceForDecision(decision))
 	default:
-		return input, false, s.finishGenerationError(ctx, machine, input, xerrors.Errorf("unknown generation action %q", decision.kind), generationAttemptNotRequired)
+		return s.finishGenerationError(ctx, machine, input, xerrors.Errorf("unknown generation action %q", decision.kind), generationAttemptNotRequired)
 	}
-	setup.Close()
-	setup = nil
+	// If the action already committed durably, never classify a post-commit
+	// side-effect error as a model error or finish the old history version.
+	if actionRes.committed.ID != uuid.Nil {
+		keepSetup = actionErr == nil &&
+			actionRes.wantNext &&
+			(decision.kind == generationActionGenerateAssistant ||
+				(decision.kind == generationActionExecuteLocalTools && !hasAdvisorCall))
+		return actionRes, actionErr
+	}
 	if actionErr == nil {
-		return input, false, nil
+		return actionRes, nil
 	}
 	// Task cancellation is handled by the runner, not here.
 	if ctx.Err() != nil && errors.Is(actionErr, context.Canceled) {
-		return input, false, errors.Join(errTaskExpectedExit, xerrors.Errorf("generation action: %w", actionErr), ctx.Err())
+		return stepResult{}, errors.Join(errTaskExpectedExit, xerrors.Errorf("generation action: %w", actionErr), ctx.Err())
 	}
-	if errors.Is(actionErr, errTaskExpectedExit) {
-		return input, false, xerrors.Errorf("generation action: %w", actionErr)
+	if errors.Is(actionErr, errTaskExpectedExit) || errors.Is(actionErr, errTaskRetryable) {
+		return stepResult{}, xerrors.Errorf("generation action: %w", actionErr)
 	}
 	classified := chaterror.Classify(actionErr)
 	if classified.Retryable {
 		action := decision.kind
-		decision, err := s.recordGenerationRetry(ctx, machine, input, classified)
+		retryDecision, err := s.recordGenerationRetry(ctx, machine, input, classified)
 		if err != nil {
-			return input, false, xerrors.Errorf("record generation retry: %w", err)
+			return stepResult{}, xerrors.Errorf("record generation retry: %w", err)
 		}
-		if decision.retry {
+		if retryDecision.retry {
 			s.opts.Logger.Warn(ctx, "chat generation retrying",
 				slog.F("chat_id", input.ChatID),
 				slog.F("worker_id", input.WorkerID),
 				slog.F("action", action),
-				slog.F("generation_attempt", decision.generationAttempt),
-				slog.F("delay", decision.delay),
+				slog.F("generation_attempt", retryDecision.generationAttempt),
+				slog.F("delay", retryDecision.delay),
 				slog.F("error_kind", classified.Kind),
 				slog.F("provider", classified.Provider),
 				slog.F("status_code", classified.StatusCode),
 				slogError(actionErr),
 			)
-			if err := s.waitGenerationRetry(ctx, decision.delay); err != nil {
-				return input, false, xerrors.Errorf("wait generation retry: %w", err)
+			if err := s.waitGenerationRetry(ctx, retryDecision.delay); err != nil {
+				return stepResult{}, xerrors.Errorf("wait generation retry: %w", err)
 			}
-			return input, true, nil
+			return stepResult{wantNext: true, attempt: retryDecision.generationAttempt}, nil
 		}
-		return input, false, s.finishGenerationError(ctx, machine, input, actionErr, requireGenerationAttempt(decision.generationAttempt))
+		return s.finishGenerationError(ctx, machine, input, actionErr, requireGenerationAttempt(retryDecision.generationAttempt))
 	}
-	return input, false, s.finishGenerationError(ctx, machine, input, actionErr, generationAttemptNotRequired)
+	return s.finishGenerationError(ctx, machine, input, actionErr, generationAttemptNotRequired)
 }
 
 func loadGenerationState(
@@ -1044,13 +1141,13 @@ func (s *taskStarter) generateAssistant(
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
 	prepared turnEnvironment,
-) error {
-	attempt, delivered, err := s.beginAssistantGenerationAttempt(ctx, machine, input)
+) (stepResult, error) {
+	attempt, deliveredChat, delivered, err := s.beginAssistantGenerationAttempt(ctx, machine, input)
 	if err != nil {
-		return xerrors.Errorf("begin assistant generation attempt: %w", err)
+		return stepResult{}, xerrors.Errorf("begin assistant generation attempt: %w", err)
 	}
 	if delivered {
-		return nil
+		return stepResult{committed: deliveredChat}, nil
 	}
 	defer attempt.closeEpisode()
 	runCtx := input.DebugTurn.Ensure(ctx, prepared.Chat, prepared.Debug)
@@ -1073,7 +1170,7 @@ func (s *taskStarter) generateAssistant(
 		StageModel:           prepared.StageModel,
 	})
 	if err != nil {
-		return xerrors.Errorf("generate assistant: %w", err)
+		return stepResult{}, xerrors.Errorf("generate assistant: %w", err)
 	}
 	s.recordThinkingStages(runCtx, prepared, outcome.Step)
 	if len(outcome.Step.Content) == 0 {
@@ -1081,7 +1178,7 @@ func (s *taskStarter) generateAssistant(
 	}
 	preflight, err := s.admitStepToolCalls(ctx, input, prepared, outcome.Step.Content)
 	if err != nil {
-		return err
+		return stepResult{}, err
 	}
 	outcome.Step.Content = chathooks.ApplyAdmittedToolCalls(outcome.Step.Content, preflight)
 	messages, err := buildCommitStepMessages(buildCommitStepMessagesInput{
@@ -1232,7 +1329,7 @@ func (s *taskStarter) executeLocalTools(
 	input chatWorkerTaskStartInput,
 	prepared turnEnvironment,
 	decision generationDecision,
-) error {
+) (stepResult, error) {
 	exclusiveRejected := exclusiveBatchRejected(decision.localToolCalls, prepared.ExclusiveToolNames)
 	allowed := decision.localToolCalls
 	var allowedIndexes []int
@@ -1253,7 +1350,7 @@ func (s *taskStarter) executeLocalTools(
 	}
 	attempt, err := s.beginGenerationAttempt(ctx, machine, input)
 	if err != nil {
-		return xerrors.Errorf("beginGenerationAttempt: %w", err)
+		return stepResult{}, xerrors.Errorf("beginGenerationAttempt: %w", err)
 	}
 	defer attempt.closeEpisode()
 	provider := ""
@@ -1302,7 +1399,7 @@ func (s *taskStarter) executeLocalTools(
 			Clock:              s.opts.Clock,
 		})
 		if err != nil {
-			return xerrors.Errorf("execute local tools: %w", err)
+			return stepResult{}, xerrors.Errorf("execute local tools: %w", err)
 		}
 		// Subagent spawn admission dispatches user_prompt_submit inside
 		// the tool run; its failure surfaces as a tool result error. The
@@ -1370,10 +1467,10 @@ func (s *taskStarter) generateCompaction(
 	input chatWorkerTaskStartInput,
 	prepared turnEnvironment,
 	source chatloop.CompactionSource,
-) error {
+) (stepResult, error) {
 	attempt, err := s.beginGenerationAttempt(ctx, machine, input)
 	if err != nil {
-		return xerrors.Errorf("beginGenerationAttempt: %w", err)
+		return stepResult{}, xerrors.Errorf("beginGenerationAttempt: %w", err)
 	}
 	defer attempt.closeEpisode()
 	if prepared.Compaction == nil {
@@ -1397,7 +1494,7 @@ func (s *taskStarter) generateCompaction(
 			buildOptions:     prepared.ModelBuildOptions,
 		})
 		if err != nil {
-			return xerrors.Errorf("build compaction model override: %w", err)
+			return stepResult{}, xerrors.Errorf("build compaction model override: %w", err)
 		}
 		compactionModel = overrideModel.stageModel()
 		compactionOpts.Model = overrideModel.model.LanguageModel()
@@ -1426,7 +1523,7 @@ func (s *taskStarter) generateCompaction(
 	}
 	preResult, err := s.server.hooks.Trigger(ctx, chathooks.ChatFor(prepared.Chat, input.hookTurnID()), chathooks.Message{}, agenthooks.EventPreCompact, dispatch.CapacityClassGeneration)
 	if err != nil {
-		return chathooks.GenerationDispatchError(agenthooks.EventPreCompact, err)
+		return stepResult{}, chathooks.GenerationDispatchError(agenthooks.EventPreCompact, err)
 	}
 	compactionOpts.SummaryHint = preResult.GetModelContext()
 	compactionOpts.PublishMessagePart = attempt.publish
@@ -1449,7 +1546,7 @@ func (s *taskStarter) generateCompaction(
 	compactionSpan.End(err)
 	if err != nil {
 		s.server.metrics.RecordCompaction(metricProvider, metricModel, false, err)
-		return xerrors.Errorf("generate compaction: %w", err)
+		return stepResult{}, xerrors.Errorf("generate compaction: %w", err)
 	}
 	if strings.TrimSpace(outcome.SystemSummary) == "" || strings.TrimSpace(outcome.SummaryReport) == "" {
 		err := xerrors.New("compaction produced no summary")
@@ -1492,14 +1589,14 @@ func (s *taskStarter) generateCompaction(
 			return s.finishGenerationError(ctx, machine, input, err, requireGenerationAttempt(attempt.number))
 		}
 	}
-	err = s.commitGenerationStep(ctx, machine, input, attempt.number, generationActionCompact, commitMessages, generationCommitHooks{
+	res, err := s.commitGenerationStep(ctx, machine, input, attempt.number, generationActionCompact, commitMessages, generationCommitHooks{
 		PostCommitError: postCommitErr,
 	})
 	s.server.metrics.RecordCompaction(metricProvider, metricModel, err == nil, err)
 	if err != nil {
-		return xerrors.Errorf("commit compaction step: %w", err)
+		return res, xerrors.Errorf("commit compaction step: %w", err)
 	}
-	return nil
+	return res, nil
 }
 
 // compactionMetricIdentity returns the provider/model labels for compaction
@@ -1569,6 +1666,9 @@ func (s *taskStarter) beginGenerationAttempt(
 	if err != nil {
 		return generationAttempt{}, normalizeTaskTransitionError(err, "record generation attempt")
 	}
+	if ctx.Err() != nil {
+		return generationAttempt{}, errors.Join(errTaskExpectedExit, xerrors.Errorf("record generation attempt canceled: %w", ctx.Err()))
+	}
 	return s.openGenerationAttempt(ctx, input, committed, attempt)
 }
 
@@ -1578,7 +1678,7 @@ func (s *taskStarter) beginAssistantGenerationAttempt(
 	ctx context.Context,
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
-) (attempt generationAttempt, delivered bool, err error) {
+) (attempt generationAttempt, deliveredChat database.Chat, delivered bool, err error) {
 	var number int64
 	var promotedQueuedAt time.Time
 	committed, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
@@ -1602,15 +1702,21 @@ func (s *taskStarter) beginAssistantGenerationAttempt(
 		return nil
 	})
 	if err != nil {
-		return generationAttempt{}, false, normalizeTaskTransitionError(err, "begin assistant generation attempt")
+		return generationAttempt{}, database.Chat{}, false, normalizeTaskTransitionError(err, "begin assistant generation attempt")
 	}
 	if delivered {
-		s.server.recordQueueWait(ctx, committed, promotedQueuedAt)
-		s.routeStateHint(ctx, stateUpdateFromChat(committed))
-		return generationAttempt{}, true, nil
+		noteCommittedStep(input, stepResult{committed: committed})
+		postCommitCtx, cancel := detachedPostCommitContext(ctx)
+		defer cancel()
+		s.server.recordQueueWait(postCommitCtx, committed, promotedQueuedAt)
+		s.routeStateHint(postCommitCtx, stateUpdateFromChat(committed))
+		return generationAttempt{}, committed, true, nil
+	}
+	if ctx.Err() != nil {
+		return generationAttempt{}, database.Chat{}, false, errors.Join(errTaskExpectedExit, xerrors.Errorf("begin assistant generation attempt canceled: %w", ctx.Err()))
 	}
 	attempt, err = s.openGenerationAttempt(ctx, input, committed, number)
-	return attempt, false, err
+	return attempt, database.Chat{}, false, err
 }
 
 func (s *taskStarter) openGenerationAttempt(
@@ -1659,7 +1765,7 @@ func (s *taskStarter) commitGenerationStep(
 	kind generationActionKind,
 	messages stepMessagesForCommit,
 	commitHooks generationCommitHooks,
-) error {
+) (stepResult, error) {
 	if len(messages.Messages) == 0 {
 		if commitHooks.PostCommitError != nil {
 			return s.finishGenerationError(ctx, machine, input, commitHooks.PostCommitError, requireGenerationAttempt(attempt))
@@ -1710,24 +1816,25 @@ func (s *taskStarter) commitGenerationStep(
 	})
 	commitSpan.End(err)
 	if err != nil {
-		return normalizeTaskTransitionError(err, "commit generation step")
+		return stepResult{}, normalizeTaskTransitionError(err, "commit generation step")
 	}
+	res := noteCommittedStep(input, stepResult{committed: committed, wantNext: !failClosed})
+	postCommitCtx, cancel := detachedPostCommitContext(ctx)
+	defer cancel()
 	if failClosed {
 		input.TurnSpan.Invalidate(input.TurnToken, chatloop.TurnOutcomeError, commitHooks.PostCommitError)
 		input.DebugTurn.RecordOutcome(chatdebug.StatusError)
-		postCommitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postCommitWatchPublishTimeout)
-		defer cancel()
 		if err := s.publishWatchAndRoute(postCommitCtx, committed, codersdk.ChatWatchEventKindStatusChange); err != nil {
-			return xerrors.Errorf("publish watch and route: %w", err)
+			return res, xerrors.Errorf("publish watch and route: %w", err)
 		}
-		return s.afterGenerationOutcome(postCommitCtx, generationOutcome{
+		return res, s.afterGenerationOutcome(postCommitCtx, generationOutcome{
 			Chat:      committed,
 			Kind:      runnerActionKindFinishError,
 			LastError: postCommitMessage,
 		})
 	}
-	s.routeStateHint(ctx, stateUpdateFromChat(committed))
-	return s.afterGenerationOutcome(ctx, generationOutcome{
+	s.routeStateHint(postCommitCtx, stateUpdateFromChat(committed))
+	return res, s.afterGenerationOutcome(postCommitCtx, generationOutcome{
 		Chat: committed,
 		Kind: runnerActionKind(kind),
 	})
@@ -1737,7 +1844,7 @@ func (s *taskStarter) enterRequiresAction(
 	ctx context.Context,
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
-) error {
+) (stepResult, error) {
 	committed, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
 		if _, err := verifyLockedTaskFence(snapshot, input, database.ChatStatusRunning, taskFenceOptions{requireHistory: true}); err != nil {
 			return xerrors.Errorf("verify task fence: %w", err)
@@ -1748,14 +1855,17 @@ func (s *taskStarter) enterRequiresAction(
 		return nil
 	})
 	if err != nil {
-		return normalizeTaskTransitionError(err, "enter requires action")
+		return stepResult{}, normalizeTaskTransitionError(err, "enter requires action")
 	}
+	res := noteCommittedStep(input, stepResult{committed: committed})
 	// Submitted tool results open the next turn.
 	input.TurnSpan.Complete(input.TurnToken)
-	if err := s.publishWatchAndRoute(ctx, committed, codersdk.ChatWatchEventKindActionRequired); err != nil {
-		return xerrors.Errorf("publish watch and route: %w", err)
+	postCommitCtx, cancel := detachedPostCommitContext(ctx)
+	defer cancel()
+	if err := s.publishWatchAndRoute(postCommitCtx, committed, codersdk.ChatWatchEventKindActionRequired); err != nil {
+		return res, xerrors.Errorf("publish watch and route: %w", err)
 	}
-	return s.afterGenerationOutcome(ctx, generationOutcome{
+	return res, s.afterGenerationOutcome(postCommitCtx, generationOutcome{
 		Chat: committed,
 		Kind: runnerActionKindEnterRequiresAction,
 	})
@@ -1830,18 +1940,18 @@ func (s *taskStarter) completeGenerationTurn(
 ) error {
 	input.StopNudges.reset()
 	input.DebugTurn.RecordOutcome(chatdebug.StatusCompleted)
-	watchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postCommitWatchPublishTimeout)
+	postCommitCtx, cancel := detachedPostCommitContext(ctx)
 	defer cancel()
-	if err := s.publishWatchWithRetry(watchCtx, committed, codersdk.ChatWatchEventKindStatusChange); err != nil {
+	if err := s.publishWatchWithRetry(postCommitCtx, committed, codersdk.ChatWatchEventKindStatusChange); err != nil {
 		return xerrors.Errorf("publish watch and route: %w", err)
 	}
-	if err := s.afterGenerationOutcome(ctx, generationOutcome{
+	if err := s.afterGenerationOutcome(postCommitCtx, generationOutcome{
 		Chat: committed,
 		Kind: runnerActionKindFinishTurn,
 	}); err != nil {
 		return xerrors.Errorf("after generation outcome: %w", err)
 	}
-	s.routeStateHint(ctx, stateUpdateFromChat(committed))
+	s.routeStateHint(postCommitCtx, stateUpdateFromChat(committed))
 	return nil
 }
 
@@ -1850,7 +1960,7 @@ func (s *taskStarter) finishGenerationTurnWithoutHook(
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
 	fence generationAttemptFence,
-) error {
+) (stepResult, error) {
 	var promotedQueuedAt time.Time
 	committed, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
 		if _, err := verifyLockedGenerationFence(snapshot, input, fence); err != nil {
@@ -1866,11 +1976,14 @@ func (s *taskStarter) finishGenerationTurnWithoutHook(
 	if err != nil {
 		err := normalizeTaskTransitionError(err, "finish generation turn")
 		recordGenerationFinishFailure(input.DebugTurn, err)
-		return err
+		return stepResult{}, err
 	}
+	res := noteCommittedStep(input, stepResult{committed: committed})
 	input.TurnSpan.Complete(input.TurnToken)
-	s.server.recordQueueWait(ctx, committed, promotedQueuedAt)
-	return s.completeGenerationTurn(ctx, input, committed)
+	postCommitCtx, cancel := detachedPostCommitContext(ctx)
+	defer cancel()
+	s.server.recordQueueWait(postCommitCtx, committed, promotedQueuedAt)
+	return res, s.completeGenerationTurn(postCommitCtx, input, committed)
 }
 
 func (s *taskStarter) finishGenerationTurn(
@@ -1878,7 +1991,7 @@ func (s *taskStarter) finishGenerationTurn(
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
 	fence generationAttemptFence,
-) error {
+) (stepResult, error) {
 	if !s.server.hooks.Enabled() {
 		return s.finishGenerationTurnWithoutHook(ctx, machine, input, fence)
 	}
@@ -1901,7 +2014,7 @@ func (s *taskStarter) finishGenerationTurn(
 		return nil
 	})
 	if err != nil {
-		return normalizeTaskTransitionError(err, "load stop hook state")
+		return stepResult{}, normalizeTaskTransitionError(err, "load stop hook state")
 	}
 	response, err := s.server.hooks.Trigger(ctx, chathooks.ChatFor(chat, input.hookTurnID()), chathooks.Message{}, agenthooks.EventStop, dispatch.CapacityClassGeneration)
 	if err != nil {
@@ -1943,18 +2056,28 @@ func (s *taskStarter) finishGenerationTurn(
 		}
 		err := normalizeTaskTransitionError(err, "finish generation turn")
 		recordGenerationFinishFailure(input.DebugTurn, err)
-		return err
+		return stepResult{}, err
 	}
 	if continueTurn {
-		s.routeStateHint(ctx, stateUpdateFromChat(committed))
-		return s.afterGenerationOutcome(ctx, generationOutcome{
+		res := stepResult{wantNext: true}
+		if committed.HistoryVersion != input.HistoryVersion {
+			res.committed = committed
+		}
+		res = noteCommittedStep(input, res)
+		postCommitCtx, cancel := detachedPostCommitContext(ctx)
+		defer cancel()
+		s.routeStateHint(postCommitCtx, stateUpdateFromChat(committed))
+		return res, s.afterGenerationOutcome(postCommitCtx, generationOutcome{
 			Chat: committed,
 			Kind: runnerActionKind(generationActionGenerateAssistant),
 		})
 	}
+	res := noteCommittedStep(input, stepResult{committed: committed})
 	input.TurnSpan.Complete(input.TurnToken)
-	s.server.recordQueueWait(ctx, committed, promotedQueuedAt)
-	return s.completeGenerationTurn(ctx, input, committed)
+	postCommitCtx, cancel := detachedPostCommitContext(ctx)
+	defer cancel()
+	s.server.recordQueueWait(postCommitCtx, committed, promotedQueuedAt)
+	return res, s.completeGenerationTurn(postCommitCtx, input, committed)
 }
 
 func (s *taskStarter) finishGenerationError(
@@ -1963,7 +2086,7 @@ func (s *taskStarter) finishGenerationError(
 	input chatWorkerTaskStartInput,
 	cause error,
 	fence generationAttemptFence,
-) error {
+) (stepResult, error) {
 	classified := chaterror.Classify(cause)
 	// Log the unsanitized cause before persisting so administrators can
 	// diagnose the failure even when the classified user-facing message
@@ -1991,14 +2114,17 @@ func (s *taskStarter) finishGenerationError(
 	if err != nil {
 		err := normalizeTaskTransitionError(err, "finish generation error")
 		recordGenerationFinishFailure(input.DebugTurn, err)
-		return err
+		return stepResult{}, err
 	}
+	res := noteCommittedStep(input, stepResult{committed: committed})
 	input.TurnSpan.Invalidate(input.TurnToken, chatloop.TurnOutcomeError, cause)
 	input.DebugTurn.RecordOutcome(chatdebug.StatusError)
-	if err := s.publishWatchAndRoute(ctx, committed, codersdk.ChatWatchEventKindStatusChange); err != nil {
-		return xerrors.Errorf("publish watch and route: %w", err)
+	postCommitCtx, cancel := detachedPostCommitContext(ctx)
+	defer cancel()
+	if err := s.publishWatchAndRoute(postCommitCtx, committed, codersdk.ChatWatchEventKindStatusChange); err != nil {
+		return res, xerrors.Errorf("publish watch and route: %w", err)
 	}
-	return s.afterGenerationOutcome(ctx, generationOutcome{
+	return res, s.afterGenerationOutcome(postCommitCtx, generationOutcome{
 		Chat:      committed,
 		Kind:      runnerActionKindFinishError,
 		LastError: message,

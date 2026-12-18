@@ -838,7 +838,7 @@ func TestFinishGenerationErrorOutcomeSurvivesCommitCancel(t *testing.T) {
 	}
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, chat.ID)
 	// Post-commit side effects fail on the canceled context.
-	_ = starter.finishGenerationError(taskCtx, machine, input, xerrors.New("provider refused"), generationAttemptNotRequired)
+	_, _ = starter.finishGenerationError(taskCtx, machine, input, xerrors.New("provider refused"), generationAttemptNotRequired)
 	require.ErrorIs(t, taskCtx.Err(), context.Canceled)
 	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
 	require.NoError(t, err)

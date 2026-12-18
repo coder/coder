@@ -30,9 +30,12 @@ import (
 )
 
 const (
-	postCommitWatchPublishTimeout = 10 * time.Second
-	defaultTaskTimeout            = 15 * time.Minute
-	taskTimeoutMargin             = 5 * time.Minute
+	// postCommitTimeout bounds detached post-commit work (watch event publish,
+	// queue wait metrics, state hint routing, and end-of-turn status label
+	// finalization) after a durable transaction has committed.
+	postCommitTimeout  = 10 * time.Second
+	defaultTaskTimeout = 15 * time.Minute
+	taskTimeoutMargin  = 5 * time.Minute
 	// interruptCancelTimeout bounds the agent dial and all cancels of one
 	// interrupt. A cancel returns only after the tool call's running
 	// request finishes, so a longer timeout records more real results.
@@ -545,17 +548,29 @@ func (s *taskStarter) committedStateAfterUpdateError(ctx context.Context, commit
 	return current, true
 }
 
+// detachedPostCommitContext returns a context detached from cancellation and
+// bounded by postCommitTimeout, preserving an earlier deadline already set on
+// ctx (even if already expired) so chained post-commit helpers stay within one
+// shared budget.
+func detachedPostCommitContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	base := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < postCommitTimeout {
+		return context.WithDeadline(base, deadline)
+	}
+	return context.WithTimeout(base, postCommitTimeout)
+}
+
 func (s *taskStarter) publishWatchAndRoute(
 	ctx context.Context,
 	chat database.Chat,
 	kind codersdk.ChatWatchEventKind,
 ) error {
-	watchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postCommitWatchPublishTimeout)
+	watchCtx, cancel := detachedPostCommitContext(ctx)
 	defer cancel()
 	if err := s.publishWatchWithRetry(watchCtx, chat, kind); err != nil {
 		return xerrors.Errorf("publish watch with retry: %w", err)
 	}
-	s.routeStateHint(ctx, stateUpdateFromChat(chat))
+	s.routeStateHint(watchCtx, stateUpdateFromChat(chat))
 	return nil
 }
 

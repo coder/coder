@@ -353,6 +353,7 @@ type recordingTaskStarter struct {
 	releases     []*releaseGate
 	block        bool
 	ignoreCancel bool
+	onGeneration func(ctx context.Context, input chatWorkerTaskStartInput) (stepResult, error)
 }
 
 func newRecordingTaskStarter() *recordingTaskStarter {
@@ -367,8 +368,16 @@ func newBlockingTaskStarter(ignoreCancel bool) *recordingTaskStarter {
 	}
 }
 
-func (s *recordingTaskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskStartInput) error {
-	return s.start(ctx, taskKindGeneration, input)
+func (s *recordingTaskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskStartInput) (stepResult, error) {
+	if s.onGeneration != nil {
+		// Record a copy without retaining the goroutine-private generation pointer
+		// for asynchronous inspection across goroutines.
+		recorded := input
+		recorded.generation = nil
+		s.callCh <- taskCall{kind: taskKindGeneration, input: recorded, ctx: ctx}
+		return s.onGeneration(ctx, input)
+	}
+	return stepResult{}, s.start(ctx, taskKindGeneration, input)
 }
 
 func (s *recordingTaskStarter) StartInterrupt(ctx context.Context, input chatWorkerTaskStartInput) error {

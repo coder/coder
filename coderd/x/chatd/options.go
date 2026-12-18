@@ -44,7 +44,7 @@ type chatWorkerPubsub interface {
 
 // chatWorkerTaskStarter starts runner-owned side-effect tasks.
 type chatWorkerTaskStarter interface {
-	StartGeneration(context.Context, chatWorkerTaskStartInput) error
+	StartGeneration(context.Context, chatWorkerTaskStartInput) (stepResult, error)
 	StartInterrupt(context.Context, chatWorkerTaskStartInput) error
 	StartRequiresActionTimeout(context.Context, chatWorkerTaskStartInput) error
 	StartAbandon(context.Context, chatWorkerTaskStartInput) error
@@ -69,6 +69,9 @@ type chatWorkerTaskStartInput struct {
 	TurnToken                turnToken
 	SessionStart             *sessionStartTracker
 	StopNudges               *stopNudgeTracker
+	// generation is set by runner.runGeneration; nil for non-generation tasks
+	// and direct StartGeneration callers.
+	generation *generationTurn
 }
 
 func (i chatWorkerTaskStartInput) hookTurnID() *uuid.UUID {

@@ -171,11 +171,12 @@ func (p *Server) hydrateChatContextOnCreate(ctx context.Context, chat database.C
 // pins every unpinned chat bound to the agent in one statement, so a
 // context watch event is published for each pinned chat: watching clients
 // cached those chats' details without pinned resources and need to
-// refetch. Best-effort: failures are logged and swallowed so they never
+// refetch. It returns the hash it pinned on chat, or nil when it pinned
+// nothing. Best-effort: failures are logged and swallowed so they never
 // fail the turn.
-func (p *Server) ensureChatContextPinnedOnFirstTurn(ctx context.Context, chat database.Chat) {
+func (p *Server) ensureChatContextPinnedOnFirstTurn(ctx context.Context, chat database.Chat) []byte {
 	if !chat.AgentID.Valid || chat.ContextAggregateHash != nil {
-		return
+		return nil
 	}
 	//nolint:gocritic // Chatd stamps chats it does not own as the daemon subject.
 	ctx = dbauthz.AsChatd(ctx)
@@ -185,8 +186,9 @@ func (p *Server) ensureChatContextPinnedOnFirstTurn(ctx context.Context, chat da
 			slog.F("chat_id", chat.ID),
 			slog.F("agent_id", chat.AgentID.UUID),
 			slog.Error(err))
-		return
+		return nil
 	}
+	var pinnedHash []byte
 	pinnedChats := make([]database.Chat, 0, len(hydrated))
 	for _, chatID := range hydrated {
 		// Re-read each chat so the event payload carries the pinned
@@ -198,17 +200,22 @@ func (p *Server) ensureChatContextPinnedOnFirstTurn(ctx context.Context, chat da
 				slog.Error(err))
 			continue
 		}
+		if chatID == chat.ID {
+			pinnedHash = pinned.ContextAggregateHash
+		}
 		pinnedChats = append(pinnedChats, pinned)
 	}
 	p.publishChatPubsubEvents(pinnedChats, codersdk.ChatWatchEventKindContextDirty)
+	return pinnedHash
 }
 
 // repinChatContext re-pins a single chat to its agent's latest context
 // snapshot: it sets the pinned hash and error and rewrites the chat's pinned
-// resources (clear-then-copy) so the two always agree. A chat with no bound
-// agent, or whose agent has no snapshot, has its pinned hash, dirty marker,
-// and resources cleared. Callers run this inside a transaction.
-func repinChatContext(ctx context.Context, db database.Store, chatID uuid.UUID, agentID uuid.NullUUID) error {
+// resources (clear-then-copy) so the two always agree, returning the written
+// aggregate hash (nil when cleared). A chat with no bound agent, or whose agent
+// has no snapshot, has its pinned hash, dirty marker, and resources cleared.
+// Callers run this inside a transaction.
+func repinChatContext(ctx context.Context, db database.Store, chatID uuid.UUID, agentID uuid.NullUUID) ([]byte, error) {
 	var (
 		aggregateHash []byte
 		snapshotError string
@@ -217,7 +224,7 @@ func repinChatContext(ctx context.Context, db database.Store, chatID uuid.UUID, 
 	if agentID.Valid {
 		hash, snapErr, ok, err := latestAgentSnapshot(ctx, db, agentID.UUID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if ok {
 			aggregateHash = hash
@@ -231,24 +238,24 @@ func repinChatContext(ctx context.Context, db database.Store, chatID uuid.UUID, 
 		AggregateHash: aggregateHash,
 		ContextError:  snapshotError,
 	}); err != nil {
-		return xerrors.Errorf("set chat context snapshot: %w", err)
+		return nil, xerrors.Errorf("set chat context snapshot: %w", err)
 	}
 
 	// Clear-then-copy so the pinned resources always match the pinned hash.
 	// A single delete+insert statement cannot see its own delete under
 	// snapshot isolation, so overlapping sources would collide.
 	if err := db.DeleteChatContextResourcesByChatID(ctx, chatID); err != nil {
-		return xerrors.Errorf("clear chat context resources: %w", err)
+		return nil, xerrors.Errorf("clear chat context resources: %w", err)
 	}
 	if hasSnapshot {
 		if err := db.InsertAgentContextResourcesIntoChat(ctx, database.InsertAgentContextResourcesIntoChatParams{
 			ChatID:  chatID,
 			AgentID: agentID.UUID,
 		}); err != nil {
-			return xerrors.Errorf("copy agent context resources: %w", err)
+			return nil, xerrors.Errorf("copy agent context resources: %w", err)
 		}
 	}
-	return nil
+	return aggregateHash, nil
 }
 
 // RefreshChatContext re-pins a chat to its agent's latest context snapshot
@@ -274,7 +281,7 @@ func (p *Server) RefreshChatContext(ctx context.Context, chat database.Chat) (da
 		if err != nil {
 			return xerrors.Errorf("get chat for refresh: %w", err)
 		}
-		if err := repinChatContext(ctx, tx, current.ID, current.AgentID); err != nil {
+		if _, err := repinChatContext(ctx, tx, current.ID, current.AgentID); err != nil {
 			return err
 		}
 		got, err := tx.GetChatByID(ctx, chat.ID)

@@ -1098,7 +1098,7 @@ func TestStartGeneration_CancelsDeletedToolCallsOnAgent(t *testing.T) {
 			defer debugTurn.Finalize(ctx)
 			current, err := f.db.GetChatByID(ctx, chat.ID)
 			require.NoError(t, err)
-			err = starter.StartGeneration(ctx, chatWorkerTaskStartInput{
+			_, err = starter.StartGeneration(ctx, chatWorkerTaskStartInput{
 				ChatID:            chat.ID,
 				WorkerID:          workerID,
 				RunnerID:          runnerID,

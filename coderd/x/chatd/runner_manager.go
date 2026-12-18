@@ -33,6 +33,9 @@ type runnerStateUpdate struct {
 	Status                   database.ChatStatus
 	Archived                 bool
 	RequiresActionDeadlineAt sql.NullTime
+	// authoritative marks database sync reads so an idle runner can recover
+	// a runnable state even when SnapshotVersion has not changed.
+	authoritative bool
 }
 
 type spawnRunnerRequest struct {
@@ -80,10 +83,10 @@ func (r *runnerRecord) startCleanup() {
 	unsubscribe := r.unsubscribe
 	r.unsubscribe = nil
 	r.mu.Unlock()
+	r.cancel()
 	if unsubscribe != nil {
 		unsubscribe()
 	}
-	r.cancel()
 }
 
 type runnerManager struct {
@@ -102,6 +105,7 @@ type runnerManager struct {
 	runnersByChat map[uuid.UUID]map[uuid.UUID]*runnerRecord
 	cleaning      map[runnerKey]*runnerRecord
 	idleCh        chan struct{} // Allocated only while tests wait for idle.
+	localLocks    *localLockSet
 
 	wg sync.WaitGroup
 }
@@ -117,6 +121,7 @@ func newRunnerManager(ctx context.Context, server *Server, opts chatWorkerOption
 		runners:       make(map[runnerKey]*runnerRecord),
 		runnersByChat: make(map[uuid.UUID]map[uuid.UUID]*runnerRecord),
 		cleaning:      make(map[runnerKey]*runnerRecord),
+		localLocks:    newLocalLockSet(),
 	}
 }
 
@@ -455,7 +460,9 @@ func (m *runnerManager) syncOnce(ctx context.Context) error {
 	seen := make(map[uuid.UUID]struct{}, len(chats))
 	for _, chat := range chats {
 		seen[chat.ID] = struct{}{}
-		m.RouteStateHint(ctx, stateUpdateFromChat(chat))
+		update := stateUpdateFromChat(chat)
+		update.authoritative = true
+		m.RouteStateHint(ctx, update)
 	}
 	for _, key := range keys {
 		if _, ok := seen[key.ChatID]; !ok {

@@ -71,7 +71,7 @@ func TestSessionStartDispatchFailureFinishesGeneration(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	debugTurn := newRunnerDebugTurn(starter.opts.Logger)
 	defer debugTurn.Finalize(ctx)
-	err := starter.StartGeneration(ctx, chatWorkerTaskStartInput{
+	_, err := starter.StartGeneration(ctx, chatWorkerTaskStartInput{
 		ChatID:            chat.ID,
 		WorkerID:          workerID,
 		RunnerID:          runnerID,

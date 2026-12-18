@@ -1121,38 +1121,49 @@ The runner maintains the following local state:
 
 ### Event processing
 
-The main idea behind the event processing logic is that a chat's status and its history version determine the work that the runner should be performing at any given time. Let's go through an example:
+The runner maps a chat's execution state (`Status`, `Archived`, `HistoryVersion`) and ownership (`WorkerID`, `RunnerID`) onto at most one active task goroutine at a time.
 
-1. A chat's status is `running`, and history version is `42`. The runner is calling the LLM API or executing tools using the message history identified by `42`.
-2. The runner sees an event with chat status still `running`, but history version changed to `46`. The runner should still be calling the LLM API, but it should be using the message history identified by `46`. So if the runner sees that it has an active goroutine doing work on `history_version=42`, it should cancel that goroutine, and spawn a new one to do work on `history_version=46`.
-3. Then if the history version is still `46`, but the status changed to `interrupting`, the runner should cancel the active goroutine, and spawn a new one to handle the interrupt on the core state machine level - that is, submit the `FinishInterruption` transition.
+For non-generation tasks (interrupt, dynamic tools timeout, abandon), any change to `HistoryVersion`, `Status`, or `Archived` cancels the active goroutine immediately and spawns the replacement without waiting for the old goroutine to finish.
 
-The runner processes one event at a time. We call processing an event a **loop iteration**. For each event, it does the following things in order:
+For an active **generation** goroutine, the runner separates **turn lifetime** (the goroutine's parent context) from **step lifetime** (a per-step child context):
 
-1. If the event's `SnapshotVersion` is less than or equal to the runner's latest processed event's `SnapshotVersion`, ignore the event and stop.
-2. If the event's `WorkerID` is not the runner's `WorkerID`, or the event's `RunnerID` is not the runner's `RunnerID`, send a cleanup request to the runner manager, and stop.
-3. If the event's `HistoryVersion` is equal to the runner's latest processed event's `HistoryVersion`, and if the event's `Status` is equal to the runner's latest processed event's `Status`, stop.
-4. If the event's `HistoryVersion` is greater than the runner's latest processed event's `HistoryVersion`, or if the event's `Status` is different from the runner's latest processed event's `Status`, cancel the currently running goroutine if there is one, remove its ID from the active goroutine ID, and continue to the next step. Do not wait for the goroutine to finish.
-5. Iterate through the goroutine list and remove all goroutines that have finished. This will likely not include the goroutine that may have just been cancelled: that's okay, a future loop iteration will clean it up.
-6. If the event's `Archived` is `true` (core state machine is in `XW`, `XE0`, `XE1`, or `XE1P`), spawn a goroutine to abandon the chat, mark it as active, and stop. We call this the **abandon chat goroutine**.
-7. If the event's `Status` is `running` (`R0`, `R1`, or `R1P`), spawn a goroutine to call the LLM API and execute tools, and mark it as active. We call this the **generation goroutine**.
-8. If the event's `Status` is `interrupting` (`I0`, `I1`, or `I1P`), spawn a goroutine to handle the interrupt, and mark it as active. We call this the **interrupt goroutine**.
-9. If the event's `Status` is `requires_action` (`A0`, `A1`, or `A1P`), spawn a goroutine to wait for the dynamic tool timeout to pass, and mark it as active. We call this the **dynamic tools timeout goroutine**.
-10. Otherwise, spawn an **abandon chat goroutine** and mark it as active.
+- When a new state is still runnable (`Status == running`, not archived, owned by this runner) and advances `HistoryVersion` past the step currently issued to the active generation goroutine, the runner cancels only the active step's child context and keeps the generation goroutine alive.
+- When the generation goroutine finishes a step, it reports any durably committed chat row back to the runner over its continuation channel before deciding whether to continue or exit. The runner merges that row through strict `SnapshotVersion` ordering so state transitions never depend on pubsub delivery or the periodic database sync.
+  - If the step committed a continuing transition (such as `CommitStep`, a `session_start` or `memory_index` commit, or a `stop`-hook nudge) and the runner's latest runnable `HistoryVersion` matches the committed row, the runner issues a fresh step child context and the same goroutine continues to the next step.
+  - If an external change advanced `HistoryVersion` further (for example `EditMessage`), the runner declines continuation; the goroutine closes its local turn setup and exits, and on observing its exit the runner spawns a fresh generation goroutine for the latest `HistoryVersion`.
+  - If the step committed a non-continuing transition (such as `FinishTurn`, `DeliverSteerMessages`, `FinishError`, or `EnterRequiresAction`), the runner merges the committed row, declines continuation, and either transitions immediately (for terminal or action-required states) or spawns a fresh generation goroutine once the old one exits (when `FinishTurn` promoted a queued message or `DeliverSteerMessages` inserted steer messages).
+- When a new state is not runnable (`interrupting`, `waiting`, `requires_action`, `error`, `paused`, or `archived`), the runner cancels both the step child context and the generation goroutine's parent context immediately and spawns the corresponding non-generation task without waiting for the generation goroutine to finish. When ownership is lost (`WorkerID` or `RunnerID` no longer matches), it cancels the active task and requests runner cleanup without spawning a replacement.
 
-After stopping, the iteration updates the runner's local state to the event's values, unless it ignored the event because of a stale `SnapshotVersion`.
+The runner processes one event at a time in strict `SnapshotVersion` order:
 
-### Runner gouroutines
+1. If `SnapshotVersion < lastSnapshotVersion`, ignore the event.
+2. If `SnapshotVersion == lastSnapshotVersion`, ignore the event unless it came from an authoritative database sync while the runner has no active task and the state is runnable; in that case, spawn a generation goroutine to recover from an unexpected exit.
+3. Reap finished goroutines, except the active generation goroutine, which its exit handler reaps so a pending replacement spawn is not lost.
+4. If `WorkerID` or `RunnerID` no longer matches this runner, cancel the active task, accept the state, and request runner cleanup.
+5. Accept the state.
+6. If the state is runnable:
+   - If a generation goroutine is active, cancel its step child context when `HistoryVersion` differs from the issued step, and return.
+   - Otherwise, if `HistoryVersion`, `Status`, or `Archived` changed (or the event is an authoritative database sync), cancel any active task and spawn a generation goroutine.
+7. If the state is not runnable and `HistoryVersion`, `Status`, or `Archived` changed, cancel the active task and spawn the matching non-generation goroutine:
+   - `Archived == true`: **abandon chat goroutine**.
+   - `Status == interrupting` (`I0`, `I1`, or `I1P`): **interrupt goroutine**.
+   - `Status == requires_action` (`A0`, `A1`, or `A1P`): **dynamic tools timeout goroutine**.
+   - Otherwise (`waiting`, `error`, `paused`, or unknown): **abandon chat goroutine**.
+
+### Runner goroutines
 
 The runner spawns goroutines to perform side effects. There are 4 kinds: **generation**, **interrupt**, **dynamic tools timeout**, and **abandon chat**.
 
-Goroutines perform core state machine transitions. The goroutines are spawned knowing their intended history version, chat status, and runner ID. Whenever they access the database, either for reading or writing, they must lock the chat and ensure that values in the database match the intended values. If they do not, they must exit to prevent performing stale work and applying stale transitions.
+Goroutines perform core state machine transitions. Each goroutine operates against an intended `history_version`, `status`, and `runner_id`. Whenever it accesses the database for reading or writing, it verifies those fencing values against the chat row (taking the row lock on writes). If the fence does not match, it exits to prevent stale work and stale transitions.
 
-Locks are paramount: goroutines must not mix database reads from states with differing history versions, statuses, or runner IDs. However, locks must not be held for extended periods of time, such as during calling the LLM API. They must be obtained only for database operations.
+Locks are paramount: goroutines must not mix database reads from states with differing history versions, statuses, or runner IDs. However, database locks must not be held across slow I/O such as LLM API or tool calls.
 
-In addition to database locks, each goroutine must also obtain a local, in-memory lock scoped to its intended `history_version` and `status`. In case 2 goroutines with the same intended values are ever active at the same time, this lock prevents them from racing with each other.
+In addition to database locks, the runner manager maintains a process-local, in-memory lock set shared across all runners on the replica:
 
-Goroutines described in this section may only exit in controlled ways. If they encounter an unexpected error, they must retry the operation they were meant to perform. Retries are not limited, but are governed by bounded exponential backoff.
+- **Generation goroutines** hold one lock keyed by `(chat_id, generation)` across the lifetime of the turn goroutine, releasing it before the final turn-exit teardown of retained turn setup resources so slow teardown does not block a replacement generation started while the old goroutine is still draining (for example after an interrupt, abandon, or runner handoff). This guarantees that two generation bodies for the same chat never overlap on the same replica, even across history changes or runner handoffs.
+- **Non-generation goroutines** (interrupt, dynamic tools timeout, abandon) acquire a lock keyed by `(chat_id, kind, history_version, status)` per retry attempt. Because they use distinct lock keys from generation, an interrupt or abandon task is never blocked behind a draining generation goroutine.
+
+Goroutines described in this section retry unexpected errors with bounded exponential backoff, and each step of a generation goroutine gets a fresh retry budget and per-step timeout. If a generation step fails or panics after its database transition has already committed, the goroutine closes its local turn setup and advances from the committed row instead of replaying the old `history_version`.
 
 Expected exit conditions include, but are not limited to:
 
@@ -1164,13 +1175,30 @@ Expected exit conditions include, but are not limited to:
 Retriable conditions include, but are not limited to:
 
 - database connection error;
-- LLM API request error, with the exception of hitting the generation attempt limit, which is considered to be a successful completion of the operation the goroutine was meant to perform.
+- LLM API request error, with the exception of hitting the generation attempt limit, which commits `FinishError` and completes the turn.
 
 #### Generation goroutine
 
-The generation goroutine is responsible for calling the LLM API and executing tools. It is spawned when the event indicates the core state machine is in `R0` or `R1` (status is `running`).
+The generation goroutine drives a single turn across sequential steps while the chat remains `running`.
 
-It inspects the chat's message history, and decides what's the next step to take. The result of that step is the application of one of the following core state machine transitions:
+##### Turn setup reuse and invalidation
+
+Before running a step, the generation goroutine separates **turn setup** (owner resolution, model source, MCP server connections, workspace binding, pinned context, instructions, skills, and tool assembly) from **step rendering** (prompt conversion, deferred tool search state, and model client construction).
+
+A generation goroutine keeps its turn setup in goroutine-private state and reuses it across sequential continuing steps of the same turn (assistant generation steps and non-advisor local tool execution steps) without cross-goroutine sharing. When a step is known to finish the turn before preparation (such as a final assistant reply with no pending tool calls or reaching `CODER_CHAT_MAX_STEPS_PER_TURN`), it closes any retained setup and skips building one.
+
+A retained turn setup is closed and rebuilt (or dropped at turn exit) whenever any of the following occur:
+
+- **Turn boundary:** `FinishTurn` (including queued message promotion), `DeliverSteerMessages`, `FinishError`, `EnterRequiresAction`, external `EditMessage`, `Interrupt`, or runner shutdown ends the generation goroutine and closes its setup.
+- **Chat configuration change:** any config column on `chats` diverges from the setup's frozen baseline (`OwnerID`, `OrganizationID`, `ParentChatID`, `LastModelConfigID`, `LastReasoningEffort`, `Mode`, `PlanMode`, `ProjectID`, `AutomationID`, `WorkspaceID`, `BuildID`, `AgentID`, `MCPServerIDs`, `DynamicTools`, or `ContextAggregateHash`). Lazy workspace agent binding and first-turn context pinning during initial setup update the baseline before freezing so the first turn still reuses its setup.
+- **MCP session invalidation or OAuth2 expiry:** retained MCP sessions (streamable HTTP, SSE with a connect-detached stream context, and in-process) arm a liveness hook only after connecting with at least one allowed tool, and disarm before caller-initiated cleanup. External session exit (`session.Wait()`), HTTP 401 on any method, or session-bearing POST 404 marks the setup stale so it rebuilds on the next step. Refreshable OAuth2 tokens attached to connected servers are also checked against their expiry margin before reuse.
+- **Workspace lifecycle mutation:** workspace lifecycle tools (`create_workspace`, `start_workspace`, `stop_workspace`) mark the setup stale when they update the chat's workspace state.
+- **Compaction, advisor batches, retries, or step errors:** compaction steps, local tool batches containing an `advisor` call, model retries, and any step error or post-commit failure close the setup rather than carrying it forward.
+- **Model client freshness on reused setups:** steps that invoke a model on a reused setup re-resolve the owner's synthetic gateway key and personal provider auth key and build a fresh model call client so a mid-turn deleted gateway key is re-minted automatically, a deleted or rotated BYOK key takes effect immediately, and per-request fallback/debug wrappers stay step-scoped.
+
+Mid-turn changes to deployment or admin policy outside the chat row (for example disabling a model, provider, or MCP server, tightening tool allow/deny lists, revoking owner roles, or updating queued inline MCP servers) take effect on the next setup build or turn rather than forcing a rebuild on every step.
+
+Each step inspects the chat's message history and decides what action to take. The result of that step is the application of one of the following core state machine transitions:
 
 - `CommitStep`: applied when an LLM API call returns a response.
 - `FinishTurn`: applied when the chat processing logic determines that there's no more work to do for the current message history (no pending tool calls, user message is not the last message in the history, etc.).

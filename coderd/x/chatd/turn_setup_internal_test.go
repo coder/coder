@@ -505,7 +505,7 @@ func TestTurnSetupSanitizePromptRowsMatchesCompactionUsage(t *testing.T) {
 	debugTurn := newRunnerDebugTurn(server.logger)
 	defer debugTurn.Finalize(ctx)
 
-	err = starter.StartGeneration(ctx, chatWorkerTaskStartInput{
+	_, err = starter.StartGeneration(ctx, chatWorkerTaskStartInput{
 		ChatID:            acquired.ID,
 		WorkerID:          workerID,
 		RunnerID:          runnerID,
