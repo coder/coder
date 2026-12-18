@@ -1,14 +1,7 @@
-import { isAxiosError } from "axios";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import {
-	Navigate,
-	useNavigate,
-	useParams,
-	useSearchParams,
-} from "react-router";
+import { Navigate, useNavigate, useParams } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
-import { aiModels } from "#/api/queries/aiProviders";
 import {
 	chatModel,
 	chatModels,
@@ -18,44 +11,26 @@ import {
 import { Loader } from "#/components/Loader/Loader";
 import { toast } from "#/components/Toaster/toast";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
-import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import {
-	CONFIGURATION_SEARCH_PARAM,
-	canUseAdminView,
+	isForbiddenOrNotFoundError,
 	organizationAddModelPath,
-	organizationAIModelPath,
 	splitModelQueryErrors,
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
 import UpdateModelPageView from "./UpdateModelPageView";
+import { useAIModelPageRedirect } from "./useAIModelPageRedirect";
 
 const UpdateModelPage: React.FC = () => {
 	const { modelId } = useParams<{ modelId: string }>();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const { organization, permissions, permissionsByOrganization } =
-		useOrganizationModels();
-	const { entitlements } = useDashboard();
+	const { organization, permissions } = useOrganizationModels();
 	const modelsPath = useOrganizationModelsPath();
 
 	const modelQuery = useQuery(chatModel(organization.id, modelId ?? ""));
 	const organizationModelsQuery = useQuery(chatModels(organization.id));
-	// Users who can read the organization's AI Governance models edit this
-	// configuration on its model's page. Everyone else, such as members it's
-	// shared with or deployments without the AI Governance license, keeps
-	// this page.
-	const [searchParams] = useSearchParams();
-	const aiModelsEnabled = canUseAdminView(
-		entitlements.features.aibridge.enabled,
-		[organization],
-		permissionsByOrganization,
-	);
-	const aiModelsQuery = useQuery({
-		...aiModels(organization.id),
-		enabled: aiModelsEnabled,
-	});
 	const updateMutation = useMutation(updateChatModel(queryClient));
 	const deleteMutation = useMutation(deleteChatModel(queryClient));
 	const models = organizationModelsQuery.data?.models ?? [];
@@ -68,6 +43,7 @@ const UpdateModelPage: React.FC = () => {
 		organizationModelsQuery,
 	);
 	const model = modelQuery.data;
+	const redirect = useAIModelPageRedirect(model);
 	const currentDefaultModel = models.find((model) => model.is_default);
 
 	const [providerKeyOverride, setProviderKeyOverride] = useState<string | null>(
@@ -84,17 +60,10 @@ const UpdateModelPage: React.FC = () => {
 		return <Navigate to={modelsPath} replace />;
 	}
 
-	// A cached list can predate a configuration created moments ago, so the
-	// redirect waits for a list fetched since the page opened. Otherwise the
-	// edit form could show and then be replaced mid-edit.
-	const aiModelsPending =
-		aiModelsEnabled &&
-		!aiModelsQuery.isFetchedAfterMount &&
-		!aiModelsQuery.isError;
 	if (
 		modelQuery.isLoading ||
 		organizationModelsQuery.isLoading ||
-		aiModelsPending
+		redirect.pending
 	) {
 		return (
 			<>
@@ -104,12 +73,7 @@ const UpdateModelPage: React.FC = () => {
 		);
 	}
 
-	if (
-		modelQuery.error &&
-		isAxiosError(modelQuery.error) &&
-		(modelQuery.error.response?.status === 403 ||
-			modelQuery.error.response?.status === 404)
-	) {
+	if (isForbiddenOrNotFoundError(modelQuery.error)) {
 		return <UpdateModelPageView state="notFound" />;
 	}
 
@@ -121,22 +85,8 @@ const UpdateModelPage: React.FC = () => {
 		return <UpdateModelPageView state="notFound" />;
 	}
 
-	// ChatModel has no AI Governance model ID, so match on provider and model.
-	// If the list fails or has no match, this page still works.
-	const governanceModel = aiModelsQuery.data?.find(
-		(candidate) =>
-			candidate.provider.id === model.ai_provider_id &&
-			candidate.model === model.model,
-	);
-	if (governanceModel) {
-		const params = new URLSearchParams(searchParams);
-		params.set(CONFIGURATION_SEARCH_PARAM, model.id);
-		return (
-			<Navigate
-				to={organizationAIModelPath(organization, governanceModel.id, params)}
-				replace
-			/>
-		);
+	if (redirect.to) {
+		return <Navigate to={redirect.to} replace />;
 	}
 
 	return (
