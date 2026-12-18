@@ -680,6 +680,18 @@
 						"description": "Owner: me, a user ID or a username",
 						"name": "owner",
 						"in": "query"
+					},
+					{
+						"type": "boolean",
+						"description": "Filter by enabled state",
+						"name": "enabled",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Search names, prompts, owners and events",
+						"name": "q",
+						"in": "query"
 					}
 				],
 				"responses": {

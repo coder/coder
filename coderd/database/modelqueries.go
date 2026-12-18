@@ -1314,7 +1314,7 @@ func (q *sqlQuerier) GetAuthorizedChatAutomationsByOrganizationID(ctx context.Co
 
 	// The name comment is for metric tracking
 	query := fmt.Sprintf("-- name: GetAuthorizedChatAutomationsByOrganizationID :many\n%s", filtered)
-	rows, err := q.db.QueryContext(ctx, query, arg.OrganizationID, arg.OwnerID)
+	rows, err := q.db.QueryContext(ctx, query, arg.OrganizationID, arg.OwnerID, arg.Enabled)
 	if err != nil {
 		return nil, err
 	}

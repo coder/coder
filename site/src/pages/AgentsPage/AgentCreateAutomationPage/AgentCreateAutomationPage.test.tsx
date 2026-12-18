@@ -205,6 +205,9 @@ it("creates a fully configured schedule and invalidates only its organization's 
 		MockDefaultOrganization.id,
 		MockChatAutomation.id,
 	);
+	queryClient.setQueryDefaults(otherDetail, {
+		gcTime: Number.POSITIVE_INFINITY,
+	});
 	queryClient.setQueryData(otherDetail, MockChatAutomation);
 	const name = "🛠".repeat(128);
 	await user.click(await screen.findByRole("textbox", { name: /^Name\b/ }));

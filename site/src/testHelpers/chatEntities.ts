@@ -16,6 +16,7 @@ import type {
 } from "#/api/typesGenerated";
 import {
 	MockDefaultOrganization,
+	MockOrganization2,
 	MockUserMember,
 	MockUserOwner,
 	MockWorkspace,
@@ -103,6 +104,11 @@ export const MockNewChatAutomation: ChatAutomation = {
 	target_chat: null,
 	new_chat_model_config_id: "model-config-1",
 	schedule_cron: "0 9 * * 5",
+};
+
+export const MockSecondOrganizationAutomation: ChatAutomation = {
+	...MockNewChatAutomation,
+	organization_id: MockOrganization2.id,
 };
 
 export const MockEventChatAutomation: ChatAutomation = {
