@@ -50,6 +50,7 @@ import {
 	type ModelSelectorOption,
 } from "#/modules/aiModels/ModelSelector";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { useFavoriteModels } from "#/pages/AgentsPage/hooks/useFavoriteModels";
 import { countInvisibleCharacters } from "#/utils/invisibleUnicode";
 import {
 	coarsePointerMediaQuery,
@@ -1379,23 +1380,16 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 								)}
 							</PopoverContent>
 						</Popover>
-						{isModelCatalogLoading ? (
-							<Skeleton className="h-6 w-24 rounded" />
-						) : (
-							<ModelSelector
-								value={selectedModel}
-								onValueChange={onModelChange}
-								options={modelOptions}
-								disabled={isDisabled}
-								placeholder={modelSelectorPlaceholder}
-								className="grow shrink-0 basis-[calc(8ch_+_3.125rem)] max-w-max md:h-auto focus-visible:ring-inset"
-								dropdownSide="top"
-								dropdownAlign="start"
-								enableMobileFullWidthDropdown
-								reasoningEffort={reasoningEffort}
-								onReasoningEffortChange={onReasoningEffortChange}
-							/>
-						)}
+						<ComposerModelSelector
+							loading={isModelCatalogLoading}
+							value={selectedModel}
+							onValueChange={onModelChange}
+							options={modelOptions}
+							disabled={isDisabled}
+							placeholder={modelSelectorPlaceholder}
+							reasoningEffort={reasoningEffort}
+							onReasoningEffortChange={onReasoningEffortChange}
+						/>
 						<ChatToolBadges
 							planModeEnabled={planModeEnabled}
 							collapsePlanningBadge={contextUsage !== undefined}
@@ -1530,6 +1524,34 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 				/>
 			)}
 		</>
+	);
+};
+
+type ComposerModelSelectorProps = Omit<
+	React.ComponentProps<typeof ModelSelector>,
+	| "favorites"
+	| "onRetryFavorites"
+	| "className"
+	| "dropdownSide"
+	| "dropdownAlign"
+	| "enableMobileFullWidthDropdown"
+> & { loading: boolean };
+
+const ComposerModelSelector: React.FC<ComposerModelSelectorProps> = ({
+	loading,
+	...props
+}) => {
+	const favoriteProps = useFavoriteModels();
+	if (loading) return <Skeleton className="h-6 w-24 rounded" />;
+	return (
+		<ModelSelector
+			{...props}
+			{...favoriteProps}
+			className="grow shrink-0 basis-[calc(8ch_+_3.125rem)] max-w-max md:h-auto focus-visible:ring-inset"
+			dropdownSide="top"
+			dropdownAlign="start"
+			enableMobileFullWidthDropdown
+		/>
 	);
 };
 

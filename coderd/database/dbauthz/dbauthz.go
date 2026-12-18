@@ -5976,6 +5976,17 @@ func (q *querier) GetUserEveryoneFallbackGroup(ctx context.Context, arg database
 	return q.db.GetUserEveryoneFallbackGroup(ctx, arg)
 }
 
+func (q *querier) GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error) {
+	user, err := q.db.GetUserByID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, user); err != nil {
+		return "", err
+	}
+	return q.db.GetUserFavoriteModelIDs(ctx, userID)
+}
+
 func (q *querier) GetUserForChatSyntheticAPIKeyByID(ctx context.Context, id uuid.UUID) (database.User, error) {
 	return fetchWithAction(q.log, q.auth, policy.ActionReadPersonal, q.db.GetUserForChatSyntheticAPIKeyByID)(ctx, id)
 }
@@ -9483,6 +9494,17 @@ func (q *querier) UpdateUserEmail(ctx context.Context, arg database.UpdateUserEm
 		return database.User{}, err
 	}
 	return q.db.UpdateUserEmail(ctx, arg)
+}
+
+func (q *querier) UpdateUserFavoriteModelIDs(ctx context.Context, arg database.UpdateUserFavoriteModelIDsParams) (string, error) {
+	user, err := q.db.GetUserByID(ctx, arg.UserID)
+	if err != nil {
+		return "", err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, user); err != nil {
+		return "", err
+	}
+	return q.db.UpdateUserFavoriteModelIDs(ctx, arg)
 }
 
 func (q *querier) UpdateUserGithubComUserID(ctx context.Context, arg database.UpdateUserGithubComUserIDParams) error {

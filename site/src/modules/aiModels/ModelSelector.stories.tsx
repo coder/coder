@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { setupMatchMedia } from "#/testHelpers/matchMedia";
+import { coarsePointerMediaQuery } from "#/utils/mobile";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { MockModelSelectorOption } from "./modelSelectorFixtures";
 
@@ -204,6 +206,53 @@ export const MultipleProviders: Story = {
 	args: {
 		options: allModels,
 		value: "anthropic/claude-sonnet-4",
+	},
+};
+
+export const Favorites: Story = {
+	args: {
+		options: allModels,
+		value: openAIModels[0].id,
+		favorites: { ids: new Set([openAIModels[0].id]), onToggle: fn() },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+	},
+};
+
+export const TouchFavorites: Story = {
+	...Favorites,
+	beforeEach: () =>
+		setupMatchMedia({ [coarsePointerMediaQuery]: true }).restore,
+};
+
+export const FavoritesError: Story = {
+	args: { onRetryFavorites: fn() },
+	play: Favorites.play,
+};
+
+export const FavoriteTooltip: Story = {
+	...Favorites,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		const group = within(
+			await screen.findByRole("group", { name: "Favorites" }),
+		);
+		await userEvent.hover(
+			group.getByLabelText("Remove from favorites: GPT-4o"),
+		);
+		await screen.findByRole("tooltip");
+	},
+};
+
+export const KeyboardHighlight: Story = {
+	args: {
+		value: openAIModels[0].id,
+		favorites: { ids: new Set<string>(), onToggle: fn() },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		await userEvent.keyboard("{ArrowDown}");
 	},
 };
 

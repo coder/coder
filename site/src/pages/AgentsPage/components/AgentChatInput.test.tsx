@@ -41,6 +41,7 @@ import {
 } from "#/testHelpers/skills";
 import {
 	belowMdViewportMediaQuery,
+	coarsePointerMediaQuery,
 	mobileViewportMediaQuery,
 } from "#/utils/mobile";
 import type * as speechRecognition from "../hooks/useSpeechRecognition";
@@ -162,6 +163,77 @@ const renderInput = (children: React.ReactNode) => {
 		wrapper: MemoryRouter,
 	});
 };
+
+it("retries failed favorite loads without closing the model picker", async () => {
+	const user = userEvent.setup();
+	const getPreferences = vi
+		.spyOn(API, "getUserPreferenceSettings")
+		.mockRejectedValue(new Error("Offline"));
+	render(
+		<AppProviders queryClient={createTestQueryClient()}>
+			<AgentChatInput {...inputProps} />
+		</AppProviders>,
+		{ wrapper: MemoryRouter },
+	);
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	const retry = await screen.findByRole("button", {
+		name: "Retry loading favorites",
+	});
+	getPreferences.mockClear().mockResolvedValue({
+		...MockUserPreferenceSettings,
+		favorite_model_ids: [modelOptions[0].id],
+	});
+	await user.click(retry);
+	expect(getPreferences).toHaveBeenCalledOnce();
+	await screen.findByRole("group", { name: "Favorites" });
+});
+
+it("saves and removes model favorites across composers without dropping unavailable models", async () => {
+	const user = userEvent.setup();
+	let preferences: TypesGen.UserPreferenceSettings = MockUserPreferenceSettings;
+	vi.spyOn(API, "getUserPreferenceSettings").mockImplementation(
+		async () => preferences,
+	);
+	const update = vi
+		.spyOn(API, "updateUserPreferenceSettings")
+		.mockImplementation(async (request) => {
+			preferences = { ...preferences, ...request };
+			return preferences;
+		});
+	const mount = () => {
+		const queryClient = createTestQueryClient();
+		return render(
+			<AppProviders queryClient={queryClient}>
+				<AgentChatInput {...inputProps} />
+			</AppProviders>,
+			{ wrapper: MemoryRouter },
+		);
+	};
+	const first = mount();
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	await user.hover(screen.getByRole("option", { name: "GPT-4o" }));
+	const star = await screen.findByLabelText("Add to favorites: GPT-4o");
+	// Another session starred a model outside this composer's catalog.
+	preferences = { ...preferences, favorite_model_ids: ["unavailable"] };
+	await user.click(star);
+	expect(update).toHaveBeenCalledWith({
+		favorite_model_ids: ["unavailable", modelOptions[0].id],
+	});
+	first.unmount();
+	stubViewport(true, coarsePointerMediaQuery);
+	mount();
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	await screen.findByRole("group", { name: "Favorites" });
+	await user.click(
+		await screen.findByRole("button", {
+			name: "Favorite GPT-4o",
+			pressed: true,
+		}),
+	);
+	expect(update).toHaveBeenLastCalledWith({
+		favorite_model_ids: ["unavailable"],
+	});
+});
 
 beforeAll(() => {
 	Object.defineProperty(Range.prototype, "getBoundingClientRect", {
