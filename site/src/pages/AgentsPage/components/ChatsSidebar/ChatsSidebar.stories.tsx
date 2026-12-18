@@ -231,20 +231,6 @@ export const ChatWithTurnSummary: Story = {
 	},
 };
 
-export const WaitingChatWithModelNameFallback: Story = {
-	args: {
-		chats: [
-			{
-				...MockChat,
-				last_model_config_id: defaultModelConfigs[0].id,
-				title: "Update workspace template",
-				status: "waiting",
-				last_turn_summary: null,
-			},
-		],
-	},
-};
-
 export const ChatActionsTriggerFocusedWithKeyboard: Story = {
 	args: {
 		chats: [
