@@ -1,8 +1,11 @@
 import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { Outlet } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import { MockChat } from "#/testHelpers/chatEntities";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockUserChatCompactionThresholds,
 	MockUserPreferenceSettings,
@@ -12,6 +15,7 @@ import {
 	scrollByWheel,
 	setupMessageScrollerLayout,
 	VisibleRows,
+	viewport,
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
@@ -113,5 +117,103 @@ describe("AgentChatPageView scrolling and pagination", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
 		scrollByWheel(-scrollerViewport.scrollHeight);
 		expect((await visibleRowsAfterLayout())[0]).toBe("message:1");
+	});
+
+	it("keeps viewport position when a streaming response completes", async () => {
+		const messages = buildLongConversation(AGENT_ID, 42);
+		const store = buildStoreWithMessages(messages.slice(0, 40));
+		renderView(<AgentChatPageView {...buildViewProps({ store })} />);
+		await screen.findByRole("region", { name: "Messages" });
+		expect(await visibleRowsAfterLayout()).toContain("message:40");
+
+		act(() => {
+			store.batch(() => {
+				store.upsertDurableMessages([messages[40]]);
+				store.applyServerChatStatus("running");
+				store.applyMessageParts([
+					{ type: "text", text: "Streaming the final answer." },
+				]);
+			});
+		});
+		expect(await visibleRowsAfterLayout()).toContain("live-assistant");
+
+		act(() => {
+			store.batch(() => {
+				store.upsertDurableMessages([messages[41]]);
+				store.clearStreamState();
+				store.applyServerChatStatus("waiting");
+			});
+		});
+		expect(await visibleRowsAfterLayout()).toContain("message:42");
+	});
+
+	it("loads earlier pages automatically for a short transcript until history is exhausted", async () => {
+		const messages = buildLongConversation(AGENT_ID, 3);
+		const store = buildStoreWithMessages(messages.slice(2));
+		const first = createDeferred<undefined>();
+		const second = createDeferred<undefined>();
+		const fetchPage = vi
+			.fn<() => Promise<void>>()
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(second.promise);
+		const UnderflowHarness: React.FC = () => {
+			const [remaining, setRemaining] = useState(2);
+			const [isFetching, setIsFetching] = useState(false);
+			return (
+				<AgentChatPageView
+					{...buildViewProps({
+						store,
+						hasMoreMessages: remaining > 0,
+						isFetchingMoreMessages: isFetching,
+						onFetchMoreMessages: async () => {
+							setIsFetching(true);
+							await fetchPage();
+							store.upsertDurableMessages([messages[remaining - 1]]);
+							setRemaining(remaining - 1);
+							setIsFetching(false);
+						},
+					})}
+				/>
+			);
+		};
+		renderView(<UnderflowHarness />);
+		await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(1));
+		scrollByWheel(-viewport().scrollHeight);
+		await flushLayout();
+		expect(fetchPage).toHaveBeenCalledTimes(1);
+
+		await act(async () => first.resolve(undefined));
+		await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(2));
+		await act(async () => second.resolve(undefined));
+		scrollByWheel(-viewport().scrollHeight);
+		await flushLayout();
+		expect(fetchPage).toHaveBeenCalledTimes(2);
+	});
+
+	it("stops automatic loading on history error and lets keyboard users retry", async () => {
+		const user = userEvent.setup();
+		const store = buildStoreWithMessages(buildLongConversation(AGENT_ID, 40));
+		const onFetchMoreMessages = vi.fn();
+		renderView(
+			<AgentChatPageView
+				{...buildViewProps({
+					store,
+					hasMoreMessages: true,
+					hasFetchMoreError: true,
+					onFetchMoreMessages,
+				})}
+			/>,
+		);
+		const retry = await screen.findByRole("button", {
+			name: "Retry loading earlier messages",
+		});
+		await flushLayout();
+		scrollByWheel(-viewport().scrollHeight);
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:1");
+		expect(onFetchMoreMessages).not.toHaveBeenCalled();
+
+		retry.focus();
+		await user.keyboard("{Enter}");
+		expect(onFetchMoreMessages).toHaveBeenCalledTimes(1);
 	});
 });
