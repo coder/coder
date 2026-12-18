@@ -28,27 +28,7 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 	// The form keeps one place in the tree for every kind, so a refetch that
 	// adds or removes the org price doesn't remount it and drop a draft.
 	const orgPriceForm = priceEditing ? (
-		<div className="flex flex-col gap-2">
-			<h3 className="m-0 text-sm font-medium">Organization price</h3>
-			{pricing.kind !== "organization" && (
-				<p className="m-0 text-sm text-content-secondary">
-					{pricing.kind === "siteWide"
-						? "Set a price to use for this model in this organization instead of the site-wide price."
-						: "Set a price to use for this model in this organization."}
-				</p>
-			)}
-			<ModelPriceForm
-				orgPrice={pricing.kind === "organization" ? pricing.price : null}
-				siteWidePrice={
-					pricing.kind === "organization"
-						? pricing.siteWidePrice
-						: pricing.kind === "siteWide"
-							? pricing.price
-							: null
-				}
-				{...priceEditing}
-			/>
-		</div>
+		<OrganizationPriceEditor pricing={pricing} priceEditing={priceEditing} />
 	) : (
 		pricing.kind === "organization" && (
 			<PriceTable label="Organization price" price={pricing.price} />
@@ -89,6 +69,51 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 			)}
 		</SettingsSection>
 	);
+};
+
+/** A price that can apply to the model, so the organization can set its own. */
+type AvailablePricing = Exclude<ModelPricing, { kind: "unavailable" }>;
+
+type OrganizationPriceEditorProps = {
+	pricing: AvailablePricing;
+	priceEditing: ModelPriceEditing;
+};
+
+const OrganizationPriceEditor: React.FC<OrganizationPriceEditorProps> = ({
+	pricing,
+	priceEditing,
+}) => {
+	const { orgPrice, siteWidePrice } = formPrices(pricing);
+	return (
+		<div className="flex flex-col gap-2">
+			<h3 className="m-0 text-sm font-medium">Organization price</h3>
+			{!orgPrice && (
+				<p className="m-0 text-sm text-content-secondary">
+					{siteWidePrice
+						? "Set a price to use for this model in this organization instead of the site-wide price."
+						: "Set a price to use for this model in this organization."}
+				</p>
+			)}
+			<ModelPriceForm
+				orgPrice={orgPrice}
+				siteWidePrice={siteWidePrice}
+				{...priceEditing}
+			/>
+		</div>
+	);
+};
+
+const formPrices = (
+	pricing: AvailablePricing,
+): Pick<ModelPriceFormProps, "orgPrice" | "siteWidePrice"> => {
+	switch (pricing.kind) {
+		case "organization":
+			return { orgPrice: pricing.price, siteWidePrice: pricing.siteWidePrice };
+		case "siteWide":
+			return { orgPrice: null, siteWidePrice: pricing.price };
+		case "none":
+			return { orgPrice: null, siteWidePrice: null };
+	}
 };
 
 type PriceTableProps = {
