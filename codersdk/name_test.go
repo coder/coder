@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -205,6 +206,17 @@ func TestUserRealNameValid(t *testing.T) {
 			assert.Equal(t, testCase.Valid, norm == testCase.Name, "invalid name should be different after normalization")
 		})
 	}
+}
+
+func TestNormalizeRealUsernameKeepsValidUTF8(t *testing.T) {
+	t.Parallel()
+
+	// 50 CJK runes are 150 bytes, so the 128-byte cap falls inside a rune.
+	in := strings.Repeat("日", 50)
+	norm := codersdk.NormalizeRealUsername(in)
+	require.LessOrEqual(t, len(norm), 128)
+	require.True(t, utf8.ValidString(norm), "normalized name must be valid UTF-8")
+	require.Equal(t, strings.Repeat("日", 42), norm)
 }
 
 func TestGroupNameValid(t *testing.T) {

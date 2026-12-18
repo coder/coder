@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/xerrors"
 
@@ -145,8 +146,11 @@ func GroupNameValid(str string) error {
 // little  Bobby  Whitespace  from using Coder.
 func NormalizeRealUsername(str string) string {
 	s := strings.TrimSpace(str)
-	if len(s) > 128 {
-		s = s[:128]
+	// Truncate to 128 bytes on a rune boundary: a raw byte slice can end
+	// in the middle of a multi-byte rune and produce invalid UTF-8.
+	for len(s) > 128 {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
 	}
 	return s
 }
