@@ -19,21 +19,24 @@ type Metrics struct {
 
 // NewMetrics creates and registers the transition metrics.
 func NewMetrics(reg prometheus.Registerer) *Metrics {
-	buckets := prometheus.ExponentialBuckets(0.0005, 2, 15)
 	m := &Metrics{
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Namespace: "coderd",
-			Subsystem: "chatd",
-			Name:      "transition_duration_seconds",
-			Help:      "Wall time of one ChatMachine.Update from before BeginTx to after commit or rollback. The transition label lists the transitions the callback ran, joined by '+'.",
-			Buckets:   buckets,
+			Namespace:                       "coderd",
+			Subsystem:                       "chatd",
+			Name:                            "transition_duration_seconds",
+			Help:                            "Wall time of one ChatMachine.Update from before BeginTx to after commit or rollback. The transition label lists the transitions the callback ran, joined by '+'.",
+			NativeHistogramBucketFactor:     1.1,
+			NativeHistogramMaxBucketNumber:  100,
+			NativeHistogramMinResetDuration: time.Hour,
 		}, []string{"transition", "outcome"}),
 		phase: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Namespace: "coderd",
-			Subsystem: "chatd",
-			Name:      "transition_phase_seconds",
-			Help:      "Wall time of each phase of one ChatMachine.Update: pre_lock (BeginTx, including waiting for a pooled connection), lock_wait (the row lock statement), callback (statements run while holding the row), commit (COMMIT or ROLLBACK).",
-			Buckets:   buckets,
+			Namespace:                       "coderd",
+			Subsystem:                       "chatd",
+			Name:                            "transition_phase_seconds",
+			Help:                            "Wall time of each phase of one ChatMachine.Update: pre_lock (BeginTx, including waiting for a pooled connection), lock_wait (the row lock statement), callback (statements run while holding the row), commit (COMMIT or ROLLBACK).",
+			NativeHistogramBucketFactor:     1.1,
+			NativeHistogramMaxBucketNumber:  100,
+			NativeHistogramMinResetDuration: time.Hour,
 		}, []string{"transition", "outcome", "phase"}),
 	}
 	reg.MustRegister(m.duration, m.phase)
