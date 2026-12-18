@@ -71,12 +71,17 @@ If the page has more than one outcome, split it.
 
 A page that helps the reader accomplish two unrelated outcomes hides each outcome from the readers who need the other.
 
+The reverse also holds: one purpose gets one page.
+When several pages serve the same purpose with overlapping procedures, merge them into one page, with [tabs](./formatting.md#tabs-for-parallel-content) for the parts that differ.
+For example, reverse proxy setup for Caddy, NGINX, and Apache is one page with a tab for each proxy, not three pages that repeat the shared steps.
+Generated reference pages stay separate.
+
 **Do**:
 
 ```md
 # Configure single sign-on with Okta
 
-This page walks through configuring OIDC single sign-on against an Okta tenant.
+This page explains how to configure OIDC single sign-on against an Okta tenant.
 For Azure Active Directory, refer to [Configure SSO with Azure AD](./sso-azure-ad.md).
 For Google Workspace, refer to [Configure SSO with Google Workspace](./sso-google.md).
 ```
@@ -97,6 +102,8 @@ No Vale rule.*
 
 Some pages exist to orient the reader and route them to the child page that owns the actual content.
 A hub page may have a broad title and a short body when its job is to direct the reader to a child page, not to teach.
+
+A landing or overview page lets the reader tell quickly, in a few words, whether the answer to their question is somewhere in the section.
 
 Hub pages aren't an exemption from the audience and outcome rules.
 The audience is the reader looking for the right child page.
@@ -157,6 +164,8 @@ Conventions:
 - The H1 names the outcome.
 - The first paragraph names the audience and confirms the outcome.
 - The first paragraph also links to sibling pages for adjacent audiences or outcomes when those exist.
+- Keep the intro to a few sentences.
+  It says what the page helps the reader accomplish, whether the page applies to the reader's role or permissions, and any other context the reader needs before they start.
 
 Do not put a metadata line such as `*Audience: a developer.*` before the first paragraph.
 The audience appears in the prose itself.
@@ -194,7 +203,7 @@ No Vale rule.*
 
 ### Gate privileged pages with a prerequisite callout
 
-Some pages walk through steps that only one role should run.
+Some pages give steps that only one role should run.
 If a reader from the wrong role follows the steps, they may misconfigure the deployment, escalate their own permissions, or break something for everyone else.
 
 For pages of that kind, add an `IMPORTANT` callout at the beginning of the page that names the required role and tells the wrong-role reader who to ask.
@@ -252,6 +261,23 @@ This is the complement of [gating privileged pages](#gate-privileged-pages-with-
 *Documentation-only.
 No Vale rule.*
 
+## Know what each audience already knows
+
+Each audience brings knowledge that a page can assume.
+Do not explain what the reader already knows.
+When you aren't sure the reader knows a third-party tool, link to that tool's documentation instead of teaching it.
+
+| Audience                                       | What a page can assume                                                                  |
+|------------------------------------------------|-----------------------------------------------------------------------------------------|
+| Administrators who install Coder on Kubernetes | They know Kubernetes.                                                                   |
+| Template authors and administrators            | They know enough Terraform. Link to the Terraform documentation where that's uncertain. |
+| CLI users                                      | They're comfortable with a command line.                                                |
+| API users                                      | They can program in at least one language, or they use an agent.                        |
+| End users                                      | Nothing about Kubernetes.                                                               |
+
+*Documentation-only.
+No Vale rule.*
+
 ## Lead with the surface the reader uses
 
 When the reader can do a task in more than one place, such as the dashboard, the CLI, the API, or a configuration file, lead with the place the page's persona uses.
@@ -290,9 +316,26 @@ The persona names are vocabulary for writers planning a page.
 They don't appear in published prose.
 Inside a page, name the audience by the role the reader recognizes from their own work (`developer`, `template author`, `Coder deployment administrator`).
 
+The persona names and definitions on this page match Coder's internal persona definitions, which product and design maintain.
+The sponsor persona is Steven the Sponsor, not Steve.
+Where this page differs from the internal definitions, the internal definitions win until this page is updated.
+
 ### Primary personas
 
 These personas cover the audiences most Coder docs pages serve.
+
+Each primary persona brings knowledge that a page can assume.
+The table also covers AI agents, which read the docs on behalf of users.
+A page assumes what's in the **Assume** column without explaining it, links to an outside source for the **Link** column, and teaches the **Explain** column.
+It never relies on anything in the **Don't assume** column.
+
+| Reader                       | Assume                                                                                                              | Link                                                          | Explain                                                                                          | Don't assume                                                                |
+|------------------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------|--------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
+| Dave the Developer           | Git, an IDE, the command line, their own language toolchain                                                         | SSH configuration, dev containers                             | The Coder concepts they use: workspaces, templates as a user sees them, ports, IDE connections   | Kubernetes, Terraform, Coder administration, networking                     |
+| Ada the Infrastructure Admin | Kubernetes, Helm, their cloud provider, TLS, DNS, and load balancers, identity providers and SSO, PostgreSQL basics | Provider-specific setup, such as a managed Kubernetes service | Coder architecture, provisioners, the control plane's network requirements, Coder settings       |                                                                             |
+| Perry the Platform Engineer  | Terraform, containers, Kubernetes basics, CI/CD, infrastructure as code                                             | Advanced Terraform patterns, provider documentation           | Template structure, the Coder Terraform provider, agents and modules, parameters, AI agent setup |                                                                             |
+| Steven the Sponsor           | Business outcomes, security and compliance vocabulary                                                               |                                                               | What Coder does for their organization, in outcomes and capabilities                             | The CLI, Terraform, Kubernetes. A page for Steven requires no hands-on work |
+| AI agents reading for a user | Parsing structured output, following exact procedures                                                               |                                                               |                                                                                                  | Visuals. Agents need explicit instructions and exact commands and values    |
 
 #### Perry the Platform Engineer
 
@@ -336,6 +379,11 @@ Their success metric is uptime, so they trust proven, well-documented configurat
 Steven is the CTO.
 They approve the Coder purchase and stay close enough to the architecture to ask sharp questions, but they no longer write code.
 They need overview pages that explain what Coder is, how it fits the existing stack, what it costs, and what its security and compliance posture looks like.
+
+One Why Coder? page, at the start of the docs sidebar, is written for Steven and may explain why an organization chooses Coder.
+It's the only page that makes the case for Coder.
+Every other page assumes the reader has already chosen Coder, and return-on-investment and evaluation content for Steven stays factual.
+The Why Coder? page still follows the rest of this guide.
 
 *Coder surface:* architecture overviews, why-Coder framing, pricing and licensing, security and compliance summaries, release notes, success-metric dashboards.
 
@@ -391,6 +439,25 @@ They aren't the platform owner.
 They run their team inside the guardrails Perry or Ada set up.
 
 *Coder surface:* groups, group memberships, group-owned secrets, group-scoped templates, group audit logs.
+
+#### Olivia the Observability Engineer
+
+Olivia runs the telemetry pipeline that carries logs, metrics, and traces to the security, observability, and data warehouse tools across the company.
+They aren't a Coder administrator: Ada or Perry configures Coder, and Olivia tells them where to send its records and in what format.
+They need docs for what a Coder deployment emits, the schemas it uses, how to route sensitive streams separately from general logs, and what happens to records when a destination is down.
+
+*Coder surface:* metrics, logs, traces, and audit records that a deployment emits, and the settings that send them to collectors, the SIEM, and the data warehouse.
+
+#### Audrey the Auditor
+
+Audrey leads IT audit and controls testing in internal audit or governance, risk, and compliance, outside engineering.
+They test whether the controls over systems, access, and change operated during a period, and they work by sampling users, AI agents, and changes.
+They need docs that show how to export complete, timestamped evidence: who and what has access, who approved it, and which actions a person or an agent took.
+
+*Coder surface:* audit logs, users, service accounts and AI agent identities, roles and group assignments, exports used as audit evidence.
+
+Coder's internal persona definitions also list Trevor the Trader and Theo the Tinkerer, which are still in draft.
+Do not target them until they are defined.
 
 ## Learn more
 

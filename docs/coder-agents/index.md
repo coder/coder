@@ -205,6 +205,8 @@ To show the remaining branches, select the button that counts them, such as **Sh
 
 Select a branch or pull request to open its diff in the **Git** tab in the right panel.
 If the pull request has a link, select **View PR** in the **Git** tab to open it in a new browser tab.
+To open a linked GitHub pull request in a new tab, hold <kbd>Cmd</kbd> on macOS or <kbd>Ctrl</kbd> on other systems and select its row.
+The row's context menu has **Open pull request** and **Copy link**.
 Select a repository with uncommitted changes to open those changes in **Git**.
 Select a sub-agent to open its chat.
 What the card does when a row opens the right panel depends on where the card is:

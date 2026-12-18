@@ -52,6 +52,7 @@ import {
 } from "./ChatsSidebar/tree/statusConfig";
 import { DiffStatBadge, DiffStatsText } from "./DiffViewer/DiffStats";
 import type { DiffStats, GitView } from "./GitPanel/gitViews";
+import { OverviewPullRequestMenu } from "./OverviewPullRequestMenu";
 
 /**
  * Subagent rows the card shows, with no toggle: a chat can have 100+
@@ -286,35 +287,39 @@ type BranchRowProps = {
 const BranchRow: React.FC<BranchRowProps> = ({ row, onOpenTarget }) => {
 	const { state, status } = row;
 	const icon = getPRIconConfig(status);
-	const showStats =
-		state !== "branch" && state !== "detached" && hasChanges(status);
+	const isPullRequest = state !== "branch" && state !== "detached";
+	const showStats = isPullRequest && hasChanges(status);
 	return (
-		<OverviewRow
-			icon={icon?.icon ?? GitBranchIcon}
-			iconClassName={icon?.className}
-			iconLabel={icon?.label}
-			label={row.label}
-			subtitle={row.subtitle}
-			detail={
-				showStats && (
-					<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
-						<DiffStatsText
-							additions={status.additions}
-							deletions={status.deletions}
-						/>
-					</span>
-				)
-			}
-			onClick={
-				row.isSelectable
-					? () =>
-							onOpenTarget({
-								tabId: "git",
-								view: { type: "remote", refId: row.id },
-							})
-					: undefined
-			}
-		/>
+		<OverviewPullRequestMenu
+			url={isPullRequest && row.isSelectable ? status.url : undefined}
+		>
+			<OverviewRow
+				icon={icon?.icon ?? GitBranchIcon}
+				iconClassName={icon?.className}
+				iconLabel={icon?.label}
+				label={row.label}
+				subtitle={row.subtitle}
+				detail={
+					showStats && (
+						<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
+							<DiffStatsText
+								additions={status.additions}
+								deletions={status.deletions}
+							/>
+						</span>
+					)
+				}
+				onClick={
+					row.isSelectable
+						? () =>
+								onOpenTarget({
+									tabId: "git",
+									view: { type: "remote", refId: row.id },
+								})
+						: undefined
+				}
+			/>
+		</OverviewPullRequestMenu>
 	);
 };
 

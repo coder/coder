@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -56,6 +57,7 @@ import {
 import { NIL_UUID } from "../../utils/modelOptions";
 import { draftStorageKeys } from "../AgentCreateForm";
 import { ChatsSidebar } from "./ChatsSidebar";
+import * as stories from "./ChatsSidebar.stories";
 
 // ---- IntersectionObserver mock ----
 
@@ -149,6 +151,12 @@ const defaultSidebarFilters: AgentSidebarFilters = {
 	unread: false,
 	sources: ["created_by_me"],
 };
+
+const {
+	ChatWithTurnSummary,
+	MobileHeaderActions,
+	RenameChatGenerateFillsInput,
+} = composeStories(stories);
 
 const defaultProps: React.ComponentProps<typeof ChatsSidebar> = {
 	chats: [buildChat({ id: "chat-1", title: "Chat One" })],
@@ -1122,6 +1130,54 @@ describe("ChatsSidebar search dialog", () => {
 		await waitFor(() => {
 			expect(searchButton).toHaveFocus();
 		});
+	});
+
+	it("toggles search with Ctrl+K and clears the query on reopen", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper>
+				<MobileHeaderActions />
+			</Wrapper>,
+		);
+
+		const [searchButton] = screen.getAllByRole("button", {
+			name: "Search chats",
+		});
+		await user.click(searchButton);
+		const clickedSearchInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		await waitFor(() => expect(clickedSearchInput).toHaveFocus());
+		await user.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("combobox", { name: "Search chats" }),
+			).toBeNull(),
+		);
+
+		await user.keyboard("{Control>}k{/Control}");
+		const searchInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		await waitFor(() => {
+			expect(searchInput).toHaveFocus();
+		});
+
+		await user.type(searchInput, "Fix");
+		expect(searchInput).toHaveValue("Fix");
+
+		await user.keyboard("{Control>}k{/Control}");
+		await waitFor(() => {
+			expect(
+				screen.queryByRole("combobox", { name: "Search chats" }),
+			).toBeNull();
+		});
+
+		await user.keyboard("{Control>}k{/Control}");
+		const reopenedInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		expect(reopenedInput).toHaveValue("");
 	});
 });
 
@@ -3095,6 +3151,68 @@ describe("ChatsSidebar subtitles", () => {
 
 		expect(screen.getByText("GPT-4o")).toBeInTheDocument();
 	});
+
+	it("suppresses the stale last turn summary after streaming until a fresh summary arrives", () => {
+		const initialSummary = "Added Docker and Terraform validation";
+		const freshSummary = "Validated provider configs and exited cleanly";
+		const { rerender } = render(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "running",
+							last_turn_summary: initialSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.getByText("GPT-4o streaming…").textContent).toBe(
+			"GPT-4o streaming…",
+		);
+
+		rerender(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "waiting",
+							last_turn_summary: initialSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.queryByText("GPT-4o streaming…")).toBeNull();
+		expect(screen.queryByText(initialSummary)).toBeNull();
+		expect(screen.getByText("GPT-4o").textContent).toBe("GPT-4o");
+
+		rerender(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "waiting",
+							last_turn_summary: freshSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.getByText(freshSummary).textContent).toBe(freshSummary);
+	});
 });
 
 describe("ChatsSidebar read state actions", () => {
@@ -3319,5 +3437,55 @@ describe("ChatsSidebar copy actions", () => {
 		});
 		expect(writeText).toHaveBeenCalledWith("failed-copy-chat");
 		expect(successToast).not.toHaveBeenCalled();
+	});
+});
+
+describe("ChatsSidebar rename dialog", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("prefills and selects the current title, submits the new title, and closes", async () => {
+		const user = userEvent.setup();
+		const onRenameTitle = vi.fn(async () => {});
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[buildChat({ id: "rename-target", title: "Original title" })]}
+					onRenameTitle={onRenameTitle}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Original title" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+
+		const input = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		await waitFor(() => {
+			expect(input).toHaveValue("Original title");
+			expect(input.selectionStart).toBe(0);
+			expect(input.selectionEnd).toBe("Original title".length);
+		});
+
+		await user.clear(input);
+		await user.type(input, "Renamed title");
+		expect(input).toHaveValue("Renamed title");
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await waitFor(() => {
+			expect(onRenameTitle).toHaveBeenCalledWith(
+				"rename-target",
+				"Renamed title",
+			);
+		});
+		await waitFor(() => {
+			expect(screen.queryByRole("heading", { name: "Rename chat" })).toBeNull();
+		});
 	});
 });

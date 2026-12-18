@@ -126,7 +126,6 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			store,
 			chatFiles: chat.files,
 			hasMoreMessages,
-			enabled: true,
 		});
 
 	const isWorkspaceLoading =

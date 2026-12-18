@@ -2503,6 +2503,10 @@ func embeddedPostgresURL(cfg config.Root) (string, error) {
 	return fmt.Sprintf("postgres://coder@localhost:%s/coder?sslmode=disable&password=%s", pgPort, pgPassword), nil
 }
 
+// Set only by the CLI race test binary before tests start. Never inherit a
+// directory of executables from another process or a persistent cache.
+var testPostgresBinariesDir string
+
 func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logger, customCacheDir string) (string, func() error, error) {
 	usr, err := user.Current()
 	if err != nil {
@@ -2531,6 +2535,11 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	if flag.Lookup("test.v") != nil {
 		if dir := os.Getenv("EMBEDDED_PG_CACHE_DIR"); dir != "" {
 			cachePath = dir
+		}
+		// embedded-postgres serializes extraction and reuses existing binaries.
+		// Keep runtime and data directories local to each config root.
+		if testPostgresBinariesDir != "" {
+			selection.BinariesPath = filepath.Join(testPostgresBinariesDir, string(selection.Version))
 		}
 	}
 	stdlibLogger := slog.Stdlib(ctx, logger.Named("postgres"), slog.LevelDebug)
