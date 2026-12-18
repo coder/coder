@@ -12,6 +12,8 @@ import time
 
 
 def stamp(value):
+    # Python 3.10 only accepts three or six fractional digits, not Go's RFC3339Nano.
+    value = re.sub(r'\.(\d+)', lambda m: '.' + m[1][:6].ljust(6, '0'), value)
     return datetime.datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
 
 
@@ -78,6 +80,10 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
     for label, log in [('initial', Path(os.environ['GOTESTSUM_JSONFILE'])), ('warm', warm)]:
         env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log))
         start, end = measure(label, ['make', 'test'], env)
-        report(label, graph, log, start, end)
+        try:
+            report(label, graph, log, start, end)
+        except Exception as exc:
+            print(f'::error::{label} report {type(exc).__name__} on line {exc.__traceback__.tb_next.tb_lineno}')
+            raise
     env = dict(os.environ, GOTESTSUM_JSONFILE=str(Path(tmp) / 'replay.json'))
     measure('replay only', ['gotestsum', '--format', 'standard-quiet', '--raw-command', '--', 'cat', str(warm)], env)
