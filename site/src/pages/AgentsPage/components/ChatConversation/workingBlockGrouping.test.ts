@@ -2108,4 +2108,18 @@ describe("getTurnPillsByRow timestamps", () => {
 		expect([...active.completedAtByRow]).toEqual([["message:3", at(2)]]);
 		expect(active.latestCompletedRowKey).toBe("message:3");
 	});
+
+	it("stamps a turn that ends on merged read_file rows with the newest read", () => {
+		const { rows } = group([
+			user("Read the files"),
+			message("assistant", [call("r1", at(1), "read_file")], at(1)),
+			message("tool", [result("r1", at(2), { name: "read_file" })], at(2)),
+			message("assistant", [call("r2", at(3), "read_file")], at(3)),
+			message("tool", [result("r2", at(4), { name: "read_file" })], at(4)),
+		]);
+
+		expect([
+			...getTurnPillsByRow(rows, options).completedAtByRow.values(),
+		]).toEqual([at(3)]);
+	});
 });

@@ -390,18 +390,21 @@ const ChatMessageItem = memo<{
 
 type TurnPills = ReturnType<typeof getTurnPillsByRow>;
 
+/**
+ * Rows without sources or a timestamp get no footer, so the memoized row keeps
+ * stable props and skips re-rendering on each streamed chunk.
+ */
 const getRowTurnPills = (turnPills: TurnPills, rowKey: string) => {
+	const sources = turnPills.sourcesByRow.get(rowKey);
 	const completedAt = turnPills.completedAtByRow.get(rowKey);
-	const turnFooter: TurnFooter = {
-		sources: turnPills.sourcesByRow.get(rowKey),
-		timestamp:
-			completedAt === undefined
-				? undefined
-				: {
-						completedAt,
-						alwaysVisible: rowKey === turnPills.latestCompletedRowKey,
-					},
-	};
+	const alwaysVisible = rowKey === turnPills.latestCompletedRowKey;
+	const turnFooter: TurnFooter | undefined =
+		sources === undefined && completedAt === undefined
+			? undefined
+			: {
+					sources,
+					timestamp: completedAt ? { completedAt, alwaysVisible } : undefined,
+				};
 	return {
 		turnAttachments: turnPills.attachmentsByRow.get(rowKey),
 		turnFooter,

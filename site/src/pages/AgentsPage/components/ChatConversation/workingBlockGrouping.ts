@@ -423,7 +423,10 @@ export const getTurnPillsByRow = (
 		const sources = dedupeTurnSources(turnRows);
 
 		const pillRow = turnRows[pillRowIndex];
-		completedAtByRow.set(pillRow.key, pillRow.entry.message.created_at);
+		completedAtByRow.set(
+			pillRow.key,
+			pillRow.entry.latestCreatedAt ?? pillRow.entry.message.created_at,
+		);
 		latestCompletedRowKey = pillRow.key;
 		if (attachments.length > 0) {
 			attachmentsByRow.set(pillRow.key, attachments);

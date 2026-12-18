@@ -162,12 +162,15 @@ export const TurnTimestamp: React.FC<TurnTimestampProps> = ({
 	return (
 		<time
 			dateTime={completedAt}
+			// The label follows the wall clock, so Pixel masks it. The pinned width
+			// fits the longest label and keeps the masked rect stable.
+			data-pixel="ignore"
 			title={date.toDate().toLocaleString("en-US", {
 				dateStyle: "full",
 				timeStyle: "short",
 			})}
 			className={cn(
-				"cursor-default px-1 text-xs text-content-secondary tabular-nums",
+				"inline-block w-22 cursor-default whitespace-nowrap px-1 text-xs text-content-secondary tabular-nums",
 				!alwaysVisible &&
 					"opacity-0 transition-opacity group-hover/msg:opacity-100 group-focus-within/msg:opacity-100",
 			)}
