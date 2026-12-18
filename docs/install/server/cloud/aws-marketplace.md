@@ -32,6 +32,13 @@ If the cluster should have no internet access, also follow [Air-gapped deploymen
 
 Use this path for a proof of concept in a sandbox AWS account.
 The CloudFormation stack creates an EKS cluster, related sub-stacks, and a CodeBuild pipeline that runs the Helm install.
+
+> [!WARNING]
+> This template is based on an AWS workshop stack for throwaway sandbox accounts.
+> It grants broad `AdministratorAccess` permissions and creates internet-facing networking resources.
+> Do not use it as a production baseline.
+
+For a production deployment, install Coder with [Helm on an existing EKS cluster](../kubernetes/index.md), configure the [AWS load balancing settings](../kubernetes/index.md#aws), and use an [external PostgreSQL database](../external-database.md).
 To install Coder on a cluster you already run, use [Install Coder on Amazon EKS](#install-coder-on-amazon-eks) instead.
 
 The deployed AWS Coder Reference Architecture is below: ![Coder on AWS Elastic Kubernetes Service (EKS)](../../../images/platforms/aws/aws-coder-refarch-v1.png)
