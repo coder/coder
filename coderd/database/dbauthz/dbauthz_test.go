@@ -9046,8 +9046,8 @@ func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
 		Groups: []string{orgID.String()},
 		Scope:  rbac.ScopeAll,
 	}
-	allowAll := &coderdtest.RecordingAuthorizer{
-		Wrapped: (&coderdtest.FakeAuthorizer{}).AlwaysReturn(nil),
+	allowAll := &rbactest.RecordingAuthorizer{
+		Wrapped: (&rbactest.FakeAuthorizer{}).AlwaysReturn(nil),
 	}
 	snapshotOpts := &database.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 
@@ -9061,7 +9061,7 @@ func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
 				return f(dbm)
 			},
 		)
-		return dbauthz.New(dbm, auth, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), coderdtest.AccessControlStorePointer()), dbm
+		return dbauthz.New(dbm, auth, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), rbactest.AccessControlStorePointer()), dbm
 	}
 
 	t.Run("LockedSkipsReads", func(t *testing.T) {
@@ -9281,7 +9281,7 @@ func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
 		require.NoError(t, gofakeit.New(0).Struct(&full))
 		full.UserACL, full.GroupACL = nil, nil
 
-		rec := &coderdtest.RecordingAuthorizer{Wrapped: (&coderdtest.FakeAuthorizer{}).AlwaysReturn(nil)}
+		rec := &rbactest.RecordingAuthorizer{Wrapped: (&rbactest.FakeAuthorizer{}).AlwaysReturn(nil)}
 		q, dbm := newStore(t, rec)
 		ctx := dbauthz.As(context.Background(), actor)
 		dbm.EXPECT().GetChatByID(gomock.Any(), full.ID).Return(full, nil)
