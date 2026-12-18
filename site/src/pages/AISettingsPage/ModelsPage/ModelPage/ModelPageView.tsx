@@ -35,10 +35,12 @@ type LoadedModelPageProps = {
 	openConfigurationId?: string;
 };
 
-type ModelPageViewProps =
+/** The page states that don't show a model. */
+export type ModelPageUnloadedState =
 	| { state: "error"; error: unknown }
-	| { state: "notFound" }
-	| LoadedModelPageProps;
+	| { state: "notFound" };
+
+type ModelPageViewProps = ModelPageUnloadedState | LoadedModelPageProps;
 
 /** A refetchError is shown above the last loaded model, which stays on screen. */
 const ModelPageView: React.FC<ModelPageViewProps> = (props) => {

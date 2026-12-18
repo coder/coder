@@ -12,7 +12,8 @@ import {
 
 export const modelOrganizationSearchParam = "org";
 
-const isInaccessibleOrganizationError = (error: unknown): boolean =>
+/** The request was refused or found nothing, so the user can't see it. */
+export const isForbiddenOrNotFoundError = (error: unknown): boolean =>
 	isAxiosError(error) &&
 	(error.response?.status === 403 || error.response?.status === 404);
 
@@ -36,7 +37,7 @@ export const useAccessibleModelOrganizations = (
 	);
 	const requestError =
 		queries.find(
-			(query) => query.error && !isInaccessibleOrganizationError(query.error),
+			(query) => query.error && !isForbiddenOrNotFoundError(query.error),
 		)?.error ?? permissionsQuery.error;
 	const hasData = accessibleOrganizations.length > 0;
 
