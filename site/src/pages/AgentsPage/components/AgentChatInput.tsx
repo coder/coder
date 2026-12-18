@@ -17,7 +17,7 @@ import type React from "react";
 import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { useQuery } from "react-query";
 import { useLocation, useNavigate } from "react-router";
-import { preferenceSettings } from "#/api/queries/users";
+import { meKey, preferenceSettings } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatQueuedMessage } from "#/api/typesGenerated";
 import { Alert, AlertDescription } from "#/components/Alert/Alert";
@@ -50,6 +50,7 @@ import {
 	type ModelSelectorOption,
 } from "#/modules/aiModels/ModelSelector";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { useFavoriteModels } from "#/pages/AgentsPage/hooks/useFavoriteModels";
 import { countInvisibleCharacters } from "#/utils/invisibleUnicode";
 import {
 	coarsePointerMediaQuery,
@@ -381,6 +382,12 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	fillWidth = false,
 	highlightKey,
 }) => {
+	// AuthProvider owns the request. Only observe the cached identity here.
+	const { data: user } = useQuery<TypesGen.User>({
+		queryKey: meKey,
+		enabled: false,
+	});
+	const favorites = useFavoriteModels(user?.id);
 	const isEditingMessage = editingKind !== undefined;
 	const enterSendsHead =
 		!isEditingMessage &&
@@ -1386,6 +1393,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 								value={selectedModel}
 								onValueChange={onModelChange}
 								options={modelOptions}
+								favorites={favorites}
 								disabled={isDisabled}
 								placeholder={modelSelectorPlaceholder}
 								className="grow shrink-0 basis-[calc(8ch_+_3.125rem)] max-w-max md:h-auto focus-visible:ring-inset"

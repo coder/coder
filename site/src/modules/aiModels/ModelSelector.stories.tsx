@@ -222,6 +222,55 @@ export const MultipleProviders: Story = {
 	},
 };
 
+export const Favorites: Story = {
+	args: { options: allModels, value: openAIModels[0].id },
+	render: function Render(args) {
+		const [ids, setIds] = useState(new Set([openAIModels[0].id]));
+		return (
+			<ModelSelector
+				{...args}
+				favorites={{
+					ids,
+					onToggle(id) {
+						const next = new Set(ids);
+						if (next.has(id)) next.delete(id);
+						else next.add(id);
+						setIds(next);
+					},
+				}}
+			/>
+		);
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+	},
+};
+
+export const FavoriteTooltip: Story = {
+	...Favorites,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		const group = within(
+			await screen.findByRole("group", { name: "Favorites" }),
+		);
+		await userEvent.hover(
+			group.getByLabelText("Remove from favorites: GPT-4o"),
+		);
+		await screen.findByRole("tooltip");
+	},
+};
+
+export const KeyboardHighlight: Story = {
+	args: {
+		value: openAIModels[0].id,
+		favorites: { ids: new Set<string>(), onToggle: fn() },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		await userEvent.keyboard("{ArrowDown}");
+	},
+};
+
 // ---------------------------------------------------------------------------
 // Empty state
 // ---------------------------------------------------------------------------

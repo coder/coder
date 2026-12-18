@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderComponent } from "#/testHelpers/renderHelpers";
@@ -19,6 +19,29 @@ describe("formatContextLimit", () => {
 });
 
 describe("ModelSelector", () => {
+	it("toggles the highlighted favorite without selecting it", async () => {
+		const user = userEvent.setup();
+		const onValueChange = vi.fn();
+		const onToggle = vi.fn();
+		renderComponent(
+			<ModelSelector
+				options={[MockModelSelectorOption]}
+				value=""
+				onValueChange={onValueChange}
+				favorites={{ ids: new Set([MockModelSelectorOption.id]), onToggle }}
+			/>,
+		);
+
+		await user.click(screen.getByRole("combobox"));
+		const favorites = within(screen.getByRole("group", { name: "Favorites" }));
+		await user.click(screen.getByRole("combobox", { name: "Search models" }));
+		await user.keyboard("{ArrowDown}{ArrowUp}{Alt>}{Enter}{/Alt}");
+		expect(onToggle).toHaveBeenCalledWith(MockModelSelectorOption.id);
+		expect(onValueChange).not.toHaveBeenCalled();
+		await user.click(favorites.getByRole("option"));
+		expect(onValueChange).toHaveBeenCalledWith(MockModelSelectorOption.id);
+	});
+
 	it("points the trigger at the popup it opens", async () => {
 		const user = userEvent.setup();
 		renderComponent(

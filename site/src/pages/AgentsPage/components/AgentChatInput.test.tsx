@@ -18,7 +18,7 @@ import {
 	organizationSkills,
 } from "#/api/queries/organizationSkills";
 import { userSkills } from "#/api/queries/userSkills";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import { meKey, preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
@@ -27,6 +27,7 @@ import {
 } from "#/testHelpers/chatEntities";
 import {
 	MockChatProject,
+	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspace,
 } from "#/testHelpers/entities";
@@ -162,6 +163,35 @@ const renderInput = (children: React.ReactNode) => {
 		wrapper: MemoryRouter,
 	});
 };
+
+it("saves and removes model favorites for the current user across composers", async ({
+	onTestFinished,
+}) => {
+	const user = userEvent.setup();
+	const key = `agents.favorite-models.${MockUserOwner.id}`;
+	onTestFinished(() => localStorage.removeItem(key));
+	const mount = () => {
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(meKey, MockUserOwner);
+		return render(
+			<AppProviders queryClient={queryClient}>
+				<AgentChatInput {...inputProps} />
+			</AppProviders>,
+			{ wrapper: MemoryRouter },
+		);
+	};
+	const first = mount();
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	await user.hover(screen.getByRole("option", { name: "GPT-4o" }));
+	await user.click(screen.getByLabelText("Add to favorites: GPT-4o"));
+	expect(localStorage.getItem(key)).toBe(JSON.stringify([modelOptions[0].id]));
+	first.unmount();
+	mount();
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	const favorites = within(screen.getByRole("group", { name: "Favorites" }));
+	await user.click(favorites.getByLabelText("Remove from favorites: GPT-4o"));
+	expect(localStorage.getItem(key)).toBe("[]");
+});
 
 beforeAll(() => {
 	Object.defineProperty(Range.prototype, "getBoundingClientRect", {
