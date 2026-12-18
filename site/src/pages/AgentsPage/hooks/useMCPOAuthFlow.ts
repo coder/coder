@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { mcpServerOAuth2ConnectPath } from "#/api/api";
+import { useMutation } from "react-query";
+import { connectMCPServerOAuth2 } from "#/api/queries/chats";
 import type { MCPServerConfig } from "#/api/typesGenerated";
 
 type UseMCPOAuthFlowOptions = {
 	organizationId?: string;
+	userId: string;
 	// Called for every same-origin completion message, regardless of
 	// which flow (if any) produced it, so callers can refresh server
 	// state.
@@ -11,6 +13,7 @@ type UseMCPOAuthFlowOptions = {
 	// Called only for a completion posted by the initiating popup for
 	// the initiating server.
 	onFlowSuccess: (server: MCPServerConfig) => void;
+	onStartError: (server: MCPServerConfig, error: unknown) => void;
 };
 
 type MCPOAuthFlow = {
@@ -26,9 +29,12 @@ type MCPOAuthFlow = {
  */
 export const useMCPOAuthFlow = ({
 	organizationId,
+	userId,
 	onAuthComplete,
 	onFlowSuccess,
+	onStartError,
 }: UseMCPOAuthFlowOptions): MCPOAuthFlow => {
+	const connectMutation = useMutation(connectMCPServerOAuth2());
 	const [connectingServerId, setConnectingServerId] = useState<string | null>(
 		null,
 	);
@@ -93,12 +99,32 @@ export const useMCPOAuthFlow = ({
 		if (!organizationId) {
 			return;
 		}
-		const connectUrl = mcpServerOAuth2ConnectPath(organizationId, server.id);
-		const popup = window.open(connectUrl, "_blank", "width=900,height=600");
+		// The popup opens inside the click: after the request, the click's
+		// activation may have expired and the browser blocks the popup.
+		const popup = window.open("about:blank", "_blank", "width=900,height=600");
 		// A blocked popup (window.open returns null) must not enter the
 		// connecting state; nothing would ever clear it.
-		flowRef.current = popup ? { popup, server } : null;
-		setConnectingServerId(popup ? server.id : null);
+		if (!popup) {
+			flowRef.current = null;
+			setConnectingServerId(null);
+			return;
+		}
+		flowRef.current = { popup, server };
+		setConnectingServerId(server.id);
+		connectMutation.mutate(
+			{ organizationId, serverId: server.id, userId },
+			{
+				onSuccess: ({ url }) => {
+					popup.location.href = url;
+				},
+				onError: (error) => {
+					popup.close();
+					flowRef.current = null;
+					setConnectingServerId(null);
+					onStartError(server, error);
+				},
+			},
+		);
 	};
 
 	return { connectingServerId, connect };

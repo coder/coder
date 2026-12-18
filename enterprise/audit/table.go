@@ -43,6 +43,7 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"ChatOrganizationModelOverride":    {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"AuditableChatUserModelOverride":   {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
 	"MCPServerConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AuditableMCPServerUserToken":      {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"UserSecret":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Skill":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"AuditableOrganizationSkill":       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
@@ -662,6 +663,21 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"oauth2_resource":             ActionTrack,
 		"oauth2_client_registration":  ActionTrack,
 		"organization_id":             ActionIgnore,
+	},
+	&database.AuditableMCPServerUserToken{}: {
+		"username":                     ActionTrack,
+		"id":                           ActionIgnore, // Conveyed by resource_id, not useful in a diff.
+		"mcp_server_config_id":         ActionTrack,
+		"user_id":                      ActionTrack,
+		"access_token":                 ActionSecret,
+		"access_token_key_id":          ActionIgnore, // dbcrypt bookkeeping.
+		"refresh_token":                ActionSecret,
+		"refresh_token_key_id":         ActionIgnore, // dbcrypt bookkeeping.
+		"token_type":                   ActionIgnore, // Text chosen by the provider's token endpoint.
+		"expiry":                       ActionIgnore,
+		"created_at":                   ActionIgnore,
+		"updated_at":                   ActionIgnore,
+		"oauth_refresh_failure_reason": ActionIgnore, // Provider error text, never returned through the API.
 	},
 	&database.Skill{}: {
 		"id":              ActionTrack,
