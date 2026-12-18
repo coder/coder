@@ -28,6 +28,15 @@ type InboxPopoverProps = {
 	defaultOpen?: boolean;
 };
 
+// Tab and Shift+Tab wrap around the popover without scrolling, which can leave
+// the newly focused item out of view. Skip pointer focus: scrolling on
+// mousedown can move the target and drop the click.
+const scrollKeyboardFocusIntoView = (event: React.FocusEvent) => {
+	if (event.target.matches(":focus-visible")) {
+		event.target.scrollIntoView({ block: "nearest" });
+	}
+};
+
 export const InboxPopover: React.FC<InboxPopoverProps> = ({
 	defaultOpen,
 	unreadCount,
@@ -52,14 +61,7 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 				className="w-(--radix-popper-available-width) max-w-116.5"
 				align="end"
 				aria-labelledby={titleId}
-				// Tab and Shift+Tab wrap around the popover without scrolling,
-				// which can leave the newly focused item out of view. Skip pointer
-				// focus: scrolling on mousedown can move the target and drop the click.
-				onFocus={(event) => {
-					if (event.target.matches(":focus-visible")) {
-						event.target.scrollIntoView({ block: "nearest" });
-					}
-				}}
+				onFocus={scrollKeyboardFocusIntoView}
 			>
 				{/*
 				 * data-radix-scroll-area-viewport is used to set the max-height of the ScrollArea
