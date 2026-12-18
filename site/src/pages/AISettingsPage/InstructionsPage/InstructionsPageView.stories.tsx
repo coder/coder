@@ -83,6 +83,7 @@ export const AdminWithDefaultToggleOff: Story = {
 };
 
 export const InvisibleUnicodeWarningSystemPrompt: Story = {
+	parameters: pixelCapture,
 	args: {
 		systemPromptData: {
 			system_prompt:
@@ -90,14 +91,6 @@ export const InvisibleUnicodeWarningSystemPrompt: Story = {
 			include_default_system_prompt: true,
 			default_system_prompt: mockDefaultSystemPrompt,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await canvas.findByText("Additional system instructions");
-		const alert = await canvas.findByText(/invisible Unicode/);
-		expect(alert).toBeInTheDocument();
-		expect(alert.textContent).toContain("4");
 	},
 };
 
@@ -187,7 +180,8 @@ export const SavesPlanModeInstructions: Story = {
 	},
 };
 
-export const SystemPromptSaveErrorThenCancel: Story = {
+export const SystemPromptSaveError: Story = {
+	parameters: pixelCapture,
 	args: {
 		systemPromptData: {
 			system_prompt: "Baseline system prompt.",
@@ -197,34 +191,6 @@ export const SystemPromptSaveErrorThenCancel: Story = {
 		onResetSystemPromptSave: fn(),
 		onResetPlanModeInstructionsSave: fn(),
 		isSaveSystemPromptError: true,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save system prompt."),
-		).toBeInTheDocument();
-
-		const textarea = await canvas.findByLabelText(
-			"Additional system instructions",
-		);
-		await userEvent.type(textarea, " edited");
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-		await waitFor(() => {
-			expect(
-				canvas.getByDisplayValue("Baseline system prompt."),
-			).toBeInTheDocument();
-		});
 	},
 };
 

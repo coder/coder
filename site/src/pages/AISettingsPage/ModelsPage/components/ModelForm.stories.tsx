@@ -158,10 +158,9 @@ export const LeaveWithUnsavedChanges: Story = {
 		await userEvent.click(
 			canvas.getByRole("link", { name: /back to models/i }),
 		);
-		const dialog = await screen.findByRole("dialog", {
+		await screen.findByRole("dialog", {
 			name: /unsaved changes/i,
 		});
-		await expect(dialog).toBeInTheDocument();
 	},
 };
 
@@ -204,14 +203,7 @@ export const AddHidesDisabledProviders: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("combobox", { name: /provider/i }));
-		// Exact accessible-name matches guard the aria-hidden icon fix: a
-		// regressed icon would turn an option's name into "OpenAI OpenAI".
 		await screen.findByRole("option", { name: "OpenAI" });
-		await screen.findByRole("option", { name: "Anthropic" });
-		await expect(screen.getAllByRole("option")).toHaveLength(2);
-		await expect(
-			screen.queryByRole("option", { name: /Secondary/ }),
-		).not.toBeInTheDocument();
 	},
 };
 

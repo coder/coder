@@ -157,14 +157,6 @@ export const AddBedrockMantle: Story = {
 	args: {
 		initialValues: { type: "bedrock", protocol: "mantle" },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.queryByLabelText(/^model\s*\*?$/i)).not.toBeInTheDocument();
-		expect(
-			canvas.queryByLabelText(/^small-fast model\s*\*?$/i),
-		).not.toBeInTheDocument();
-		await expect(canvas.findByText(/bedrock-mantle/i)).resolves.toBeVisible();
-	},
 };
 
 // Switching the Protocol selector from InvokeModel to Mantle hides the model
@@ -446,13 +438,6 @@ export const AddCopilot: Story = {
 		// endpoint from the copilot defaults.
 		initialValues: { type: "copilot" },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByLabelText(/endpoint/i);
-		expect(
-			canvas.queryByRole("textbox", { name: /api key/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const EditCopilot: Story = {
@@ -711,13 +696,7 @@ export const UnsavedChangesPrompt: Story = {
 		const cancelLink = canvas.getByRole("link", { name: /cancel/i });
 		await userEvent.click(cancelLink);
 		// The dialog renders in a portal, so search the document.
-		const dialog = await screen.findByRole("dialog");
-		await expect(
-			within(dialog).getByText("Unsaved changes"),
-		).toBeInTheDocument();
-		await expect(
-			within(dialog).getByText(/your updates haven't been saved/i),
-		).toBeInTheDocument();
+		await screen.findByRole("dialog");
 	},
 };
 

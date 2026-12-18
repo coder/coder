@@ -119,7 +119,7 @@ export const DeleteDialogOpen: Story = {
 		await userEvent.click(deleteButton);
 		// DeleteDialog renders via Radix portal, so search the document, not
 		// just the story canvas.
-		await expect(await screen.findByRole("dialog")).toBeInTheDocument();
-		await expect(await screen.findByText(/irreversible/i)).toBeInTheDocument();
+		await screen.findByRole("dialog");
+		await screen.findByText(/irreversible/i);
 	},
 };

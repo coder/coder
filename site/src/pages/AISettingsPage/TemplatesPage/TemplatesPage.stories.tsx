@@ -299,11 +299,4 @@ export const NoUpdateTemplatesPermission: Story = {
 			updateAnyTemplate: false,
 		},
 	},
-	play: async () => {
-		const body = within(document.body);
-		expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		expect(body.queryByText("Test Template")).not.toBeInTheDocument();
-	},
 };

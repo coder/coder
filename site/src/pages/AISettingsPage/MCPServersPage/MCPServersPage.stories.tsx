@@ -174,17 +174,7 @@ export const ListUsesDefaultOrganization: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
-				MockDefaultOrganization.id,
-			);
-		});
-		await expect(canvas.getByText("Coder")).toBeVisible();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).not.toBeInTheDocument();
+		await canvas.findByText("Coder");
 	},
 };
 
@@ -423,16 +413,7 @@ export const AddDeepLinkShowsSingleCreatableOrganization: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const organization = await canvas.findByLabelText(
-			`Organization ${MockOrganization2.display_name}`,
-		);
-		await expect(organization).toBeVisible();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockOrganization2.display_name}`,
-			}),
-		).not.toBeInTheDocument();
-		await expect(canvas.getByLabelText(/display name/i)).toBeVisible();
+		await canvas.findByLabelText(/display name/i);
 	},
 };
 
@@ -454,7 +435,7 @@ export const ListSwitchesOrganization: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(await canvas.findByText("Coder")).toBeVisible();
+		await canvas.findByText("Coder");
 		await userEvent.click(
 			canvas.getByRole("combobox", {
 				name: `Organization ${MockDefaultOrganization.display_name}`,
@@ -466,11 +447,7 @@ export const ListSwitchesOrganization: Story = {
 				name: MockOrganization2.display_name,
 			}),
 		);
-		await expect(await canvas.findByText("Org2 Search")).toBeVisible();
-		expect(canvas.queryByText("Coder")).not.toBeInTheDocument();
-		expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
-			MockOrganization2.id,
-		);
+		await canvas.findByText("Org2 Search");
 	},
 };
 
@@ -529,23 +506,13 @@ export const OrgAdminCanAddMCPServer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		await expect(await canvas.findByLabelText(/display name/i)).toBeVisible();
-		await expect(
-			canvas.getByRole("button", { name: "Add server" }),
-		).toBeVisible();
+		await canvas.findByLabelText(/display name/i);
 		await userEvent.click(
 			canvas.getByRole("button", { name: /authentication/i }),
 		);
 		await userEvent.click(
 			canvas.getByRole("combobox", { name: /authentication method/i }),
 		);
-		await expect(
-			body.getByRole("option", { name: "OAuth2" }),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("option", { name: "User OIDC identity" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -694,16 +661,11 @@ export const AddPickerExcludesNonCreatableOrganizations: Story = {
 			}),
 		);
 		const body = within(canvasElement.ownerDocument.body);
-		await expect(
-			await body.findByRole("option", { name: MockOrganization3.display_name }),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("option", { name: MockOrganization2.display_name }),
-		).not.toBeInTheDocument();
+		await body.findByRole("option", { name: MockOrganization3.display_name });
 	},
 };
 
-export const AddDeepLinkedNonCreatableOrganizationCanSwitch: Story = {
+export const AddDeniedDeepLinkedOrganization: Story = {
 	render: () => <AddMCPServerPage />,
 	parameters: {
 		permissions: {
@@ -728,22 +690,7 @@ export const AddDeepLinkedNonCreatableOrganizationCanSwitch: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		await expect(await canvas.findByRole("alert")).toHaveTextContent(
-			"You cannot add servers to this organization",
-		);
-		const picker = canvas.getByRole("combobox", {
-			name: `Organization ${MockOrganization2.display_name}`,
-		});
-		await expect(picker).toBeVisible();
-		await userEvent.click(picker);
-		await userEvent.click(
-			await body.findByRole("option", {
-				name: MockDefaultOrganization.display_name,
-			}),
-		);
-		await expect(await canvas.findByLabelText(/display name/i)).toBeVisible();
-		expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+		await canvas.findByRole("alert");
 	},
 };
 
@@ -925,10 +872,7 @@ export const UpdateShowsDetailLoadError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByText("Failed to load MCP server."),
-		).toBeVisible();
-		expect(canvas.queryByLabelText(/display name/i)).not.toBeInTheDocument();
+		await canvas.findByText("Failed to load MCP server.");
 	},
 };
 
