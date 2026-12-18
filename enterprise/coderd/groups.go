@@ -600,7 +600,8 @@ func (api *API) groupsByOrganization(rw http.ResponseWriter, r *http.Request) {
 // @Description Returns the groups in an organization, ordered by name and paged with `limit`, with each group's `total_member_count` instead of its members.
 // @Description To list a group's members, use `GET /api/v2/groups/{group}/members`.
 // @Description Quote a `q` value that contains a colon, as in `search:"team: frontend"`.
-// @Description Requires permission to read every group in the organization, and returns `500` instead of a partial list without it.
+// @Description An unpaged request returns all groups you can read, and `count` is the number of those groups.
+// @Description A positive `limit`, a positive `offset`, or an `after_id` cursor requires permission to read every group in the organization.
 // @Description Requires a Premium license.
 // @Router /api/v2/organizations/{organization}/paginated-groups [get]
 func (api *API) paginatedGroups(rw http.ResponseWriter, r *http.Request) {
@@ -660,8 +661,8 @@ func (api *API) paginatedGroups(rw http.ResponseWriter, r *http.Request) {
 		groupIDs[i] = group.Group.ID
 	}
 	// nolint:gocritic // Member counts are returned even without member read
-	// access, matching GetGroupMembersCountByGroupID. The endpoint already
-	// authorized org-wide group read.
+	// access, matching GetGroupMembersCountByGroupID. Every group above has
+	// already passed the caller's group read check.
 	countRows, err := api.Database.GetGroupMembersCountByGroupIDs(dbauthz.AsSystemRestricted(ctx), database.GetGroupMembersCountByGroupIDsParams{
 		GroupIds:      groupIDs,
 		IncludeSystem: false,
