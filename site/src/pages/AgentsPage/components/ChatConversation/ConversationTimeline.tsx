@@ -58,7 +58,7 @@ import type {
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
 import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
-import { getPeekRows, getVisiblePeekRowCount } from "./WorkingBlockPeek";
+import { getBlockPeek } from "./WorkingBlockPeek";
 import {
 	getBlockSources,
 	getBlockTurnAttachments,
@@ -588,7 +588,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const live = { blocks: liveBlocks, tools: liveTools, status: liveStatus };
 		const items = layout.items.map((item) => {
 			if (item.type === "slice") {
-				return { ...item, itemKey: item.slice.key, peekRows: undefined };
+				return { ...item, itemKey: item.slice.key, peek: undefined };
 			}
 			const itemKey =
 				nextLiveBlockKeys.itemKeys.get(item.block.key) ?? item.block.key;
@@ -598,10 +598,10 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			);
 			const expanded =
 				expandedKey !== undefined && expandedBlocks.get(expandedKey) === true;
-			const peekRows = expanded
+			const peek = expanded
 				? undefined
-				: getPeekRows(item.block, renderRows, live, getRowEnvironment);
-			return { ...item, itemKey, expansionKeys, expanded, peekRows };
+				: getBlockPeek(item.block, renderRows, live, getRowEnvironment);
+			return { ...item, itemKey, expansionKeys, expanded, peek };
 		});
 
 		// Sync removals before paint because the resize observer waits a frame.
@@ -609,8 +609,8 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		useLayoutEffect(() => {
 			const previous = committedPeekCounts.current;
 			const next = new Map<string, number>();
-			for (const { itemKey, peekRows } of items) {
-				next.set(itemKey, peekRows ? getVisiblePeekRowCount(peekRows) : 0);
+			for (const { itemKey, peek } of items) {
+				next.set(itemKey, peek?.visibleCount ?? 0);
 			}
 			committedPeekCounts.current = next;
 			for (const [key, count] of previous) {
@@ -765,8 +765,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				<LightboxHost>
 					{items.map((item) => {
 						if (item.type === "block") {
-							const { block, itemKey, expansionKeys, expanded, peekRows } =
-								item;
+							const { block, itemKey, expansionKeys, expanded, peek } = item;
 
 							const firstRow = renderRows[block.slices[0].rowIndex];
 							const isAfterEditingMessage =
@@ -787,7 +786,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 									<WorkingBlockDisclosure
 										block={block}
 										expanded={expanded}
-										peekRows={peekRows}
+										peek={peek}
 										onExpandedChange={(value) => {
 											keepBlock(block.liveKey);
 											setExpandedBlocks((previous) => {

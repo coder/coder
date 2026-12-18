@@ -1,23 +1,15 @@
-import { render, screen, within } from "@testing-library/react";
-import { QueryClientProvider } from "react-query";
+import { act, render, screen, within } from "@testing-library/react";
 import { defaultUrlTransform } from "streamdown";
 import { describe, expect, it, vi } from "vitest";
-import { preferenceSettingsKey } from "#/api/queries/users";
-import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import type { StepListEnvironment } from "./MessageBlocks";
 import { buildDisplayMessages } from "./messageHelpers";
 import { parseMessagesWithMergedTools } from "./messageParsing";
-import {
-	MockCollapsedStepsPreferences,
-	MockWorkingBlock,
-	MockWorkingMessages,
-} from "./storyFixtures";
+import { MockWorkingBlock, MockWorkingMessages } from "./storyFixtures";
 import { assignTimelineRows, type TimelineRow } from "./timelineRows";
 import type { MergedTool } from "./types";
 import {
+	getBlockPeek,
 	getPeekAdvance,
-	getPeekRows,
-	type PeekRow,
 	WorkingBlockPeek,
 } from "./WorkingBlockPeek";
 import type { WorkingBlock } from "./workingBlockGrouping";
@@ -49,21 +41,37 @@ const mockTool = (id: string): MergedTool => ({
 	isError: false,
 });
 
-const mockStep = (id: string): PeekRow => ({
-	type: "step",
-	key: `call:${id}`,
-	row: { type: "tool", key: `call:${id}`, tool: mockTool(id) },
-	environment: mockEnvironment,
-	isStreaming: false,
-});
+const mockToolPeek = (ids: readonly string[]) =>
+	getBlockPeek(
+		mockLiveBlock,
+		mockLiveRows,
+		{
+			blocks: ids.map((id) => ({ type: "tool", id })),
+			tools: ids.map(mockTool),
+			status: { phase: "idle", hasAccumulatedOutput: true },
+		},
+		() => mockEnvironment,
+	);
 
-describe("getPeekRows", () => {
+// The keys of space-separated step ids, oldest first; T is Thinking.
+const mockPeekKeys = (ids: string) =>
+	ids.split(" ").map((id) => (id === "T" ? "live-activity" : `call:${id}`));
+
+describe("getBlockPeek", () => {
+	it("keeps one window of outgoing rows above the three visible steps", () => {
+		const peek = mockToolPeek(["a", "b", "c", "d", "e", "f", "g", "h"]);
+		expect(peek?.visibleCount).toBe(3);
+		expect(peek?.mountedRows.map(({ row }) => row.key)).toEqual(
+			mockPeekKeys("c d e f g h"),
+		);
+	});
+
 	it("distinguishes reused call IDs across persisted and live steps before Thinking", () => {
 		const entries = parseMessagesWithMergedTools(
 			MockWorkingMessages.slice(0, 3),
 		);
 		const reusedId = entries[1].parsed.tools[0].id;
-		const rows = getPeekRows(
+		const peek = getBlockPeek(
 			{ ...mockLiveBlock, slices: MockWorkingBlock.slices },
 			assignTimelineRows(buildDisplayMessages(entries), true),
 			{
@@ -74,12 +82,16 @@ describe("getPeekRows", () => {
 			() => mockEnvironment,
 		);
 
-		expect(rows?.map((row) => row.type)).toEqual(["step", "step", "thinking"]);
-		expect(rows?.[0].key).not.toBe(rows?.[1].key);
+		expect(peek?.mountedRows.map(({ row }) => row.type)).toEqual([
+			"tool",
+			"tool",
+			"activity",
+		]);
+		expect(peek?.keys[0]).not.toBe(peek?.keys[1]);
 	});
 
 	it("leaves out a working block with no step to show", () => {
-		const rows = getPeekRows(
+		const peek = getBlockPeek(
 			mockLiveBlock,
 			mockLiveRows,
 			{
@@ -90,15 +102,9 @@ describe("getPeekRows", () => {
 			() => mockEnvironment,
 		);
 
-		expect(rows).toBeUndefined();
+		expect(peek).toBeUndefined();
 	});
 });
-
-const mockThinking: PeekRow = { type: "thinking", key: "live-activity" };
-
-// The keys of space-separated step ids, oldest first; T is Thinking.
-const mockPeekKeys = (ids: string) =>
-	ids.split(" ").map((id) => (id === "T" ? mockThinking : mockStep(id)).key);
 
 describe("getPeekAdvance", () => {
 	it.each([
@@ -149,19 +155,10 @@ describe("getPeekAdvance", () => {
 
 describe("WorkingBlockPeek", () => {
 	const renderPeek = (ids: readonly string[]) => {
-		const queryClient = createTestQueryClient();
-		queryClient.setQueryDefaults(preferenceSettingsKey, {
-			staleTime: Number.POSITIVE_INFINITY,
-		});
-		queryClient.setQueryData(
-			preferenceSettingsKey,
-			MockCollapsedStepsPreferences,
-		);
-		const peek = (steps: readonly string[]) => (
-			<QueryClientProvider client={queryClient}>
-				<WorkingBlockPeek rows={steps.map(mockStep)} />
-			</QueryClientProvider>
-		);
+		const peek = (steps: readonly string[]) => {
+			const preview = mockToolPeek(steps);
+			return preview && <WorkingBlockPeek {...preview} />;
+		};
 		const { rerender } = render(peek(ids));
 		return {
 			list: screen.getByRole("list", { name: "Newest steps" }),
@@ -169,14 +166,55 @@ describe("WorkingBlockPeek", () => {
 		};
 	};
 
-	it("slides a full peek when a step arrives, not when the same steps rerender", () => {
+	it("continues a slide through rerenders, interrupts on arrival and cancels when no step survives", () => {
 		const { list, update } = renderPeek(["a", "b", "c"]);
-		list.animate = vi.fn();
-
-		update(["a", "b", "c"]);
-		expect(list.animate).not.toHaveBeenCalled();
+		const cancel = vi.fn();
+		list.animate = vi.fn().mockReturnValue({
+			cancel,
+			effect: { getComputedTiming: () => ({ progress: 0.5 }) },
+		});
 
 		update(["a", "b", "c", "d"]);
+		update(["a", "b", "c", "d"]);
+		expect(list.animate).toHaveBeenCalledOnce();
+		expect(cancel).not.toHaveBeenCalled();
+
+		// The prepended step is the only survivor and moves two slots up, past the mounted rows.
+		update(["new", "a", "b", "c", "d"]);
+		update(["new", "e", "f", "g", "h", "i", "j"]);
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(list.animate).toHaveBeenLastCalledWith(
+			[
+				{ transform: "translateY(calc(var(--peek-pitch) * 2.5))" },
+				{ transform: "none" },
+			],
+			expect.anything(),
+		);
+
+		update(["x", "y", "z"]);
+		expect(cancel).toHaveBeenCalledTimes(2);
+		expect(list.animate).toHaveBeenCalledTimes(2);
+	});
+
+	it("stops an active slide when reduced motion is enabled", ({
+		onTestFinished,
+	}) => {
+		const motion = Object.assign(new EventTarget(), { matches: false });
+		vi.stubGlobal("matchMedia", () => motion);
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const { list, update } = renderPeek(["a", "b", "c"]);
+		const cancel = vi.fn();
+		list.animate = vi.fn().mockReturnValue({ cancel });
+		update(["a", "b", "c", "d"]);
+
+		motion.matches = true;
+		act(() => {
+			motion.dispatchEvent(new Event("change"));
+		});
+		expect(cancel).toHaveBeenCalledOnce();
+		update(["a", "b", "c", "d", "e"]);
 		expect(list.animate).toHaveBeenCalledOnce();
 	});
 

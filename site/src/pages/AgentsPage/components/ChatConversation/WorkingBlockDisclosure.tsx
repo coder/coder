@@ -3,7 +3,7 @@ import { Component } from "react";
 import { useTime } from "#/hooks/useTime";
 import { humanDurationShort } from "#/utils/time";
 import { ToolCall } from "../ChatElements/tools/ToolCall";
-import { type PeekRow, WorkingBlockPeek } from "./WorkingBlockPeek";
+import { type BlockPeek, WorkingBlockPeek } from "./WorkingBlockPeek";
 import type { WorkingBlock } from "./workingBlockGrouping";
 
 /**
@@ -160,7 +160,7 @@ type WorkingBlockDisclosureProps = {
 	block: WorkingBlock;
 	expanded: boolean;
 	onExpandedChange: (expanded: boolean) => void;
-	peekRows?: readonly PeekRow[];
+	peek?: BlockPeek;
 	children: React.ReactNode;
 };
 
@@ -171,7 +171,7 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 	block,
 	expanded,
 	onExpandedChange,
-	peekRows,
+	peek,
 	children,
 }) => {
 	const isLive = block.state !== "complete";
@@ -179,7 +179,7 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 	return (
 		<ToolCall.Root
 			// While the peek shows, the summary's hit area covers it.
-			className={peekRows && "relative"}
+			className={peek && "relative"}
 			status={isLive ? "running" : "completed"}
 			hasContent
 			expanded={expanded}
@@ -187,7 +187,7 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 			revealEndOnExpand
 		>
 			<ToolCall.HeaderButton
-				className={peekRows && "peer/summary after:absolute after:inset-0"}
+				className={peek && "peer/summary after:absolute after:inset-0"}
 			>
 				<ToolCall.LeadingIcon>
 					<ListTreeIcon className="size-4 shrink-0 stroke-[1.5] text-current" />
@@ -199,7 +199,7 @@ export const WorkingBlockDisclosure: React.FC<WorkingBlockDisclosureProps> = ({
 				)}
 				<ToolCall.Chevron />
 			</ToolCall.HeaderButton>
-			{peekRows && <WorkingBlockPeek rows={peekRows} />}
+			{peek && <WorkingBlockPeek {...peek} />}
 			<ToolCall.Content>
 				<WorkingBlockContent memberIds={block.memberIds}>
 					{children}

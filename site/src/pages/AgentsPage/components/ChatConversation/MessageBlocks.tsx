@@ -66,7 +66,7 @@ export type StepListEnvironment = {
 
 type StepRowEnvironment = StepListEnvironment & {
 	isStreaming: boolean;
-	preferences: TypesGen.UserPreferenceSettings | undefined;
+	preferences?: TypesGen.UserPreferenceSettings;
 	onImplementPlan?: () => Promise<void> | void;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
