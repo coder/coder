@@ -449,6 +449,7 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 				/>
 			</TableCell>
 			<AutomationActions
+				variant="list"
 				automation={automation}
 				permissions={permissions}
 				isCheckingPermissions={isCheckingPermissions}

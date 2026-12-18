@@ -568,6 +568,8 @@ export const EditAutomation: Story = {
 			{
 				key: chatAutomationPermissionsKey([MockNewChatAutomation]),
 				data: {
+					[chatAutomationPermissionKey(MockNewChatAutomation, "run")]: false,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "delete")]: true,
 					[chatAutomationPermissionKey(MockNewChatAutomation, "update")]: true,
 				},
 			},
@@ -581,6 +583,17 @@ export const EditAutomation: Story = {
 			},
 			{ key: chatProjectsKey, data: [MockChatProject] },
 		],
+	},
+};
+
+export const EditAutomationActions: Story = {
+	...EditAutomation,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			await within(canvasElement).findByRole("button", {
+				name: "Automation actions",
+			}),
+		);
 	},
 };
 
@@ -602,6 +615,8 @@ export const EditAutomationReadOnly: Story = {
 			{
 				key: chatAutomationPermissionsKey([MockChatAutomation]),
 				data: {
+					[chatAutomationPermissionKey(MockChatAutomation, "run")]: false,
+					[chatAutomationPermissionKey(MockChatAutomation, "delete")]: false,
 					[chatAutomationPermissionKey(MockChatAutomation, "update")]: false,
 				},
 			},
@@ -646,6 +661,9 @@ export const EditEventAutomationMobile: Story = {
 			{
 				key: chatAutomationPermissionsKey([MockEventChatAutomation]),
 				data: {
+					[chatAutomationPermissionKey(MockEventChatAutomation, "run")]: true,
+					[chatAutomationPermissionKey(MockEventChatAutomation, "delete")]:
+						true,
 					[chatAutomationPermissionKey(MockEventChatAutomation, "update")]:
 						true,
 				},

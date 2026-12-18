@@ -16,11 +16,16 @@ import type { useAutomationResources } from "./useAutomationResources";
 
 const AutomationPageFocusContext = createContext<(() => void) | null>(null);
 
-type AutomationPageLayoutProps = { title: string; children: React.ReactNode };
+type AutomationPageLayoutProps = {
+	title: string;
+	actions?: React.ReactNode;
+	children: React.ReactNode;
+};
 
 /** Keep the back link and content width in place while the editor loads. */
 export const AutomationPageLayout: React.FC<AutomationPageLayoutProps> = ({
 	title,
+	actions,
 	children,
 }) => {
 	const sectionRef = useRef<HTMLElement>(null);
@@ -34,30 +39,41 @@ export const AutomationPageLayout: React.FC<AutomationPageLayoutProps> = ({
 	return (
 		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
 			<title>{pageTitle(title, "Agents")}</title>
-			<AgentPageHeader
-				mobileBack={{ to: "/agents/automations", label: "Automations" }}
-			/>
-			<div className="p-4 pt-8 pb-12 sm:pt-10">
-				<section
-					ref={sectionRef}
-					tabIndex={-1}
-					aria-label={title}
-					className="mx-auto flex w-full max-w-3xl flex-col gap-6"
-				>
-					<Button
-						asChild
-						variant="subtle"
-						className="-ml-3 hidden self-start sm:inline-flex"
+			<div className="relative">
+				<AgentPageHeader
+					mobileBack={{ to: "/agents/automations", label: "Automations" }}
+				/>
+				<div className="p-4 pt-8 pb-12 sm:pt-10">
+					<section
+						ref={sectionRef}
+						tabIndex={-1}
+						aria-label={title}
+						className="mx-auto flex w-full max-w-3xl flex-col gap-6"
 					>
-						<Link to="/agents/automations">
-							<ArrowLeftIcon />
-							Back to automations
-						</Link>
-					</Button>
-					<AutomationPageFocusContext value={() => sectionRef.current?.focus()}>
-						{children}
-					</AutomationPageFocusContext>
-				</section>
+						<div className="contents sm:flex sm:items-center sm:justify-between">
+							<Button
+								asChild
+								variant="subtle"
+								className="-ml-3 hidden sm:inline-flex"
+							>
+								<Link to="/agents/automations">
+									<ArrowLeftIcon />
+									Back to automations
+								</Link>
+							</Button>
+							{actions && (
+								<div className="max-sm:absolute max-sm:top-2.5 max-sm:right-4">
+									{actions}
+								</div>
+							)}
+						</div>
+						<AutomationPageFocusContext
+							value={() => sectionRef.current?.focus()}
+						>
+							{children}
+						</AutomationPageFocusContext>
+					</section>
+				</div>
 			</div>
 		</ScrollArea>
 	);
