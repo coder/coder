@@ -362,8 +362,8 @@
 							"path": "./user-guides/workspace-access/zed.md"
 						},
 						{
-							"title": "Cursor",
-							"description": "Access your Coder workspace with Cursor, the AI-powered code editor, over SSH.",
+							"title": "Grok Build",
+							"description": "Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.",
 							"path": "./user-guides/workspace-access/cursor.md"
 						},
 						{
@@ -1161,8 +1161,8 @@
 					"state": ["early access"],
 					"children": [
 						{
-							"title": "Agent Relay for Cursor",
-							"description": "Run Cursor's cloud agent sessions inside self-hosted Coder workspaces with Agent Relay.",
+							"title": "Agent Relay for Grok Build",
+							"description": "Run Grok Build's cloud agent sessions inside self-hosted Coder workspaces with Agent Relay.",
 							"path": "./ai-coder/agent-relay/cursor.md",
 							"state": ["early access"]
 						},
