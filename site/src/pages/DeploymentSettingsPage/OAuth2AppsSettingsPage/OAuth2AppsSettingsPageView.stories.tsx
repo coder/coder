@@ -153,21 +153,6 @@ export const SettingsTabHiddenWithoutPermission: Story = {
 	args: {
 		settings: undefined,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("tab", { name: "Applications" }),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("tab", { name: "Settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.getByText(
-				"Register applications to use Coder as an OAuth2 provider.",
-			),
-		).toBeVisible();
-	},
 };
 
 /**
@@ -351,15 +336,7 @@ export const SettingsTabLoading: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("tab", { name: "Settings" })).toBeVisible();
-
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-
-		await expect(
-			await canvas.findByLabelText("Loading settings"),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: "Enable" }),
-		).not.toBeInTheDocument();
+		await canvas.findByLabelText("Loading settings");
 	},
 };

@@ -23,7 +23,7 @@ const PLACEHOLDER_INPUT = "placeholder input";
 const meta: Meta<typeof SecretsPageView> = {
 	title: "pages/UserSettingsPage/SecretsPageView",
 	component: SecretsPageView,
-	// TODO: Stories in this file fail when pixel runs their play functions. Fix them and remove the exclude.
+	// Keep plays excluded until they settle on a stable frame for Pixel.
 	parameters: { pixel: { exclude: true } },
 	args: {
 		secrets: visibleSecrets,
@@ -117,35 +117,25 @@ export const Empty: Story = {
 	},
 };
 
+const pixelCapture = { pixel: { exclude: false } };
+
 export const Loading: Story = {
+	parameters: pixelCapture,
 	args: {
 		secrets: [],
 		isLoading: true,
 		hasLoaded: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("status", { name: "Loading" }),
-		).toBeInTheDocument();
-		await expect(canvas.queryByText("No secrets yet")).not.toBeInTheDocument();
-	},
 };
 
 export const ListLoadError: Story = {
+	parameters: pixelCapture,
 	args: {
 		secrets: [],
 		hasLoaded: true,
 		getSecretsError: mockApiError({
 			message: "Failed to load secrets.",
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(canvas.getByText("Failed to load secrets.")).toBeVisible();
-		await expect(canvas.queryByText("No secrets yet")).not.toBeInTheDocument();
 	},
 };
 

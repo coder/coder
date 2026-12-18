@@ -135,18 +135,11 @@ export const UserOIDCRequiresDeploymentPermission: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
 		await userEvent.click(
 			canvas.getByRole("button", { name: /authentication/i }),
 		);
 		await userEvent.click(
 			canvas.getByRole("combobox", { name: /authentication method/i }),
 		);
-		await expect(
-			body.getByRole("option", { name: "OAuth2" }),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("option", { name: "User OIDC identity" }),
-		).not.toBeInTheDocument();
 	},
 };

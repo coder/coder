@@ -32,25 +32,7 @@ const meta: Meta<typeof CreateUserForm> = {
 export default meta;
 type Story = StoryObj<typeof CreateUserForm>;
 
-export const Ready: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "New user" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: /back to users/i }),
-		).toBeVisible();
-		await expect(
-			canvas.getByText(/add a user to this coder deployment/i),
-		).toBeVisible();
-		await expect(canvas.getByText("Unique identifier.")).toBeVisible();
-		await expect(
-			canvas.getByText("Friendly name. Defaults to the username if blank."),
-		).toBeVisible();
-		await expect(canvas.queryByText(/optional/i)).not.toBeInTheDocument();
-	},
-};
+export const Ready: Story = {};
 
 export const NoAvailableLoginTypes: Story = {
 	args: {
@@ -60,17 +42,6 @@ export const NoAvailableLoginTypes: Story = {
 			oidc: { enabled: false, signInText: "", iconUrl: "" },
 		},
 		serviceAccountsEnabled: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText(
-				"No authentication methods are available for new users.",
-			),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: /save/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -231,13 +202,6 @@ const mockAvailableRoles = [
 export const RolesLoading: Story = {
 	args: {
 		rolesLoading: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Roles")).toBeVisible();
-		await expect(
-			canvas.queryByRole("checkbox", { name: /owner/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

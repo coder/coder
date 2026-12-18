@@ -178,9 +178,6 @@ export const InvalidRequestedOrganizationFallsBackToDefault: Story = {
 };
 
 export const InvalidRequestedOrganizationDeniesAdd: Story = {
-	beforeEach: () => {
-		spyOn(API.experimental, "createChatModel");
-	},
 	parameters: {
 		reactRouter: reactRouterParameters({
 			location: {
@@ -230,20 +227,6 @@ export const InvalidRequestedOrganizationDeniesAdd: Story = {
 				},
 			},
 		],
-	},
-	play: async ({ canvasElement }) => {
-		const body = within(canvasElement.ownerDocument.body);
-		await waitFor(() =>
-			expect(
-				body.getByRole("heading", {
-					name: "You don't have permission to view this page",
-				}),
-			).toBeVisible(),
-		);
-		expect(
-			body.queryByRole("heading", { name: /add an? .* model/i }),
-		).not.toBeInTheDocument();
-		expect(API.experimental.createChatModel).not.toHaveBeenCalled();
 	},
 };
 

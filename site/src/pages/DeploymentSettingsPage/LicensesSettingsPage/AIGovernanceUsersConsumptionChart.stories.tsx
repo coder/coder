@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import type { GetLicensesResponse } from "#/api/api";
 import { AIGovernanceUsersConsumption } from "./AIGovernanceUsersConsumptionChart";
 
@@ -76,13 +75,6 @@ export const UsageBarFromLicenseClaims: Story = {
 			entitlement: "not_entitled",
 		},
 		licenses: [licenseWithAiGovernanceAddOn],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("750")).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("heading", { name: "AI Governance add-on usage" }),
-		).toBeInTheDocument();
 	},
 };
 

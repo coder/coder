@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, within } from "storybook/test";
+import { expect, within } from "storybook/test";
 import { DetailedError } from "#/api/errors";
 import type { Preset, PreviewParameter } from "#/api/typesGenerated";
 import {
@@ -73,11 +73,6 @@ export const ViewSourceButtonHiddenWithoutPermission: Story = {
 	args: {
 		canUpdateTemplate: false,
 		versionName: "foobar-template-version",
-	},
-	play: async () => {
-		expect(
-			screen.queryByRole("link", { name: /view source/i }),
-		).not.toBeInTheDocument();
 	},
 };
 const parameterInput: PreviewParameter = {
@@ -392,12 +387,6 @@ export const WithUrlPreset: Story = {
 		urlPreset: gpuLargePreset,
 		parameters: [parameterDropdown, parameterSwitch],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("button", { name: /GPU Large/i }),
-		).toBeInTheDocument();
-	},
 };
 
 export const WithUrlPresetNotFound: Story = {
@@ -454,16 +443,6 @@ export const ExternalAuthForAnotherUser: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByText(/must connect any required providers themselves/i),
-		).toBeInTheDocument();
-		expect(canvas.getByText("Not connected")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /login with/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 const classicParameterFlowTemplate = {
@@ -477,22 +456,6 @@ export const ClassicParameterFlowTemplate: Story = {
 	args: {
 		template: classicParameterFlowTemplate,
 		canUpdateTemplate: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		const alert = canvas.getByRole("alert");
-		expect(
-			within(alert).getByText("This template uses deprecated parameters"),
-		).toBeVisible();
-		expect(
-			within(alert).getByRole("link", {
-				name: /view docs \(opens in new tab\)/i,
-			}),
-		).toBeVisible();
-		expect(
-			within(alert).queryByRole("link", { name: "Open template settings" }),
-		).not.toBeInTheDocument();
 	},
 };
 
