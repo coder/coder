@@ -110,7 +110,7 @@ The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
 While a scale test runs, commands that run test jobs, such as `create-workspaces`, `workspace-traffic`, and `cleanup`, write progress to stderr:
 
 - Every 10&nbsp;seconds, a progress line reports how many runs are done, passed, failed, and still running, and how many log bytes the command retained and dropped.
-- Each failed run gets a line with the first line of its error, up to 5 failure lines every 10&nbsp;seconds.
+- Each failed run gets a line with the first line of its error, up to five failure lines every 10&nbsp;seconds.
   The next progress line reports how many failure lines the command suppressed.
 - When the runs finish, a final line reports the totals.
 
