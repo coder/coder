@@ -1171,6 +1171,9 @@ jobs:
         working-directory: site
 
   test-e2e:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     needs: changes
     strategy:
@@ -1215,8 +1218,8 @@ jobs:
       - run: make site/e2e/bin/coder
         name: make coder
 
-      - run: pnpm exec playwright install chromium
-        working-directory: site
+      - name: Set up Chromium
+        uses: ./.github/actions/setup-chromium
 
       # Cache the Coder release binaries downloaded by the outdatedCLI /
       # outdatedAgent e2e tests so most runs skip the flaky GitHub release
@@ -1299,6 +1302,9 @@ jobs:
           retention-days: 7
 
   storybook:
+    permissions:
+      contents: read
+      actions: read
     name: Storybook
     needs: changes
     # Pull requests only snapshot Storybook when the frontend or CI changes.
@@ -1332,9 +1338,9 @@ jobs:
           # hold PIXEL_KEY, must not restore a store a pull request wrote.
           cache: ${{ github.event_name == 'pull_request' }}
 
-      - run: pnpm exec playwright install chromium
-        working-directory: site/
-        name: Install Chromium
+      - name: Set up Chromium
+        if: env.PIXEL_ENABLED == 'true'
+        uses: ./.github/actions/setup-chromium
 
       - run: pnpm storybook:build
         working-directory: site/

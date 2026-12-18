@@ -1,0 +1,16 @@
+name: Set up Chromium
+description: Restore Chromium from the manual warmer or install it from Playwright.
+runs:
+  using: composite
+  steps:
+    - name: Restore Chromium
+      shell: bash
+      working-directory: site
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/restore.sh"
+
+    - name: Install Chromium
+      shell: bash
+      working-directory: site
+      run: pnpm exec playwright install chromium

@@ -1,0 +1,48 @@
+name: Warm Chromium
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact Playwright version (defaults to the site pin on main)
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  warm:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Package Chromium
+        id: bundle
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
+        run: |
+          version=${VERSION:-$(node -p "require('./site/package.json').devDependencies['@playwright/test']")}
+          name=$(bash .github/actions/setup-chromium/bundle-name.sh "$version")
+          cd "$RUNNER_TEMP"
+          npm exec --yes --ignore-scripts --package="playwright-core@$version" -- playwright-core install chromium
+          tar --zstd --exclude=./.links -cf chromium.tar.zst -C "$PLAYWRIGHT_BROWSERS_PATH" .
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Chromium
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: ${{ runner.temp }}/chromium.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 90
