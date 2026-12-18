@@ -18,8 +18,11 @@ import {
 import { Loader } from "#/components/Loader/Loader";
 import { toast } from "#/components/Toaster/toast";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import {
+	CONFIGURATION_SEARCH_PARAM,
+	canUseAdminView,
 	organizationAddModelPath,
 	organizationAIModelPath,
 	splitModelQueryErrors,
@@ -32,18 +35,26 @@ const UpdateModelPage: React.FC = () => {
 	const { modelId } = useParams<{ modelId: string }>();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const { organization, permissions } = useOrganizationModels();
+	const { organization, permissions, permissionsByOrganization } =
+		useOrganizationModels();
+	const { entitlements } = useDashboard();
 	const modelsPath = useOrganizationModelsPath();
 
 	const modelQuery = useQuery(chatModel(organization.id, modelId ?? ""));
 	const organizationModelsQuery = useQuery(chatModels(organization.id));
 	// Users who can read the organization's AI Governance models edit this
 	// configuration on its model's page. Everyone else, such as members it's
-	// shared with, keeps this page.
+	// shared with or deployments without the AI Governance license, keeps
+	// this page.
 	const [searchParams] = useSearchParams();
+	const aiModelsEnabled = canUseAdminView(
+		entitlements.features.aibridge.enabled,
+		[organization],
+		permissionsByOrganization,
+	);
 	const aiModelsQuery = useQuery({
 		...aiModels(organization.id),
-		enabled: Boolean(permissions?.viewAIModelConfigs) && organization.id !== "",
+		enabled: aiModelsEnabled,
 	});
 	const updateMutation = useMutation(updateChatModel(queryClient));
 	const deleteMutation = useMutation(deleteChatModel(queryClient));
@@ -73,10 +84,17 @@ const UpdateModelPage: React.FC = () => {
 		return <Navigate to={modelsPath} replace />;
 	}
 
+	// A cached list can predate a configuration created moments ago, so the
+	// redirect waits for a list fetched since the page opened. Otherwise the
+	// edit form could show and then be replaced mid-edit.
+	const aiModelsPending =
+		aiModelsEnabled &&
+		!aiModelsQuery.isFetchedAfterMount &&
+		!aiModelsQuery.isError;
 	if (
 		modelQuery.isLoading ||
 		organizationModelsQuery.isLoading ||
-		aiModelsQuery.isLoading
+		aiModelsPending
 	) {
 		return (
 			<>
@@ -111,13 +129,11 @@ const UpdateModelPage: React.FC = () => {
 			candidate.model === model.model,
 	);
 	if (governanceModel) {
+		const params = new URLSearchParams(searchParams);
+		params.set(CONFIGURATION_SEARCH_PARAM, model.id);
 		return (
 			<Navigate
-				to={organizationAIModelPath(
-					organization,
-					governanceModel.id,
-					searchParams,
-				)}
+				to={organizationAIModelPath(organization, governanceModel.id, params)}
 				replace
 			/>
 		);

@@ -30,6 +30,7 @@ const mockConfigurationEditing: ConfigurationEditing = {
 	canDelete: true,
 	canShare: true,
 	organizationDefault: mockGPT5,
+	organizationDefaultLoaded: true,
 	onCreate: fn(),
 	onUpdate: fn(),
 	onDelete: fn(),
@@ -239,6 +240,28 @@ export const ConfigurationMenu: Story = {
 	args: { configurationEditing: mockConfigurationEditing },
 	play: async () => {
 		await openConfigurationMenu("GPT-5 (low effort)");
+	},
+};
+
+// The configurations list failed to load, so the current default is unknown.
+export const ConfigurationMenuDefaultUnknown: Story = {
+	args: {
+		configurationEditing: {
+			...mockConfigurationEditing,
+			organizationDefault: undefined,
+			organizationDefaultLoaded: false,
+		},
+	},
+	play: async () => {
+		await openConfigurationMenu("GPT-5 (low effort)");
+	},
+};
+
+// Opened from a link to one configuration.
+export const LinkedConfiguration: Story = {
+	args: {
+		configurationEditing: mockConfigurationEditing,
+		openConfigurationId: mockGPT5.id,
 	},
 };
 

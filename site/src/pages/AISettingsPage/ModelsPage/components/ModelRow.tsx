@@ -1,4 +1,3 @@
-import { ChevronRightIcon } from "lucide-react";
 import type { ChatModel, Organization } from "#/api/typesGenerated";
 import { Badge } from "#/components/Badge/Badge";
 import { TableCell, TableRow } from "#/components/Table/Table";
@@ -7,6 +6,7 @@ import {
 	ModelCellPlaceholder,
 	ModelCellText,
 	ModelNameCell,
+	ModelRowChevronCell,
 	OrganizationCell,
 } from "./ModelRowCells";
 
@@ -75,14 +75,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 					<ModelCellPlaceholder>Unset</ModelCellPlaceholder>
 				)}
 			</TableCell>
-			<TableCell className="w-10 text-center">
-				<div className="flex justify-end items-center gap-8 pr-4">
-					<ChevronRightIcon
-						aria-hidden
-						className="size-icon-sm text-content-secondary shrink-0"
-					/>
-				</div>
-			</TableCell>
+			<ModelRowChevronCell />
 		</TableRow>
 	);
 };

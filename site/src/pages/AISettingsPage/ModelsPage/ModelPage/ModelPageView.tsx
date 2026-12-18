@@ -31,6 +31,8 @@ type LoadedModelPageProps = {
 	priceEditing?: ModelPriceEditing;
 	/** Omitted when the user can't change Coder Agents configurations. */
 	configurationEditing?: ConfigurationEditing;
+	/** The configuration whose panel starts open. */
+	openConfigurationId?: string;
 };
 
 type ModelPageViewProps =
@@ -58,6 +60,7 @@ const LoadedModelPage: React.FC<LoadedModelPageProps> = ({
 	refetchError,
 	priceEditing,
 	configurationEditing,
+	openConfigurationId,
 }) => {
 	// Keys of the sections with unsaved edits: "price" and each panel key.
 	const [unsavedSections, setUnsavedSections] = useState<ReadonlySet<string>>(
@@ -132,6 +135,7 @@ const LoadedModelPage: React.FC<LoadedModelPageProps> = ({
 					model={model}
 					modelUnavailable={pricing.kind === "unavailable"}
 					editing={configurationEditing}
+					openConfigurationId={openConfigurationId}
 					onUnsavedChangesChange={setSectionUnsaved}
 				/>
 			</div>

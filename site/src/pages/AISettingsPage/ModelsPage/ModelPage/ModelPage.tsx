@@ -1,10 +1,9 @@
 import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useParams, useSearchParams } from "react-router";
 import {
 	aiModel,
 	deleteAIModelOrgPrice,
-	invalidateAIModels,
 	setAIModelOrgPrice,
 } from "#/api/queries/aiProviders";
 import {
@@ -16,6 +15,7 @@ import {
 import { Loader } from "#/components/Loader/Loader";
 import { pageTitle } from "#/utils/page";
 import {
+	CONFIGURATION_SEARCH_PARAM,
 	splitModelQueryErrors,
 	useOrganizationModels,
 	useOrganizationModelsPath,
@@ -27,6 +27,7 @@ import ModelPageView from "./ModelPageView";
 /** Loads one AI Governance model and saves each section of its page on its own. */
 const ModelPage: React.FC = () => {
 	const { aiModelId } = useParams<{ aiModelId: string }>();
+	const [searchParams] = useSearchParams();
 	const queryClient = useQueryClient();
 	const { organization, permissions } = useOrganizationModels();
 	const modelsPath = useOrganizationModelsPath();
@@ -106,7 +107,7 @@ const ModelPage: React.FC = () => {
 			: undefined;
 
 	// The model lists its configurations, so each change resolves only once the
-	// model is refetched and shows it.
+	// mutation has refetched the model and it shows the change.
 	const configurationEditing: ConfigurationEditing | undefined =
 		canChangeConfigurations
 			? {
@@ -117,12 +118,12 @@ const ModelPage: React.FC = () => {
 					organizationDefault: chatModelsQuery.data?.models.find(
 						(configuration) => configuration.is_default,
 					),
+					organizationDefaultLoaded: chatModelsQuery.data !== undefined,
 					onCreate: async (req) => {
 						await createConfigurationMutation.mutateAsync({
 							organizationId: organization.id,
 							req,
 						});
-						await invalidateAIModels(queryClient);
 					},
 					onUpdate: async (id, req) => {
 						await updateConfigurationMutation.mutateAsync({
@@ -130,14 +131,12 @@ const ModelPage: React.FC = () => {
 							modelId: id,
 							req,
 						});
-						await invalidateAIModels(queryClient);
 					},
 					onDelete: async (id) => {
 						await deleteConfigurationMutation.mutateAsync({
 							organizationId: organization.id,
 							modelId: id,
 						});
-						await invalidateAIModels(queryClient);
 					},
 				}
 			: undefined;
@@ -150,6 +149,9 @@ const ModelPage: React.FC = () => {
 			refetchError={refetchError ?? chatModelsQuery.error}
 			priceEditing={priceEditing}
 			configurationEditing={configurationEditing}
+			openConfigurationId={
+				searchParams.get(CONFIGURATION_SEARCH_PARAM) ?? undefined
+			}
 		/>
 	);
 };

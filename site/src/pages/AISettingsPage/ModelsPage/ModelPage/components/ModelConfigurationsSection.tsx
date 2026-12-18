@@ -17,6 +17,8 @@ type ModelConfigurationsSectionProps = {
 	modelUnavailable: boolean;
 	/** Omitted when the user can't change Coder Agents configurations. */
 	editing?: ConfigurationEditing;
+	/** The configuration whose panel starts open. */
+	openConfigurationId?: string;
 	/** Called when a panel, keyed by its panel key, gains or loses unsaved edits. */
 	onUnsavedChangesChange?: (
 		panelKey: string,
@@ -29,7 +31,13 @@ type Draft = { key: string; initialValues: ConfigurationFormValues };
 /** Lists every configuration that uses the model, disabled ones included. */
 export const ModelConfigurationsSection: React.FC<
 	ModelConfigurationsSectionProps
-> = ({ model, modelUnavailable, editing, onUnsavedChangesChange }) => {
+> = ({
+	model,
+	modelUnavailable,
+	editing,
+	openConfigurationId,
+	onUnsavedChangesChange,
+}) => {
 	const [drafts, setDrafts] = useState<readonly Draft[]>([]);
 	const nextDraftNumber = useRef(1);
 	const [sharingConfiguration, setSharingConfiguration] = useState<ChatModel>();
@@ -99,7 +107,7 @@ export const ModelConfigurationsSection: React.FC<
 								sourceValues={configurationFormValues(configuration)}
 								modelUnavailable={modelUnavailable}
 								editing={panelEditing}
-								defaultOpen={false}
+								defaultOpen={configuration.id === openConfigurationId}
 								onDuplicate={() =>
 									addDraft(configurationFormValues(configuration))
 								}

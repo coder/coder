@@ -1,4 +1,3 @@
-import { ChevronRightIcon } from "lucide-react";
 import type {
 	AIModel,
 	AIModelProvider,
@@ -11,6 +10,7 @@ import {
 	ModelCellPlaceholder,
 	ModelCellText,
 	ModelNameCell,
+	ModelRowChevronCell,
 	OrganizationCell,
 } from "./ModelRowCells";
 
@@ -107,14 +107,7 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 					{model.coder_agents_configurations.length}
 				</ModelCellText>
 			</TableCell>
-			<TableCell className="w-10 text-center">
-				<div className="flex justify-end items-center gap-8 pr-4">
-					<ChevronRightIcon
-						aria-hidden
-						className="size-icon-sm text-content-secondary shrink-0"
-					/>
-				</div>
-			</TableCell>
+			<ModelRowChevronCell />
 		</TableRow>
 	);
 };

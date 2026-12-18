@@ -8,6 +8,7 @@ const mockConfigurationEditing: ConfigurationEditing = {
 	canUpdate: true,
 	canDelete: true,
 	canShare: true,
+	organizationDefaultLoaded: true,
 	onCreate: vi.fn(),
 	onUpdate: vi.fn(),
 	onDelete: vi.fn(),

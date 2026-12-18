@@ -194,6 +194,12 @@ export const organizationModelPath = (
 	);
 
 /**
+ * The search param that names the Coder Agents configuration whose panel opens
+ * on an AI Governance model's page.
+ */
+export const CONFIGURATION_SEARCH_PARAM = "configuration";
+
+/**
  * Path to an AI Governance model's page. The fixed segment keeps it apart from
  * organizationModelPath, whose ID is a Coder Agents configuration.
  */
