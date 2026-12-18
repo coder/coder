@@ -1,3 +1,4 @@
+import { RotateCcwIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Button } from "#/components/Button/Button";
 
@@ -7,6 +8,8 @@ type AgentAlertProps = {
 	severity: "info" | "warning";
 	prominent: boolean;
 	troubleshootingURL?: string;
+	/** When set, Restart is the primary action and the docs link is secondary. */
+	onRestart?: () => void;
 };
 
 export const AgentAlert: React.FC<AgentAlertProps> = ({
@@ -15,20 +18,40 @@ export const AgentAlert: React.FC<AgentAlertProps> = ({
 	severity,
 	prominent,
 	troubleshootingURL,
+	onRestart,
 }) => {
+	const hasActions = Boolean(onRestart || troubleshootingURL);
+
 	return (
-		<Alert severity={severity} prominent={prominent}>
+		<Alert
+			severity={severity}
+			prominent={prominent}
+			actions={
+				hasActions && (
+					<>
+						{onRestart && (
+							<Button size="sm" onClick={onRestart}>
+								<RotateCcwIcon />
+								Restart
+							</Button>
+						)}
+						{troubleshootingURL && (
+							<Button
+								size="sm"
+								variant={onRestart ? "outline" : "default"}
+								asChild
+							>
+								<a href={troubleshootingURL} target="_blank" rel="noreferrer">
+									View docs to troubleshoot
+								</a>
+							</Button>
+						)}
+					</>
+				)
+			}
+		>
 			<AlertTitle>{title}</AlertTitle>
-			<AlertDescription>
-				<div className="mb-2">{detail}</div>
-				{troubleshootingURL && (
-					<Button size="sm" asChild>
-						<a href={troubleshootingURL} target="_blank" rel="noreferrer">
-							View docs to troubleshoot
-						</a>
-					</Button>
-				)}
-			</AlertDescription>
+			<AlertDescription>{detail}</AlertDescription>
 		</Alert>
 	);
 };
