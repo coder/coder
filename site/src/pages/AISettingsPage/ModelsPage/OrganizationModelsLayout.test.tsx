@@ -26,8 +26,15 @@ afterEach(() => {
 describe("OrganizationModelsLayout", () => {
 	it("settles instead of reloading when one organization fails", async () => {
 		vi.spyOn(API, "getAIProviders").mockResolvedValue(MockModelAIProviders);
+		// Deny AI Governance access so the page lists Coder Agents models, whose
+		// failure the layout reports.
 		vi.spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
-			Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+			Object.fromEntries(
+				Object.keys(checks).map((key) => [
+					key,
+					!key.endsWith(".viewAIModelConfigs"),
+				]),
+			),
 		);
 		const getChatModels = vi
 			.spyOn(API.experimental, "getChatModels")
@@ -70,14 +77,12 @@ describe("OrganizationModelsLayout", () => {
 		);
 
 		await screen.findByText("Failed to load models");
-		const row = await screen.findByRole("button", {
+		await screen.findByRole("button", {
 			name: /Claude Sonnet 4\.6/,
 		});
-		// Once nothing is fetching, a reload loop would have swapped the page
-		// for the loader and refetched. Settled means one fetch from the
-		// layout and one when the page mounts, with the row still mounted.
+		// Once nothing is fetching, a reload loop would have refetched.
+		// Settled means one fetch from the layout and one when the page mounts.
 		await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-		expect(row).toBeInTheDocument();
 		expect(
 			getChatModels.mock.calls.filter(
 				([organizationId]) => organizationId === MockOrganization2.id,

@@ -1,4 +1,4 @@
-import type { ChatModel, Organization } from "#/api/typesGenerated";
+import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
 import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
 import { parseFilterTokens } from "#/components/Filter/filterQuery";
 import {
@@ -33,6 +33,8 @@ export const parseModelsFilter = (query: string): ModelsFilterValues => {
 	};
 };
 
+type ListFilter = Pick<ModelsFilterValues, "provider" | "search">;
+
 /**
  * The organizations the list shows: those the organization filter names, or
  * every accessible one when it names none.
@@ -48,56 +50,112 @@ export const listedOrganizations = (
 			);
 
 /**
- * Keeps the models on the filter's provider, matched by provider name, whose
- * display name, model ID, or provider label contains the search text.
+ * Keeps the models whose provider name, if the filter sets one, is the
+ * filter's provider and whose search fields contain the search text.
  */
-export const filterModels = (
-	models: readonly ChatModel[],
-	{ provider, search }: Pick<ModelsFilterValues, "provider" | "search">,
-	providerNameByID: ReadonlyMap<string, string>,
-	providerLabelByModelID: ReadonlyMap<string, string>,
-): readonly ChatModel[] =>
+const filterByProviderAndSearch = <T>(
+	models: readonly T[],
+	{ provider, search }: ListFilter,
+	providerName: (model: T) => string | undefined,
+	searchFields: (model: T) => readonly string[],
+): readonly T[] =>
 	models.filter((model) => {
 		if (
 			provider !== undefined &&
-			providerNameByID.get(model.ai_provider_id)?.toLowerCase() !== provider
+			providerName(model)?.toLowerCase() !== provider
 		) {
 			return false;
 		}
 		if (search.length === 0) {
 			return true;
 		}
-		return [
+		return searchFields(model).join(" ").toLowerCase().includes(search);
+	});
+
+/**
+ * Keeps the models on the filter's provider, matched by provider name, whose
+ * display name, model ID, or provider label contains the search text.
+ */
+export const filterModels = (
+	models: readonly ChatModel[],
+	filter: ListFilter,
+	providerNameByID: ReadonlyMap<string, string>,
+	providerLabelByModelID: ReadonlyMap<string, string>,
+): readonly ChatModel[] =>
+	filterByProviderAndSearch(
+		models,
+		filter,
+		(model) => providerNameByID.get(model.ai_provider_id),
+		(model) => [
 			model.display_name,
 			model.model,
 			providerLabelByModelID.get(model.id) ?? "",
-		]
-			.join(" ")
-			.toLowerCase()
-			.includes(search);
-	});
+		],
+	);
+
+/**
+ * Keeps the models on the filter's provider, matched by provider name, whose
+ * display name, model ID, or provider label contains the search text.
+ */
+export const filterAIModels = (
+	models: readonly AIModel[],
+	filter: ListFilter,
+): readonly AIModel[] =>
+	filterByProviderAndSearch(
+		models,
+		filter,
+		(model) => model.provider.name,
+		(model) => [
+			model.display_name,
+			model.model,
+			model.provider.display_name || model.provider.name,
+		],
+	);
 
 /**
  * Orders models by the labels their columns show: organization, then model
  * name (the display name, or the model ID without one), then provider.
  */
-export const sortModels = (
-	models: readonly ChatModel[],
+const sortByOrganizationModelProvider = <
+	T extends { organization_id: string; model: string; display_name: string },
+>(
+	models: readonly T[],
 	organizations: readonly Organization[],
-	providerLabelByID: ReadonlyMap<string, string>,
-): ChatModel[] => {
+	providerLabel: (model: T) => string,
+): T[] => {
 	const organizationLabelByID = new Map(
 		organizations.map((org) => [org.id, org.display_name || org.name]),
 	);
 	return models.toSorted((a, b) => {
 		const aOrganization = organizationLabelByID.get(a.organization_id) ?? "";
 		const bOrganization = organizationLabelByID.get(b.organization_id) ?? "";
-		const aProvider = providerLabelByID.get(a.ai_provider_id) ?? "";
-		const bProvider = providerLabelByID.get(b.ai_provider_id) ?? "";
 		return (
 			aOrganization.localeCompare(bOrganization) ||
 			(a.display_name || a.model).localeCompare(b.display_name || b.model) ||
-			aProvider.localeCompare(bProvider)
+			providerLabel(a).localeCompare(providerLabel(b))
 		);
 	});
 };
+
+/** Orders Coder Agents models for the list. See sortByOrganizationModelProvider. */
+export const sortModels = (
+	models: readonly ChatModel[],
+	organizations: readonly Organization[],
+	providerLabelByID: ReadonlyMap<string, string>,
+): ChatModel[] =>
+	sortByOrganizationModelProvider(
+		models,
+		organizations,
+		(model) => providerLabelByID.get(model.ai_provider_id) ?? "",
+	);
+
+/** Orders AI Governance models for the list. See sortByOrganizationModelProvider. */
+export const sortAIModels = (
+	models: readonly AIModel[],
+	organizations: readonly Organization[],
+): AIModel[] =>
+	sortByOrganizationModelProvider(
+		models,
+		organizations,
+		(model) => model.provider.display_name || model.provider.name,
+	);
