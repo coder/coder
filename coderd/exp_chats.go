@@ -4556,11 +4556,7 @@ func (api *API) chatCreateWorkspace(
 	if err != nil {
 		return codersdk.Workspace{}, database.Chat{}, xerrors.Errorf("get workspace owner: %w", err)
 	}
-	owner := workspaceOwner{
-		ID:        ownerUser.ID,
-		Username:  ownerUser.Username,
-		AvatarURL: ownerUser.AvatarURL,
-	}
+	owner := workspaceOwnerFromUser(ownerUser)
 
 	auditor := api.Auditor.Load()
 	if auditor == nil {

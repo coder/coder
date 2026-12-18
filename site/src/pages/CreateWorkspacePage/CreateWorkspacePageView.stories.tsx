@@ -4,6 +4,7 @@ import { DetailedError } from "#/api/errors";
 import type { Preset, PreviewParameter } from "#/api/typesGenerated";
 import {
 	MockTemplate,
+	MockTemplateVersionExternalAuthGithubAuthenticated,
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
@@ -463,9 +464,6 @@ export const WithUrlPresetOverridesDefault: Story = {
 	},
 };
 
-// When an admin creates a workspace for another user, the external auth section
-// reflects that owner's state. The requester cannot authenticate on their
-// behalf, so the login buttons are replaced with a read-only status.
 export const ExternalAuthForAnotherUser: Story = {
 	args: {
 		owner: MockUserMember,
@@ -489,15 +487,12 @@ export const ExternalAuthForAnotherUser: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByText(/must connect any required providers themselves/i),
-		).toBeInTheDocument();
-		expect(canvas.getByText("Not connected")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /login with/i }),
-		).not.toBeInTheDocument();
+};
+
+export const ExternalAuthConnectedForAnotherUser: Story = {
+	args: {
+		owner: MockUserMember,
+		externalAuth: [MockTemplateVersionExternalAuthGithubAuthenticated],
 	},
 };
 

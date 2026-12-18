@@ -26,10 +26,12 @@ func workspaceLoadErrorResponse(err error) fantasy.ToolResponse {
 }
 
 // externalAuthRequiredMessage tells the model how to unblock a request that
-// failed because the workspace owner has not authenticated with a required
-// external auth provider. The login links are in the response detail.
-const externalAuthRequiredMessage = "the workspace owner must authenticate with the listed external auth providers before this template can be used. " +
-	"Show the user the authentication link(s) from detail so they can open them, then retry create_workspace once they confirm they have authenticated"
+// failed because the workspace owner lacks a required external auth provider.
+// The response detail says who must connect it. It has login links only for
+// an owner who can sign in, which a service account cannot.
+const externalAuthRequiredMessage = "the workspace owner is not connected to the listed external auth providers, which this template requires. " +
+	"detail says who must connect them: tell the user. If detail has authentication link(s), show them so the user can open them. " +
+	"If it has none, do not give the user a link. Retry create_workspace once the user confirms the providers are connected"
 
 // hasExternalAuthValidation reports whether any validation error identifies a
 // missing external auth provider.

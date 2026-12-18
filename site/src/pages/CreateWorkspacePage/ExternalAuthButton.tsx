@@ -17,8 +17,8 @@ type ExternalAuthButtonProps = {
 	onStartPolling: () => void;
 	error?: unknown;
 	/**
-	 * Users can only connect external auth for themselves. An admin creating a
-	 * workspace for someone else should just be shown the status.
+	 * The login button connects external auth for the signed-in user. An admin
+	 * creating a workspace for someone else should just be shown the status.
 	 */
 	canAuthenticate?: boolean;
 };
