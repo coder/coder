@@ -206,6 +206,8 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		token.AppURL = dbReq.AppURL.String()
 	}
 	token.CORSBehavior = codersdk.CORSBehavior(dbReq.CorsBehavior)
+	token.SharingLevel = codersdk.WorkspaceAppSharingLevel(p.effectiveSharingLevel(dbReq))
+	token.AllowCrossOriginRequests = p.DeploymentValues.Dangerous.AllowCrossOriginAppRequests.Value()
 
 	// Verify the user has access to the app.
 	authed, warnings, err := p.authorizeRequest(r.Context(), authz, dbReq)
@@ -313,6 +315,17 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	return &token, tokenStr, true
 }
 
+// effectiveSharingLevel returns the sharing level the request is authorized
+// with. Path apps are forced to the owner level unless path app sharing is
+// enabled.
+func (p *DBTokenProvider) effectiveSharingLevel(dbReq *databaseRequest) database.AppSharingLevel {
+	isPathApp := dbReq.AccessMethod == "" || dbReq.AccessMethod == AccessMethodPath
+	if isPathApp && !p.DeploymentValues.Dangerous.AllowPathAppSharing.Value() {
+		return database.AppSharingLevelOwner
+	}
+	return dbReq.AppSharingLevel
+}
+
 // authorizeRequest returns true if the request is authorized. The returned []string
 // are warnings that aid in debugging. These messages do not prevent authorization,
 // but may indicate that the request is not configured correctly.
@@ -331,17 +344,14 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 	//
 	// Site owners are blocked from accessing path-based apps unless the
 	// Dangerous.AllowPathAppSiteOwnerAccess flag is enabled in the check below.
-	sharingLevel := dbReq.AppSharingLevel
-	if isPathApp && !p.DeploymentValues.Dangerous.AllowPathAppSharing.Value() {
-		if dbReq.AppSharingLevel != database.AppSharingLevelOwner {
-			// This is helpful for debugging, and ok to leak to the user.
-			// This is because the app has the sharing level set to something that
-			// should be shared, but we are disabling it from a deployment wide
-			// flag. So the template should be fixed to set the sharing level to
-			// "owner" instead and this will not appear.
-			warnings = append(warnings, fmt.Sprintf("unable to use configured sharing level %q because path-based app sharing is disabled (see --dangerous-allow-path-app-sharing), using sharing level \"owner\" instead", sharingLevel))
-		}
-		sharingLevel = database.AppSharingLevelOwner
+	sharingLevel := p.effectiveSharingLevel(dbReq)
+	if sharingLevel != dbReq.AppSharingLevel {
+		// This is helpful for debugging, and ok to leak to the user.
+		// This is because the app has the sharing level set to something that
+		// should be shared, but we are disabling it from a deployment wide
+		// flag. So the template should be fixed to set the sharing level to
+		// "owner" instead and this will not appear.
+		warnings = append(warnings, fmt.Sprintf("unable to use configured sharing level %q because path-based app sharing is disabled (see --dangerous-allow-path-app-sharing), using sharing level \"owner\" instead", dbReq.AppSharingLevel))
 	}
 
 	// Short circuit if not authenticated.

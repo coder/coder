@@ -28167,6 +28167,9 @@ const docTemplate = `{
                 "allow_all_cors": {
                     "type": "boolean"
                 },
+                "allow_cross_origin_app_requests": {
+                    "type": "boolean"
+                },
                 "allow_path_app_sharing": {
                     "type": "boolean"
                 },

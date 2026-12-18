@@ -207,6 +207,13 @@ This could take up to 60&nbsp;seconds.
 
 ![Workspace proxy picker](../../images/admin/networking/workspace-proxies/ws-proxy-picker.png)
 
+## Upgrade workspace proxies
+
+Upgrade the control plane before its workspace proxies.
+A workspace proxy applies the [checks on requests from other origins](./port-forwarding.md#requests-from-other-origins) only when its release includes them, so upgrade every proxy.
+It reads each app's sharing level from the control plane.
+When a workspace proxy runs a newer release than the control plane, it also checks requests to public apps and ignores `--dangerous-allow-cross-origin-app-requests`.
+
 ## Multiple workspace proxies
 
 When multiple workspace proxies are deployed:
