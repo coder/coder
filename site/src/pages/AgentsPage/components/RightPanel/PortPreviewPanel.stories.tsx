@@ -70,6 +70,7 @@ export const AgentDisconnected: Story = {
 };
 
 export const InvalidWildcardHost: Story = {
+	parameters: { pixel: { exclude: false } },
 	args: {
 		// Chromium percent-encodes spaces in hosts instead of rejecting them,
 		// so use a forbidden host code point that actually fails URL parsing.

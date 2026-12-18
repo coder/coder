@@ -28,6 +28,7 @@ import { toast } from "#/components/Toaster/toast";
 import {
 	MockChat,
 	MockChatAttachment,
+	MockChatCompactionMessage,
 	MockChatDiffStatus,
 	MockChatMessage,
 	MockChatQueuedMessage,
@@ -48,6 +49,7 @@ import {
 	MockWorkspace,
 	MockWorkspaceAgent,
 	mockApiError,
+	mockAxiosError,
 } from "#/testHelpers/entities";
 import {
 	flushLayout,
@@ -67,7 +69,10 @@ import {
 import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
-import type { ChatStore } from "../components/ChatConversation/chatStore";
+import {
+	type ChatStore,
+	selectShownError,
+} from "../components/ChatConversation/chatStore";
 import {
 	buildLongConversation,
 	MockCollapsedStepsPreferences,
@@ -95,12 +100,12 @@ const mockPullRequestChat = {
 	diff_statuses: [MockChatDiffStatus],
 };
 
-const outletContext: Partial<AgentsPageOutletContext> = {
+const outletContext = {
 	chatErrorReasons: {},
 	setChatErrorReason: vi.fn(),
 	clearChatErrorReason: vi.fn(),
 	onChatReady: vi.fn(),
-};
+} satisfies Partial<AgentsPageOutletContext>;
 
 const mockChatStream = (chat: Chat) => {
 	let server: MockWebSocketServer | undefined;
@@ -842,6 +847,197 @@ describe("AgentChatPage", () => {
 		);
 	});
 
+	const mockRunningChat: Chat = { ...MockChat, status: "running" };
+
+	const compactNow = async (page: ReturnType<typeof renderQueuedChat>) => {
+		await page.user.click(
+			screen.getByRole("button", { name: /context usage/i }),
+		);
+		await page.user.click(screen.getByRole("button", { name: "Compact now" }));
+	};
+
+	it("compacts without sending or discarding the draft and its attachment", async () => {
+		const response = createDeferred<Chat>();
+		const compact = vi
+			.spyOn(API.experimental, "compactChat")
+			.mockReturnValue(response.promise);
+		const send = vi
+			.spyOn(API.experimental, "createChatMessage")
+			.mockResolvedValue({ queued: false });
+		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
+			id: "file-1",
+		});
+		const page = renderQueuedChat({
+			messages: MockWorkingMessages,
+			queuedMessages: [],
+		});
+		await waitForLoadedChat();
+		await page.publish({
+			type: "status",
+			chat_id: MockChat.id,
+			status: { status: "waiting" },
+		});
+		await page.type("Keep this draft");
+		await page.user.upload(
+			screen.getByTestId("chat-attachment-file-input"),
+			new File(["png"], "shot.png", { type: "image/png" }),
+		);
+		await compactNow(page);
+		await waitFor(() =>
+			expect(compact).toHaveBeenCalledExactlyOnceWith(MockChat.id),
+		);
+		await compactNow(page);
+		expect(compact).toHaveBeenCalledTimes(1);
+		await page.user.keyboard("{Escape}");
+		expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+		await page.user.click(page.composer());
+		await page.user.keyboard("{Enter}");
+
+		response.resolve(mockRunningChat);
+		await waitFor(() => expect(page.queryClient.isMutating()).toBe(0));
+		await page.publish(
+			{
+				type: "message",
+				chat_id: MockChat.id,
+				snapshot_version: 2,
+				message: { ...MockChatCompactionMessage, id: 7 },
+			},
+			{ type: "status", chat_id: MockChat.id, status: { status: "waiting" } },
+		);
+		expect(send).not.toHaveBeenCalled();
+		await compactNow(page);
+		expect(compact).toHaveBeenCalledTimes(1);
+		await page.user.keyboard("{Escape}");
+
+		await page.user.click(screen.getByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(send).toHaveBeenCalledExactlyOnceWith(
+				MockChat.id,
+				expect.objectContaining({
+					content: [
+						{ type: "text", text: "Keep this draft" },
+						{ type: "file", file_id: "file-1" },
+					],
+				}),
+			),
+		);
+	});
+
+	it("lets the user retry /compact without retyping it after the server rejects it", async () => {
+		vi.spyOn(API.experimental, "getUserSkills").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getOrganizationSkills").mockResolvedValue([]);
+		const message = "Cannot compact the chat in its current state.";
+		const compact = vi
+			.spyOn(API.experimental, "compactChat")
+			.mockRejectedValueOnce(mockAxiosError({ status: 409, message }))
+			.mockResolvedValue(mockRunningChat);
+		const toastError = vi.spyOn(toast, "error");
+		const page = renderQueuedChat({
+			chat: mockRunningChat,
+			messages: MockWorkingMessages,
+			queuedMessages: [],
+		});
+		await waitForLoadedChat();
+		await page.type("/compact");
+		await page.user.click(
+			screen.getByRole("button", { name: "Send during turn" }),
+		);
+		await waitFor(() => expect(toastError).toHaveBeenCalledWith(message));
+		expect(compact).toHaveBeenCalledExactlyOnceWith(MockChat.id);
+
+		await page.publish({
+			type: "status",
+			chat_id: MockChat.id,
+			status: { status: "waiting" },
+		});
+		await page.user.click(screen.getByRole("button", { name: "Send" }));
+		await waitFor(() => expect(compact).toHaveBeenCalledTimes(2));
+	});
+
+	it.each([false, true])(
+		"clears only the error that preceded compaction (new error: %s)",
+		async (newError) => {
+			const page = renderQueuedChat({
+				messages: MockWorkingMessages,
+				queuedMessages: newError ? [MockChatQueuedMessage] : [],
+			});
+			vi.spyOn(API.experimental, "createChatMessage").mockRejectedValue(
+				mockApiError({ message: "Send failed." }),
+			);
+			const response = createDeferred<Chat>();
+			const compact = vi
+				.spyOn(API.experimental, "compactChat")
+				.mockReturnValue(response.promise);
+			await waitForLoadedChat();
+			const store = page.queryClient.getQueryData<ChatStore>(
+				chatStoreKey(MockChat.id),
+			);
+			const shownError = () => store && selectShownError(store.getSnapshot());
+			await page.type("Retry this");
+			await page.user.keyboard("{Enter}");
+			await waitFor(() => expect(shownError()?.message).toBe("Send failed."));
+			await compactNow(page);
+			await waitFor(() => expect(compact).toHaveBeenCalledOnce());
+			expect(shownError()?.message).toBe("Send failed.");
+			if (newError) {
+				page.promoteChatQueuedMessage.mockRejectedValueOnce(
+					mockApiError({ message: "Promotion failed." }),
+				);
+				await page.rowAction("Send now");
+				await waitFor(() =>
+					expect(shownError()?.message).toBe("Promotion failed."),
+				);
+			}
+			response.resolve(mockRunningChat);
+			await waitFor(() => expect(page.queryClient.isMutating()).toBe(0));
+			expect(shownError()?.message).toBe(
+				newError ? "Promotion failed." : undefined,
+			);
+		},
+	);
+
+	it("blocks compaction during a turn and reports a failed recovery after it errors", async () => {
+		const compact = vi
+			.spyOn(API.experimental, "compactChat")
+			.mockRejectedValue(mockApiError({ message: "Nothing to compact." }));
+		const toastError = vi.spyOn(toast, "error");
+		const page = renderQueuedChat({
+			messages: MockWorkingMessages,
+			queuedMessages: [],
+		});
+		await waitForLoadedChat();
+		await page.user.click(
+			screen.getByRole("button", { name: /context usage/i }),
+		);
+		await page.publish({
+			type: "status",
+			chat_id: MockChat.id,
+			status: { status: "running" },
+		});
+		const compactButton = screen.getByRole("button", { name: "Compact now" });
+		expect(compactButton.ariaDisabled).toBe("true");
+		expect(compactButton).toHaveAccessibleDescription(
+			"Wait until the chat is idle.",
+		);
+		await page.user.click(compactButton);
+		expect(compact).not.toHaveBeenCalled();
+
+		await page.publish({
+			type: "error",
+			chat_id: MockChat.id,
+			error: { message: "Context limit exceeded.", retryable: false },
+		});
+		outletContext.clearChatErrorReason.mockClear();
+		await page.user.click(screen.getByRole("button", { name: "Compact now" }));
+		await waitFor(() =>
+			expect(toastError).toHaveBeenCalledWith("Nothing to compact."),
+		);
+		expect(outletContext.clearChatErrorReason).not.toHaveBeenCalled();
+
+		await compactNow(page);
+		await waitFor(() => expect(compact).toHaveBeenCalledTimes(2));
+	});
+
 	it("refreshes the project actions after a send fails", async () => {
 		mockChatPageApi(mockProjectChat);
 		const getChatProjectSkills = vi
@@ -1210,6 +1406,25 @@ describe("AgentChatPage", () => {
 		);
 	});
 
+	it("copies a PR link from the overview context menu without opening the panel", async () => {
+		mockChatPageApi(mockPullRequestChat);
+		const user = userEvent.setup();
+		const writeText = vi.spyOn(navigator.clipboard, "writeText");
+		renderChatPage(mockPullRequestChat);
+		await waitForLoadedChat();
+		await user.click(await findOverviewToggle({ expanded: false }));
+		const card = await screen.findByRole("complementary", { name: "Overview" });
+		await user.pointer({
+			keys: "[MouseRight]",
+			target: within(card).getByRole("button", { name: /#123/ }),
+		});
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Copy link" }),
+		);
+		expect(writeText).toHaveBeenCalledExactlyOnceWith(MockChatDiffStatus.url);
+		screen.getByRole("button", { name: "Toggle panel", expanded: false });
+	});
+
 	it("leaves a pull request row the Git panel cannot select as text", async () => {
 		const mockLegacyRef = {
 			...MockChatDiffStatus,
@@ -1258,6 +1473,39 @@ describe("AgentChatPage", () => {
 		);
 
 		await waitFor(() => expect(getChatAttachments).toHaveBeenCalledTimes(2));
+	});
+
+	it.each([
+		{ name: "saves the tab a click selects", archived: false, saved: "git" },
+		{
+			// Archiving clears the saved tab so that an unarchived chat opens on
+			// the default one.
+			name: "does not save a tab selected in an archived chat",
+			archived: true,
+			saved: null,
+		},
+	])("$name", async ({ archived, saved }) => {
+		const mockChat = { ...MockChat, archived };
+		localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+		mockChatPageApi(mockChat);
+		const user = userEvent.setup();
+		renderChatPage(mockChat);
+
+		await user.click(await screen.findByRole("tab", { name: "Git" }));
+
+		expect(getPersistedSidebarTabId(mockChat.id)).toBe(saved);
+	});
+
+	it("keeps a saved tab that the chat cannot show, for when the tab returns", async () => {
+		localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+		savePersistedSidebarTabId(MockChat.id, "terminal");
+		mockChatPageApi(MockChat);
+		renderChatPage(MockChat);
+
+		// A chat without a workspace has no Terminal tab, so Git shows instead.
+		await screen.findByRole("tab", { name: "Git", selected: true });
+
+		expect(getPersistedSidebarTabId(MockChat.id)).toBe("terminal");
 	});
 
 	describe("terminal tabs", () => {
