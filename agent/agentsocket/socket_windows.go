@@ -24,7 +24,7 @@ func createSocket(path string) (net.Listener, error) {
 		return nil, xerrors.Errorf("%q is not a valid local socket path", path)
 	}
 
-	user, err := user.Current()
+	user, err := user.Current() //nolint:gocritic // The pipe ACL must grant the account running the agent process.
 	if err != nil {
 		return nil, fmt.Errorf("unable to look up current user: %w", err)
 	}

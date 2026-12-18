@@ -22,6 +22,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
@@ -289,7 +290,7 @@ func TestConnectServer_StdioProcessSurvivesConnect(t *testing.T) {
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	m := &Manager{execer: agentexec.DefaultExecer, fs: afero.NewOsFs(), envInfo: &usershell.SystemEnvInfo{}}
-	client, err := m.connectServer(ctx, cfg)
+	client, err := m.connectServer(ctx, cfg, nil)
 	require.NoError(t, err, "connectServer should succeed")
 	t.Cleanup(func() { _ = client.Close() })
 
@@ -349,7 +350,7 @@ func TestConnectServer_HTTPConnectsWhenStandaloneSSEHangs(t *testing.T) {
 			Name:      "fake",
 			Transport: "http",
 			URL:       srv.URL,
-		})
+		}, nil)
 		done <- connectResult{client: client, err: err}
 	}()
 
@@ -408,7 +409,7 @@ func TestCreateTransport_StdioSetsWorkingDir(t *testing.T) {
 		Name:      "fake",
 		Transport: "stdio",
 		Command:   "true",
-	})
+	}, nil)
 	require.NoError(t, err)
 
 	cmdTransport, ok := transport.(*mcp.CommandTransport)
@@ -449,6 +450,44 @@ func TestResolveWorkingDir(t *testing.T) {
 			assert.Equal(t, tt.want, m.resolveWorkingDir())
 		})
 	}
+}
+
+// TestParseAndDedup_ExpandsAgainstServerEnviron verifies that ${VAR} in
+// a server's env expands against the injected EnvInfo environment as
+// enriched by updateEnv, the same environment the server runs with, and
+// that agent process variables such as PATH do not leak in.
+func TestParseAndDedup_ExpandsAgainstServerEnviron(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	path := writeMCPConfig(t, t.TempDir(), map[string]mcpServerEntry{
+		"srv": {
+			Command: "run",
+			Env:     map[string]string{"OUT": "${SESSION}/${ENRICHED}/${PATH}"},
+		},
+	})
+	m := &Manager{
+		logger:  slogtest.Make(t, nil),
+		envInfo: &usershelltest.EnvInfo{Env: []string{"SESSION=session"}},
+		updateEnv: func(current []string) ([]string, error) {
+			return append(current, "ENRICHED=enriched"), nil
+		},
+	}
+
+	baseEnv := m.serverEnviron(ctx)
+	configs, _ := m.parseAndDedup(ctx, []string{path}, baseEnv)
+	require.Len(t, configs, 1)
+	assert.Equal(t, "session/enriched/", configs[0].Env["OUT"])
+
+	// Verify createTransport launches with the same snapshot merged with explicit overrides.
+	m.execer = agentexec.DefaultExecer
+	transport, err := m.createTransport(ctx, configs[0], baseEnv)
+	require.NoError(t, err)
+	cmdTransport, ok := transport.(*mcp.CommandTransport)
+	require.True(t, ok)
+	assert.Contains(t, cmdTransport.Command.Env, "SESSION=session")
+	assert.Contains(t, cmdTransport.Command.Env, "ENRICHED=enriched")
+	assert.Contains(t, cmdTransport.Command.Env, "OUT=session/enriched/")
 }
 
 // runFakeMCPServer implements a minimal JSON-RPC / MCP server over
