@@ -86,24 +86,25 @@ kubectl logs -l app.kubernetes.io/name=coder -n <namespace> --tail=-1 -f | jq -R
 
 Coder reports progress every 10&nbsp;seconds during long-running migrations and migration lock waits.
 
-If a line shows `state=waiting_on_lock`, a database lock is delaying the migration.
-When present, the `blocked_by` field lists the PostgreSQL process IDs of the sessions blocking the migration.
+If a line shows `state=waiting_on_lock`, a database lock is delaying the migration, and the `blocked_by` field lists the PostgreSQL process IDs of the sessions blocking it.
+On `still waiting for database migration lock`, another Coder instance holds the migration lock.
+To clear locks held by old pods, refer to [Workaround steps](#workaround-steps).
 
 ### Migration outcomes
 
 Look for log messages with `status=success` or `status=failure`.
 In JSON logs, `status` is in the `fields` object.
 
-| Message                                                       | Description                                                        |
-|---------------------------------------------------------------|--------------------------------------------------------------------|
-| `committed database migrations`                               | All pending migrations committed successfully.                     |
-| `database migration outcome: no change`                       | The database schema is up to date. Logged only at the debug level. |
-| `migration failed, transaction rolled back, no changes saved` | The migrations rolled back.                                        |
-| `gave up waiting for database migration lock`                 | Coder timed out waiting for the migration lock.                    |
-| `database migration commit outcome unknown`                   | Coder couldn't determine whether the migrations committed.         |
-| `committed database migrations before failure`                | The migrations committed, but the migration run failed.            |
-| `database schema is dirty`                                    | A migration is recorded as incomplete.                             |
-| `database migration failed before it started`                 | The migration run failed before applying any migrations.           |
+| Message                                                       | Description                                                                  |
+|---------------------------------------------------------------|------------------------------------------------------------------------------|
+| `committed database migrations`                               | All pending migrations committed successfully.                               |
+| `database migration outcome: no change`                       | The database schema is up to date. Logged only at the debug level.           |
+| `migration failed, transaction rolled back, no changes saved` | The migrations rolled back.                                                  |
+| `gave up waiting for database migration lock`                 | Coder timed out waiting for the migration lock.                              |
+| `database migration commit outcome unknown`                   | Coder couldn't determine whether the migrations committed.                   |
+| `committed database migrations before failure`                | The migrations committed and the schema is upgraded, but Coder got an error. |
+| `database schema is dirty`                                    | A migration is recorded as incomplete.                                       |
+| `database migration failed before it started`                 | The migration run failed before applying any migrations.                     |
 
 If the outcome line shows `status=failure`, read its `error` field.
 To recover, refer to [Recover from failed database migrations](#recover-from-failed-database-migrations).
