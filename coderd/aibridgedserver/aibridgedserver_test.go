@@ -257,6 +257,16 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
+			// The user:* wildcard grants user:read_personal.
+			name: "user wildcard key",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUser}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
 			// One accepted scope is enough.
 			name: "key with several scopes",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {

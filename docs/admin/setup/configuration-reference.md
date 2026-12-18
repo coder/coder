@@ -362,8 +362,8 @@ Requires AI Gateway actor headers to be enabled.
 
 ### Allow any scope
 
-Let API keys with any scope use AI Gateway.
-By default, a key needs the coder:all or user:read_personal scope.
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway.
+Keys with the coder:application_connect scope are still rejected.
 Use this only while replacing keys that are rejected.
 
 - Type: `bool`

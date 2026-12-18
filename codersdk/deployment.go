@@ -2241,7 +2241,7 @@ communicating directly.`,
 	}
 	aiGatewayAllowAnyScope := serpent.Option{
 		Name:        "AI Gateway Allow Any Scope",
-		Description: "Let API keys with any scope use AI Gateway. By default, a key needs the coder:all or user:read_personal scope. Use this only while replacing keys that are rejected.",
+		Description: "Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.",
 		Flag:        "ai-gateway-allow-any-scope",
 		Env:         "CODER_AI_GATEWAY_ALLOW_ANY_SCOPE",
 		Value:       &c.AI.BridgeConfig.AllowAnyScope,
@@ -5274,7 +5274,9 @@ type AIBridgeConfig struct {
 	// still recorded, so cost controls, budget enforcement and spend reporting are
 	// unaffected.
 	DisableContentRecording serpent.Bool `json:"disable_content_recording" typescript:",notnull"`
-	// Lets API keys with any scope use AI Gateway.
+	// Lets API keys without the coder:all, user:* or user:read_personal scope
+	// use AI Gateway. Keys with the coder:application_connect scope are still
+	// rejected.
 	AllowAnyScope serpent.Bool `json:"allow_any_scope" typescript:",notnull"`
 }
 

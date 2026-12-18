@@ -1039,9 +1039,9 @@ ai_gateway:
   # to a SIEM instead.
   # (default: false, type: bool)
   disable_content_recording: false
-  # Let API keys with any scope use AI Gateway. By default, a key needs the
-  # coder:all or user:read_personal scope. Use this only while replacing keys that
-  # are rejected.
+  # Let API keys without the coder:all, user:* or user:read_personal scope use AI
+  # Gateway. Keys with the coder:application_connect scope are still rejected. Use
+  # this only while replacing keys that are rejected.
   # (default: false, type: bool)
   allow_any_scope: false
   # Add configured headers identifying the authenticated user to intercepted

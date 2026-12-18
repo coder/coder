@@ -98,7 +98,9 @@ export interface AIBridgeConfig {
 	 */
 	readonly disable_content_recording: boolean;
 	/**
-	 * Lets API keys with any scope use AI Gateway.
+	 * Lets API keys without the coder:all, user:* or user:read_personal scope
+	 * use AI Gateway. Keys with the coder:application_connect scope are still
+	 * rejected.
 	 */
 	readonly allow_any_scope: boolean;
 }

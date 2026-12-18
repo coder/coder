@@ -1994,7 +1994,7 @@ Stop recording the content of intercepted conversations. No user prompt, tool ca
 | YAML        | <code>ai_gateway.allow_any_scope</code>        |
 | Default     | <code>false</code>                             |
 
-Let API keys with any scope use AI Gateway. By default, a key needs the coder:all or user:read_personal scope. Use this only while replacing keys that are rejected.
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.
 
 ### --ai-gateway-send-actor-headers
 
