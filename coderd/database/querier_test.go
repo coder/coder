@@ -13903,7 +13903,7 @@ func TestGetChatModelConfigsByAIModelID(t *testing.T) {
 
 	rawDB, _ := dbtestutil.NewDB(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db := dbauthz.New(rawDB, rbac.NewAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	db := dbauthz.New(rawDB, rbac.NewAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 	org := dbgen.Organization(t, rawDB, database.Organization{})
 	otherOrg := dbgen.Organization(t, rawDB, database.Organization{})

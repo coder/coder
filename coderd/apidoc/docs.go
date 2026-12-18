@@ -33304,7 +33304,7 @@ const docTemplate = `{
                 "experiment_rule",
                 "chat_organization_model_override",
                 "chat_user_model_override",
-                "ai_model_config"
+                "ai_model"
             ],
             "x-enum-varnames": [
                 "ResourceTypeTemplate",
@@ -33357,7 +33357,7 @@ const docTemplate = `{
                 "ResourceTypeExperimentRule",
                 "ResourceTypeChatOrganizationModelOverride",
                 "ResourceTypeChatUserModelOverride",
-                "ResourceTypeAIModelConfig"
+                "ResourceTypeAIModel"
             ]
         },
         "codersdk.Response": {
