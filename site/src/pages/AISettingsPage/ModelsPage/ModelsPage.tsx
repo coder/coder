@@ -4,16 +4,13 @@ import { aiProvidersIncludingDeleted } from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
 import { useFilter } from "#/components/Filter/Filter";
 import { stringifyFilter } from "#/components/Filter/filterQuery";
+import { listedOrganizations } from "#/components/Filter/organizationOptions";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { ORGANIZATION_FILTER_KEY } from "./components/ModelsFilter";
 import ModelsPageView, { MODELS_PAGE_PARAM } from "./ModelsPageView";
-import {
-	listedOrganizations,
-	parseModelsFilter,
-	sortModels,
-} from "./modelsList";
+import { parseModelsFilter, sortModels } from "./modelsList";
 import {
 	addModelOrganizationFor,
 	useOrganizationModels,

@@ -34,20 +34,6 @@ export const parseModelsFilter = (query: string): ModelsFilterValues => {
 };
 
 /**
- * The organizations the list shows: those the organization filter names, or
- * every accessible one when it names none.
- */
-export const listedOrganizations = (
-	organizationFilter: readonly string[],
-	accessibleOrganizations: readonly Organization[],
-): readonly Organization[] =>
-	organizationFilter.length === 0
-		? accessibleOrganizations
-		: accessibleOrganizations.filter((org) =>
-				organizationFilter.includes(org.name.toLowerCase()),
-			);
-
-/**
  * Keeps the models on the filter's provider, matched by provider name, whose
  * display name, model ID, or provider label contains the search text.
  */

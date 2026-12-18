@@ -60,6 +60,7 @@ WHERE
         WHEN @owner_id::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN owner_id = @owner_id::uuid
         ELSE true
     END
+    AND (sqlc.narg('enabled')::boolean IS NULL OR enabled = sqlc.narg('enabled')::boolean)
     -- Authorize Filter clause will be injected below in GetAuthorizedChatAutomationsByOrganizationID
     -- @authorize_filter
 ORDER BY

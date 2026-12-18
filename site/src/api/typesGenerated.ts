@@ -2716,6 +2716,16 @@ export const ChatAutomationTargetModes: ChatAutomationTargetMode[] = [
 	"new_chat",
 ];
 
+// From codersdk/chatautomations.go
+/**
+ * ChatAutomationsFilter narrows the automations within an organization.
+ */
+export interface ChatAutomationsFilter {
+	readonly owner?: string;
+	readonly enabled?: boolean;
+	readonly q?: string;
+}
+
 // From codersdk/chats.go
 export type ChatBusyBehavior = "queue" | "steer";
 
