@@ -1510,7 +1510,6 @@ func TestAPI(t *testing.T) {
 				if withSubAgent {
 					agentRunningCh = make(chan struct{})
 					stopAgentCh = make(chan struct{})
-					defer close(stopAgentCh)
 
 					allowSubAgentCreate(ctx, t, fakeSAC)
 
@@ -1523,6 +1522,10 @@ func TestAPI(t *testing.T) {
 
 				api.Start()
 				defer api.Close()
+				if withSubAgent {
+					// Close waits for Exec, so release the fake process first.
+					defer close(stopAgentCh)
+				}
 
 				r := chi.NewRouter()
 				r.Mount("/", api.Routes())

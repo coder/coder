@@ -1273,22 +1273,24 @@ func TestGetProvisionerDaemons(t *testing.T) {
 				expectToGetDaemon:     false,
 			},
 		}
+
+		// Each case queries its own organization, so the server can be shared.
+		dv := coderdtest.DeploymentValues(t)
+		client, db, _ := coderdenttest.NewWithDatabase(t, &coderdenttest.Options{
+			Options: &coderdtest.Options{
+				DeploymentValues: dv,
+			},
+			ProvisionerDaemonPSK: "provisionersftw",
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureExternalProvisionerDaemons: 1,
+					codersdk.FeatureMultipleOrganizations:      1,
+				},
+			},
+		})
 		for _, tt := range testCases {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				dv := coderdtest.DeploymentValues(t)
-				client, db, _ := coderdenttest.NewWithDatabase(t, &coderdenttest.Options{
-					Options: &coderdtest.Options{
-						DeploymentValues: dv,
-					},
-					ProvisionerDaemonPSK: "provisionersftw",
-					LicenseOptions: &coderdenttest.LicenseOptions{
-						Features: license.Features{
-							codersdk.FeatureExternalProvisionerDaemons: 1,
-							codersdk.FeatureMultipleOrganizations:      1,
-						},
-					},
-				})
 				ctx := testutil.Context(t, testutil.WaitShort)
 
 				org := coderdenttest.CreateOrganization(t, client, coderdenttest.CreateOrganizationOptions{
