@@ -49,12 +49,10 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 	const disabled =
 		configurations.length > 0 &&
 		configurations.every((config) => !config.enabled);
-	// The AI Gateway column reads an organization price as AI Gateway being
-	// configured. Removing an organization price records a row with every
-	// price null, so org_price_id stays set: check the prices instead.
-	const hasOrganizationPrice = Object.values(model.org_price).some(
-		(price) => price !== null,
-	);
+	// The AI Gateway column reads an organization price in effect as AI
+	// Gateway being configured. price_source decides it: a removed price
+	// keeps org_price_id set, and a deleted provider's price no longer applies.
+	const hasOrganizationPrice = model.price_source === "organization";
 
 	return (
 		<TableRow>

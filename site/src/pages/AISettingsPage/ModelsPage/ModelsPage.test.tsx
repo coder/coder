@@ -25,7 +25,9 @@ import {
 	MockOpenAIProviderState,
 	mockAIModelConfigsDisabled,
 	mockAIModelGPT5,
+	mockAIModelNoDisplayName,
 	mockAIModelNoGateway,
+	mockAIModelProviderDeleted,
 	mockClaude,
 	mockGPT5,
 	mockSecondOrganizationClaude,
@@ -167,6 +169,8 @@ describe("ModelsPage", () => {
 			mockAIModelGPT5,
 			mockAIModelNoGateway,
 			mockAIModelConfigsDisabled,
+			mockAIModelProviderDeleted,
+			mockAIModelNoDisplayName,
 		]);
 		renderModelsPage(
 			"/ai/settings/models",
@@ -199,6 +203,10 @@ describe("ModelsPage", () => {
 		// Disabled when every configuration is disabled.
 		expect((await cellTexts(/GPT-5/))[0]).toContain("Default");
 		expect((await cellTexts(/GPT-4o mini/))[0]).toContain("Disabled");
+		// A deleted provider's recorded price no longer applies.
+		expect((await cellTexts(/GPT-4\.1/)).at(-2)).toBe("Not configured");
+		// A model without a display name is listed by its model ID.
+		expect((await cellTexts(/o4-mini/))[0]).toContain("o4-mini");
 	});
 
 	it("lists Coder Agents models for organization admins without the AI Governance license", async () => {

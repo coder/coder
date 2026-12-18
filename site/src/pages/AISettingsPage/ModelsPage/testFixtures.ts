@@ -274,6 +274,8 @@ export const mockAIModelProviderDeleted: AIModel = {
 		// Deleting a provider also disables it.
 		enabled: false,
 	},
+	// The recorded price no longer applies once the provider is deleted.
+	price_source: "none",
 };
 
 export const mockAIModelProviderDisabled: AIModel = {
@@ -312,6 +314,17 @@ export const mockAIModelPriceRemoved: AIModel = {
 	model: "gpt-4o-mini",
 	display_name: "GPT-4o mini (price removed)",
 	org_price_id: "org-price-removed",
+};
+
+/**
+ * A model created by saving a Coder Agents configuration has no display name
+ * of its own, so the list shows its model ID.
+ */
+export const mockAIModelNoDisplayName: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-no-display-name",
+	model: "o4-mini",
+	display_name: "",
 };
 
 export const mockAIModelConfigsDisabled: AIModel = {
