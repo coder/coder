@@ -70,7 +70,7 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 	);
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			key={`${shellToolDisplayMode}:${autoDisplayState}`}
 			className="group/exec grid w-full grid-cols-[minmax(0,1fr)_auto] items-start rounded-md bg-surface-primary font-sans font-normal text-xs leading-5"
 			status={status}
@@ -81,32 +81,46 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 			ariaLabel={(expanded) =>
 				expanded ? "Collapse command" : "Expand command"
 			}
-			iconName="execute"
-			label={commandLabel}
-			duration={durationSuffix}
-			badges={
-				killedBySignal && !isRunning && <SignalBadge signal={killedBySignal} />
-			}
-			actions={
-				<CopyButton
-					text={command}
-					label="Copy command"
-					className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/exec:opacity-100 focus-visible:opacity-100"
-				/>
-			}
 		>
-			<ShellTranscriptBody
-				command={command}
-				transcriptBlocks={transcriptBlocks}
-				isError={isError}
-				isRunning={isRunning}
-				headerTrailing={
-					isRunning && !isBackgrounded ? (
-						<ElapsedTime startedAt={startedAt} />
-					) : undefined
-				}
-			/>
-		</ToolCall.Row>
+			<ToolCall.HeaderLayout>
+				<ToolCall.HeaderButton className="col-start-1 row-start-1 min-w-0 font-normal">
+					<ToolCall.LeadingIcon name="execute" />
+					<span className="flex min-w-0 items-baseline">
+						<ToolCall.Label>{commandLabel}</ToolCall.Label>
+						{durationSuffix && (
+							<span className="ml-1 shrink-0 text-content-secondary">
+								{durationSuffix}
+							</span>
+						)}
+					</span>
+					<ToolCall.Status />
+					<ToolCall.Chevron />
+				</ToolCall.HeaderButton>
+				<ToolCall.HeaderActions>
+					{killedBySignal && !isRunning && (
+						<SignalBadge signal={killedBySignal} />
+					)}
+					<CopyButton
+						text={command}
+						label="Copy command"
+						className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/exec:opacity-100 focus-visible:opacity-100"
+					/>
+				</ToolCall.HeaderActions>
+			</ToolCall.HeaderLayout>
+			<ToolCall.Content>
+				<ShellTranscriptBody
+					command={command}
+					transcriptBlocks={transcriptBlocks}
+					isError={isError}
+					isRunning={isRunning}
+					headerTrailing={
+						isRunning && !isBackgrounded ? (
+							<ElapsedTime startedAt={startedAt} />
+						) : undefined
+					}
+				/>
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };
 

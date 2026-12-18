@@ -20,6 +20,7 @@ const {
 	EmptyACL,
 	HydratedPrincipalsRenderWithoutIDs,
 	CandidateDiscoveryFailureKeepsACLUsable,
+	InitialACLFailureIsBlocking,
 	SaveErrorKeepsEditorOpen,
 } = composeStories(stories);
 
@@ -90,6 +91,19 @@ describe("MCPServerSharingDialog", () => {
 		);
 		expect(getMembers).not.toHaveBeenCalled();
 		expect(getGroups).not.toHaveBeenCalled();
+	});
+
+	it("cannot save when the initial server ACL fails to load", async () => {
+		const { getACL, updateACL } = mockDialogApi();
+		getACL.mockRejectedValue(new Error("Unable to load ACL"));
+		const user = userEvent.setup();
+		const onOpenChange = vi.fn();
+		render(<InitialACLFailureIsBlocking onOpenChange={onOpenChange} />);
+
+		await screen.findByRole("alert");
+		await user.click(screen.getByRole("button", { name: "Save permissions" }));
+		expect(updateACL).not.toHaveBeenCalled();
+		expect(onOpenChange).not.toHaveBeenCalled();
 	});
 
 	it("keeps existing ACL editable and saves removals when candidate discovery fails", async () => {

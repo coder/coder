@@ -28,59 +28,60 @@ export const ListAgentsTool: React.FC<{
 			: "Listed 0 agents";
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			className="w-full"
 			status={status}
 			isError={isError}
 			errorMessage={errorMessage || "Failed to list agents"}
 			hasContent={hasContent}
-			iconName="list_agents"
-			label={label}
 		>
-			<div className="mt-1.5">
-				{agents.map((agent, index) => {
-					const rec = asRecord(agent);
-					if (!rec) {
-						return null;
-					}
-					const title = asString(rec.title) || "untitled";
-					const chatStatus = asString(rec.status) || "unknown";
-					const type = asString(rec.type) || "general";
-					const chatId = asString(rec.chat_id);
-					const agentChatPath = chatId
-						? safeBuildAgentChatPath({ chatId })
-						: null;
+			<ToolCall.Header iconName="list_agents" label={label} />
+			<ToolCall.Content>
+				<div className="mt-1.5">
+					{agents.map((agent, index) => {
+						const rec = asRecord(agent);
+						if (!rec) {
+							return null;
+						}
+						const title = asString(rec.title) || "untitled";
+						const chatStatus = asString(rec.status) || "unknown";
+						const type = asString(rec.type) || "general";
+						const chatId = asString(rec.chat_id);
+						const agentChatPath = chatId
+							? safeBuildAgentChatPath({ chatId })
+							: null;
 
-					const row = (
-						<span>
-							{title} ({type}, {chatStatus})
-						</span>
-					);
+						const row = (
+							<span>
+								{title} ({type}, {chatStatus})
+							</span>
+						);
 
-					if (!agentChatPath) {
+						if (!agentChatPath) {
+							return (
+								<div key={index} className="text-[13px] text-content-secondary">
+									{row}
+								</div>
+							);
+						}
+
 						return (
-							<div key={index} className="text-[13px] text-content-secondary">
-								{row}
+							<div key={chatId || index} className="flex items-center gap-1.5">
+								<Link
+									to={{
+										pathname: agentChatPath,
+										search: location.search,
+									}}
+									className="flex items-center gap-1.5 text-[13px] text-content-secondary opacity-50 transition-opacity hover:opacity-100"
+								>
+									{row}
+									<ExternalLinkIcon className="size-3 shrink-0" />
+								</Link>
 							</div>
 						);
-					}
-
-					return (
-						<div key={chatId || index} className="flex items-center gap-1.5">
-							<Link
-								to={{
-									pathname: agentChatPath,
-									search: location.search,
-								}}
-								className="flex items-center gap-1.5 text-[13px] text-content-secondary opacity-50 transition-opacity hover:opacity-100"
-							>
-								{row}
-								<ExternalLinkIcon className="size-3 shrink-0" />
-							</Link>
-						</div>
-					);
-				})}
-			</div>
-		</ToolCall.Row>
+					})}
+				</div>
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

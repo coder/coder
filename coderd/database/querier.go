@@ -1154,6 +1154,7 @@ type sqlcQuerier interface {
 	// no organization membership. When organization_id is set, returns that
 	// organization's Everyone group only if the user is a member of it.
 	GetUserEveryoneFallbackGroup(ctx context.Context, arg GetUserEveryoneFallbackGroupParams) (uuid.UUID, error)
+	GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error)
 	GetUserForChatSyntheticAPIKeyByID(ctx context.Context, id uuid.UUID) (User, error)
 	// GetUserLatencyInsights returns the median and 95th percentile connection
 	// latency that users have experienced. The result can be filtered on
@@ -1951,6 +1952,7 @@ type sqlcQuerier interface {
 	UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg UpdateUserDefaultWorkspaceScheduleParams) (UserConfig, error)
 	UpdateUserDeletedByID(ctx context.Context, id uuid.UUID) error
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (User, error)
+	UpdateUserFavoriteModelIDs(ctx context.Context, arg UpdateUserFavoriteModelIDsParams) (string, error)
 	UpdateUserGithubComUserID(ctx context.Context, arg UpdateUserGithubComUserIDParams) error
 	UpdateUserHashedOneTimePasscode(ctx context.Context, arg UpdateUserHashedOneTimePasscodeParams) error
 	UpdateUserHashedPassword(ctx context.Context, arg UpdateUserHashedPasswordParams) error

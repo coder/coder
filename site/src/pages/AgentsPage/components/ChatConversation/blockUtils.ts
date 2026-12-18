@@ -1,5 +1,5 @@
 import { asString } from "../ChatElements/runtimeTypeUtils";
-import type { MergedTool, RenderBlock } from "./types";
+import type { RenderBlock } from "./types";
 
 export const asNonEmptyString = (value: unknown): string | undefined => {
 	const next = asString(value).trim();
@@ -68,56 +68,4 @@ export const appendResponseText = (
 	const head = blocks.slice(0, -1);
 	const appended = appendTextBlock(head, "response", text, narration);
 	return appended === head ? blocks : [...appended, last];
-};
-
-type ToolGroupRenderBlock = {
-	type: "tool-group";
-	tools: readonly [MergedTool, ...MergedTool[]];
-};
-
-type TimelineRenderBlock = RenderBlock | ToolGroupRenderBlock;
-
-/**
- * Folds runs of two or more consecutive resolved `read_file` blocks into one
- * group that carries their tools. A lone read stays a tool block.
- */
-export const groupSequentialReadFileBlocks = (
-	blocks: readonly RenderBlock[],
-	tools: readonly MergedTool[],
-): TimelineRenderBlock[] => {
-	const toolByID = new Map(tools.map((tool) => [tool.id, tool]));
-	const grouped: TimelineRenderBlock[] = [];
-	let reads: [MergedTool, ...MergedTool[]] | undefined;
-
-	const flushReads = () => {
-		if (!reads) {
-			return;
-		}
-		grouped.push(
-			reads.length === 1
-				? { type: "tool", id: reads[0].id }
-				: { type: "tool-group", tools: reads },
-		);
-		reads = undefined;
-	};
-
-	for (const block of blocks) {
-		if (block.type === "tool") {
-			const tool = toolByID.get(block.id);
-			if (tool?.name === "read_file") {
-				if (reads) {
-					reads.push(tool);
-				} else {
-					reads = [tool];
-				}
-				continue;
-			}
-		}
-
-		flushReads();
-		grouped.push(block);
-	}
-
-	flushReads();
-	return grouped;
 };

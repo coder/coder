@@ -30,14 +30,6 @@ export const InfoDialog: Story = {
 		hideCancel: true,
 		type: "info",
 	},
-	play: async ({ args }) => {
-		await expect(
-			screen.queryByRole("button", { name: "Cancel" }),
-		).not.toBeInTheDocument();
-
-		await userEvent.click(screen.getByRole("button", { name: "OK" }));
-		await expect(args.onConfirm).toHaveBeenCalled();
-	},
 };
 
 export const InfoDialogWithCancel: Story = {

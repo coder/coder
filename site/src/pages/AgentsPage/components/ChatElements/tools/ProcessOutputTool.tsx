@@ -70,9 +70,10 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 	// failures earn a badge. The label verb carries the rest.
 	const isFailed = exitCode !== null && exitCode !== 0;
 	const hasOutput = output.length > 0;
+	const hasHeaderActions = Boolean(killedBySignal) || isFailed || hasOutput;
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			key={`${shellToolDisplayMode}:${autoDisplayState}`}
 			className="group/proc w-full"
 			status={status}
@@ -83,48 +84,56 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 			ariaLabel={(expanded) =>
 				expanded ? "Collapse process output" : "Expand process output"
 			}
-			iconName="process_output"
-			label={getProcessOutputLabel({
-				command,
-				isRunning,
-				isFailed,
-			})}
-			badges={
-				<>
-					{killedBySignal && !isRunning && (
-						<SignalBadge signal={killedBySignal} />
-					)}
-					{isFailed && (
-						<span className="rounded px-1.5 py-0.5 font-mono text-2xs leading-none bg-surface-red text-content-destructive">
-							exit {exitCode}
-						</span>
-					)}
-				</>
-			}
-			actions={
-				hasOutput && (
-					<CopyButton
-						text={output}
-						label="Copy output"
-						className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/proc:opacity-100 focus-visible:opacity-100"
-					/>
-				)
-			}
 		>
-			<TerminalOutput
-				ariaLabel="Process output"
-				command={command}
-				className="mt-2"
-			>
-				<pre
-					className={cn(
-						"m-0 whitespace-pre-wrap break-all bg-transparent p-0 font-mono text-xs leading-5",
-						isError ? "text-content-destructive" : "text-content-secondary",
-					)}
+			<ToolCall.HeaderLayout>
+				<ToolCall.HeaderButton>
+					<ToolCall.LeadingIcon name="process_output" />
+					<ToolCall.Label>
+						{getProcessOutputLabel({
+							command,
+							isRunning,
+							isFailed,
+						})}
+					</ToolCall.Label>
+					<ToolCall.Status />
+					<ToolCall.Chevron />
+				</ToolCall.HeaderButton>
+				{hasHeaderActions && (
+					<ToolCall.HeaderActions>
+						{killedBySignal && !isRunning && (
+							<SignalBadge signal={killedBySignal} />
+						)}
+						{isFailed && (
+							<span className="rounded px-1.5 py-0.5 font-mono text-2xs leading-none bg-surface-red text-content-destructive">
+								exit {exitCode}
+							</span>
+						)}
+						{hasOutput && (
+							<CopyButton
+								text={output}
+								label="Copy output"
+								className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/proc:opacity-100 focus-visible:opacity-100"
+							/>
+						)}
+					</ToolCall.HeaderActions>
+				)}
+			</ToolCall.HeaderLayout>
+			<ToolCall.Content>
+				<TerminalOutput
+					ariaLabel="Process output"
+					command={command}
+					className="mt-2"
 				>
-					{output}
-				</pre>
-			</TerminalOutput>
-		</ToolCall.Row>
+					<pre
+						className={cn(
+							"m-0 whitespace-pre-wrap break-all bg-transparent p-0 font-mono text-xs leading-5",
+							isError ? "text-content-destructive" : "text-content-secondary",
+						)}
+					>
+						{output}
+					</pre>
+				</TerminalOutput>
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

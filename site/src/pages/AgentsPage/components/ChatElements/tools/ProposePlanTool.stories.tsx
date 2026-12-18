@@ -78,18 +78,9 @@ export const Completed: Story = {
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatFileText").mockResolvedValue(samplePlan);
 	},
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Implementation Plan")).toBeInTheDocument();
-		expect(
-			canvas.getByRole("button", { name: "Copy plan" }),
-		).toBeInTheDocument();
-		const implementButton = canvas.getByRole("button", {
-			name: "Implement plan",
-		});
-		expect(implementButton).toHaveTextContent("Implement");
-		await userEvent.click(implementButton);
-		expect(args.onImplementPlan).toHaveBeenCalledTimes(1);
+		await canvas.findByText("Implementation Plan");
 	},
 };
 

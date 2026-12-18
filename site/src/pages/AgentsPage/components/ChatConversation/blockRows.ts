@@ -1,5 +1,4 @@
 import type * as TypesGen from "#/api/typesGenerated";
-import { groupSequentialReadFileBlocks } from "./blockUtils";
 import type { MergedTool, RenderBlock } from "./types";
 
 type ContentRow =
@@ -34,7 +33,7 @@ export const prepareBlockRows = (
 	{ isStreaming }: { isStreaming: boolean },
 ): BlockRow[] => {
 	const toolByID = new Map(tools.map((tool) => [tool.id, tool]));
-	const displayBlocks = groupSequentialReadFileBlocks(blocks, tools);
+	const blockToolIDs = new Set<string>();
 	const rows: BlockRow[] = [];
 	const ordinals = new Map<string, number>();
 	const ordinalKey = (kind: string) => {
@@ -42,7 +41,18 @@ export const prepareBlockRows = (
 		ordinals.set(kind, ordinal + 1);
 		return `${kind}:${ordinal}`;
 	};
-	for (const [index, block] of displayBlocks.entries()) {
+
+	let reads: [MergedTool, ...MergedTool[]] | undefined;
+	const appendRead = (key: string, tool: MergedTool) => {
+		if (reads) {
+			reads.push(tool);
+		} else {
+			reads = [tool];
+			rows.push({ type: "reads", key, tools: reads });
+		}
+	};
+
+	for (const [index, block] of blocks.entries()) {
 		switch (block.type) {
 			case "response":
 				rows.push({
@@ -57,7 +67,7 @@ export const prepareBlockRows = (
 					type: block.type,
 					key: ordinalKey(block.type),
 					text: block.text,
-					isStreaming: isStreaming && index === displayBlocks.length - 1,
+					isStreaming: isStreaming && index === blocks.length - 1,
 				});
 				break;
 			case "file-reference":
@@ -72,25 +82,20 @@ export const prepareBlockRows = (
 					block,
 				});
 				break;
-			case "tool-group":
-				rows.push({
-					type: "reads",
-					key: `call:${block.tools[0].id}`,
-					tools: block.tools,
-				});
-				break;
 			case "tool": {
+				blockToolIDs.add(block.id);
+				const key = `call:${block.id}`;
 				const tool = toolByID.get(block.id);
+				if (tool?.name === "read_file") {
+					appendRead(key, tool);
+					continue;
+				}
 				if (tool) {
-					rows.push(
-						tool.name === "read_file"
-							? { type: "reads", key: `call:${tool.id}`, tools: [tool] }
-							: { type: "tool", key: `call:${tool.id}`, tool },
-					);
+					rows.push({ type: "tool", key, tool });
 				} else if (isStreaming) {
 					rows.push({
 						type: "tool",
-						key: `call:${block.id}`,
+						key,
 						tool: {
 							id: block.id,
 							name: "Tool",
@@ -111,17 +116,12 @@ export const prepareBlockRows = (
 				return _exhaustive;
 			}
 		}
+		// Even a block with no visible row separates runs of reads.
+		reads = undefined;
 	}
 
-	const blockToolIDs = new Set(
-		blocks.flatMap((block) => (block.type === "tool" ? [block.id] : [])),
-	);
-	rows.push(
-		...tools
-			.filter((tool) => !blockToolIDs.has(tool.id))
-			.map(
-				(tool): BlockRow => ({ type: "tool", key: `call:${tool.id}`, tool }),
-			),
-	);
+	for (const tool of tools.filter((tool) => !blockToolIDs.has(tool.id))) {
+		rows.push({ type: "tool", key: `call:${tool.id}`, tool });
+	}
 	return rows;
 };

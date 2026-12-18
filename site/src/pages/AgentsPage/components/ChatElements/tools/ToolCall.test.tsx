@@ -303,33 +303,6 @@ describe("ToolCall in a MessageScroller", () => {
 	});
 });
 
-describe("ToolCall.Row", () => {
-	it("names a policy-modified call's toggle with the policy note", async () => {
-		const user = userEvent.setup();
-		const onExpandedChange = vi.fn();
-		render(
-			<ToolCall.PolicyProvider hookRewritten>
-				<ToolCall.Row
-					status="completed"
-					hasContent
-					onExpandedChange={onExpandedChange}
-					ariaLabel="Ran echo"
-					iconName="execute"
-					label="Ran echo"
-				>
-					<div>Output</div>
-				</ToolCall.Row>
-			</ToolCall.PolicyProvider>,
-		);
-
-		await user.click(
-			screen.getByRole("button", { name: "Ran echo, modified by policy" }),
-		);
-
-		expect(onExpandedChange).toHaveBeenCalledWith(true);
-	});
-});
-
 describe("ToolCall.Scrollable", () => {
 	// A 100px box over content that starts 300px tall.
 	let scrollHeight = 300;

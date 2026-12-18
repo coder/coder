@@ -95,123 +95,127 @@ export const ACPTool: React.FC<ACPToolProps> = ({
 	const waiting = name === ACPToolNames.WaitAgent;
 	const hasContent = waiting || Boolean(prompt || error);
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			status={status}
 			isError={isError || Boolean(error)}
 			errorMessage={error}
 			hasContent={hasContent}
 			defaultExpanded
-			icon={
-				iconSrc ? (
-					<ExternalImage src={iconSrc} alt="" className="size-4 shrink-0" />
-				) : (
-					<BotIcon aria-hidden className="size-4 shrink-0" />
-				)
-			}
-			label={
-				<>
-					{action}{" "}
-					<Badge
-						asChild
-						size="sm"
-						className="text-[13px] font-medium text-inherit"
-					>
-						<span>{agentName}</span>
-					</Badge>{" "}
-					{title}
-				</>
-			}
 		>
-			{waiting ? (
-				<ToolCall.Scrollable
-					className="mt-2 mb-4 rounded-lg border **:data-[streamdown=table-wrapper]:border-0 **:data-[streamdown=table-wrapper]:bg-transparent **:data-[streamdown=table-wrapper]:p-0"
-					viewportClassName="max-h-96"
-					ariaLabel="Agent activity"
-				>
-					<div className="p-3">
-						<div
-							className="flex flex-col gap-2"
-							role="log"
-							aria-label="Agent activity"
+			<ToolCall.HeaderLayout>
+				<ToolCall.HeaderButton>
+					{iconSrc ? (
+						<ExternalImage src={iconSrc} alt="" className="size-4 shrink-0" />
+					) : (
+						<BotIcon aria-hidden className="size-4 shrink-0" />
+					)}
+					<ToolCall.Label>
+						{action}{" "}
+						<Badge
+							asChild
+							size="sm"
+							className="text-[13px] font-medium text-inherit"
 						>
-							{blocks.length > 0 ? (
-								blocks.map((block, index) =>
-									block.type === "tool" ? (
-										<ToolComponent
-											key={block.tool.id}
-											organizationId={organizationId}
-											name={block.tool.name}
-											status={block.tool.status}
-											isError={block.tool.isError}
-											args={block.tool.args}
-											result={block.tool.result}
-											subagentTitles={subagentTitles}
-											subagentVariants={subagentVariants}
-											mcpServers={mcpServers}
-											shellToolDisplayMode={shellToolDisplayMode}
-											codeDiffDisplayMode={codeDiffDisplayMode}
-										/>
-									) : block.type === "thinking" ? (
-										<ReasoningDisclosure
-											key={`thinking-${index}`}
-											id={`${session}-thinking-${index}`}
-											text={block.text}
-											isStreaming={
-												status === "running" && index === blocks.length - 1
-											}
-											thinkingDisplayMode={
-												preferences.data?.thinking_display_mode
-											}
-										/>
-									) : (
-										<ResponseBlock
-											key={`response-${index}`}
-											text={block.text}
-											isStreaming={status === "running"}
-											streamKey={session}
-										/>
-									),
-								)
-							) : preview ? (
-								<ResponseBlock
-									text={preview}
-									isStreaming={status === "running"}
-									streamKey={session}
-								/>
-							) : (
-								<p className="m-0 text-xs text-content-secondary">
-									{status === "running"
-										? "Waiting for agent activity..."
-										: "No agent activity returned."}
+							<span>{agentName}</span>
+						</Badge>{" "}
+						{title}
+					</ToolCall.Label>
+					<ToolCall.Status />
+					<ToolCall.Chevron />
+				</ToolCall.HeaderButton>
+			</ToolCall.HeaderLayout>
+			<ToolCall.Content>
+				{waiting ? (
+					<ToolCall.Scrollable
+						className="mt-2 mb-4 rounded-lg border **:data-[streamdown=table-wrapper]:border-0 **:data-[streamdown=table-wrapper]:bg-transparent **:data-[streamdown=table-wrapper]:p-0"
+						viewportClassName="max-h-96"
+						ariaLabel="Agent activity"
+					>
+						<div className="p-3">
+							<div
+								className="flex flex-col gap-2"
+								role="log"
+								aria-label="Agent activity"
+							>
+								{blocks.length > 0 ? (
+									blocks.map((block, index) =>
+										block.type === "tool" ? (
+											<ToolComponent
+												key={block.tool.id}
+												organizationId={organizationId}
+												name={block.tool.name}
+												status={block.tool.status}
+												isError={block.tool.isError}
+												args={block.tool.args}
+												result={block.tool.result}
+												subagentTitles={subagentTitles}
+												subagentVariants={subagentVariants}
+												mcpServers={mcpServers}
+												shellToolDisplayMode={shellToolDisplayMode}
+												codeDiffDisplayMode={codeDiffDisplayMode}
+											/>
+										) : block.type === "thinking" ? (
+											<ReasoningDisclosure
+												key={`thinking-${index}`}
+												id={`${session}-thinking-${index}`}
+												text={block.text}
+												isStreaming={
+													status === "running" && index === blocks.length - 1
+												}
+												thinkingDisplayMode={
+													preferences.data?.thinking_display_mode
+												}
+											/>
+										) : (
+											<ResponseBlock
+												key={`response-${index}`}
+												text={block.text}
+												isStreaming={status === "running"}
+												streamKey={session}
+											/>
+										),
+									)
+								) : preview ? (
+									<ResponseBlock
+										text={preview}
+										isStreaming={status === "running"}
+										streamKey={session}
+									/>
+								) : (
+									<p className="m-0 text-xs text-content-secondary">
+										{status === "running"
+											? "Waiting for agent activity..."
+											: "No agent activity returned."}
+									</p>
+								)}
+							</div>
+							{output?.timed_out === true && (
+								<p className="mb-0 text-xs text-content-secondary">
+									Wait timed out. The agent is still running.
+								</p>
+							)}
+							{status === "completed" && (
+								<p className="mb-0 mt-3 flex items-start gap-1.5 text-[11px] leading-4 text-content-secondary">
+									<InfoIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
+									<span>
+										The root agent sees the final text reply, not the full
+										transcript.
+									</span>
 								</p>
 							)}
 						</div>
-						{output?.timed_out === true && (
-							<p className="mb-0 text-xs text-content-secondary">
-								Wait timed out. The agent is still running.
-							</p>
-						)}
-						{status === "completed" && (
-							<p className="mb-0 mt-3 flex items-start gap-1.5 text-[11px] leading-4 text-content-secondary">
-								<InfoIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
-								<span>
-									The root agent sees the final text reply, not the full
-									transcript.
-								</span>
-							</p>
-						)}
-					</div>
-				</ToolCall.Scrollable>
-			) : prompt ? (
-				<AgentContentCard>
-					<Response>{prompt}</Response>
-				</AgentContentCard>
-			) : null}
-			{error && (
-				<p role="alert" className="text-xs text-content-destructive">
-					{error}
-				</p>
-			)}
-		</ToolCall.Row>
+					</ToolCall.Scrollable>
+				) : prompt ? (
+					<AgentContentCard>
+						<Response>{prompt}</Response>
+					</AgentContentCard>
+				) : null}
+				{error && (
+					<p role="alert" className="text-xs text-content-destructive">
+						{error}
+					</p>
+				)}
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

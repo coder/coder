@@ -54,7 +54,7 @@ export const EditFilesTool: React.FC<{
 	const errorDetail = isError ? errorMessage?.trim() : undefined;
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			key={`${codeDiffDisplayMode}:${EDIT_FILES_AUTO_DISPLAY_STATE}`}
 			className="w-full"
 			status={status}
@@ -62,38 +62,39 @@ export const EditFilesTool: React.FC<{
 			errorMessage={errorMessage || "Failed to edit files"}
 			hasContent={hasDiffs || Boolean(errorDetail)}
 			defaultView={displayState}
-			iconName="edit_files"
-			label={label}
 		>
-			{errorDetail && (
-				<ToolCall.ErrorDetail>{errorDetail}</ToolCall.ErrorDetail>
-			)}
-			<div className="mt-1.5 space-y-1.5">
-				{diffs.map((diff, i) =>
-					diff ? (
-						<ToolCall.Scrollable
-							key={files[i].path}
-							data-testid="edit-file-diff"
-							className="rounded-md border text-2xs"
-							viewportClassName={
-								isAgentDisplayFullyExpanded(displayState)
-									? "max-h-[80vh]"
-									: "max-h-64"
-							}
-							ariaLabel={`Diff of ${files[i].path}`}
-						>
-							<FileDiff
-								fileDiff={stripNoNewline(diff)}
-								options={getDiffViewerOptions(isDark)}
-								style={DIFFS_FONT_STYLE}
-								renderCustomHeader={(fileDiff) => (
-									<DiffFileHeader file={fileDiff} />
-								)}
-							/>
-						</ToolCall.Scrollable>
-					) : null,
+			<ToolCall.Header iconName="edit_files" label={label} />
+			<ToolCall.Content>
+				{errorDetail && (
+					<ToolCall.ErrorDetail>{errorDetail}</ToolCall.ErrorDetail>
 				)}
-			</div>
-		</ToolCall.Row>
+				<div className="mt-1.5 space-y-1.5">
+					{diffs.map((diff, i) =>
+						diff ? (
+							<ToolCall.Scrollable
+								key={files[i].path}
+								data-testid="edit-file-diff"
+								className="rounded-md border text-2xs"
+								viewportClassName={
+									isAgentDisplayFullyExpanded(displayState)
+										? "max-h-[80vh]"
+										: "max-h-64"
+								}
+								ariaLabel={`Diff of ${files[i].path}`}
+							>
+								<FileDiff
+									fileDiff={stripNoNewline(diff)}
+									options={getDiffViewerOptions(isDark)}
+									style={DIFFS_FONT_STYLE}
+									renderCustomHeader={(fileDiff) => (
+										<DiffFileHeader file={fileDiff} />
+									)}
+								/>
+							</ToolCall.Scrollable>
+						) : null,
+					)}
+				</div>
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

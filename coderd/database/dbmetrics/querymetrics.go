@@ -3888,6 +3888,14 @@ func (m queryMetricsStore) GetUserEveryoneFallbackGroup(ctx context.Context, use
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetUserFavoriteModelIDs(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetUserFavoriteModelIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserFavoriteModelIDs").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetUserForChatSyntheticAPIKeyByID(ctx context.Context, id uuid.UUID) (database.User, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetUserForChatSyntheticAPIKeyByID(ctx, id)
@@ -6758,6 +6766,14 @@ func (m queryMetricsStore) UpdateUserEmail(ctx context.Context, arg database.Upd
 	r0, r1 := m.s.UpdateUserEmail(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateUserEmail").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserEmail").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) UpdateUserFavoriteModelIDs(ctx context.Context, arg database.UpdateUserFavoriteModelIDsParams) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateUserFavoriteModelIDs(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateUserFavoriteModelIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserFavoriteModelIDs").Inc()
 	return r0, r1
 }
 

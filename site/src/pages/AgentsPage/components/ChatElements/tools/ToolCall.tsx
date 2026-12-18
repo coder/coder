@@ -394,60 +394,45 @@ type ToolCallStateProps = {
 const State: React.FC<ToolCallStateProps> = ({ children }) =>
 	children(useToolCallContext());
 
-type ToolCallLineProps = {
-	/** Tool name whose standard icon leads the line. */
+type ToolCallHeaderProps = {
 	iconName?: string;
+	label: React.ReactNode;
 	iconUrl?: string;
 	serverName?: string;
-	/** Replaces the standard tool icon. */
-	icon?: React.ReactNode;
-	label: React.ReactNode;
 	secondaryLabel?: React.ReactNode;
-	/** Text that continues the label, such as " for 2s". */
-	duration?: React.ReactNode;
+	trailing?: React.ReactNode;
 	showStatus?: boolean;
 };
 
-const Line: React.FC<ToolCallLineProps> = ({
+/**
+ * Convenience header that renders the standard leading icon, label,
+ * optional secondary label, status indicator, trailing content, and
+ * chevron.
+ *
+ * Use this when a tool follows the default header layout. Callers that
+ * need custom emphasis or status colors can compose the lower-level
+ * primitives directly instead.
+ */
+const Header: React.FC<ToolCallHeaderProps> = ({
 	iconName,
+	label,
 	iconUrl,
 	serverName,
-	icon,
-	label,
 	secondaryLabel,
-	duration,
+	trailing,
 	showStatus = true,
-}) => (
-	<>
-		<LeadingIcon name={iconName} iconUrl={iconUrl} serverName={serverName}>
-			{icon}
-		</LeadingIcon>
-		{duration ? (
-			<span className="flex min-w-0 items-baseline">
-				<Label>{label}</Label>
-				<span className="ml-1 shrink-0 text-xs leading-5 font-normal text-content-secondary">
-					{duration}
-				</span>
-			</span>
-		) : (
+}) => {
+	return (
+		<HeaderButton>
+			<LeadingIcon name={iconName} iconUrl={iconUrl} serverName={serverName} />
 			<Label>{label}</Label>
-		)}
-		{secondaryLabel}
-		{showStatus && <Status />}
-	</>
-);
-
-/**
- * Header with the standard line and chevron, for cards that compose the
- * lower-level primitives. Tool rows use {@link ToolCall.Row} instead.
- */
-const Header: React.FC<ToolCallLineProps> = (props) => (
-	<HeaderButton>
-		<Line {...props} />
-		<Chevron />
-	</HeaderButton>
-);
-
+			{secondaryLabel}
+			{showStatus && <Status />}
+			{trailing}
+			<Chevron />
+		</HeaderButton>
+	);
+};
 type ToolCallContentProps = {
 	children: React.ReactNode;
 };
@@ -459,72 +444,6 @@ const Content: React.FC<ToolCallContentProps> = ({ children }) => {
 	}
 	return children;
 };
-
-type ToolCallRowProps = Omit<ToolCallRootProps, "children"> &
-	ToolCallLineProps & {
-		/** Informational indicators right of the line, such as an exit code. */
-		badges?: React.ReactNode;
-		/** Controls right of the badges, such as copy buttons and links. */
-		actions?: React.ReactNode;
-		/** Shown under the line whether or not the row is expanded. */
-		detail?: React.ReactNode;
-		/** The body, shown while the row is expanded. */
-		children?: React.ReactNode;
-		/** Renders the line as a button even when the row cannot expand. */
-		alwaysButton?: boolean;
-		/**
-		 * Wraps the header (line, badges and actions), for example in a
-		 * {@link ToolCall.PolicyProvider} that attributes only the line.
-		 */
-		wrapHeader?: (header: React.ReactNode) => React.ReactNode;
-	};
-
-const keepHeader = (header: React.ReactNode) => header;
-
-/** A tool call row built from parts. */
-const Row: React.FC<ToolCallRowProps> = ({
-	iconName,
-	iconUrl,
-	serverName,
-	icon,
-	label,
-	secondaryLabel,
-	duration,
-	showStatus,
-	badges,
-	actions,
-	detail,
-	children,
-	alwaysButton,
-	wrapHeader = keepHeader,
-	...rootProps
-}) => (
-	<Root {...rootProps}>
-		{wrapHeader(
-			<HeaderLayout>
-				<HeaderButton alwaysButton={alwaysButton}>
-					<Line
-						iconName={iconName}
-						iconUrl={iconUrl}
-						serverName={serverName}
-						icon={icon}
-						label={label}
-						secondaryLabel={secondaryLabel}
-						duration={duration}
-						showStatus={showStatus}
-					/>
-					<Chevron />
-				</HeaderButton>
-				<HeaderActions className="empty:hidden">
-					{badges}
-					{actions}
-				</HeaderActions>
-			</HeaderLayout>,
-		)}
-		{detail}
-		<Content>{children}</Content>
-	</Root>
-);
 
 type ToolCallErrorDetailProps = {
 	children: string;
@@ -610,12 +529,12 @@ const Scrollable: React.FC<ToolCallScrollableProps> = ({
 
 export const ToolCall = {
 	Root,
-	Row,
 	PolicyProvider,
 	HeaderRow,
 	HeaderButton,
 	LeadingIcon,
 	Label,
+	Status,
 	Chevron,
 	Actions,
 	HeaderActions,

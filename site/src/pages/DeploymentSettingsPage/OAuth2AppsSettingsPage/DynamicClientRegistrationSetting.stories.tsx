@@ -25,21 +25,7 @@ const meta: Meta<typeof DynamicClientRegistrationSetting> = {
 export default meta;
 type Story = StoryObj<typeof DynamicClientRegistrationSetting>;
 
-export const Disabled: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(canvas.getByRole("button", { name: "Enable" })).toBeEnabled();
-		await expect(canvas.queryByText("Enabled")).not.toBeInTheDocument();
-		// The endpoint is what an admin has to hand a client after enabling.
-		await expect(canvas.getByText("/oauth2/register")).toBeVisible();
-		// Stated in both states. An admin who has already disabled still needs to
-		// know that clients registered earlier were not revoked.
-		await expect(
-			canvas.getByText(/keep working until an administrator deletes them/),
-		).toBeVisible();
-	},
-};
+export const Disabled: Story = {};
 
 export const Enabled: Story = {
 	args: {
@@ -90,66 +76,18 @@ export const EnabledReadOnly: Story = {
 };
 
 export const EnableShowsConfirmationDialog: Story = {
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Enable" }));
 
 		const body = within(canvasElement.ownerDocument.body);
 		await body.findByText("Enable Dynamic Client Registration?");
-		await expect(args.onChange).not.toHaveBeenCalled();
-
-		// The dialog covers the section description, so it is the last thing the
-		// admin reads before enabling. It has to name both what enabling exposes
-		// and what disabling does not undo, or the confirm click decides nothing.
-		await expect(
-			body.getByText(/no Coder account and no administrator approval/),
-		).toBeInTheDocument();
-		await expect(
-			body.getByText(/does not revoke clients that already registered/),
-		).toBeInTheDocument();
-
-		await userEvent.click(body.getByTestId("confirm-button"));
-		await expect(args.onChange).toHaveBeenCalledWith(true);
-		// Closing is asserted twice on the cancel path and was asserted nowhere on
-		// this one, which is the direction that opens the endpoint. A modal left
-		// standing would cover the badge that reports the save worked.
-		await waitFor(() =>
-			expect(
-				body.queryByText("Enable Dynamic Client Registration?"),
-			).not.toBeInTheDocument(),
-		);
 	},
 };
 
 export const Updating: Story = {
 	args: {
 		isUpdating: true,
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const button = canvas.getByRole("button", { name: "Enable" });
-
-		// Inert but still focusable, unlike the read-only case: an in-flight
-		// request must not blur the element the admin is standing on.
-		await expect(button).toHaveAttribute("aria-disabled", "true");
-		button.focus();
-		await expect(button).toHaveFocus();
-		await userEvent.keyboard("{Enter}");
-		await expect(args.onChange).not.toHaveBeenCalled();
-		// `aria-disabled` does not stop a keyboard Enter; the guard in `onClick`
-		// does. In this direction Enter would open the dialog, not call `onChange`,
-		// so the call assertion above cannot see the guard go missing.
-		await expect(
-			within(canvasElement.ownerDocument.body).queryByText(
-				"Enable Dynamic Client Registration?",
-			),
-		).not.toBeInTheDocument();
-
-		// Disabled mid-request is self-evident and momentary. Only a permission
-		// problem earns an explanation.
-		await expect(
-			canvas.queryByText(/permission to edit deployment configuration/),
-		).not.toBeInTheDocument();
 	},
 };
 

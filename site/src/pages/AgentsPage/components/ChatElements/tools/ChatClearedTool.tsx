@@ -7,13 +7,13 @@ export const ChatClearedTool: React.FC<{
 	isError: boolean;
 	errorMessage?: string;
 }> = ({ status, isError, errorMessage }) => (
-	<ToolCall.Row
+	<ToolCall.Root
 		className="w-full"
 		status={status}
 		isError={isError}
 		errorMessage={errorMessage || "Failed to clear conversation context"}
 		hasContent={false}
-		iconName="chat_cleared"
-		label="Context cleared"
-	/>
+	>
+		<ToolCall.Header iconName="chat_cleared" label="Context cleared" />
+	</ToolCall.Root>
 );

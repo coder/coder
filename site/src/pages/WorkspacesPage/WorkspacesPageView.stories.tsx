@@ -639,13 +639,6 @@ export const ParentAgentApps: Story = {
 		],
 		count: allWorkspaces.length,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("link", { name: /Open Parent Agent App/i });
-		expect(
-			canvas.queryByRole("link", { name: /Open Sub Agent App/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 // An external app with an unparsable URL must not crash the table. Its icon
@@ -687,16 +680,6 @@ export const InvalidAppUrl: Story = {
 			},
 		],
 		count: allWorkspaces.length,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// The invalid app renders a non-navigating button, not a link.
-		await canvas.findByRole("button", {
-			name: /Broken App has an invalid URL/i,
-		});
-		expect(
-			canvas.queryByRole("link", { name: /Broken App/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

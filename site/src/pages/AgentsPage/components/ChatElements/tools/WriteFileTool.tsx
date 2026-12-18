@@ -50,7 +50,7 @@ export const WriteFileTool: React.FC<{
 	const errorDetail = isError ? errorMessage?.trim() : undefined;
 
 	return (
-		<ToolCall.Row
+		<ToolCall.Root
 			key={`${codeDiffDisplayMode}:${WRITE_FILE_AUTO_DISPLAY_STATE}`}
 			className="w-full"
 			status={status}
@@ -58,33 +58,34 @@ export const WriteFileTool: React.FC<{
 			errorMessage={errorMessage || "Failed to write file"}
 			hasContent={showDiff || Boolean(errorDetail)}
 			defaultView={displayState}
-			iconName="write_file"
-			label={label}
 		>
-			{errorDetail && (
-				<ToolCall.ErrorDetail>{errorDetail}</ToolCall.ErrorDetail>
-			)}
-			{showDiff && (
-				<ToolCall.Scrollable
-					data-testid="write-file-diff"
-					className="mt-1.5 rounded-md border text-2xs"
-					viewportClassName={
-						isAgentDisplayFullyExpanded(displayState)
-							? "max-h-[80vh]"
-							: "max-h-64"
-					}
-					ariaLabel={`Diff of ${path}`}
-				>
-					<FileDiff
-						fileDiff={stripNoNewline(diff)}
-						options={getDiffViewerOptions(isDark)}
-						style={DIFFS_FONT_STYLE}
-						renderCustomHeader={(fileDiff) => (
-							<DiffFileHeader file={fileDiff} />
-						)}
-					/>
-				</ToolCall.Scrollable>
-			)}
-		</ToolCall.Row>
+			<ToolCall.Header iconName="write_file" label={label} />
+			<ToolCall.Content>
+				{errorDetail && (
+					<ToolCall.ErrorDetail>{errorDetail}</ToolCall.ErrorDetail>
+				)}
+				{showDiff && (
+					<ToolCall.Scrollable
+						data-testid="write-file-diff"
+						className="mt-1.5 rounded-md border text-2xs"
+						viewportClassName={
+							isAgentDisplayFullyExpanded(displayState)
+								? "max-h-[80vh]"
+								: "max-h-64"
+						}
+						ariaLabel={`Diff of ${path}`}
+					>
+						<FileDiff
+							fileDiff={stripNoNewline(diff)}
+							options={getDiffViewerOptions(isDark)}
+							style={DIFFS_FONT_STYLE}
+							renderCustomHeader={(fileDiff) => (
+								<DiffFileHeader file={fileDiff} />
+							)}
+						/>
+					</ToolCall.Scrollable>
+				)}
+			</ToolCall.Content>
+		</ToolCall.Root>
 	);
 };

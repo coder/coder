@@ -14468,7 +14468,7 @@
 		},
 		"/api/v2/users/{user}/preferences": {
 			"get": {
-				"description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, and the order of the chat overview sections.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
+				"description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
 				"produces": ["application/json"],
 				"tags": ["Users"],
 				"summary": "Get user preference settings",
@@ -14512,7 +14512,7 @@
 						"required": true
 					},
 					{
-						"description": "New preference settings. `thinking_display_mode` accepts `auto`, `preview`, `always_expanded`, or `always_collapsed`. `shell_tool_display_mode` and `code_diff_display_mode` accept `auto`, `always_expanded`, or `always_collapsed`. `agent_chat_send_shortcut` accepts `enter` or `modifier_enter`. `chat_overview_section_order` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order.",
+						"description": "New preference settings. `thinking_display_mode` accepts `auto`, `preview`, `always_expanded`, or `always_collapsed`. `shell_tool_display_mode` and `code_diff_display_mode` accept `auto`, `always_expanded`, or `always_collapsed`. `agent_chat_send_shortcut` accepts `enter` or `modifier_enter`. `chat_overview_section_order` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order. `favorite_model_ids` accepts up to 100 unique, non-empty model IDs of at most 64 bytes each, and an empty list clears the favorites.",
 						"name": "request",
 						"in": "body",
 						"required": true,
@@ -33332,6 +33332,13 @@
 				"collapse_assistant_steps": {
 					"type": "boolean"
 				},
+				"favorite_model_ids": {
+					"description": "Replaces the stored favorite model IDs when set. Omitting it leaves\nthe favorites unchanged, and an empty list clears them.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
 				"shell_tool_display_mode": {
 					"$ref": "#/definitions/codersdk.AgentDisplayMode"
 				},
@@ -34059,6 +34066,13 @@
 				},
 				"collapse_assistant_steps": {
 					"type": "boolean"
+				},
+				"favorite_model_ids": {
+					"description": "The IDs of the chat models the user marked as favorites, in the order\nthey were saved. Empty, never null, when the user has no favorites.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
 				},
 				"shell_tool_display_mode": {
 					"$ref": "#/definitions/codersdk.AgentDisplayMode"
