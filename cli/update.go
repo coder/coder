@@ -54,7 +54,10 @@ func (r *RootCmd) update() *serpent.Command {
 			if err != nil {
 				return err
 			}
-			hasStartWork := templateVersion != "" || workspace.Outdated || parameterFlags.promptRichParameters || parameterFlags.promptEphemeralParameters || len(changedParameters) > 0
+			hasParameterFlags := len(parameterFlags.richParameters) > 0 || parameterFlags.richParameterFile != "" || len(parameterFlags.ephemeralParameters) > 0
+			// A failed or canceled build records its values without applying them.
+			lastBuildFailed := workspace.LatestBuild.Job.Status == codersdk.ProvisionerJobFailed || workspace.LatestBuild.Job.Status == codersdk.ProvisionerJobCanceled
+			hasStartWork := templateVersion != "" || workspace.Outdated || parameterFlags.promptRichParameters || parameterFlags.promptEphemeralParameters || len(changedParameters) > 0 || (hasParameterFlags && lastBuildFailed)
 			// The stop version only applies when update stops the workspace first.
 			willStop := workspace.LatestBuild.Transition == codersdk.WorkspaceTransitionStart
 			if stopTemplateVersion != "" && !willStop {
