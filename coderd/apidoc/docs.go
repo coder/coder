@@ -15643,6 +15643,153 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v2/users/{user}/external-auth/{externalauth}": {
+            "delete": {
+                "description": "Deletes the user's link to the external authentication provider and, when the provider supports it, revokes the token at the provider.\nThe response reports whether the token was revoked.\nUse it to disconnect a provider for another user, such as a service account.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Delete external auth link for user",
+                "operationId": "delete-external-auth-link-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "string",
+                        "description": "Git Provider ID",
+                        "name": "externalauth",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.DeleteExternalAuthByIDResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/users/{user}/external-auth/{externalauth}/connect": {
+            "post": {
+                "description": "Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser.\nThe user must be you or a service account.\nA service account cannot log in to the dashboard, so you connect the provider for the service account.\nOpen the URL in a browser that is logged in to Coder as the user who sent this request.\nFor a provider that uses the device flow, the route returns a 400 status code: use the device route instead.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Connect external auth for user",
+                "operationId": "connect-external-auth-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "string",
+                        "description": "Git Provider ID",
+                        "name": "externalauth",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Connect request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthConnectRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthConnectResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/users/{user}/external-auth/{externalauth}/device": {
+            "post": {
+                "description": "Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider.\nThe user must be you or a service account.\nUse this route to finish a device flow for a service account after you enter the user code at the provider.\nFor a provider that does not use the device flow, the route returns a 400 status code.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Post external auth device for user",
+                "operationId": "post-external-auth-device-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "string",
+                        "description": "Git Provider ID",
+                        "name": "externalauth",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Device exchange request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthDeviceExchange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/users/{user}/gitsshkey": {
             "get": {
                 "description": "Returns the user's public Git SSH key and never the private key.\nYou can read your own key, and reading another user's key requires permission to read personal user data.",
@@ -27871,6 +28018,7 @@ const docTemplate = `{
                 "oidc_convert",
                 "chat_files_token",
                 "mcp_oauth2_connect",
+                "external_auth_connect",
                 "tailnet_resume",
                 "nats_ca"
             ],
@@ -27880,6 +28028,7 @@ const docTemplate = `{
                 "CryptoKeyFeatureOIDCConvert",
                 "CryptoKeyFeatureChatFilesToken",
                 "CryptoKeyFeatureMCPOAuth2Connect",
+                "CryptoKeyFeatureExternalAuthConnect",
                 "CryptoKeyFeatureTailnetResume",
                 "CryptoKeyFeatureNATSCA"
             ]
@@ -28938,6 +29087,24 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ExternalAuthConnectRequest": {
+            "type": "object",
+            "properties": {
+                "redirect": {
+                    "description": "Redirect is the dashboard path the callback redirects to, \"/\" by default.",
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.ExternalAuthConnectResponse": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "description": "URL starts the flow in the browser that opens it. The browser must be\nlogged in to Coder as the user who sent the request.",
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.ExternalAuthDevice": {
             "type": "object",
             "properties": {
@@ -28954,6 +29121,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "verification_uri": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.ExternalAuthDeviceExchange": {
+            "type": "object",
+            "properties": {
+                "device_code": {
                     "type": "string"
                 }
             }
@@ -33415,6 +33590,7 @@ const docTemplate = `{
                 "mcp_server_config",
                 "chat_model_config",
                 "mcp_server_user_token",
+                "external_auth_link",
                 "chat_automation",
                 "user_secret",
                 "user_skill",
@@ -33468,6 +33644,7 @@ const docTemplate = `{
                 "ResourceTypeMCPServerConfig",
                 "ResourceTypeChatModelConfig",
                 "ResourceTypeMCPServerUserToken",
+                "ResourceTypeExternalAuthLink",
                 "ResourceTypeChatAutomation",
                 "ResourceTypeUserSecret",
                 "ResourceTypeUserSkill",

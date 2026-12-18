@@ -53,6 +53,9 @@ const (
 	// OAuthConvertCookie is the name of the cookie that stores the signed
 	// JWT for converting a user's login type to OAuth2.
 	OAuthConvertCookie = "coder_oauth_convert_jwt"
+	// ExternalAuthConnectCookie is the name of the cookie that stores the signed
+	// claims of an external auth flow started for a named user.
+	ExternalAuthConnectCookie = "coder_external_auth_connect_jwt"
 
 	// PathAppSessionTokenCookie is the name of the cookie that stores an
 	// application-scoped API token on workspace proxy path app domains.

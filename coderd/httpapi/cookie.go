@@ -10,7 +10,8 @@ import (
 // Names in strippedFlowCookies are matched with and without the __Host- prefix.
 var strippedFlowCookies = func() map[string]struct{} {
 	m := map[string]struct{}{
-		codersdk.OAuthConvertCookie: {},
+		codersdk.OAuthConvertCookie:        {},
+		codersdk.ExternalAuthConnectCookie: {},
 	}
 	for _, name := range codersdk.OAuth2FlowCookies() {
 		m[name] = struct{}{}
