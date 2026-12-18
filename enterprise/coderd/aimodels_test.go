@@ -150,6 +150,32 @@ func TestListOrganizationAIModels(t *testing.T) {
 	require.NoError(t, err)
 	// Another organization's models are not listed.
 	elsewhere := s.insertModel(t, s.otherOrgID, s.provider.ID, "claude-elsewhere")
+	// A live provider's model with no price at all has no price in effect.
+	s.insertModel(t, s.orgID, s.provider.ID, "claude-unpriced")
+	// An openai-compat provider has no price book entries, so only an
+	// organization price can apply.
+	compatProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "compat", Type: database.AIProviderTypeOpenaiCompat})
+	s.insertModel(t, s.orgID, compatProvider.ID, "compat-unpriced")
+	compatPriced := s.insertModel(t, s.orgID, compatProvider.ID, "compat-priced")
+	s.insertOrgPrice(t, compatPriced.ID, price(7_000_000))
+	// An organization price of 0 is a price, not a cleared one.
+	free := s.insertModel(t, s.orgID, s.provider.ID, "claude-free")
+	s.insertOrgPrice(t, free.ID, price(0))
+	s.insertSiteWidePrice(t, "claude-free", database.AIModelPriceSourceDefault, 1_000_000)
+	// A deleted Coder Agents configuration no longer serves its model.
+	liveConfig := dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
+		OrganizationID: s.orgID,
+		AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
+		Model:          "claude-reconfigured",
+	})
+	deletedConfig := dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
+		OrganizationID: s.orgID,
+		AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
+		Model:          "claude-reconfigured",
+	})
+	require.Equal(t, liveConfig.AIModelID, deletedConfig.AIModelID)
+	_, err = s.db.DeleteChatModelConfigByID(ctx, deletedConfig.ID)
+	require.NoError(t, err)
 
 	models, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{})
 	require.NoError(t, err)
@@ -157,7 +183,7 @@ func TestListOrganizationAIModels(t *testing.T) {
 	for _, model := range models {
 		byModel[model.Model] = model
 	}
-	require.Len(t, byModel, 5)
+	require.Len(t, byModel, 10)
 
 	got := byModel["claude-org"]
 	require.Equal(t, orgPriced.ID, got.ID)
@@ -195,6 +221,28 @@ func TestListOrganizationAIModels(t *testing.T) {
 
 	require.False(t, byModel["claude-disabled"].Provider.Enabled)
 	require.True(t, byModel["claude-org"].Provider.Enabled)
+
+	got = byModel["claude-unpriced"]
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceNone, got.PriceSource)
+	require.Nil(t, got.SiteWidePrice)
+	require.Nil(t, got.OrgPriceID)
+	require.False(t, got.Provider.Deleted)
+
+	got = byModel["compat-unpriced"]
+	require.Equal(t, codersdk.AIProviderTypeOpenAICompat, got.Provider.Type)
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceNone, got.PriceSource)
+	require.Nil(t, got.SiteWidePrice)
+	got = byModel["compat-priced"]
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceOrganization, got.PriceSource)
+	require.Nil(t, got.SiteWidePrice)
+
+	got = byModel["claude-free"]
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceOrganization, got.PriceSource)
+	require.Equal(t, ptr.Ref[int64](0), got.OrgPrice.InputPrice)
+
+	got = byModel["claude-reconfigured"]
+	require.Len(t, got.CoderAgentsConfigurations, 1)
+	require.Equal(t, liveConfig.ID, got.CoderAgentsConfigurations[0].ID)
 	// A provider without a display name shows its name, as in /ai/providers.
 	require.Equal(t, s.provider.Name, byModel["claude-org"].Provider.DisplayName)
 
