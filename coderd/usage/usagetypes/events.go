@@ -27,6 +27,10 @@ type UsageEventType string
 //
 // When adding a new event type, ensure you add it to the Valid method and the
 // ParseEventWithType function.
+//
+// Never remove an event type, and never tighten the validation of an existing
+// one: usage bundles (see bundle.go) are stored and must stay readable
+// forever, and reading one parses and validates every event in it.
 const (
 	UsageEventTypeDCManagedAgentsV1 UsageEventType = "dc_managed_agents_v1"
 	UsageEventTypeHBAISeatsV1       UsageEventType = "hb_ai_seats_v1"

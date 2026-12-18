@@ -1,0 +1,4 @@
+Coder Workspaces Usage Bundle File Format V1
+{"license_jti":"6f2c2b9e-3f5a-4c1e-9d5e-0a1b2c3d4e5f","deployment_id":"0d9f6a52-1b4c-4c7a-8f3e-2a5b6c7d8e9f","bundle_id":"b1e2c3d4-5f60-4718-92a3-b4c5d6e7f809","event_count":1,"period_start":"2026-11-01T00:00:00Z","period_end":"2026-12-01T00:00:00Z","created_at":"2026-12-01T01:00:00Z","coder_version":"v2.30.0+abc1234"}
+{"id":"dc_managed_agents_v1_\u0026\u003c\u003e","event_type":"dc_managed_agents_v1","event_data":{"count":3},"created_at":"2026-11-01T00:00:00Z"}
+{"checksum":"b6b1a3c1c698694e3c60fe0fe9ca15ea5a92e3118f1e694a5cd620ff52cbb18a2ed5085e226d4c6994085fb1776e393a0e58b3e4a5bc4d432320bb8d5ce7d552"}
