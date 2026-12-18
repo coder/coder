@@ -107,6 +107,11 @@ The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
 
 ### Progress and results
 
+The text results, written by the default `--output text`, group failed runs of the same test whose errors differ only by UUIDs or numbers.
+HTTP status codes still separate groups.
+The text results print up to 10 groups, largest first, each with an example error and its logs.
+For every run's result and full error, add `--output json:<path>`.
+
 Each run keeps the first 4&nbsp;KiB and the last 28&nbsp;KiB of its logs.
 When a run logs more, a marker in its logs reports how many bytes the command truncated, and the JSON results report the same count in `logs_dropped_bytes`.
 
