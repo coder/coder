@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/awalterschulze/gographviz"
 	"github.com/google/uuid"
@@ -373,6 +374,11 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 				RunOnStop:   true,
 			})
 		}
+		for _, script := range agent.Scripts {
+			if err := validateScriptLength(agent.Name, agent.OperatingSystem, script); err != nil {
+				return nil, err
+			}
+		}
 		switch attrs.Auth {
 		case "token":
 			agent.Auth = &proto.Agent_Token{
@@ -676,6 +682,9 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 			for _, agent := range agents {
 				// Find agents with the matching ID and associate them!
 				if dependsOnAgent(graph, agent, attrs.AgentID, resource) {
+					if err := validateScriptLength(agent.Name, agent.OperatingSystem, script); err != nil {
+						return nil, err
+					}
 					agent.Scripts = append(agent.Scripts, script)
 					scriptsByAddress[resource.Address] = script
 					break scriptAgentLoop
@@ -683,6 +692,10 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 
 				for _, dc := range agent.GetDevcontainers() {
 					if dependsOnDevcontainer(graph, dc, attrs.AgentID, resource) {
+						// Dev container scripts will run inside a Linux container
+						if err := validateScriptLength(dc.Name, "linux", script); err != nil {
+							return nil, err
+						}
 						dc.Scripts = append(dc.Scripts, script)
 						scriptsByAddress[resource.Address] = script
 						break scriptAgentLoop
@@ -1063,6 +1076,45 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 		agentCatalog:          agentCatalog,
 		scriptsByAddress:      scriptsByAddress,
 	}, nil
+}
+
+// validateScriptLength rejects scripts the agent cannot start on the given
+// operating system. The agent passes each script to the shell as a single
+// argument (`$SHELL -c <script>`), so the operating system's arg limits apply:
+//
+//   - Linux limits a single argument to 131,072 bytes null terminated
+//   - Windows limits the whole command line to 32,767 UTF-16 characters, null terminated
+//   - macOS limits arguments and environment together to 1 MiB.
+//
+// The Windows and macOS limits are shared with other parts of the command, so
+// they are upper bounds: only scripts that are certain to fail are rejected.
+func validateScriptLength(agentName, operatingSystem string, script *proto.Script) error {
+	var (
+		length    int
+		maxLength int
+		unit      string
+	)
+	switch operatingSystem {
+	case "linux":
+		length, maxLength, unit = len(script.Script), 1<<17-1, "bytes"
+	case "darwin":
+		length, maxLength, unit = len(script.Script), 1<<20-1, "bytes"
+	case "windows":
+		length, maxLength, unit = len(utf16.Encode([]rune(script.Script))), 1<<15-2, "characters"
+	default:
+		return nil
+	}
+	if length <= maxLength {
+		return nil
+	}
+	name := script.DisplayName
+	if script.ResourceAddress != "" {
+		name = script.ResourceAddress
+	}
+	return xerrors.Errorf(
+		"script %q for agent %q is %d %s, which exceeds the %d %s the agent can run on %s. ",
+		name, agentName, length, unit, maxLength, unit, operatingSystem,
+	)
 }
 
 func convertScheduling(scheduling provider.Scheduling) *proto.Scheduling {
