@@ -249,6 +249,7 @@ const mergeReadFileMessageGroup = (
 		// Singletons carry mergedFrom too: a prepend can extend the run, and
 		// the row key must not change when it does.
 		mergedFrom: group.map((entry) => entry.message.id),
+		latestCreatedAt: group[group.length - 1].message.created_at,
 		parsed: {
 			markdown: "",
 			reasoning: "",
