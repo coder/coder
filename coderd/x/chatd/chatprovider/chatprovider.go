@@ -20,6 +20,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/util/ptr"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatmodel"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatutil"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
@@ -344,32 +345,15 @@ func IsAnthropicFamilyModelID(modelID string) bool {
 		strings.Contains(normalized, "claude")
 }
 
-// bedrockIsAnthropicModel reports whether a model ID on a bedrock provider
-// uses the Anthropic Messages wire shape. InvokeModel configurations can use a
-// client-facing Claude alias while remapping it to an AWS model ID upstream.
-func bedrockIsAnthropicModel(model string) bool {
-	return strings.HasPrefix(model, "claude-") ||
-		strings.HasPrefix(model, "anthropic.") ||
-		strings.Contains(model, ".anthropic.") ||
-		strings.Contains(model, "/anthropic.")
-}
-
 // ClientProvider returns the fantasy provider whose client chatd builds for a
 // model on an AI provider of the given type. Bedrock serves Claude models in
 // the Anthropic Messages format and other models through the OpenAI Responses
 // API.
 func ClientProvider(providerType database.AIProviderType, model string) string {
-	switch providerType {
-	case database.AIProviderTypeAnthropic:
+	switch {
+	case chatmodel.UsesAnthropicMessages(providerType, model):
 		return fantasyanthropic.Name
-	case database.AIProviderTypeBedrock:
-		// Bedrock Mantle serves both Anthropic Messages and OpenAI Responses
-		// shapes; the model ID vendor prefix picks the wire format.
-		if bedrockIsAnthropicModel(model) {
-			return fantasyanthropic.Name
-		}
-		return fantasyopenai.Name
-	case database.AIProviderTypeOpenai:
+	case providerType == database.AIProviderTypeBedrock || providerType == database.AIProviderTypeOpenai:
 		return fantasyopenai.Name
 	default:
 		return fantasyopenaicompat.Name
@@ -455,19 +439,7 @@ const ComputerUseModelRequirement = "a model from an Anthropic or OpenAI AI prov
 //     OpenAI-compatible providers. The other provider types that use this
 //     client stay unsupported until each is verified.
 func ComputerUseProvider(providerType database.AIProviderType, model string) (codersdk.ChatComputerUseProvider, bool) {
-	switch ClientProvider(providerType, model) {
-	case fantasyanthropic.Name:
-		return codersdk.ChatComputerUseProviderAnthropic, true
-	case fantasyopenai.Name:
-		if providerType == database.AIProviderTypeOpenai {
-			return codersdk.ChatComputerUseProviderOpenAI, true
-		}
-	case fantasyopenaicompat.Name:
-		if providerType == database.AIProviderTypeOpenaiCompat {
-			return codersdk.ChatComputerUseProviderOpenAICompat, true
-		}
-	}
-	return "", false
+	return chatmodel.ComputerUseProvider(providerType, model)
 }
 
 func isChatModelForProvider(provider, modelID string) bool {

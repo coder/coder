@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 )
@@ -20,8 +21,9 @@ type automationWork struct {
 	tick func(ctx context.Context, now time.Time)
 }
 
-// automationLoop checks for work at startup and then every automationTickInterval.
-func (w *chatWorker) automationLoop(ctx context.Context) {
+// automationLoop checks for work every automationTickInterval and, if
+// automations already exist, at startup.
+func (w *chatWorker) automationLoop(ctx context.Context, startup database.GetChatWorkerStartupStateRow) {
 	schedule := automationWork{name: "schedule", tick: w.server.tickSchedules}
 	eventWork := []automationWork{
 		{name: "event_poll", tick: w.server.tickEventPolls},
@@ -48,7 +50,9 @@ func (w *chatWorker) automationLoop(ctx context.Context) {
 			w.runAutomationWork(ctx, kind, now)
 		}
 	}
-	run(w.opts.Clock.Now("chatworker", "automations"))
+	if startup.HasAutomations {
+		run(w.opts.Clock.Now("chatworker", "automations"))
+	}
 
 	ticker := w.opts.Clock.NewTicker(automationTickInterval, "chatworker", "automations")
 	defer ticker.Stop("chatworker", "automations")
