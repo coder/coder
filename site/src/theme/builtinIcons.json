@@ -534,10 +534,21 @@
 		"sources": ["/icon/pytorch.svg"]
 	},
 	{
+		"name": "Runtime Conditions",
+		"description": "Runtime Conditions (rc) logo",
+		"sources": ["/icon/rc-cli.svg"]
+	},
+	{
+		"name": "rc-pade",
+		"description": "rc-pade logo",
+		"sources": ["/icon/rc-pade.svg"]
+	},
+	{
 		"name": "Remote Desktop",
 		"description": "Remote Desktop icon",
 		"sources": ["/icon/rdp.svg"]
 	},
+	{ "name": "Rex", "description": "Rex logo", "sources": ["/icon/rex.svg"] },
 	{
 		"name": "Rider",
 		"description": "Rider logo",
