@@ -26,6 +26,11 @@ export const chatAutomationsKey = (organizationId: string) =>
 export const chatAutomationKey = (organizationId: string, id: string) =>
 	[...chatAutomationsKey(organizationId), id] as const;
 
+/** Matches both run and update mutations for one automation. */
+export const chatAutomationMutationFilter = (automation: ChatAutomation) => ({
+	mutationKey: chatAutomationKey(automation.organization_id, automation.id),
+});
+
 /** Identifies an action check shared by automations with the same owner and organization. */
 export const chatAutomationPermissionKey = (
 	automation: Pick<ChatAutomation, "owner_id" | "organization_id">,

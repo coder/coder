@@ -820,6 +820,81 @@ it("retries permission checks and defaults to the organization that permits crea
 	await waitFor(() => expect(created).toEqual([MockOrganization2.id]));
 });
 
+it("holds unsaved changes while a manual run is in flight", async () => {
+	const user = userEvent.setup();
+	const run = createDeferred<undefined>();
+	const started = vi.fn();
+	server.use(
+		http.get(`${endpoint}/:automationId`, () =>
+			HttpResponse.json(MockChatAutomation),
+		),
+		http.post(`${endpoint}/:automationId/runs`, async () => {
+			started();
+			await run.promise;
+			return HttpResponse.json({
+				outcome: "accepted",
+				reason: "",
+				chat_id: MockChatAutomation.target_chat_id,
+			});
+		}),
+	);
+	const { router } = renderPage();
+	await act(() =>
+		router.navigate(buildAgentAutomationEditPath(MockChatAutomation)),
+	);
+	const toggle = await screen.findByRole("switch", { name: "Enable" });
+	await waitFor(() => expect(toggle).toBeEnabled());
+	await user.click(toggle);
+	const save = screen.getByRole("button", { name: "Save changes" });
+	expect(save).toBeEnabled();
+	try {
+		await user.click(
+			screen.getByRole("button", { name: "Automation actions" }),
+		);
+		await user.click(await screen.findByRole("menuitem", { name: "Run now" }));
+		await waitFor(() => expect(started).toHaveBeenCalledOnce());
+		expect(save).toBeDisabled();
+	} finally {
+		run.resolve(undefined);
+	}
+	await waitFor(() => expect(save).toBeEnabled());
+	expect(toggle).not.toBeChecked();
+});
+
+it("returns to the list after deleting an automation with unsaved changes", async () => {
+	const user = userEvent.setup();
+	const deleted: string[] = [];
+	server.use(
+		http.delete(`${endpoint}/:automationId`, ({ params }) => {
+			deleted.push(`${params.organizationId}/${params.automationId}`);
+			return new HttpResponse(null, { status: 204 });
+		}),
+	);
+	const { router } = renderPage();
+	await act(() =>
+		router.navigate(buildAgentAutomationEditPath(MockNewChatAutomation)),
+	);
+	const toggle = await screen.findByRole("switch", { name: "Enable" });
+	await waitFor(() => expect(toggle).toBeEnabled());
+	await user.click(toggle);
+	const actions = screen.getByRole("button", { name: "Automation actions" });
+	await user.click(actions);
+	await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+	await user.click(
+		await screen.findByRole("textbox", {
+			name: "Name of the automation to delete",
+		}),
+	);
+	await user.paste(MockNewChatAutomation.name);
+	await user.click(screen.getByRole("button", { name: "Delete" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
+	expect(deleted).toEqual([
+		`${MockNewChatAutomation.organization_id}/${MockNewChatAutomation.id}`,
+	]);
+});
+
 it("keeps a direct editor visit read-only without update permission", async () => {
 	const user = userEvent.setup();
 	const patch = vi.fn();

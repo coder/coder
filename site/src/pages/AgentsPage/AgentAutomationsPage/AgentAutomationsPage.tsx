@@ -1,20 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueries, useQuery, useQueryClient } from "react-query";
+import { useQueries, useQuery } from "react-query";
 import { Navigate, useLocation } from "react-router";
-import { getErrorMessage } from "#/api/errors";
 import {
 	chatAutomationPermissions,
 	chatAutomations,
-	deleteChatAutomation,
 } from "#/api/queries/chatAutomations";
 import type { ChatAutomation } from "#/api/typesGenerated";
-import { DeleteDialog } from "#/components/Dialog/DeleteDialog/DeleteDialog";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
-import { toast } from "#/components/Toaster/toast";
 import { useTime } from "#/hooks/useTime";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { AgentPageHeader } from "../components/AgentPageHeader";
+import { DeleteAutomationDialog } from "../components/DeleteAutomationDialog";
 import { useDialogFocusReturn } from "../components/useDialogFocusReturn";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
@@ -34,8 +31,9 @@ const AgentAutomationsPage: React.FC = () => {
 		...chatAutomationPermissions(automations),
 		enabled: enabled && automations.length > 0,
 	});
-	const queryClient = useQueryClient();
-	const deleteMutation = useMutation(deleteChatAutomation(queryClient));
+	const permissions = permissionsQuery.isError
+		? undefined
+		: permissionsQuery.data;
 	const { rememberTrigger, restoreFocus } = useDialogFocusReturn();
 	const focusFallbackRef = useRef<HTMLElement>(null);
 	const [deleteDialog, setDeleteDialog] = useState<{
@@ -61,26 +59,6 @@ const AgentAutomationsPage: React.FC = () => {
 			: [];
 	});
 
-	const handleDelete = () => {
-		const automation = deleteDialog.automation;
-		if (!automation) {
-			return;
-		}
-		deleteMutation.mutate(automation, {
-			onSuccess: () => {
-				// A dialog opened for another automation must survive this request.
-				setDeleteDialog((current) =>
-					current.automation?.id === automation.id
-						? { ...current, open: false, deleted: true }
-						: current,
-				);
-			},
-			onError: (error) => {
-				toast.error(getErrorMessage(error, "Failed to delete automation."));
-			},
-		});
-	};
-
 	return (
 		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
 			<title>{pageTitle("Automations", "Agents")}</title>
@@ -102,9 +80,7 @@ const AgentAutomationsPage: React.FC = () => {
 						now={now}
 						automations={automations}
 						organizations={organizations}
-						permissions={
-							permissionsQuery.isError ? undefined : permissionsQuery.data
-						}
+						permissions={permissions}
 						isCheckingPermissions={permissionsQuery.isFetching}
 						permissionsError={permissionsQuery.error}
 						onRetryPermissions={() => void permissionsQuery.refetch()}
@@ -122,9 +98,17 @@ const AgentAutomationsPage: React.FC = () => {
 							setDeleteDialog({ automation, open: true, deleted: false })
 						}
 					/>
-					<DeleteDialog
+					<DeleteAutomationDialog
+						permissions={permissions}
+						automation={deleteDialog.automation}
 						isOpen={deleteDialog.open}
-						onConfirm={handleDelete}
+						onDeleted={(automation) => {
+							setDeleteDialog((current) =>
+								current.automation?.id === automation.id
+									? { ...current, open: false, deleted: true }
+									: current,
+							);
+						}}
 						onCancel={() =>
 							setDeleteDialog((current) => ({ ...current, open: false }))
 						}
@@ -137,10 +121,6 @@ const AgentAutomationsPage: React.FC = () => {
 								focusFallbackRef.current?.focus();
 							}
 						}}
-						entity="automation"
-						name={deleteDialog.automation?.name ?? ""}
-						confirmLoading={deleteMutation.isPending}
-						info="Existing chats will be kept."
 					/>
 				</section>
 			</div>
