@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -52,6 +51,7 @@ func TestAgentScript(t *testing.T) {
 		// embed our script. Our scripts should not include any single quotes.
 		// nolint:gosec
 		cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
+		cmd.Env = append(os.Environ(), "BINARY_DIR=", "TMPDIR="+t.TempDir())
 		cmd.Stdout = output
 		cmd.Stderr = output
 		require.NoError(t, cmd.Start())
@@ -80,50 +80,39 @@ func TestAgentScript(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitShort)
-		script := serveScript(t, unexpectedEcho)
+		// The EXIT trap sleeps for a day to preserve logs. Have the shell
+		// report the requested duration and block until we release it,
+		// without leaving a real sleep process behind.
+		const controlledSleep = `sleep() {
+	printf "sleep requested: %s seconds\n" "$*"
+	read -r release
+}
+`
+		script := controlledSleep + serveScript(t, unexpectedEcho)
 
 		output := testutil.NewWaitBuffer()
 		// This is intentionally ran in single quotes to mimic how a customer may
 		// embed our script. Our scripts should not include any single quotes.
 		// nolint:gosec
-		cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
+		cmd := exec.CommandContext(ctx, "sh", "-c", "exec sh -c '"+script+"'")
+		cmd.Env = append(os.Environ(), "BINARY_DIR=", "TMPDIR="+t.TempDir())
 		cmd.WaitDelay = time.Second
 		cmd.Stdout = output
 		cmd.Stderr = output
+		stdin, err := cmd.StdinPipe()
+		require.NoError(t, err)
 		require.NoError(t, cmd.Start())
 
-		done := make(chan error, 1)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			// The bootstrap scripts trap exit codes to allow operators to view the script logs and debug the process
-			// while it is still running. We do not expect Wait() to complete.
-			err := cmd.Wait()
-			done <- err
-		})
-
-		select {
-		case <-ctx.Done():
-			// Timeout.
-			break
-		case err := <-done:
-			// If done signals before context times out, script behaved in an unexpected way.
-			if err != nil {
-				t.Fatalf("unexpected err: %s", err)
-			}
-		}
-
-		// Kill the command, wait for the command to yield.
-		err := cmd.Cancel()
-		if errors.Is(err, os.ErrProcessDone) {
-			t.Log("script has already finished execution")
-		} else if err != nil {
-			t.Fatalf("unable to cancel the command: %v, see logs:\n%s", err, output.String())
-		}
-		wg.Wait()
-
+		waitErr := output.WaitFor(ctx, "sleep requested: 86400 seconds")
+		_, releaseErr := fmt.Fprintln(stdin, "release")
+		err = cmd.Wait()
 		t.Log(output.String())
-
-		output.RequireWaitFor(ctx, t, "ERROR: Downloaded agent binary returned unexpected version output")
+		require.NoError(t, waitErr)
+		require.NoError(t, releaseErr)
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, err, &exitErr)
+		require.Equal(t, 2, exitErr.ExitCode())
+		require.Contains(t, output.String(), "ERROR: Downloaded agent binary returned unexpected version output")
 	})
 }
 
