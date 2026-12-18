@@ -1910,6 +1910,37 @@ func (q *querier) authorizeAutomationUpdate(ctx context.Context, automationID uu
 	return write()
 }
 
+func (q *querier) authorizeAutomationReferences(ctx context.Context, target, creator, model, project uuid.NullUUID) error {
+	// Every run sends a message to the target chat, so the owner must be
+	// allowed to write to it.
+	if target.Valid {
+		chat, err := q.db.GetChatByID(ctx, target.UUID)
+		if err != nil {
+			return err
+		}
+		if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+			return err
+		}
+	}
+	// The automation shows the title of its creating chat.
+	if creator.Valid {
+		if _, err := q.GetChatByID(ctx, creator.UUID); err != nil {
+			return err
+		}
+	}
+	if model.Valid {
+		if _, err := q.GetChatModelConfigByID(ctx, model.UUID); err != nil {
+			return err
+		}
+	}
+	if project.Valid {
+		if _, err := q.GetChatProjectByID(ctx, project.UUID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (q *querier) AcquireExternalAuthLinkRefreshLease(ctx context.Context, arg database.AcquireExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
 	fetch := func(ctx context.Context, arg database.AcquireExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
 		return q.db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{UserID: arg.UserID, ProviderID: arg.ProviderID})
@@ -6886,37 +6917,6 @@ func (q *querier) InsertChatAutomation(ctx context.Context, arg database.InsertC
 		return database.ChatAutomation{}, err
 	}
 	return q.db.InsertChatAutomation(ctx, arg)
-}
-
-func (q *querier) authorizeAutomationReferences(ctx context.Context, target, creator, model, project uuid.NullUUID) error {
-	// Every run sends a message to the target chat, so the owner must be
-	// allowed to write to it.
-	if target.Valid {
-		chat, err := q.db.GetChatByID(ctx, target.UUID)
-		if err != nil {
-			return err
-		}
-		if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
-			return err
-		}
-	}
-	// The automation shows the title of its creating chat.
-	if creator.Valid {
-		if _, err := q.GetChatByID(ctx, creator.UUID); err != nil {
-			return err
-		}
-	}
-	if model.Valid {
-		if _, err := q.GetChatModelConfigByID(ctx, model.UUID); err != nil {
-			return err
-		}
-	}
-	if project.Valid {
-		if _, err := q.GetChatProjectByID(ctx, project.UUID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (q *querier) InsertChatAutomationInboxEvents(ctx context.Context, arg database.InsertChatAutomationInboxEventsParams) (int64, error) {
