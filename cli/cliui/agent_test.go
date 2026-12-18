@@ -86,7 +86,7 @@ func TestAgent(t *testing.T) {
 				"✔ Waiting for the workspace agent to connect",
 				"⧗ Running workspace agent startup scripts (non-blocking)",
 				"Notice: The startup scripts are still running and your workspace may be incomplete.",
-				"For more information and troubleshooting, see",
+				"For more information and troubleshooting, see " + codersdk.DefaultDocsURL() + "/templates/troubleshooting#your-workspace-may-be-incomplete",
 			},
 		},
 		{
@@ -124,6 +124,9 @@ func TestAgent(t *testing.T) {
 			name: "Initial connection timeout",
 			opts: cliui.AgentOptions{
 				FetchInterval: 1 * time.Millisecond,
+				FetchAppearance: func(context.Context) (codersdk.AppearanceConfig, error) {
+					return codersdk.AppearanceConfig{DocsURL: "https://docs.example"}, nil
+				},
 			},
 			iter: []func(context.Context, *testing.T, *codersdk.WorkspaceAgent, <-chan string, chan []codersdk.WorkspaceAgentLog) error{
 				func(_ context.Context, _ *testing.T, agent *codersdk.WorkspaceAgent, _ <-chan string, _ chan []codersdk.WorkspaceAgentLog) error {
@@ -153,7 +156,7 @@ func TestAgent(t *testing.T) {
 			want: []string{
 				"⧗ Waiting for the workspace agent to connect",
 				"The workspace agent is having trouble connecting, wait for it to connect or restart your workspace.",
-				"For more information and troubleshooting, see",
+				"For more information and troubleshooting, see https://docs.example/templates/troubleshooting#agent-connection-issues",
 				"✔ Waiting for the workspace agent to connect",
 				"⧗ Running workspace agent startup scripts (non-blocking)",
 				"✔ Running workspace agent startup scripts (non-blocking)",
@@ -163,6 +166,9 @@ func TestAgent(t *testing.T) {
 			name: "Disconnected",
 			opts: cliui.AgentOptions{
 				FetchInterval: 1 * time.Millisecond,
+				FetchAppearance: func(context.Context) (codersdk.AppearanceConfig, error) {
+					return codersdk.AppearanceConfig{}, nil
+				},
 			},
 			iter: []func(context.Context, *testing.T, *codersdk.WorkspaceAgent, <-chan string, chan []codersdk.WorkspaceAgentLog) error{
 				func(_ context.Context, _ *testing.T, agent *codersdk.WorkspaceAgent, _ <-chan string, _ chan []codersdk.WorkspaceAgentLog) error {
@@ -188,7 +194,7 @@ func TestAgent(t *testing.T) {
 			want: []string{
 				"⧗ The workspace agent lost connection",
 				"Wait for it to reconnect or restart your workspace.",
-				"For more information and troubleshooting, see",
+				"For more information and troubleshooting, see " + codersdk.DefaultDocsURL() + "/templates/troubleshooting#agent-connection-issues",
 				"✔ The workspace agent lost connection",
 			},
 		},
@@ -242,6 +248,9 @@ func TestAgent(t *testing.T) {
 			opts: cliui.AgentOptions{
 				FetchInterval: time.Millisecond,
 				Wait:          true,
+				FetchAppearance: func(context.Context) (codersdk.AppearanceConfig, error) {
+					return codersdk.AppearanceConfig{}, xerrors.New("not found")
+				},
 			},
 			iter: []func(context.Context, *testing.T, *codersdk.WorkspaceAgent, <-chan string, chan []codersdk.WorkspaceAgentLog) error{
 				func(_ context.Context, _ *testing.T, agent *codersdk.WorkspaceAgent, output <-chan string, logs chan []codersdk.WorkspaceAgentLog) error {
@@ -264,7 +273,7 @@ func TestAgent(t *testing.T) {
 				"Hello world",
 				"✘ Running workspace agent startup scripts (non-blocking)",
 				"Warning: A startup script exited with an error and your workspace may be incomplete.",
-				"For more information and troubleshooting, see",
+				"For more information and troubleshooting, see " + codersdk.DefaultDocsURL() + "/templates/troubleshooting#startup-script-exited-with-an-error",
 			},
 		},
 		{
@@ -496,7 +505,12 @@ func TestAgent(t *testing.T) {
 						close(fetchLogs)
 						return fetchLogs, closeFunc(func() error { return nil }), nil
 					}
-					err := cliui.Agent(inv.Context(), w, uuid.Nil, tc.opts)
+					// The first step is the agent as the caller sees it.
+					initial, err := tc.opts.Fetch(inv.Context(), agent.ID)
+					if err != nil {
+						return err
+					}
+					err = cliui.Agent(inv.Context(), w, initial, tc.opts)
 					_ = w.Close()
 					return err
 				},
@@ -540,15 +554,15 @@ func TestAgent(t *testing.T) {
 		cmd := &serpent.Command{
 			Handler: func(inv *serpent.Invocation) error {
 				buf := bytes.Buffer{}
-				err := cliui.Agent(inv.Context(), &buf, uuid.Nil, cliui.AgentOptions{
+				agent := codersdk.WorkspaceAgent{
+					Status:         codersdk.WorkspaceAgentConnected,
+					LifecycleState: codersdk.WorkspaceAgentLifecycleReady,
+				}
+				err := cliui.Agent(inv.Context(), &buf, agent, cliui.AgentOptions{
 					FetchInterval: 10 * time.Millisecond,
 					Fetch: func(ctx context.Context, agentID uuid.UUID) (codersdk.WorkspaceAgent, error) {
 						fetchCalled.Add(1)
-
-						return codersdk.WorkspaceAgent{
-							Status:         codersdk.WorkspaceAgentConnected,
-							LifecycleState: codersdk.WorkspaceAgentLifecycleReady,
-						}, nil
+						return agent, nil
 					},
 				})
 				if err != nil {
@@ -556,8 +570,7 @@ func TestAgent(t *testing.T) {
 				}
 
 				require.Never(t, func() bool {
-					called := fetchCalled.Load()
-					return called > 5 || called == 0
+					return fetchCalled.Load() > 5
 				}, time.Second, 100*time.Millisecond)
 
 				return nil
@@ -586,7 +599,7 @@ func TestAgent(t *testing.T) {
 
 		cmd := &serpent.Command{
 			Handler: func(inv *serpent.Invocation) error {
-				return cliui.Agent(inv.Context(), io.Discard, agent.ID, cliui.AgentOptions{
+				return cliui.Agent(inv.Context(), io.Discard, agent, cliui.AgentOptions{
 					FetchInterval: time.Millisecond,
 					Wait:          true,
 					Fetch: func(_ context.Context, _ uuid.UUID) (codersdk.WorkspaceAgent, error) {

@@ -31,7 +31,9 @@ type AgentOptions struct {
 	Fetch         func(ctx context.Context, agentID uuid.UUID) (codersdk.WorkspaceAgent, error)
 	FetchLogs     func(ctx context.Context, agentID uuid.UUID, after int64, follow bool) (<-chan []codersdk.WorkspaceAgentLog, io.Closer, error)
 	Wait          bool // If true, wait for the agent to be ready (startup script).
-	DocsURL       string
+	// FetchAppearance supplies the docs URL for troubleshooting links. It is
+	// only called when one is printed.
+	FetchAppearance func(ctx context.Context) (codersdk.AppearanceConfig, error)
 }
 
 // agentWaiter encapsulates the state machine for waiting on a workspace agent.
@@ -42,8 +44,10 @@ type agentWaiter struct {
 	fetchAgent func(context.Context) (codersdk.WorkspaceAgent, error)
 }
 
-// Agent displays a spinning indicator that waits for a workspace agent to connect.
-func Agent(ctx context.Context, writer io.Writer, agentID uuid.UUID, opts AgentOptions) error {
+// Agent displays a spinning indicator that waits for a workspace agent to
+// connect. It starts from agent, the caller's current view, and polls
+// opts.Fetch for changes.
+func Agent(ctx context.Context, writer io.Writer, agent codersdk.WorkspaceAgent, opts AgentOptions) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -60,7 +64,7 @@ func Agent(ctx context.Context, writer io.Writer, agentID uuid.UUID, opts AgentO
 
 	fetchedAgent := make(chan fetchAgentResult, 1)
 	go func() {
-		t := time.NewTimer(0)
+		t := time.NewTimer(opts.FetchInterval)
 		defer t.Stop()
 
 		startTime := time.Now()
@@ -71,7 +75,7 @@ func Agent(ctx context.Context, writer io.Writer, agentID uuid.UUID, opts AgentO
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				agent, err := opts.Fetch(ctx, agentID)
+				fetched, err := opts.Fetch(ctx, agent.ID)
 				select {
 				case <-fetchedAgent:
 				default:
@@ -80,7 +84,7 @@ func Agent(ctx context.Context, writer io.Writer, agentID uuid.UUID, opts AgentO
 					fetchedAgent <- fetchAgentResult{err: xerrors.Errorf("fetch workspace agent: %w", err)}
 					return
 				}
-				fetchedAgent <- fetchAgentResult{agent: agent}
+				fetchedAgent <- fetchAgentResult{agent: fetched}
 
 				// Adjust the interval based on how long we've been waiting.
 				elapsed := time.Since(startTime)
@@ -101,10 +105,6 @@ func Agent(ctx context.Context, writer io.Writer, agentID uuid.UUID, opts AgentO
 		}
 	}
 
-	agent, err := fetch(ctx)
-	if err != nil {
-		return xerrors.Errorf("fetch: %w", err)
-	}
 	logSources := map[uuid.UUID]codersdk.WorkspaceAgentLogSource{}
 	for _, source := range agent.LogSources {
 		logSources[source.ID] = source
@@ -172,7 +172,7 @@ func (aw *agentWaiter) waitForConnection(ctx context.Context, agent codersdk.Wor
 	if agent.Status == codersdk.WorkspaceAgentTimeout {
 		now := time.Now()
 		aw.sw.Log(now, codersdk.LogLevelInfo, "The workspace agent is having trouble connecting, wait for it to connect or restart your workspace.")
-		aw.sw.Log(now, codersdk.LogLevelInfo, troubleshootingMessage(agent, fmt.Sprintf("%s/templates/troubleshooting#agent-connection-issues", aw.opts.DocsURL)))
+		aw.sw.Log(now, codersdk.LogLevelInfo, aw.troubleshootingMessage(ctx, agent, "agent-connection-issues"))
 		agent, err = aw.pollWhile(ctx, agent, func(agent codersdk.WorkspaceAgent) bool {
 			return agent.Status == codersdk.WorkspaceAgentTimeout
 		})
@@ -245,12 +245,12 @@ func (aw *agentWaiter) handleConnected(ctx context.Context, agent codersdk.Works
 	case codersdk.WorkspaceAgentLifecycleStartError:
 		aw.sw.Fail(stage, safeDuration(aw.sw, agent.ReadyAt, agent.StartedAt))
 		aw.sw.Log(time.Time{}, codersdk.LogLevelWarn, "Warning: A startup script exited with an error and your workspace may be incomplete.")
-		aw.sw.Log(time.Time{}, codersdk.LogLevelWarn, troubleshootingMessage(agent, fmt.Sprintf("%s/templates/troubleshooting#startup-script-exited-with-an-error", aw.opts.DocsURL)))
+		aw.sw.Log(time.Time{}, codersdk.LogLevelWarn, aw.troubleshootingMessage(ctx, agent, "startup-script-exited-with-an-error"))
 	default:
 		switch {
 		case agent.LifecycleState.Starting():
 			aw.sw.Log(time.Time{}, codersdk.LogLevelWarn, "Notice: The startup scripts are still running and your workspace may be incomplete.")
-			aw.sw.Log(time.Time{}, codersdk.LogLevelWarn, troubleshootingMessage(agent, fmt.Sprintf("%s/templates/troubleshooting#your-workspace-may-be-incomplete", aw.opts.DocsURL)))
+			aw.sw.Log(time.Time{}, codersdk.LogLevelWarn, aw.troubleshootingMessage(ctx, agent, "your-workspace-may-be-incomplete"))
 			// Note: We don't complete or fail the stage here, it's
 			// intentionally left open to indicate this stage didn't
 			// complete.
@@ -335,7 +335,7 @@ func (aw *agentWaiter) waitForReconnection(ctx context.Context, agent codersdk.W
 	stage := "The workspace agent lost connection"
 	aw.sw.Start(stage)
 	aw.sw.Log(time.Now(), codersdk.LogLevelWarn, "Wait for it to reconnect or restart your workspace.")
-	aw.sw.Log(time.Now(), codersdk.LogLevelWarn, troubleshootingMessage(agent, fmt.Sprintf("%s/templates/troubleshooting#agent-connection-issues", aw.opts.DocsURL)))
+	aw.sw.Log(time.Now(), codersdk.LogLevelWarn, aw.troubleshootingMessage(ctx, agent, "agent-connection-issues"))
 
 	disconnectedAt := agent.DisconnectedAt
 	agent, err := aw.pollWhile(ctx, agent, func(agent codersdk.WorkspaceAgent) bool {
@@ -366,8 +366,16 @@ func (aw *agentWaiter) pollWhile(ctx context.Context, agent codersdk.WorkspaceAg
 	return agent, nil
 }
 
-func troubleshootingMessage(agent codersdk.WorkspaceAgent, url string) string {
-	m := "For more information and troubleshooting, see " + url
+// troubleshootingMessage fetches the docs URL itself, best effort, because
+// most waits never print a troubleshooting link.
+func (aw *agentWaiter) troubleshootingMessage(ctx context.Context, agent codersdk.WorkspaceAgent, anchor string) string {
+	docsURL := codersdk.DefaultDocsURL()
+	if aw.opts.FetchAppearance != nil {
+		if cfg, err := aw.opts.FetchAppearance(ctx); err == nil && cfg.DocsURL != "" {
+			docsURL = cfg.DocsURL
+		}
+	}
+	m := fmt.Sprintf("For more information and troubleshooting, see %s/templates/troubleshooting#%s", docsURL, anchor)
 	if agent.TroubleshootingURL != "" {
 		m += " and " + agent.TroubleshootingURL
 	}
