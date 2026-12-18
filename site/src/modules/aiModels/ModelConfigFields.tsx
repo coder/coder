@@ -12,6 +12,7 @@ import {
 	toFormFieldKey,
 } from "#/api/chatModelOptions";
 import { aiModelPrices } from "#/api/queries/aiProviders";
+import type * as TypesGen from "#/api/typesGenerated";
 import { Input } from "#/components/Input/Input";
 import {
 	InputGroup,
@@ -35,7 +36,10 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { useDebouncedValue } from "#/hooks/debounce";
-import { normalizeProvider } from "#/modules/aiModels/helpers";
+import {
+	formatReasoningEffort,
+	normalizeProvider,
+} from "#/modules/aiModels/helpers";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import { microsToDollars } from "#/utils/currency";
 import {
@@ -84,9 +88,16 @@ export const unitInputAddonClassName =
 export const unitSuffixClassName =
 	"text-xs text-content-secondary group-has-[input:disabled]/input-group:text-content-disabled";
 
+const acceptedEffortsField = "capabilities.reasoning_efforts";
+
 const isReasoningEffortField = (jsonName: string): boolean =>
 	jsonName === "reasoning_effort.default" ||
 	jsonName === "reasoning_effort.max";
+
+const selectableEffortsHelperText = (efforts: readonly string[]): string =>
+	efforts.length > 0
+		? `Reasoning efforts users can select with the saved settings: ${efforts.map(formatReasoningEffort).join(", ")}.`
+		: "With the saved settings, users can't select a reasoning effort.";
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -411,6 +422,7 @@ const MultiSelectField: React.FC<
 		description?: string;
 		options: readonly string[];
 		placeholderLabel?: string;
+		helperText?: string;
 	}
 > = ({
 	form,
@@ -420,7 +432,9 @@ const MultiSelectField: React.FC<
 	description,
 	options,
 	placeholderLabel = "Default",
+	helperText,
 }) => {
+	const helperTextId = useId();
 	const selected = parseMultiSelectFormValue(
 		getIn(form.values, fieldKey) as string,
 	).map(toMultiSelectOption);
@@ -430,7 +444,10 @@ const MultiSelectField: React.FC<
 			<MultiSelectCombobox
 				commandProps={{ label }}
 				className="has-[input:disabled]:[&_svg]:text-content-disabled"
-				inputProps={{ className: disabledControlClassName }}
+				inputProps={{
+					className: disabledControlClassName,
+					"aria-describedby": helperText ? helperTextId : undefined,
+				}}
 				// The combobox reads `value` only when it changes, so the stored
 				// selection must also be its initial state.
 				defaultOptions={selected}
@@ -450,6 +467,11 @@ const MultiSelectField: React.FC<
 				emptyIndicator="No more options"
 				disabled={disabled}
 			/>
+			{helperText && (
+				<p id={helperTextId} className="m-0 text-xs text-content-secondary">
+					{helperText}
+				</p>
+			)}
 		</div>
 	);
 };
@@ -511,6 +533,8 @@ type SchemaFieldProps = FieldRenderContext & {
 	field: FieldSchema;
 	fieldKey: string;
 	errorKey: string;
+	/** Only multiselect fields show helper text. */
+	helperText?: string;
 };
 
 /**
@@ -521,6 +545,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 	field,
 	fieldKey,
 	errorKey,
+	helperText,
 	form,
 	fieldErrors,
 	disabled,
@@ -581,6 +606,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 					description={field.description}
 					options={field.enum ?? []}
 					placeholderLabel={field.unset_label}
+					helperText={helperText}
 				/>
 			);
 		case "json":
@@ -728,19 +754,16 @@ export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
 };
 
 /** See ReasoningEffortConfigFields for reasoning effort fields. */
-export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
-	provider,
-	form,
-	fieldErrors,
-	disabled,
-}) => {
+export const GeneralModelConfigFields: React.FC<
+	ModelConfigFieldsProps & { savedModel: TypesGen.ChatModel | undefined }
+> = ({ provider, form, fieldErrors, disabled, savedModel }) => {
 	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
 	const reasoningOff =
 		getIn(form.values, "config.capabilities.reasoning") === "false";
 	const fields = getVisibleGeneralFields(provider).filter(
 		({ json_name }) =>
 			!isReasoningEffortField(json_name) &&
-			!(reasoningOff && json_name === "capabilities.reasoning_efforts"),
+			!(reasoningOff && json_name === acceptedEffortsField),
 	);
 
 	return (
@@ -774,6 +797,13 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 							field={field}
 							fieldKey={fieldKey}
 							errorKey={camelName}
+							helperText={
+								savedModel && field.json_name === acceptedEffortsField
+									? selectableEffortsHelperText(
+											savedModel.reasoning_efforts ?? [],
+										)
+									: undefined
+							}
 						/>
 					</div>
 				);
