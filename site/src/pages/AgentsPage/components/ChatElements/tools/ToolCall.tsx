@@ -55,16 +55,20 @@ const ToolPolicyContext = createContext<{ hookRewritten: boolean }>({
 	hookRewritten: false,
 });
 
+const OneLineContext = createContext(false);
+
 // Some renderer branches render no `ToolCall.Header`, so emitting the
 // badge here rather than in the header keeps attribution on those cards.
+// A one-line row has no room for it and marks the call with an icon.
 const PolicyProvider: React.FC<{
 	hookRewritten: boolean;
 	children: React.ReactNode;
 }> = ({ hookRewritten, children }) => {
 	const badgeId = useId();
+	const oneLine = useContext(OneLineContext);
 	return (
 		<ToolPolicyContext.Provider value={{ hookRewritten }}>
-			{hookRewritten ? (
+			{hookRewritten && !oneLine ? (
 				<div role="group" aria-labelledby={badgeId}>
 					<span
 						id={badgeId}
@@ -517,8 +521,6 @@ const FullRow: React.FC<ToolCallRowLayoutProps> = ({
 	</Root>
 );
 
-const OneLineContext = createContext(false);
-
 /**
  * Renders the {@link ToolCall.Row}s inside as one line each: the line and its
  * badges, without the toggle, actions, body, or detail.
@@ -526,6 +528,19 @@ const OneLineContext = createContext(false);
 const OneLine: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 	<OneLineContext.Provider value>{children}</OneLineContext.Provider>
 );
+
+// Rendered inside the header so that a policy provided by `wrapHeader`, as
+// a read group's, reaches it.
+const PolicyIcon: React.FC = () => {
+	const { hookRewritten } = useContext(ToolPolicyContext);
+	return hookRewritten ? (
+		<ShieldIcon
+			role="img"
+			aria-label="Modified by policy"
+			className="size-3 shrink-0"
+		/>
+	) : null;
+};
 
 // The renderer's root className styles the full row, so it does not apply,
 // and the stacked policy badge does not fit one line, so an icon marks it.
@@ -535,31 +550,25 @@ const OneLineRow: React.FC<ToolCallRowLayoutProps> = ({
 	status,
 	isError,
 	errorMessage,
-}) => {
-	const { hookRewritten } = useContext(ToolPolicyContext);
-	return (
-		<Root
-			status={status}
-			isError={isError}
-			errorMessage={errorMessage}
-			hasContent={false}
-		>
+	wrapHeader = keepHeader,
+}) => (
+	<Root
+		status={status}
+		isError={isError}
+		errorMessage={errorMessage}
+		hasContent={false}
+	>
+		{wrapHeader(
 			<HeaderLayout>
 				<HeaderRow className="min-w-0">
 					{line}
-					{hookRewritten && (
-						<ShieldIcon
-							role="img"
-							aria-label="Modified by policy"
-							className="size-3 shrink-0"
-						/>
-					)}
+					<PolicyIcon />
 				</HeaderRow>
 				<HeaderActions className="empty:hidden">{badges}</HeaderActions>
-			</HeaderLayout>
-		</Root>
-	);
-};
+			</HeaderLayout>,
+		)}
+	</Root>
+);
 
 /**
  * A tool call row built from parts, laid out in full, or as one line inside
