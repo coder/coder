@@ -26,6 +26,7 @@ const AddProviderPage: React.FC = () => {
 				</Link>
 				<Alert severity="warning">
 					Coder doesn't support this provider type. Select{" "}
+					{/* sentence-case-expect: "Back to providers" is the button's label. */}
 					<strong>Back to providers</strong>, then choose another one from{" "}
 					<strong>Add provider</strong>.
 				</Alert>
