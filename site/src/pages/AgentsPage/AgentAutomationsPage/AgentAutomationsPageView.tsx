@@ -1,9 +1,12 @@
-import cronstrue from "cronstrue";
+import dayjs, { type Dayjs } from "dayjs";
+import timezone from "dayjs/plugin/timezone";
+import utc from "dayjs/plugin/utc";
 import {
-	CalendarClockIcon,
+	CircleCheckIcon,
 	CircleDotIcon,
+	CircleMinusIcon,
+	CircleXIcon,
 	PlusIcon,
-	RadioIcon,
 	UserIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -14,6 +17,7 @@ import type {
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
+import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
@@ -27,10 +31,7 @@ import type {
 } from "#/components/Filter/FilterCombobox/types";
 import { parseFilterQuery } from "#/components/Filter/filterQuery";
 import { RetryButton } from "#/components/RetryButton/RetryButton";
-import {
-	StatusIndicator,
-	StatusIndicatorDot,
-} from "#/components/StatusIndicator/StatusIndicator";
+import { StatusIndicatorDot } from "#/components/StatusIndicator/StatusIndicator";
 import {
 	Table,
 	TableBody,
@@ -41,41 +42,71 @@ import {
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
-import { formatDate, parseDate } from "#/utils/time";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
+import { autostartDisplay } from "#/utils/schedule";
 import { SectionHeader } from "../components/SectionHeader";
+import { onRemovalWhileFocused } from "../utils/focus";
 import { AutomationActions } from "./AutomationActions";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
 
 const automationOwnerName = (owner: ChatAutomation["owner"]) =>
 	owner.name || owner.username || "Unknown";
 
-const automationStatus = (automation: ChatAutomation) =>
-	automation.enabled ? "enabled" : "disabled";
+const ownerInitials = (name: string) =>
+	name
+		.trim()
+		.split(/\s+/, 2)
+		.map((word) => Array.from(word)[0])
+		.join("");
 
-const triggerLabel = (automation: ChatAutomation) => {
+const scheduleLabel = (automation: ChatAutomation) => {
 	if (automation.kind === "mcp_event") {
 		return "MCP event";
 	}
-	return automation.schedule_cron
-		? cronstrue.toString(automation.schedule_cron, {
-				throwExceptionOnParseError: false,
-			})
-		: "Schedule unavailable";
+	if (!automation.schedule_cron) {
+		return "Schedule unavailable";
+	}
+
+	const schedule = autostartDisplay(automation.schedule_cron).trim();
+	return `${schedule} ${automation.schedule_time_zone || "UTC"}`;
 };
 
-const automationStatuses = {
-	enabled: { label: "Enabled", variant: "success" },
-	disabled: { label: "Disabled", variant: "inactive" },
-} as const;
+const runOutcomes = {
+	accepted: {
+		icon: <CircleCheckIcon className="size-3.5 text-content-success" />,
+		label: "Accepted",
+	},
+	refused: {
+		icon: <CircleXIcon className="size-3.5 text-content-destructive" />,
+		label: "Failed",
+	},
+	skipped: {
+		icon: <CircleMinusIcon className="size-3.5 text-content-warning" />,
+		label: "Skipped",
+	},
+};
 
-const statusOptions: readonly FilterOption[] = Object.entries(
-	automationStatuses,
-).map(([value, { label, variant }]) => ({
-	label,
-	value,
-	startIcon: <StatusIndicatorDot variant={variant} size="md" />,
-}));
+const statusOptions: readonly FilterOption[] = [
+	{
+		label: "Enabled",
+		value: "enabled",
+		startIcon: <StatusIndicatorDot variant="success" />,
+	},
+	{
+		label: "Disabled",
+		value: "disabled",
+		startIcon: <StatusIndicatorDot variant="inactive" />,
+	},
+];
 
 type AgentAutomationsPageViewProps = {
+	now: number;
 	automations: readonly ChatAutomation[];
 	organizations: readonly Organization[];
 	permissions: AuthorizationResponse | undefined;
@@ -98,6 +129,7 @@ type AgentAutomationsPageViewProps = {
 export const AgentAutomationsPageView: React.FC<
 	AgentAutomationsPageViewProps
 > = ({
+	now,
 	automations,
 	organizations,
 	permissions,
@@ -123,7 +155,11 @@ export const AgentAutomationsPageView: React.FC<
 				label: ownerName,
 				value: owner.username,
 				startIcon: (
-					<Avatar size="sm" fallback={ownerName} src={owner.avatar_url} />
+					<Avatar
+						size="sm"
+						fallback={ownerInitials(ownerName)}
+						src={owner.avatar_url}
+					/>
 				),
 			};
 		},
@@ -135,9 +171,7 @@ export const AgentAutomationsPageView: React.FC<
 			label: "Owner",
 			singleSelect: true,
 			icon: <UserIcon />,
-			getOptions: async (query) => [
-				...filterOptionsByText(ownerOptions, query),
-			],
+			getOptions: async (query) => filterOptionsByText(ownerOptions, query),
 		},
 		{
 			key: "status",
@@ -147,9 +181,7 @@ export const AgentAutomationsPageView: React.FC<
 			icon: <CircleDotIcon />,
 			inlineOptions: true,
 			inlineOptionsIcons: true,
-			getOptions: async (query) => [
-				...filterOptionsByText(statusOptions, query),
-			],
+			getOptions: async (query) => filterOptionsByText(statusOptions, query),
 		},
 	];
 	const filterValues = parseFilterQuery(filterQuery);
@@ -157,19 +189,23 @@ export const AgentAutomationsPageView: React.FC<
 		"owner",
 		"status",
 	]).toLocaleLowerCase("en-US");
-	const filteredAutomations = automations.filter((automation) => {
+	const rows = automations.map((automation) => ({
+		automation,
+		schedule: scheduleLabel(automation),
+	}));
+	const filteredRows = rows.filter(({ automation, schedule }) => {
 		const matchesSearch = [
 			automation.name,
 			automation.prompt,
 			automationOwnerName(automation.owner),
-			`${triggerLabel(automation)} ${automation.schedule_time_zone ?? ""}`,
+			schedule,
 			automation.event?.event_name ?? "",
 		].some((value) =>
 			value.toLocaleLowerCase("en-US").includes(normalizedQuery),
 		);
 		const matchesStatus =
 			filterValues.status === undefined ||
-			automationStatus(automation) === filterValues.status;
+			(automation.enabled ? "enabled" : "disabled") === filterValues.status;
 		const matchesOwner =
 			filterValues.owner === undefined ||
 			automation.owner.username === filterValues.owner;
@@ -216,20 +252,18 @@ export const AgentAutomationsPageView: React.FC<
 					>
 						<TableHeader>
 							<TableRow>
-								<TableHead>Status</TableHead>
 								<TableHead>Name</TableHead>
 								<TableHead>Owner</TableHead>
-								{organizations.length > 1 && (
-									<TableHead>Organization</TableHead>
-								)}
-								<TableHead>Trigger</TableHead>
+								<TableHead>Schedule</TableHead>
+								<TableHead>Last run</TableHead>
+								<TableHead>Enabled</TableHead>
 								<TableHead>
 									<span className="sr-only">Actions</span>
 								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody size="lg">
-							{filteredAutomations.length === 0 && !isLoading && (
+							{filteredRows.length === 0 && !isLoading && (
 								<TableEmpty
 									{...(filterQuery.trim() !== ""
 										? {
@@ -242,14 +276,15 @@ export const AgentAutomationsPageView: React.FC<
 											})}
 								/>
 							)}
-							{filteredAutomations.map((automation) => (
+							{filteredRows.map(({ automation, schedule }) => (
 								<AutomationRow
 									key={automation.id}
 									automation={automation}
+									schedule={schedule}
 									organization={organizations.find(
 										(org) => org.id === automation.organization_id,
 									)}
-									showOrganization={organizations.length > 1}
+									now={now}
 									permissions={permissions}
 									isCheckingPermissions={isCheckingPermissions}
 									onMenuTrigger={onMenuTrigger}
@@ -324,6 +359,7 @@ const AutomationErrors: React.FC<AutomationErrorsProps> = ({
 
 type AutomationRowProps = Pick<
 	AgentAutomationsPageViewProps,
+	| "now"
 	| "permissions"
 	| "isCheckingPermissions"
 	| "onMenuTrigger"
@@ -331,150 +367,185 @@ type AutomationRowProps = Pick<
 	| "onFocusLost"
 > & {
 	automation: ChatAutomation;
+	schedule: string;
 	organization: Organization | undefined;
-	showOrganization: boolean;
 };
 
 const AutomationRow: React.FC<AutomationRowProps> = ({
 	automation,
+	schedule,
 	organization,
-	showOrganization,
+	now,
 	permissions,
 	isCheckingPermissions,
 	onMenuTrigger,
 	onDeleteAutomation,
 	onFocusLost,
 }) => {
-	const status = automationStatuses[automationStatus(automation)];
 	const ownerName = automationOwnerName(automation.owner);
+	const organizationName =
+		organization?.display_name || organization?.name || "Unknown";
+	const lastRun = automation.last_run;
+	const timeProps = { timeZone: automation.schedule_time_zone || "UTC", now };
 
 	return (
-		<TableRow>
-			<TableCell className="w-0">
-				<StatusIndicator
-					variant={status.variant}
-					className="text-content-primary"
-				>
-					<StatusIndicatorDot />
-					{status.label}
-				</StatusIndicator>
-			</TableCell>
+		<TableRow ref={onRemovalWhileFocused(onFocusLost)}>
 			<TableCell className="w-full min-w-48 max-w-0">
-				<div className="truncate text-content-primary" title={automation.name}>
+				<div
+					className="truncate text-sm font-semibold text-content-primary"
+					title={automation.name}
+				>
 					{automation.name}
 				</div>
 				<p className="m-0 truncate" title={automation.prompt}>
 					{automation.prompt}
 				</p>
-				<AutomationLastRun lastRun={automation.last_run} />
 			</TableCell>
-			<TableCell className="w-40 max-w-40">
-				<div className="flex items-center gap-2">
-					<Avatar
-						size="sm"
-						fallback={ownerName}
-						src={automation.owner.avatar_url}
-					/>
-					<span className="truncate text-content-primary">{ownerName}</span>
-				</div>
-			</TableCell>
-			{showOrganization && (
-				<TableCell className="max-w-40 truncate">
-					{organization?.display_name || organization?.name || "Unknown"}
-				</TableCell>
-			)}
-			<TableCell className="min-w-48 max-w-64">
-				<AutomationTrigger automation={automation} />
-			</TableCell>
-			<TableCell className="w-0">
-				<AutomationActions
-					automation={automation}
-					permissions={permissions}
-					isCheckingPermissions={isCheckingPermissions}
-					onMenuTrigger={onMenuTrigger}
-					onDeleteAutomation={onDeleteAutomation}
-					onFocusLost={onFocusLost}
+			<TableCell className="w-44 max-w-44">
+				<AvatarData
+					truncate
+					avatar={
+						<Avatar
+							src={automation.owner.avatar_url}
+							fallback={ownerInitials(ownerName)}
+						/>
+					}
+					title={
+						<span className="font-medium" title={ownerName}>
+							{ownerName}
+						</span>
+					}
+					subtitle={<span title={organizationName}>{organizationName}</span>}
 				/>
 			</TableCell>
+			<TableCell className="min-w-48 max-w-56 wrap-anywhere">
+				<div className="text-sm leading-tight text-content-primary">
+					{schedule}
+				</div>
+				<ScheduleDetail automation={automation} {...timeProps} />
+			</TableCell>
+			<TableCell className="min-w-32 whitespace-nowrap">
+				<div className="text-sm">
+					<RunOutcome lastRun={lastRun} />
+				</div>
+				<AutomationTime
+					{...timeProps}
+					at={lastRun?.at ?? automation.created_at}
+					kind={lastRun ? "last" : "created"}
+				/>
+			</TableCell>
+			<AutomationActions
+				automation={automation}
+				permissions={permissions}
+				isCheckingPermissions={isCheckingPermissions}
+				onMenuTrigger={onMenuTrigger}
+				onDeleteAutomation={onDeleteAutomation}
+				onFocusLost={onFocusLost}
+			/>
 		</TableRow>
 	);
 };
 
-type AutomationTriggerProps = {
-	automation: ChatAutomation;
-};
-
-const AutomationTrigger: React.FC<AutomationTriggerProps> = ({
-	automation,
-}) => (
-	<div className="flex items-start gap-3">
-		{automation.kind === "mcp_event" ? (
-			<RadioIcon className="mt-0.5 size-4 shrink-0" />
-		) : (
-			<CalendarClockIcon className="mt-0.5 size-4 shrink-0" />
-		)}
-		<div className="min-w-0">
-			<div className="text-content-primary">{triggerLabel(automation)}</div>
-			<div className="break-words">
-				{automation.kind === "mcp_event"
-					? automation.event?.event_name || "Event unavailable"
-					: automation.schedule_time_zone || "Unknown time zone"}
-			</div>
-			{automation.kind === "schedule" && (
-				<p className="m-0 mt-2 text-xs">
-					Next run:{" "}
-					{automation.enabled && automation.schedule_next_run_at ? (
-						<AutomationRunTime at={automation.schedule_next_run_at} />
-					) : (
-						"Not scheduled"
-					)}
-				</p>
-			)}
-		</div>
-	</div>
-);
-
-type AutomationLastRunProps = {
+type RunOutcomeProps = {
 	lastRun: ChatAutomation["last_run"];
 };
 
-const AutomationLastRun: React.FC<AutomationLastRunProps> = ({ lastRun }) => (
-	<div className="mt-2 text-xs">
-		<p className="m-0">
-			Last run:{" "}
-			<span className="capitalize text-content-primary">
-				{lastRun?.outcome ?? "Never"}
-			</span>
-		</p>
-		{lastRun && (
-			<>
-				<AutomationRunTime at={lastRun.at} />
-				{lastRun.reason && (
-					<p className="m-0 break-words">
-						{lastRun.reason.replaceAll("_", " ")}
-					</p>
-				)}
-			</>
-		)}
-	</div>
-);
+const RunOutcome: React.FC<RunOutcomeProps> = ({ lastRun }) => {
+	if (!lastRun) {
+		return "No runs yet";
+	}
+	const { icon, label } = runOutcomes[lastRun.outcome];
+	const status = (
+		<span className="flex items-center gap-1.5 text-content-primary">
+			{icon}
+			{label}
+		</span>
+	);
 
-type AutomationRunTimeProps = {
-	at: string;
+	if (!lastRun.reason) {
+		return status;
+	}
+	return (
+		<Tooltip interactive>
+			<TooltipTrigger className="cursor-help">{status}</TooltipTrigger>
+			<TooltipContent>{lastRun.reason.replaceAll("_", " ")}</TooltipContent>
+		</Tooltip>
+	);
 };
 
-const AutomationRunTime: React.FC<AutomationRunTimeProps> = ({ at }) => {
-	const date = parseDate(at);
-	return date ? (
-		<time dateTime={at}>
-			{formatDate(date, {
-				locale: "en-US",
-				timeZone: "UTC",
-				timeZoneName: "short",
-				second: undefined,
-			})}
+type ScheduleDetailProps = {
+	automation: ChatAutomation;
+	timeZone: string;
+	now: number;
+};
+
+const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
+	automation,
+	...timeProps
+}) => {
+	if (automation.kind === "mcp_event") {
+		return automation.event?.event_name || "Event unavailable";
+	}
+
+	if (!automation.enabled) {
+		// Only an enablement change updates updated_at. Runs leave it untouched.
+		return (
+			<AutomationTime {...timeProps} at={automation.updated_at} kind="paused" />
+		);
+	}
+
+	if (!automation.schedule_next_run_at) {
+		return "No upcoming runs";
+	}
+	return (
+		<AutomationTime
+			{...timeProps}
+			at={automation.schedule_next_run_at}
+			kind={automation.last_run ? "next" : "first"}
+		/>
+	);
+};
+
+type AutomationTimeProps = {
+	at: string;
+	timeZone: string;
+	now: number;
+	kind: "created" | "paused" | "last" | "next" | "first";
+};
+
+const AutomationTime: React.FC<AutomationTimeProps> = ({
+	at,
+	timeZone,
+	now,
+	kind,
+}) => {
+	const date = dayjs(at);
+	if (!date.isValid()) {
+		return "Date unavailable";
+	}
+
+	let local: Dayjs;
+	let today: boolean;
+	try {
+		local = date.tz(timeZone);
+		today = local.isSame(dayjs(now).tz(timeZone), "day");
+	} catch (error) {
+		if (error instanceof RangeError) {
+			return "Date unavailable";
+		}
+		throw error;
+	}
+
+	const formats = {
+		created: today ? "[Created today]" : "[Created] MMM D",
+		paused: "[Paused since] MMM D",
+		last: today ? "[Today], HH:mm" : "MMM D, HH:mm",
+		next: "[Next run] MMM D, HH:mm",
+		first: "[First run] MMM D, HH:mm",
+	};
+	return (
+		<time dateTime={at} title={at}>
+			{local.format(formats[kind])}
 		</time>
-	) : (
-		"Time unavailable"
 	);
 };

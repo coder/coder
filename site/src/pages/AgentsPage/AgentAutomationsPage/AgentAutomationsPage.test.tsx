@@ -123,6 +123,9 @@ const renderPage = (
 	return { router, queryClient, checked };
 };
 
+const getEnabledSwitch = (automation: ChatAutomation) =>
+	screen.getByRole("switch", { name: `Enabled for ${automation.name}` });
+
 const openDelete = async (
 	user: ReturnType<typeof userEvent.setup>,
 	automation: ChatAutomation,
@@ -461,7 +464,7 @@ it.each([
 	},
 ])(
 	"$action for $automation.name sends only enabled and refreshes the owner",
-	async ({ automation, action, enabled }) => {
+	async ({ automation, enabled }) => {
 		const user = userEvent.setup();
 		const fetched: string[] = [];
 		const patches: {
@@ -502,12 +505,7 @@ it.each([
 				true,
 			),
 		);
-		await user.click(
-			await screen.findByRole("button", {
-				name: `More actions for ${automation.name}`,
-			}),
-		);
-		await user.click(screen.getByRole("menuitem", { name: action }));
+		await user.click(getEnabledSwitch(automation));
 		await waitFor(() =>
 			expect(patches).toEqual([
 				{
@@ -591,12 +589,7 @@ it("keeps cached state until PATCH succeeds, then uses its response before the r
 				checked.some((checks) => `${MockChatAutomation.id}:update` in checks),
 			).toBe(true),
 		);
-		await user.click(
-			screen.getByRole("button", {
-				name: `More actions for ${MockChatAutomation.name}`,
-			}),
-		);
-		await user.click(screen.getByRole("menuitem", { name: "Disable" }));
+		await user.click(getEnabledSwitch(MockChatAutomation));
 		await waitFor(() => expect(patches).toEqual([{ enabled: false }]));
 		expect(queryClient.getQueryData(key)).toEqual([MockChatAutomation]);
 		finishPatch();
@@ -740,11 +733,11 @@ it("does not run disabled schedules or MCP events and denies unauthorized action
 		await user.click(screen.getByRole("menuitem", { name: /^Run now/ }));
 		await user.keyboard("{Enter}");
 		if (automation === MockChatAutomation) {
-			await user.click(screen.getByRole("menuitem", { name: "Disable" }));
 			await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
 		}
 		await user.keyboard("{Escape}");
 	}
+	await user.click(getEnabledSwitch(MockChatAutomation));
 	expect(writes).toEqual([]);
 });
 
@@ -794,8 +787,7 @@ it("prevents another run or toggle while a run is pending", async () => {
 		await user.click(trigger);
 		await user.click(screen.getByRole("menuitem", { name: "Run now" }));
 		await user.keyboard("{Escape}");
-		await user.click(trigger);
-		await user.click(screen.getByRole("menuitem", { name: "Disable" }));
+		await user.click(getEnabledSwitch(MockChatAutomation));
 		expect(requests).toEqual(["run"]);
 		finishRun();
 		await waitFor(() =>
@@ -820,8 +812,7 @@ it.each([
 		method: "post",
 		status: 500,
 		message: "Run service unavailable",
-		description:
-			"The run may have started. Check the latest run before trying again.",
+		description: "The run may have started. Retrying could run it twice.",
 	},
 	{
 		action: "Disable",
@@ -865,12 +856,16 @@ it.each([
 				checked.some((checks) => `${MockChatAutomation.id}:run` in checks),
 			).toBe(true),
 		);
-		await user.click(
-			await screen.findByRole("button", {
-				name: `More actions for ${MockChatAutomation.name}`,
-			}),
-		);
-		await user.click(screen.getByRole("menuitem", { name: action }));
+		if (action === "Disable") {
+			await user.click(getEnabledSwitch(MockChatAutomation));
+		} else {
+			await user.click(
+				screen.getByRole("button", {
+					name: `More actions for ${MockChatAutomation.name}`,
+				}),
+			);
+			await user.click(screen.getByRole("menuitem", { name: action }));
+		}
 		await waitFor(() => expect(error.mock.calls[0]?.[0]).toBe(message));
 		if (description) {
 			expect(error.mock.calls[0]?.[1]).toEqual({ description });
@@ -928,17 +923,13 @@ it.each([
 			name: /Search and filter automations/,
 		});
 		await user.type(filter, "status:enabled{Enter}");
-		await user.click(
-			screen.getByRole("button", {
-				name: `More actions for ${MockChatAutomation.name}`,
-			}),
-		);
+		getEnabledSwitch(MockChatAutomation).focus();
 		const notifications: Array<() => void> = [];
 		if (deferNotifications) {
 			notifyManager.setScheduler((callback) => notifications.push(callback));
 			onTestFinished(() => notifyManager.setScheduler(defaultScheduler));
 		}
-		await user.click(screen.getByRole("menuitem", { name: "Disable" }));
+		await user.keyboard(" ");
 		if (deferNotifications) {
 			await waitFor(() => {
 				expect(

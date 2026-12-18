@@ -4,7 +4,6 @@ import {
 	MessagesSquareIcon,
 	PencilIcon,
 	PlayIcon,
-	PowerIcon,
 	TrashIcon,
 } from "lucide-react";
 import { useId, useRef } from "react";
@@ -29,8 +28,14 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { Switch } from "#/components/Switch/Switch";
+import { TableCell } from "#/components/Table/Table";
 import { toast } from "#/components/Toaster/toast";
-import { onRemovalWhileFocused } from "../utils/focus";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 
 type AutomationActionsProps = {
 	automation: ChatAutomation;
@@ -109,7 +114,7 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 				{
 					description:
 						!isApiError(error) || error.response.status >= 500
-							? "The run may have started. Check the latest run before trying again."
+							? "The run may have started. Retrying could run it twice."
 							: undefined,
 				},
 			);
@@ -132,6 +137,9 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 			toast.error(getErrorMessage(error, "Failed to update automation."));
 		},
 	});
+	const checked = updateMutation.isPending
+		? updateMutation.variables
+		: automation.enabled;
 	const unavailableReason = getActionDisabledReason(
 		permissions,
 		isCheckingPermissions,
@@ -150,97 +158,113 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 			: undefined);
 
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button
-					ref={(button) => {
-						triggerRef.current = button;
-						return onRemovalWhileFocused(onFocusLost)(button);
-					}}
-					size="icon"
-					variant="subtle"
-					aria-label={`More actions for ${automation.name}`}
-					aria-busy={isPending}
-					onPointerDown={onMenuTrigger}
-					onKeyDown={onMenuTrigger}
-				>
-					<Spinner loading={isPending} size="sm" aria-hidden="true">
-						<EllipsisVerticalIcon aria-hidden="true" />
-					</Spinner>
-				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent
-				align="end"
-				onCloseAutoFocus={(event) => {
-					if (deleteSelectedRef.current) {
-						deleteSelectedRef.current = false;
-						event.preventDefault();
-						// The menu must release focus before the dialog takes it.
-						onDeleteAutomation(automation);
-					} else if (
-						!triggerRef.current?.isConnected &&
-						document.activeElement === document.body
-					) {
-						event.preventDefault();
-						onFocusLost();
-					}
-				}}
-			>
-				<AutomationMenuItem
-					icon={<PlayIcon />}
-					label="Run now"
-					disabledReason={runDisabledReason}
-					onSelect={() => {
-						if (!queryClient.isMutating(mutationFilter)) {
-							runMutation.mutate();
-						}
-					}}
-				/>
-				<AutomationMenuItem
-					icon={<PowerIcon />}
-					label={automation.enabled ? "Disable" : "Enable"}
-					disabledReason={updateDisabledReason}
-					onSelect={() => {
-						if (!queryClient.isMutating(mutationFilter)) {
-							updateMutation.mutate(!automation.enabled);
-						}
-					}}
-				/>
-				{automation.target_mode === "existing_chat" &&
-					automation.target_chat && (
-						<DropdownMenuItem asChild>
-							<Link
-								to={`/agents/${encodeURIComponent(automation.target_chat.id)}`}
-							>
-								<MessagesSquareIcon />
-								View chat
-							</Link>
+		<>
+			<TableCell className="w-0">
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<Switch
+							aria-label={`Enabled for ${automation.name}`}
+							aria-disabled={Boolean(updateDisabledReason)}
+							aria-busy={updateMutation.isPending}
+							checked={checked}
+							// TooltipTrigger otherwise overrides the switch's data-state.
+							data-state={checked ? "checked" : "unchecked"}
+							onCheckedChange={(enabled) => {
+								if (
+									!updateDisabledReason &&
+									!queryClient.isMutating(mutationFilter)
+								) {
+									updateMutation.mutate(enabled);
+								}
+							}}
+						/>
+					</TooltipTrigger>
+					<TooltipContent>
+						{updateDisabledReason ??
+							(automation.enabled ? "Disable automation" : "Enable automation")}
+					</TooltipContent>
+				</Tooltip>
+			</TableCell>
+			<TableCell className="w-0 pl-0">
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button
+							ref={triggerRef}
+							size="icon"
+							variant="subtle"
+							aria-label={`More actions for ${automation.name}`}
+							aria-busy={isPending}
+							onPointerDown={onMenuTrigger}
+							onKeyDown={onMenuTrigger}
+						>
+							<Spinner loading={isPending} size="sm" aria-hidden="true">
+								<EllipsisVerticalIcon aria-hidden="true" />
+							</Spinner>
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent
+						align="end"
+						onCloseAutoFocus={(event) => {
+							if (deleteSelectedRef.current) {
+								deleteSelectedRef.current = false;
+								event.preventDefault();
+								// The menu must release focus before the dialog takes it.
+								onDeleteAutomation(automation);
+							} else if (
+								!triggerRef.current?.isConnected &&
+								document.activeElement === document.body
+							) {
+								event.preventDefault();
+								onFocusLost();
+							}
+						}}
+					>
+						<AutomationMenuItem
+							icon={<PlayIcon />}
+							label="Run now"
+							disabledReason={runDisabledReason}
+							onSelect={() => {
+								if (!queryClient.isMutating(mutationFilter)) {
+									runMutation.mutate();
+								}
+							}}
+						/>
+						{automation.target_mode === "existing_chat" &&
+							automation.target_chat && (
+								<DropdownMenuItem asChild>
+									<Link
+										to={`/agents/${encodeURIComponent(automation.target_chat.id)}`}
+									>
+										<MessagesSquareIcon />
+										View chat
+									</Link>
+								</DropdownMenuItem>
+							)}
+						<DropdownMenuItem disabled>
+							<PencilIcon />
+							Edit
 						</DropdownMenuItem>
-					)}
-				<AutomationMenuItem
-					icon={<PencilIcon />}
-					label="Edit"
-					disabledReason="Editing automation details is not available."
-				/>
-				<DropdownMenuSeparator />
-				<AutomationMenuItem
-					className="text-content-destructive focus:text-content-destructive"
-					icon={<TrashIcon />}
-					label="Delete…"
-					disabledReason={
-						unavailableReason ||
-						(!permissions?.[`${automation.id}:delete`]
-							? "You do not have permission to delete this automation."
-							: undefined)
-					}
-					onSelect={() => {
-						if (!queryClient.isMutating(mutationFilter)) {
-							deleteSelectedRef.current = true;
-						}
-					}}
-				/>
-			</DropdownMenuContent>
-		</DropdownMenu>
+						<DropdownMenuSeparator />
+						<AutomationMenuItem
+							className="text-content-destructive focus:text-content-destructive"
+							icon={<TrashIcon />}
+							label="Delete…"
+							disabledReason={
+								unavailableReason ||
+								(!permissions?.[`${automation.id}:delete`]
+									? "You do not have permission to delete this automation."
+									: undefined)
+							}
+							onSelect={() => {
+								if (!queryClient.isMutating(mutationFilter)) {
+									deleteSelectedRef.current = true;
+								}
+							}}
+						/>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			</TableCell>
+		</>
 	);
 };
 
@@ -249,7 +273,7 @@ type AutomationMenuItemProps = {
 	icon: React.ReactNode;
 	label: string;
 	disabledReason: string | undefined;
-	onSelect?: () => void;
+	onSelect: () => void;
 };
 
 const AutomationMenuItem: React.FC<AutomationMenuItemProps> = ({
@@ -274,7 +298,7 @@ const AutomationMenuItem: React.FC<AutomationMenuItemProps> = ({
 					event.preventDefault();
 					return;
 				}
-				onSelect?.();
+				onSelect();
 			}}
 		>
 			{icon}

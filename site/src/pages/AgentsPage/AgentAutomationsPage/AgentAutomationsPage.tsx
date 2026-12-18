@@ -11,6 +11,7 @@ import type { ChatAutomation } from "#/api/typesGenerated";
 import { DeleteDialog } from "#/components/Dialog/DeleteDialog/DeleteDialog";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { toast } from "#/components/Toaster/toast";
+import { useTime } from "#/hooks/useTime";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { AgentPageHeader } from "../components/AgentPageHeader";
 import { useDialogFocusReturn } from "../components/useDialogFocusReturn";
@@ -19,6 +20,7 @@ import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 const AgentAutomationsPage: React.FC = () => {
 	const { organizations, experiments } = useDashboard();
 	const enabled = experiments.includes("chat-automations");
+	const now = useTime(() => Date.now(), { interval: 60_000 });
 	const automationQueries = useQueries({
 		queries: organizations.map((organization) => ({
 			...chatAutomations(organization.id),
@@ -79,9 +81,10 @@ const AgentAutomationsPage: React.FC = () => {
 					ref={focusFallbackRef}
 					tabIndex={-1}
 					aria-label="Automations"
-					className="mx-auto w-full max-w-3xl"
+					className="mx-auto w-full max-w-4xl"
 				>
 					<AgentAutomationsPageView
+						now={now}
 						automations={automations}
 						organizations={organizations}
 						permissions={
