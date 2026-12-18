@@ -1066,6 +1066,7 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 	}, nil
 }
 
+// validateScriptLengths rejects plan graphs with scripts too large to fit.
 func validateScriptLengths(source proto.GraphSource, resources []*proto.Resource) error {
 	if source != proto.GraphSource_SOURCE_PLAN {
 		return nil
@@ -1073,13 +1074,14 @@ func validateScriptLengths(source proto.GraphSource, resources []*proto.Resource
 	for _, resource := range resources {
 		for _, agent := range resource.Agents {
 			for _, script := range agent.Scripts {
-				if err := validateScriptLength(agent.Name, agent.OperatingSystem, script); err != nil {
+				if err := validateScriptLength(agent.Name, agent.OperatingSystem, agent.Architecture, script); err != nil {
 					return err
 				}
 			}
 			for _, dc := range agent.Devcontainers {
 				for _, script := range dc.Scripts {
-					if err := validateScriptLength(dc.Name, "linux", script); err != nil {
+					// Devcontainers use Linux on the agent architecture.
+					if err := validateScriptLength(dc.Name, "linux", agent.Architecture, script); err != nil {
 						return err
 					}
 				}
@@ -1089,28 +1091,34 @@ func validateScriptLengths(source proto.GraphSource, resources []*proto.Resource
 	return nil
 }
 
-// validateScriptLength rejects scripts the agent cannot start on the given
-// operating system. The agent passes each script to the shell as a single
-// argument (`$SHELL -c <script>`), so the operating system's arg limits apply:
-//
-//   - Linux limits a single argument to 131,072 bytes null terminated
-//   - Windows limits the whole command line to 32,767 UTF-16 characters
-//   - macOS limits arguments and environment together to 1 MiB
-//
-// scripts that cannot fit into the value of the OS environment variable are rejected.
-func validateScriptLength(agentName, operatingSystem string, script *proto.Script) error {
-	var (
-		length    int
-		maxLength int
-		unit      string
-	)
+// Script size limits exclude the terminating null.
+const (
+	// Linux caps a single argument at MAX_ARG_STRLEN (32 pages).
+	linuxMaxArgPages = 32
+	// x86 Linux always uses 4 KiB pages.
+	linux4KiBPageMaxScriptBytes = linuxMaxArgPages*4<<10 - 1
+	// Largest supported page size is 64 KiB (arm64 kernels, including armv7 agents).
+	linux64KiBPageMaxScriptBytes = linuxMaxArgPages*64<<10 - 1
+	// Upper bound: macOS caps arguments and environment together at 1 MiB.
+	darwinMaxScriptBytes = 1<<20 - 1
+	// Upper bound: Windows caps the whole command line at 32,767 UTF-16 characters.
+	windowsMaxScriptChars = 1<<15 - 2
+)
+
+func validateScriptLength(agentName, operatingSystem, architecture string, script *proto.Script) error {
+	length, unit := len(script.Script), "bytes"
+	var maxLength int
 	switch operatingSystem {
 	case "linux":
-		length, maxLength, unit = len(script.Script), 1<<17-1, "bytes"
+		maxLength = linux64KiBPageMaxScriptBytes
+		if architecture == "amd64" {
+			maxLength = linux4KiBPageMaxScriptBytes
+		}
 	case "darwin":
-		length, maxLength, unit = len(script.Script), 1<<20-1, "bytes"
+		maxLength = darwinMaxScriptBytes
 	case "windows":
-		length, maxLength, unit = len(utf16.Encode([]rune(script.Script))), 1<<15-2, "characters"
+		length, unit = len(utf16.Encode([]rune(script.Script))), "characters"
+		maxLength = windowsMaxScriptChars
 	default:
 		return nil
 	}
@@ -1122,8 +1130,8 @@ func validateScriptLength(agentName, operatingSystem string, script *proto.Scrip
 		name = script.ResourceAddress
 	}
 	return xerrors.Errorf(
-		"script %q for agent %q is %d %s, which exceeds the %d %s the agent can run on %s",
-		name, agentName, length, unit, maxLength, unit, operatingSystem,
+		"script %q for agent %q is %d %s, which exceeds the %d %s the agent can run on %s/%s",
+		name, agentName, length, unit, maxLength, unit, operatingSystem, architecture,
 	)
 }
 
