@@ -149,47 +149,96 @@ func (w *JetbrainsChannelWatcher) Accept() (gossh.Channel, <-chan *gossh.Request
 }
 
 // ChannelTracker is a wrapper around gossh.Channel that tracks the number of
-// bytes transferred and calls done() with the byte counts when when the
-// connection is closed.
+// bytes transferred and calls done() once with the byte counts after the
+// channel is closed.
+//
+// A Read or Write can still be in flight when Close is called, for example a
+// Write whose bytes are already on the wire but not yet counted. done() runs
+// when Close has been called and no Read or Write is in flight, so the
+// reported counts include those calls. Close does not wait for them: an SSH
+// channel's Read and Write only return once the peer closes the channel or
+// the connection closes, so waiting could block the caller indefinitely.
 type ChannelTracker struct {
 	gossh.Channel
-	// once ensures close only decrements the counter once.
-	// Because close can be called multiple times.
-	once    sync.Once
 	done    func(int64, int64)
 	rxBytes atomic.Int64
 	txBytes atomic.Int64
+
+	mu       sync.Mutex
+	inFlight int
+	closed   bool
+	reported bool
 }
 
 func (c *ChannelTracker) Close() error {
-	c.once.Do(func() {
-		c.done(c.rxBytes.Load(), c.txBytes.Load())
-	})
-	return c.Channel.Close()
+	err := c.Channel.Close()
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	c.reportIfDone()
+	return err
 }
 
 func (c *ChannelTracker) Read(p []byte) (int, error) {
-	n, err := c.Channel.Read(p)
-	if n > 0 {
-		c.rxBytes.Add(int64(n))
-	}
-	return n, err
+	return c.track(c.Channel.Read, p, &c.rxBytes)
 }
 
 func (c *ChannelTracker) Write(p []byte) (int, error) {
-	n, err := c.Channel.Write(p)
-	if n > 0 {
-		c.txBytes.Add(int64(n))
-	}
-	return n, err
+	return c.track(c.Channel.Write, p, &c.txBytes)
 }
 
 func (c *ChannelTracker) Stderr() io.ReadWriter {
-	return &readWriterTracker{
+	return &channelTrackerStream{
 		ReadWriter: c.Channel.Stderr(),
-		rxBytes:    &c.rxBytes,
-		txBytes:    &c.txBytes,
+		tracker:    c,
 	}
+}
+
+// track runs fn as an in-flight call and adds the bytes it transferred to
+// counter before the call stops counting as in flight.
+func (c *ChannelTracker) track(fn func([]byte) (int, error), p []byte, counter *atomic.Int64) (int, error) {
+	c.mu.Lock()
+	c.inFlight++
+	c.mu.Unlock()
+
+	n, err := fn(p)
+	if n > 0 {
+		counter.Add(int64(n))
+	}
+
+	c.mu.Lock()
+	c.inFlight--
+	c.mu.Unlock()
+	c.reportIfDone()
+	return n, err
+}
+
+// reportIfDone calls done() once the channel is closed and no Read or Write
+// is in flight. It calls done() at most once.
+func (c *ChannelTracker) reportIfDone() {
+	c.mu.Lock()
+	if !c.closed || c.inFlight > 0 || c.reported {
+		c.mu.Unlock()
+		return
+	}
+	c.reported = true
+	c.mu.Unlock()
+	c.done(c.rxBytes.Load(), c.txBytes.Load())
+}
+
+// channelTrackerStream counts the bytes of a channel's extended stream, such
+// as stderr, toward its ChannelTracker.
+type channelTrackerStream struct {
+	io.ReadWriter
+	tracker *ChannelTracker
+}
+
+func (s *channelTrackerStream) Read(p []byte) (int, error) {
+	return s.tracker.track(s.ReadWriter.Read, p, &s.tracker.rxBytes)
+}
+
+func (s *channelTrackerStream) Write(p []byte) (int, error) {
+	return s.tracker.track(s.ReadWriter.Write, p, &s.tracker.txBytes)
 }
 
 func isJetbrainsProcess(cmdline string) bool {
