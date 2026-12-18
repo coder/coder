@@ -1342,8 +1342,9 @@ jobs:
         if: env.PIXEL_ENABLED != 'true'
 
       # Depot shares caches across branches. Main never restores a PR-writable cache.
-      - name: Restore Pixel shadow candidates
+      - name: Restore Pixel snapshots
         if: github.event_name == 'pull_request' && env.PIXEL_ENABLED == 'true' && env.PIXEL_CACHE_MODE == 'shadow'
+        id: pixel-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
@@ -1356,6 +1357,8 @@ jobs:
         name: Snapshot
         if: env.PIXEL_ENABLED == 'true'
         env:
+          # A fallback cache can inform shadow comparisons, but not skip captures.
+          PIXEL_CACHE_MODE: ${{ steps.pixel-cache.outputs.cache-hit == 'true' && 'reuse' || env.PIXEL_CACHE_MODE }}
           PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
           PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
@@ -1363,7 +1366,7 @@ jobs:
           # base commit. Every push to main snapshots, so that build exists.
           PIXEL_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha }}
 
-      - name: Save Pixel shadow candidates
+      - name: Save Pixel snapshots
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.PIXEL_CACHE_MODE == 'shadow'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
