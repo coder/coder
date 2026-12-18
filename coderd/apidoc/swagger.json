@@ -19602,7 +19602,7 @@
 					"type": "string"
 				},
 				"org_price": {
-					"description": "OrgPrice is the organization's price. When every price is nil, the\nsite-wide price applies.",
+					"description": "OrgPrice is the organization's latest recorded price. Read PriceSource\nto tell whether it applies.",
 					"allOf": [
 						{
 							"$ref": "#/definitions/codersdk.AIModelTokenPrices"
@@ -19630,7 +19630,7 @@
 					"$ref": "#/definitions/codersdk.AIModelProvider"
 				},
 				"site_wide_price": {
-					"description": "SiteWidePrice is the site-wide price for the provider's type, preferring\na custom price over the price book. It applies when the organization sets\nno price, and it is nil when there is none.",
+					"description": "SiteWidePrice is the site-wide price for the provider's type, preferring\na custom price over the price book. It is nil when there is none. Read\nPriceSource to tell whether it applies.",
 					"allOf": [
 						{
 							"$ref": "#/definitions/codersdk.AIModelTokenPrices"

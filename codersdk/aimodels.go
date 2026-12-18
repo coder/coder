@@ -26,8 +26,8 @@ type AIModel struct {
 	// after the price is cleared, so read PriceSource to tell whether the
 	// organization price applies.
 	OrgPriceID *uuid.UUID `json:"org_price_id" format:"uuid"`
-	// OrgPrice is the organization's price. When every price is nil, the
-	// site-wide price applies.
+	// OrgPrice is the organization's latest recorded price. Read PriceSource
+	// to tell whether it applies.
 	OrgPrice AIModelTokenPrices `json:"org_price"`
 	// PriceSource is where the price in effect for the model comes from. It
 	// is none when the provider is deleted, whatever prices are recorded. A
@@ -35,8 +35,8 @@ type AIModel struct {
 	// site-wide price, or none.
 	PriceSource AIModelEffectivePriceSource `json:"price_source"`
 	// SiteWidePrice is the site-wide price for the provider's type, preferring
-	// a custom price over the price book. It applies when the organization sets
-	// no price, and it is nil when there is none.
+	// a custom price over the price book. It is nil when there is none. Read
+	// PriceSource to tell whether it applies.
 	SiteWidePrice *AIModelTokenPrices `json:"site_wide_price"`
 	// CoderAgentsConfigurations lists the Coder Agents configurations that
 	// serve the model, limited to those the caller can read.

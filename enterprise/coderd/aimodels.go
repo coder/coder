@@ -49,9 +49,8 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 
 	query := r.URL.Query()
 	parser := httpapi.NewQueryParamParser()
-	parseErrors := len(parser.Errors)
 	providerID := parser.UUID(query, uuid.Nil, "provider_id")
-	providerIDMalformed := len(parser.Errors) > parseErrors
+	providerIDMalformed := len(parser.Errors) > 0
 	model := strings.TrimSpace(parser.String(query, "", "model"))
 	parser.ErrorExcessParams(query)
 	if (query.Get("provider_id") == "") != (model == "") {
@@ -228,7 +227,12 @@ func convertAIModel(row database.GetAIModelsRow, configs []database.ChatModelCon
 			CacheReadPrice:  price(row.SiteWideCacheReadPrice),
 			CacheWritePrice: price(row.SiteWideCacheWritePrice),
 		}
-		model.PriceSource = codersdk.AIModelEffectivePriceSource(row.SiteWideSource)
+		switch row.SiteWideSource {
+		case string(database.AIModelPriceSourceCustom):
+			model.PriceSource = codersdk.AIModelEffectivePriceSourceCustom
+		case string(database.AIModelPriceSourceDefault):
+			model.PriceSource = codersdk.AIModelEffectivePriceSourceDefault
+		}
 	}
 	// An organization price applies when the model is active and the price
 	// sets any price, matching GetAIModelPriceForProvider. A row with every

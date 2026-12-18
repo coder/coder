@@ -293,8 +293,8 @@ func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
 	}
 }
 
-// TestListOrganizationAIModelsCoderAgentsAccess checks that a model lists only
-// the Coder Agents configurations the caller can read.
+// TestListOrganizationAIModelsCoderAgentsAccess checks that the list and get
+// by ID both return only the Coder Agents configurations the caller can read.
 func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
 	t.Parallel()
 	s := setupAIModelsTest(t)
@@ -325,18 +325,30 @@ func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
 	sharedConfig := dbgen.ChatModelConfig(t, s.db, shared)
 	require.Equal(t, hidden.AIModelID, sharedConfig.AIModelID)
 
-	configIDs := func(client *codersdk.ExperimentalClient) []uuid.UUID {
-		t.Helper()
-		found, err := client.AIModel(ctx, s.orgID, hidden.AIModelID.UUID)
-		require.NoError(t, err)
-		ids := make([]uuid.UUID, 0, len(found.CoderAgentsConfigurations))
-		for _, config := range found.CoderAgentsConfigurations {
+	ids := func(configs []codersdk.ChatModel) []uuid.UUID {
+		ids := make([]uuid.UUID, 0, len(configs))
+		for _, config := range configs {
 			ids = append(ids, config.ID)
 		}
 		return ids
 	}
-	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, configIDs(s.owner))
-	require.Equal(t, []uuid.UUID{sharedConfig.ID}, configIDs(codersdk.NewExperimentalClient(readerClient)))
+	// configIDs returns the configurations from get by ID and from the list,
+	// which read them through different queries.
+	configIDs := func(client *codersdk.ExperimentalClient) (byID, listed []uuid.UUID) {
+		t.Helper()
+		found, err := client.AIModel(ctx, s.orgID, hidden.AIModelID.UUID)
+		require.NoError(t, err)
+		models, err := client.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: "claude-shared"})
+		require.NoError(t, err)
+		require.Len(t, models, 1)
+		return ids(found.CoderAgentsConfigurations), ids(models[0].CoderAgentsConfigurations)
+	}
+	byID, listed := configIDs(s.owner)
+	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, byID)
+	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, listed)
+	byID, listed = configIDs(codersdk.NewExperimentalClient(readerClient))
+	require.Equal(t, []uuid.UUID{sharedConfig.ID}, byID)
+	require.Equal(t, []uuid.UUID{sharedConfig.ID}, listed)
 }
 
 func TestListOrganizationAIModelsRequiresLicense(t *testing.T) {
