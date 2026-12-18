@@ -1,4 +1,4 @@
-package coderd
+package idpsync_test
 
 import (
 	"testing"
@@ -6,10 +6,29 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/codersdk"
 )
 
-func TestApplyIDPSyncMappingDiff(t *testing.T) {
+func TestMappingDiff(t *testing.T) {
+	t.Parallel()
+
+	before := map[string][]string{
+		"management": {"organization-admin", "organization-member"},
+		"support":    {"organization-admin"},
+	}
+	after := map[string][]string{
+		"management":  {"organization-member"},
+		"engineering": {"organization-admin"},
+	}
+
+	// Moving a role requires both permissions, but each is checked only once.
+	added, removed := idpsync.MappingDiff(before, after)
+	require.Equal(t, []string{"organization-admin"}, added)
+	require.Equal(t, []string{"organization-admin"}, removed)
+}
+
+func TestApplyMappingDiff(t *testing.T) {
 	t.Parallel()
 
 	t.Run("with UUIDs", func(t *testing.T) {
@@ -22,7 +41,7 @@ func TestApplyIDPSyncMappingDiff(t *testing.T) {
 			uuid.MustParse("03000000-92f6-4bfd-bba6-0f54667b131c"),
 		}
 
-		mapping := applyIDPSyncMappingDiff(map[string][]uuid.UUID{},
+		mapping := idpsync.ApplyMappingDiff(map[string][]uuid.UUID{},
 			[]codersdk.IDPSyncMapping[uuid.UUID]{
 				{Given: "wibble", Gets: id[0]},
 				{Given: "wibble", Gets: id[1]},
@@ -46,7 +65,7 @@ func TestApplyIDPSyncMappingDiff(t *testing.T) {
 
 		require.Equal(t, expected, mapping)
 
-		mapping = applyIDPSyncMappingDiff(mapping,
+		mapping = idpsync.ApplyMappingDiff(mapping,
 			[]codersdk.IDPSyncMapping[uuid.UUID]{
 				{Given: "wibble", Gets: id[2]},
 				{Given: "wobble", Gets: id[3]},
@@ -70,7 +89,7 @@ func TestApplyIDPSyncMappingDiff(t *testing.T) {
 	t.Run("with strings", func(t *testing.T) {
 		t.Parallel()
 
-		mapping := applyIDPSyncMappingDiff(map[string][]string{},
+		mapping := idpsync.ApplyMappingDiff(map[string][]string{},
 			[]codersdk.IDPSyncMapping[string]{
 				{Given: "wibble", Gets: "group-00"},
 				{Given: "wibble", Gets: "group-01"},
@@ -94,7 +113,7 @@ func TestApplyIDPSyncMappingDiff(t *testing.T) {
 
 		require.Equal(t, expected, mapping)
 
-		mapping = applyIDPSyncMappingDiff(mapping,
+		mapping = idpsync.ApplyMappingDiff(mapping,
 			[]codersdk.IDPSyncMapping[string]{
 				{Given: "wibble", Gets: "group-02"},
 				{Given: "wobble", Gets: "group-03"},
