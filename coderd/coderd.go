@@ -718,6 +718,7 @@ func New(options *Options) *API {
 	api := &API{
 		ctx:           ctx,
 		cancel:        cancel,
+		draining:      make(chan struct{}),
 		DeploymentID:  depID,
 		ID:            uuid.New(),
 		Options:       options,
@@ -1263,7 +1264,7 @@ func New(options *Options) *API {
 	// we do not override subdomain app routes.
 	r.Get("/latency-check", tracing.StatusWriterMiddleware(prometheusMW(LatencyCheck())).ServeHTTP)
 
-	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("OK")) })
+	r.Get("/healthz", api.healthz)
 
 	// Attach workspace apps routes.
 	r.Group(func(r chi.Router) {
@@ -2395,7 +2396,15 @@ type API struct {
 
 	WebsocketWaitMutex sync.Mutex
 	WebsocketWaitGroup sync.WaitGroup
-	derpCloseFunc      func()
+
+	// draining is closed by BeginDrain. drainPeriod and drainStart are written
+	// before that.
+	draining    chan struct{}
+	drainOnce   sync.Once
+	drainPeriod time.Duration
+	drainStart  time.Time
+
+	derpCloseFunc func()
 
 	metricsCache          *metricscache.Cache
 	updateChecker         *updatecheck.Checker

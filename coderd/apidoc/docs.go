@@ -28454,6 +28454,9 @@ const docTemplate = `{
                 "setup_token": {
                     "type": "string"
                 },
+                "shutdown_drain_period": {
+                    "type": "integer"
+                },
                 "ssh_keygen_algorithm": {
                     "type": "string"
                 },
