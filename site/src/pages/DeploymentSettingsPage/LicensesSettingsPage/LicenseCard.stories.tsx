@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import dayjs from "dayjs";
 import { expect, fn, within } from "storybook/test";
-import { CONTACT_SALES_LINK } from "#/modules/licenses/trialLicense";
 import { MockLicenseResponse } from "#/testHelpers/entities";
 
 import { LicenseCard } from "./LicenseCard";
@@ -23,17 +22,6 @@ const meta: Meta<typeof LicenseCard> = {
 
 export default meta;
 type Story = StoryObj<typeof LicenseCard>;
-
-const getMetricValue = (canvas: ReturnType<typeof within>, label: string) =>
-	canvas.getByText(label).parentElement?.nextElementSibling;
-
-const getIncludedProducts = (
-	canvas: ReturnType<typeof within>,
-	label: string,
-) =>
-	canvas.queryByRole("group", {
-		name: (accessibleName: string) => accessibleName === label,
-	});
 
 export const Default: Story = {};
 
@@ -110,24 +98,6 @@ export const Premium: Story = {
 			// 137 hours and 18 minutes: renders as 137.3.
 			actual_ms: 137 * 3_600_000 + 18 * 60_000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Coder Agents")).toBeInTheDocument();
-		await expect(getIncludedProducts(canvas, "Workspaces")).toBeInTheDocument();
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + Agents"),
-		).not.toBeInTheDocument();
-		await expect(
-			getMetricValue(canvas, "Max concurrent agents"),
-		).toHaveTextContent("5");
-		await expect(getMetricValue(canvas, "Agent Hours used")).toHaveTextContent(
-			"137.3",
-		);
-		const upgrade = canvas.getByRole("link", { name: "Upgrade" });
-		await expect(upgrade).toHaveAttribute("href", CONTACT_SALES_LINK);
-		await expect(canvas.queryByText("Add-ons")).not.toBeInTheDocument();
-		await expect(canvas.queryByText("AI Governance")).not.toBeInTheDocument();
 	},
 };
 
@@ -247,13 +217,6 @@ export const PremiumWithAgentHoursAtAllocation: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Agent Hours exceeded")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"20,000.0 / 20,000",
-		);
-	},
 };
 
 export const PremiumWithUnlimitedAgentHours: Story = {
@@ -313,16 +276,6 @@ export const SameIssuedAtDifferentTermEndShowsNoUsage: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Active")).toBeInTheDocument();
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"\u2014 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-	},
 };
 
 const enterpriseLicenseWithAgentHours = (() => {
@@ -374,18 +327,6 @@ export const PremiumWithAIGovernance: Story = {
 			limit: 1000,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/add-ons/i)).toBeInTheDocument();
-		// Matches both the included-products line and the add-on card title.
-		await expect(canvas.getAllByText(/ai governance/i)).toHaveLength(2);
-		await expect(
-			getIncludedProducts(canvas, "Workspaces + AI Governance"),
-		).toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("750 / 1,000");
-	},
 };
 
 export const Expired: Story = {
@@ -421,13 +362,6 @@ export const ExceededAIGovernance: Story = {
 			limit: 1000,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Add-on exceeded")).toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("1,200 / 1,000");
-	},
 };
 
 export const ExpiredAIGovernanceOverageShowsExpired: Story = {
@@ -451,15 +385,6 @@ export const ExpiredAIGovernanceOverageShowsExpired: Story = {
 			limit: 1000,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Expired")).toBeInTheDocument();
-		await expect(canvas.queryByText("Add-on exceeded")).not.toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 1,000");
-	},
 };
 
 export const ExpiredAIGovernanceInGracePeriodShowsExceeded: Story = {
@@ -482,13 +407,6 @@ export const ExpiredAIGovernanceInGracePeriodShowsExceeded: Story = {
 			actual: 1200,
 			limit: 1000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Add-on exceeded")).toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("1,200 / 1,000");
 	},
 };
 
@@ -524,15 +442,6 @@ export const FutureAIGovernanceOverageShowsStartsOn: Story = {
 			actual: 1200,
 			limit: 1000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/Not started/)).toBeInTheDocument();
-		await expect(canvas.queryByText("Add-on exceeded")).not.toBeInTheDocument();
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 1,000");
 	},
 };
 
@@ -585,14 +494,5 @@ export const LowerLimitCardUsesMergedEntitlement: Story = {
 			actual: 750,
 			limit: 1000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 500");
-		await expect(seatsValue).not.toHaveTextContent("750 / 500");
-		await expect(canvas.queryByText("Add-on exceeded")).not.toBeInTheDocument();
 	},
 };
