@@ -206,8 +206,6 @@ func TestParseConfig(t *testing.T) {
 	}
 }
 
-// TestParseConfig_EnvVarInterpolation verifies that ${VAR} references
-// in env values expand against the given environment.
 func TestParseConfig_EnvVarInterpolation(t *testing.T) {
 	t.Parallel()
 

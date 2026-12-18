@@ -38,9 +38,10 @@ type mcpServerEntry struct {
 }
 
 // ParseConfig reads a .mcp.json file at path and returns the declared
-// MCP servers sorted by name. ${VAR} references in env values expand
-// against environ, a list of key=value entries. It returns an empty
-// slice when the mcpServers key is missing or empty.
+// MCP servers sorted by name. $VAR and ${VAR} references in env values
+// expand against environ, a list of key=value entries; missing variables
+// (including when environ is nil) expand to the empty string. It returns
+// an empty slice when the mcpServers key is missing or empty.
 func ParseConfig(path string, environ []string) ([]ServerConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

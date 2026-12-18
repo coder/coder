@@ -515,12 +515,11 @@ func noPTYInAgent(m dsl.Matcher) {
 		Report("The agent and its subpackages should not use pty.Command or pty.CommandContext directly. Consider using an agentexec.Execer instead.")
 }
 
-// noHostEnvInAgent ensures that the agent and its subpackages resolve the
-// user's environment, home directory, and user through a
-// usershell.EnvInfoer instead of the agent process. Tests and other
-// callers inject an EnvInfoer, and direct lookups bypass it. The
-// patterns match function values as well as calls, so
-// os.Expand(s, os.Getenv) is caught.
+// noHostEnvInAgent flags direct calls and function-value references (such as
+// os.Expand(s, os.Getenv)) to the listed host env/home/user functions in
+// agent/ outside usershell and tests, so injected EnvInfoer instances are not
+// bypassed. Matches unaliased imports only; indirect host inheritance (such as
+// exec.LookPath or a nil exec.Cmd.Env) is not covered by this rule.
 //
 //nolint:unused,deadcode,varnamelen
 func noHostEnvInAgent(m dsl.Matcher) {

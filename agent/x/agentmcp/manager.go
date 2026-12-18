@@ -462,11 +462,11 @@ type connectedServer struct {
 // changed servers get a fresh connection; removed servers are
 // closed.
 func (m *Manager) doReload(ctx context.Context, mcpConfigFiles []string) error {
-	// Capture the server environment once so config interpolation and stdio
-	// server launch observe the same values.
-	baseEnv := m.serverEnviron(ctx)
+	// Capture the base server environment once per reload (before any config
+	// env overrides) so config interpolation and stdio launch see the same values.
+	serverEnv := m.serverEnviron(ctx)
 
-	allConfigs, snap := m.parseAndDedup(ctx, mcpConfigFiles, baseEnv)
+	allConfigs, snap := m.parseAndDedup(ctx, mcpConfigFiles, serverEnv)
 
 	wanted := make(map[string]ServerConfig, len(allConfigs))
 	for _, cfg := range allConfigs {
@@ -478,7 +478,7 @@ func (m *Manager) doReload(ctx context.Context, mcpConfigFiles []string) error {
 		return err
 	}
 
-	connected := m.connectAll(ctx, diff.toConnect, baseEnv)
+	connected := m.connectAll(ctx, diff.toConnect, serverEnv)
 
 	replaced, err := m.installServers(wanted, diff, connected, snap)
 	if err != nil {
@@ -511,7 +511,7 @@ func (m *Manager) doReload(ctx context.Context, mcpConfigFiles []string) error {
 // parseAndDedup reads all config files and returns a deduplicated
 // list of server configs. Missing files are silently skipped;
 // parse errors are logged and skipped.
-func (m *Manager) parseAndDedup(ctx context.Context, mcpConfigFiles []string, baseEnv []string) ([]ServerConfig, map[string]fileSnapshot) {
+func (m *Manager) parseAndDedup(ctx context.Context, mcpConfigFiles []string, serverEnv []string) ([]ServerConfig, map[string]fileSnapshot) {
 	logger := m.logger.With(agentchat.Fields(ctx)...)
 
 	// Stat before reading so the snapshot is conservatively old.
@@ -524,7 +524,7 @@ func (m *Manager) parseAndDedup(ctx context.Context, mcpConfigFiles []string, ba
 
 	var allConfigs []ServerConfig
 	for _, configPath := range mcpConfigFiles {
-		configs, err := ParseConfig(configPath, baseEnv)
+		configs, err := ParseConfig(configPath, serverEnv)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
@@ -590,7 +590,7 @@ func (m *Manager) classifyServers(wanted map[string]ServerConfig) (*serverDiff, 
 
 // connectAll runs connectServer in parallel for the given configs.
 // Failed connects are logged and skipped.
-func (m *Manager) connectAll(ctx context.Context, toConnect []ServerConfig, baseEnv []string) []connectedServer {
+func (m *Manager) connectAll(ctx context.Context, toConnect []ServerConfig, serverEnv []string) []connectedServer {
 	logger := m.logger.With(agentchat.Fields(ctx)...)
 
 	if hook := m.connectStartedHook; hook != nil {
@@ -604,7 +604,7 @@ func (m *Manager) connectAll(ctx context.Context, toConnect []ServerConfig, base
 	var eg errgroup.Group
 	for _, cfg := range toConnect {
 		eg.Go(func() error {
-			c, err := m.connectServer(ctx, cfg, baseEnv)
+			c, err := m.connectServer(ctx, cfg, serverEnv)
 			if err != nil {
 				logger.Warn(ctx, "skipping MCP server",
 					slog.F("server", cfg.Name),
@@ -904,11 +904,11 @@ func (m *Manager) Close() error {
 }
 
 // connectServer does not modify Manager state.
-func (m *Manager) connectServer(ctx context.Context, cfg ServerConfig, baseEnv []string) (*mcp.ClientSession, error) {
+func (m *Manager) connectServer(ctx context.Context, cfg ServerConfig, serverEnv []string) (*mcp.ClientSession, error) {
 	// Use ctx for the transport so a stdio subprocess outlives the
 	// connect handshake. connectCtx bounds only Connect; closing the
 	// session or canceling ctx stops the subprocess.
-	tr, err := m.createTransport(ctx, cfg, baseEnv)
+	tr, err := m.createTransport(ctx, cfg, serverEnv)
 	if err != nil {
 		return nil, xerrors.Errorf("create transport for %q: %w", cfg.Name, err)
 	}
@@ -929,13 +929,10 @@ func (m *Manager) connectServer(ctx context.Context, cfg ServerConfig, baseEnv [
 	return session, nil
 }
 
-func (m *Manager) createTransport(ctx context.Context, cfg ServerConfig, baseEnv []string) (mcp.Transport, error) {
+func (m *Manager) createTransport(ctx context.Context, cfg ServerConfig, serverEnv []string) (mcp.Transport, error) {
 	switch cfg.Transport {
 	case "stdio":
-		if baseEnv == nil {
-			baseEnv = m.serverEnviron(ctx)
-		}
-		env := mergeEnv(baseEnv, cfg.Env)
+		env := mergeEnv(serverEnv, cfg.Env)
 		cmd := m.execer.CommandContext(ctx, cfg.Command, cfg.Args...)
 		cmd.Env = env
 		cmd.Dir = m.resolveWorkingDir()
@@ -996,8 +993,8 @@ func (m *Manager) serverEnviron(ctx context.Context) []string {
 	return updated
 }
 
-// mergeEnv returns a clone of base with explicit overrides from the
-// server config merged on top.
+// mergeEnv returns base with explicit set on top. base is shared across
+// concurrent connects and is not modified.
 func mergeEnv(base []string, explicit map[string]string) []string {
 	env := slices.Clone(base)
 	if len(explicit) == 0 {
