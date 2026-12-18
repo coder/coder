@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
@@ -15,6 +17,23 @@ import (
 	"github.com/coder/coder/v2/scaletest/notifications"
 	"github.com/coder/coder/v2/testutil"
 )
+
+func TestScaleTestWorkspaceTrafficProfiles(t *testing.T) {
+	t.Parallel()
+
+	handler := trafficProfiles()
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/debug/pprof/"+path, nil)
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		return resp
+	}
+	heap := get("heap")
+	require.Equal(t, http.StatusOK, heap.Code)
+	require.NotEmpty(t, heap.Body.Bytes())
+	// The job passes credentials on its command line.
+	require.Equal(t, http.StatusNotFound, get("cmdline").Code)
+}
 
 func TestScaleTestWorkspaceTrafficPathApp(t *testing.T) {
 	t.Parallel()

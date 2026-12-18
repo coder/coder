@@ -25,12 +25,22 @@ type Config struct {
 	// Duration is the total duration for which to send traffic to the agent.
 	Duration time.Duration `json:"duration"`
 
+	// StartDelay spreads out connection attempts without limiting the number
+	// of established connections. It counts against the job timeout.
+	StartDelay time.Duration `json:"start_delay,omitempty"`
+
 	// TickInterval specifies the interval between ticks (that is, attempts to
 	// send data to workspace agents).
 	TickInterval time.Duration `json:"tick_interval"`
 
 	ReadMetrics  ConnMetrics `json:"-"`
 	WriteMetrics ConnMetrics `json:"-"`
+
+	// ConnectionMetrics, if set, records aggregate connection attempts,
+	// established and active connections, failures by reason, and handshake
+	// latency. Runners may share one Metrics; these series are labeled only by
+	// connection method and failure reason.
+	ConnectionMetrics *Metrics `json:"-"`
 
 	SSH bool `json:"ssh"`
 
