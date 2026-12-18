@@ -451,6 +451,24 @@ func TestRun_SharedAggregateMetrics(t *testing.T) {
 	require.Equal(t, connectionCounts{attempts: 2, established: 2, handshakes: 2}, gatherConnectionCounts(t, reg, "app"))
 }
 
+func TestCanceledDuringRamp(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	metrics := workspacetraffic.NewMetrics(reg)
+	cfg := workspacetraffic.Config{
+		AgentID: uuid.New(), StartDelay: time.Hour, Duration: time.Hour,
+		BytesPerTick: 1024, TickInterval: time.Second,
+		ConnectionMetrics: metrics, ReadMetrics: metrics.ReadMetrics(), WriteMetrics: metrics.WriteMetrics(),
+		App: workspacetraffic.AppConfig{Name: "app", URL: "http://localhost/"},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := workspacetraffic.NewRunner(codersdk.New(&url.URL{}), cfg).Run(ctx, "", io.Discard)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, gatherConnectionCounts(t, reg, "app").attempts)
+}
+
 func TestRun_ConnectionFailures(t *testing.T) {
 	t.Parallel()
 

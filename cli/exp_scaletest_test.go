@@ -263,6 +263,17 @@ func TestScaleTestWorkspaceTraffic(t *testing.T) {
 	clitest.SetupConfig(t, client, root)
 	err := inv.WithContext(ctx).Run()
 	require.ErrorContains(t, err, "no scaletest workspaces exist")
+
+	// A disabled ramp must not introduce a new timeout constraint.
+	inv, root = clitest.New(t, "exp", "scaletest", "workspace-traffic",
+		"--timeout", "0s", "--scaletest-prometheus-address", "127.0.0.1:0")
+	clitest.SetupConfig(t, client, root)
+	require.ErrorContains(t, inv.WithContext(ctx).Run(), "no scaletest workspaces exist")
+
+	inv, root = clitest.New(t, "exp", "scaletest", "workspace-traffic",
+		"--concurrency", "0", "--ramp-up", "1m", "--job-timeout", "1m")
+	clitest.SetupConfig(t, client, root)
+	require.ErrorContains(t, inv.WithContext(ctx).Run(), "--ramp-up must be nonnegative and shorter")
 }
 
 // This test just validates that the CLI command accepts its known arguments.

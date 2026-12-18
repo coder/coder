@@ -105,6 +105,30 @@ The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
    - `wsec`: WebSocket echo
    - `wsra`: WebSocket read
 
+#### Ramp up connections
+
+With `--concurrency 0`, `workspace-traffic` connects to every target workspace at the same time.
+To spread the connection starts over a period, add `--ramp-up` with a duration:
+
+```sh
+coder exp scaletest workspace-traffic \
+    --template "${SCALETEST_PARAM_TEMPLATE}" \
+    --target-workspaces "0:100" \
+    --concurrency 0 \
+    --ramp-up 5m \
+    --timeout 30m \
+    --job-timeout 30m
+```
+
+`--ramp-up` delays each connection by an equal share of the duration.
+In this example, the 100 connections start 3&nbsp;seconds apart, and the last one starts 4&nbsp;minutes and 57&nbsp;seconds into the test.
+
+The ramp-up counts against the test window.
+Every connection stops when `--timeout` ends, or earlier if its `--job-timeout` ends first, so a connection that starts later sends traffic for less time.
+
+The command rejects `--ramp-up` unless you also set `--concurrency 0`.
+The ramp-up must be shorter than `--timeout`, and shorter than `--job-timeout` unless you set `--job-timeout 0`.
+
 #### Traffic generator diagnostics
 
 The generator serves its metrics on the `--scaletest-prometheus-address` address, `0.0.0.0:21112` by default.

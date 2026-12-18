@@ -91,7 +91,15 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 		slog.F("bytes_per_tick", bytesPerTick),
 	)
 
-	// Set a deadline for stopping the text.
+	if r.cfg.StartDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(r.cfg.StartDelay):
+		}
+	}
+
+	// The harness enforces the overall job deadline, including ramp-up.
 	start := time.Now()
 	deadlineCtx, cancel := context.WithDeadline(ctx, start.Add(r.cfg.Duration))
 	defer cancel()
