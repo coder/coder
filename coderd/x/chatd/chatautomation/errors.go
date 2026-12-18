@@ -22,9 +22,8 @@ var (
 	ErrReferenceUnavailable = xerrors.New("a chat, model configuration or project of the chat automation no longer exists")
 )
 
-// InvalidRequestError lists the fields of a create request that Create
-// rejects. No detail quotes the prompt, so a caller can return the list as it
-// is.
+// InvalidRequestError lists the rejected fields of a create or update request.
+// The details omit the prompt so callers can return them directly.
 type InvalidRequestError struct {
 	Validations []codersdk.ValidationError
 }

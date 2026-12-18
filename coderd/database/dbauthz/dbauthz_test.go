@@ -1460,6 +1460,18 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().UpdateChatAutomationLastRun(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceChatAutomation, policy.ActionUpdate).Returns(int64(1))
 	}))
+	s.Run("UpdateChatAutomationSettings", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		automation := testutil.Fake(s.T(), faker, database.ChatAutomation{OwnerID: testActorID})
+		target := testutil.Fake(s.T(), faker, database.Chat{OwnerID: testActorID, OrganizationID: automation.OrganizationID})
+		arg := database.UpdateChatAutomationSettingsParams{
+			ID: automation.ID, ReplaceTarget: true, TargetMode: database.ChatAutomationTargetModeExistingChat,
+			TargetChatID: uuid.NullUUID{UUID: target.ID, Valid: true},
+		}
+		dbm.EXPECT().GetChatAutomationByID(gomock.Any(), automation.ID).Return(automation, nil).AnyTimes()
+		dbm.EXPECT().GetChatByID(gomock.Any(), target.ID).Return(target, nil).AnyTimes()
+		dbm.EXPECT().UpdateChatAutomationSettings(gomock.Any(), arg).Return(automation, nil).AnyTimes()
+		check.Args(arg).Asserts(automation, policy.ActionUpdate, target, policy.ActionUpdate).Returns(automation)
+	}))
 	s.Run("UpdateChatAutomationEnabled", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		automation := testutil.Fake(s.T(), faker, database.ChatAutomation{})
 		arg := database.UpdateChatAutomationEnabledParams{ID: automation.ID, Enabled: true}

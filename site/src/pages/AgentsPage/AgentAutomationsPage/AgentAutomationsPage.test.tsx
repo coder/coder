@@ -778,6 +778,8 @@ it("keeps actions usable without rechecking permissions when same-scope automati
 			`${endpoint}/:automationId`,
 			async ({ params, request }) => {
 				const { enabled } = await request.json();
+				if (enabled === undefined)
+					return new HttpResponse(null, { status: 400 });
 				patches.push(params.automationId);
 				automations = automations.map((item) =>
 					item.id === params.automationId ? { ...item, enabled } : item,
@@ -855,6 +857,8 @@ it("keeps checked rows actionable while new owner and organization permissions l
 			`${endpoint}/:automationId`,
 			async ({ params, request }) => {
 				const { enabled } = await request.json();
+				if (enabled === undefined)
+					return new HttpResponse(null, { status: 400 });
 				patches.push(params.automationId);
 				automations = automations.map((item) =>
 					item.id === params.automationId ? { ...item, enabled } : item,

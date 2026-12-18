@@ -11,6 +11,7 @@ import type {
 	ChatAutomation,
 	ChatAutomationsFilter,
 	CreateChatAutomationRequest,
+	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { checkAuthorization, getAuthorizationKey } from "./authCheck";
 import {
@@ -88,7 +89,7 @@ export const chatAutomations = (
 		refetchInterval: 30_000,
 	});
 
-/** Updates enabled state and reconciles the list even after an ambiguous error. */
+/** Updates automation settings and reconciles the list even after an ambiguous error. */
 export const updateChatAutomation = (
 	queryClient: QueryClient,
 	organizationId: string,
@@ -96,8 +97,8 @@ export const updateChatAutomation = (
 ) =>
 	mutationOptions({
 		mutationKey: [...chatAutomationKey(organizationId, id), "update"],
-		mutationFn: (enabled: boolean) =>
-			API.experimental.updateChatAutomation(organizationId, id, { enabled }),
+		mutationFn: (req: UpdateChatAutomationRequest) =>
+			API.experimental.updateChatAutomation(organizationId, id, req),
 		retry: false,
 		onSuccess: async (automation) => {
 			await queryClient.cancelQueries({

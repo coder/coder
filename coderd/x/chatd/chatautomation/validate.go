@@ -57,6 +57,13 @@ func validateNameAndPrompt(name, prompt string) violations {
 func validateRequest(req codersdk.CreateChatAutomationRequest) (*cron.Schedule, violations) {
 	v := validateNameAndPrompt(req.Name, req.Prompt)
 
+	v = append(v, validateTarget(req)...)
+	sched, scheduleErrors := validateSchedule(req.ScheduleCron, req.ScheduleTimeZone)
+	return sched, append(v, scheduleErrors...)
+}
+
+func validateTarget(req codersdk.CreateChatAutomationRequest) violations {
+	var v violations
 	switch req.TargetMode {
 	case codersdk.ChatAutomationTargetModeExistingChat:
 		if req.TargetChatID == nil {
@@ -80,13 +87,18 @@ func validateRequest(req codersdk.CreateChatAutomationRequest) (*cron.Schedule, 
 		v.add("target_mode", "Must be existing_chat or new_chat.")
 	}
 
+	return v
+}
+
+func validateSchedule(expression, timeZone string) (*cron.Schedule, violations) {
+	var v violations
 	// A valid expression never fails because of the zone, so checking the
 	// zone first names the field that is wrong.
-	if _, err := cron.Standard("* * * * *", req.ScheduleTimeZone); err != nil {
+	if _, err := cron.Standard("* * * * *", timeZone); err != nil {
 		v.add("schedule_time_zone", err.Error())
 		return nil, v
 	}
-	sched, err := cron.Standard(req.ScheduleCron, req.ScheduleTimeZone)
+	sched, err := cron.Standard(expression, timeZone)
 	switch {
 	case err != nil:
 		v.add("schedule_cron", err.Error())

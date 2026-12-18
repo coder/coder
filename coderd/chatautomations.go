@@ -313,17 +313,30 @@ func (api *API) patchChatAutomation(rw http.ResponseWriter, r *http.Request) {
 	})
 	defer commitAudit()
 
-	// Decoding into the SDK type would read a missing or null enabled as
-	// false and turn the automation off.
-	var body struct {
-		Enabled *bool `json:"enabled" validate:"required"`
-	}
-	if !httpapi.Read(ctx, rw, r, &body) {
+	var req codersdk.UpdateChatAutomationRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
 		return
 	}
-	req := codersdk.UpdateChatAutomationRequest{Enabled: *body.Enabled}
+	if req == (codersdk.UpdateChatAutomationRequest{}) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "Specify at least one automation setting."})
+		return
+	}
 	before, after, err := chatautomation.Update(ctx, api.Database, organization.ID, id, req, dbtime.Now(), api.unsubscribeChatAutomationWebhook)
+	var invalid *chatautomation.InvalidRequestError
 	switch {
+	case errors.As(err, &invalid):
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Validation failed.", Validations: invalid.Validations,
+		})
+		return
+	case errors.Is(err, chatautomation.ErrTargetChatForbidden):
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Only the owner of a chat can make it the target of an automation.",
+		})
+		return
+	case errors.Is(err, chatautomation.ErrReferenceUnavailable):
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{Message: "The selected target is no longer available."})
+		return
 	case errors.Is(err, chatautomation.ErrUpdateForbidden):
 		httpapi.Forbidden(rw)
 		return
