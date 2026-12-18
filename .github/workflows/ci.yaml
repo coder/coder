@@ -714,9 +714,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-2022
+        include:
+          - { os: ubuntu-latest, trial: stock1 }
+          - { os: ubuntu-latest, trial: probe1 }
+          - { os: ubuntu-latest, trial: probe2 }
+          - { os: ubuntu-latest, trial: stock2 }
+          - { os: windows-2022, trial: windows }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -791,6 +794,8 @@ jobs:
       - name: Test with PostgreSQL Database (Linux)
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
+        env:
+          CACHE_TRIAL: ${{ matrix.trial }}
         with:
           fastclone: "true"
           postgres-version: "13"
@@ -833,7 +838,7 @@ jobs:
       - name: Upload failed test db dumps
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: failed-test-db-dump-${{matrix.os}}
+          name: failed-test-db-dump-${{matrix.os}}-${{ matrix.trial }}
           path: "**/*.test.sql"
 
       - name: Upload Test Cache
@@ -853,7 +858,7 @@ jobs:
         timeout-minutes: 1
         continue-on-error: true
         uses: ./.github/actions/upload-datadog
-        if: success() || failure()
+        if: (success() || failure()) && (matrix.trial == 'stock1' || matrix.trial == 'windows')
         with:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 

@@ -152,9 +152,13 @@ def probe_driver(tmp):
 
 def main(tmp):
     graph = tmp / 'graph.json'
-    driver = str(probe_driver(tmp))
+    probe = os.environ['CACHE_TRIAL'].startswith('probe')
+    driver = str(probe_driver(tmp)) if probe else 'go'
+    print(f'::notice::custom cache provider={bool(os.getenv("GOCACHEPROG"))}')
     reference = None
     for i, (label, go) in enumerate([('initial', driver), ('warm', driver), ('stock', 'go')]):
+        if i == 2 and not probe:
+            break
         log = tmp / 'compare.json' if i else Path(os.environ['GOTESTSUM_JSONFILE'])
         env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log), PROFILE_DRIVER=go)
         start, end = measure(label, ['make', 'profile-test-driver'], env)
