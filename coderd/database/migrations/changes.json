@@ -3116,5 +3116,11 @@
   "000661": [
     {"kind":"ALTER TABLE","table":"workspace_builds"},
     {"kind":"SCAN","table":"workspace_builds"}
+  ],
+  "000662": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"UPDATE","table":"workspace_agents"},
+    {"kind":"REWRITE","table":"workspace_agent_logs"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_logs"}
   ]
 }
