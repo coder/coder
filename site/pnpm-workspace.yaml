@@ -34,3 +34,9 @@ packageExtensions:
     peerDependenciesMeta:
       eslint:
         optional: true
+
+# Our own package. Exempt it from the default 24h minimumReleaseAge so a
+# freshly published release can be adopted immediately. Every other
+# dependency, direct or transitive, keeps the cooldown.
+minimumReleaseAgeExclude:
+  - "@coder/pixel-storybook"
