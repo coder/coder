@@ -2195,6 +2195,10 @@ func seedBoundaryLogs(t *testing.T, db database.Store, fw, ownerID uuid.UUID, at
 func TestAIBridgeGetSessionThreads(t *testing.T) {
 	t.Parallel()
 
+	// Thread lookups are scoped to a session. Use distinct session IDs
+	// on one server for cases with the default bridge configuration.
+	client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
+
 	t.Run("NotFound", func(t *testing.T) {
 		t.Parallel()
 		ownerClient, firstUser := coderdenttest.New(t, aibridgeOpts(t))
@@ -2209,7 +2213,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("LookupByClientSessionID", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2232,7 +2235,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("LookupByInterceptionUUID", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2257,7 +2259,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("Organizations", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		orgA := dbgen.Organization(t, db, database.Organization{
@@ -2339,7 +2340,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("ThreadsWithAgentFirewallCorrelation", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2657,7 +2657,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("NetworkSummaryDisabled", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2681,7 +2680,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("ThreadsWithAgenticActions", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2863,7 +2861,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("MultiThreadPagination", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2976,7 +2973,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 	// threads, not just the ones visible in the current page.
 	t.Run("SessionTokenAggregationAcrossPages", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -3087,7 +3083,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("TokenUsageBeyondFiftyThreads", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		// The session-wide token fetch previously fell back to a default of
@@ -3128,7 +3123,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("InvalidCursor", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()

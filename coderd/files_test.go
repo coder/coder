@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"context"
 	"encoding/binary"
 	"io"
@@ -31,6 +32,11 @@ func TestPostFiles(t *testing.T) {
 
 		var zipBytes bytes.Buffer
 		zw := zip.NewWriter(&zipBytes)
+		// The expansion test compresses nearly 100 MiB. Only the expanded
+		// size matters, so use the fastest DEFLATE level for the fixture.
+		zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
+			return flate.NewWriter(w, flate.BestSpeed)
+		})
 		w, err := zw.Create(name)
 		require.NoError(t, err)
 		require.NoError(t, writeContents(w))
