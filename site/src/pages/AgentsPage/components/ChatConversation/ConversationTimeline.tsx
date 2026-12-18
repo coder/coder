@@ -69,6 +69,7 @@ import {
 	groupWorkingBlocks,
 	isAgentAttachmentOnlyRow,
 	type RowSlice,
+	type WorkingBlock,
 	wholeRowItem,
 } from "./workingBlockGrouping";
 
