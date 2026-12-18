@@ -221,10 +221,10 @@ func connectionFailureReason(err error) string {
 	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 		return connectionFailureTimeout
 	}
-	if _, ok := errors.AsType[*net.OpError](err); ok {
+	if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr != nil {
 		return connectionFailureNetwork
 	}
-	if _, ok := errors.AsType[*net.DNSError](err); ok {
+	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok && dnsErr != nil {
 		return connectionFailureNetwork
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
