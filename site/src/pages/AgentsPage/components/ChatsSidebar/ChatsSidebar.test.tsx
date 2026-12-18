@@ -3058,7 +3058,11 @@ describe("ChatsSidebar settings", () => {
 		const user = userEvent.setup();
 		render(
 			<Wrapper initialEntry="/agents/settings/general">
-				<ChatsSidebar {...defaultProps} isAdmin={false} canManageAgentSettings />
+				<ChatsSidebar
+					{...defaultProps}
+					isAdmin={false}
+					canManageAgentSettings
+				/>
 				<ProjectLocationProbe />
 			</Wrapper>,
 		);
