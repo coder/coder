@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"testing/synctest"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -413,6 +414,39 @@ func TestWatcher_PublishChanges(t *testing.T) {
 		ID:        agentID,
 		Lifecycle: codersdk.WorkspaceAgentLifecycleReady,
 	}}, e3)
+}
+
+func TestWatcher_DisconnectWithPendingEvent(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t.Context(), t, testutil.Logger(t))
+		release := make(chan struct{})
+		h.db.EXPECT().GetLatestWorkspaceBuildWithStatusByWorkspaceID(gomock.Any(), h.workspace.ID).
+			Do(func(context.Context, uuid.UUID) { <-release }).
+			Return(database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow{}, context.Canceled)
+
+		dec, err := h.Dial(t.Context(), "wss://local.test/")
+		require.NoError(t, err)
+		synctest.Wait()
+
+		// While the initial lookup is pending, queue one update and leave the next in flight.
+		channel := wspubsub.WorkspaceEventChannel(h.workspace.OwnerID)
+		msg, err := json.Marshal(wspubsub.WorkspaceEvent{
+			WorkspaceID: h.workspace.ID,
+			Kind:        wspubsub.WorkspaceEventKindStateChange,
+		})
+		require.NoError(t, err)
+		require.NoError(t, h.pub.Publish(channel, msg))
+		published := make(chan error, 1)
+		go func() { published <- h.pub.Publish(channel, msg) }()
+		synctest.Wait()
+		require.Empty(t, published)
+
+		require.NoError(t, dec.Close())
+		close(release)
+		require.NoError(t, <-published)
+	})
 }
 
 func TestWatcher_ClosedBeforeDial(t *testing.T) {
