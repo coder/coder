@@ -127,18 +127,28 @@ func (h *Handler) Subscribe(paths []string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	// Resolve each directory once per batch. A refresh must rediscover
+	// repositories created or replaced since the previous subscription.
+	resolved := make(map[string]struct{})
 	added := false
 	for _, p := range paths {
 		if !filepath.IsAbs(p) {
 			continue
 		}
-		p = filepath.Clean(p)
+		dir := filepath.Clean(p)
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			dir = filepath.Dir(dir)
+		}
+		if _, ok := resolved[dir]; ok {
+			continue
+		}
 
-		root, err := findRepoRoot(h.execer, gitPath, p)
+		root, err := findRepoRoot(h.execer, gitPath, dir)
 		if err != nil {
 			// Not a git path — silently ignore.
 			continue
 		}
+		resolved[dir] = struct{}{}
 		if _, ok := h.repoRoots[root]; ok {
 			continue
 		}
@@ -343,18 +353,13 @@ func isRepoDeleted(execer agentexec.Execer, gitBin string, repoRoot string) bool
 }
 
 // findRepoRoot uses `git rev-parse --show-toplevel` to find the
-// repository root for the given path.
-func findRepoRoot(execer agentexec.Execer, gitBin string, p string) (string, error) {
-	// If p is a file, start from its parent directory.
-	dir := p
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		dir = filepath.Dir(dir)
-	}
+// repository root for the given directory.
+func findRepoRoot(execer agentexec.Execer, gitBin string, dir string) (string, error) {
 	cmd := execer.CommandContext(context.Background(), gitBin, "rev-parse", "--show-toplevel")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
-		return "", xerrors.Errorf("no git repo found for %s", p)
+		return "", xerrors.Errorf("no git repo found for %s", dir)
 	}
 	root := filepath.FromSlash(strings.TrimSpace(string(out)))
 	// Resolve symlinks and short (8.3) names on Windows so the
