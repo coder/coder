@@ -84,6 +84,8 @@ const mockChatOverview: ChatOverview = {
 			number: "4821",
 			status: {
 				...MockChatDiffStatus,
+				pr_number: 4821,
+				url: "https://github.com/coder/coder/pull/4821",
 				pull_request_title: "ci: queue only the jobs a change needs",
 				additions: 120,
 				deletions: 41,
@@ -150,6 +152,18 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+export const PullRequestMenu: Story = {
+	play: async ({ canvasElement }) => {
+		const target = within(canvasElement).getByRole("button", { name: /#4821/ });
+		const { x, y, width, height } = target.getBoundingClientRect();
+		await userEvent.pointer({
+			keys: "[MouseRight]",
+			target,
+			coords: { clientX: x + width / 2, clientY: y + height / 2 },
+		});
+	},
+};
 
 export const CollapsedSections: Story = {
 	args: { collapsedSections: overviewSectionIds },
