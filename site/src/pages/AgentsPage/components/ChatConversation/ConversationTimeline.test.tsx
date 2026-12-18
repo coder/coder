@@ -1541,7 +1541,71 @@ const mockLinkedSpecAndNewerFiles = ["spec-file", "newer-file"].map((id) => ({
 	id,
 }));
 
+const mockLiveReportFile: ChatFilePart = {
+	...MockChatAttachment.file,
+	name: "report.txt",
+	file_id: "report",
+};
+const mockAttachReportCall: ChatMessagePart = {
+	type: "tool-call",
+	tool_call_id: "attach-report",
+	tool_name: "attach_file",
+	args: { path: "/home/coder/report.txt" },
+	created_at: workingFixtureTime(1),
+};
+const mockAttachNotesCall: ChatMessagePart = {
+	...mockAttachReportCall,
+	tool_call_id: "attach-notes",
+	args: { path: "/home/coder/notes.txt" },
+	created_at: workingFixtureTime(3),
+};
+
 describe("ConversationTimeline attachment previews", () => {
+	it("fetches a live file attached where an earlier one just persisted", async () => {
+		const user = userEvent.setup();
+		const requestedFileIds: string[] = [];
+		server.use(
+			http.get("/api/v2/chats/files/:fileId", ({ params }) => {
+				requestedFileIds.push(String(params.fileId));
+				return HttpResponse.text(`${params.fileId} contents`);
+			}),
+		);
+		const prompt = MockWorkingMessages.slice(0, 1);
+		const { rerenderStage } = renderTimeline({
+			messages: prompt,
+			chatStatus: "running",
+			...buildStreamRenderState([mockAttachReportCall, mockLiveReportFile]),
+		});
+		await user.click(screen.getByRole("button", { name: /^Working for/ }));
+		await user.click(screen.getByRole("button", { name: "View report.txt" }));
+		await screen.findByRole("dialog");
+		await user.keyboard("{Escape}");
+
+		rerenderStage({
+			messages: [
+				...prompt,
+				...attachmentStepMessages({
+					id: 2,
+					toolCallId: "attach-report",
+					callAt: 1,
+					toolName: "attach_file",
+					args: { path: "/home/coder/report.txt" },
+					file: mockLiveReportFile,
+					result: { name: "report.txt" },
+				}),
+			],
+			chatStatus: "running",
+			...buildStreamRenderState([mockAttachNotesCall, MockChatAttachment.file]),
+		});
+		await user.click(screen.getByRole("button", { name: "View notes.txt" }));
+		await screen.findByRole("dialog");
+
+		expect(requestedFileIds).toEqual([
+			"report",
+			MockChatAttachment.file.file_id,
+		]);
+	});
+
 	it.each([
 		["an image", mockImageMessage, "View Attached image"],
 		["a text file", mockInlineTextMessage, "View text attachment"],
