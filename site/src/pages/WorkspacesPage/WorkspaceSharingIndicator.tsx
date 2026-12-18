@@ -54,7 +54,7 @@ export const WorkspaceSharingIndicator: React.FC<
 					tabIndex={0}
 					className={cn(
 						"flex flex-col gap-1 mx-1 max-h-48 overflow-y-auto",
-						"rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+						"rounded-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-content-link",
 					)}
 				>
 					{sortedActors.map((actor) => {

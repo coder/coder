@@ -395,7 +395,7 @@ const ActiveConnections = memo(
 												tabIndex={0}
 												className={cn(
 													"-m-1 grid max-h-66 gap-2 overflow-y-auto p-1",
-													"rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+													"rounded-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-content-link",
 												)}
 											>
 												{apps.map((app) => (
