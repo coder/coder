@@ -46,6 +46,21 @@ const emojiFile = (emoji: string): string => {
 export const emojiToValue = (emoji: string): string =>
 	emoji.startsWith("/") ? emoji : `/emojis/${emojiFile(emoji)}.png`;
 
+let labelsByValue: Map<string, string> | undefined;
+
+/**
+ * Returns the Emojibase name of a picked emoji value, for example
+ * "input latin letters" for "/emojis/1f524.png".
+ */
+export const emojiLabel = (value: string): string | undefined => {
+	labelsByValue ??= new Map(
+		emojibaseEmojis
+			.flatMap((entry) => [entry, ...(entry.skins ?? [])])
+			.map((entry) => [emojiToValue(entry.emoji), entry.label]),
+	);
+	return labelsByValue.get(value);
+};
+
 const sheetCells = new Map(
 	EMOJI_SHEET.cells
 		.split(",")

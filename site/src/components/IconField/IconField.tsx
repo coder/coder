@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, use, useId, useState } from "react";
 import { ChevronDownIcon as AnimatedChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Button } from "#/components/Button/Button";
 import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
@@ -19,8 +19,8 @@ import {
 const EmojiPicker = lazy(() => import("./EmojiPicker"));
 
 // Emoji values are code point file paths such as "/emojis/1f524.png", which
-// don't name the image, so the preview uses the emoji character as its alt.
-// Other icon URLs are already readable in the input.
+// don't name the image, so the preview names it after the emoji, falling back
+// to the emoji character. Other icon URLs are already readable in the input.
 const emojiAltText = (src: string): string => {
 	const match = /^\/emojis\/([\da-f-]+)\.png$/.exec(src);
 	if (!match) {
@@ -32,6 +32,39 @@ const emojiAltText = (src: string): string => {
 		return "";
 	}
 	return String.fromCodePoint(...codePoints);
+};
+
+// Emoji names come from the picker's data, which is too large to bundle with
+// every form that has an icon field.
+let emojiLabelLoader:
+	| Promise<(value: string) => string | undefined>
+	| undefined;
+const loadEmojiLabel = () => {
+	emojiLabelLoader ??= import("./emojiData").then(
+		(module) => module.emojiLabel,
+		() => () => undefined,
+	);
+	return emojiLabelLoader;
+};
+
+const IconPreview: React.FC<{ src: string }> = ({ src }) => {
+	const emoji = emojiAltText(src);
+	// Chrome and NVDA announce an alt of only an emoji as an unlabeled graphic.
+	const alt = emoji && (use(loadEmojiLabel())(src) ?? emoji);
+
+	return (
+		<ExternalImage
+			alt={alt}
+			src={src}
+			className="max-w-full object-contain"
+			onError={(event) => {
+				event.currentTarget.style.display = "none";
+			}}
+			onLoad={(event) => {
+				event.currentTarget.style.display = "inline";
+			}}
+		/>
+	);
 };
 
 type IconFieldProps = Omit<React.ComponentProps<"input">, "type"> & {
@@ -87,17 +120,9 @@ export const IconField: React.FC<IconFieldProps> = ({
 				<InputGroupAddon align="inline-end" className="gap-1.5">
 					{hasIcon && (
 						<span className="flex size-5 items-center justify-center">
-							<ExternalImage
-								alt={emojiAltText(stringValue)}
-								src={stringValue}
-								className="max-w-full object-contain"
-								onError={(event) => {
-									event.currentTarget.style.display = "none";
-								}}
-								onLoad={(event) => {
-									event.currentTarget.style.display = "inline";
-								}}
-							/>
+							<Suspense>
+								<IconPreview src={stringValue} />
+							</Suspense>
 						</span>
 					)}
 					<Popover open={open} onOpenChange={setOpen}>

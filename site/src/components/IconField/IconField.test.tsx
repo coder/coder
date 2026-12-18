@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { IconField } from "./IconField";
@@ -23,12 +23,16 @@ describe("IconField", () => {
 	});
 
 	it.each([
-		["/emojis/1f524.png", "🔤"],
-		["/emojis/1f9d1-200d-1f4bb.png", "🧑‍💻"],
-	])("names the %s emoji preview", (value, name) => {
-		renderComponent(
-			<IconField value={value} onChange={vi.fn()} onPickEmoji={vi.fn()} />,
-		);
+		["/emojis/1f524.png", "input latin letters"],
+		["/emojis/1f9d1-200d-1f4bb.png", "technologist"],
+		["/emojis/1f44b-1f3fb.png", "waving hand: light skin tone"],
+	])("names the %s emoji preview", async (value, name) => {
+		// The preview suspends while it loads emoji names.
+		await act(async () => {
+			renderComponent(
+				<IconField value={value} onChange={vi.fn()} onPickEmoji={vi.fn()} />,
+			);
+		});
 
 		expect(screen.getByRole("img")).toHaveAccessibleName(name);
 	});
