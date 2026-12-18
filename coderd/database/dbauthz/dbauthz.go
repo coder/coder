@@ -1613,6 +1613,17 @@ func (*querier) convertToDeploymentRoles(names []string) []rbac.RoleIdentifier {
 	return uniques
 }
 
+func checkRoleUpdateTarget(ctx context.Context, userID uuid.UUID) error {
+	actor, ok := ActorFromContext(ctx)
+	if !ok {
+		return ErrNoActor
+	}
+	if actor.ID == userID.String() {
+		return NotAuthorizedError{Err: xerrors.New("cannot change your own roles")}
+	}
+	return nil
+}
+
 // canAssignRoles handles assigning built in and custom roles.
 func (q *querier) canAssignRoles(ctx context.Context, orgID uuid.UUID, added, removed []rbac.RoleIdentifier) error {
 	actor, ok := ActorFromContext(ctx)
@@ -8879,6 +8890,10 @@ func (q *querier) UpdateMCPServerUserTokenFromRefresh(ctx context.Context, arg d
 }
 
 func (q *querier) UpdateMemberRoles(ctx context.Context, arg database.UpdateMemberRolesParams) (database.OrganizationMember, error) {
+	if err := checkRoleUpdateTarget(ctx, arg.UserID); err != nil {
+		return database.OrganizationMember{}, err
+	}
+
 	// Authorized fetch will check that the actor has read access to the org member since the org member is returned.
 	member, err := database.ExpectOne(q.OrganizationMembers(ctx, database.OrganizationMembersParams{
 		OrganizationID: arg.OrgID,
@@ -9603,6 +9618,10 @@ func (q *querier) UpdateUserQuietHoursSchedule(ctx context.Context, arg database
 // UpdateUserRoles updates the site roles of a user. The validation for this function include more than
 // just a basic RBAC check.
 func (q *querier) UpdateUserRoles(ctx context.Context, arg database.UpdateUserRolesParams) (database.User, error) {
+	if err := checkRoleUpdateTarget(ctx, arg.ID); err != nil {
+		return database.User{}, err
+	}
+
 	// We need to fetch the user being updated to identify the change in roles.
 	// This requires read access on the user in question, since the user is
 	// returned from this function.
