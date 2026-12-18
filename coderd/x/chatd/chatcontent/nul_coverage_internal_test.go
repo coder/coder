@@ -1,4 +1,4 @@
-package chatprompt
+package chatcontent
 
 import (
 	"encoding/json"
