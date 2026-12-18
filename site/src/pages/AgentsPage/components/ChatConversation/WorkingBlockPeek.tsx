@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import clamp from "lodash/clamp";
-import { useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useQuery } from "react-query";
 import { preferenceSettings } from "#/api/queries/users";
 import { ToolCall } from "../ChatElements/tools/ToolCall";
@@ -112,22 +112,19 @@ const firstShown = (count: number) => Math.max(0, count - VISIBLE_ROWS);
 
 /**
  * How many slots the peek's rows moved up between two renders, negative when
- * they moved down. It follows the survivor, the newest step in the next rows
- * that the previous rows hold, and is zero without one. The survivor's move
- * is limited to between zero and the rows that the net change after it pushed
- * out of the top, so changes above it snap.
+ * they moved down, or undefined when no row stays. It follows the survivor,
+ * the newest step in the next rows that the previous rows hold. The
+ * survivor's move is limited to between zero and the rows that the net change
+ * after it pushed out of the top, so changes above it snap.
  */
 export const getPeekAdvance = (
-	previous: readonly PeekRow[],
-	next: readonly PeekRow[],
-): number => {
-	const previousIndexes = new Map(
-		previous.map((row, index) => [row.key, index]),
-	);
+	previous: readonly string[],
+	next: readonly string[],
+): number | undefined => {
+	const previousIndexes = new Map(previous.map((key, index) => [key, index]));
 	for (let index = next.length - 1; index >= 0; index--) {
-		const row = next[index];
-		const previousIndex = previousIndexes.get(row.key);
-		if (row.type === "step" && previousIndex !== undefined) {
+		const previousIndex = previousIndexes.get(next[index]);
+		if (next[index] !== THINKING_KEY && previousIndex !== undefined) {
 			const arrived = next.length - index - (previous.length - previousIndex);
 			const push = firstShown(next.length) - firstShown(next.length - arrived);
 			const movedUp =
@@ -137,8 +134,12 @@ export const getPeekAdvance = (
 			return clamp(movedUp, Math.min(0, push), Math.max(0, push));
 		}
 	}
-	return 0;
+	return undefined;
 };
+
+// Keys come from tool call IDs and fixed names, and PostgreSQL rejects NUL in
+// text and jsonb, so no key contains it.
+const KEY_SEPARATOR = "\u0000";
 
 type WorkingBlockPeekProps = {
 	rows: readonly PeekRow[];
@@ -146,34 +147,55 @@ type WorkingBlockPeekProps = {
 
 /**
  * A block's newest rows, one line each, newest at the bottom. Rows are laid
- * out in flow, so they never overlap; the outer layer slides them by each
- * advance, and every other change snaps into place.
+ * out in flow, so they never overlap; when they advance, the list slides from
+ * where they were, and every other change snaps into place.
  */
 export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 	const preferences = useQuery(preferenceSettings()).data;
-	// `unsettled` sums the advances since the outer layer last came to rest,
-	// which bounds how far it is from rest. A slide never starts with more
-	// than one empty slot: an arrival can use the rows rendered above the
-	// window, but a departure starts with the departed rows' slots empty. So
-	// `unsettled` stays within -1 and VISIBLE_ROWS, and the rest snaps. Under
-	// reduced motion the layer never transitions, so it never reports rest and
-	// later advances are zero, which is right since nothing slides.
-	const [motion, setMotion] = useState({ rows, advanced: 0, unsettled: 0 });
-	if (
-		rows.length !== motion.rows.length ||
-		rows.some((row, index) => row.key !== motion.rows[index].key)
-	) {
-		const unsettled = clamp(
-			motion.unsettled + getPeekAdvance(motion.rows, rows),
+	const list = useRef<HTMLUListElement>(null);
+	const rowKeys = rows.map((row) => row.key).join(KEY_SEPARATOR);
+	const previousKeys = useRef(rowKeys);
+	const from = useRef(0);
+	const animation = useRef<Animation>(undefined);
+	useLayoutEffect(() => {
+		const advance = getPeekAdvance(
+			previousKeys.current.split(KEY_SEPARATOR),
+			rowKeys.split(KEY_SEPARATOR),
+		);
+		previousKeys.current = rowKeys;
+		if (advance === undefined) {
+			animation.current?.cancel();
+			return;
+		}
+		if (
+			advance === 0 ||
+			!list.current ||
+			window.matchMedia("(prefers-reduced-motion: reduce)").matches
+		) {
+			return;
+		}
+		// A slide never starts with more than one empty slot. An arrival can
+		// use the rows rendered above the window, but a departure starts with
+		// the departed rows' slots empty, so the distance on screen stays
+		// within -1 and VISIBLE_ROWS and the rest snaps. The easing is on the
+		// timing and the keyframes are linear, so the progress gives the
+		// distance left.
+		const progress =
+			animation.current?.effect?.getComputedTiming().progress ?? 1;
+		from.current = clamp(
+			from.current * (1 - progress) + advance,
 			-1,
 			VISIBLE_ROWS,
 		);
-		setMotion({
-			rows,
-			advanced: motion.advanced + unsettled - motion.unsettled,
-			unsettled,
-		});
-	}
+		animation.current?.cancel();
+		animation.current = list.current.animate(
+			[
+				{ transform: `translateY(${spacing(from.current * ROW_PITCH)})` },
+				{ transform: "none" },
+			],
+			{ duration: 300, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+		);
+	}, [rowKeys]);
 	const visibleRows = getVisiblePeekRows(rows);
 	const first = rows.length - visibleRows;
 	// The rows that slide out above stay mounted for the slide.
@@ -198,53 +220,35 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 				style={{ height }}
 			>
 				<div className="absolute top-1.5 right-0 bottom-0 left-2 border-l">
-					{/* The outer layer eases each advance; the inner one jumps by
-					the same amount, so the rows start where they were. */}
-					<div
-						className={cn("transition-transform", MOTION)}
-						style={{
-							transform: `translateY(${spacing(-motion.advanced * ROW_PITCH)})`,
-						}}
-						onTransitionEnd={(event) => {
-							if (
-								event.target === event.currentTarget &&
-								event.propertyName === "transform"
-							) {
-								setMotion((current) => ({ ...current, unsettled: 0 }));
-							}
-						}}
-					>
-						<ToolCall.OneLine>
-							<ul
-								aria-label="Newest steps"
-								className="m-0 flex list-none flex-col gap-2 p-0 pl-4"
-								style={{
-									transform: `translateY(${spacing((motion.advanced - (first - start)) * ROW_PITCH)})`,
-								}}
-							>
-								{rows.slice(start).map((row, index) => (
-									<li
-										key={row.key}
-										aria-hidden={start + index < first || undefined}
-										className="h-6"
-									>
-										{row.type === "step" ? (
-											<StepRow
-												row={row.row}
-												environment={getBlockRowEnvironment(
-													row.environment,
-													row.isStreaming,
-													preferences,
-												)}
-											/>
-										) : (
-											<LiveActivitySlot interrupting={false} />
-										)}
-									</li>
-								))}
-							</ul>
-						</ToolCall.OneLine>
-					</div>
+					<ToolCall.OneLine>
+						<ul
+							ref={list}
+							aria-label="Newest steps"
+							className="m-0 flex list-none flex-col gap-2 p-0 pl-4"
+							style={{ marginTop: spacing(-(first - start) * ROW_PITCH) }}
+						>
+							{rows.slice(start).map((row, index) => (
+								<li
+									key={row.key}
+									aria-hidden={start + index < first || undefined}
+									className="h-6"
+								>
+									{row.type === "step" ? (
+										<StepRow
+											row={row.row}
+											environment={getBlockRowEnvironment(
+												row.environment,
+												row.isStreaming,
+												preferences,
+											)}
+										/>
+									) : (
+										<LiveActivitySlot interrupting={false} />
+									)}
+								</li>
+							))}
+						</ul>
+					</ToolCall.OneLine>
 				</div>
 			</div>
 		</div>

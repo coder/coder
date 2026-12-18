@@ -87,13 +87,11 @@ describe("getPeekRows", () => {
 	});
 });
 
-// Space-separated step ids, oldest first; T is Thinking.
-const mockPeek = (ids: string): PeekRow[] =>
-	ids
-		.split(" ")
-		.map((id) =>
-			id === "T" ? { type: "thinking", key: "live-activity" } : mockStep(id),
-		);
+const mockThinking: PeekRow = { type: "thinking", key: "live-activity" };
+
+// The keys of space-separated step ids, oldest first; T is Thinking.
+const mockPeekKeys = (ids: string) =>
+	ids.split(" ").map((id) => (id === "T" ? mockThinking : mockStep(id)).key);
 
 describe("getPeekAdvance", () => {
 	it.each([
@@ -135,9 +133,11 @@ describe("getPeekAdvance", () => {
 		// The old C takes a new key and the loaded one takes its key.
 		["an older row takes a newer row's key", "a b c", "c a b c1", 0],
 		["an older row loads under three", "b", "a b", 0],
-		["no row stays", "a b T", "c d T", 0],
-	])("%s: %j to %j advances %i", (_, previous, next, advance) => {
-		expect(getPeekAdvance(mockPeek(previous), mockPeek(next))).toBe(advance);
+		["no row stays", "a b T", "c d T", undefined],
+	])("%s: %j to %j advances %s", (_, previous, next, advance) => {
+		expect(getPeekAdvance(mockPeekKeys(previous), mockPeekKeys(next))).toBe(
+			advance,
+		);
 	});
 });
 
