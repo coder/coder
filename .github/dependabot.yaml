@@ -1,7 +1,12 @@
 version: 2
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # "/" covers .github/workflows only. The globs add the local composite
+    # actions, which Dependabot does not scan by default.
+    directories:
+      - "/"
+      - "/.github/actions/*"
+      - "/.github/actions/*/*"
     schedule:
       interval: "weekly"
       time: "06:00"
