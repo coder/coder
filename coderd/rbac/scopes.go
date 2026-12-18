@@ -140,6 +140,9 @@ var compositePerms = map[ScopeName]map[string][]policy.Action{
 	"coder:workspaces.operate": {
 		ResourceTemplate.Type:  {policy.ActionRead},
 		ResourceWorkspace.Type: {policy.ActionWorkspaceStop, policy.ActionWorkspaceStart, policy.ActionRead, policy.ActionUpdate},
+		// A dormant workspace authorizes as its own resource type, so
+		// operating a workspace also has to cover reading and waking it.
+		ResourceWorkspaceDormant.Type: {policy.ActionRead, policy.ActionUpdate},
 		// Builds may set workspace secrets.
 		ResourceWorkspaceSecret.Type:    {policy.ActionCreate},
 		ResourceOrganizationMember.Type: {policy.ActionRead},
