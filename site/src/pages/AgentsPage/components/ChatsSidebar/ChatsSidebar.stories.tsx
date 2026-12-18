@@ -231,7 +231,7 @@ export const ChatWithTurnSummary: Story = {
 	},
 };
 
-export const StaleTurnSummaryAfterStreamingIsSuppressed: Story = {
+export const WaitingChatWithModelNameFallback: Story = {
 	args: {
 		chats: [
 			{
@@ -239,7 +239,6 @@ export const StaleTurnSummaryAfterStreamingIsSuppressed: Story = {
 				last_model_config_id: defaultModelConfigs[0].id,
 				title: "Update workspace template",
 				status: "waiting",
-				// Match the suppressed subtitle without the release timer.
 				last_turn_summary: null,
 			},
 		],

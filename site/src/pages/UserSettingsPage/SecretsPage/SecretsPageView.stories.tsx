@@ -228,7 +228,7 @@ export const KebabActionsAndDeleteConfirmation: Story = {
 };
 
 export const DeleteAndCancel: Story = {
-	// Chromium verifies focus return; jsdom needs explicit onCloseAutoFocus wiring (DEQ-623).
+	// Keep Chromium coverage until the menu-to-dialog focus handoff is explicit in jsdom.
 	// Cancel returns to the Loaded frame, so this story stays out of Pixel.
 	parameters: { pixel: { exclude: true } },
 	play: async ({ canvasElement }) => {

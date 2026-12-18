@@ -2334,7 +2334,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 
 		_, client, _, _, closer := setupAgent(t, agentsdk.Manifest{
 			Scripts: []codersdk.WorkspaceAgentScript{{
-				Script:    "sleep 3",
+				Script:    "echo stopping",
 				Timeout:   30 * time.Second,
 				RunOnStop: true,
 			}},
@@ -2342,22 +2342,24 @@ func TestAgent_Lifecycle(t *testing.T) {
 
 		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
-		// Start close asynchronously so that we an inspect the state.
+		// The fake retains every report, so the script need not keep the
+		// agent in ShuttingDown while we wait for that transition.
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			err := closer.Close()
 			assert.NoError(t, err)
 		}()
-		t.Cleanup(func() {
-			<-done
-		})
 
 		want := []codersdk.WorkspaceAgentLifecycle{
 			codersdk.WorkspaceAgentLifecycleStarting,
 			codersdk.WorkspaceAgentLifecycleReady,
 			codersdk.WorkspaceAgentLifecycleShuttingDown,
 		}
+		t.Cleanup(func() {
+			<-done
+			assert.Equal(t, append(want, codersdk.WorkspaceAgentLifecycleOff), client.GetLifecycleStates())
+		})
 
 		requireLifecyclePrefix(t, client, want)
 	})

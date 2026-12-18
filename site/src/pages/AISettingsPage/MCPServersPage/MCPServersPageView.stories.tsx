@@ -32,8 +32,6 @@ const meta: Meta<typeof MCPServersPageView> = {
 		onSelectOrganization: fn(),
 	},
 	parameters: {
-		// TODO: Stories in this file fail when pixel runs their play functions. Fix them and remove the exclude.
-		pixel: { exclude: true },
 		reactRouter: reactRouterParameters({
 			location: { path: "/ai/settings/mcp-servers" },
 			routing: [

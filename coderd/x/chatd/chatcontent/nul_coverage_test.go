@@ -1,4 +1,4 @@
-package chatprompt_test
+package chatcontent_test
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatcontent"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -38,12 +38,12 @@ func TestChatMessagePartNaturalSentinelCoverage(t *testing.T) {
 			part.Field(i).Set(chatMessagePartNaturalSentinelProbeValue(t, field.Type))
 			parts := []codersdk.ChatMessagePart{part.Interface().(codersdk.ChatMessagePart)}
 
-			encoded, err := chatprompt.MarshalParts(parts)
+			encoded, err := chatcontent.MarshalParts(parts)
 			require.NoErrorf(t, err, "MarshalParts rejected natural sentinels in ChatMessagePart.%s (%s)", field.Name, field.Type)
-			decoded, err := chatprompt.ParseContent(database.ChatMessage{
+			decoded, err := chatcontent.ParseContent(database.ChatMessage{
 				Role:           database.ChatMessageRoleAssistant,
 				Content:        encoded,
-				ContentVersion: chatprompt.CurrentContentVersion,
+				ContentVersion: chatcontent.CurrentContentVersion,
 			})
 			require.NoErrorf(t, err, "ParseContent with natural sentinels in ChatMessagePart.%s (%s)", field.Name, field.Type)
 			require.Equalf(t, parts, decoded, "natural sentinels in ChatMessagePart.%s did not round-trip", field.Name)
@@ -70,7 +70,7 @@ func TestChatMessagePartNULCoverage(t *testing.T) {
 			want.Field(i).Set(chatMessagePartNULProbeValue(t, field.Type))
 			wantParts := []codersdk.ChatMessagePart{want.Interface().(codersdk.ChatMessagePart)}
 
-			encoded, err := chatprompt.MarshalParts(parts)
+			encoded, err := chatcontent.MarshalParts(parts)
 			require.Equalf(t, wantParts, parts, "MarshalParts mutated caller-owned ChatMessagePart.%s data", field.Name)
 			if err != nil {
 				require.Truef(t, transforms, "MarshalParts rejected NUL-free ChatMessagePart.%s (%s): %v", field.Name, field.Type, err)
@@ -83,10 +83,10 @@ func TestChatMessagePartNULCoverage(t *testing.T) {
 				require.NotContainsf(t, string(encoded.RawMessage), `\u0000`, "ChatMessagePart.%s is neither rejected nor handled by encodeNulInParts", field.Name)
 			}
 
-			decoded, err := chatprompt.ParseContent(database.ChatMessage{
+			decoded, err := chatcontent.ParseContent(database.ChatMessage{
 				Role:           database.ChatMessageRoleAssistant,
 				Content:        encoded,
-				ContentVersion: chatprompt.CurrentContentVersion,
+				ContentVersion: chatcontent.CurrentContentVersion,
 			})
 			require.NoErrorf(t, err, "ParseContent with ChatMessagePart.%s (%s)", field.Name, field.Type)
 			require.Equalf(t, wantParts, decoded, "ChatMessagePart.%s is not handled by decodeNulInParts", field.Name)
