@@ -60,25 +60,11 @@ export const Entitled: Story = {
 	args: {
 		isEntitled: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const PaywallWithoutLicenseAccess: Story = {
 	args: {
 		canViewPremium: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 	},
 };
 

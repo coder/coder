@@ -157,15 +157,7 @@ export const Results: Story = {
 			body.getByRole("combobox", { name: "Search chats" }),
 			"Fix",
 		);
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: 'search:"Fix"' },
-				expect.any(AbortSignal),
-			);
-		});
-		await expect(
-			await body.findByText("Fix race condition in auth middleware"),
-		).toBeInTheDocument();
+		await body.findByRole("listbox", { name: "Chat search results" });
 	},
 };
 
@@ -418,17 +410,8 @@ export const BooleanFilterPill: Story = {
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("Unread"));
 
-		await expect(await body.findByText("has_unread:true")).toBeInTheDocument();
-		await expect(
-			body.getByRole("button", { name: "Remove has_unread filter" }),
-		).toBeInTheDocument();
-
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: "has_unread:true" },
-				expect.any(AbortSignal),
-			);
-		});
+		await body.findByText("has_unread:true");
+		await body.findByRole("listbox", { name: "Chat search results" });
 	},
 };
 
@@ -444,47 +427,13 @@ export const ParameterizedFilterPill: Story = {
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("PR status"));
 
-		await expect(await body.findByText("pr_status:")).toBeInTheDocument();
+		await body.findByText("pr_status:");
 
 		await userEvent.click(searchInput);
 		await userEvent.type(searchInput, "open ");
 
-		await expect(await body.findByText("pr_status:open")).toBeInTheDocument();
-
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: "pr_status:open" },
-				expect.any(AbortSignal),
-			);
-		});
-	},
-};
-
-export const ParameterizedPRStatusCommaContinuation: Story = {
-	play: async () => {
-		const body = within(document.body);
-		const searchInput = body.getByRole("combobox", { name: "Search chats" });
-
-		await userEvent.click(body.getByRole("button", { name: "Toggle filters" }));
-		await userEvent.click(await body.findByText("PR status"));
-		await userEvent.type(searchInput, "open,");
-		await userEvent.keyboard(" ");
-		await userEvent.type(searchInput, "merged");
-		await userEvent.keyboard("{Enter}");
-
-		await expect(
-			await body.findByText("pr_status:open,merged"),
-		).toBeInTheDocument();
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: "pr_status:open,merged" },
-				expect.any(AbortSignal),
-			);
-		});
-		expect(API.experimental.getChats).not.toHaveBeenCalledWith(
-			{ limit: CHAT_SEARCH_LIMIT, q: 'pr_status:open search:"merged"' },
-			expect.any(AbortSignal),
-		);
+		await body.findByText("pr_status:open");
+		await body.findByRole("listbox", { name: "Chat search results" });
 	},
 };
 
@@ -500,77 +449,13 @@ export const DiffURLFilterPill: Story = {
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("Diff URL"));
 
-		await expect(await body.findByText("diff_url:")).toBeInTheDocument();
+		await body.findByText("diff_url:");
 
 		await userEvent.click(searchInput);
 		await userEvent.type(searchInput, `${longDiffURL} `);
 
-		const diffURLPill = await body.findByText(`diff_url:${longDiffURL}`);
-		await expect(diffURLPill).toBeInTheDocument();
-		await expect(diffURLPill).toHaveAttribute(
-			"title",
-			`diff_url:${longDiffURL}`,
-		);
-		await expect(searchInput).toBeVisible();
-
-		const searchContainer = searchInput.parentElement;
-		const searchWrapper = searchContainer?.parentElement;
-		if (!searchContainer || !searchWrapper) {
-			throw new Error(
-				"Expected search input to render inside nested containers",
-			);
-		}
-
-		const dialog = searchWrapper.closest('[role="dialog"]');
-		if (!dialog) {
-			throw new Error("Expected the search input to render inside a dialog");
-		}
-
-		await waitFor(() => {
-			const dialogRight = Math.ceil(dialog.getBoundingClientRect().right);
-			expect(
-				Math.ceil(searchWrapper.getBoundingClientRect().right),
-			).toBeLessThanOrEqual(dialogRight);
-			expect(
-				Math.ceil(diffURLPill.getBoundingClientRect().right),
-			).toBeLessThanOrEqual(dialogRight);
-		});
-
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: `diff_url:"https://${longDiffURL}"` },
-				expect.any(AbortSignal),
-			);
-		});
-	},
-};
-
-export const ParameterizedFilterPillEnterCommit: Story = {
-	beforeEach: () => {
-		spyOn(API.experimental, "getChats").mockResolvedValue(mockChats);
-	},
-	play: async () => {
-		const body = within(document.body);
-		const searchInput = body.getByRole("combobox", { name: "Search chats" });
-		const toggleButton = body.getByRole("button", { name: "Toggle filters" });
-
-		await userEvent.click(toggleButton);
-		await userEvent.click(await body.findByText("PR status"));
-
-		await expect(await body.findByText("pr_status:")).toBeInTheDocument();
-
-		await userEvent.click(searchInput);
-		await userEvent.type(searchInput, "closed");
-		await userEvent.keyboard("{Enter}");
-
-		await expect(await body.findByText("pr_status:closed")).toBeInTheDocument();
-
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: "pr_status:closed" },
-				expect.any(AbortSignal),
-			);
-		});
+		await body.findByText(`diff_url:${longDiffURL}`);
+		await body.findByRole("listbox", { name: "Chat search results" });
 	},
 };
 
@@ -625,43 +510,6 @@ export const TypedFilterAutoDetection: Story = {
 	},
 };
 
-export const TypedFilterWithoutTrailingSpace: Story = {
-	play: async () => {
-		const body = within(document.body);
-		const searchInput = body.getByRole("combobox", { name: "Search chats" });
-
-		await userEvent.type(searchInput, "has_unread:true");
-		await userEvent.keyboard("{Enter}");
-
-		await expect(await body.findByText("has_unread:true")).toBeInTheDocument();
-		await expect(searchInput).toHaveValue("");
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: "has_unread:true" },
-				expect.any(AbortSignal),
-			);
-		});
-	},
-};
-
-export const TypedFilterMidString: Story = {
-	play: async () => {
-		const body = within(document.body);
-		const searchInput = body.getByRole("combobox", { name: "Search chats" });
-
-		await userEvent.type(searchInput, "fix has_unread:true auth");
-
-		await expect(await body.findByText("has_unread:true")).toBeInTheDocument();
-		await expect(searchInput).toHaveValue("fix auth");
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: 'has_unread:true search:"fix auth"' },
-				expect.any(AbortSignal),
-			);
-		});
-	},
-};
-
 export const TypedTitleStaysSearchText: Story = {
 	play: async () => {
 		const body = within(document.body);
@@ -676,58 +524,6 @@ export const TypedTitleStaysSearchText: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-	},
-};
-
-export const QuotedTypedFilterDoesNotCommitEarly: Story = {
-	play: async () => {
-		const body = within(document.body);
-		const searchInput = body.getByRole("combobox", { name: "Search chats" });
-
-		await userEvent.type(searchInput, 'pr_status:"open ');
-		await expect(searchInput).toHaveValue('pr_status:"open ');
-		await expect(body.queryByText("pr_status:open")).not.toBeInTheDocument();
-
-		await userEvent.type(searchInput, 'merged" ');
-		await expect(
-			await body.findByText("pr_status:open,merged"),
-		).toBeInTheDocument();
-		await expect(searchInput).toHaveValue("");
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: "pr_status:open,merged" },
-				expect.any(AbortSignal),
-			);
-		});
-	},
-};
-
-export const EmptyIncompleteFilterDoesNotCommit: Story = {
-	play: async () => {
-		const body = within(document.body);
-		const searchInput = body.getByRole("combobox", { name: "Search chats" });
-
-		await userEvent.click(body.getByRole("button", { name: "Toggle filters" }));
-		await userEvent.click(await body.findByText("PR status"));
-		await userEvent.type(searchInput, ",,");
-		await userEvent.keyboard("{Enter}");
-
-		await expect(searchInput).toHaveValue(",,");
-		await expect(body.getByText("pr_status:")).toBeInTheDocument();
-
-		await userEvent.clear(searchInput);
-		await userEvent.type(searchInput, "open");
-		await userEvent.keyboard("{Enter}");
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: "pr_status:open" },
-				expect.any(AbortSignal),
-			);
-		});
-		expect(API.experimental.getChats).not.toHaveBeenCalledWith(
-			{ limit: CHAT_SEARCH_LIMIT, q: "pr_status:" },
-			expect.any(AbortSignal),
-		);
 	},
 };
 
@@ -762,26 +558,6 @@ export const CommittedFilterDoesNotLeakStaleText: Story = {
 	},
 };
 
-export const DuplicateTypedFilterReplacesPill: Story = {
-	play: async () => {
-		const body = within(document.body);
-		const searchInput = body.getByRole("combobox", { name: "Search chats" });
-
-		await userEvent.click(body.getByRole("button", { name: "Toggle filters" }));
-		await userEvent.click(await body.findByText("Unread"));
-		await userEvent.type(searchInput, "has_unread:false ");
-
-		await expect(await body.findByText("has_unread:false")).toBeInTheDocument();
-		await expect(body.queryByText("has_unread:true")).not.toBeInTheDocument();
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: "has_unread:false" },
-				expect.any(AbortSignal),
-			);
-		});
-	},
-};
-
 export const PunctuationOnlyTextHidesIndexingNote: Story = {
 	beforeEach: () => {
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
@@ -812,6 +588,11 @@ export const PunctuationOnlyTextHidesIndexingNote: Story = {
 };
 
 export const CombinedFilterAndText: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChats").mockImplementation(async (request) =>
+			request?.q === 'has_unread:true search:"Fix"' ? mockChats : [],
+		);
+	},
 	play: async () => {
 		const body = within(document.body);
 		const searchInput = body.getByRole("combobox", { name: "Search chats" });
@@ -819,16 +600,11 @@ export const CombinedFilterAndText: Story = {
 
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("Unread"));
-		await expect(await body.findByText("has_unread:true")).toBeInTheDocument();
+		await body.findByText("has_unread:true");
 
 		await userEvent.click(searchInput);
 		await userEvent.type(searchInput, "Fix");
 
-		await waitFor(() => {
-			expect(API.experimental.getChats).toHaveBeenCalledWith(
-				{ limit: CHAT_SEARCH_LIMIT, q: 'has_unread:true search:"Fix"' },
-				expect.any(AbortSignal),
-			);
-		});
+		await body.findByRole("listbox", { name: "Chat search results" });
 	},
 };

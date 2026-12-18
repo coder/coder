@@ -11,12 +11,15 @@ import {
 	MockPreviewParameter2,
 	MockPreviewParameter4,
 	MockPreviewParameter7,
+	MockStoppedWorkspace,
 	MockSwitchParameter,
 	MockTemplateVersion2,
 	MockWorkspace,
+	MockWorkspaceBuild,
 	MockWorkspaceBuildParameter1,
 	MockWorkspaceBuildParameter4,
 	MockWorkspaceBuildParameter7,
+	MockWorkspaceBuildStop,
 } from "#/testHelpers/entities";
 import {
 	checkParameters,
@@ -504,5 +507,91 @@ describe("WorkspaceParametersPage", () => {
 			name: /update and restart/i,
 		});
 		await waitFor(() => expect(submitButton).toBeDisabled());
+	});
+
+	const submitParameters = async (
+		workspace: TypesGen.Workspace,
+		label: string,
+	) => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "stopWorkspace").mockResolvedValue(MockWorkspaceBuildStop);
+		vi.mocked(API.postWorkspaceBuild)
+			.mockReset()
+			.mockResolvedValue(MockWorkspaceBuild);
+		vi.mocked(API.getWorkspaceByOwnerAndName)
+			.mockReset()
+			.mockResolvedValue(workspace);
+		vi.spyOn(API, "getWorkspaceBuildParameters").mockResolvedValueOnce([]);
+
+		const [, mockPublisher] = mockDynamicParameterWebSocket();
+
+		renderWorkspaceParametersPage(
+			`/@${workspace.owner_name}/${workspace.name}/settings`,
+		);
+		await connectWithInitialParameters(mockPublisher, [
+			MockPreviewParameter1,
+			MockPreviewParameter4,
+		]);
+		const submitButton = await screen.findByRole("button", { name: label });
+		await waitFor(() => expect(submitButton).toBeEnabled());
+		await user.click(submitButton);
+		return user;
+	};
+
+	it("asks for confirmation and stops then starts a running workspace on submit", async () => {
+		const stop = createDeferred<TypesGen.ProvisionerJob>();
+		vi.spyOn(API, "waitForBuild").mockReturnValue(stop.promise);
+		const user = await submitParameters(MockWorkspace, "Update and restart");
+		const dialog = await screen.findByRole("dialog", {
+			name: "Restart your workspace?",
+		});
+		expect(API.stopWorkspace).not.toHaveBeenCalled();
+
+		await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+
+		await waitFor(() =>
+			expect(API.waitForBuild).toHaveBeenCalledWith(MockWorkspaceBuildStop),
+		);
+		expect(API.stopWorkspace).toHaveBeenCalledWith(MockWorkspace.id);
+		expect(API.postWorkspaceBuild).not.toHaveBeenCalled();
+		stop.resolve({ ...MockWorkspaceBuildStop.job, status: "succeeded" });
+		await waitFor(() => {
+			expect(API.postWorkspaceBuild).toHaveBeenCalledWith(
+				MockWorkspace.id,
+				expect.objectContaining({
+					transition: "start",
+					template_version_id: MockWorkspace.latest_build.template_version_id,
+					reason: "dashboard",
+					rich_parameter_values: [
+						{
+							name: MockPreviewParameter1.name,
+							value: MockPreviewParameter1.value.value,
+						},
+					],
+				}),
+			);
+		});
+	});
+
+	it("starts a stopped workspace directly without confirmation or stopping", async () => {
+		await submitParameters(MockStoppedWorkspace, "Update and start");
+		await waitFor(() =>
+			expect(API.postWorkspaceBuild).toHaveBeenCalledWith(
+				MockStoppedWorkspace.id,
+				expect.objectContaining({
+					transition: "start",
+					template_version_id:
+						MockStoppedWorkspace.latest_build.template_version_id,
+					reason: "dashboard",
+					rich_parameter_values: [
+						{
+							name: MockPreviewParameter1.name,
+							value: MockPreviewParameter1.value.value,
+						},
+					],
+				}),
+			),
+		);
+		expect(API.stopWorkspace).not.toHaveBeenCalled();
 	});
 });

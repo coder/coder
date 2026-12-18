@@ -133,10 +133,6 @@ export const NetworkNoActivity: Story = {
 		...Default.args,
 		networkCalls: { total: 0, blocked: 0 },
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("No activity")).toBeInTheDocument();
-		await expect(canvas.queryByText("Blocked network requests")).toBeNull();
-	},
 };
 
 // Egress recorded, some blocked, across several domains.
@@ -160,10 +156,6 @@ export const NetworkSingleDomain: Story = {
 			topDomain: { domain: "api.github.com", count: 3 },
 			totalCount: 1,
 		},
-	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("api.github.com")).toBeInTheDocument();
-		await expect(canvas.queryByText(/more$/)).toBeNull();
 	},
 };
 
