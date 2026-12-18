@@ -1,26 +1,20 @@
 import { cn } from "cn";
-import { OctagonXIcon } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { CopyButton } from "#/components/CopyButton/CopyButton";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
 import { useTime } from "#/hooks/useTime";
 import { humanDurationShort } from "#/utils/time";
 import {
 	type AgentDisplayState,
 	resolveAgentDisplayState,
 } from "./displayMode";
+import { SignalBadge } from "./SignalBadge";
 import { TerminalOutput } from "./TerminalOutput";
 import { ToolCall } from "./ToolCall";
 import type { ExecuteTranscriptBlock } from "./toolVisibility";
 import {
 	formatShellDurationMs,
-	signalTooltipLabel,
 	summarizeParsedCommands,
 	type ToolStatus,
 } from "./utils";
@@ -104,14 +98,7 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 				</ToolCall.HeaderButton>
 				<ToolCall.HeaderActions>
 					{killedBySignal && !isRunning && (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<OctagonXIcon className="size-3.5 shrink-0 text-content-secondary" />
-							</TooltipTrigger>
-							<TooltipContent>
-								{signalTooltipLabel(killedBySignal)}
-							</TooltipContent>
-						</Tooltip>
+						<SignalBadge signal={killedBySignal} />
 					)}
 					<CopyButton
 						text={command}
