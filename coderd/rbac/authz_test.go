@@ -10,6 +10,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
@@ -228,6 +230,44 @@ func BenchmarkRBACAuthorizeGroups(b *testing.B) {
 	}
 }
 
+// BenchmarkRBACPrepare benchmarks building a SQL filter the way dbauthz does
+// for list queries: Prepare followed by CompileToSQL, repeated for the same
+// subject.
+//
+//	go test -run=^$ -bench '^BenchmarkRBACPrepare$' -benchmem
+func BenchmarkRBACPrepare(b *testing.B) {
+	benchCases, user, _ := benchmarkUserCases()
+	benchCases = append(benchCases, benchmarkCase{
+		Name: "Member",
+		Actor: rbac.Subject{
+			ID:    user.String(),
+			Roles: rbac.RoleIdentifiers{rbac.RoleMember()},
+			Scope: rbac.ScopeAll,
+		},
+	})
+	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+	for _, c := range benchCases {
+		b.Run(c.Name, func(b *testing.B) {
+			ctx := context.Background()
+			// Organization roles cannot be expanded without a database.
+			if _, err := c.Actor.Roles.Expand(); err != nil {
+				b.Skipf("expand roles: %v", err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				prepared, err := authorizer.Prepare(ctx, c.Actor, policy.ActionRead, rbac.ResourceWorkspace.Type)
+				if err != nil {
+					b.Fatal(err)
+				}
+				_, err = prepared.CompileToSQL(ctx, rbac.ConfigWorkspaces())
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkRBACFilter benchmarks the rbac.Filter method.
 //
 //	go test -bench '^BenchmarkRBACFilter$' -benchmem -memprofile memprofile.out -cpuprofile profile.out
@@ -313,6 +353,49 @@ func BenchmarkCacher(b *testing.B) {
 			}
 		})
 	}
+}
+
+// TestPreparedAuthorizeConcurrent checks a single prepared authorizer can be
+// shared by concurrent callers, and agrees with Authorize for every object.
+func TestPreparedAuthorizeConcurrent(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	authorizer := rbac.NewAuthorizer(prometheus.NewRegistry())
+	subject := rbac.Subject{
+		ID:    uuid.NewString(),
+		Roles: rbac.RoleIdentifiers{rbac.RoleMember()},
+		Scope: rbac.ScopeAll,
+	}
+	objects := []rbac.Object{
+		rbac.ResourceApiKey.WithOwner(subject.ID),
+		rbac.ResourceApiKey.WithOwner(uuid.NewString()),
+		rbac.ResourceApiKey.WithID(uuid.New()),
+	}
+	want := make([]bool, len(objects))
+	for i, object := range objects {
+		want[i] = authorizer.Authorize(ctx, subject, policy.ActionRead, object) == nil
+	}
+	require.Contains(t, want, true, "test needs an allowed object")
+	require.Contains(t, want, false, "test needs a forbidden object")
+
+	prepared, err := authorizer.Prepare(ctx, subject, policy.ActionRead, rbac.ResourceApiKey.Type)
+	require.NoError(t, err)
+
+	var eg errgroup.Group
+	for range 8 {
+		eg.Go(func() error {
+			for i, object := range objects {
+				got := prepared.Authorize(ctx, object) == nil
+				if got != want[i] {
+					return xerrors.Errorf("object %d: got allowed=%t, want %t", i, got, want[i])
+				}
+			}
+			_, err := prepared.CompileToSQL(ctx, rbac.ConfigWithACL())
+			return err
+		})
+	}
+	require.NoError(t, eg.Wait())
 }
 
 func TestCache(t *testing.T) {
@@ -421,6 +504,73 @@ func TestCache(t *testing.T) {
 		assert.EqualError(t, err, assert.AnError.Error())
 	})
 
+	t.Run("Prepare", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		rec := &coderdtest.RecordingAuthorizer{
+			Wrapped: &coderdtest.FakeAuthorizer{},
+		}
+		authz := rbac.Cacher(rec)
+		subj := coderdtest.RandomRBACSubject()
+		action := policy.ActionRead
+		objectType := rbac.ResourceWorkspace.Type
+
+		first, err := authz.Prepare(ctx, subj, action, objectType)
+		require.NoError(t, err)
+		second, err := authz.Prepare(ctx, subj, action, objectType)
+		require.NoError(t, err)
+		require.Len(t, rec.Prepared, 1, "identical call should hit the cache")
+		require.Same(t, first, second)
+
+		// Every input partial evaluation reads must be part of the key.
+		otherGroups := subj
+		otherGroups.Groups = append(slices.Clone(subj.Groups), uuid.NewString())
+		otherRoles := subj
+		otherRoles.Roles = rbac.RoleIdentifiers{rbac.RoleMember(), rbac.RoleAuditor()}
+		otherScope := subj
+		otherScope.Scope = rbac.ScopeApplicationConnect
+		otherID := subj
+		otherID.ID = uuid.NewString()
+		calls := []struct {
+			subject    rbac.Subject
+			action     policy.Action
+			objectType string
+		}{
+			{subj, policy.ActionUpdate, objectType},
+			{subj, action, rbac.ResourceTemplate.Type},
+			{otherGroups, action, objectType},
+			{otherRoles, action, objectType},
+			{otherScope, action, objectType},
+			{otherID, action, objectType},
+		}
+		for i, call := range calls {
+			_, err := authz.Prepare(ctx, call.subject, call.action, call.objectType)
+			require.NoError(t, err)
+			require.Len(t, rec.Prepared, i+2, "call %d should miss the cache", i)
+		}
+	})
+
+	t.Run("PrepareDontCacheErrors", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		wrapped := &failingPrepareAuthorizer{
+			Authorizer: &coderdtest.FakeAuthorizer{},
+			err:        context.Canceled,
+		}
+		authz := rbac.Cacher(wrapped)
+		subj := coderdtest.RandomRBACSubject()
+
+		_, err := authz.Prepare(ctx, subj, policy.ActionRead, rbac.ResourceWorkspace.Type)
+		require.ErrorIs(t, err, context.Canceled)
+
+		wrapped.err = nil
+		_, err = authz.Prepare(ctx, subj, policy.ActionRead, rbac.ResourceWorkspace.Type)
+		require.NoError(t, err)
+		require.Equal(t, 2, wrapped.calls, "error should not be cached")
+	})
+
 	t.Run("MultipleSubjects", func(t *testing.T) {
 		t.Parallel()
 
@@ -453,4 +603,19 @@ func TestCache(t *testing.T) {
 		rec.AssertActor(t, subj2, pairs...)
 		require.NoError(t, rec.AllAsserted(), "all assertions should have been made")
 	})
+}
+
+// failingPrepareAuthorizer returns err from Prepare while it is set.
+type failingPrepareAuthorizer struct {
+	rbac.Authorizer
+	err   error
+	calls int
+}
+
+func (f *failingPrepareAuthorizer) Prepare(ctx context.Context, subject rbac.Subject, action policy.Action, objectType string) (rbac.PreparedAuthorized, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.Authorizer.Prepare(ctx, subject, action, objectType)
 }
