@@ -107,6 +107,13 @@ The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
 
 ### Progress and results
 
+While a scale test runs, commands that run test jobs, such as `create-workspaces`, `workspace-traffic`, and `cleanup`, write progress to stderr:
+
+- Every 10&nbsp;seconds, a progress line reports how many runs are done, passed, failed, and still running, and how many log bytes the command retained and dropped.
+- Each failed run gets a line with the first line of its error, up to five failure lines every 10&nbsp;seconds.
+  The next progress line reports how many failure lines the command suppressed.
+- When the runs finish, a final line reports the totals.
+
 The text results, written by the default `--output text`, group failed runs of the same test whose errors differ only by UUIDs or numbers.
 HTTP status codes still separate groups.
 The text results print up to 10 groups, largest first, each with an example error and its logs.
