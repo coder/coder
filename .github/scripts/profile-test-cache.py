@@ -31,6 +31,12 @@ def measure(label, command, env):
     summary.append(f'{label} wall={end-start:.2f}s user={after.ru_utime-before.ru_utime:.2f}s '
           f'sys={after.ru_stime-before.ru_stime:.2f}s read={(after.ru_inblock-before.ru_inblock)/2048:.1f}MiB '
           f'write={(after.ru_oublock-before.ru_oublock)/2048:.1f}MiB')
+    metrics = Path(env['CACHE_PROFILE_GRAPH']).parent / 'lookups.txt' if 'CACHE_PROFILE_GRAPH' in env else None
+    if metrics and metrics.exists():
+        rows = [list(map(int, line.split())) for line in metrics.read_text().splitlines()]
+        count, ns, slow, peak = max(rows)
+        summary.append(f'cacheGets={count} cumulative={ns/1e9:.2f}s over10ms={slow} peak={peak}')
+        metrics.unlink()
     if label == 'driver build':
         print('::notice::' + summary.pop(), flush=True)
     return start, end
@@ -144,7 +150,36 @@ def probe_driver(tmp):
     patched = tmp / 'test.go'
     patched.write_text(code.replace(old, replacement))
     overlay = tmp / 'overlay.json'
-    overlay.write_text(json.dumps({'Replace': {str(src): str(patched)}}))
+    # Only aggregate counts and latencies, never cache keys, paths or contents.
+    provider = root / 'src/cmd/go/internal/cache/prog.go'
+    get = 'func (c *ProgCache) Get(a ActionID) (Entry, error) {'
+    close = 'func (c *ProgCache) Close() error {'
+    provider_code = provider.read_text()
+    if provider_code.count(get) != 1 or provider_code.count(close) != 1:
+        raise RuntimeError('unexpected cache provider version')
+    provider_code = provider_code.replace(get, '''
+var gets, elapsedNS, over10ms, pending, peak atomic.Int64
+''' + get + '''
+    start := time.Now()
+    n := pending.Add(1)
+    for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {}
+    defer func() {
+        d := time.Since(start)
+        pending.Add(-1)
+        gets.Add(1)
+        elapsedNS.Add(int64(d))
+        if d >= 10*time.Millisecond { over10ms.Add(1) }
+    }()
+''')
+    provider_code = provider_code.replace(close, close + r'''
+    if f, err := os.OpenFile(os.Getenv("PROFILE_LOOKUPS"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); err == nil {
+        fmt.Fprintf(f, "%d %d %d %d\n", gets.Load(), elapsedNS.Load(), over10ms.Load(), peak.Load())
+        f.Close()
+    }
+''')
+    counters = tmp / 'prog.go'
+    counters.write_text(provider_code)
+    overlay.write_text(json.dumps({'Replace': {str(src): str(patched), str(provider): str(counters)}}))
     driver = tmp / 'go-probe'
     measure('driver build', ['go', 'build', '-overlay=' + str(overlay), '-o', str(driver), 'cmd/go'], os.environ)
     return driver
@@ -152,7 +187,9 @@ def probe_driver(tmp):
 
 def main(tmp):
     graph = tmp / 'graph.json'
-    probe = os.environ['CACHE_TRIAL'].startswith('probe')
+    trial = os.environ['CACHE_TRIAL']
+    probe = trial.startswith('probe')
+    parallel = '64' if trial.endswith('2') else '16'
     driver = str(probe_driver(tmp)) if probe else 'go'
     print(f'::notice::custom cache provider={bool(os.getenv("GOCACHEPROG"))}')
     reference = None
@@ -160,7 +197,8 @@ def main(tmp):
         if i == 2 and not probe:
             break
         log = tmp / 'compare.json' if i else Path(os.environ['GOTESTSUM_JSONFILE'])
-        env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log), PROFILE_DRIVER=go)
+        env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log),
+                   TEST_NUM_PARALLEL_PACKAGES=parallel, PROFILE_DRIVER=go, PROFILE_LOOKUPS=str(tmp / 'lookups.txt'))
         start, end = measure(label, ['make', 'profile-test-driver'], env)
         results = report(label, graph, log, start, end)
         if reference is not None and results != reference:
