@@ -119,7 +119,7 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 	switch method {
 	case connectionMethodApp:
 		logger.Info(ctx, "sending traffic to workspace app", slog.F("app", r.cfg.App.Name))
-		conn, err = appClientConn(ctx, r.webClient, r.cfg.App.URL)
+		conn, err = appClientConn(ctx, r.webClient, r.cfg.App.URL, r.client.URL)
 		if err != nil {
 			connectionMetrics.connectionFailed(method, err)
 			logger.Error(ctx, "connect to workspace app", slog.Error(err))

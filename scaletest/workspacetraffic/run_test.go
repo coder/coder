@@ -457,11 +457,20 @@ func TestRun_ConnectionFailures(t *testing.T) {
 	tests := []struct {
 		name     string
 		method   string
-		status   int  // Response status; zero means the server is closed.
-		canceled bool // Run with a canceled context.
-		reason   string
+		status   int    // Response status; zero means the server is closed.
+		redirect string // If set, the dialed path redirects here first.
+		// appOnOwnHost serves the app from a host other than the Coder URL.
+		appOnOwnHost bool
+		canceled     bool // Run with a canceled context.
+		reason       string
 	}{
 		{name: "AppForbidden", method: "app", status: http.StatusForbidden, reason: "auth"},
+		{name: "AppAuthRedirect", method: "app", status: http.StatusOK, redirect: "/api/v2/applications/auth-redirect", reason: "auth"},
+		{name: "AppLoginRedirect", method: "app", status: http.StatusOK, redirect: "/login", reason: "auth"},
+		// Other redirects are still followed, so the reason comes from the
+		// final response.
+		{name: "AppOtherRedirect", method: "app", status: http.StatusNotFound, redirect: "/other", reason: "http_4xx"},
+		{name: "AppOwnLoginRedirect", method: "app", status: http.StatusNotFound, redirect: "/login", appOnOwnHost: true, reason: "http_4xx"},
 		{name: "AppNotFound", method: "app", status: http.StatusNotFound, reason: "http_4xx"},
 		{name: "AppNoUpgrade", method: "app", status: http.StatusOK, reason: "http_other"},
 		{name: "AppRefused", method: "app", reason: "network"},
@@ -473,7 +482,11 @@ func TestRun_ConnectionFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.redirect != "" && r.URL.Path == "/" {
+					http.Redirect(w, r, tt.redirect, http.StatusSeeOther)
+					return
+				}
 				w.WriteHeader(tt.status)
 			}))
 			t.Cleanup(srv.Close)
@@ -482,6 +495,10 @@ func TestRun_ConnectionFailures(t *testing.T) {
 			}
 			srvURL, err := url.Parse(srv.URL)
 			require.NoError(t, err)
+			coderURL := srvURL
+			if tt.appOnOwnHost {
+				coderURL = &url.URL{Scheme: "http", Host: "coder.invalid"}
+			}
 
 			reg := prometheus.NewRegistry()
 			cfg := workspacetraffic.Config{
@@ -503,7 +520,7 @@ func TestRun_ConnectionFailures(t *testing.T) {
 				cancel()
 			}
 
-			err = workspacetraffic.NewRunner(codersdk.New(srvURL), cfg).Run(ctx, "", io.Discard)
+			err = workspacetraffic.NewRunner(codersdk.New(coderURL), cfg).Run(ctx, "", io.Discard)
 			require.Error(t, err)
 			require.Equal(t, connectionCounts{attempts: 1, failures: map[string]int{tt.reason: 1}},
 				gatherConnectionCounts(t, reg, tt.method), "run error: %v", err)

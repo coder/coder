@@ -122,7 +122,8 @@ The generator also reports connection metrics, aggregated across all workspaces 
 | `coderd_scaletest_workspace_traffic_connection_handshake_latency_seconds` | Time to establish a connection, in histogram buckets up to 120&nbsp;s. |
 
 The `reason` label is one of `canceled`, `timeout`, `auth`, `http_4xx`, `http_5xx`, `http_other`, `network`, or `other`.
-`auth` counts HTTP 401 and 403 responses, and `http_4xx` counts the other 4xx responses.
+`auth` counts HTTP 401 and 403 responses, and app connections that Coder redirects to sign in.
+`http_4xx` counts the other 4xx responses.
 
 To monitor the generator process itself, the same address serves Go runtime and process metrics, and these metrics:
 
@@ -143,7 +144,7 @@ A target that Prometheus can't scrape is missing from the totals.
 While a scale test runs, commands that run test jobs, such as `create-workspaces`, `workspace-traffic`, and `cleanup`, write progress to stderr:
 
 - Every 10&nbsp;seconds, a progress line reports how many runs are done, passed, failed, and still running, and how many log bytes the command retained and dropped.
-- Each failed run gets a line with the first line of its error, up to 5 failure lines every 10&nbsp;seconds.
+- Each failed run gets a line with the first line of its error, up to five failure lines every 10&nbsp;seconds.
   The next progress line reports how many failure lines the command suppressed.
 - When the runs finish, a final line reports the totals.
 
