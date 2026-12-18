@@ -8,6 +8,7 @@ import {
 	within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { createRef } from "react";
 import { createMemoryRouter, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -35,6 +36,7 @@ import {
 	createTestQueryClient,
 	renderWithRouter,
 } from "#/testHelpers/renderHelpers";
+import { server } from "#/testHelpers/server";
 import {
 	MockOrganizationSkillPreferences,
 	MockSkill,
@@ -552,6 +554,72 @@ describe("AgentChatInput", () => {
 			"Unsupported file type: archive.zip",
 		);
 	});
+
+	it("cycles through draft previews and focuses the last viewed thumbnail", async () => {
+		const user = userEvent.setup();
+		const image = createMockFile("photo.png", "image/png");
+		const text = createMockFile("notes.txt", "text/plain");
+		renderInput(
+			<AgentChatInput
+				{...inputProps}
+				attachments={[image, text]}
+				onRemoveAttachment={vi.fn()}
+				previewUrls={new Map([[image, "blob:photo"]])}
+				textContents={new Map([[text, "Notes"]])}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "photo.png" }));
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("dialog", { name: "notes.txt" });
+		await user.keyboard("{Escape}");
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "View notes.txt" }),
+			).toHaveFocus(),
+		);
+	});
+
+	it.each([404, 503])(
+		"keeps the draft preview open after a %i and skips only expired files",
+		async (status) => {
+			const user = userEvent.setup();
+			const image = createMockFile("photo.png", "image/png");
+			const text = createMockFile("notes.txt", "text/plain");
+			const last = createMockFile("last.txt", "text/plain");
+			const toastError = vi.spyOn(toast, "error");
+			server.use(
+				http.get(
+					"/api/v2/chats/files/notes",
+					() => new HttpResponse(null, { status }),
+					{ once: true },
+				),
+				http.get("/api/v2/chats/files/notes", () => HttpResponse.text("Notes")),
+			);
+			renderInput(
+				<AgentChatInput
+					{...inputProps}
+					attachments={[image, text, last]}
+					onRemoveAttachment={vi.fn()}
+					previewUrls={new Map([[image, "blob:photo"]])}
+					uploadStates={
+						new Map([[text, { status: "uploaded", fileId: "notes" }]])
+					}
+					textContents={new Map([[last, "Last"]])}
+				/>,
+			);
+			await user.click(screen.getByRole("button", { name: "photo.png" }));
+			const dialog = screen.getByRole("dialog");
+			await user.keyboard("{ArrowRight}");
+			await waitFor(() => expect(toastError).toHaveBeenCalled());
+			expect(dialog).toBeInTheDocument();
+			await user.keyboard("{ArrowRight}");
+			await screen.findByRole("dialog", {
+				name: status === 404 ? "last.txt" : "notes.txt",
+			});
+		},
+	);
 
 	it("turns a server off from the group pill's menu", async () => {
 		const user = userEvent.setup();

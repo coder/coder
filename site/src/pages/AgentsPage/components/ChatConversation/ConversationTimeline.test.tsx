@@ -14,7 +14,11 @@ import { QueryClientProvider } from "react-query";
 import { defaultUrlTransform } from "streamdown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { preferenceSettingsKey } from "#/api/queries/users";
-import type { ChatMessage, ChatMessagePart } from "#/api/typesGenerated";
+import type {
+	ChatFilePart,
+	ChatMessage,
+	ChatMessagePart,
+} from "#/api/typesGenerated";
 import {
 	MockChatAttachment,
 	MockChatFileMetadata,
@@ -394,35 +398,57 @@ describe("ConversationTimeline working blocks", () => {
 
 	it("keeps an image the reader opened in a block open as its turn folds", async () => {
 		const user = userEvent.setup();
+		const mockChart: ChatFilePart = {
+			type: "file",
+			media_type: "image/png",
+			name: "chart.png",
+			file_id: "chart-file",
+		};
+		const [mockCall, mockAttached, mockResult] = attachmentStepMessages({
+			id: 2,
+			toolCallId: "attach",
+			callAt: 1,
+			toolName: "attach_file",
+			args: { path: "/home/coder/chart.png" },
+			file: mockChart,
+			result: { name: "chart.png" },
+		});
 		const messages = [
 			MockWorkingMessages[0],
-			...attachmentStepMessages({
-				id: 2,
-				toolCallId: "attach",
-				callAt: 1,
-				toolName: "attach_file",
-				args: { path: "/home/coder/chart.png" },
-				file: {
-					type: "file",
-					media_type: "image/png",
-					name: "chart.png",
-					file_id: "chart-file",
-				},
-				result: { name: "chart.png" },
-			}),
+			mockCall,
+			// A second image gives the arrow keys a preview to move to.
+			{
+				...mockAttached,
+				content: [
+					mockChart,
+					{ ...mockChart, name: "trend.png", file_id: "trend-file" },
+				],
+			},
+			mockResult,
 		];
 		const mockAnswer: ChatMessage = { ...MockWorkingMessages[5], id: 5 };
 		const { rerenderStage } = renderTimeline(runningStage(messages));
 
 		await user.click(screen.getByRole("button", { name: /^Working for/ }));
 		await user.click(screen.getByRole("button", { name: "View chart.png" }));
+		await user.keyboard("{ArrowRight}");
 		const lightbox = screen.getByRole("dialog", { name: "Image preview" });
+		expect(within(lightbox).getByRole("img")).toHaveAttribute(
+			"src",
+			expect.stringContaining("trend-file"),
+		);
 
 		rerenderStage({
 			messages: [...messages, mockAnswer],
 			chatStatus: "waiting",
 			liveStatus: idleLive,
 		});
+		expect(screen.getByRole("dialog", { name: "Image preview" })).toBe(
+			lightbox,
+		);
+
+		// The folded step's other image is unmounted and cannot open.
+		await user.keyboard("{ArrowRight}");
 		expect(screen.getByRole("dialog", { name: "Image preview" })).toBe(
 			lightbox,
 		);
@@ -1365,6 +1391,43 @@ describe("ConversationTimeline in a MessageScroller", () => {
 });
 
 describe("ConversationTimeline lightboxes", () => {
+	it("keeps the image open while navigating to remote text and lets Escape cancel navigation", async () => {
+		const user = userEvent.setup();
+		const response = createDeferred<undefined>();
+		server.use(
+			http.get("/api/v2/chats/files/notes", async () => {
+				await response.promise;
+				return HttpResponse.text("Release notes");
+			}),
+		);
+		renderTimeline({
+			messages: [
+				{
+					...MockWorkingMessages[0],
+					content: [
+						{ type: "file", media_type: "image/png", file_id: "photo" },
+						{
+							type: "file",
+							media_type: "text/plain",
+							file_id: "notes",
+							name: "notes.txt",
+						},
+					],
+				},
+			],
+		});
+		const image = screen.getByRole("button", { name: "View Attached image" });
+		await user.click(image);
+		await user.keyboard("{ArrowRight}");
+		const loading = await screen.findByText("Loading attachment preview…");
+		expect(screen.getByRole("dialog", { name: "Image preview" })).toHaveFocus();
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(loading).not.toBeInTheDocument());
+		response.resolve(undefined);
+		await waitFor(() => expect(image).toHaveFocus());
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
 	it("keeps the open lightbox and its focus return when a text attachment preview loads after it opened", async () => {
 		const user = userEvent.setup();
 		const notesResponse = createDeferred<undefined>();
@@ -1441,6 +1504,24 @@ const mockInlineTextMessage: ChatMessage = {
 	content: [{ type: "file", media_type: "text/plain", data: btoa("hello") }],
 };
 
+const mockTextFilesMessage: ChatMessage = {
+	...MockChatMessage,
+	content: [
+		{
+			type: "file",
+			media_type: "text/plain",
+			name: "first.txt",
+			data: btoa("first"),
+		},
+		{
+			type: "file",
+			media_type: "text/plain",
+			name: "second.txt",
+			data: btoa("second"),
+		},
+	],
+};
+
 const mockStoredTextMessage: ChatMessage = {
 	...MockChatMessage,
 	content: [MockChatAttachment.file],
@@ -1479,6 +1560,18 @@ describe("ConversationTimeline attachment previews", () => {
 			await waitFor(() => expect(attachment).toHaveFocus());
 		},
 	);
+
+	it("opens the next text file in a new preview", async () => {
+		const user = userEvent.setup();
+		renderTimeline({ messages: [mockTextFilesMessage] });
+		await user.click(screen.getByRole("button", { name: "View first.txt" }));
+		const first = screen.getByRole("dialog", { name: "first.txt" });
+
+		await user.keyboard("{ArrowRight}");
+
+		// A reused dialog would keep the first file's scroll position.
+		expect(screen.getByRole("dialog", { name: "second.txt" })).not.toBe(first);
+	});
 
 	it("marks a text file expired for the timeline once the turn pill's view finds it deleted", async () => {
 		const user = userEvent.setup();

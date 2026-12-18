@@ -85,6 +85,7 @@ import {
 	isUploadInProgress,
 	type UploadState,
 } from "./AttachmentPreview";
+import { AttachmentGalleryProvider } from "./attachmentGallery";
 import { isPendingRowID } from "./ChatConversation/chatStore";
 import type { EditingTarget } from "./ChatConversation/types";
 import {
@@ -95,7 +96,7 @@ import type { SkillMetadata } from "./ChatMessageInput/SkillsTriggerMenu";
 import { type AttachedWorkspaceInfo, ChatToolBadges } from "./ChatToolBadges";
 import type { AgentContextUsage } from "./ContextUsageIndicator";
 import { ContextUsageIndicator } from "./ContextUsageIndicator";
-import { ImageLightbox } from "./ImageLightbox";
+import { LightboxSlot } from "./LightboxHost";
 import { MCPServersMenuContent } from "./MCPServersMenuContent";
 import { getActiveMCPServers } from "./mcpMenuServers";
 import { ProjectSkillActions } from "./ProjectSkillActions";
@@ -103,7 +104,7 @@ import {
 	canSendQueuedMessageNow,
 	QueuedMessagesList,
 } from "./QueuedMessagesList";
-import { TextPreviewDialog } from "./TextPreviewDialog";
+import { useAttachmentPreviews } from "./useAttachmentPreviews";
 import { WorkspaceUploadPreview } from "./WorkspaceUploadPreview";
 
 export {
@@ -430,14 +431,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 			document.removeEventListener("pointerdown", handlePointerDown, true);
 		};
 	}, []);
-	const [previewImage, setPreviewImage] = useState<string | null>(null);
-	const [previewText, setPreviewText] = useState<string | null>(null);
-	const [previewTextFileName, setPreviewTextFileName] = useState<string | null>(
-		null,
-	);
-	const [previewTextMediaType, setPreviewTextMediaType] = useState<
-		string | null
-	>(null);
+	const attachmentPreviews = useAttachmentPreviews();
 	const [plusMenuOpen, setPlusMenuOpen] = useState(false);
 	const [plusMenuView, setPlusMenuView] = useState<"main" | PlusMenuSubmenu>(
 		"main",
@@ -706,13 +700,15 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 		content: string,
 		fileName: string,
 		mediaType: string,
+		trigger: HTMLButtonElement,
 	) => {
 		if (onTextPreview) {
 			onTextPreview(content, fileName, mediaType);
 		} else {
-			setPreviewText(content);
-			setPreviewTextFileName(fileName);
-			setPreviewTextMediaType(mediaType);
+			attachmentPreviews.openTextPreview(
+				{ content, fileName, mediaType },
+				trigger,
+			);
 		}
 	};
 
@@ -1125,16 +1121,21 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 					</div>
 				)}
 				{onRemoveAttachment && (
-					<AttachmentPreview
-						attachments={attachments}
-						onRemove={onRemoveAttachment}
-						uploadStates={uploadStates}
-						previewUrls={previewUrls}
-						onPreview={setPreviewImage}
-						textContents={textContents}
-						onTextPreview={handleTextPreview}
-						onInlineText={handleInlineText}
-					/>
+					<AttachmentGalleryProvider
+						gallery={attachmentPreviews.gallery}
+						order={attachments}
+					>
+						<AttachmentPreview
+							attachments={attachments}
+							onRemove={onRemoveAttachment}
+							uploadStates={uploadStates}
+							previewUrls={previewUrls}
+							onPreview={attachmentPreviews.openImagePreview}
+							textContents={textContents}
+							onTextPreview={handleTextPreview}
+							onInlineText={handleInlineText}
+						/>
+					</AttachmentGalleryProvider>
 				)}
 				{workspaceUploads && (
 					<WorkspaceUploadPreview
@@ -1505,24 +1506,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	return (
 		<>
 			{content}
-			{previewImage && (
-				<ImageLightbox
-					src={previewImage}
-					onClose={() => setPreviewImage(null)}
-				/>
-			)}
-			{previewText !== null && (
-				<TextPreviewDialog
-					content={previewText}
-					fileName={previewTextFileName ?? undefined}
-					mediaType={previewTextMediaType ?? undefined}
-					onClose={() => {
-						setPreviewText(null);
-						setPreviewTextFileName(null);
-						setPreviewTextMediaType(null);
-					}}
-				/>
-			)}
+			<LightboxSlot lightbox={attachmentPreviews.lightbox} />
 		</>
 	);
 };
