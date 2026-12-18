@@ -2,12 +2,14 @@
 set -euo pipefail
 
 GITHUB_ACTION_PATH=$(cd "$(dirname "$0")" && pwd)
-cd "$GITHUB_ACTION_PATH/../../../site"
 RUNNER_TEMP=$(mktemp -d)
 trap 'rm -rf "$RUNNER_TEMP"' EXIT
 export GITHUB_ACTION_PATH RUNNER_TEMP GITHUB_REPOSITORY=coder/coder RUNNER_ARCH=X64
 export GITHUB_ENV="$RUNNER_TEMP/env"
 
+# Storybook restores before pnpm installs site dependencies.
+cd "$RUNNER_TEMP"
+cp "$GITHUB_ACTION_PATH/../../../site/package.json" .
 mkdir "$RUNNER_TEMP/fixture"
 (
 	cd "$RUNNER_TEMP/fixture"
@@ -33,5 +35,5 @@ SOURCE_RUN=41 bash "$GITHUB_ACTION_PATH/restore.sh"
 [[ ! -s $GITHUB_ENV ]]
 
 SOURCE_RUN=42 bash "$GITHUB_ACTION_PATH/restore.sh"
-IFS='=' read -r variable path < "$GITHUB_ENV"
+IFS='=' read -r variable path <"$GITHUB_ENV"
 [[ $variable == PLAYWRIGHT_BROWSERS_PATH && -x $path/browser ]]
