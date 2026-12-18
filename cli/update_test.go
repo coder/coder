@@ -21,6 +21,11 @@ import (
 func TestUpdate(t *testing.T) {
 	t.Parallel()
 
+	// Subtests share one deployment. Each creates its own member and
+	// template, so workspace names cannot collide.
+	client := newSharedDeployment(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+
 	// Test that the function does not panic on missing arg.
 	t.Run("NoArgs", func(t *testing.T) {
 		t.Parallel()
@@ -34,8 +39,6 @@ func TestUpdate(t *testing.T) {
 		t.Parallel()
 
 		// Given: a workspace exists on the latest template version.
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version1 := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 
@@ -100,8 +103,6 @@ func TestUpdate(t *testing.T) {
 		t.Parallel()
 
 		// Given: a workspace exists on the latest template version.
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version1 := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 
@@ -158,8 +159,6 @@ func TestUpdate(t *testing.T) {
 		t.Parallel()
 
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version1 := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version1.ID)
@@ -207,8 +206,6 @@ func TestUpdate(t *testing.T) {
 	t.Run("SkipPromptWithYes", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version1 := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version1.ID)
@@ -250,8 +247,6 @@ func TestUpdate(t *testing.T) {
 	t.Run("UseParameterDefaults", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version1 := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version1.ID)
@@ -293,8 +288,6 @@ func TestUpdate(t *testing.T) {
 		t.Parallel()
 
 		setup := func(t *testing.T) (*codersdk.Client, codersdk.Workspace, codersdk.TemplateVersion) {
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
 			member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 			region := func(options ...string) []*proto.RichParameter {
@@ -361,6 +354,11 @@ func TestUpdate(t *testing.T) {
 func TestUpdateWithRichParameters(t *testing.T) {
 	t.Parallel()
 
+	// Subtests share one deployment. Each creates its own member and
+	// template, so workspace names cannot collide.
+	client := newSharedDeployment(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+
 	const (
 		firstParameterName        = "first_parameter"
 		firstParameterDescription = "This is first parameter"
@@ -392,8 +390,6 @@ func TestUpdateWithRichParameters(t *testing.T) {
 		t.Parallel()
 
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, echoResponses())
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -446,8 +442,6 @@ func TestUpdateWithRichParameters(t *testing.T) {
 		t.Parallel()
 
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, echoResponses())
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -513,8 +507,6 @@ func TestUpdateWithRichParameters(t *testing.T) {
 	t.Run("EphemeralParameterFlags", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, echoResponses())
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -565,6 +557,11 @@ func TestUpdateWithRichParameters(t *testing.T) {
 func TestUpdateValidateRichParameters(t *testing.T) {
 	t.Parallel()
 
+	// Subtests share one deployment. Each creates its own member and
+	// template, so workspace names cannot collide.
+	client := newSharedDeployment(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+
 	const (
 		stringParameterName  = "string_parameter"
 		stringParameterValue = "abc"
@@ -592,8 +589,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 		t.Parallel()
 
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, prepareEchoResponses(stringRichParameters))
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -639,8 +634,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 		t.Parallel()
 
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, prepareEchoResponses(numberRichParameters))
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -687,8 +680,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 		t.Parallel()
 
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, prepareEchoResponses(boolRichParameters))
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -735,8 +726,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 		t.Parallel()
 
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		// Upload the initial template
@@ -807,8 +796,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 	t.Run("OptionalParameterAdded", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		// Upload the initial template
@@ -916,13 +903,11 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 				logger := testutil.Logger(t)
 
 				// Create template and workspace
-				client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-				user := coderdtest.CreateFirstUser(t, client)
-				member, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+				member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
-				version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, prepareEchoResponses(tc.originalParameters))
+				version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, prepareEchoResponses(tc.originalParameters))
 				coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-				template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+				template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
 
 				// Create new workspace
 				inv, root := clitest.New(t, "create", "my-workspace", "--yes", "--template", template.Name, "--parameter", fmt.Sprintf("%s=%s", stringParameterName, "2nd"))
@@ -931,7 +916,7 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 				require.NoError(t, err)
 
 				// Update template
-				updatedVersion := coderdtest.UpdateTemplateVersion(t, client, user.OrganizationID, prepareEchoResponses(tc.updatedParameters), template.ID)
+				updatedVersion := coderdtest.UpdateTemplateVersion(t, client, owner.OrganizationID, prepareEchoResponses(tc.updatedParameters), template.ID)
 				coderdtest.AwaitTemplateVersionJobCompleted(t, client, updatedVersion.ID)
 				err = client.UpdateActiveTemplateVersion(context.Background(), template.ID, codersdk.UpdateActiveTemplateVersion{
 					ID: updatedVersion.ID,
@@ -975,8 +960,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 		t.Parallel()
 
 		// Create template and workspace
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		const tempVal = "2"
@@ -1034,8 +1017,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 
 		logger := testutil.Logger(t)
 		// Create template and workspace
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		templateParameters := []*proto.RichParameter{
@@ -1104,8 +1085,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 
 		logger := testutil.Logger(t)
 		// Create template and workspace
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		templateParameters := []*proto.RichParameter{
@@ -1177,8 +1156,6 @@ func TestUpdateValidateRichParameters(t *testing.T) {
 		t.Parallel()
 
 		// Create template and workspace with only a mutable parameter.
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
 		member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
 		templateParameters := []*proto.RichParameter{
