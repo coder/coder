@@ -137,10 +137,6 @@ export const getPeekAdvance = (
 	return undefined;
 };
 
-// Keys come from tool call IDs and fixed names, and PostgreSQL rejects NUL in
-// text and jsonb, so no key contains it.
-const KEY_SEPARATOR = "\u0000";
-
 type WorkingBlockPeekProps = {
 	rows: readonly PeekRow[];
 };
@@ -153,15 +149,14 @@ type WorkingBlockPeekProps = {
 export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 	const preferences = useQuery(preferenceSettings()).data;
 	const list = useRef<HTMLUListElement>(null);
-	const rowKeys = rows.map((row) => row.key).join(KEY_SEPARATOR);
+	const rowKeys = JSON.stringify(rows.map((row) => row.key));
 	const previousKeys = useRef(rowKeys);
 	const from = useRef(0);
 	const animation = useRef<Animation>(undefined);
 	useLayoutEffect(() => {
-		const advance = getPeekAdvance(
-			previousKeys.current.split(KEY_SEPARATOR),
-			rowKeys.split(KEY_SEPARATOR),
-		);
+		const previous: string[] = JSON.parse(previousKeys.current);
+		const next: string[] = JSON.parse(rowKeys);
+		const advance = getPeekAdvance(previous, next);
 		previousKeys.current = rowKeys;
 		if (advance === undefined) {
 			animation.current?.cancel();
