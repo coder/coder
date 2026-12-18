@@ -51,48 +51,34 @@ type ToolCallContextValue = {
 
 const ToolCallContext = createContext<ToolCallContextValue | null>(null);
 
-type ToolPolicy = { hookRewritten: boolean };
+const ToolPolicyContext = createContext<{ hookRewritten: boolean }>({
+	hookRewritten: false,
+});
 
-const notRewritten: ToolPolicy = { hookRewritten: false };
-
-const ToolPolicyContext = createContext<ToolPolicy>(notRewritten);
-
-/**
- * Marks the tool call rendered inside as modified by a policy hook. The
- * nearest {@link ToolCall.Row} or {@link ToolCall.PolicyBadge} shows the
- * attribution.
- */
+// Some renderer branches render no `ToolCall.Header`, so emitting the
+// badge here rather than in the header keeps attribution on those cards.
 const PolicyProvider: React.FC<{
 	hookRewritten: boolean;
 	children: React.ReactNode;
-}> = ({ hookRewritten, children }) => (
-	<ToolPolicyContext.Provider value={{ hookRewritten }}>
-		{children}
-	</ToolPolicyContext.Provider>
-);
-
-/**
- * Shows the policy attribution above its children when the call is modified
- * by a policy hook. {@link ToolCall.Row} applies it itself; cards that compose
- * the lower-level primitives, including cards with no header line, wrap their
- * root in it.
- */
-const PolicyBadge: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-	const { hookRewritten } = useContext(ToolPolicyContext);
+}> = ({ hookRewritten, children }) => {
 	const badgeId = useId();
-	return hookRewritten ? (
-		<div role="group" aria-labelledby={badgeId}>
-			<span
-				id={badgeId}
-				className="mb-0.5 flex w-fit items-center gap-1 rounded border px-1 text-[11px] leading-4 text-content-secondary"
-			>
-				<ShieldIcon aria-hidden className="size-3 shrink-0" />
-				Modified by policy
-			</span>
-			{children}
-		</div>
-	) : (
-		children
+	return (
+		<ToolPolicyContext.Provider value={{ hookRewritten }}>
+			{hookRewritten ? (
+				<div role="group" aria-labelledby={badgeId}>
+					<span
+						id={badgeId}
+						className="mb-0.5 flex w-fit items-center gap-1 rounded border px-1 text-[11px] leading-4 text-content-secondary"
+					>
+						<ShieldIcon aria-hidden className="size-3 shrink-0" />
+						Modified by policy
+					</span>
+					{children}
+				</div>
+			) : (
+				children
+			)}
+		</ToolPolicyContext.Provider>
 	);
 };
 
@@ -486,12 +472,14 @@ type ToolCallRowProps = Omit<ToolCallRootProps, "children"> &
 		children?: React.ReactNode;
 		/** Renders the line as a button even when the row cannot expand. */
 		alwaysButton?: boolean;
+		/**
+		 * Wraps the header (line, badges and actions), for example in a
+		 * {@link ToolCall.PolicyProvider} that attributes only the line.
+		 */
+		wrapHeader?: (header: React.ReactNode) => React.ReactNode;
 	};
 
-/**
- * A tool call row built from parts. A policy-modified call gets its
- * attribution above the row.
- */
+/** A tool call row built from parts. */
 const Row: React.FC<ToolCallRowProps> = ({
 	iconName,
 	iconUrl,
@@ -506,10 +494,11 @@ const Row: React.FC<ToolCallRowProps> = ({
 	detail,
 	children,
 	alwaysButton,
+	wrapHeader = (header) => header,
 	...rootProps
 }) => (
-	<PolicyBadge>
-		<Root {...rootProps}>
+	<Root {...rootProps}>
+		{wrapHeader(
 			<HeaderLayout>
 				<HeaderButton alwaysButton={alwaysButton}>
 					<Line
@@ -528,15 +517,11 @@ const Row: React.FC<ToolCallRowProps> = ({
 					{badges}
 					{actions}
 				</HeaderActions>
-			</HeaderLayout>
-			{/* The attribution covers this call, not rows nested in it, such
-				    as an ACP agent's thinking. */}
-			<ToolPolicyContext.Provider value={notRewritten}>
-				{detail}
-				<Content>{children}</Content>
-			</ToolPolicyContext.Provider>
-		</Root>
-	</PolicyBadge>
+			</HeaderLayout>,
+		)}
+		{detail}
+		<Content>{children}</Content>
+	</Root>
 );
 
 type ToolCallErrorDetailProps = {
@@ -625,7 +610,6 @@ export const ToolCall = {
 	Root,
 	Row,
 	PolicyProvider,
-	PolicyBadge,
 	HeaderRow,
 	HeaderButton,
 	LeadingIcon,

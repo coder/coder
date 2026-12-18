@@ -193,39 +193,37 @@ export const OpenPreviewTool: React.FC<{
 				: title;
 
 	return (
-		<ToolCall.PolicyBadge>
-			<ToolCall.Root
-				className="w-full"
-				status={status}
-				isError={isError}
-				errorMessage={
-					asString(asRecord(result)?.error) || "Failed to open preview"
-				}
-				hasContent={false}
-			>
-				<ToolCall.HeaderLayout>
-					<ToolCall.Header iconName="open_preview" label={label} />
-					{preview &&
-						access &&
-						("open" in access ? (
-							<ToolCall.HeaderActions>
-								<Button
-									size="xs"
-									variant="outline"
-									onClick={() => access.open(preview)}
-								>
-									Open preview
-								</Button>
-							</ToolCall.HeaderActions>
-						) : (
-							<ToolCall.HeaderActions className="min-w-0 shrink">
-								<span className="text-right text-xs text-content-secondary">
-									{access.unavailableReason}
-								</span>
-							</ToolCall.HeaderActions>
-						))}
-				</ToolCall.HeaderLayout>
-			</ToolCall.Root>
-		</ToolCall.PolicyBadge>
+		<ToolCall.Root
+			className="w-full"
+			status={status}
+			isError={isError}
+			errorMessage={
+				asString(asRecord(result)?.error) || "Failed to open preview"
+			}
+			hasContent={false}
+		>
+			<ToolCall.HeaderLayout>
+				<ToolCall.Header iconName="open_preview" label={label} />
+				{preview &&
+					access &&
+					("open" in access ? (
+						<ToolCall.HeaderActions>
+							<Button
+								size="xs"
+								variant="outline"
+								onClick={() => access.open(preview)}
+							>
+								Open preview
+							</Button>
+						</ToolCall.HeaderActions>
+					) : (
+						<ToolCall.HeaderActions className="min-w-0 shrink">
+							<span className="text-right text-xs text-content-secondary">
+								{access.unavailableReason}
+							</span>
+						</ToolCall.HeaderActions>
+					))}
+			</ToolCall.HeaderLayout>
+		</ToolCall.Root>
 	);
 };

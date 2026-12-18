@@ -39,50 +39,53 @@ export const ReadFilesTool: React.FC<{
 
 	return (
 		<div data-tool-call="">
-			<ToolCall.PolicyProvider
-				hookRewritten={items.some((item) => item.hookRewritten)}
+			<ToolCall.Row
+				className="w-full"
+				status={isRunning ? "running" : isError ? "error" : "completed"}
+				isError={isError}
+				errorMessage={errorMessage || "Failed to read one or more files"}
+				hasContent={hasContent}
+				expanded={expanded}
+				onExpandedChange={onExpandedChange}
+				iconName="read_file"
+				label={label}
+				wrapHeader={(header) => (
+					<ToolCall.PolicyProvider
+						hookRewritten={items.some((item) => item.hookRewritten)}
+					>
+						{header}
+					</ToolCall.PolicyProvider>
+				)}
 			>
-				<ToolCall.Row
-					className="w-full"
-					status={isRunning ? "running" : isError ? "error" : "completed"}
-					isError={isError}
-					errorMessage={errorMessage || "Failed to read one or more files"}
-					hasContent={hasContent}
-					expanded={expanded}
-					onExpandedChange={onExpandedChange}
-					iconName="read_file"
-					label={label}
-				>
-					<div className="space-y-1 py-0.5 pl-3">
-						{items.map((item) => (
-							<ToolCall.PolicyProvider
-								key={item.id}
-								hookRewritten={item.hookRewritten}
-							>
-								<ReadFileTool
-									path={item.path}
-									content={item.content}
-									status={item.status}
-									isError={item.isError}
-									errorMessage={item.errorMessage}
-									expanded={expandedFileIDs.has(item.id)}
-									onExpandedChange={(nextExpanded) => {
-										setExpandedFileIDs((previous) => {
-											const next = new Set(previous);
-											if (nextExpanded) {
-												next.add(item.id);
-											} else {
-												next.delete(item.id);
-											}
-											return next;
-										});
-									}}
-								/>
-							</ToolCall.PolicyProvider>
-						))}
-					</div>
-				</ToolCall.Row>
-			</ToolCall.PolicyProvider>
+				<div className="space-y-1 py-0.5 pl-3">
+					{items.map((item) => (
+						<ToolCall.PolicyProvider
+							key={item.id}
+							hookRewritten={item.hookRewritten}
+						>
+							<ReadFileTool
+								path={item.path}
+								content={item.content}
+								status={item.status}
+								isError={item.isError}
+								errorMessage={item.errorMessage}
+								expanded={expandedFileIDs.has(item.id)}
+								onExpandedChange={(nextExpanded) => {
+									setExpandedFileIDs((previous) => {
+										const next = new Set(previous);
+										if (nextExpanded) {
+											next.add(item.id);
+										} else {
+											next.delete(item.id);
+										}
+										return next;
+									});
+								}}
+							/>
+						</ToolCall.PolicyProvider>
+					))}
+				</div>
+			</ToolCall.Row>
 		</div>
 	);
 };

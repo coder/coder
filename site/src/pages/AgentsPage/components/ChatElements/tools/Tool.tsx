@@ -685,18 +685,16 @@ const AskUserQuestionRenderer: React.FC<ToolRendererProps> = ({
 				: (questionsFromArgs ?? questionsFromResult ?? []);
 
 	return (
-		<ToolCall.PolicyBadge>
-			<AskUserQuestionTool
-				questions={questions}
-				status={status}
-				isError={isError}
-				errorMessage={getResultErrorMessage(result, isError)}
-				onSubmitAnswer={onSendAskUserQuestionResponse}
-				isChatCompleted={isChatCompleted}
-				isLatestAskUserQuestion={isLatestAskUserQuestion}
-				previousResponseText={previousResponseText}
-			/>
-		</ToolCall.PolicyBadge>
+		<AskUserQuestionTool
+			questions={questions}
+			status={status}
+			isError={isError}
+			errorMessage={getResultErrorMessage(result, isError)}
+			onSubmitAnswer={onSendAskUserQuestionResponse}
+			isChatCompleted={isChatCompleted}
+			isLatestAskUserQuestion={isLatestAskUserQuestion}
+			previousResponseText={previousResponseText}
+		/>
 	);
 };
 
@@ -717,17 +715,15 @@ const ProposePlanRenderer: React.FC<ToolRendererProps> = ({
 		: undefined;
 
 	return (
-		<ToolCall.PolicyBadge>
-			<ProposePlanTool
-				content={content}
-				fileID={fileID}
-				path={path}
-				status={status}
-				isError={isError}
-				errorMessage={errorMessage}
-				onImplementPlan={onImplementPlan}
-			/>
-		</ToolCall.PolicyBadge>
+		<ProposePlanTool
+			content={content}
+			fileID={fileID}
+			path={path}
+			status={status}
+			isError={isError}
+			errorMessage={errorMessage}
+			onImplementPlan={onImplementPlan}
+		/>
 	);
 };
 
