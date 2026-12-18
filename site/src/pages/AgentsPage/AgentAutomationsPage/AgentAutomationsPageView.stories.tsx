@@ -22,6 +22,7 @@ import {
 	MockUserOwner,
 	mockApiError,
 } from "#/testHelpers/entities";
+import { pixelWithPhone } from "#/testHelpers/pixel";
 import { withAuthProvider } from "#/testHelpers/storybook";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
@@ -176,7 +177,7 @@ const meta = {
 	decorators: [
 		withAuthProvider,
 		(Story) => (
-			<div className="mx-auto w-full max-w-4xl pt-8">
+			<div className="mx-auto w-full max-w-4xl pt-2 sm:pt-8">
 				<Story />
 				<Toaster />
 			</div>
@@ -588,6 +589,18 @@ export const LocalEventTimes: Story = {
 
 export const Mobile: Story = {
 	globals: { viewport: { value: "iphone12", isRotated: false } },
+};
+
+export const SchedulesMobile: Story = {
+	...Schedules,
+	parameters: { layout: "fullscreen", pixel: { matrix: pixelWithPhone } },
+	globals: Mobile.globals,
+};
+
+export const LoadingAnotherOrganizationMobile: Story = {
+	...LoadingAnotherOrganization,
+	parameters: { layout: "fullscreen", pixel: { matrix: pixelWithPhone } },
+	globals: Mobile.globals,
 };
 
 export const EmptyMobile: Story = {
