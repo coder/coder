@@ -62,12 +62,13 @@ func (r *TestRun) Result() RunResult {
 		panic("cannot get results of a test run that is not done yet")
 	}
 
+	logs, dropped := r.logs.snapshot()
 	return RunResult{
 		FullID:           r.FullID(),
 		TestName:         r.testName,
 		ID:               r.id,
-		Logs:             r.logs.String(),
-		LogsDroppedBytes: r.logs.droppedBytes(),
+		Logs:             logs,
+		LogsDroppedBytes: dropped,
 		Error:            r.err,
 		StartedAt:        r.started,
 		Duration:         httpapi.Duration(r.duration),
