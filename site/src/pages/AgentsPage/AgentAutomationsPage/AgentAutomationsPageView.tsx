@@ -10,7 +10,6 @@ import {
 	UserIcon,
 } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router";
 import type {
 	AuthorizationResponse,
 	ChatAutomation,
@@ -49,6 +48,7 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { autostartDisplay } from "#/utils/schedule";
+import { LinkWithSearch } from "../components/LinkWithSearch";
 import { SectionHeader } from "../components/SectionHeader";
 import { onRemovalWhileFocused } from "../utils/focus";
 import { AutomationActions } from "./AutomationActions";
@@ -229,10 +229,10 @@ export const AgentAutomationsPageView: React.FC<
 				badge={<Badge variant="purple">Experimental</Badge>}
 				action={
 					<Button asChild>
-						<Link to="/agents/automations/new">
+						<LinkWithSearch pathname="/agents/automations/new">
 							<PlusIcon />
 							Create automation
-						</Link>
+						</LinkWithSearch>
 					</Button>
 				}
 			/>

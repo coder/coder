@@ -52,6 +52,7 @@ import {
 } from "#/testHelpers/websockets";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import AgentAutomationsPage from "./AgentAutomationsPage/AgentAutomationsPage";
+import AgentCreateAutomationPage from "./AgentCreateAutomationPage/AgentCreateAutomationPage";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
 	type AgentsPageOutletContext,
@@ -188,6 +189,7 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 		children: [
 			{ index: true, element: <AgentPageHeader /> },
 			{ path: "automations", element: <AgentAutomationsPage /> },
+			{ path: "automations/new", element: <AgentCreateAutomationPage /> },
 		],
 	});
 	await user.click(await screen.findByRole("button", { name: "More options" }));
@@ -203,6 +205,14 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
 	);
 	expect(document.title).toBe("Automations - Agents - Coder");
+	await user.click(screen.getByRole("link", { name: "Create automation" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations/new"),
+	);
+	await user.click(screen.getByRole("link", { name: "Automations" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
 	await user.click(await screen.findByRole("link", { name: "Back" }));
 	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
 	await waitFor(() => expect(document.title).toBe("Agents - Coder"));

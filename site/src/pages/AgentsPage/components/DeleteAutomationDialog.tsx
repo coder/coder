@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "react-query";
-import { getErrorMessage } from "#/api/errors";
+import { getErrorMessage, getErrorStatus } from "#/api/errors";
 import {
 	chatAutomationPermissionKey,
 	deleteChatAutomation,
@@ -40,8 +40,13 @@ export const DeleteAutomationDialog: React.FC<DeleteAutomationDialogProps> = ({
 				if (!canDelete) return;
 				deletion.mutate(automation, {
 					onSuccess: () => onDeleted(automation),
-					onError: (error) =>
-						toast.error(getErrorMessage(error, "Failed to delete automation.")),
+					onError: (error) => {
+						if (getErrorStatus(error) === 404) {
+							onDeleted(automation);
+							return;
+						}
+						toast.error(getErrorMessage(error, "Failed to delete automation."));
+					},
 				});
 			}}
 			onCancel={() => {

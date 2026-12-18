@@ -6,7 +6,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "react-query";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useLocation, useParams } from "react-router";
 import {
 	chatAutomation,
 	chatAutomationMutationFilter,
@@ -29,6 +29,7 @@ import {
 	AutomationSetupSection,
 } from "./components/AutomationForm/AutomationPageLayout";
 import { useAutomationResources } from "./components/AutomationForm/useAutomationResources";
+import { normalizeLocationSearch } from "./components/ChatsSidebar/locationSearch";
 import { DeleteAutomationDialog } from "./components/DeleteAutomationDialog";
 import { useDialogFocusReturn } from "./components/useDialogFocusReturn";
 
@@ -96,6 +97,7 @@ const LoadedAutomationEditor: React.FC<LoadedAutomationEditorProps> = ({
 	automation,
 	loadError,
 }) => {
+	const location = useLocation();
 	const { rememberTrigger, restoreFocus } = useDialogFocusReturn();
 	const [deleteState, setDeleteState] = useState<"closed" | "open" | "deleted">(
 		"closed",
@@ -110,7 +112,15 @@ const LoadedAutomationEditor: React.FC<LoadedAutomationEditorProps> = ({
 		: undefined;
 
 	if (deleteState === "deleted") {
-		return <Navigate to="/agents/automations" replace />;
+		return (
+			<Navigate
+				to={{
+					pathname: "/agents/automations",
+					search: normalizeLocationSearch(location.search),
+				}}
+				replace
+			/>
+		);
 	}
 	return (
 		<AutomationPageLayout

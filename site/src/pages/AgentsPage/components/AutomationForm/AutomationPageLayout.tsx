@@ -1,6 +1,6 @@
 import { ArrowLeftIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import type { Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -10,6 +10,8 @@ import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { pageTitle } from "#/utils/page";
 import { AgentPageHeader } from "../AgentPageHeader";
+import { normalizeLocationSearch } from "../ChatsSidebar/locationSearch";
+import { LinkWithSearch } from "../LinkWithSearch";
 import { SectionHeader } from "../SectionHeader";
 import { AutomationForm, type AutomationFormState } from "./AutomationForm";
 import type { useAutomationResources } from "./useAutomationResources";
@@ -28,6 +30,7 @@ export const AutomationPageLayout: React.FC<AutomationPageLayoutProps> = ({
 	actions,
 	children,
 }) => {
+	const location = useLocation();
 	const sectionRef = useRef<HTMLElement>(null);
 	useEffect(() => {
 		// The editor may already have focused its loaded heading.
@@ -41,7 +44,13 @@ export const AutomationPageLayout: React.FC<AutomationPageLayoutProps> = ({
 			<title>{pageTitle(title, "Agents")}</title>
 			<div className="relative">
 				<AgentPageHeader
-					mobileBack={{ to: "/agents/automations", label: "Automations" }}
+					mobileBack={{
+						to: {
+							pathname: "/agents/automations",
+							search: normalizeLocationSearch(location.search),
+						},
+						label: "Automations",
+					}}
 				/>
 				<div className="p-4 pt-8 pb-12 sm:pt-10">
 					<section
@@ -56,10 +65,10 @@ export const AutomationPageLayout: React.FC<AutomationPageLayoutProps> = ({
 								variant="subtle"
 								className="-ml-3 hidden sm:inline-flex"
 							>
-								<Link to="/agents/automations">
+								<LinkWithSearch pathname="/agents/automations">
 									<ArrowLeftIcon />
 									Back to automations
-								</Link>
+								</LinkWithSearch>
 							</Button>
 							{actions && (
 								<div className="max-sm:absolute max-sm:top-2.5 max-sm:right-4">
@@ -122,6 +131,7 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 	...state
 }) => {
 	const { automation, form } = state;
+	const location = useLocation();
 	const navigate = useNavigate();
 	const {
 		modelsQuery,
@@ -206,7 +216,12 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 						onLoadMoreChats={() => void chatsQuery.fetchNextPage()}
 						isPending={isPending}
 						submitError={submitError}
-						onCancel={() => navigate("/agents/automations")}
+						onCancel={() =>
+							navigate({
+								pathname: "/agents/automations",
+								search: normalizeLocationSearch(location.search),
+							})
+						}
 					/>
 				</>
 			)}
