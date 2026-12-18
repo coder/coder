@@ -520,7 +520,10 @@ func TestRun_ConnectionFailures(t *testing.T) {
 				cancel()
 			}
 
-			err = workspacetraffic.NewRunner(codersdk.New(coderURL), cfg).Run(ctx, "", io.Discard)
+			// A parallel server's Close can close idle connections on the
+			// default transport between the redirect and its follow-up.
+			client := codersdk.New(coderURL, codersdk.WithHTTPClient(srv.Client()))
+			err = workspacetraffic.NewRunner(client, cfg).Run(ctx, "", io.Discard)
 			require.Error(t, err)
 			require.Equal(t, connectionCounts{attempts: 1, failures: map[string]int{tt.reason: 1}},
 				gatherConnectionCounts(t, reg, tt.method), "run error: %v", err)
