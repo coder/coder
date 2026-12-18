@@ -15,6 +15,7 @@ import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
 import {
 	chatAutomationKey,
+	chatAutomationPermissionKey,
 	chatAutomationPermissionsKey,
 	chatAutomationsKey,
 } from "#/api/queries/chatAutomations";
@@ -449,12 +450,12 @@ export const Automations: Story = {
 					MockNewChatAutomation,
 				]),
 				data: {
-					[`${MockChatAutomation.id}:run`]: true,
-					[`${MockChatAutomation.id}:update`]: true,
-					[`${MockChatAutomation.id}:delete`]: true,
-					[`${MockNewChatAutomation.id}:run`]: false,
-					[`${MockNewChatAutomation.id}:update`]: true,
-					[`${MockNewChatAutomation.id}:delete`]: true,
+					[chatAutomationPermissionKey(MockChatAutomation, "run")]: true,
+					[chatAutomationPermissionKey(MockChatAutomation, "update")]: true,
+					[chatAutomationPermissionKey(MockChatAutomation, "delete")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "run")]: false,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "update")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "delete")]: true,
 				},
 			},
 		],
@@ -566,7 +567,9 @@ export const EditAutomation: Story = {
 			},
 			{
 				key: chatAutomationPermissionsKey([MockNewChatAutomation]),
-				data: { [`${MockNewChatAutomation.id}:update`]: true },
+				data: {
+					[chatAutomationPermissionKey(MockNewChatAutomation, "update")]: true,
+				},
 			},
 			{
 				key: organizationChatModelsKey(MockNewChatAutomation.organization_id),
@@ -598,7 +601,9 @@ export const EditAutomationReadOnly: Story = {
 			},
 			{
 				key: chatAutomationPermissionsKey([MockChatAutomation]),
-				data: { [`${MockChatAutomation.id}:update`]: false },
+				data: {
+					[chatAutomationPermissionKey(MockChatAutomation, "update")]: false,
+				},
 			},
 		],
 	},
@@ -640,7 +645,10 @@ export const EditEventAutomationMobile: Story = {
 			},
 			{
 				key: chatAutomationPermissionsKey([MockEventChatAutomation]),
-				data: { [`${MockEventChatAutomation.id}:update`]: true },
+				data: {
+					[chatAutomationPermissionKey(MockEventChatAutomation, "update")]:
+						true,
+				},
 			},
 		],
 		reactRouter: reactRouterParameters({

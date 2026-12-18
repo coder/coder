@@ -11,6 +11,8 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
 	chatAutomationKey,
+	chatAutomationPermissionKey,
+	chatAutomationPermissionsKey,
 	chatAutomationsKey,
 } from "#/api/queries/chatAutomations";
 import { chatListFamilyKey, chatPromptsKey } from "#/api/queries/chats";
@@ -19,6 +21,7 @@ import type {
 	AuthorizationResponse,
 	ChatAutomation,
 	ChatAutomationRunResult,
+	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { TooltipProvider } from "#/components/Tooltip/Tooltip";
@@ -420,21 +423,21 @@ it.each([
 			expect(
 				checked.some(
 					(checks) =>
-						`${MockChatAutomation.id}:run` in checks &&
-						`${mockSecondAutomation.id}:run` in checks,
+						chatAutomationPermissionKey(MockChatAutomation, "run") in checks &&
+						chatAutomationPermissionKey(mockSecondAutomation, "run") in checks,
 				),
 			).toBe(true),
 		);
 		const batchedChecks = checked.find(
 			(checks) =>
-				`${MockChatAutomation.id}:run` in checks &&
-				`${mockSecondAutomation.id}:run` in checks,
+				chatAutomationPermissionKey(MockChatAutomation, "run") in checks &&
+				chatAutomationPermissionKey(mockSecondAutomation, "run") in checks,
 		);
 		expect(batchedChecks).toEqual(
 			Object.fromEntries(
 				[MockChatAutomation, mockSecondAutomation].flatMap((automation) =>
 					(["run", "update", "delete"] as const).map((action) => [
-						`${automation.id}:${action}`,
+						chatAutomationPermissionKey(automation, action),
 						{
 							action,
 							object: {
@@ -535,9 +538,11 @@ it.each([
 		);
 		const { queryClient, checked } = renderPage();
 		await waitFor(() =>
-			expect(checked.some((checks) => `${automation.id}:run` in checks)).toBe(
-				true,
-			),
+			expect(
+				checked.some(
+					(checks) => chatAutomationPermissionKey(automation, "run") in checks,
+				),
+			).toBe(true),
 		);
 		await user.click(getEnabledSwitch(automation));
 		await waitFor(() =>
@@ -620,7 +625,10 @@ it("keeps cached state until PATCH succeeds, then uses its response before the r
 		);
 		await waitFor(() =>
 			expect(
-				checked.some((checks) => `${MockChatAutomation.id}:update` in checks),
+				checked.some(
+					(checks) =>
+						chatAutomationPermissionKey(MockChatAutomation, "update") in checks,
+				),
 			).toBe(true),
 		);
 		await user.click(getEnabledSwitch(MockChatAutomation));
@@ -634,6 +642,185 @@ it("keeps cached state until PATCH succeeds, then uses its response before the r
 	} finally {
 		finishPatch();
 		finishRefresh();
+	}
+});
+
+it("keeps actions usable without rechecking permissions when same-scope automations are added or removed", async () => {
+	const user = userEvent.setup();
+	const MockSiblingAutomation = {
+		...MockChatAutomation,
+		id: "second-schedule",
+		name: "Second schedule",
+	};
+	let automations = [MockChatAutomation];
+	const patches: string[] = [];
+	server.use(
+		http.get(endpoint, ({ params }) =>
+			HttpResponse.json(
+				automations.filter(
+					(item) => item.organization_id === params.organizationId,
+				),
+			),
+		),
+		http.patch<{ automationId: string }, UpdateChatAutomationRequest>(
+			`${endpoint}/:automationId`,
+			async ({ params, request }) => {
+				const { enabled } = await request.json();
+				patches.push(params.automationId);
+				automations = automations.map((item) =>
+					item.id === params.automationId ? { ...item, enabled } : item,
+				);
+				return HttpResponse.json(
+					automations.find((item) => item.id === params.automationId),
+				);
+			},
+		),
+	);
+	const { queryClient, checked } = renderPage();
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryState(chatAutomationPermissionsKey(automations))
+				?.status,
+		).toBe("success"),
+	);
+
+	automations = [MockChatAutomation, MockSiblingAutomation];
+	await act(async () => {
+		await queryClient.invalidateQueries({
+			queryKey: chatAutomationsKey(MockDefaultOrganization.id),
+			exact: true,
+		});
+	});
+	await user.click(
+		await screen.findByRole("switch", {
+			name: `Enabled for ${MockSiblingAutomation.name}`,
+		}),
+	);
+	await waitFor(() => expect(patches).toEqual([MockSiblingAutomation.id]));
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+
+	automations = automations.filter((item) => item.id !== MockChatAutomation.id);
+	await act(async () => {
+		await queryClient.invalidateQueries({
+			queryKey: chatAutomationsKey(MockDefaultOrganization.id),
+			exact: true,
+		});
+	});
+	await user.click(getEnabledSwitch(MockSiblingAutomation));
+	await waitFor(() =>
+		expect(patches).toEqual([
+			MockSiblingAutomation.id,
+			MockSiblingAutomation.id,
+		]),
+	);
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+	expect(checked).toHaveLength(1);
+});
+
+it("keeps checked rows actionable while new owner and organization permissions load", async () => {
+	const user = userEvent.setup();
+	const MockOtherOrganizationAutomation = {
+		...MockChatAutomation,
+		id: "other-organization-schedule",
+		name: "Other organization schedule",
+		organization_id: MockOrganization2.id,
+	};
+	let automations = [MockChatAutomation];
+	let finishChecks = () => {};
+	const pendingChecks = new Promise<void>((resolve) => {
+		finishChecks = resolve;
+	});
+	const patches: string[] = [];
+	server.use(
+		http.get(endpoint, ({ params }) =>
+			HttpResponse.json(
+				automations.filter(
+					(item) => item.organization_id === params.organizationId,
+				),
+			),
+		),
+		http.patch<{ automationId: string }, UpdateChatAutomationRequest>(
+			`${endpoint}/:automationId`,
+			async ({ params, request }) => {
+				const { enabled } = await request.json();
+				patches.push(params.automationId);
+				automations = automations.map((item) =>
+					item.id === params.automationId ? { ...item, enabled } : item,
+				);
+				return HttpResponse.json(
+					automations.find((item) => item.id === params.automationId),
+				);
+			},
+		),
+	);
+	const { queryClient, checked } = renderPage(
+		true,
+		{},
+		{
+			authorize: async (checks) => {
+				if (
+					Object.values(checks).some(
+						({ object }) =>
+							object.owner_id !== MockChatAutomation.owner_id ||
+							object.organization_id !== MockChatAutomation.organization_id,
+					)
+				) {
+					await pendingChecks;
+				}
+				return HttpResponse.json(
+					Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+				);
+			},
+		},
+	);
+	try {
+		await waitFor(() =>
+			expect(
+				queryClient.getQueryState(chatAutomationPermissionsKey(automations))
+					?.status,
+			).toBe("success"),
+		);
+		automations = [
+			MockChatAutomation,
+			MockNewChatAutomation,
+			MockOtherOrganizationAutomation,
+		];
+		await act(async () => {
+			await Promise.all(
+				organizations.map((organization) =>
+					queryClient.invalidateQueries({
+						queryKey: chatAutomationsKey(organization.id),
+						exact: true,
+					}),
+				),
+			);
+		});
+		await waitFor(() => expect(checked.length).toBeGreaterThan(1));
+		await user.click(getEnabledSwitch(MockNewChatAutomation));
+		await user.click(getEnabledSwitch(MockOtherOrganizationAutomation));
+		expect(patches).toEqual([]);
+		await user.click(getEnabledSwitch(MockChatAutomation));
+		await waitFor(() => expect(patches).toEqual([MockChatAutomation.id]));
+
+		await act(async () => finishChecks());
+		await waitFor(() =>
+			expect(
+				queryClient.getQueryState(chatAutomationPermissionsKey(automations))
+					?.status,
+			).toBe("success"),
+		);
+		await user.click(getEnabledSwitch(MockNewChatAutomation));
+		await user.click(getEnabledSwitch(MockOtherOrganizationAutomation));
+		await waitFor(() =>
+			expect(patches).toEqual([
+				MockChatAutomation.id,
+				MockNewChatAutomation.id,
+				MockOtherOrganizationAutomation.id,
+			]),
+		);
+		await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+	} finally {
+		await act(async () => finishChecks());
 	}
 });
 
@@ -718,12 +905,21 @@ it("keeps filtered rows usable through pending, failed, and retried permissions"
 
 it("does not run disabled schedules or MCP events and denies unauthorized actions", async () => {
 	const user = userEvent.setup();
+	const MockUnauthorizedAutomation: ChatAutomation = {
+		...MockChatAutomation,
+		owner_id: "unauthorized-owner",
+		owner: { ...MockChatAutomation.owner, id: "unauthorized-owner" },
+	};
 	const writes: string[] = [];
 	server.use(
 		http.get(endpoint, ({ params }) =>
 			HttpResponse.json(
 				params.organizationId === MockDefaultOrganization.id
-					? [MockChatAutomation, MockNewChatAutomation, MockEventChatAutomation]
+					? [
+							MockUnauthorizedAutomation,
+							MockNewChatAutomation,
+							MockEventChatAutomation,
+						]
 					: [],
 			),
 		),
@@ -745,17 +941,20 @@ it("does not run disabled schedules or MCP events and denies unauthorized action
 		}),
 	);
 	const { checked } = renderPage(true, {
-		[`${MockChatAutomation.id}:run`]: false,
-		[`${MockChatAutomation.id}:update`]: false,
-		[`${MockChatAutomation.id}:delete`]: false,
+		[chatAutomationPermissionKey(MockUnauthorizedAutomation, "run")]: false,
+		[chatAutomationPermissionKey(MockUnauthorizedAutomation, "update")]: false,
+		[chatAutomationPermissionKey(MockUnauthorizedAutomation, "delete")]: false,
 	});
 	await waitFor(() =>
 		expect(
-			checked.some((checks) => `${MockChatAutomation.id}:run` in checks),
+			checked.some(
+				(checks) =>
+					chatAutomationPermissionKey(MockChatAutomation, "run") in checks,
+			),
 		).toBe(true),
 	);
 	for (const automation of [
-		MockChatAutomation,
+		MockUnauthorizedAutomation,
 		MockNewChatAutomation,
 		MockEventChatAutomation,
 	]) {
@@ -766,12 +965,12 @@ it("does not run disabled schedules or MCP events and denies unauthorized action
 		);
 		await user.click(screen.getByRole("menuitem", { name: /^Run now/ }));
 		await user.keyboard("{Enter}");
-		if (automation === MockChatAutomation) {
+		if (automation === MockUnauthorizedAutomation) {
 			await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
 		}
 		await user.keyboard("{Escape}");
 	}
-	await user.click(getEnabledSwitch(MockChatAutomation));
+	await user.click(getEnabledSwitch(MockUnauthorizedAutomation));
 	expect(writes).toEqual([]);
 });
 
@@ -808,7 +1007,10 @@ it("prevents another run or toggle while a run is pending", async () => {
 	const { checked } = renderPage();
 	await waitFor(() =>
 		expect(
-			checked.some((checks) => `${MockChatAutomation.id}:run` in checks),
+			checked.some(
+				(checks) =>
+					chatAutomationPermissionKey(MockChatAutomation, "run") in checks,
+			),
 		).toBe(true),
 	);
 	try {
@@ -887,7 +1089,10 @@ it.each([
 		const { checked } = renderPage(true, {}, { queryClient });
 		await waitFor(() =>
 			expect(
-				checked.some((checks) => `${MockChatAutomation.id}:run` in checks),
+				checked.some(
+					(checks) =>
+						chatAutomationPermissionKey(MockChatAutomation, "run") in checks,
+				),
 			).toBe(true),
 		);
 		if (action === "Disable") {
@@ -950,7 +1155,10 @@ it.each([
 		const { checked, queryClient } = renderPage();
 		await waitFor(() =>
 			expect(
-				checked.some((checks) => `${MockChatAutomation.id}:run` in checks),
+				checked.some(
+					(checks) =>
+						chatAutomationPermissionKey(MockChatAutomation, "run") in checks,
+				),
 			).toBe(true),
 		);
 		const filter = screen.getByRole("combobox", {

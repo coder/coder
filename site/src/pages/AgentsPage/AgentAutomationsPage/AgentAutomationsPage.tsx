@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "react-query";
 import { Navigate, useLocation } from "react-router";
 import { getErrorMessage } from "#/api/errors";
@@ -42,6 +42,12 @@ const AgentAutomationsPage: React.FC = () => {
 		open: boolean;
 		deleted: boolean;
 	}>({ automation: null, open: false, deleted: false });
+
+	// Mobile navigation removes the focused menu item. Focus the destination
+	// section so keyboard users do not fall back to the page body.
+	useEffect(() => {
+		focusFallbackRef.current?.focus();
+	}, []);
 
 	if (!enabled) {
 		return <Navigate to="/agents" replace />;
