@@ -479,6 +479,8 @@ type ToolCallRowProps = Omit<ToolCallRootProps, "children"> &
 		wrapHeader?: (header: React.ReactNode) => React.ReactNode;
 	};
 
+const keepHeader = (header: React.ReactNode) => header;
+
 /** A tool call row built from parts. */
 const Row: React.FC<ToolCallRowProps> = ({
 	iconName,
@@ -494,7 +496,7 @@ const Row: React.FC<ToolCallRowProps> = ({
 	detail,
 	children,
 	alwaysButton,
-	wrapHeader = (header) => header,
+	wrapHeader = keepHeader,
 	...rootProps
 }) => (
 	<Root {...rootProps}>
