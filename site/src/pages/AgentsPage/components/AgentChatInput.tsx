@@ -140,6 +140,7 @@ type AgentChatInputProps = {
 	isDisabled: boolean;
 	isReadOnly?: boolean;
 	isLoading: boolean;
+	showSendSpinner?: boolean;
 	// Locks the editor while isLoading. Set it when the caller does not
 	// clear the composer at submit, so text typed during the request would
 	// join the sent text.
@@ -213,11 +214,10 @@ type AgentChatInputProps = {
 	// Fields the provider has not reported render as fallback values.
 	// Omit entirely to hide the indicator.
 	contextUsage?: AgentContextUsage;
-	// Re-pins the chat to the workspace's latest context snapshot,
-	// surfaced by the context indicator when the pinned context has
-	// drifted.
-	onRefreshContext?: () => void;
-	isRefreshingContext?: boolean;
+	contextActions?: Omit<
+		React.ComponentProps<typeof ContextUsageIndicator>,
+		"usage" | "onManageServers"
+	>;
 	attachments?: readonly File[];
 	onAttach?: (files: File[]) => void;
 	onRemoveAttachment?: (attachment: number | File) => void;
@@ -315,6 +315,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	isReadOnly = false,
 	lockWhileLoading = false,
 	isLoading,
+	showSendSpinner = isLoading,
 	inputRef,
 	initialValue,
 	initialEditorState,
@@ -353,8 +354,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	onCancelEdit,
 	userPromptHistory = [],
 	contextUsage,
-	onRefreshContext,
-	isRefreshingContext,
+	contextActions,
 	attachments = [],
 	onAttach,
 	onRemoveAttachment,
@@ -1424,8 +1424,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 							>
 								<ContextUsageIndicator
 									usage={contextUsage}
-									onRefreshContext={onRefreshContext}
-									isRefreshingContext={isRefreshingContext}
+									{...contextActions}
 									onManageServers={handleManageConnections}
 								/>
 							</div>
@@ -1472,7 +1471,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 								canSend={canSend}
 								offersSendAfterTurn={offersSendAfterTurn}
 								isRecording={speech.isRecording}
-								isSending={isLoading && !isInterruptPending}
+								isSending={showSendSpinner && !isInterruptPending}
 								onSend={handleSubmit}
 								onSendAfterTurn={handleSubmitAfterTurn}
 								onAcceptRecording={handleAcceptRecording}
