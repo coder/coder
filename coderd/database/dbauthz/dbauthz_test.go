@@ -2441,6 +2441,18 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().GetMCPServerProducerEventsAfter(gomock.Any(), arg).Return([]database.MCPServerProducerEvent{}, nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.MCPServerProducerEvent{})
 	}))
+	s.Run("GetMCPServerProducerChatEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerChatEventsAfterParams{EventType: "chat.status_changed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerChatEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerChatEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(arg).Asserts()
+	}))
+	s.Run("GetAuthorizedMCPServerProducerChatEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerChatEventsAfterParams{EventType: "chat.status_changed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerChatEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerChatEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because it re-routes through the SQLFilter method.
+		check.Args(arg, emptyPreparedAuthorized{}).Asserts()
+	}))
 	s.Run("GetMCPServerProducerWorkspaceEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.GetMCPServerProducerWorkspaceEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
 		dbm.EXPECT().GetAuthorizedMCPServerProducerWorkspaceEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerWorkspaceEventsAfterRow{}, nil).AnyTimes()

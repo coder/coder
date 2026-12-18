@@ -27,6 +27,7 @@ const EventsExtensionID = "io.modelcontextprotocol/events"
 // Event types that the Coder MCP server produces.
 const (
 	EventWorkspaceBuildCompleted = "workspace.build.completed"
+	EventChatStatusChanged       = "chat.status_changed"
 )
 
 // WorkspaceBuildStatus is the outcome of a completed workspace build.
@@ -49,6 +50,13 @@ type WorkspaceBuildCompletedData struct {
 	Transition  string               `json:"transition"`
 	Status      WorkspaceBuildStatus `json:"status"`
 	ErrorCode   string               `json:"error_code,omitempty"`
+}
+
+// ChatStatusChangedData is the payload of EventChatStatusChanged. Status
+// is a chat status such as running or requires_action.
+type ChatStatusChangedData struct {
+	ChatID uuid.UUID `json:"chat_id"`
+	Status string    `json:"status"`
 }
 
 const (
@@ -107,7 +115,23 @@ var EventCatalog = []EventType{
 			`"error_code":{"type":"string","description":"A provisioner job error code, only when the build failed."}` +
 			`},"required":["workspace_id","template_id","build_id","build_number","transition","status"]}`),
 	},
+	{
+		Name:        EventChatStatusChanged,
+		Description: "A chat that you can read changed status, for example to requires_action.",
+		Delivery:    []string{"poll"},
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+			`"chat_id":{"type":"string","format":"uuid","description":"Only this chat."},` +
+			`"status":{"type":"string","enum":` + chatStatusEnum + `,"description":"Only changes to this status."}` +
+			`},"additionalProperties":false}`),
+		PayloadSchema: json.RawMessage(`{"type":"object","properties":{` +
+			`"chat_id":{"type":"string","format":"uuid"},` +
+			`"status":{"type":"string","enum":` + chatStatusEnum + `}` +
+			`},"required":["chat_id","status"]}`),
+	},
 }
+
+// chatStatusEnum lists the chat statuses as a JSON array.
+const chatStatusEnum = `["waiting","running","error","requires_action","interrupting","paused"]`
 
 func knownEventType(name string) bool {
 	for _, et := range EventCatalog {
