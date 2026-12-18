@@ -26,6 +26,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/agentsdk"
+	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
 
@@ -777,6 +779,46 @@ func TestPushContextState(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.False(t, resp.GetAccepted())
+	})
+
+	t.Run("AcceptsSDKValidatedResourcesAtLimits", func(t *testing.T) {
+		t.Parallel()
+
+		skill := &agentproto.ContextResource{
+			Source:      strings.Repeat("s", agentsdk.MaxContextSourceBytes),
+			SourcePath:  new(strings.Repeat("p", agentsdk.MaxContextSourceBytes)),
+			ContentHash: make([]byte, agentsdk.MaxContextHashBytes),
+			SizeBytes:   math.MaxInt64,
+			Status:      agentproto.ContextResource_INVALID,
+			Error:       strings.Repeat("e", agentsdk.MaxContextErrorBytes),
+			Body:        &agentproto.ContextResource_Skill{},
+		}
+		skillBody, err := agentsdk.ValidateContextResource(skill, "skill")
+		require.NoError(t, err)
+		require.JSONEq(t, `{}`, string(skillBody))
+
+		description := strings.Repeat("x", agentsdk.MaxContextResourceBodyBytes-len(`{"description":""}`))
+		server := mcpServerResource("echo", "", description)
+		serverBody, err := agentsdk.ValidateContextResource(server, "MCP server")
+		require.NoError(t, err)
+		require.Len(t, serverBody, agentsdk.MaxContextResourceBodyBytes)
+
+		api, dbm := makeAPI(t)
+		expectInTx(dbm)
+		dbm.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agentID).
+			Return(database.WorkspaceAgentContextSnapshot{}, errNoRows())
+		dbm.EXPECT().UpsertWorkspaceAgentContextSnapshot(gomock.Any(), gomock.Any())
+		dbm.EXPECT().UpsertWorkspaceAgentContextResource(gomock.Any(), gomock.Any()).Times(2)
+		dbm.EXPECT().DeleteStaleWorkspaceAgentContextResources(gomock.Any(), gomock.Any())
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		resp, err := api.PushContextState(ctx, &agentproto.PushContextStateRequest{
+			Version:   1,
+			Initial:   true,
+			Resources: []*agentproto.ContextResource{skill, server},
+		})
+		require.NoError(t, err)
+		require.True(t, resp.GetAccepted())
 	})
 
 	t.Run("ServerSideLimits", func(t *testing.T) {
