@@ -864,6 +864,36 @@ export const startTypeRows = (
 		};
 	});
 
+export type VersionRow = {
+	version: MockTemplateVersion;
+	latest: boolean;
+	count: number;
+	typicalMs?: number;
+};
+
+/**
+ * One row per template version, newest first. Expects the starts that match
+ * every filter except the version, so each row shows what picking it shows.
+ */
+export const versionRows = (
+	starts: readonly WorkspaceStartTiming[],
+	versions: readonly MockTemplateVersion[],
+	includeFailed: boolean,
+): VersionRow[] =>
+	[...versions].reverse().map((version, index) => {
+		const ofVersion = starts.filter(
+			(start) => start.template_version_name === version.name,
+		);
+		return {
+			version,
+			latest: index === 0,
+			count: ofVersion.length,
+			typicalMs: typicalAndSlow(
+				timedStarts(ofVersion, includeFailed).map((start) => start.duration_ms),
+			).typicalMs,
+		};
+	});
+
 export type FailureCause = {
 	stage: StageId;
 	name: string | null;
