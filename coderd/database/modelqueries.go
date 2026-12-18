@@ -53,6 +53,7 @@ type customQuerier interface {
 	connectionLogQuerier
 	aibridgeQuerier
 	chatQuerier
+	chatAutomationQuerier
 	chatModelConfigQuerier
 	mcpServerConfigQuerier
 	organizationSkillQuerier
@@ -60,22 +61,34 @@ type customQuerier interface {
 
 type chatModelConfigQuerier interface {
 	GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
+	GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
 }
 
 func (q *sqlQuerier) GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
+	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigs", getChatModelConfigs, prepared, organizationID)
+}
+
+func (q *sqlQuerier) GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
+	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigsByAIModelID", getChatModelConfigsByAIModelID, prepared, aiModelID)
+}
+
+// queryAuthorizedChatModelConfigs runs a chat model config query that selects
+// cmc.* and contains the authorize filter marker, with the caller's filter
+// inserted. name labels the query for metrics.
+func (q *sqlQuerier) queryAuthorizedChatModelConfigs(ctx context.Context, name string, baseQuery string, prepared rbac.PreparedAuthorized, args ...any) ([]ChatModelConfig, error) {
 	authorizedFilter, err := prepared.CompileToSQL(ctx, rbac.ConfigChatModelConfigs())
 	if err != nil {
 		return nil, xerrors.Errorf("compile authorized filter: %w", err)
 	}
 
-	filtered, err := insertAuthorizedFilter(getChatModelConfigs, fmt.Sprintf(" AND %s", authorizedFilter))
+	filtered, err := insertAuthorizedFilter(baseQuery, fmt.Sprintf(" AND %s", authorizedFilter))
 	if err != nil {
 		return nil, xerrors.Errorf("insert authorized filter: %w", err)
 	}
 
 	// The name comment is for metric tracking
-	query := fmt.Sprintf("-- name: GetAuthorizedChatModelConfigs :many\n%s", filtered)
-	rows, err := q.db.QueryContext(ctx, query, organizationID)
+	query := fmt.Sprintf("-- name: %s :many\n%s", name, filtered)
+	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +115,7 @@ func (q *sqlQuerier) GetAuthorizedChatModelConfigs(ctx context.Context, organiza
 			&i.OrganizationID,
 			&i.GroupACL,
 			&i.UserACL,
+			&i.AIModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -369,7 +383,7 @@ func (q *sqlQuerier) GetAuthorizedWorkspaces(ctx context.Context, arg GetWorkspa
 			&i.Deleted,
 			&i.Name,
 			&i.AutostartSchedule,
-			&i.Ttl,
+			&i.TTL,
 			&i.LastUsedAt,
 			&i.DormantAt,
 			&i.DeletingAt,
@@ -930,6 +944,7 @@ func (q *sqlQuerier) GetAuthorizedChats(ctx context.Context, arg GetChatsParams,
 			&i.Chat.CompactionRequestedAt,
 			&i.Chat.TitleSource,
 			&i.Chat.TitleUpdatedAt,
+			&i.Chat.AutomationID,
 			&i.HasUnread); err != nil {
 			return nil, err
 		}
@@ -1014,7 +1029,8 @@ func (q *sqlQuerier) GetAuthorizedChatsByChatFileID(ctx context.Context, fileID 
 			&i.ContextError,
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
-			&i.TitleUpdatedAt); err != nil {
+			&i.TitleUpdatedAt,
+			&i.AutomationID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1290,6 +1306,70 @@ func insertAuthorizedFilter(query string, replaceWith string) (string, error) {
 func (q *sqlQuerier) UpdateUserLinkRawJSON(ctx context.Context, userID uuid.UUID, data json.RawMessage) error {
 	_, err := q.sdb.ExecContext(ctx, "UPDATE user_links SET claims = $2 WHERE user_id = $1", userID, data)
 	return err
+}
+
+type chatAutomationQuerier interface {
+	GetAuthorizedChatAutomationsByOrganizationID(ctx context.Context, arg GetChatAutomationsByOrganizationIDParams, prepared rbac.PreparedAuthorized) ([]ChatAutomation, error)
+}
+
+func (q *sqlQuerier) GetAuthorizedChatAutomationsByOrganizationID(ctx context.Context, arg GetChatAutomationsByOrganizationIDParams, prepared rbac.PreparedAuthorized) ([]ChatAutomation, error) {
+	authorizedFilter, err := prepared.CompileToSQL(ctx, regosql.ConvertConfig{
+		VariableConverter: regosql.NoACLConverter(),
+	})
+	if err != nil {
+		return nil, xerrors.Errorf("compile authorized filter: %w", err)
+	}
+
+	filtered, err := insertAuthorizedFilter(getChatAutomationsByOrganizationID, fmt.Sprintf(" AND %s", authorizedFilter))
+	if err != nil {
+		return nil, xerrors.Errorf("insert authorized filter: %w", err)
+	}
+
+	// The name comment is for metric tracking
+	query := fmt.Sprintf("-- name: GetAuthorizedChatAutomationsByOrganizationID :many\n%s", filtered)
+	rows, err := q.db.QueryContext(ctx, query, arg.OrganizationID, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatAutomation
+	for rows.Next() {
+		var i ChatAutomation
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.OwnerID,
+			&i.Name,
+			&i.CreatedByChatID,
+			&i.Kind,
+			&i.Enabled,
+			&i.Prompt,
+			&i.TargetMode,
+			&i.TargetChatID,
+			&i.NewChatModelConfigID,
+			&i.ProjectID,
+			&i.ScheduleCron,
+			&i.ScheduleTimeZone,
+			&i.ScheduleNextRunAt,
+			&i.LastRunAt,
+			&i.LastRunOutcome,
+			&i.LastRunReason,
+			&i.LastRunChatID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.LastRunUnacceptedCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 type mcpServerConfigQuerier interface {

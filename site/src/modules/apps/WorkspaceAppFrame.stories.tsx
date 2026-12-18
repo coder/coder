@@ -6,7 +6,7 @@ import {
 	MockWorkspaceApp,
 } from "#/testHelpers/entities";
 import { withAuthProvider, withProxyProvider } from "#/testHelpers/storybook";
-import { WorkspaceAppFrame } from "./WorkspaceAppFrame";
+import { WorkspaceAppFrame, WorkspaceIframe } from "./WorkspaceAppFrame";
 import type { WorkspaceAppWithAgent } from "./workspaceApps";
 
 const meta: Meta<typeof WorkspaceAppFrame> = {
@@ -32,6 +32,38 @@ export const Unhealthy: Story = {
 		app: buildWorkspaceApp({ health: "unhealthy" }),
 	},
 };
+
+const blockedAppSrc =
+	"https://code-server--main--workspace--alice.apps.example.com:8443/";
+const coderPolicy = "frame-src 'self'; report-uri /api/v2/csp/reports";
+const proxyPolicy = "frame-src 'self'";
+
+export const BlockedByCoderPolicy: Story = {
+	render: () => <WorkspaceIframe src={blockedAppSrc} title="code-server" />,
+	play: () => {
+		reportFrameBlock(coderPolicy);
+	},
+};
+
+export const BlockedByBothPolicies: Story = {
+	render: () => <WorkspaceIframe src={blockedAppSrc} title="code-server" />,
+	play: () => {
+		reportFrameBlock(proxyPolicy);
+		reportFrameBlock(coderPolicy);
+	},
+};
+
+function reportFrameBlock(originalPolicy: string) {
+	document.dispatchEvent(
+		new SecurityPolicyViolationEvent("securitypolicyviolation", {
+			effectiveDirective: "frame-src",
+			disposition: "enforce",
+			blockedURI: new URL(blockedAppSrc).origin,
+			originalPolicy,
+			sourceFile: location.href,
+		}),
+	);
+}
 
 function buildWorkspaceApp(
 	overrides: Partial<WorkspaceAppWithAgent> = {},

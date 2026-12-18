@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
@@ -31,7 +32,7 @@ func TestListFilesWithQueryParam(t *testing.T) {
 
 	fs := afero.NewMemMapFs()
 	query := workspacesdk.LSRequest{}
-	_, err := listFiles(fs, "not-relative", query)
+	_, err := listFiles(fs, nil, "not-relative", query)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "must be absolute")
 
@@ -39,7 +40,7 @@ func TestListFilesWithQueryParam(t *testing.T) {
 	err = fs.MkdirAll(tmpDir, 0o755)
 	require.NoError(t, err)
 
-	res, err := listFiles(fs, tmpDir, query)
+	res, err := listFiles(fs, nil, tmpDir, query)
 	require.NoError(t, err)
 	require.Len(t, res.Contents, 0)
 }
@@ -52,7 +53,7 @@ func TestListFilesNonExistentDirectory(t *testing.T) {
 		Path:       []string{"idontexist"},
 		Relativity: workspacesdk.LSRelativityHome,
 	}
-	_, err := listFiles(fs, "", query)
+	_, err := listFiles(fs, nil, "", query)
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
@@ -76,7 +77,7 @@ func TestListFilesPermissionDenied(t *testing.T) {
 		Path:       pathToArray(rel),
 		Relativity: workspacesdk.LSRelativityHome,
 	}
-	_, err = listFiles(fs, "", query)
+	_, err = listFiles(fs, nil, "", query)
 	require.ErrorIs(t, err, os.ErrPermission)
 }
 
@@ -102,7 +103,7 @@ func TestListFilesNotADirectory(t *testing.T) {
 		Path:       pathToArray(rel),
 		Relativity: workspacesdk.LSRelativityHome,
 	}
-	_, err = listFiles(fs, "", query)
+	_, err = listFiles(fs, nil, "", query)
 	require.ErrorContains(t, err, "is not a directory")
 }
 
@@ -170,7 +171,7 @@ func TestListFilesSuccess(t *testing.T) {
 				Path:       queryComponents,
 				Relativity: tc.relativity,
 			}
-			resp, err := listFiles(fs, "", query)
+			resp, err := listFiles(fs, nil, "", query)
 			require.NoError(t, err)
 
 			require.Equal(t, tmpDir, resp.AbsolutePathString)
@@ -208,7 +209,7 @@ func TestListFilesListDrives(t *testing.T) {
 		Path:       []string{},
 		Relativity: workspacesdk.LSRelativityRoot,
 	}
-	resp, err := listFiles(fs, "", query)
+	resp, err := listFiles(fs, nil, "", query)
 	require.NoError(t, err)
 	require.Contains(t, resp.Contents, workspacesdk.LSFile{
 		Name:               "C:\\",
@@ -220,14 +221,14 @@ func TestListFilesListDrives(t *testing.T) {
 		Path:       []string{"C:\\"},
 		Relativity: workspacesdk.LSRelativityRoot,
 	}
-	resp, err = listFiles(fs, "", query)
+	resp, err = listFiles(fs, nil, "", query)
 	require.NoError(t, err)
 
 	query = workspacesdk.LSRequest{
 		Path:       resp.AbsolutePath,
 		Relativity: workspacesdk.LSRelativityRoot,
 	}
-	resp, err = listFiles(fs, "", query)
+	resp, err = listFiles(fs, nil, "", query)
 	require.NoError(t, err)
 	// System directory should always exist
 	require.Contains(t, resp.Contents, workspacesdk.LSFile{
@@ -241,6 +242,31 @@ func TestListFilesListDrives(t *testing.T) {
 		Path:       []string{"\\sshfs\\work"},
 		Relativity: workspacesdk.LSRelativityRoot,
 	}
-	resp, err = listFiles(fs, "", query)
+	resp, err = listFiles(fs, nil, "", query)
 	require.ErrorContains(t, err, "drive")
+}
+
+func TestListFilesHomeUsesEnvInfo(t *testing.T) {
+	t.Parallel()
+
+	fs := afero.NewMemMapFs()
+	injectedHome := t.TempDir()
+	subDir := filepath.Join(injectedHome, "project")
+	require.NoError(t, fs.MkdirAll(subDir, 0o755))
+	filePath := filepath.Join(subDir, "hello.txt")
+	require.NoError(t, afero.WriteFile(fs, filePath, []byte("hi"), 0o600))
+
+	resp, err := listFiles(fs, usershelltest.HomeEnvInfo(injectedHome), "", workspacesdk.LSRequest{
+		Path:       []string{"project"},
+		Relativity: workspacesdk.LSRelativityHome,
+	})
+	require.NoError(t, err)
+	require.Equal(t, subDir, resp.AbsolutePathString)
+	require.Equal(t, []workspacesdk.LSFile{
+		{
+			Name:               "hello.txt",
+			AbsolutePathString: filePath,
+			IsDir:              false,
+		},
+	}, resp.Contents)
 }

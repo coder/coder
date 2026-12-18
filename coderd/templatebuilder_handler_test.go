@@ -172,10 +172,15 @@ func TestTemplateBuilderBases(t *testing.T) {
 func TestTemplateBuilderModules(t *testing.T) {
 	t.Parallel()
 
+	client := coderdtest.New(t, nil)
+	_ = coderdtest.CreateFirstUser(t, client)
+	// Let auth middleware update the new session's last-used time
+	// before the parallel catalog reads share it.
+	_, err := client.User(testutil.Context(t, testutil.WaitLong), codersdk.Me)
+	require.NoError(t, err)
+
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -192,8 +197,6 @@ func TestTemplateBuilderModules(t *testing.T) {
 
 	t.Run("FilteredByBase", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -211,8 +214,6 @@ func TestTemplateBuilderModules(t *testing.T) {
 
 	t.Run("BaseExcludesIncludedModules", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -244,8 +245,6 @@ func TestTemplateBuilderModules(t *testing.T) {
 
 	t.Run("ComputedVariablesExcluded", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -270,8 +269,6 @@ func TestTemplateBuilderModules(t *testing.T) {
 
 	t.Run("UnknownBaseReturns400", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()

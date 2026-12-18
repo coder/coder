@@ -157,3 +157,11 @@ func (AIProviderBedrockSettings) settingsType() string {
 func (AIProviderBedrockSettings) settingsVersion() int {
 	return AIProviderBedrockSettingsVersion
 }
+
+func (AIProviderBedrockSettings) keylessAuth() bool {
+	return true
+}
+
+func (AIProviderBedrockSettings) providerType() AIProviderType {
+	return AIProviderTypeBedrock
+}

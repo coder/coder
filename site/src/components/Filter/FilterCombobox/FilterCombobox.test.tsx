@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -8,6 +9,7 @@ import {
 	FilterCombobox,
 	SEARCHABLE_OPTION_COUNT,
 } from "./FilterCombobox";
+import * as stories from "./FilterCombobox.stories";
 import { SEARCH_DEBOUNCE_MS } from "./queries";
 import type { FilterCategory, FilterOption } from "./types";
 import {
@@ -759,6 +761,37 @@ describe("FilterCombobox", () => {
 		await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
 	});
 
+	it("keeps every picked value of a multiSelect category and toggles one off", async () => {
+		const organizationCategory: FilterCategory = {
+			key: "organization",
+			optionsKey: "organization",
+			label: "Organization",
+			multiSelect: true,
+			getOptions: async () => [
+				{ label: "Alpha", value: "alpha" },
+				{ label: "Beta", value: "beta" },
+			],
+		};
+		const { user, onChange, input } = setup([organizationCategory], {
+			initialValue: "organization:alpha",
+		});
+
+		await user.type(input, "organization:");
+		await user.click(await screen.findByRole("option", { name: "Beta" }));
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith(
+				"organization:alpha organization:beta",
+			),
+		);
+		await user.click(
+			screen.getByRole("button", { name: "Remove organization:alpha" }),
+		);
+
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith("organization:beta"),
+		);
+	});
+
 	it("keeps a just-added chip when removing another before the parent applies it", async () => {
 		const user = userEvent.setup();
 		const onChange = vi.fn();
@@ -1428,6 +1461,7 @@ describe("FilterCombobox", () => {
 		await user.click(screen.getByRole("option", { name: "alice" }));
 
 		expect(onChange).toHaveBeenLastCalledWith("owner:alice");
+		expect(input).toHaveValue("");
 	});
 
 	it("does not keep locally matched rows for a category whose search failed", async () => {
@@ -3315,6 +3349,35 @@ describe("FilterCombobox", () => {
 			expect(input).toHaveFocus();
 		},
 	);
+
+	it("returns to the category list then closes when Filters is clicked inside a category", async () => {
+		const { TypeFacetPrefix } = composeStories(stories);
+		const user = userEvent.setup();
+		render(<TypeFacetPrefix />);
+		const input = screen.getByRole("combobox", { name: "Search and filter…" });
+		const filtersButton = screen.getByRole("button", { name: "Filters" });
+
+		await user.type(input, "status:");
+		await user.click(filtersButton);
+		expect(input).toHaveFocus();
+		expect(filtersButton).toHaveAttribute("aria-expanded", "true");
+		await waitFor(() => expectHighlighted("Status"));
+
+		await user.click(filtersButton);
+		expect(filtersButton).toHaveAttribute("aria-expanded", "false");
+	});
+
+	it("opens the highlighted category on Enter instead of the first category", async () => {
+		const { user, input, onChange } = setup([
+			{ ...statusCategory, inlineOptions: false },
+			ownerCategory,
+		]);
+
+		await user.click(input);
+		await user.keyboard("{ArrowDown}{Enter}");
+		await user.click(await screen.findByRole("option", { name: "alice" }));
+		expect(onChange).toHaveBeenLastCalledWith("owner:alice");
+	});
 
 	describe("on a mobile viewport", () => {
 		const originalMatchMedia = window.matchMedia;

@@ -75,6 +75,7 @@ It returns up to 50 chats unless you set `limit`, and each result is a root chat
   {
     "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
     "archived": true,
+    "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
     "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
     "children": [
       {}
@@ -241,6 +242,7 @@ Status Code **200**
 | `[array item]`             | array                                                                              | false    |              |                                                                                                                                                                                                                                                                   |
 | `» agent_id`               | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
 | `» archived`               | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                   |
+| `» automation_id`          | string(uuid)                                                                       | false    |              | Automation ID is the chat automation whose run created this chat.                                                                                                                                                                                                 |
 | `» build_id`               | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                   |
 | `» children`               | [codersdk.Chat](schemas.md#codersdkchat)                                           | false    |              | Holds child (subagent) chats nested under this root chat. Always initialized to an empty slice so the JSON field is present as []. Child chats cannot create their own subagents, so nesting depth is capped at 1 and this slice is always empty for child chats. |
 | `» client_type`            | [codersdk.ChatClientType](schemas.md#codersdkchatclienttype)                       | false    |              |                                                                                                                                                                                                                                                                   |
@@ -470,11 +472,13 @@ Set `organization_id`, which is required, and optionally `workspace_id`, `model_
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -1699,6 +1703,7 @@ Upgrades to a WebSocket and sends one event per message. The server closes the c
   "chat": {
     "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
     "archived": true,
+    "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
     "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
     "children": [
       {}
@@ -1896,11 +1901,13 @@ Use it to check a chat's status or inspect its pinned workspace context, which `
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -2290,6 +2297,7 @@ Returns every file part in the user-visible user and assistant messages of a cha
 {
   "attachments": [
     {
+      "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "file": {
         "data": "string",
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
@@ -2343,11 +2351,13 @@ Use it when `context.dirty` is `true` and you want the chat to pick up changed i
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -2714,7 +2724,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 `GET /api/v2/chats/{chat}/diff`
 
 Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.
-The `diff` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.
+The `diff` field is empty when the chat tracks no repository or no git provider matches the remote.
+When the chat owner has no usable token for the provider, `diff` is empty and `external_auth_required` is set.
 Set `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.
 
 ### Parameters
@@ -2734,6 +2745,12 @@ Set `origin` and `branch` together to pick one tracked ref, or omit both to use 
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "external_auth_required": {
+    "authenticate_url": "string",
+    "display_icon": "string",
+    "display_name": "string",
+    "provider_id": "string"
+  },
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -2780,11 +2797,13 @@ If the chat has nothing to interrupt, for example because its turn already ended
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -3121,6 +3140,7 @@ Pass only `after_id` to poll for newer messages, oldest first, and expect `queue
   "has_more": true,
   "messages": [
     {
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
@@ -3353,6 +3373,7 @@ Only the chat owner can send messages, and setting `inline_mcp_servers` requires
 ```json
 {
   "message": {
+    "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "content": [
       {
@@ -3426,6 +3447,7 @@ Only the chat owner can send messages, and setting `inline_mcp_servers` requires
   },
   "messages": [
     {
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
@@ -3641,6 +3663,7 @@ Only the chat owner can edit messages, and only user messages can be edited. The
     0
   ],
   "message": {
+    "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
     "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
     "content": [
       {
@@ -3714,6 +3737,7 @@ Only the chat owner can edit messages, and only user messages can be edited. The
   },
   "messages": [
     {
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
@@ -4019,11 +4043,13 @@ Queued messages are kept and pending client-executed tool calls are canceled. Th
 {
   "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
   "archived": true,
+  "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
   "children": [
     {
       "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
       "archived": true,
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
       "children": [],
       "client_type": "ui",
@@ -4421,6 +4447,7 @@ When the server can't subscribe to the chat or read it, the server returns `500 
       "from_message_id": 0
     },
     "message": {
+      "automation_id": "64fb5f73-6415-4f56-8e9e-ca06539f09ac",
       "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
       "content": [
         {
@@ -4662,6 +4689,7 @@ Status Code **101**
 | `» history_reset`                  | [codersdk.ChatStreamHistoryReset](schemas.md#codersdkchatstreamhistoryreset)     | false    |              | History reset is set on history_reset events of streams opened with a snapshot_version.                                                                                                                                                                                                                                                                                                       |
 | `»» from_message_id`               | integer                                                                          | false    |              | From message ID is the ID of a message that was edited. The edit deleted that message and every message after it. When managing history state, delete every message with this ID or higher. The messages that follow were written by the edit or after it and should be kept.                                                                                                                 |
 | `» message`                        | [codersdk.ChatMessage](schemas.md#codersdkchatmessage)                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
+| `»» automation_id`                 | string(uuid)                                                                     | false    |              | Automation ID is the chat automation whose run sent this message.                                                                                                                                                                                                                                                                                                                             |
 | `»» chat_id`                       | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
 | `»» content`                       | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
 | `»»» args`                         | object                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -5074,6 +5102,7 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
       "computer_use_provider": "anthropic",
       "context_limit": 0,
       "created_at": "2019-08-24T14:15:22Z",
+      "default_reasoning_effort": "string",
       "display_name": "string",
       "enabled": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -5081,7 +5110,10 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
       "model": "string",
       "model_config": {
         "capabilities": {
-          "reasoning": true
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
         },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
@@ -5306,7 +5338,10 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -5483,6 +5518,7 @@ Requires permission to create chat model configurations in the organization. The
   "computer_use_provider": "anthropic",
   "context_limit": 0,
   "created_at": "2019-08-24T14:15:22Z",
+  "default_reasoning_effort": "string",
   "display_name": "string",
   "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -5490,7 +5526,10 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,

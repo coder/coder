@@ -542,12 +542,17 @@ export const MockUserPreferenceSettings: TypesGen.UserPreferenceSettings = {
 	code_diff_display_mode: "auto",
 	collapse_assistant_steps: false,
 	agent_chat_send_shortcut: "enter",
+	agent_chat_overview_open: true,
+	chat_overview_section_order: [],
+	favorite_model_ids: [],
 };
 
 export const MockUserChatCompactionThresholds: TypesGen.UserChatCompactionThresholds =
 	{
 		thresholds: [],
 	};
+
+const ownerAvatarURL = "/emojis/1f431.png";
 
 export const MockUserOwner: TypesGen.User = {
 	id: "test-user",
@@ -558,7 +563,7 @@ export const MockUserOwner: TypesGen.User = {
 	status: "active",
 	organization_ids: [MockOrganization.id],
 	roles: [MockOwnerRole],
-	avatar_url: "https://avatars.githubusercontent.com/u/95932066?s=200&v=4",
+	avatar_url: ownerAvatarURL,
 	last_seen_at: "",
 	login_type: "password",
 	has_ai_seat: false,
@@ -1024,7 +1029,7 @@ export const MockTemplate: TypesGen.Template = {
 	organization_id: MockOrganization.id,
 	organization_name: MockOrganization.name,
 	organization_display_name: MockOrganization.display_name,
-	organization_icon: "/emojis/1f5fa.png",
+	organization_icon: "/emojis/1f5fa-fe0f.png",
 	name: "test-template",
 	display_name: "Test Template",
 	provisioner: MockProvisioner.provisioners[0],
@@ -1084,6 +1089,14 @@ export const MockTemplate: TypesGen.Template = {
 	module_cache_disabled_by_deployment: false,
 	allow_workspace_renames: false,
 	browser_only: false,
+};
+
+/** A second template in the same organization as MockTemplate. */
+export const MockSecondTemplate: TypesGen.Template = {
+	...MockTemplate,
+	id: "second-template",
+	name: "second-template",
+	display_name: "Second Template",
 };
 
 const _MockTemplateVersionFiles: TemplateVersionFiles = {
@@ -1176,7 +1189,7 @@ export const MockWorkspaceAgentLogSource: TypesGen.WorkspaceAgentLogSource = {
 	workspace_agent_id: "",
 };
 
-const MockWorkspaceAgentScript: TypesGen.WorkspaceAgentScript = {
+export const MockWorkspaceAgentScript: TypesGen.WorkspaceAgentScript = {
 	id: "08eaca83-1221-4fad-b882-d1136981f54d",
 	log_source_id: MockWorkspaceAgentLogSource.id,
 	cron: "",
@@ -1754,12 +1767,13 @@ export const MockWorkspace: TypesGen.Workspace = {
 	template_active_version_id: MockTemplate.active_version_id,
 	template_require_active_version: MockTemplate.require_active_version,
 	template_use_classic_parameter_flow: true,
+	template_loaded: true,
 	outdated: false,
 	owner_id: MockUserOwner.id,
 	organization_id: MockOrganization.id,
 	organization_name: "default",
 	owner_name: MockUserOwner.username,
-	owner_avatar_url: "https://avatars.githubusercontent.com/u/7122116?v=4",
+	owner_avatar_url: ownerAvatarURL,
 	autostart_schedule: MockWorkspaceAutostartEnabled.schedule,
 	ttl_ms: 2 * 60 * 60 * 1000,
 	latest_build: MockWorkspaceBuild,
@@ -1778,6 +1792,12 @@ export const MockWorkspace: TypesGen.Workspace = {
 	is_prebuild: false,
 	shared_with: [],
 };
+
+export const MockUserDefaultWorkspaceSchedule: TypesGen.UserDefaultWorkspaceSchedule =
+	{
+		autostart_schedule: "CRON_TZ=Asia/Tokyo 0 9 * * 1-5",
+		ttl_ms: 8 * 60 * 60 * 1000,
+	};
 
 export const MockPrebuiltWorkspace = {
 	...MockWorkspace,
@@ -3431,7 +3451,7 @@ export const MockGroup: TypesGen.Group = {
 	id: "fbd2116a-8961-4954-87ae-e4575bd29ce0",
 	name: "Front-End",
 	display_name: "Front-End",
-	avatar_url: "https://example.com",
+	avatar_url: "/icon/typescript.svg",
 	organization_id: MockOrganization.id,
 	organization_name: MockOrganization.name,
 	organization_display_name: MockOrganization.display_name,
@@ -3445,7 +3465,7 @@ export const MockGroupWithoutMembers: TypesGen.Group = {
 	id: "fbd2116a-8961-4954-87ae-e4575bd29ce0",
 	name: "Front-End",
 	display_name: "Front-End",
-	avatar_url: "https://example.com",
+	avatar_url: "/icon/typescript.svg",
 	organization_id: MockOrganization.id,
 	organization_name: MockOrganization.name,
 	organization_display_name: MockOrganization.display_name,
@@ -3459,7 +3479,7 @@ export const MockGroup2: TypesGen.Group = {
 	id: "13de3eb4-9b4f-49e7-b0f8-0c3728a0d2e2",
 	name: "developer",
 	display_name: "",
-	avatar_url: "https://example.com",
+	avatar_url: "/icon/code.svg",
 	organization_id: MockOrganization.id,
 	organization_name: MockOrganization.name,
 	organization_display_name: MockOrganization.display_name,
@@ -3469,11 +3489,28 @@ export const MockGroup2: TypesGen.Group = {
 	total_member_count: 2,
 };
 
+/** An AI budget assigned to the Front-End group. */
+export const MockGroupAIBudget: TypesGen.GroupAIBudget = {
+	group_id: MockGroup.id,
+	spend_limit_micros: 5_000_000_000,
+	created_at: "2026-01-01T00:00:00Z",
+	updated_at: "2026-01-01T00:00:00Z",
+};
+
+/** A member's custom AI budget charged to the developer group. */
+export const MockUserAIBudgetOverride: TypesGen.UserAIBudgetOverride = {
+	user_id: MockUserMember.id,
+	group_id: MockGroup2.id,
+	spend_limit_micros: 12_000_000_000,
+	created_at: "2026-01-01T00:00:00Z",
+	updated_at: "2026-01-01T00:00:00Z",
+};
+
 export const MockGroup3: TypesGen.Group = {
 	id: "d3562dc1-c120-43a9-ba02-88e43bbca192",
 	name: "Back-End",
 	display_name: "",
-	avatar_url: "https://example.com",
+	avatar_url: "/icon/go.svg",
 	organization_id: MockOrganization.id,
 	organization_name: MockOrganization.name,
 	organization_display_name: MockOrganization.display_name,
@@ -5110,7 +5147,7 @@ export const DeploymentHealthUnhealthy: TypesGen.HealthcheckReport = {
 					id: "df7e4b2b-2d40-47e5-a021-e5d08b219c77",
 					name: "unhealthy",
 					display_name: "unhealthy",
-					icon_url: "/emojis/1f5fa.png",
+					icon_url: "/emojis/1f5fa-fe0f.png",
 					healthy: false,
 					path_app_url: "http://127.0.0.1:3001",
 					wildcard_hostname: "",
@@ -5641,8 +5678,7 @@ export const MockSession: TypesGen.AIBridgeSession = {
 		id: "59da0bfe-9c99-47fa-a563-f9fdb18449d0",
 		username: "bob",
 		name: "The Builder, Bob",
-		avatar_url:
-			"https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQeDqc5b7Ny5bJOKxDeFvy17kBQ2_ZmBE8vKw&s",
+		avatar_url: "/emojis/1f477.png",
 	},
 	providers: ["anthropic", "openai"],
 	organizations: [],
@@ -5902,7 +5938,7 @@ export const MockOrganizationAISpendUser: TypesGen.OrganizationAISpendUser = {
 	user_id: MockUserOwner.id,
 	username: MockUserOwner.username,
 	name: "Test User",
-	avatar_url: "https://avatars.githubusercontent.com/u/95932066?s=200&v=4",
+	avatar_url: ownerAvatarURL,
 	cost_micros: 2_500_000,
 	provider_spend: [
 		{
@@ -5984,7 +6020,7 @@ const MockOrganizationAISpendOverviewUser: TypesGen.OrganizationAISpendOverviewU
 		user_id: MockUserOwner.id,
 		username: MockUserOwner.username,
 		name: "Test User",
-		avatar_url: "https://avatars.githubusercontent.com/u/95932066?s=200&v=4",
+		avatar_url: ownerAvatarURL,
 		spend_micros: 2_500_000,
 		groups: [
 			{

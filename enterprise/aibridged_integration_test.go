@@ -851,13 +851,16 @@ func TestIntegrationResolvedOrganization(t *testing.T) {
 					SpendLimitMicros: limitMicros,
 				})
 				require.NoError(t, err)
-				require.NoError(t, db.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+				orgModel := dbgen.AIModel(t, db, database.AIModel{
 					OrganizationID: org.ID,
 					ProviderID:     aiProvider.ID,
 					Model:          "gpt-4.1",
-					InputPrice:     sql.NullInt64{Int64: inputPrice, Valid: true},
-					OutputPrice:    sql.NullInt64{Int64: 8_000_000, Valid: true},
-				}))
+				})
+				dbgen.AIModelOrgPrice(t, db, database.AIModelOrgPrice{
+					AIModelID:   orgModel.ID,
+					InputPrice:  sql.NullInt64{Int64: inputPrice, Valid: true},
+					OutputPrice: sql.NullInt64{Int64: 8_000_000, Valid: true},
+				})
 				return group
 			}
 			f.groupA = budgetedGroup(100_000_000, orgAInputPrice)

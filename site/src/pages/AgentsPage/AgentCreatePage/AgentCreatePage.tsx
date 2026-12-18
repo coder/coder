@@ -440,7 +440,10 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			canConfigureAgentSetup={permissions.editDeploymentConfig}
 			aiGatewayDisabled={aiGatewayDisabled}
 			workspaceCount={workspacesQuery.data?.count}
-			workspaceOptions={workspacesQuery.data?.workspaces ?? []}
+			// Chats can't use a workspace whose template the user can't read.
+			workspaceOptions={(workspacesQuery.data?.workspaces ?? []).filter(
+				(w) => w.template_loaded,
+			)}
 			workspacesError={workspacesQuery.error}
 			isWorkspacesLoading={workspacesQuery.isLoading}
 			prefill={prefill}

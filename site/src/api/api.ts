@@ -124,6 +124,22 @@ export const watchChatDesktop = (chatId: string): WebSocket => {
 	return socket;
 };
 
+export const watchAppPreview = (
+	workspaceId: string,
+	agentName: string,
+	previewSlug: string,
+): OneWayWebSocket<TypesGen.AppPreviewWatchEvent> => {
+	const token = API.getSessionToken();
+	return new OneWayWebSocket({
+		apiRoute: `/api/experimental/workspaces/${encodePathSegment(workspaceId)}/app-previews/watch`,
+		searchParams: {
+			agent_name: agentName,
+			preview_slug: previewSlug,
+			...(token ? { [SessionTokenCookie]: token } : {}),
+		},
+	});
+};
+
 export const watchAgentContainers = (
 	agentId: string,
 ): OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse> => {
@@ -135,15 +151,6 @@ export const watchAgentContainers = (
 type WatchInboxNotificationsParams = Readonly<{
 	read_status?: "read" | "unread" | "all";
 }>;
-
-export function watchInboxNotifications(
-	params?: WatchInboxNotificationsParams,
-): OneWayWebSocket<TypesGen.GetInboxNotificationResponse> {
-	return new OneWayWebSocket({
-		apiRoute: "/api/v2/notifications/inbox/watch",
-		searchParams: params,
-	});
-}
 
 export const getURLWithSearchParams = (
 	basePath: string,
@@ -1707,6 +1714,28 @@ class ApiMethods {
 		return response.data;
 	};
 
+	getUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.get<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+			);
+		return response.data;
+	};
+
+	updateUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+		data: TypesGen.UpdateUserDefaultWorkspaceScheduleRequest,
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.put<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+				data,
+			);
+		return response.data;
+	};
+
 	getUserAIBudgetOverride = async (
 		userId: TypesGen.User["id"],
 	): Promise<TypesGen.UserAIBudgetOverride> => {
@@ -3165,6 +3194,15 @@ class ApiMethods {
 		return res.data;
 	};
 
+	watchInboxNotifications = (
+		params?: WatchInboxNotificationsParams,
+	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> => {
+		return new OneWayWebSocket({
+			apiRoute: "/api/v2/notifications/inbox/watch",
+			searchParams: params,
+		});
+	};
+
 	getInboxNotifications = async (startingBeforeId?: string) => {
 		const params = new URLSearchParams();
 		if (startingBeforeId) {
@@ -4595,9 +4633,10 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 				tokenMetadataElement.getAttribute("content") ?? "";
 		}
 	} else {
-		// Do not write error logs if we are in a FE unit test or if there is no document (e.g., Electron)
+		// Storybook and unit tests run without a coderd-rendered document.
 		if (
 			typeof document !== "undefined" &&
+			process.env.STORYBOOK !== "true" &&
 			!process.env.JEST_WORKER_ID &&
 			!process.env.VITEST
 		) {

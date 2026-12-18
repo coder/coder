@@ -15,12 +15,12 @@ import (
 	fantasyopenaicompat "charm.land/fantasy/providers/openaicompat"
 	fantasyopenrouter "charm.land/fantasy/providers/openrouter"
 	fantasyvercel "charm.land/fantasy/providers/vercel"
-	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3/option"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/util/ptr"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatmodel"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatutil"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
@@ -64,26 +64,23 @@ func AgentsSupportsProvider(provider string) bool {
 	return NormalizeProvider(provider) != ""
 }
 
-// UnsupportedProviders returns the configured providers the Agents harness
-// cannot use, deduplicated by provider type.
-func UnsupportedProviders(configured []ConfiguredProvider) []codersdk.ChatUnsupportedProvider {
-	seen := make(map[string]struct{}, len(configured))
+// UnsupportedProviders returns the provider types the Agents harness cannot
+// use, deduplicated.
+func UnsupportedProviders(providerTypes []database.AIProviderType) []codersdk.ChatUnsupportedProvider {
+	seen := make(map[string]struct{}, len(providerTypes))
 	unsupported := make([]codersdk.ChatUnsupportedProvider, 0)
-	for _, provider := range configured {
-		if AgentsSupportsProvider(provider.Provider) {
+	for _, providerType := range providerTypes {
+		provider := string(providerType)
+		if AgentsSupportsProvider(provider) {
 			continue
 		}
-		key := strings.ToLower(strings.TrimSpace(provider.Provider))
-		if key == "" {
+		if _, ok := seen[provider]; ok {
 			continue
 		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
+		seen[provider] = struct{}{}
 		unsupported = append(unsupported, codersdk.ChatUnsupportedProvider{
-			Provider:    key,
-			DisplayName: ProviderDisplayName(provider.Provider),
+			Provider:    provider,
+			DisplayName: ProviderDisplayName(provider),
 		})
 	}
 	slices.SortFunc(unsupported, func(a, b codersdk.ChatUnsupportedProvider) int {
@@ -211,31 +208,11 @@ type ProviderAPIKeys struct {
 	BaseURLByProvider map[string]string
 }
 
-// UserProviderKey is a user-supplied API key for a specific provider.
-type UserProviderKey struct {
-	ChatProviderID uuid.UUID
-	APIKey         string
-}
-
 // ProviderAvailability describes whether a provider has a usable
 // API key and, if not, why.
 type ProviderAvailability struct {
 	Available         bool
 	UnavailableReason codersdk.ChatModelProviderUnavailableReason
-}
-
-// ConfiguredProvider is an enabled provider loaded from database config.
-type ConfiguredProvider struct {
-	ProviderID                 uuid.UUID
-	Provider                   string
-	APIKey                     string
-	BaseURL                    string
-	CentralAPIKeyEnabled       bool
-	AllowUserAPIKey            bool
-	AllowCentralAPIKeyFallback bool
-	// SupportsAmbientCredentials reports that the provider configuration supports
-	// ambient credentials. It does not verify that credentials are available.
-	SupportsAmbientCredentials bool
 }
 
 // APIKey returns the effective API key for a provider.
@@ -261,17 +238,6 @@ func (k ProviderAPIKeys) APIKey(provider string) string {
 	}
 }
 
-// HasProvider reports whether a provider has an explicit resolved entry
-// in the provider key map, even when the resolved key is empty.
-func (k ProviderAPIKeys) HasProvider(provider string) bool {
-	normalized := NormalizeProvider(provider)
-	if normalized == "" || k.ByProvider == nil {
-		return false
-	}
-	_, ok := k.ByProvider[normalized]
-	return ok
-}
-
 // BaseURL returns the configured base URL for a provider.
 func (k ProviderAPIKeys) BaseURL(provider string) string {
 	normalized := NormalizeProvider(provider)
@@ -279,149 +245,6 @@ func (k ProviderAPIKeys) BaseURL(provider string) string {
 		return ""
 	}
 	return strings.TrimSpace(k.BaseURLByProvider[normalized])
-}
-
-// mergedFromFallback keeps both maps non-nil so callers can add providers and
-// mirrors legacy OpenAI/Anthropic keys into ByProvider for provider-name lookups.
-func mergedFromFallback(fallback ProviderAPIKeys) ProviderAPIKeys {
-	merged := ProviderAPIKeys{
-		OpenAI:            strings.TrimSpace(fallback.OpenAI),
-		Anthropic:         strings.TrimSpace(fallback.Anthropic),
-		ByProvider:        map[string]string{},
-		BaseURLByProvider: map[string]string{},
-	}
-	for provider, apiKey := range fallback.ByProvider {
-		if normalized := NormalizeProvider(provider); normalized != "" {
-			if key := strings.TrimSpace(apiKey); key != "" {
-				merged.ByProvider[normalized] = key
-			}
-		}
-	}
-	for provider, baseURL := range fallback.BaseURLByProvider {
-		if normalized := NormalizeProvider(provider); normalized != "" {
-			if url := strings.TrimSpace(baseURL); url != "" {
-				merged.BaseURLByProvider[normalized] = url
-			}
-		}
-	}
-	if merged.OpenAI != "" {
-		merged.ByProvider[fantasyopenai.Name] = merged.OpenAI
-	}
-	if merged.Anthropic != "" {
-		merged.ByProvider[fantasyanthropic.Name] = merged.Anthropic
-	}
-	return merged
-}
-
-// ResolveUserProviderKeys computes effective API keys and per-provider
-// availability for a given user. It considers the provider's credential
-// policy flags alongside central (DB/deployment) keys and the user's
-// personal keys.
-func ResolveUserProviderKeys(
-	fallback ProviderAPIKeys,
-	providers []ConfiguredProvider,
-	userKeys []UserProviderKey,
-) (ProviderAPIKeys, map[string]ProviderAvailability) {
-	merged := mergedFromFallback(fallback)
-
-	userKeyByProviderID := make(map[uuid.UUID]string, len(userKeys))
-	for _, userKey := range userKeys {
-		if userKey.ChatProviderID == uuid.Nil {
-			continue
-		}
-		if key := strings.TrimSpace(userKey.APIKey); key != "" {
-			userKeyByProviderID[userKey.ChatProviderID] = key
-		}
-	}
-
-	availabilityByProvider := make(map[string]ProviderAvailability, len(providers))
-	for _, provider := range providers {
-		normalizedProvider := NormalizeProvider(provider.Provider)
-		if normalizedProvider == "" {
-			continue
-		}
-
-		if url := strings.TrimSpace(provider.BaseURL); url != "" {
-			merged.BaseURLByProvider[normalizedProvider] = url
-		}
-
-		var userKey string
-		if provider.ProviderID != uuid.Nil {
-			userKey = userKeyByProviderID[provider.ProviderID]
-		}
-
-		var centralKey string
-		if provider.CentralAPIKeyEnabled {
-			if key := strings.TrimSpace(provider.APIKey); key != "" {
-				centralKey = key
-			} else {
-				centralKey = fallback.APIKey(normalizedProvider)
-			}
-		}
-
-		resolved := ProviderAvailability{}
-		chosenKey := ""
-		switch {
-		case provider.AllowUserAPIKey && userKey != "":
-			chosenKey = userKey
-			resolved.Available = true
-		case centralKey != "":
-			if !provider.AllowUserAPIKey || provider.AllowCentralAPIKeyFallback {
-				chosenKey = centralKey
-				resolved.Available = true
-			} else {
-				resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-			}
-		case (normalizedProvider == fantasybedrock.Name || provider.SupportsAmbientCredentials) && provider.CentralAPIKeyEnabled:
-			// These provider configurations support ambient credentials without an
-			// explicit key, but only when the credential policy allows central
-			// credentials to satisfy the request.
-			if !provider.AllowUserAPIKey || provider.AllowCentralAPIKeyFallback {
-				resolved.Available = true
-			} else {
-				resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-			}
-		case provider.AllowUserAPIKey && provider.AllowCentralAPIKeyFallback && provider.CentralAPIKeyEnabled:
-			// When users can add their own key, a missing central fallback key is
-			// still something the user can remedy.
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-		case provider.AllowUserAPIKey:
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-		default:
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableMissingAPIKey
-		}
-
-		setResolvedProviderAPIKey(&merged, normalizedProvider, chosenKey, resolved)
-		availabilityByProvider[normalizedProvider] = resolved
-	}
-
-	return merged, availabilityByProvider
-}
-
-// setResolvedProviderAPIKey keeps ByProvider presence aligned with
-// resolved provider availability. An empty value means ambient
-// credentials may satisfy the provider. An absent entry means the
-// provider is not resolvable.
-func setResolvedProviderAPIKey(keys *ProviderAPIKeys, provider string, apiKey string, availability ProviderAvailability) {
-	normalizedProvider := NormalizeProvider(provider)
-	if normalizedProvider == "" {
-		return
-	}
-	if keys.ByProvider == nil {
-		keys.ByProvider = map[string]string{}
-	}
-
-	delete(keys.ByProvider, normalizedProvider)
-	trimmedKey := strings.TrimSpace(apiKey)
-	switch normalizedProvider {
-	case fantasyopenai.Name:
-		keys.OpenAI = trimmedKey
-	case fantasyanthropic.Name:
-		keys.Anthropic = trimmedKey
-	}
-	if trimmedKey != "" || availability.Available {
-		keys.ByProvider[normalizedProvider] = trimmedKey
-	}
 }
 
 // NormalizeProvider canonicalizes a provider name.
@@ -522,32 +345,15 @@ func IsAnthropicFamilyModelID(modelID string) bool {
 		strings.Contains(normalized, "claude")
 }
 
-// bedrockIsAnthropicModel reports whether a model ID on a bedrock provider
-// uses the Anthropic Messages wire shape. InvokeModel configurations can use a
-// client-facing Claude alias while remapping it to an AWS model ID upstream.
-func bedrockIsAnthropicModel(model string) bool {
-	return strings.HasPrefix(model, "claude-") ||
-		strings.HasPrefix(model, "anthropic.") ||
-		strings.Contains(model, ".anthropic.") ||
-		strings.Contains(model, "/anthropic.")
-}
-
 // ClientProvider returns the fantasy provider whose client chatd builds for a
 // model on an AI provider of the given type. Bedrock serves Claude models in
 // the Anthropic Messages format and other models through the OpenAI Responses
 // API.
 func ClientProvider(providerType database.AIProviderType, model string) string {
-	switch providerType {
-	case database.AIProviderTypeAnthropic:
+	switch {
+	case chatmodel.UsesAnthropicMessages(providerType, model):
 		return fantasyanthropic.Name
-	case database.AIProviderTypeBedrock:
-		// Bedrock Mantle serves both Anthropic Messages and OpenAI Responses
-		// shapes; the model ID vendor prefix picks the wire format.
-		if bedrockIsAnthropicModel(model) {
-			return fantasyanthropic.Name
-		}
-		return fantasyopenai.Name
-	case database.AIProviderTypeOpenai:
+	case providerType == database.AIProviderTypeBedrock || providerType == database.AIProviderTypeOpenai:
 		return fantasyopenai.Name
 	default:
 		return fantasyopenaicompat.Name
@@ -633,19 +439,7 @@ const ComputerUseModelRequirement = "a model from an Anthropic or OpenAI AI prov
 //     OpenAI-compatible providers. The other provider types that use this
 //     client stay unsupported until each is verified.
 func ComputerUseProvider(providerType database.AIProviderType, model string) (codersdk.ChatComputerUseProvider, bool) {
-	switch ClientProvider(providerType, model) {
-	case fantasyanthropic.Name:
-		return codersdk.ChatComputerUseProviderAnthropic, true
-	case fantasyopenai.Name:
-		if providerType == database.AIProviderTypeOpenai {
-			return codersdk.ChatComputerUseProviderOpenAI, true
-		}
-	case fantasyopenaicompat.Name:
-		if providerType == database.AIProviderTypeOpenaiCompat {
-			return codersdk.ChatComputerUseProviderOpenAICompat, true
-		}
-	}
-	return "", false
+	return chatmodel.ComputerUseProvider(providerType, model)
 }
 
 func isChatModelForProvider(provider, modelID string) bool {
@@ -936,16 +730,20 @@ func missingProviderAPIKeyError(provider string) error {
 // ProviderOptionsForCall builds the provider options for one inference call.
 // Config conversion and reasoning effort both create OpenAI option structs, so
 // owning them together is what keeps their type aligned with the model's
-// transport. requestedEffort is the caller's per-turn choice, which the
-// config's bounds clamp.
+// transport. requestedEffort is the caller's per-turn choice, which moves to
+// the nearest level the model's reasoning effort setting allows.
 func ProviderOptionsForCall(
 	model Model,
 	config codersdk.ChatModelCallConfig,
 	requestedEffort *string,
 ) fantasy.ProviderOptions {
 	options := providerOptionsFromChatModelConfig(model, config.ProviderOptions)
-	effort := ResolveReasoningEffort(requestedEffort, config.ReasoningEffort)
-	options = applyReasoningEffort(model, options, config.Capabilities.Reasoning, effort)
+	if !model.Valid() {
+		return options
+	}
+	efforts := reasoningEfforts(NormalizeProvider(model.Provider()), model.ModelID(), config)
+	effort := efforts.Resolve(requestedEffort)
+	options = applyReasoningEffort(model, options, effort)
 	options = applyGoogleCompatThinkingConfig(model, options, config, effort)
 	return ensureOpenAIResponsesIncludes(model, options)
 }
@@ -958,7 +756,7 @@ func ensureOpenAIResponsesIncludes(
 	model Model,
 	options fantasy.ProviderOptions,
 ) fantasy.ProviderOptions {
-	if !model.Valid() || !model.transport.UsesResponses() {
+	if !model.transport.UsesResponses() {
 		return options
 	}
 	if options == nil {

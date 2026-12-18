@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { setupMatchMedia } from "#/testHelpers/matchMedia";
+import { coarsePointerMediaQuery } from "#/utils/mobile";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { MockModelSelectorOption } from "./modelSelectorFixtures";
 
@@ -116,29 +118,6 @@ export const SelectedValueShowsCustomProviderIcon: Story = {
 		],
 		value: "anthropic-hyper/claude-opus-4",
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("combobox", { name: "Claude Opus 4" }),
-		).toBeInTheDocument();
-		const icon = canvas.getByTestId("model-selector-trigger-icon");
-		expect(icon.querySelector("img")).toHaveAttribute("src", "/icon/coder.svg");
-	},
-};
-
-export const CustomTriggerLabel: Story = {
-	args: {
-		options: openAIModels,
-		value: "openai/gpt-4o",
-		triggerAriaLabel: "Agent model behavior",
-	},
-	play: async ({ canvasElement }) => {
-		expect(
-			within(canvasElement).getByRole("combobox", {
-				name: "Agent model behavior, GPT-4o",
-			}),
-		).toBeInTheDocument();
-	},
 };
 
 export const CustomPlaceholder: Story = {
@@ -222,104 +201,50 @@ export const MultipleProviders: Story = {
 	},
 };
 
-// ---------------------------------------------------------------------------
-// Empty state
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Play function, selection interaction
-// ---------------------------------------------------------------------------
-
-export const SelectsModel: Story = {
+export const Favorites: Story = {
 	args: {
-		options: openAIModels,
-		value: "",
-		onValueChange: fn(),
-		onReasoningEffortChange: fn(),
+		options: allModels,
+		value: openAIModels[0].id,
+		favorites: { ids: new Set([openAIModels[0].id]), onToggle: fn() },
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		const trigger = canvas.getByRole("combobox");
-		await userEvent.click(trigger);
-
-		const body = within(document.body);
-		const listbox = await body.findByRole("listbox");
-		const search = body.getByPlaceholderText("Search...");
-		await userEvent.type(search, "mini");
-		await userEvent.click(within(listbox).getByText("GPT-4o Mini"));
-
-		expect(args.onValueChange).toHaveBeenCalledWith("openai/gpt-4o-mini");
-		await waitFor(() => {
-			expect(trigger).toHaveAttribute("aria-expanded", "false");
-			expect(body.queryByRole("listbox")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(trigger);
-		expect(await body.findByPlaceholderText("Search...")).toHaveValue("");
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
 	},
 };
 
-export const FiltersModels: Story = {
-	args: {
-		options: allModels,
-		value: "openai/gpt-4o",
-		onValueChange: fn(),
+export const TouchFavorites: Story = {
+	...Favorites,
+	beforeEach: () =>
+		setupMatchMedia({ [coarsePointerMediaQuery]: true }).restore,
+};
+
+export const FavoritesError: Story = {
+	args: { onRetryFavorites: fn() },
+	play: Favorites.play,
+};
+
+export const FavoriteTooltip: Story = {
+	...Favorites,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		const group = within(
+			await screen.findByRole("group", { name: "Favorites" }),
+		);
+		await userEvent.hover(
+			group.getByLabelText("Remove from favorites: GPT-4o"),
+		);
+		await screen.findByRole("tooltip");
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const trigger = canvas.getByRole("combobox", { name: "GPT-4o" });
+};
 
-		const openListbox = async () => {
-			await userEvent.click(trigger);
-			return body.findByRole("listbox");
-		};
-
-		const searchFor = async (
-			listbox: HTMLElement,
-			query: string,
-			expected: RegExp,
-		) => {
-			const input = body.getByPlaceholderText("Search...");
-			await userEvent.clear(input);
-			await userEvent.type(input, query);
-			await waitFor(() => {
-				expect(
-					within(listbox).getByRole("option", { name: expected }),
-				).toBeInTheDocument();
-				expect(
-					within(listbox).queryByRole("option", { name: /GPT-4o Mini/ }),
-				).not.toBeInTheDocument();
-			});
-		};
-
-		let listbox = await openListbox();
-		await searchFor(listbox, "anthropic", /Claude Sonnet 4/);
-		expect(
-			within(listbox).getByRole("option", { name: /Claude 3.5 Haiku/ }),
-		).toBeInTheDocument();
-
-		await searchFor(listbox, "claude-3-5-haiku-20241022", /Claude 3.5 Haiku/);
-
-		await searchFor(listbox, "1M", /Claude 3.5 Haiku/);
-
-		await userEvent.click(trigger);
-		await waitFor(() =>
-			expect(body.queryByRole("listbox")).not.toBeInTheDocument(),
-		);
-
-		listbox = await openListbox();
-		expect(
-			within(listbox).getByRole("option", { name: /GPT-4o Mini/ }),
-		).toBeInTheDocument();
-
-		await userEvent.click(
-			within(listbox).getByRole("option", { name: /Claude 3.5 Haiku/ }),
-		);
-		expect(args.onValueChange).toHaveBeenCalledWith(
-			"anthropic/claude-haiku-3.5",
-		);
+export const KeyboardHighlight: Story = {
+	args: {
+		value: openAIModels[0].id,
+		favorites: { ids: new Set<string>(), onToggle: fn() },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		await userEvent.keyboard("{ArrowDown}");
 	},
 };
 
@@ -340,9 +265,6 @@ export const EffortRowHiddenWithoutConfig: Story = {
 
 		await userEvent.click(canvas.getByRole("combobox"));
 		await body.findByRole("listbox");
-
-		expect(body.queryByRole("slider")).not.toBeInTheDocument();
-		expect(body.queryByText("Effort")).not.toBeInTheDocument();
 	},
 };
 

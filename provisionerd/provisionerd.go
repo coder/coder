@@ -144,6 +144,8 @@ type Server struct {
 	closedCh chan struct{}
 	// shuttingDownB is set to true when we start graceful shutdown
 	shuttingDownB bool
+	// An in-flight acquire can still return a job after shutdown starts.
+	cancelJobOnShutdown bool
 	// shuttingDownCh will receive when we start graceful shutdown
 	shuttingDownCh chan struct{}
 	// acquireDoneCh will receive when the acquireLoop exits
@@ -428,6 +430,9 @@ func (p *Server) acquireAndRunOne(client proto.DRPCProvisionerDaemonClient) erro
 			Metrics:             p.opts.Metrics.Runner,
 		},
 	)
+	if p.cancelJobOnShutdown {
+		p.activeJob.Cancel()
+	}
 	p.mutex.Unlock()
 	p.activeJob.Run()
 	p.mutex.Lock()
@@ -637,8 +642,8 @@ func (p *Server) isClosed() bool {
 	}
 }
 
-// Shutdown gracefully exists with the option to cancel the active job.
-// If false, it will wait for the job to complete.
+// Shutdown waits for the active job, including any pending acquisition.
+// If cancelActiveJob is true, it requests cancellation of that job.
 //
 //nolint:revive
 func (p *Server) Shutdown(ctx context.Context, cancelActiveJob bool) error {
@@ -648,8 +653,11 @@ func (p *Server) Shutdown(ctx context.Context, cancelActiveJob bool) error {
 		close(p.shuttingDownCh)
 		p.shuttingDownB = true
 	}
-	if cancelActiveJob && p.activeJob != nil {
-		p.activeJob.Cancel()
+	if cancelActiveJob {
+		p.cancelJobOnShutdown = true
+		if p.activeJob != nil {
+			p.activeJob.Cancel()
+		}
 	}
 	p.mutex.Unlock()
 	select {

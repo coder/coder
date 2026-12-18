@@ -87,18 +87,20 @@ func TestSubscribeBulkPathsAndDedupes(t *testing.T) {
 	repoDir := initTestRepo(t)
 	logger := slogtest.Make(t, nil)
 
-	h := agentgit.NewHandler(logger)
+	execer := &recordingExecer{Execer: agentexec.DefaultExecer}
+	h := agentgit.NewHandler(logger, agentgit.WithExecer(execer))
 
-	// Subscribe with multiple paths in the same repo — should dedupe
-	// to one repo root.
+	// Sibling paths should share a single Git lookup.
 	filePath1 := filepath.Join(repoDir, "a.go")
 	filePath2 := filepath.Join(repoDir, "b.go")
 	added := h.Subscribe([]string{filePath1, filePath2})
 	require.True(t, added, "first subscribe should add a repo")
+	require.Len(t, execer.recorded(), 1)
 
-	// Subscribing again with the same paths should not add new repos.
+	// A later refresh must resolve the directory again in case it changed.
 	added = h.Subscribe([]string{filePath1})
 	require.False(t, added, "duplicate subscribe should not add repos")
+	require.Len(t, execer.recorded(), 2)
 }
 
 func TestSubscribeNonGitPathsIgnored(t *testing.T) {

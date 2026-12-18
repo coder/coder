@@ -2784,6 +2784,38 @@ func TestUserCollapseAssistantSteps(t *testing.T) {
 	}
 }
 
+func TestUserAgentChatOverviewOpen(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, nil)
+	coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	// A user without a stored choice has the card open.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.True(t, settings.AgentChatOverviewOpen)
+
+	for _, open := range []bool{false, true} {
+		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			AgentChatOverviewOpen: &open,
+		})
+		require.NoError(t, err)
+		require.Equal(t, open, updated.AgentChatOverviewOpen)
+
+		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, open, settings.AgentChatOverviewOpen)
+
+		// An update that leaves the field out keeps the stored choice.
+		updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+		})
+		require.NoError(t, err)
+		require.Equal(t, open, updated.AgentChatOverviewOpen)
+	}
+}
+
 func TestThinkingDisplayMode(t *testing.T) {
 	t.Parallel()
 
@@ -2942,6 +2974,153 @@ func TestAgentChatSendShortcutPreference(t *testing.T) {
 		require.Equal(t, codersdk.ThinkingDisplayModeAlwaysExpanded, updated.ThinkingDisplayMode)
 		require.Equal(t, codersdk.AgentChatSendShortcutModifierEnter, updated.AgentChatSendShortcut)
 	})
+}
+
+func TestChatOverviewSectionOrderPreference(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The default is an empty list, not null.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
+
+	order := []string{"subagents", "pull_requests", "attachments"}
+	updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ChatOverviewSectionOrder: order,
+	})
+	require.NoError(t, err)
+	require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+	// Updating another field keeps the stored order.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+	})
+	require.NoError(t, err)
+	require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+	tooMany := make([]string, codersdk.ChatOverviewSectionOrderMaxEntries+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("section_%d", i)
+	}
+	for _, tt := range []struct {
+		name  string
+		order []string
+	}{
+		{name: "too many entries", order: tooMany},
+		{name: "invalid characters", order: []string{"Pull-Requests"}},
+		{name: "empty ID", order: []string{""}},
+		{name: "overlong ID", order: []string{strings.Repeat("a", codersdk.ChatOverviewSectionIDMaxLength+1)}},
+		{name: "duplicate", order: []string{"subagents", "attachments", "subagents"}},
+	} {
+		_, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ChatOverviewSectionOrder: tt.order,
+		})
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr, tt.name)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode(), tt.name)
+		require.Len(t, sdkErr.Validations, 1, tt.name)
+		require.Equal(t, "chat_overview_section_order", sdkErr.Validations[0].Field, tt.name)
+	}
+
+	// Rejected updates leave the stored order in place.
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, order, settings.ChatOverviewSectionOrder)
+
+	// An empty list resets the order.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ChatOverviewSectionOrder: []string{},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{}, updated.ChatOverviewSectionOrder)
+
+	// A stored value that no longer validates reads as the default.
+	//nolint:gocritic // The test writes a value the API would reject.
+	_, err = db.UpdateUserChatOverviewSectionOrder(dbauthz.AsSystemRestricted(ctx), database.UpdateUserChatOverviewSectionOrderParams{
+		UserID:                   owner.UserID,
+		ChatOverviewSectionOrder: `["subagents","Not Valid"]`,
+	})
+	require.NoError(t, err)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
+}
+
+func TestFavoriteModelIDsPreference(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The default is an empty list, not null.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.FavoriteModelIDs)
+
+	favorites := []string{uuid.NewString(), uuid.NewString()}
+	updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		FavoriteModelIDs: favorites,
+	})
+	require.NoError(t, err)
+	require.Equal(t, favorites, updated.FavoriteModelIDs)
+
+	// Updating another field keeps the stored favorites.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+	})
+	require.NoError(t, err)
+	require.Equal(t, favorites, updated.FavoriteModelIDs)
+
+	tooMany := make([]string, codersdk.FavoriteModelIDsMaxEntries+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("model-%d", i)
+	}
+	for _, tt := range []struct {
+		name string
+		ids  []string
+	}{
+		{name: "too many entries", ids: tooMany},
+		{name: "empty ID", ids: []string{""}},
+		{name: "overlong ID", ids: []string{strings.Repeat("a", codersdk.FavoriteModelIDMaxLength+1)}},
+		{name: "duplicate", ids: []string{favorites[0], favorites[1], favorites[0]}},
+	} {
+		_, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			FavoriteModelIDs: tt.ids,
+		})
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr, tt.name)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode(), tt.name)
+		require.Len(t, sdkErr.Validations, 1, tt.name)
+		require.Equal(t, "favorite_model_ids", sdkErr.Validations[0].Field, tt.name)
+	}
+
+	// Rejected updates leave the stored favorites in place.
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, favorites, settings.FavoriteModelIDs)
+
+	// An empty list clears the favorites.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		FavoriteModelIDs: []string{},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{}, updated.FavoriteModelIDs)
+
+	// A stored value that no longer validates reads as the default.
+	//nolint:gocritic // The test writes a value the API would reject.
+	_, err = db.UpdateUserFavoriteModelIDs(dbauthz.AsSystemRestricted(ctx), database.UpdateUserFavoriteModelIDsParams{
+		UserID:           owner.UserID,
+		FavoriteModelIDs: `["model","model"]`,
+	})
+	require.NoError(t, err)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.FavoriteModelIDs)
 }
 
 func TestAgentDisplayModePreferences(t *testing.T) {
