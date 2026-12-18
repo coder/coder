@@ -1,35 +1,17 @@
-import type {
-	AIModel,
-	AIModelProvider,
-	Organization,
-} from "#/api/typesGenerated";
-import { Badge } from "#/components/Badge/Badge";
+import type { AIModel, Organization } from "#/api/typesGenerated";
 import { TableCell, TableRow } from "#/components/Table/Table";
 import {
 	ModelCellPlaceholder,
 	ModelCellText,
 	ModelNameCell,
 	OrganizationCell,
+	providerUnavailableReason,
 } from "./ModelRowCells";
 
 type AIModelRowProps = {
 	model: AIModel;
 	/** Renders the Organization column when set. */
 	organization?: Organization;
-};
-
-/**
- * Why a model can't be used, shown in the Unavailable badge's tooltip, or
- * null when its provider is live. Matches the member view's ModelRow.
- */
-const unavailableReason = (provider: AIModelProvider): string | null => {
-	if (provider.deleted) {
-		return "The provider connected to this model has been deleted.";
-	}
-	if (!provider.enabled) {
-		return "The provider connected to this model is disabled.";
-	}
-	return null;
 };
 
 /**
@@ -59,24 +41,14 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 			<ModelNameCell
 				displayName={model.display_name || model.model}
 				providerType={model.provider.type}
-				muted={disabled}
-				badges={
-					<>
-						{isDefault && (
-							<Badge variant="default" className="shrink-0">
-								Default
-							</Badge>
-						)}
-						{disabled && (
-							<Badge variant="default" className="shrink-0">
-								Disabled
-							</Badge>
-						)}
-					</>
-				}
-				unavailableReason={unavailableReason(model.provider)}
+				isDefault={isDefault}
+				disabled={disabled}
+				unavailableReason={providerUnavailableReason(
+					model.provider.deleted,
+					model.provider.enabled,
+				)}
 			/>
-			{organization && <OrganizationCell organization={organization} />}
+			<OrganizationCell organization={organization} />
 			<TableCell>
 				{model.provider.deleted ? (
 					<ModelCellPlaceholder title={providerLabel}>

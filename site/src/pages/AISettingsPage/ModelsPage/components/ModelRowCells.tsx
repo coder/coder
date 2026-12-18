@@ -17,12 +17,29 @@ type ModelNameCellProps = {
 	providerType: string;
 	/** Icon configured on the model's provider, if any. */
 	providerIcon?: string;
-	/** Dims the icon and name of a disabled model. */
-	muted: boolean;
-	/** Badges shown after the name. */
-	badges?: React.ReactNode;
+	/** Shows the Default badge. */
+	isDefault: boolean;
+	/** Dims the icon and name and shows the Disabled badge. */
+	disabled: boolean;
 	/** Why the model can't be used. Shown in an Unavailable badge's tooltip when set. */
 	unavailableReason: string | null;
+};
+
+/**
+ * Why a model can't be used because of its provider, shown in the Unavailable
+ * badge's tooltip, or null when the provider is live.
+ */
+export const providerUnavailableReason = (
+	deleted: boolean,
+	enabled: boolean,
+): string | null => {
+	if (deleted) {
+		return "The provider connected to this model has been deleted.";
+	}
+	if (!enabled) {
+		return "The provider connected to this model is disabled.";
+	}
+	return null;
 };
 
 /** The Name cell of a models table row: provider icon, name, and badges. */
@@ -30,8 +47,8 @@ export const ModelNameCell: React.FC<ModelNameCellProps> = ({
 	displayName,
 	providerType,
 	providerIcon,
-	muted,
-	badges,
+	isDefault,
+	disabled,
 	unavailableReason,
 }) => (
 	<TableCell className="px-4 py-3">
@@ -40,7 +57,7 @@ export const ModelNameCell: React.FC<ModelNameCellProps> = ({
 				size="lg"
 				className={cn(
 					"flex shrink-0 items-center justify-center",
-					muted && "opacity-50",
+					disabled && "opacity-50",
 				)}
 			>
 				{providerType ? (
@@ -66,13 +83,22 @@ export const ModelNameCell: React.FC<ModelNameCellProps> = ({
 				<span
 					className={cn(
 						"truncate text-sm font-medium leading-6",
-						muted ? "text-content-secondary" : "text-content-primary",
+						disabled ? "text-content-secondary" : "text-content-primary",
 					)}
 					title={displayName}
 				>
 					{displayName}
 				</span>
-				{badges}
+				{isDefault && (
+					<Badge variant="default" className="shrink-0">
+						Default
+					</Badge>
+				)}
+				{disabled && (
+					<Badge variant="default" className="shrink-0">
+						Disabled
+					</Badge>
+				)}
 				{unavailableReason && (
 					<Tooltip>
 						{/* Keep tooltip clicks from triggering a clickable row's navigation. */}

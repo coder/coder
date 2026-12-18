@@ -1,6 +1,5 @@
 import { ChevronRightIcon } from "lucide-react";
 import type { ChatModel, Organization } from "#/api/typesGenerated";
-import { Badge } from "#/components/Badge/Badge";
 import { TableCell, TableRow } from "#/components/Table/Table";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
 import {
@@ -8,6 +7,7 @@ import {
 	ModelCellText,
 	ModelNameCell,
 	OrganizationCell,
+	providerUnavailableReason,
 } from "./ModelRowCells";
 
 type ModelRowProps = {
@@ -36,11 +36,10 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 	const clickableProps = useClickableTableRow({ onClick });
 	// Models whose provider is missing or disabled cannot be used, so the
 	// status cell surfaces that regardless of the persisted enabled flag.
-	const providerNotice = !hasProvider
-		? "The provider connected to this model has been deleted."
-		: !providerEnabled
-			? "The provider connected to this model is disabled."
-			: null;
+	const providerNotice = providerUnavailableReason(
+		!hasProvider,
+		providerEnabled,
+	);
 
 	return (
 		<TableRow {...clickableProps}>
@@ -48,21 +47,8 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 				displayName={model.display_name || model.model}
 				providerType={providerTypeByID.get(model.ai_provider_id) ?? ""}
 				providerIcon={providerIcon}
-				muted={!model.enabled}
-				badges={
-					<>
-						{model.is_default && (
-							<Badge variant="default" className="shrink-0">
-								Default
-							</Badge>
-						)}
-						{!model.enabled && (
-							<Badge variant="default" className="shrink-0">
-								Disabled
-							</Badge>
-						)}
-					</>
-				}
+				isDefault={model.is_default}
+				disabled={!model.enabled}
 				unavailableReason={providerNotice}
 			/>
 			<OrganizationCell organization={organization} />

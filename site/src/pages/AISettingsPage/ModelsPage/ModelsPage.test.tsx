@@ -227,6 +227,69 @@ describe("ModelsPage", () => {
 		expect(API.experimental.getAIModels).not.toHaveBeenCalled();
 	});
 
+	it("lists Coder Agents models when one listed organization denies AI Governance access", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
+			mockAIModelGPT5,
+		]);
+		const filter = `organization:${MockDefaultOrganization.name} organization:${MockOrganization2.name}`;
+		renderModelsPage(
+			`/ai/settings/models?filter=${encodeURIComponent(filter)}`,
+			{
+				[MockDefaultOrganization.id]: MockOrganizationPermissions,
+				[MockOrganization2.id]: MockMemberPermissions,
+			},
+			MockEntitlementsWithAIBridge,
+		);
+
+		await waitFor(() =>
+			expect(fetchedOrganizationIDs()).toEqual([
+				MockDefaultOrganization.id,
+				MockOrganization2.id,
+			]),
+		);
+		expect(API.experimental.getAIModels).not.toHaveBeenCalled();
+		// Member rows open the model, so they render as buttons.
+		expect(
+			await screen.findByRole("button", { name: /Claude Opus 4\.1/ }),
+		).toBeInTheDocument();
+		expect(
+			screen.getAllByRole("columnheader").map((header) => header.textContent),
+		).not.toContain("AI Gateway");
+	});
+
+	it("reports an organization whose AI Governance models fail and lists the others", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		vi.spyOn(API.experimental, "getAIModels").mockImplementation(
+			async (organizationId) => {
+				if (organizationId === MockOrganization2.id) {
+					throw new Error("AI models request failed");
+				}
+				return [mockAIModelGPT5];
+			},
+		);
+		const filter = `organization:${MockDefaultOrganization.name} organization:${MockOrganization2.name}`;
+		renderModelsPage(
+			`/ai/settings/models?filter=${encodeURIComponent(filter)}`,
+			{
+				[MockDefaultOrganization.id]: MockOrganizationPermissions,
+				[MockOrganization2.id]: MockOrganizationPermissions,
+			},
+			MockEntitlementsWithAIBridge,
+		);
+
+		expect(
+			await screen.findByText("AI models request failed"),
+		).toBeInTheDocument();
+		expect(
+			await screen.findByRole("row", { name: /GPT-5/ }),
+		).toBeInTheDocument();
+	});
+
 	it.each([
 		{
 			name: "the only listed organization over the active one",
