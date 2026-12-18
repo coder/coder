@@ -749,7 +749,8 @@ jobs:
           - { os: ubuntu-latest, trial: stock1 }
           - { os: ubuntu-latest, trial: probe1 }
           - { os: ubuntu-latest, trial: probe2 }
-          - { os: ubuntu-latest, trial: stock2 }
+          - { os: ubuntu-latest, trial: probe3 }
+          - { os: ubuntu-latest, trial: probe4 }
           - { os: windows-2022, trial: windows }
     steps:
       - name: Checkout

@@ -313,8 +313,10 @@ def main(tmp):
         log = tmp / 'compare.json' if i else Path(os.environ['GOTESTSUM_JSONFILE'])
         env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log),
                    TEST_NUM_PARALLEL_PACKAGES=parallel, PROFILE_DRIVER=go, PROFILE_LOOKUPS=str(tmp / 'lookups.txt'))
-        if i == 0 and probe:
-            env['PROFILE_PREDICT'] = 'seed' if trial == 'probe1' else 'read'
+        # The previous revision seeded the hint list. Bracket the two
+        # prefetch trials with two identical drivers doing demand reads only.
+        if i == 0 and trial in ('probe2', 'probe3'):
+            env['PROFILE_PREDICT'] = 'read'
         if go != 'go':
             env['GOROOT'] = subprocess.check_output(['go', 'env', 'GOROOT'], text=True).strip()
         start, end = measure(label, ['make', 'profile-test-driver'], env)
