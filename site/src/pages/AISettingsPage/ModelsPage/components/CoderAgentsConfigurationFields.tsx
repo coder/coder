@@ -187,6 +187,7 @@ type CollapsibleSectionProps = {
  * A section of a model form whose title and description toggle its content.
  * The caller owns the open state.
  */
+// fallow-ignore-next-line code-duplication -- the MCP server form's copy is styled differently, so sharing it would change one page
 export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
 	title,
 	description,
