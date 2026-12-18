@@ -8,6 +8,7 @@ on:
       - ".github/workflows/pixel-bench.yaml"
       - ".github/pixel-bench-grid.json"
       - ".github/scripts/pixel-bench-04.mjs"
+      - ".github/scripts/pixel-bench-procs.mjs"
       - "site/scripts/pixelBench.mjs"
 
 permissions:
@@ -61,7 +62,6 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$PIXEL_04_SHA"
           git checkout FETCH_HEAD -- site
-          cp .github/scripts/pixel-bench-04.mjs site/scripts/
 
       - name: Mark checkout
         run: echo "T_CHECKOUT=$(date +%s.%N)" >> "$GITHUB_ENV"
@@ -97,7 +97,7 @@ jobs:
       - name: Benchmark (0.4 canary)
         if: matrix.engine == '0.4'
         working-directory: site/
-        run: node scripts/pixel-bench-04.mjs
+        run: node ../.github/scripts/pixel-bench-04.mjs
 
       - name: Write result
         if: always()

@@ -22,6 +22,7 @@ import { collectStories, generateStorybookShotItems } from "../node_modules/@cod
 import { launchStaticWebServer } from "../node_modules/@coder/pixel-storybook/build/crawler/utils.js";
 import { takeScreenShots } from "../node_modules/@coder/pixel-storybook/build/shots/shots.js";
 import { getBrowserType } from "../node_modules/@coder/pixel-storybook/build/utils.js";
+import { cpuModel, startProcSampler } from "../../.github/scripts/pixel-bench-procs.mjs";
 
 globalThis.fetch = () => {
 	throw new Error("pixel bench: network access is disabled");
@@ -67,6 +68,7 @@ const result = {
 	runner: process.env.BENCH_RUNNER ?? "local",
 	rep: process.env.BENCH_REP ?? "",
 	cpus: availableParallelism(),
+	cpuModel: cpuModel(),
 	memGiB: Math.round(totalmem() / 2 ** 30),
 	concurrency,
 	browsers,
@@ -144,8 +146,13 @@ const progress = setInterval(() => {
 	console.error(`pixel bench: ${done}/${items.length} shots, ${((now() - t) / 1000).toFixed(0)}s`);
 }, 30_000);
 t = now();
+const nodeCpuStart = process.cpuUsage();
+const stopProcs = startProcSampler();
 await Promise.all(groups.map((g) => takeScreenShots(g, getBrowserType("chrome"), onShot)));
 result.shotsSec = (now() - t) / 1000;
+result.procs = stopProcs();
+const nodeCpu = process.cpuUsage(nodeCpuStart);
+result.nodeCores = (nodeCpu.user + nodeCpu.system) / 1e6 / result.shotsSec;
 clearInterval(progress);
 clearInterval(sampler);
 lag.disable();
