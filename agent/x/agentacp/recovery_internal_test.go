@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
@@ -111,7 +112,10 @@ func TestFailedRecoveryPreservesTranscript(t *testing.T) {
 			info := createTestSession(t, m, dir)
 			ctx := testutil.Context(t, testutil.WaitLong)
 			s := holdTestSession(t, m, info.ID)
-			s.proc.cancel()
+			// Fail through the FSM rather than killing the harness: on Windows,
+			// canceling the process leaves the fake harness running, so a
+			// canceled prompt result can race the disconnect to idle.
+			require.NoError(t, s.adapterError(ctx, xerrors.New("test failure")))
 			before := awaitTestSession(t, m, info.ID)
 			require.Equal(t, workspacesdk.ACPSessionStatusError, before.Session.Status)
 			require.Equal(t, "started", before.AssistantResponse)
