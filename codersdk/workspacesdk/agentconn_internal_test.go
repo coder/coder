@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"net/http"
 	neturl "net/url"
 	"testing"
 	"testing/synctest"
@@ -113,6 +114,18 @@ func (r *countingReader) Read(p []byte) (int, error) {
 		r.read++
 	}
 	return n, nil
+}
+
+func TestDecodeAgentJSONLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, prefix := range []string{`{"name":"`, `{}`} {
+		src := &countingReader{prefix: prefix, size: math.MaxInt64}
+		body := newLimitedResponseBody(io.NopCloser(src), 1024)
+		err := decodeAgentJSON(&http.Response{Body: body}, &struct{}{})
+		require.ErrorContains(t, err, "workspace agent response exceeds 1024 bytes")
+		require.EqualValues(t, 1025, src.read)
+	}
 }
 
 func TestLimitedResponseBody(t *testing.T) {

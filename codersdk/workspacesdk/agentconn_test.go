@@ -1,6 +1,7 @@
 package workspacesdk_test
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -378,6 +379,29 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	})
 
 	mux := http.NewServeMux()
+	// Pad a valid response to the exact decoded byte limit. Compression
+	// keeps the transfer small and trailing spaces keep decoder memory low.
+	paddedJSON := func(mib int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Encoding", "gzip")
+			gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
+			if !assert.NoError(t, err) {
+				return
+			}
+			block := []byte(strings.Repeat(" ", 1<<20))
+			copy(block, "{}")
+			for range mib {
+				if _, err := gz.Write(block); err != nil {
+					return
+				}
+				block[0], block[1] = ' ', ' '
+			}
+			assert.NoError(t, gz.Close())
+		}
+	}
+	mux.HandleFunc("/api/v0/list-directory", paddedJSON(128))
+	mux.HandleFunc("/api/v0/read-file-lines", paddedJSON(64))
+	mux.HandleFunc("/api/v0/mcp/call-tool", paddedJSON(64))
 	mux.HandleFunc("/api/v0/read-file", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("a", 100)))
 	})
@@ -396,6 +420,13 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 		AgentID: agentID,
 	})
 	require.True(t, clientConn.AwaitReachable(ctx, agentIP))
+
+	_, err := conn.LS(ctx, "", workspacesdk.LSRequest{})
+	assert.NoError(t, err)
+	_, err = conn.ReadFileLines(ctx, "/file", 0, 0, workspacesdk.ReadFileLinesLimits{MaxResponseBytes: 16 << 20})
+	assert.NoError(t, err)
+	_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{})
+	assert.NoError(t, err)
 
 	reader, _, err := conn.ReadFile(ctx, "/file", 0, 10)
 	require.NoError(t, err)

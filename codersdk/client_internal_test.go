@@ -206,6 +206,21 @@ func Test_Client_LogBodiesFalse(t *testing.T) {
 func Test_readBodyAsError(t *testing.T) {
 	t.Parallel()
 
+	//nolint:bodyclose // ReadBodyAsError closes the response body.
+	t.Run("Oversized", func(t *testing.T) {
+		t.Parallel()
+
+		for _, contentType := range []string{jsonCT, "text/plain"} {
+			body := strings.NewReader(strings.Repeat("a", 1<<20))
+			res := newResponse(http.StatusConflict, contentType, body)
+			err := ReadBodyAsError(res)
+			sdkErr := assertSDKError(t, err)
+			require.Equal(t, http.StatusConflict, sdkErr.StatusCode())
+			require.ErrorContains(t, err, "exceeds 65536 bytes")
+			require.Equal(t, (64<<10)+1, int(body.Size())-body.Len())
+		}
+	})
+
 	exampleURL := "http://example.com"
 	simpleResponse := Response{
 		Message: "test",

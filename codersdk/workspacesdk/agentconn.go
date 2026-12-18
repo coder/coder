@@ -1190,9 +1190,11 @@ func (c *agentConn) LS(ctx context.Context, path string, req LSRequest) (LSRespo
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
-	res, err := c.apiRequest(ctx, http.MethodPost, agentAPIPath("/api/v0/list-directory", neturl.Values{
+	// Listings include the full path for every entry. A directory with
+	// 200,000 entries can produce over 90 MiB of JSON.
+	res, err := c.apiRequestWithOptions(ctx, http.MethodPost, agentAPIPath("/api/v0/list-directory", neturl.Values{
 		"path": []string{path},
-	}), req)
+	}), req, agentRequestOptions{maxResponseBytes: 128 << 20})
 	if err != nil {
 		return LSResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1243,7 +1245,13 @@ func (c *agentConn) ReadFileLines(ctx context.Context, path string, offset, limi
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
-	res, err := c.apiRequest(ctx, http.MethodGet, agentAPIPath("/api/v0/read-file-lines", neturl.Values{
+	// The requested byte budget applies before JSON escaping, which can
+	// expand a byte to six characters. Keep the default for small reads.
+	var opts agentRequestOptions
+	if limits.MaxResponseBytes >= int(agentResponseMaxBytes)/6 {
+		opts.maxResponseBytes = 64 << 20
+	}
+	res, err := c.apiRequestWithOptions(ctx, http.MethodGet, agentAPIPath("/api/v0/read-file-lines", neturl.Values{
 		"path":               []string{path},
 		"offset":             []string{strconv.FormatInt(offset, 10)},
 		"limit":              []string{strconv.FormatInt(limit, 10)},
@@ -1251,7 +1259,7 @@ func (c *agentConn) ReadFileLines(ctx context.Context, path string, offset, limi
 		"max_line_bytes":     []string{strconv.Itoa(limits.MaxLineBytes)},
 		"max_response_lines": []string{strconv.Itoa(limits.MaxResponseLines)},
 		"max_response_bytes": []string{strconv.Itoa(limits.MaxResponseBytes)},
-	}), nil)
+	}), nil, opts)
 	if err != nil {
 		return ReadFileLinesResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1685,7 +1693,10 @@ func (c *agentConn) ContextConfig(ctx context.Context) (ContextConfigResponse, e
 func (c *agentConn) CallMCPTool(ctx context.Context, req CallMCPToolRequest) (CallMCPToolResponse, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
-	res, err := c.apiRequest(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req)
+	// Allow room for base64 media and structured tool results.
+	res, err := c.apiRequestWithOptions(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req, agentRequestOptions{
+		maxResponseBytes: 64 << 20,
+	})
 	if err != nil {
 		return CallMCPToolResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1934,7 +1945,17 @@ func (b *limitedResponseBody) exceeded() error {
 //
 //nolint:gocritic // See doc comment.
 func decodeAgentJSON(res *http.Response, v any) error {
-	return json.NewDecoder(res.Body).Decode(v)
+	body, ok := res.Body.(*limitedResponseBody)
+	if !ok {
+		body = newLimitedResponseBody(res.Body, agentResponseMaxBytes)
+	}
+	if err := json.NewDecoder(body).Decode(v); err != nil {
+		return err
+	}
+	// Decode stops at the first value and can miss a size error
+	// returned alongside its final bytes. Check the entire body.
+	_, err := io.Copy(io.Discard, body)
+	return err
 }
 
 // apiClient returns an HTTP client that can be used to make
