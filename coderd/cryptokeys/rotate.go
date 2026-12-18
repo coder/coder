@@ -26,7 +26,10 @@ const (
 	// MCPOAuth2ConnectTokenDuration is also the lifetime of the MCP OAuth2
 	// connect flow cookie.
 	MCPOAuth2ConnectTokenDuration = time.Minute * 10
-	TailnetResumeTokenDuration    = time.Hour * 24
+	// ExternalAuthConnectTokenDuration is also the lifetime of the cookie
+	// that names the user of an external auth connect flow.
+	ExternalAuthConnectTokenDuration = time.Minute * 10
+	TailnetResumeTokenDuration       = time.Hour * 24
 	// NATSCAOverlap is how long a NATS cluster CA certificate stays valid past
 	// the end of its active-signing window (startsAt + keyDuration). The next CA
 	// becomes the active signer at the window's end, but replicas keep minting
@@ -54,6 +57,7 @@ var defaultRotatedFeatures = []database.CryptoKeyFeature{
 	database.CryptoKeyFeatureOIDCConvert,
 	database.CryptoKeyFeatureChatFilesToken,
 	database.CryptoKeyFeatureMCPOAuth2Connect,
+	database.CryptoKeyFeatureExternalAuthConnect,
 	database.CryptoKeyFeatureTailnetResume,
 	// NATS pubsub is on by default, so its cluster mTLS CA is always rotated.
 	database.CryptoKeyFeatureNATSCA,
@@ -281,6 +285,8 @@ func generateNewSecret(feature database.CryptoKeyFeature, startsAt time.Time, ke
 		return generateKey(64)
 	case database.CryptoKeyFeatureMCPOAuth2Connect:
 		return generateKey(32)
+	case database.CryptoKeyFeatureExternalAuthConnect:
+		return generateKey(64)
 	case database.CryptoKeyFeatureTailnetResume:
 		return generateKey(64)
 	case database.CryptoKeyFeatureNATSCA:
@@ -310,6 +316,8 @@ func tokenDuration(feature database.CryptoKeyFeature) time.Duration {
 		return ChatFilesTokenDuration
 	case database.CryptoKeyFeatureMCPOAuth2Connect:
 		return MCPOAuth2ConnectTokenDuration
+	case database.CryptoKeyFeatureExternalAuthConnect:
+		return ExternalAuthConnectTokenDuration
 	case database.CryptoKeyFeatureTailnetResume:
 		return TailnetResumeTokenDuration
 	case database.CryptoKeyFeatureNATSCA:

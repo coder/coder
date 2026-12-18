@@ -5764,6 +5764,7 @@ export interface CryptoKey {
 // From codersdk/deployment.go
 export type CryptoKeyFeature =
 	| "chat_files_token"
+	| "external_auth_connect"
 	| "mcp_oauth2_connect"
 	| "nats_ca"
 	| "oidc_convert"
@@ -5773,6 +5774,7 @@ export type CryptoKeyFeature =
 
 export const CryptoKeyFeatures: CryptoKeyFeature[] = [
 	"chat_files_token",
+	"external_auth_connect",
 	"mcp_oauth2_connect",
 	"nats_ca",
 	"oidc_convert",
@@ -6649,6 +6651,30 @@ export interface ExternalAuthConfig {
 	 * "S256".
 	 */
 	readonly code_challenge_methods_supported: readonly string[];
+}
+
+// From codersdk/client.go
+/**
+ * ExternalAuthConnectCookie is the name of the cookie that stores the signed
+ * claims of an external auth flow started for a named user.
+ */
+export const ExternalAuthConnectCookie = "coder_external_auth_connect_jwt";
+
+// From codersdk/externalauth.go
+export interface ExternalAuthConnectRequest {
+	/**
+	 * Redirect is the dashboard path the callback redirects to, "/" by default.
+	 */
+	readonly redirect?: string;
+}
+
+// From codersdk/externalauth.go
+export interface ExternalAuthConnectResponse {
+	/**
+	 * URL starts the flow in the browser that opens it. The browser must be
+	 * logged in to Coder as the user who sent the request.
+	 */
+	readonly url: string;
 }
 
 // From codersdk/externalauth.go
@@ -10347,6 +10373,7 @@ export type ResourceType =
 	| "convert_login"
 	| "custom_role"
 	| "experiment_rule"
+	| "external_auth_link"
 	| "git_ssh_key"
 	| "group"
 	| "group_ai_budget"
@@ -10400,6 +10427,7 @@ export const ResourceTypes: ResourceType[] = [
 	"convert_login",
 	"custom_role",
 	"experiment_rule",
+	"external_auth_link",
 	"git_ssh_key",
 	"group",
 	"group_ai_budget",
