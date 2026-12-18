@@ -1,0 +1,122 @@
+# Temporary: benchmarks the Storybook snapshot job across runner sizes and
+# screenshot concurrency. Never reports to Pixel and receives no secrets.
+name: pixel-bench
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pixel-bench.yaml"
+      - ".github/pixel-bench-grid.json"
+      - ".github/scripts/pixel-bench-04.mjs"
+      - "site/scripts/pixelBench.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          REPS: "2"
+        run: |
+          matrix=$(jq -c --argjson reps "$REPS" '[.[] as $c | range(1; $reps + 1) | $c + {rep: .}]' .github/pixel-bench-grid.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$matrix" | jq length
+
+  bench:
+    needs: plan
+    name: ${{ matrix.engine }} ${{ matrix.runner }} c${{ matrix.conc }} b${{ matrix.browsers || 1 }}${{ matrix.args && ' flags' || '' }} r${{ matrix.rep }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      BENCH_RUNNER: ${{ matrix.runner }}
+      BENCH_REP: ${{ matrix.rep }}
+      BENCH_CONCURRENCY: ${{ matrix.conc }}
+      BENCH_BROWSERS: ${{ matrix.browsers || 1 }}
+      BENCH_CHROME_ARGS: ${{ matrix.args || '' }}
+      # coder/coder#33799 head, the 0.4 canary migration.
+      PIXEL_04_SHA: de48041d45bf41d4e0374a2f4617622c9c778ae0
+    steps:
+      - name: Mark start
+        run: echo "T_START=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Check out the 0.4 canary site
+        if: matrix.engine == '0.4'
+        run: |
+          git fetch --no-tags --depth=1 origin "$PIXEL_04_SHA"
+          git checkout FETCH_HEAD -- site
+          cp .github/scripts/pixel-bench-04.mjs site/scripts/
+
+      - name: Mark checkout
+        run: echo "T_CHECKOUT=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        name: Install dependencies
+        with:
+          run_install: ${{ matrix.engine == '0.3' }}
+          cache: true
+
+      # Benchmark only: the canary is younger than pnpm's minimum release age.
+      - name: Install dependencies (0.4 canary)
+        if: matrix.engine == '0.4'
+        run: |
+          pnpm install --frozen-lockfile --config.minimum-release-age=0
+          pnpm -C site install --frozen-lockfile --config.minimum-release-age=0
+
+      - name: Mark install
+        run: echo "T_INSTALL=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - run: pnpm exec playwright install chromium
+        working-directory: site/
+        name: Install Chromium
+
+      - name: Mark chromium
+        run: echo "T_CHROMIUM=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - name: Benchmark (0.3)
+        if: matrix.engine == '0.3'
+        working-directory: site/
+        run: node scripts/pixelBench.mjs
+
+      - name: Benchmark (0.4 canary)
+        if: matrix.engine == '0.4'
+        working-directory: site/
+        run: node scripts/pixel-bench-04.mjs
+
+      - name: Write result
+        if: always()
+        working-directory: site/
+        env:
+          NAME: ${{ matrix.engine }}-${{ matrix.runner }}-c${{ matrix.conc }}-b${{ matrix.browsers || 1 }}${{ matrix.args && '-flags' || '' }}-r${{ matrix.rep }}
+        run: |
+          t_end=$(date +%s.%N)
+          [ -f bench-result.json ] || echo '{"error":true}' > bench-result.json
+          jq --arg name "$NAME" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --argjson s "${T_START:-0}" --argjson c "${T_CHECKOUT:-0}" --argjson i "${T_INSTALL:-0}" --argjson ch "${T_CHROMIUM:-0}" --argjson e "$t_end" \
+            '. + {name: $name, runId: $run, attempt: $attempt, checkoutSec: ($c - $s), installSec: ($i - $c), chromiumSec: ($ch - $i), benchStepSec: ($e - $ch), stepsSec: ($e - $s)}' \
+            bench-result.json > "$RUNNER_TEMP/$NAME.json"
+          jq -c 'del(.failedIds, .unstableIds)' "$RUNNER_TEMP/$NAME.json"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench-${{ env.NAME }}
+          path: ${{ runner.temp }}/${{ env.NAME }}.json
+          retention-days: 14
