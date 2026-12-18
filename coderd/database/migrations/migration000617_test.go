@@ -75,8 +75,7 @@ func TestMigration000617ConnectionLogsMethod(t *testing.T) {
 		t.SkipNow()
 	}
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 616)
+	sqlDB, _ := testDBAt(t, 616)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	db := database.New(sqlDB)
