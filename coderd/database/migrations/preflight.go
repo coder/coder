@@ -63,27 +63,16 @@ type TableChange struct {
 func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCheck, error) {
 	var check PreflightCheck
 
-	// Every query runs in its own transaction, so the check holds a table
-	// lock only while one query runs. A query that waits for a lock held by
-	// a migration fails after lock_timeout instead of waiting for the
-	// migration to end.
-	conn, err := db.Conn(ctx)
+	// Each read runs in its own short transaction, so the check holds a table
+	// lock only while one query runs. A query that waits for a lock held by a
+	// migration fails after lock_timeout instead of waiting for it to end.
+	tx, err := readOnlyTx(ctx, db)
 	if err != nil {
-		return check, xerrors.Errorf("get connection: %w", err)
+		return check, err
 	}
-	defer conn.Close()
-	_, err = conn.ExecContext(ctx, `SET default_transaction_read_only = on; SET lock_timeout = '1s'; SET statement_timeout = '5s'`)
-	if err != nil {
-		return check, xerrors.Errorf("set session limits: %w", err)
-	}
-	// The connection goes back to db's pool.
-	defer func() {
-		if _, err := conn.ExecContext(context.WithoutCancel(ctx), `RESET ALL`); err != nil {
-			logger.Debug(ctx, "reset preflight session settings", slog.Error(err))
-		}
-	}()
+	defer func() { _ = tx.Rollback() }()
 
-	held, err := migrationLockHeld(ctx, conn)
+	held, err := migrationLockHeld(ctx, tx)
 	if err != nil {
 		return check, xerrors.Errorf("check migration lock: %w", err)
 	}
@@ -92,10 +81,12 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCh
 		return check, nil
 	}
 
-	version, dirty, err := scanVersion(conn.QueryRowContext(ctx, versionQuery))
+	version, dirty, err := scanVersion(tx.QueryRowContext(ctx, versionQuery))
 	if err != nil {
 		return check, xerrors.Errorf("read schema version: %w", err)
 	}
+	// Release the lock on schema_migrations before the table lookups.
+	_ = tx.Rollback()
 	check.FromVersion = version
 	if dirty {
 		check.Dirty = true
@@ -108,7 +99,7 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCh
 	}
 	if version != database.NilVersion {
 		if _, ok := migrationName(src, version); !ok {
-			return check, xerrors.Errorf("database schema version %d is not a migration of this Coder version", version)
+			return check, xerrors.Errorf("database schema is already at version %d, which is newer than this Coder version knows about", version)
 		}
 	}
 
@@ -135,7 +126,7 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCh
 			if name := names.preUpgradeName(c); name != "" {
 				s, ok := stats[name]
 				if !ok {
-					s.size, s.rows = tableSize(ctx, logger, conn, name)
+					s.size, s.rows = tableSize(ctx, logger, db, name)
 					stats[name] = s
 				}
 				change.Size, change.Rows = s.size, s.rows
@@ -144,7 +135,7 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCh
 		}
 	}
 
-	check.Conditions.ConnectedVersions, err = connectedVersions(ctx, conn)
+	check.Conditions.ConnectedVersions, err = connectedVersions(ctx, db)
 	if err != nil {
 		return check, xerrors.Errorf("read connected versions: %w", err)
 	}
@@ -206,14 +197,28 @@ func (r PreflightCheck) Render(w io.Writer) error {
 	return err
 }
 
+// readOnlyTx starts a read-only transaction in which a query gives up waiting
+// for a lock after 1s and runs for at most 5s. The limits end with it.
+func readOnlyTx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, xerrors.Errorf("begin transaction: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '1s'; SET LOCAL statement_timeout = '5s'`); err != nil {
+		_ = tx.Rollback()
+		return nil, xerrors.Errorf("set transaction limits: %w", err)
+	}
+	return tx, nil
+}
+
 // migrationLockHeld reports whether a session holds the migration advisory
 // lock in this database, without requesting it.
-func migrationLockHeld(ctx context.Context, conn *sql.Conn) (bool, error) {
+func migrationLockHeld(ctx context.Context, tx *sql.Tx) (bool, error) {
 	// pg_locks stores a bigint advisory lock key as its high 32 bits in
 	// classid and its low 32 bits in objid, with objsubid 1. The query puts
 	// the halves back together to compare them with lockID.
 	var held bool
-	err := conn.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM pg_locks
 			WHERE locktype = 'advisory' AND granted AND objsubid = 1
@@ -225,8 +230,14 @@ func migrationLockHeld(ctx context.Context, conn *sql.Conn) (bool, error) {
 
 // tableSize returns the total size and the row estimate of table, or -1 for
 // both when the table doesn't exist or the lookup fails. It logs why.
-func tableSize(ctx context.Context, logger slog.Logger, conn *sql.Conn, table string) (size int64, rows int64) {
-	err := conn.QueryRowContext(ctx, `
+func tableSize(ctx context.Context, logger slog.Logger, db *sql.DB, table string) (size int64, rows int64) {
+	tx, err := readOnlyTx(ctx, db)
+	if err != nil {
+		logger.Warn(ctx, "cannot read table size", slog.F("table", table), slog.Error(err))
+		return -1, -1
+	}
+	defer func() { _ = tx.Rollback() }()
+	err = tx.QueryRowContext(ctx, `
 		SELECT pg_total_relation_size(oid), reltuples::bigint
 		FROM pg_class WHERE oid = to_regclass(quote_ident($1))`, table).Scan(&size, &rows)
 	switch {
@@ -244,8 +255,13 @@ func tableSize(ctx context.Context, logger slog.Logger, conn *sql.Conn, table st
 // replicas, using replicasync's 15 second liveness window. Workspace proxies
 // aren't primary replicas. primary is read through to_jsonb because it
 // doesn't exist before migration 142.
-func connectedVersions(ctx context.Context, conn *sql.Conn) ([]string, error) {
-	rows, err := conn.QueryContext(ctx, `
+func connectedVersions(ctx context.Context, db *sql.DB) ([]string, error) {
+	tx, err := readOnlyTx(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `
 		SELECT DISTINCT version FROM replicas
 		WHERE stopped_at IS NULL AND updated_at > now() - interval '15 seconds'
 			AND coalesce((to_jsonb(replicas) ->> 'primary')::boolean, true)
