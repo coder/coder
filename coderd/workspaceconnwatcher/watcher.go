@@ -34,10 +34,8 @@ type Watcher struct {
 	closed bool
 }
 
-type event struct {
-	sync    bool
-	wsEvent *wspubsub.WorkspaceEvent
-}
+// An update runs on the watcher goroutine and returns false to end the watch.
+type update func(*updater) bool
 
 func New(ctx context.Context, logger slog.Logger, sub pubsub.Subscriber, db database.Store) *Watcher {
 	ctx, cancel := context.WithCancel(ctx)
@@ -74,25 +72,30 @@ func (w *Watcher) WorkspaceAgentConnectionWatch(rw http.ResponseWriter, r *http.
 	workspace := httpmw.WorkspaceParam(r)
 	agentName := r.URL.Query().Get("agent_name")
 
-	filteredEvents := make(chan event, 1)
-	filteredEvents <- event{sync: true} // init sync
+	filteredEvents := make(chan update, 1)
+	filteredEvents <- (*updater).resync
+	done := make(chan struct{})
 	cancelWorkspaceSubscribe, err := w.sub.SubscribeWithErr(wspubsub.WorkspaceEventChannel(workspace.OwnerID),
 		wspubsub.HandleWorkspaceEvent(
 			func(ctx context.Context, payload wspubsub.WorkspaceEvent, err error) {
-				if err != nil {
-					// subscription error, resync
-					select {
-					case filteredEvents <- event{sync: true}:
-					case <-ctx.Done():
-					}
+				var next update
+				switch {
+				case err != nil:
+					next = (*updater).resync
+				case payload.WorkspaceID != workspace.ID:
 					return
-				}
-				if payload.WorkspaceID != workspace.ID {
+				case payload.Kind == wspubsub.WorkspaceEventKindStateChange:
+					next = (*updater).buildUpdate
+				case payload.Kind == wspubsub.WorkspaceEventKindAgentLifecycleUpdate:
+					next = (*updater).maybeSendAgentUpdate
+				default:
+					// Periodic stats and other unrelated events must not fill the queue.
 					return
 				}
 				select {
-				case filteredEvents <- event{wsEvent: &payload}:
+				case filteredEvents <- next:
 				case <-ctx.Done():
+				case <-done:
 				}
 			}))
 	if err != nil {
@@ -105,6 +108,9 @@ func (w *Watcher) WorkspaceAgentConnectionWatch(rw http.ResponseWriter, r *http.
 		return
 	}
 	defer cancelWorkspaceSubscribe()
+	// Release blocked callbacks before unsubscribe waits for them. The
+	// pubsub callback context does not follow the watch's lifetime.
+	defer close(done)
 
 	closed := false
 	w.mu.Lock()
@@ -167,7 +173,7 @@ type updater struct {
 	conn        *websocket.Conn
 	enc         *wsjson.Encoder[workspacesdk.ConnectionWatchEvent]
 	workspaceID uuid.UUID
-	events      <-chan event
+	events      <-chan update
 	agentName   string
 
 	lastBuild database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow
@@ -191,28 +197,17 @@ func (u *updater) run() {
 			return
 		case <-u.connCtx.Done():
 			return
-		case e := <-u.events:
-			if e.sync {
-				// zero this out so we'll send a full update
-				u.lastBuild = database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow{}
-				if !u.buildUpdate() {
-					return
-				}
-			}
-			if e.wsEvent != nil {
-				switch e.wsEvent.Kind {
-				case wspubsub.WorkspaceEventKindStateChange:
-					if !u.buildUpdate() {
-						return
-					}
-				case wspubsub.WorkspaceEventKindAgentLifecycleUpdate:
-					if !u.maybeSendAgentUpdate() {
-						return
-					}
-				}
+		case next := <-u.events:
+			if !next(u) {
+				return
 			}
 		}
 	}
+}
+
+func (u *updater) resync() bool {
+	u.lastBuild = database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow{}
+	return u.buildUpdate()
 }
 
 func (u *updater) buildUpdate() bool {
