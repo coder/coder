@@ -83,12 +83,12 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 			}
 		>
 			<ToolCall.HeaderLayout>
-				<ToolCall.HeaderButton className="col-start-1 row-start-1 min-w-0 font-normal">
+				<ToolCall.HeaderButton>
 					<ToolCall.LeadingIcon name="execute" />
 					<span className="flex min-w-0 items-baseline">
 						<ToolCall.Label>{commandLabel}</ToolCall.Label>
 						{durationSuffix && (
-							<span className="ml-1 shrink-0 text-content-secondary">
+							<span className="ml-1 shrink-0 text-xs leading-5 font-normal text-content-secondary">
 								{durationSuffix}
 							</span>
 						)}
@@ -96,16 +96,18 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 					<ToolCall.Status />
 					<ToolCall.Chevron />
 				</ToolCall.HeaderButton>
-				<ToolCall.HeaderActions>
+				<ToolCall.HeaderEnd>
 					{killedBySignal && !isRunning && (
 						<SignalBadge signal={killedBySignal} />
 					)}
-					<CopyButton
-						text={command}
-						label="Copy command"
-						className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/exec:opacity-100 focus-visible:opacity-100"
-					/>
-				</ToolCall.HeaderActions>
+					<ToolCall.FullOnly>
+						<CopyButton
+							text={command}
+							label="Copy command"
+							className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/exec:opacity-100 focus-visible:opacity-100"
+						/>
+					</ToolCall.FullOnly>
+				</ToolCall.HeaderEnd>
 			</ToolCall.HeaderLayout>
 			<ToolCall.Content>
 				<ShellTranscriptBody

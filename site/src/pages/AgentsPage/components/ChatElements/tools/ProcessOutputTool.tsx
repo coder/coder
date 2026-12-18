@@ -70,7 +70,6 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 	// failures earn a badge. The label verb carries the rest.
 	const isFailed = exitCode !== null && exitCode !== 0;
 	const hasOutput = output.length > 0;
-	const hasHeaderActions = Boolean(killedBySignal) || isFailed || hasOutput;
 
 	return (
 		<ToolCall.Root
@@ -86,37 +85,33 @@ export const ProcessOutputTool: React.FC<ProcessOutputToolProps> = ({
 			}
 		>
 			<ToolCall.HeaderLayout>
-				<ToolCall.HeaderButton>
-					<ToolCall.LeadingIcon name="process_output" />
-					<ToolCall.Label>
-						{getProcessOutputLabel({
-							command,
-							isRunning,
-							isFailed,
-						})}
-					</ToolCall.Label>
-					<ToolCall.Status />
-					<ToolCall.Chevron />
-				</ToolCall.HeaderButton>
-				{hasHeaderActions && (
-					<ToolCall.HeaderActions>
-						{killedBySignal && !isRunning && (
-							<SignalBadge signal={killedBySignal} />
-						)}
-						{isFailed && (
-							<span className="rounded px-1.5 py-0.5 font-mono text-2xs leading-none bg-surface-red text-content-destructive">
-								exit {exitCode}
-							</span>
-						)}
-						{hasOutput && (
+				<ToolCall.Header
+					iconName="process_output"
+					label={getProcessOutputLabel({
+						command,
+						isRunning,
+						isFailed,
+					})}
+				/>
+				<ToolCall.HeaderEnd>
+					{killedBySignal && !isRunning && (
+						<SignalBadge signal={killedBySignal} />
+					)}
+					{isFailed && (
+						<span className="rounded px-1.5 py-0.5 font-mono text-2xs leading-none bg-surface-red text-content-destructive">
+							exit {exitCode}
+						</span>
+					)}
+					{hasOutput && (
+						<ToolCall.FullOnly>
 							<CopyButton
 								text={output}
 								label="Copy output"
 								className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/proc:opacity-100 focus-visible:opacity-100"
 							/>
-						)}
-					</ToolCall.HeaderActions>
-				)}
+						</ToolCall.FullOnly>
+					)}
+				</ToolCall.HeaderEnd>
 			</ToolCall.HeaderLayout>
 			<ToolCall.Content>
 				<TerminalOutput
