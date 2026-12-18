@@ -92,9 +92,10 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 		headingRef.current?.focus();
 	}, []);
 	const permissions = useQuery(chatAutomationPermissions([automation]));
-	const canUpdate =
-		permissions.isSuccess &&
-		Boolean(permissions.data[`${automation.id}:update`]);
+	const canUpdate = permissions.isSuccess
+		? Boolean(permissions.data[`${automation.id}:update`])
+		: undefined;
+	const editable = canUpdate === true && !queryFailed;
 	const { organizations } = useDashboard();
 	const update = useMutation(
 		updateChatAutomation(
@@ -107,12 +108,7 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 		initialValues: { enabled: automation.enabled },
 		enableReinitialize: true,
 		onSubmit: ({ enabled }, helpers) => {
-			if (
-				!canUpdate ||
-				queryFailed ||
-				update.isPending ||
-				enabled === automation.enabled
-			) {
+			if (!editable || update.isPending || enabled === automation.enabled) {
 				helpers.setSubmitting(false);
 				return;
 			}
@@ -127,7 +123,9 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 		automation,
 		automation.target_mode === "new_chat",
 	);
-	const isPending = update.isPending || form.isSubmitting;
+	const isPending = form.isSubmitting;
+	const switchDisabled = isPending || !editable;
+	const canSubmit = form.dirty && editable;
 	return (
 		<>
 			{permissions.error && (
@@ -141,7 +139,7 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 					}
 				/>
 			)}
-			{permissions.isSuccess && !canUpdate && (
+			{canUpdate === false && (
 				<p className="m-0 text-sm text-content-secondary">
 					You do not have permission to update this automation.
 				</p>
@@ -157,7 +155,7 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 						<Switch
 							id={switchId}
 							checked={form.values.enabled}
-							disabled={isPending || queryFailed || !canUpdate}
+							disabled={switchDisabled}
 							onCheckedChange={(value) => {
 								update.reset();
 								void form.setFieldValue("enabled", value);
@@ -166,7 +164,7 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 						Enable
 					</label>
 				}
-				canSubmit={form.dirty && canUpdate && !queryFailed}
+				canSubmit={canSubmit}
 				form={form}
 				organizations={organizations}
 				resources={resources}
