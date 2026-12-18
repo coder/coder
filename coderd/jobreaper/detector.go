@@ -15,6 +15,9 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
 )
 
@@ -113,6 +116,27 @@ type Detector struct {
 	log    slog.Logger
 	tick   <-chan time.Time
 	stats  chan<- Stats
+
+	recordBuild buildRecorder
+}
+
+// buildRecorder records a workspace build job that the detector failed, in
+// the transaction of the failure.
+type buildRecorder func(ctx context.Context, db database.Store, job database.ProvisionerJob, build database.WorkspaceBuild) error
+
+func recordBuildCompleted(ctx context.Context, db database.Store, job database.ProvisionerJob, build database.WorkspaceBuild) error {
+	workspace, err := db.GetWorkspaceByID(ctx, build.WorkspaceID)
+	if err != nil {
+		return xerrors.Errorf("get workspace for workspace build: %w", err)
+	}
+	status := mcp.WorkspaceBuildStatusFailed
+	if job.CanceledAt.Valid {
+		status = mcp.WorkspaceBuildStatusCanceled
+	}
+	if err := producerevents.RecordWorkspaceBuildCompleted(ctx, db, workspace, build, status, ""); err != nil {
+		return xerrors.Errorf("record workspace build completed event: %w", err)
+	}
+	return nil
 }
 
 // Stats contains statistics about the last run of the detector.
@@ -148,6 +172,17 @@ func New(ctx context.Context, db database.Store, pub pubsub.Pubsub, log slog.Log
 // hang. This should only be used in tests.
 func (d *Detector) WithStatsChannel(ch chan<- Stats) *Detector {
 	d.stats = ch
+	return d
+}
+
+// WithExperiments makes the detector record a workspace.build.completed MCP
+// producer event for each workspace build job it fails, when experiments
+// enable mcp-server-producer-events.
+func (d *Detector) WithExperiments(experiments codersdk.Experiments) *Detector {
+	d.recordBuild = nil
+	if experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+		d.recordBuild = recordBuildCompleted
+	}
 	return d
 }
 
@@ -239,7 +274,7 @@ func (d *Detector) run(t time.Time) Stats {
 	for _, job := range jobsToReap {
 		log := d.log.With(slog.F("job_id", job.ID))
 
-		err := reapJob(ctx, log, d.db, d.pubsub, job)
+		err := reapJob(ctx, log, d.db, d.pubsub, job, d.recordBuild)
 		if err != nil {
 			if (!xerrors.As(err, &acquireLockError{}) && !xerrors.As(err, &jobIneligibleError{})) {
 				log.Error(ctx, "error forcefully terminating provisioner job", slog.F("type", job.Type), slog.Error(err))
@@ -253,7 +288,7 @@ func (d *Detector) run(t time.Time) Stats {
 	return stats
 }
 
-func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub.Pubsub, jobToReap *jobToReap) error {
+func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub.Pubsub, jobToReap *jobToReap, recordBuild buildRecorder) error {
 	var lowestLogID int64
 
 	err := db.InTx(func(db database.Store) error {
@@ -405,6 +440,12 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 			build, err := db.GetWorkspaceBuildByJobID(ctx, job.ID)
 			if err != nil {
 				return xerrors.Errorf("get workspace build for workspace build job by job id: %w", err)
+			}
+
+			if recordBuild != nil {
+				if err := recordBuild(ctx, db, job, build); err != nil {
+					return err
+				}
 			}
 
 			// Only copy the provisioner state if there's no state in
