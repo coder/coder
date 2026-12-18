@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { setupMatchMedia } from "#/testHelpers/matchMedia";
+import { coarsePointerMediaQuery } from "#/utils/mobile";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { MockModelSelectorOption } from "./modelSelectorFixtures";
 
@@ -218,12 +220,15 @@ export const Favorites: Story = {
 	},
 };
 
-export const FavoriteFooterFocused: Story = {
+export const TouchFavorites: Story = {
 	...Favorites,
-	play: async ({ canvasElement }) => {
-		await userEvent.click(within(canvasElement).getByRole("combobox"));
-		await userEvent.tab();
-	},
+	beforeEach: () =>
+		setupMatchMedia({ [coarsePointerMediaQuery]: true }).restore,
+};
+
+export const FavoritesError: Story = {
+	args: { onRetryFavorites: fn() },
+	play: Favorites.play,
 };
 
 export const FavoriteTooltip: Story = {

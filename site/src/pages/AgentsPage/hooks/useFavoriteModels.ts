@@ -24,7 +24,7 @@ const isFavoriteChange = (value: unknown): value is FavoriteModelChange =>
 /** Shares pending star changes across composers until each save settles. */
 export function useFavoriteModels() {
 	const client = useQueryClient();
-	const { data } = useQuery(preferenceSettings());
+	const { data, isError, refetch } = useQuery(preferenceSettings());
 	const mutation = updateFavoriteModels(client);
 	const pending = useMutationState({
 		filters: { mutationKey: mutation.mutationKey, status: "pending" },
@@ -37,14 +37,17 @@ export function useFavoriteModels() {
 			toast.error(getErrorMessage(error, "Failed to save favorite models."));
 		},
 	});
-	if (!data) return undefined;
+	if (!data)
+		return { onRetryFavorites: isError ? () => void refetch() : undefined };
 
 	const ids = new Set(data.favorite_model_ids);
 	for (const change of pending) {
 		if (isFavoriteChange(change)) applyFavoriteModelChange(ids, change);
 	}
 	return {
-		ids,
-		onToggle: (id: string) => save.mutate({ id, favorite: !ids.has(id) }),
+		favorites: {
+			ids,
+			onToggle: (id: string) => save.mutate({ id, favorite: !ids.has(id) }),
+		},
 	};
 }

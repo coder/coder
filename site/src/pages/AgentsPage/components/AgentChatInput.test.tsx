@@ -41,6 +41,7 @@ import {
 } from "#/testHelpers/skills";
 import {
 	belowMdViewportMediaQuery,
+	coarsePointerMediaQuery,
 	mobileViewportMediaQuery,
 } from "#/utils/mobile";
 import type * as speechRecognition from "../hooks/useSpeechRecognition";
@@ -163,6 +164,30 @@ const renderInput = (children: React.ReactNode) => {
 	});
 };
 
+it("retries failed favorite loads without closing the model picker", async () => {
+	const user = userEvent.setup();
+	const getPreferences = vi
+		.spyOn(API, "getUserPreferenceSettings")
+		.mockRejectedValue(new Error("Offline"));
+	render(
+		<AppProviders queryClient={createTestQueryClient()}>
+			<AgentChatInput {...inputProps} />
+		</AppProviders>,
+		{ wrapper: MemoryRouter },
+	);
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	const retry = await screen.findByRole("button", {
+		name: "Retry loading favorites",
+	});
+	getPreferences.mockClear().mockResolvedValue({
+		...MockUserPreferenceSettings,
+		favorite_model_ids: [modelOptions[0].id],
+	});
+	await user.click(retry);
+	expect(getPreferences).toHaveBeenCalledOnce();
+	await screen.findByRole("group", { name: "Favorites" });
+});
+
 it("saves and removes model favorites across composers without dropping unavailable models", async () => {
 	const user = userEvent.setup();
 	let preferences: TypesGen.UserPreferenceSettings = MockUserPreferenceSettings;
@@ -195,6 +220,7 @@ it("saves and removes model favorites across composers without dropping unavaila
 		favorite_model_ids: ["unavailable", modelOptions[0].id],
 	});
 	first.unmount();
+	stubViewport(true, coarsePointerMediaQuery);
 	mount();
 	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
 	await screen.findByRole("group", { name: "Favorites" });

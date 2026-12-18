@@ -23,9 +23,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { formatReasoningEffort } from "#/modules/aiModels/helpers";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import { formatProviderLabel as defaultFormatProviderLabel } from "#/utils/aiProviders";
+import { coarsePointerMediaQuery } from "#/utils/mobile";
 import { isMac } from "#/utils/platform";
 
 export type ModelSelectorOption = {
@@ -50,6 +52,7 @@ type ModelSelectorProps = {
 	 * by the selected model's display name or the placeholder.
 	 */
 	triggerAriaLabel?: string;
+	onRetryFavorites?: () => void;
 	/** When provided, enables the Favorites group and per-model stars. */
 	favorites?: {
 		ids: ReadonlySet<string>;
@@ -197,6 +200,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 	value,
 	onValueChange,
 	triggerAriaLabel,
+	onRetryFavorites,
 	favorites,
 	disabled = false,
 	placeholder = "Select model",
@@ -388,6 +392,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 				</Command>
 				<ModelSelectorFooter
 					selectedModel={selectedModel}
+					onRetryFavorites={onRetryFavorites}
 					favorites={favorites}
 					reasoningEffort={reasoningEffort}
 					onReasoningEffortChange={onReasoningEffortChange}
@@ -399,37 +404,63 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
 type ModelSelectorFooterProps = Pick<
 	ModelSelectorProps,
-	"favorites" | "reasoningEffort" | "onReasoningEffortChange"
+	| "favorites"
+	| "onRetryFavorites"
+	| "reasoningEffort"
+	| "onReasoningEffortChange"
 > & { selectedModel?: ModelSelectorOption };
 
 const ModelSelectorFooter: React.FC<ModelSelectorFooterProps> = ({
 	selectedModel,
 	favorites,
+	onRetryFavorites,
 	reasoningEffort,
 	onReasoningEffortChange,
 }) => {
-	if (!selectedModel) return null;
+	const isTouch = useMediaQuery(coarsePointerMediaQuery);
 	return (
 		<>
 			{/* Touch screen readers need a toggle outside the listbox without a keyboard shortcut. */}
-			{favorites && (
+			{isTouch && selectedModel && favorites && (
 				<Button
 					type="button"
 					variant="subtle"
-					className="sr-only focus:not-sr-only"
+					className="w-full justify-start rounded-none border-t text-xs aria-pressed:text-content-primary [&>svg]:size-3.5 [&>svg]:p-0"
 					aria-pressed={favorites.ids.has(selectedModel.id)}
 					onClick={() => favorites.onToggle(selectedModel.id)}
 				>
-					Favorite {selectedModel.displayName}
+					<StarIcon
+						aria-hidden
+						className={cn(
+							favorites.ids.has(selectedModel.id) && "fill-current",
+						)}
+					/>
+					<span className="truncate">Favorite {selectedModel.displayName}</span>
 				</Button>
 			)}
-			{reasoningEffort !== undefined && onReasoningEffortChange && (
-				<ReasoningEffortRow
-					option={selectedModel}
-					value={reasoningEffort}
-					onChange={onReasoningEffortChange}
-				/>
+			{onRetryFavorites && (
+				<div className="flex items-center justify-between gap-2 border-t p-2 text-xs">
+					<span role="alert">Could not load favorites.</span>
+					<Button
+						type="button"
+						variant="subtle"
+						size="sm"
+						aria-label="Retry loading favorites"
+						onClick={onRetryFavorites}
+					>
+						Retry
+					</Button>
+				</div>
 			)}
+			{selectedModel &&
+				reasoningEffort !== undefined &&
+				onReasoningEffortChange && (
+					<ReasoningEffortRow
+						option={selectedModel}
+						value={reasoningEffort}
+						onChange={onReasoningEffortChange}
+					/>
+				)}
 		</>
 	);
 };
