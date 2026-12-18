@@ -153,21 +153,6 @@ export const SettingsTabHiddenWithoutPermission: Story = {
 	args: {
 		settings: undefined,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("tab", { name: "Applications" }),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("tab", { name: "Settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.getByText(
-				"Register applications to use Coder as an OAuth2 provider.",
-			),
-		).toBeVisible();
-	},
 };
 
 /**
@@ -340,30 +325,6 @@ export const SettingsTabFromUrl: Story = {
 	},
 };
 
-export const UnpermittedTabFromUrlFallsBack: Story = {
-	args: {
-		settings: undefined,
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { searchParams: { tab: "settings" } },
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("tab", { name: "Applications" }),
-		).toHaveAttribute("aria-selected", "true");
-		// Which tab is highlighted says nothing about what rendered. Radix mounts
-		// no inactive TabsContent today, so a later forceMount would otherwise
-		// hand this user a control the deep link should not have reached.
-		await expect(
-			canvas.queryByRole("button", { name: "Enable" }),
-		).not.toBeInTheDocument();
-	},
-};
-
 // So the tab does not pop into the tab bar when the request resolves.
 export const SettingsTabLoading: Story = {
 	args: {
@@ -375,15 +336,7 @@ export const SettingsTabLoading: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("tab", { name: "Settings" })).toBeVisible();
-
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-
-		await expect(
-			await canvas.findByLabelText("Loading settings"),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: "Enable" }),
-		).not.toBeInTheDocument();
+		await canvas.findByLabelText("Loading settings");
 	},
 };

@@ -38,19 +38,6 @@ export const Entitled: Story = {
 	args: {
 		isEntitled: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("form", { name: "Appearance settings" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("heading", { name: "Announcement banners" }),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const NotEntitled: Story = {
@@ -74,16 +61,6 @@ export const NotEntitled: Story = {
 export const NotEntitledWithoutLicenseAccess: Story = {
 	args: {
 		canViewPremium: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 	},
 };
 

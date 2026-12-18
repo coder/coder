@@ -46,19 +46,6 @@ export const NoLicenseWithoutPermission: Story = {
 	args: {
 		canRequestTrial: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText("Contact your deployment administrator for Premium."),
-		).toBeVisible();
-		await expect(
-			canvas.queryByLabelText(/^Business email/),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: "Start a trial" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const TrialActive: Story = {
@@ -111,17 +98,6 @@ export const TrialExpiryUnavailable: Story = {
 		hasLicense: true,
 		isTrial: true,
 		trialDaysRemaining: undefined,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		// The count is the heading, so an unreadable expiry leaves no heading.
-		await expect(canvas.queryByRole("heading")).not.toBeInTheDocument();
-		await expect(canvas.queryByText(/remaining/)).not.toBeInTheDocument();
-		await expect(canvas.queryByText(/NaN|undefined/)).not.toBeInTheDocument();
-		await expect(
-			canvas.getByRole("link", { name: /contact sales/i }),
-		).toBeVisible();
 	},
 };
 

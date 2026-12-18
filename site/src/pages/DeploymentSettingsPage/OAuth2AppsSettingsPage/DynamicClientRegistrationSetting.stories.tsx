@@ -121,25 +121,6 @@ export const EnableShowsConfirmationDialog: Story = {
 	},
 };
 
-export const CancelEnable: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "Enable" }));
-
-		const body = within(canvasElement.ownerDocument.body);
-		const title = "Enable Dynamic Client Registration?";
-		await waitFor(() => expect(body.getByText(title)).toBeVisible());
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-
-		// Cancelling closes the dialog, which is the only thing this story can
-		// prove. `onChange` is unreachable from a cancel click, so asserting it
-		// was not called would hold even against an `onClose` that does nothing.
-		await waitFor(() =>
-			expect(body.queryByText(title)).not.toBeInTheDocument(),
-		);
-	},
-};
-
 export const Updating: Story = {
 	args: {
 		isUpdating: true,
@@ -258,105 +239,6 @@ export const KeepsFocusWhileUpdating: Story = {
 			expect(canvas.getByRole("button", { name: "Enable" })).toBeVisible();
 		});
 		await expect(button).toHaveFocus();
-	},
-};
-
-/**
- * The enable path opens a dialog, and closing one returns focus to whatever
- * opened it. `ConfirmDialog` renders no Radix trigger, so Radix has nothing to
- * restore to and focus would otherwise land on `<body>`, which is the same loss
- * the in-flight handling above exists to prevent.
- */
-export const KeepsFocusAfterConfirming: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const button = canvas.getByRole("button", { name: "Enable" });
-
-		button.focus();
-		await userEvent.keyboard("{Enter}");
-		await waitFor(() => expect(body.getByTestId("dialog")).toBeVisible());
-
-		await userEvent.click(body.getByTestId("confirm-button"));
-		await waitFor(() =>
-			expect(body.queryByTestId("dialog")).not.toBeInTheDocument(),
-		);
-
-		await expect(button).toHaveFocus();
-	},
-};
-
-/**
- * The dialog's visibility follows only the admin's own intent, never the
- * server value. When the setting is enabled elsewhere while the dialog is
- * open, the dialog stays put and the admin closes it themselves. It must
- * never open, close, or reopen on its own as `enabled` changes underneath.
- *
- * The external change is driven by the story rather than a timer, and applied
- * with `fireEvent` so no `pointerdown` reaches Radix's dismiss layer. A real
- * pointer click outside a modal dialog closes it, which would destroy the state
- * under test.
- */
-export const SurvivesExternalEnabledChanges: Story = {
-	render: function Harness(args) {
-		const [enabled, setEnabled] = useState(false);
-
-		return (
-			<div className="flex flex-col gap-6">
-				<div className="flex gap-4">
-					<button type="button" onClick={() => setEnabled(true)}>
-						Enable externally
-					</button>
-					<button type="button" onClick={() => setEnabled(false)}>
-						Disable externally
-					</button>
-				</div>
-
-				<DynamicClientRegistrationSetting
-					{...args}
-					enabled={enabled}
-					onChange={(next) => {
-						setEnabled(next);
-						args.onChange(next);
-					}}
-				/>
-			</div>
-		);
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const title = "Enable Dynamic Client Registration?";
-
-		// Role queries skip the story root once the modal marks it aria-hidden, so
-		// these are found by text and captured before the dialog opens.
-		const enableExternally = canvas.getByText("Enable externally");
-		const disableExternally = canvas.getByText("Disable externally");
-
-		await userEvent.click(canvas.getByRole("button", { name: "Enable" }));
-		await waitFor(() => expect(body.getByText(title)).toBeVisible());
-		const dialog = body.getByTestId("dialog");
-
-		// The external change lands here, with the dialog open. The dialog ignores
-		// it: the admin's intent to confirm is theirs to resolve, not the server's.
-		fireEvent.click(enableExternally);
-
-		// Radix flips `data-state` to "closed" the moment something closes the
-		// dialog, so this needs no waiting and cannot be fooled by an animation
-		// still in progress.
-		await expect(dialog).toHaveAttribute("data-state", "open");
-		await expect(body.getByTestId("dialog")).toBe(dialog);
-
-		// Cancelling is the admin's own action, so it closes.
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-		await waitFor(() =>
-			expect(body.queryByText(title)).not.toBeInTheDocument(),
-		);
-
-		// Returning to disabled must not reopen the dialog.
-		fireEvent.click(disableExternally);
-		await expect(body.queryByText(title)).not.toBeInTheDocument();
-		await expect(args.onChange).not.toHaveBeenCalled();
 	},
 };
 

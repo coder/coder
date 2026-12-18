@@ -1,7 +1,9 @@
 import type * as TypesGen from "#/api/typesGenerated";
-import { MockChatMessage } from "#/testHelpers/chatEntities";
+import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
+import { MockChat, MockChatMessage } from "#/testHelpers/chatEntities";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { MockPngBase64 } from "#/testHelpers/files";
+import type { AgentChatPageView } from "../../AgentChatPage/AgentChatPageView";
 import { type ChatStore, createChatStore } from "./chatStore";
 import {
 	type DeriveLiveStatusParams,
@@ -83,6 +85,134 @@ export const buildLongConversation = (
 		});
 	}
 	return messages;
+};
+
+/** Chat ID used by the agent chat view fixture and its route. */
+export const agentChatViewFixtureID = "agent-detail-view-1";
+
+/** Selected model for the agent chat view fixture. */
+export const defaultModelID = "model-config-1";
+
+/** Model options for the agent chat view fixture. */
+export const MockDefaultModelOptions: ModelSelectorOption[] = [
+	{
+		id: defaultModelID,
+		provider: "openai",
+		model: "gpt-4o",
+		displayName: "GPT-4o",
+	},
+];
+
+/** Build a chat entity for the agent chat view fixture. */
+export const buildAgentChatViewChat = (
+	overrides: Partial<TypesGen.Chat> = {},
+): TypesGen.Chat => ({
+	...MockChat,
+	id: agentChatViewFixtureID,
+	title: "Help me refactor",
+	last_model_config_id: defaultModelID,
+	...overrides,
+});
+
+type ViewProps = React.ComponentProps<typeof AgentChatPageView>;
+
+type MockFunction = <Args extends unknown[], Result>(
+	implementation?: (...args: Args) => Result,
+) => (...args: Args) => Result;
+
+/** Build the default git watcher for an agent chat view fixture. */
+export const buildGitWatcher = (
+	mock: MockFunction,
+): ViewProps["gitWatcher"] => ({
+	repositories: new Map(),
+	everDirty: new Set(),
+	hasReceivedChanges: true,
+	refresh: mock(() => true),
+});
+
+/** Build fresh view props with callbacks mocked by the caller's test runner. */
+export const buildAgentChatViewProps = (
+	mock: MockFunction,
+	overrides: Omit<Partial<ViewProps>, "editing"> & {
+		store: ViewProps["store"];
+		editing?: Partial<ViewProps["editing"]>;
+	},
+): ViewProps => {
+	const { editing, ...props } = overrides;
+	return {
+		chat: buildAgentChatViewChat(),
+		persistedError: undefined,
+		effectiveSelectedModel: defaultModelID,
+		setSelectedModel: mock(),
+		modelOptions: MockDefaultModelOptions,
+		modelCatalog: undefined,
+		modelSelectorPlaceholder: "Select a model",
+		hasModelOptions: true,
+		isInputDisabled: false,
+		isSubmissionPending: false,
+		isInterruptPending: false,
+		showSidebarPanel: false,
+		onSetShowSidebarPanel: mock(),
+		debugLoggingEnabled: false,
+		openPreviewEnabled: false,
+		gitWatcher: buildGitWatcher(mock),
+		turnActions: {
+			onInterrupt: mock(),
+			compaction: { onCompact: mock(), isButtonPending: false },
+		},
+		handleDeleteQueuedMessage: mock(),
+		handlePromoteQueuedMessage: mock(),
+		handleEditQueuedMessage: mock(),
+		handleEndQueuedMessageEdit: mock(),
+		queuedMessageUnderEditID: null,
+		hasMoreMessages: false,
+		isFetchingMoreMessages: false,
+		hasFetchMoreError: false,
+		onFetchMoreMessages: mock(async () => {}),
+		mcpServers: [],
+		selectedMCPServerIds: [],
+		onMCPSelectionChange: mock(),
+		canConfigureAgentSetup: true,
+		providerCount: 1,
+		modelCount: 1,
+		unsupportedProviderNames: [],
+		onReasoningEffortChange: mock(),
+		isModelCatalogLoading: false,
+		onPlanModeToggle: mock(),
+		isWorkspaceLoading: false,
+		onImplementPlan: mock(),
+		onSendAskUserQuestionResponse: mock(),
+		urlTransform: (url) => url,
+		...props,
+		editing: {
+			chatInputRef: { current: null },
+			editorInitialValue: "",
+			initialEditorState: undefined,
+			remountKey: 0,
+			editingTarget: null,
+			editingFileBlocks: [],
+			handleBeginHistoryEdit: mock(),
+			handleCancelEdit: mock(),
+			handleSendFromInput: mock(),
+			handleContentChange: mock(),
+			...editing,
+		},
+	};
+};
+
+/** Build a chat store seeded with durable messages and an optional queue. */
+export const buildStoreWithMessages = (
+	msgs: TypesGen.ChatMessage[],
+	status: TypesGen.ChatStatus = "waiting",
+	queuedMessages?: TypesGen.ChatQueuedMessage[],
+) => {
+	const store = createChatStore();
+	store.upsertDurableMessages(msgs);
+	store.applyServerChatStatus(status);
+	if (queuedMessages) {
+		store.setQueuedMessages(queuedMessages);
+	}
+	return store;
 };
 
 const DEFAULT_LIVE_STATUS_PARAMS: DeriveLiveStatusParams = {

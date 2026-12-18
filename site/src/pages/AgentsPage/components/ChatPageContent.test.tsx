@@ -507,6 +507,31 @@ describe("ChatPageInput", () => {
 		expect(onInterrupt).toHaveBeenCalledTimes(1);
 	});
 
+	it("announces a pending interrupt and ignores repeated Escape and Stop requests", async () => {
+		const user = userEvent.setup();
+		const onInterrupt = vi.fn();
+		const store = createChatStore();
+		store.applyServerChatStatus("running");
+
+		renderChatPageInput(store, { onInterrupt });
+		const textbox = await screen.findByRole("textbox", {
+			name: "Chat message",
+		});
+		await user.click(textbox);
+		await user.keyboard("{Escape}");
+		expect(onInterrupt).toHaveBeenCalledTimes(1);
+
+		act(() => store.applyServerChatStatus("interrupting"));
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"Interrupting. Waiting for the agent to stop.",
+		);
+		await user.click(textbox);
+		expect(textbox).toHaveFocus();
+		await user.keyboard("{Escape}");
+		await user.click(screen.getByRole("button", { name: "Stop" }));
+		expect(onInterrupt).toHaveBeenCalledTimes(1);
+	});
+
 	it("does not interrupt a read-only chat when Escape closes the MCP menu", async () => {
 		const user = userEvent.setup();
 		const onInterrupt = vi.fn();

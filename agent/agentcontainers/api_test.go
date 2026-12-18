@@ -34,6 +34,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentcontainers/acmock"
 	"github.com/coder/coder/v2/agent/agentcontainers/watcher"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/pty"
@@ -5294,4 +5295,25 @@ func TestDevcontainerPrebuildSupport(t *testing.T) {
 
 	// And: We expect this app to have the post-claim URL.
 	require.Equal(t, userAppURL, secondApp.URL)
+}
+
+func TestExpandAllDevcontainerPathsUsesEnvInfo(t *testing.T) {
+	t.Parallel()
+
+	logger := testutil.Logger(t)
+	workspaceDir := filepath.Join(t.TempDir(), "workspace")
+	envInfo := &usershelltest.EnvInfo{Env: []string{"DC_CONFIG_DIR=custom-cfg"}}
+
+	expanded := agentcontainers.ExpandAllDevcontainerPaths(
+		logger,
+		envInfo,
+		func(p string) (string, error) { return p, nil },
+		[]codersdk.WorkspaceAgentDevcontainer{{
+			Name:            "demo",
+			WorkspaceFolder: workspaceDir,
+			ConfigPath:      "$DC_CONFIG_DIR/devcontainer.json",
+		}},
+	)
+	require.Len(t, expanded, 1)
+	require.Equal(t, filepath.Join(workspaceDir, "custom-cfg", "devcontainer.json"), expanded[0].ConfigPath)
 }

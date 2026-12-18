@@ -1,51 +1,53 @@
-import { useState } from "react";
-import { useQuery } from "react-query";
-import { meKey } from "#/api/queries/users";
-import type { User } from "#/api/typesGenerated";
+import {
+	useMutation,
+	useMutationState,
+	useQuery,
+	useQueryClient,
+} from "react-query";
+import { getErrorMessage } from "#/api/errors";
+import {
+	applyFavoriteModelChange,
+	type FavoriteModelChange,
+	preferenceSettings,
+	updateFavoriteModels,
+} from "#/api/queries/users";
+import { toast } from "#/components/Toaster/toast";
 
-const storageKey = (userId: string) => `agents.favorite-models.${userId}`;
+const isFavoriteChange = (value: unknown): value is FavoriteModelChange =>
+	typeof value === "object" &&
+	value !== null &&
+	"id" in value &&
+	typeof value.id === "string" &&
+	"favorite" in value &&
+	typeof value.favorite === "boolean";
 
-function readFavorites(userId: string) {
-	try {
-		const stored: unknown = JSON.parse(
-			localStorage.getItem(storageKey(userId)) ?? "[]",
-		);
-		if (Array.isArray(stored)) {
-			return new Set(
-				stored.filter((id): id is string => typeof id === "string"),
-			);
-		}
-	} catch {
-		// The picker must work even if browser storage is blocked or corrupt.
-	}
-	return new Set<string>();
-}
-
-/** Persists favorites per user in this browser once the user ID is known. */
+/** Shares pending star changes across composers until each save settles. */
 export function useFavoriteModels() {
-	// AuthProvider owns the request. Only observe the cached identity here.
-	const { data: user } = useQuery<User>({ queryKey: meKey, enabled: false });
-	const userId = user?.id;
-	const [ids, setIds] = useState(() => new Set<string>());
-	const [unsaved, setUnsaved] = useState(false);
-	if (!userId) return undefined;
-	return {
-		ids,
-		onOpen() {
-			if (!unsaved) setIds(readFavorites(userId));
+	const client = useQueryClient();
+	const { data, isError, refetch } = useQuery(preferenceSettings());
+	const mutation = updateFavoriteModels(client);
+	const pending = useMutationState({
+		filters: { mutationKey: mutation.mutationKey, status: "pending" },
+		select: (entry) => entry.state.variables,
+	});
+
+	const save = useMutation({
+		...mutation,
+		onError: (error) => {
+			toast.error(getErrorMessage(error, "Failed to save favorite models."));
 		},
-		onToggle(id: string) {
-			const next = new Set(ids);
-			if (next.has(id)) next.delete(id);
-			else next.add(id);
-			setIds(next);
-			try {
-				localStorage.setItem(storageKey(userId), JSON.stringify([...next]));
-				setUnsaved(false);
-			} catch {
-				// Don't overwrite in-memory changes on reopen after a failed write.
-				setUnsaved(true);
-			}
+	});
+	if (!data)
+		return { onRetryFavorites: isError ? () => void refetch() : undefined };
+
+	const ids = new Set(data.favorite_model_ids);
+	for (const change of pending) {
+		if (isFavoriteChange(change)) applyFavoriteModelChange(ids, change);
+	}
+	return {
+		favorites: {
+			ids,
+			onToggle: (id: string) => save.mutate({ id, favorite: !ids.has(id) }),
 		},
 	};
 }

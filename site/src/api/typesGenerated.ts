@@ -6708,6 +6708,20 @@ export interface ExternalAuthUser {
 	readonly name: string;
 }
 
+// From codersdk/users.go
+/**
+ * FavoriteModelIDMaxLength is the longest allowed model ID, in bytes, in
+ * FavoriteModelIDs.
+ */
+export const FavoriteModelIDMaxLength = 64;
+
+// From codersdk/users.go
+/**
+ * FavoriteModelIDsMaxEntries is the most model IDs FavoriteModelIDs can
+ * hold.
+ */
+export const FavoriteModelIDsMaxEntries = 100;
+
 // From codersdk/deployment.go
 export interface Feature {
 	readonly entitlement: Entitlement;
@@ -12605,6 +12619,11 @@ export interface UpdateUserPreferenceSettingsRequest {
 	 * order.
 	 */
 	readonly chat_overview_section_order?: readonly string[];
+	/**
+	 * Replaces the stored favorite model IDs when set. Omitting it leaves
+	 * the favorites unchanged, and an empty list clears them.
+	 */
+	readonly favorite_model_ids?: readonly string[];
 }
 
 // From codersdk/users.go
@@ -13185,6 +13204,11 @@ export interface UserPreferenceSettings {
 	 * null, when the user keeps the default order.
 	 */
 	readonly chat_overview_section_order: readonly string[];
+	/**
+	 * The IDs of the chat models the user marked as favorites, in the order
+	 * they were saved. Empty, never null, when the user has no favorites.
+	 */
+	readonly favorite_model_ids: readonly string[];
 }
 
 // From codersdk/deployment.go

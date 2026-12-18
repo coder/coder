@@ -361,7 +361,7 @@ Models are grouped by provider if multiple providers are active.
 Developers can mark models as favorites to keep them at the top of the selector.
 To add or remove a favorite, select the star that appears next to the model, or highlight the model with the arrow keys and press Alt+Enter (Option+Enter on macOS).
 Favorites appear in a **Favorites** group above the provider groups, and each model also stays in its provider group.
-Coder stores favorites per user in the browser's local storage, so they don't carry over to another browser or device.
+Coder saves favorites in your account preferences, so you can use them across browsers and devices.
 
 The model selector uses the following precedence to pre-select a model:
 

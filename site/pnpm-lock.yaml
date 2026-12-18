@@ -418,8 +418,8 @@ importers:
         specifier: 2.6.7
         version: 2.6.7
       '@coder/pixel-storybook':
-        specifier: 0.4.0-canary.20261217.d4d8e3c
-        version: 0.4.0-canary.20261217.d4d8e3c(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.63.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)
+        specifier: 0.4.0-canary.20261218.13ec3fc
+        version: 0.4.0-canary.20261218.13ec3fc(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.63.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)
       '@octokit/types':
         specifier: 12.6.0
         version: 12.6.0
@@ -806,8 +806,8 @@ packages:
       typescript:
         optional: true
 
-  '@coder/pixel-storybook@0.4.0-canary.20261217.d4d8e3c':
-    resolution: {integrity: sha512-3GoDRF136em7q+l7iAGOdDvIaG+jdzln2Z6eMFz/UOkUnUfwaEsrszIOAM+V2YpFJOm+2+pP8RO7U6flT98JLw==, tarball: https://registry.npmjs.org/@coder/pixel-storybook/-/pixel-storybook-0.4.0-canary.20261217.d4d8e3c.tgz}
+  '@coder/pixel-storybook@0.4.0-canary.20261218.13ec3fc':
+    resolution: {integrity: sha512-xd+P1Zu82zS15rjBl2czrdG1Tdi7Owcb1lLJBEwTa6N3dTzpQOIyc12o50RypBXH9D5YvFNubxnq5mzG60WhiA==, tarball: https://registry.npmjs.org/@coder/pixel-storybook/-/pixel-storybook-0.4.0-canary.20261218.13ec3fc.tgz}
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
@@ -7435,12 +7435,13 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.2
 
-  '@coder/pixel-storybook@0.4.0-canary.20261217.d4d8e3c(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.63.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)':
+  '@coder/pixel-storybook@0.4.0-canary.20261218.13ec3fc(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.63.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)':
     dependencies:
       '@babel/parser': 7.29.9
       '@babel/types': 7.29.8
       '@hono/node-server': 2.1.13(hono@4.13.27)
       axios: 1.20.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      es-module-lexer: 2.3.2
       fast-png: 8.0.0
       hono: 4.13.27
       jsonc-parser: 3.3.1

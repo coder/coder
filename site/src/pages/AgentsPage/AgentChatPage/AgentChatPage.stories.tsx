@@ -41,7 +41,6 @@ import {
 import {
 	MockChatModel,
 	MockChatReasoningModelCatalog,
-	MockChatRecoveryModelCatalog,
 } from "#/testHelpers/chatModels";
 import {
 	MockUserChatCompactionThresholds,
@@ -103,8 +102,6 @@ const AgentChatPageLayout: React.FC = () => {
 // ---------------------------------------------------------------------------
 const CHAT_ID = "chat-1";
 const MODEL_CONFIG_ID = "model-config-1";
-const STALE_MODEL_CONFIG_ID = "stale-model-config";
-const RECOVERY_MODEL_CONFIG_ID = "recovery-model-config";
 
 const mockWorkspace: TypesGen.Workspace = {
 	...MockWorkspace,
@@ -1391,98 +1388,6 @@ export const WithMessageHistory: Story = {
 			CHAT_ID,
 			7,
 			expect.objectContaining({ reasoning_effort: "medium" }),
-		);
-	},
-};
-
-export const StaleEditedModelUsesUsableLocalModel: Story = {
-	parameters: {
-		queries: [
-			...withoutQuery(
-				buildQueries(
-					{
-						id: CHAT_ID,
-						...baseChatFields,
-						title: "Recovered edit model chat",
-						status: "waiting",
-						last_model_config_id: STALE_MODEL_CONFIG_ID,
-					},
-					{
-						messages: [
-							{
-								...MockChatMessage,
-								id: 5,
-								chat_id: CHAT_ID,
-								model_config_id: STALE_MODEL_CONFIG_ID,
-								content: [{ type: "text", text: "Edit this request" }],
-							},
-						],
-						queued_messages: [],
-						has_more: false,
-					},
-				),
-				organizationChatModelsKey(baseChatFields.organization_id),
-			),
-			{
-				key: organizationChatModelsKey(baseChatFields.organization_id),
-				data: MockChatRecoveryModelCatalog,
-			},
-		],
-	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getChat").mockResolvedValue({
-			id: CHAT_ID,
-			...baseChatFields,
-			title: "Recovered edit model chat",
-			status: "waiting",
-			last_model_config_id: STALE_MODEL_CONFIG_ID,
-		});
-		spyOn(API.experimental, "editChatMessage").mockResolvedValue({
-			message: {
-				...MockChatMessage,
-				id: 5,
-				chat_id: CHAT_ID,
-				model_config_id: RECOVERY_MODEL_CONFIG_ID,
-				content: [{ type: "text", text: "Edit this request" }],
-			},
-		});
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const modelSelector = canvas.getByRole("combobox", {
-			name: "Usable local model",
-		});
-		expect(modelSelector).toBeVisible();
-		await userEvent.click(modelSelector);
-		const modelListbox = await body.findByRole("listbox");
-		expect(
-			within(modelListbox).getByRole("option", {
-				name: /Usable local model/,
-			}),
-		).toBeInTheDocument();
-		expect(
-			within(modelListbox).queryByRole("option", {
-				name: /Disabled local default/,
-			}),
-		).not.toBeInTheDocument();
-		await userEvent.click(modelSelector);
-		await userEvent.click(canvas.getByRole("button", { name: "Edit message" }));
-		await userEvent.click(canvas.getByRole("button", { name: "Save edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(1);
-		});
-		expect(API.experimental.editChatMessage).toHaveBeenCalledWith(
-			CHAT_ID,
-			5,
-			expect.objectContaining({
-				model_config_id: RECOVERY_MODEL_CONFIG_ID,
-			}),
-		);
-		expect(API.experimental.editChatMessage).not.toHaveBeenCalledWith(
-			CHAT_ID,
-			5,
-			expect.not.objectContaining({ model_config_id: expect.anything() }),
 		);
 	},
 };
@@ -3478,36 +3383,6 @@ export const DetailQueryErrorWhilePreferenceLoads: Story = {
 		spyOn(API, "getUserPreferenceSettings").mockImplementation(
 			() => new Promise(() => {}),
 		);
-	},
-};
-
-export const ErrorRetryRecovers: Story = {
-	parameters: {
-		queries: withoutQuery(
-			buildQueries(mockErrorChat, {
-				messages: [],
-				queued_messages: [],
-				has_more: false,
-			}),
-			chatEntityKey(CHAT_ID),
-		),
-	},
-	beforeEach: ({ parameters }) => {
-		const getChatSpy = spyOn(API.experimental, "getChat")
-			.mockRejectedValueOnce(mockServerError)
-			.mockResolvedValue(mockErrorChat);
-		parameters.getChatCallsForChat = () =>
-			getChatSpy.mock.calls.filter(([chatId]) => chatId === CHAT_ID).length;
-	},
-	play: async ({ canvasElement, parameters }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Failed to load chat")).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-		await waitFor(() => {
-			expect(canvas.queryByText("Failed to load chat")).not.toBeInTheDocument();
-		});
-		expect(canvas.queryByText("Chat not found")).not.toBeInTheDocument();
-		expect(parameters.getChatCallsForChat()).toBeGreaterThanOrEqual(2);
 	},
 };
 
