@@ -1316,7 +1316,7 @@ jobs:
         ${{ github.repository == 'coder/coder' &&
             (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
             && 'shadow' || 'off' }}
-      PIXEL_CACHE_PREFIX: pixel-storybook-${{ vars.PIXEL_RENDERER_ID || 'shadow' }}-v1-
+      PIXEL_CACHE_PREFIX: pixel-storybook-shadow-v1-
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1357,9 +1357,9 @@ jobs:
         name: Snapshot
         if: env.PIXEL_ENABLED == 'true'
         env:
-          # Only reuse the exact base commit with a pinned runner image and font identity.
-          PIXEL_CACHE_MODE: ${{ vars.PIXEL_RENDERER_ID && steps.pixel-cache.outputs.cache-hit == 'true' && 'reuse' || env.PIXEL_CACHE_MODE }}
-          PIXEL_RENDERER_ID: ${{ vars.PIXEL_RENDERER_ID || 'depot-ubuntu-24.04-16' }}
+          # A fallback cache can inform shadow comparisons, but not skip captures.
+          PIXEL_CACHE_MODE: ${{ steps.pixel-cache.outputs.cache-hit == 'true' && 'reuse' || env.PIXEL_CACHE_MODE }}
+          PIXEL_RENDERER_ID: depot-ubuntu-24.04-16
           PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
           PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
