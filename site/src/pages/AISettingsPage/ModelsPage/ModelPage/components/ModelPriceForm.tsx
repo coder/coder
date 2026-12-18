@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { useFormik } from "formik";
 import { useRef, useState } from "react";
 import * as Yup from "yup";
@@ -70,6 +71,17 @@ const samePrice = (
 ): boolean =>
 	priceFields.every(([, key]) => (a?.[key] ?? null) === (b?.[key] ?? null));
 
+// Compared as prices, so retyping "3" as "3.00" isn't an edit.
+const differsFromPrice = (
+	values: PriceFormValues,
+	price: AIModelTokenPrices | null,
+): boolean =>
+	!(
+		priceFields.every(
+			([, key]) => values[key] === "" || dollarAmount.test(values[key]),
+		) && samePrice(toPrice(values), price)
+	);
+
 export type ModelPriceFormProps = {
 	/** The organization's price, or null when it has none. */
 	orgPrice: AIModelTokenPrices | null;
@@ -101,6 +113,78 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	error,
 }) => {
 	const firstInputRef = useRef<HTMLInputElement>(null);
+	const isBusy = isSaving || isRemoving;
+	const { form, hasEdits, requestRemoval } = usePriceDraft(
+		orgPrice,
+		isBusy,
+		onSave,
+	);
+	const blankCount = priceFields.filter(
+		([, key]) => form.values[key].trim() === "",
+	).length;
+	const allBlank = blankCount === priceFields.length;
+	// A successful save reseeds the form with the saved price, so dirty can turn
+	// false before isSaving does. Keep the buttons until the save settles.
+	const showEditActions = hasEdits || isSaving;
+
+	return (
+		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">
+			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+				{priceFields.map(([label, key], index) => (
+					<PriceField
+						key={key}
+						inputRef={index === 0 ? firstInputRef : undefined}
+						label={label}
+						name={key}
+						value={form.values[key]}
+						placeholder={orgPrice ? undefined : toDollars(siteWidePrice?.[key])}
+						error={form.touched[key] ? form.errors[key] : undefined}
+						disabled={isBusy}
+						onChange={form.handleChange}
+						onBlur={form.handleBlur}
+					/>
+				))}
+			</div>
+			{blankCount > 0 && !allBlank && (
+				<Alert severity="warning">
+					<AlertDescription>
+						Blank prices are billed at $0. Enter 0 to make that explicit, or
+						fill them in.
+					</AlertDescription>
+				</Alert>
+			)}
+			{Boolean(error) && <ErrorAlert error={error} />}
+			<PriceFormActions
+				showEditActions={showEditActions}
+				// Removing is part of editing the price, so it shows with Save and Cancel.
+				showRemove={Boolean(orgPrice) && (showEditActions || isRemoving)}
+				canSave={!isBusy && form.isValid && !allBlank}
+				isSaving={isSaving}
+				isRemoving={isRemoving}
+				onCancel={() => {
+					form.resetForm();
+					// Cancel unmounts itself, so move focus back to the form.
+					firstInputRef.current?.focus();
+				}}
+				onRemove={() => {
+					requestRemoval();
+					onRemove();
+				}}
+			/>
+		</form>
+	);
+};
+
+/**
+ * The form's values, kept in step with the saved price without dropping a
+ * draft: another admin's price replaces the form only when it has no edits,
+ * and while busy the form takes only the price it asked to store.
+ */
+const usePriceDraft = (
+	orgPrice: AIModelTokenPrices | null,
+	isBusy: boolean,
+	onSave: (price: AIModelTokenPrices) => void,
+) => {
 	// The price the form was last reset to, so a refetch mid-edit keeps the draft.
 	const [baselinePrice, setBaselinePrice] = useState(orgPrice);
 	// What this form last asked to store: a price, or null for a removal.
@@ -118,22 +202,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 		},
 	});
 
-	const blankCount = priceFields.filter(
-		([, key]) => form.values[key].trim() === "",
-	).length;
-	const allBlank = blankCount === priceFields.length;
-	const isBusy = isSaving || isRemoving;
-	// Compared as prices, so retyping "3" as "3.00" isn't an edit.
-	const hasEdits =
-		form.dirty &&
-		!(
-			priceFields.every(
-				([, key]) =>
-					form.values[key] === "" || dollarAmount.test(form.values[key]),
-			) && samePrice(toPrice(form.values), baselinePrice)
-		);
-	// Another admin's price replaces the form only when it has no edits.
-	// While busy, the form takes only the price it asked to store.
+	const hasEdits = form.dirty && differsFromPrice(form.values, baselinePrice);
 	const ownChange =
 		isBusy &&
 		requestedPrice !== undefined &&
@@ -141,107 +210,121 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	if (!samePrice(orgPrice, baselinePrice) && (!hasEdits || ownChange)) {
 		setBaselinePrice(orgPrice);
 	}
-	// A successful save reseeds the form with the saved price, so dirty can turn
-	// false before isSaving does. Keep the buttons until the save settles.
-	const showEditActions = hasEdits || isSaving;
 
+	return {
+		form,
+		hasEdits,
+		requestRemoval: () => setRequestedPrice(null),
+	};
+};
+
+type PriceFieldProps = {
+	inputRef?: React.Ref<HTMLInputElement>;
+	label: string;
+	name: keyof AIModelTokenPrices;
+	value: string;
+	placeholder?: string;
+	error?: string;
+	disabled: boolean;
+	onChange: React.ChangeEventHandler<HTMLInputElement>;
+	onBlur: React.FocusEventHandler<HTMLInputElement>;
+};
+
+/** One price, in dollars per million tokens. */
+const PriceField: React.FC<PriceFieldProps> = ({
+	inputRef,
+	label,
+	name,
+	value,
+	placeholder,
+	error,
+	disabled,
+	onChange,
+	onBlur,
+}) => {
+	const fieldId = `org-price-${name}`;
+	const hintId = error ? `${fieldId}-error` : `${fieldId}-unit`;
 	return (
-		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">
-			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-				{priceFields.map(([label, key], index) => {
-					const fieldId = `org-price-${key}`;
-					const fieldError = form.touched[key] ? form.errors[key] : undefined;
-					return (
-						<div key={key} className="flex min-w-0 flex-col gap-1.5">
-							<Label htmlFor={fieldId}>{label}</Label>
-							<InputGroup>
-								<InputGroupAddon align="inline-start">$</InputGroupAddon>
-								<InputGroupInput
-									ref={index === 0 ? firstInputRef : undefined}
-									id={fieldId}
-									name={key}
-									inputMode="decimal"
-									value={form.values[key]}
-									placeholder={
-										orgPrice ? undefined : toDollars(siteWidePrice?.[key])
-									}
-									onChange={form.handleChange}
-									onBlur={form.handleBlur}
-									disabled={isBusy}
-									aria-invalid={Boolean(fieldError)}
-									aria-describedby={
-										fieldError ? `${fieldId}-error` : `${fieldId}-unit`
-									}
-								/>
-							</InputGroup>
-							{fieldError ? (
-								<p
-									id={`${fieldId}-error`}
-									className="m-0 text-xs text-content-destructive"
-								>
-									{fieldError}
-								</p>
-							) : (
-								<p
-									id={`${fieldId}-unit`}
-									className="m-0 text-xs text-content-secondary"
-								>
-									USD per 1M tokens
-								</p>
-							)}
-						</div>
-					);
-				})}
-			</div>
-			{blankCount > 0 && !allBlank && (
-				<Alert severity="warning">
-					<AlertDescription>
-						Blank prices are billed at $0. Enter 0 to make that explicit, or
-						fill them in.
-					</AlertDescription>
-				</Alert>
-			)}
-			{Boolean(error) && <ErrorAlert error={error} />}
-			<div className="flex flex-wrap items-center gap-3">
-				{showEditActions && (
-					<>
-						<Button
-							type="submit"
-							disabled={isBusy || !form.isValid || allBlank}
-						>
-							{isSaving && <Spinner loading className="size-4" />}
-							Save price
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={isBusy}
-							onClick={() => {
-								form.resetForm();
-								// Cancel unmounts itself, so move focus back to the form.
-								firstInputRef.current?.focus();
-							}}
-						>
-							Cancel
-						</Button>
-					</>
+		<div className="flex min-w-0 flex-col gap-1.5">
+			<Label htmlFor={fieldId}>{label}</Label>
+			<InputGroup>
+				<InputGroupAddon align="inline-start">$</InputGroupAddon>
+				<InputGroupInput
+					ref={inputRef}
+					id={fieldId}
+					name={name}
+					inputMode="decimal"
+					value={value}
+					placeholder={placeholder}
+					onChange={onChange}
+					onBlur={onBlur}
+					disabled={disabled}
+					aria-invalid={Boolean(error)}
+					aria-describedby={hintId}
+				/>
+			</InputGroup>
+			<p
+				id={hintId}
+				className={cn(
+					"m-0 text-xs",
+					error ? "text-content-destructive" : "text-content-secondary",
 				)}
-				{/* Removing is part of editing the price, so it shows with Save and Cancel. */}
-				{orgPrice && (showEditActions || isRemoving) && (
+			>
+				{error || "USD per 1M tokens"}
+			</p>
+		</div>
+	);
+};
+
+type PriceFormActionsProps = {
+	showEditActions: boolean;
+	showRemove: boolean;
+	canSave: boolean;
+	isSaving: boolean;
+	isRemoving: boolean;
+	onCancel: () => void;
+	onRemove: () => void;
+};
+
+const PriceFormActions: React.FC<PriceFormActionsProps> = ({
+	showEditActions,
+	showRemove,
+	canSave,
+	isSaving,
+	isRemoving,
+	onCancel,
+	onRemove,
+}) => {
+	const isBusy = isSaving || isRemoving;
+	return (
+		<div className="flex flex-wrap items-center gap-3">
+			{showEditActions && (
+				<>
+					<Button type="submit" disabled={!canSave}>
+						{isSaving && <Spinner loading className="size-4" />}
+						Save price
+					</Button>
 					<Button
 						type="button"
 						variant="outline"
 						disabled={isBusy}
-						onClick={() => {
-							setRequestedPrice(null);
-							onRemove();
-						}}
+						onClick={onCancel}
 					>
-						{isRemoving && <Spinner loading className="size-4" />}
-						Remove organization price
+						Cancel
 					</Button>
-				)}
-			</div>
-		</form>
+				</>
+			)}
+			{showRemove && (
+				<Button
+					type="button"
+					variant="outline"
+					disabled={isBusy}
+					onClick={onRemove}
+				>
+					{isRemoving && <Spinner loading className="size-4" />}
+					Remove organization price
+				</Button>
+			)}
+		</div>
 	);
 };
