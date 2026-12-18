@@ -1,4 +1,5 @@
 import type * as TypesGen from "#/api/typesGenerated";
+import { CONTEXT_BOUNDARY_TOOLS } from "./chatHelpers";
 import {
 	getMessageFileAttachments,
 	getVisibleContent,
@@ -107,11 +108,6 @@ export type GroupWorkingBlocksOptions = {
 	 */
 	keptBlockKeys?: ReadonlySet<string>;
 };
-
-const CONTEXT_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
-	"chat_summarized",
-	"chat_cleared",
-]);
 
 /** Tools that need the user's attention or record a transcript boundary. */
 const UNCOLLAPSIBLE_TOOLS: ReadonlySet<string> = new Set([
