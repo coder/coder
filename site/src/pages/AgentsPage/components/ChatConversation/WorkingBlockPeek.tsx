@@ -200,7 +200,7 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 		// The box takes its height at once, which the timeline lays out; the
 		// clip inside eases to it, revealing a new row top-down.
 		<div
-			className="pointer-events-none overflow-hidden peer-hover/summary:[&_.text-content-secondary]:text-content-primary"
+			className="pointer-events-none overflow-hidden transition-none peer-hover/summary:[&_.text-content-secondary]:text-content-primary"
 			style={{ height }}
 		>
 			<div
