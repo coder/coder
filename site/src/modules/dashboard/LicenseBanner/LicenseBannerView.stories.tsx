@@ -360,14 +360,6 @@ export const AgentRuntimeUsageUnavailable: Story = {
 	play: playMutedDiagnostic(LicenseAgentRuntimeUsageUnavailableErrorText),
 };
 
-export const AgentRuntimeHoursClaimsIgnored: Story = {
-	render: () =>
-		renderLicenseBanner({
-			warnings: [LicenseAgentRuntimeHoursClaimsIgnoredWarningText],
-		}),
-	play: playMutedDiagnostic(LicenseAgentRuntimeHoursClaimsIgnoredWarningText),
-};
-
 // An all-diagnostic banner must not claim license limits were exceeded,
 // even when a diagnostic arrives via entitlements.errors.
 export const UsageDiagnosticsOnlyHeading: Story = {

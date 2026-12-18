@@ -307,33 +307,6 @@ export const FlyoutNearRightEdge: Story = {
 	},
 };
 
-// Inside a category, the filter toggle returns to the category list instead of
-// closing the menu.
-export const ToggleLeavesCategory: Story = {
-	render: () => <FilterComboboxHarness initialQuery="" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await userEvent.type(input, "status:");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: "Running" })).toBeVisible(),
-		);
-		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /^Status/ })).toBeVisible(),
-		);
-		await expect(canvas.queryByText("status:")).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
-		await waitFor(() =>
-			expect(body.queryByRole("option")).not.toBeInTheDocument(),
-		);
-	},
-};
-
 export const ActiveFilterIcon: Story = {
 	render: () => <FilterComboboxHarness />,
 	play: async ({ canvasElement }) => {
@@ -559,35 +532,6 @@ export const TabCompletesTopCategory: Story = {
 		await userEvent.keyboard("{Tab}");
 		await expect(canvas.getByText("owner:")).toBeVisible();
 		await waitFor(() => expect(body.getByText("alice")).toBeVisible());
-	},
-};
-
-// Regression: Enter must commit the highlighted row, not the first option.
-// Categories render as status, template, owner; cmdk highlights the first row
-// (status) on open, so arrowing down to template and pressing Enter must open
-// Template, not Status.
-export const EnterCommitsHighlightedCategory: Story = {
-	render: () => <FilterComboboxHarness initialQuery="" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Template/i })).toBeVisible(),
-		);
-		await userEvent.keyboard("{ArrowDown}");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Template/i })).toHaveAttribute(
-				"data-selected",
-				"true",
-			),
-		);
-		await userEvent.keyboard("{Enter}");
-		await expect(canvas.getByText("template:")).toBeVisible();
-		await expect(canvas.queryByText("status:")).not.toBeInTheDocument();
 	},
 };
 

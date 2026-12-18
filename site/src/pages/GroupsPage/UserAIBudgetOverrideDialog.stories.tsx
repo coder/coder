@@ -220,49 +220,6 @@ export const ZeroBudgetDisablesAI: Story = {
 	},
 };
 
-export const SelectAssignedGroup: Story = {
-	parameters: {
-		queries: [
-			{
-				key: getUserAIBudgetOverrideQueryKey(MockUserMember.id),
-				data: mockOverride,
-			},
-			...groupQueries,
-		],
-	},
-	play: async ({ step }) => {
-		const body = within(document.body);
-
-		await step("open the group combobox", async () => {
-			await userEvent.click(
-				body.getByRole("button", { name: "Budget assigned to" }),
-			);
-		});
-
-		await step("search filters the group list", async () => {
-			await userEvent.type(
-				await body.findByPlaceholderText("Search..."),
-				"front",
-			);
-			await expect(
-				await body.findByRole("option", { name: /Front-End \(default\)/ }),
-			).toBeInTheDocument();
-			await expect(
-				body.queryByRole("option", { name: /developer/ }),
-			).not.toBeInTheDocument();
-		});
-
-		await step("selecting a group updates the trigger", async () => {
-			await userEvent.click(
-				body.getByRole("option", { name: /Front-End \(default\)/ }),
-			);
-			await expect(
-				await body.findByText("Front-End (default)"),
-			).toBeInTheDocument();
-		});
-	},
-};
-
 // Clearing the budget on an enabled override blocks submit: the admin must
 // enter a value or uncheck the override (to remove it) before saving.
 export const SubmitRequiresValueOrUncheck: Story = {

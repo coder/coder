@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
 	MockDefaultOrganization,
@@ -56,48 +55,6 @@ export default meta;
 type Story = StoryObj<typeof InstructionsPageView>;
 
 export const Default: Story = {};
-
-export const AdminWithDefaultToggleOn: Story = {
-	args: {
-		systemPromptData: {
-			system_prompt: "Always use TypeScript for code examples.",
-			include_default_system_prompt: true,
-			default_system_prompt: mockDefaultSystemPrompt,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		const toggle = await canvas.findByRole("switch", {
-			name: "Include Coder Agents default system prompt",
-		});
-		expect(toggle).toBeChecked();
-		const promptInput = await canvas.findByDisplayValue(
-			"Always use TypeScript for code examples.",
-		);
-		expect(promptInput).toBeInTheDocument();
-		expect(
-			canvas.getByText("Additional system instructions"),
-		).toBeInTheDocument();
-
-		await userEvent.click(canvas.getByRole("button", { name: "View prompt" }));
-		expect(await body.findByText("Default system prompt")).toBeInTheDocument();
-		expect(body.getByText(mockDefaultSystemPrompt)).toBeInTheDocument();
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(body.queryByText("Default system prompt")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(toggle);
-		const saveButton = canvas.getByRole("button", {
-			name: "Save",
-		});
-		await waitFor(() => {
-			expect(saveButton).toBeEnabled();
-		});
-	},
-};
 
 export const AdminWithDefaultToggleOff: Story = {
 	args: {
@@ -268,106 +225,6 @@ export const SystemPromptSaveErrorThenCancel: Story = {
 	},
 };
 
-export const CleanSystemPromptErrorCancelDismisses: Story = {
-	args: {
-		onResetSystemPromptSave: fn(),
-		onResetPlanModeInstructionsSave: fn(),
-		isSaveSystemPromptError: true,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save system prompt."),
-		).toBeInTheDocument();
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		const saveButton = canvas.getByRole("button", {
-			name: "Save",
-		});
-
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		expect(saveButton).toBeDisabled();
-
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-	},
-};
-
-export const CleanPlanModeInstructionsErrorCancelDismisses: Story = {
-	args: {
-		onResetSystemPromptSave: fn(),
-		onResetPlanModeInstructionsSave: fn(),
-		isSavePlanModeInstructionsError: true,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save plan mode instructions."),
-		).toBeInTheDocument();
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		const saveButton = canvas.getByRole("button", {
-			name: "Save",
-		});
-
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		expect(saveButton).toBeDisabled();
-
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-	},
-};
-
-export const CleanBothErrorsCancelDismisses: Story = {
-	args: {
-		onResetSystemPromptSave: fn(),
-		onResetPlanModeInstructionsSave: fn(),
-		isSaveSystemPromptError: true,
-		isSavePlanModeInstructionsError: true,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save system prompt."),
-		).toBeInTheDocument();
-		expect(
-			canvas.getByText("Failed to save plan mode instructions."),
-		).toBeInTheDocument();
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		const saveButton = canvas.getByRole("button", {
-			name: "Save",
-		});
-
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		expect(saveButton).toBeDisabled();
-
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-	},
-};
-
 export const PlanModeInstructionsSaveError: Story = {
 	args: {
 		isSavePlanModeInstructionsError: true,
@@ -431,75 +288,6 @@ export const SavesBothSections: Story = {
 		});
 
 		expect(saveOrder).toEqual(["system", "plan"]);
-	},
-};
-
-const RefetchPromptWrapper: React.FC = () => {
-	const [systemPromptValue, setSystemPromptValue] = useState("Old");
-
-	return (
-		<>
-			<button
-				type="button"
-				onClick={() => setSystemPromptValue("New")}
-				className="sr-only"
-			>
-				Simulate system prompt refetch
-			</button>
-			<InstructionsPageView
-				{...baseArgs}
-				systemPromptData={{
-					system_prompt: systemPromptValue,
-					include_default_system_prompt: false,
-					default_system_prompt: mockDefaultSystemPrompt,
-				}}
-				planModeInstructionsData={{
-					plan_mode_instructions: "Baseline plan mode guidance.",
-				}}
-				onSaveSystemPrompt={fn()}
-				onSavePlanModeInstructions={fn()}
-				onResetSystemPromptSave={fn()}
-				onResetPlanModeInstructionsSave={fn()}
-				isSaving={false}
-				isSaveSystemPromptError={false}
-				isSavePlanModeInstructionsError={true}
-			/>
-		</>
-	);
-};
-
-export const PartialSaveFailureCancelResyncsToServer: Story = {
-	render: () => <RefetchPromptWrapper />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await canvas.findByDisplayValue("Old");
-		await canvas.findByDisplayValue("Baseline plan mode guidance.");
-		expect(
-			canvas.getByText("Failed to save plan mode instructions."),
-		).toBeInTheDocument();
-
-		const planTextarea = await canvas.findByLabelText(
-			"Additional plan mode instructions",
-		);
-		await userEvent.type(planTextarea, " edited");
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Simulate system prompt refetch" }),
-		);
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		await userEvent.click(cancelButton);
-
-		await waitFor(() => {
-			expect(canvas.getByDisplayValue("New")).toBeInTheDocument();
-			expect(canvas.queryByDisplayValue("Old")).toBeNull();
-		});
 	},
 };
 

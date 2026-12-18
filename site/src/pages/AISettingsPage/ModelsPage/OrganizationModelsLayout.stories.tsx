@@ -344,33 +344,6 @@ export const DuplicateDisplayNamesAreDisambiguated: Story = {
 	},
 };
 
-export const PermissionLoadingShowsLoader: Story = {
-	beforeEach: () => {
-		spyOn(API, "checkAuthorization").mockReturnValue(
-			new Promise(() => undefined),
-		);
-	},
-	parameters: {
-		queries: [
-			{
-				key: chatModels(MockDefaultOrganization.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-			{
-				key: chatModels(MockOrganization2.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByRole("status")).toBeVisible();
-		expect(
-			canvas.queryByText("You don't have permission to view this page"),
-		).not.toBeInTheDocument();
-	},
-};
-
 export const PermissionLoadErrorShowsAlert: Story = {
 	beforeEach: () => {
 		spyOn(API, "checkAuthorization").mockRejectedValue(

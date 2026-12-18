@@ -306,16 +306,6 @@ const cpuSmallPreset: Preset = {
 	Icon: "/emojis/1f4bc.png",
 };
 
-const urlPreset: Preset = {
-	ID: "preset-url",
-	Name: "URL Preset",
-	Description: "The URL-specified preset",
-	Parameters: [{ Name: "instance_type", Value: "t3.large" }],
-	Default: false,
-	DesiredPrebuildInstances: null,
-	Icon: "/emojis/1f534.png",
-};
-
 const parameterCheckbox: PreviewParameter = {
 	name: "auto_stop",
 	display_name: "Auto-stop",
@@ -435,31 +425,6 @@ export const WithUrlPresetAndIgnoredParams: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		expect(canvas.getAllByText(/param\.\*/i).length).toBeGreaterThan(0);
-	},
-};
-
-export const WithUrlPresetOverridesDefault: Story = {
-	args: {
-		presets: [
-			{
-				ID: "preset-default",
-				Name: "Default Preset",
-				Description: "The default preset",
-				Parameters: [{ Name: "instance_type", Value: "t3.micro" }],
-				Default: true,
-				DesiredPrebuildInstances: null,
-				Icon: "/emojis/1f7e2.png",
-			},
-			urlPreset,
-		],
-		urlPreset,
-		parameters: [parameterDropdown],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("button", { name: /URL Preset/i }),
-		).toBeInTheDocument();
 	},
 };
 

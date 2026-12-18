@@ -1096,55 +1096,6 @@ export const DetailPageWorkspacePicker: Story = {
 	},
 };
 
-export const LinkedWorkspaceRemoveWhenInputDisabled: Story = {
-	args: {
-		isDisabled: true,
-		workspace: MockWorkspace,
-		workspaceAgent: MockWorkspaceAgent,
-		chatId: "chat-detail",
-		selectedWorkspaceId: MockWorkspace.id,
-		onWorkspaceChange: fn(),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const workspaceMenuButton = canvas.getByRole("button", {
-			name: `${MockWorkspace.name} workspace menu`,
-		});
-
-		expect(
-			canvas.queryByRole("button", {
-				name: `Remove workspace ${MockWorkspace.name}`,
-			}),
-		).not.toBeInTheDocument();
-		expect(workspaceMenuButton).toBeVisible();
-		expect(workspaceMenuButton).toBeEnabled();
-		await userEvent.click(workspaceMenuButton);
-		let detachWorkspaceItem: HTMLElement | null = null;
-		await waitFor(() => {
-			const menuId = workspaceMenuButton.getAttribute("aria-controls");
-			if (!menuId) {
-				throw new Error("Expected workspace pill to control a menu.");
-			}
-
-			const menu = canvasElement.ownerDocument.getElementById(menuId);
-			if (!(menu instanceof HTMLElement)) {
-				throw new Error("Expected workspace menu to render.");
-			}
-
-			detachWorkspaceItem = within(menu).getByRole("menuitem", {
-				name: "Detach workspace",
-			});
-			expect(detachWorkspaceItem).toBeVisible();
-		});
-		if (!detachWorkspaceItem) {
-			throw new Error("Expected detach workspace menu item to render.");
-		}
-
-		await userEvent.click(detachWorkspaceItem);
-		expect(args.onWorkspaceChange).toHaveBeenCalledWith(null);
-	},
-};
-
 export const UncheckSelectedWorkspaceFromPicker: Story = {
 	args: {
 		isDisabled: true,

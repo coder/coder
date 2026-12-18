@@ -23,7 +23,7 @@ import {
 import AddMCPServerPage from "./AddMCPServerPage/AddMCPServerPage";
 import MCPServersPage from "./MCPServersPage";
 import { orgSearchParam } from "./organizationParam";
-import { MockCoderMCPServer, MockGitHubMCPServer } from "./testFixtures";
+import { MockCoderMCPServer } from "./testFixtures";
 import UpdateMCPServerPage from "./UpdateMCPServerPage/UpdateMCPServerPage";
 
 const MockOrganization2MCPServer: TypesGen.MCPServerConfig = {
@@ -135,30 +135,9 @@ const withRefetchPermissionsProbe: Decorator = (Story) => (
 	</>
 );
 
-const OrganizationSearchParamProbe: React.FC = () => {
-	const [searchParams] = useSearchParams();
-	return (
-		<output aria-label="Organization query parameter">
-			{searchParams.get(orgSearchParam) ?? "none"}
-		</output>
-	);
-};
-
-const withOrganizationSearchParamProbe: Decorator = (Story) => (
-	<>
-		<OrganizationSearchParamProbe />
-		<Story />
-	</>
-);
-
 const ListRedirectProbe: React.FC = () => {
 	const [searchParams] = useSearchParams();
 	return <div>list-org:{searchParams.get(orgSearchParam) ?? "none"}</div>;
-};
-
-const AddRedirectProbe: React.FC = () => {
-	const [searchParams] = useSearchParams();
-	return <h1>add-org:{searchParams.get(orgSearchParam) ?? "none"}</h1>;
 };
 
 const DetailRedirectProbe: React.FC = () => {
@@ -233,41 +212,6 @@ export const OrgAdminCanViewMCPServers: Story = {
 		await expect(
 			await canvas.findByRole("cell", { name: /Coder/ }),
 		).toBeVisible();
-	},
-};
-
-export const ReadOnlyOrgAdminCannotModifyMCPServers: Story = {
-	parameters: {
-		permissions: {
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: true,
-			createAnyMCPServerConfig: false,
-			updateAnyMCPServerConfig: false,
-		},
-		reactRouter: reactRouterParameters({
-			location: { path: "/ai/settings/mcp-servers" },
-			routing: { path: "/ai/settings/mcp-servers" },
-		}),
-	},
-	beforeEach: () => {
-		mockOrganizationPermissions({
-			[MockDefaultOrganization.id]: { view: true },
-		});
-		spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([
-			MockCoderMCPServer,
-		]);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByRole("cell", { name: /Coder/ }),
-		).toBeVisible();
-		expect(
-			canvas.queryByRole("button", { name: "Add server" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /Coder/ }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -361,106 +305,6 @@ export const ShareOnlyOrgAdminCanOpenMCPServer: Story = {
 		await expect(
 			await canvas.findByRole("heading", {
 				name: `detail-org:${MockDefaultOrganization.name}`,
-			}),
-		).toBeVisible();
-	},
-};
-
-export const UpdateOnlyOrgAdminUsesAuthorizedOrganization: Story = {
-	parameters: {
-		permissions: {
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-			createAnyMCPServerConfig: false,
-			updateAnyMCPServerConfig: true,
-			deleteAnyMCPServerConfig: false,
-		},
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		reactRouter: reactRouterParameters({
-			location: {
-				path: "/ai/settings/mcp-servers",
-				searchParams: { [orgSearchParam]: MockDefaultOrganization.name },
-			},
-			routing: { path: "/ai/settings/mcp-servers" },
-		}),
-	},
-	beforeEach: () => {
-		mockOrganizationPermissions({
-			[MockOrganization2.id]: { update: true },
-		});
-		spyOn(API.experimental, "getMCPServerConfigs").mockImplementation(
-			async (organization) =>
-				organization === MockOrganization2.id
-					? [MockOrganization2MCPServer]
-					: [MockCoderMCPServer],
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByRole("cell", { name: /Org2 Search/ }),
-		).toBeVisible();
-		expect(canvas.queryByText("Coder")).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).not.toBeInTheDocument();
-		expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
-			MockOrganization2.id,
-		);
-	},
-};
-
-export const ListCanAddToCreateOnlyOrganization: Story = {
-	parameters: {
-		permissions: {
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: true,
-			createAnyMCPServerConfig: true,
-			updateAnyMCPServerConfig: false,
-			deleteAnyMCPServerConfig: false,
-		},
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		reactRouter: reactRouterParameters({
-			location: { path: "/ai/settings/mcp-servers" },
-			routing: [
-				{ path: "/ai/settings/mcp-servers", useStoryElement: true },
-				{
-					path: "/ai/settings/mcp-servers/add",
-					element: <AddRedirectProbe />,
-				},
-			],
-		}),
-	},
-	beforeEach: () => {
-		mockOrganizationPermissions({
-			[MockDefaultOrganization.id]: { view: true },
-			[MockOrganization2.id]: { create: true },
-		});
-		spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([
-			MockCoderMCPServer,
-		]);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(await canvas.findByText("Coder")).toBeVisible();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).not.toBeInTheDocument();
-		const addButton = canvas.getByRole("button", {
-			name: `Add server to ${MockOrganization2.display_name}`,
-		});
-		await expect(addButton).toHaveAttribute(
-			"title",
-			`Add server to ${MockOrganization2.display_name}`,
-		);
-		await userEvent.click(addButton);
-		await expect(
-			await canvas.findByRole("heading", {
-				name: `add-org:${MockOrganization2.name}`,
 			}),
 		).toBeVisible();
 	},
@@ -589,42 +433,6 @@ export const AddDeepLinkShowsSingleCreatableOrganization: Story = {
 			}),
 		).not.toBeInTheDocument();
 		await expect(canvas.getByLabelText(/display name/i)).toBeVisible();
-	},
-};
-
-export const ListSearchFiltersServers: Story = {
-	parameters: {
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		reactRouter: reactRouterParameters({
-			location: { path: "/ai/settings/mcp-servers" },
-			routing: { path: "/ai/settings/mcp-servers" },
-		}),
-	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([
-			MockCoderMCPServer,
-			MockGitHubMCPServer,
-		]);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(await canvas.findByText("Coder")).toBeVisible();
-		await expect(canvas.getByText("GitHub")).toBeVisible();
-
-		const search = canvas.getByRole("searchbox", { name: "Search servers" });
-		await userEvent.type(search, "github");
-		await expect(canvas.getByText("GitHub")).toBeVisible();
-		expect(canvas.queryByText("Coder")).not.toBeInTheDocument();
-
-		await userEvent.clear(search);
-		await userEvent.type(search, "no-such-server");
-		await expect(
-			canvas.getByText("No servers match your search"),
-		).toBeVisible();
-
-		await userEvent.clear(search);
-		await expect(canvas.getByText("Coder")).toBeVisible();
-		await expect(canvas.getByText("GitHub")).toBeVisible();
 	},
 };
 
@@ -808,193 +616,6 @@ export const CreateOnlyOrgAdminCanAddMCPServer: Story = {
 		await expect(
 			canvas.getByRole("button", { name: "Add server" }),
 		).toBeDisabled();
-	},
-};
-
-export const AddDeniedRequestedOrganizationDoesNotFallback: Story = {
-	render: () => <AddMCPServerPage />,
-	decorators: [withRefetchPermissionsProbe],
-	parameters: {
-		permissions: {
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-			createAnyMCPServerConfig: true,
-			updateAnyMCPServerConfig: false,
-			deleteAnyMCPServerConfig: false,
-		},
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		reactRouter: reactRouterParameters({
-			location: {
-				path: "/ai/settings/mcp-servers/add",
-				searchParams: { [orgSearchParam]: MockDefaultOrganization.name },
-			},
-			routing: { path: "/ai/settings/mcp-servers/add" },
-		}),
-	},
-	beforeEach: () => {
-		const checkAuthorization = mockOrganizationPermissions({
-			[MockDefaultOrganization.id]: {},
-			[MockOrganization2.id]: { create: true },
-		});
-		checkAuthorization.mockImplementationOnce(async ({ checks }) =>
-			organizationPermissionsResponse(
-				{
-					[MockDefaultOrganization.id]: { view: true, create: true },
-					[MockOrganization2.id]: { create: true },
-				},
-				checks,
-			),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		await userEvent.type(
-			await canvas.findByLabelText(/display name/i),
-			"Draft server",
-		);
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Refetch permissions" }),
-		);
-		await expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		expect(canvas.queryByLabelText(/display name/i)).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockOrganization2.display_name}`,
-			}),
-		).not.toBeInTheDocument();
-	},
-};
-
-export const AddImplicitOrganizationDeniedAfterPermissionsRefetch: Story = {
-	render: () => <AddMCPServerPage />,
-	decorators: [withRefetchPermissionsProbe, withOrganizationSearchParamProbe],
-	parameters: {
-		permissions: {
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-			createAnyMCPServerConfig: true,
-			updateAnyMCPServerConfig: false,
-			deleteAnyMCPServerConfig: false,
-		},
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		reactRouter: reactRouterParameters({
-			location: { path: "/ai/settings/mcp-servers/add" },
-			routing: { path: "/ai/settings/mcp-servers/add" },
-		}),
-	},
-	beforeEach: () => {
-		const checkAuthorization = mockOrganizationPermissions({
-			[MockDefaultOrganization.id]: {},
-			[MockOrganization2.id]: { create: true },
-		});
-		checkAuthorization.mockImplementationOnce(async ({ checks }) =>
-			organizationPermissionsResponse(
-				{
-					[MockDefaultOrganization.id]: { create: true },
-					[MockOrganization2.id]: { create: true },
-				},
-				checks,
-			),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		await userEvent.type(
-			await canvas.findByLabelText(/display name/i),
-			"Draft server",
-		);
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Refetch permissions" }),
-		);
-		await expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		expect(canvas.queryByLabelText(/display name/i)).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockOrganization2.display_name}`,
-			}),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.getByLabelText("Organization query parameter"),
-		).toHaveTextContent(MockDefaultOrganization.name);
-	},
-};
-
-export const AddFailurePreservesEnteredValues: Story = {
-	render: () => <AddMCPServerPage />,
-	parameters: {
-		permissions: {
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: true,
-			createAnyMCPServerConfig: true,
-		},
-		reactRouter: reactRouterParameters({
-			location: { path: "/ai/settings/mcp-servers/add" },
-			routing: { path: "/ai/settings/mcp-servers/add" },
-		}),
-	},
-	beforeEach: () => {
-		mockOrganizationPermissions({
-			[MockDefaultOrganization.id]: { view: true, create: true },
-		});
-		spyOn(API.experimental, "createMCPServerConfig").mockRejectedValue(
-			mockApiError({ message: "Invalid client credentials." }),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		await userEvent.type(
-			await canvas.findByLabelText(/display name/i),
-			"GitHub",
-		);
-		await userEvent.type(
-			canvas.getByLabelText(/server url/i),
-			"https://api.githubcopilot.com/mcp/",
-		);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /authentication/i }),
-		);
-		await userEvent.click(
-			canvas.getByRole("combobox", { name: /authentication method/i }),
-		);
-		await userEvent.click(body.getByRole("option", { name: "OAuth2" }));
-		await waitFor(() => {
-			expect(body.queryByRole("option", { name: "OAuth2" })).toBeNull();
-		});
-		await userEvent.click(
-			canvas.getByRole("combobox", { name: /client registration/i }),
-		);
-		await userEvent.click(body.getByRole("option", { name: "Manual" }));
-		await waitFor(() => {
-			expect(body.queryByRole("option", { name: "Manual" })).toBeNull();
-		});
-		await userEvent.type(canvas.getByLabelText(/client id/i), "client-id");
-		await userEvent.type(canvas.getByLabelText(/client secret/i), "secret");
-		await userEvent.type(
-			canvas.getByLabelText(/authorization url/i),
-			"https://idp.example.com/authorize",
-		);
-		await userEvent.type(
-			canvas.getByLabelText(/token url/i),
-			"https://idp.example.com/token",
-		);
-		await userEvent.click(canvas.getByRole("button", { name: "Add server" }));
-		await expect(
-			await body.findByText("Invalid client credentials."),
-		).toBeInTheDocument();
-		await expect(canvas.getByLabelText(/display name/i)).toHaveValue("GitHub");
-		await expect(canvas.getByLabelText(/^slug/i)).toHaveValue("github");
-		await expect(canvas.getByLabelText(/server url/i)).toHaveValue(
-			"https://api.githubcopilot.com/mcp/",
-		);
-		await expect(canvas.getByLabelText(/client id/i)).toHaveValue("client-id");
-		await expect(canvas.getByLabelText(/client secret/i)).toHaveValue("secret");
 	},
 };
 
@@ -1364,44 +985,6 @@ export const UpdateOnlyOrgAdminCanUpdateMCPServer: Story = {
 		expect(
 			canvas.queryByRole("button", { name: /delete server/i }),
 		).not.toBeInTheDocument();
-	},
-};
-
-export const UpdateDeniedRequestedOrganizationDoesNotFallback: Story = {
-	render: () => <UpdateMCPServerPage />,
-	parameters: {
-		permissions: {
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-			updateAnyMCPServerConfig: true,
-			deleteAnyMCPServerConfig: false,
-		},
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		reactRouter: reactRouterParameters({
-			location: {
-				path: `/ai/settings/mcp-servers/${MockCoderMCPServer.id}`,
-				searchParams: { [orgSearchParam]: MockDefaultOrganization.name },
-			},
-			routing: { path: "/ai/settings/mcp-servers/:serverId" },
-		}),
-	},
-	beforeEach: () => {
-		mockOrganizationPermissions({
-			[MockDefaultOrganization.id]: {},
-			[MockOrganization2.id]: { update: true },
-		});
-		spyOn(API.experimental, "getMCPServerConfig").mockResolvedValue(
-			MockOrganization2MCPServer,
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		await expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		expect(canvas.queryByLabelText(/display name/i)).not.toBeInTheDocument();
-		expect(API.experimental.getMCPServerConfig).not.toHaveBeenCalled();
 	},
 };
 

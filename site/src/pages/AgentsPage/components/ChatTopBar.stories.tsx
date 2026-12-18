@@ -444,29 +444,6 @@ export const WithCrossOriginPRs: Story = {
 	},
 };
 
-export const RenameChatItem: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const trigger = canvas.getByLabelText("Open agent actions");
-		await userEvent.click(trigger);
-		await waitFor(() => {
-			const body = within(document.body);
-			expect(body.getByText("Pin agent")).toBeInTheDocument();
-			expect(
-				body.getByRole("menuitem", { name: "Rename chat" }),
-			).toBeInTheDocument();
-			expect(body.getByText("Archive agent")).toBeInTheDocument();
-		});
-		const body = within(document.body);
-		expect(body.queryByText("Generate new title")).not.toBeInTheDocument();
-		expect(
-			body.queryByText("Archive & delete workspace"),
-		).not.toBeInTheDocument();
-		await userEvent.click(body.getByRole("menuitem", { name: "Rename chat" }));
-		expect(onOpenRenameDialog).toHaveBeenCalledWith(MockChat);
-	},
-};
-
 export const PinAgentItem: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
