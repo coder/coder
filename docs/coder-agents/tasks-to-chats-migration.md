@@ -692,9 +692,11 @@ The Chats API returns a `Chat` object with conversation-centric fields:
 
 ## CLI changes
 
-The Tasks CLI (`coder task`) was removed, and Coder does not ship an interactive Coder Agents terminal user interface (TUI).
+The Tasks CLI (`coder task`) was removed, and Coder does not ship an interactive Coder Agents terminal user interface (TUI). <!-- docsclicheck: ignore -->
 Use the web UI for interactive chat and direct API calls for automation.
 The table below maps the removed commands to their Chats API equivalents.
+
+<!-- docsclicheck: off -->
 
 | Removed Tasks CLI   | Chats equivalent                       |
 |---------------------|----------------------------------------|
@@ -703,3 +705,5 @@ The table below maps the removed commands to their Chats API equivalents.
 | `coder task logs`   | `GET /chats/{chat}/stream` (WebSocket) |
 | `coder task pause`  | `POST /chats/{chat}/interrupt`         |
 | `coder task resume` | Send a follow-up message to the chat   |
+
+<!-- docsclicheck: on -->

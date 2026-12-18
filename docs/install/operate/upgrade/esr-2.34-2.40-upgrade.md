@@ -99,7 +99,7 @@ In 2.40, you manage providers in the Coder dashboard and the API only. Providers
 
 **Affects:** deployments that use Coder Tasks, and deployments that set `--hide-ai-tasks`, `CODER_HIDE_AI_TASKS`, or the `hideAITasks` YAML key. **Act:** before you upgrade. **Changed in:** 2.38.
 
-The Tasks pages, the `coder task` commands, the `/api/v2/tasks` API, and the task tools in the Coder MCP server are removed, and no option turns them back on. The migrations drop the task tables, delete task notifications, and delete API tokens whose only scopes are task scopes. Workspaces that backed tasks remain as ordinary workspaces.
+The Tasks pages, the `coder task` commands, the `/api/v2/tasks` API, and the task tools in the Coder MCP server are removed, and no option turns them back on. The migrations drop the task tables, delete task notifications, and delete API tokens whose only scopes are task scopes. Workspaces that backed tasks remain as ordinary workspaces. <!-- docsclicheck: ignore -->
 
 - **Check:** Run these queries. The first counts tasks. The second lists the API tokens that the migrations delete. The `api_keys` table stores API tokens.
 
@@ -248,7 +248,7 @@ These changes need action only if you depend on the behavior described.
 
 - API responses and `coder list -o json` return `***REDACTED***` for the values of workspace agent environment variables (2.40).
 - JSON request bodies larger than 4&nbsp;MiB are rejected with `413` (2.37).
-- `GET /api/v2/aibridge/interceptions` and the `coder aibridge` commands are removed. Use the AI Gateway sessions endpoints (2.35).
+- `GET /api/v2/aibridge/interceptions` and the `coder aibridge` commands are removed. Use the AI Gateway sessions endpoints (2.35). <!-- docsclicheck: ignore -->
 - `GET /api/v2/insights/templates` reports app usage per app, and `type` is replaced by `method` (2.39).
 - `coder update --use-parameter-defaults` asks for a value when a workspace's saved option does not exist in the template (2.40).
 - CLI credentials in the operating system keyring are stored per origin. Users who logged in with an `http://` URL or an explicit `:443` port log in again (2.39).
