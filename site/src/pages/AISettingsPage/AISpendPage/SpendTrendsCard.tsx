@@ -1,7 +1,16 @@
 import { useId } from "react";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import {
+	Bar,
+	BarChart,
+	CartesianGrid,
+	Rectangle,
+	type RectangleProps,
+	XAxis,
+	YAxis,
+} from "recharts";
 import type { OrganizationAISpendOverviewInterval } from "#/api/typesGenerated";
 import {
+	ChartActivePoint,
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
@@ -31,6 +40,24 @@ const edgeAndMiddleTicks = (data: readonly { day: string }[]): string[] => {
 	return data
 		.filter((_, i) => i === 0 || i === middle || i === data.length - 1)
 		.map((d) => d.day);
+};
+
+// recharts types `activeBar` props as unknown. It passes the bar's geometry,
+// its data point, and the bounds of its full-height column.
+const renderActiveBar = (props: unknown) => {
+	const { payload, background, ...rectangle } = props as RectangleProps & {
+		payload: { day: string; spendMicros: number };
+		background: React.SVGProps<SVGRectElement>;
+	};
+	return (
+		<ChartActivePoint
+			label={`${formatSpendDayLong(payload.day)}, ${formatCostMicros(payload.spendMicros)}`}
+		>
+			{/* Sizes the focus outline to the column, so zero-spend days show it too. */}
+			<rect {...background} fill="none" />
+			<Rectangle {...rectangle} />
+		</ChartActivePoint>
+	);
 };
 
 type SpendTrendsCardProps = {
@@ -117,6 +144,7 @@ export const SpendTrendsCard: React.FC<SpendTrendsCardProps> = ({
 							fill="var(--color-spendMicros)"
 							radius={2}
 							maxBarSize={8}
+							activeBar={renderActiveBar}
 						/>
 					</BarChart>
 				</ChartContainer>

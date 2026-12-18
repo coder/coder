@@ -10,7 +10,9 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import * as RechartsPrimitive from "recharts";
@@ -31,7 +33,10 @@ export type ChartConfig = {
 
 type ChartContextProps = {
 	config: ChartConfig;
-	setAnnouncement: (announcement: string) => void;
+	// The mounted active point. It takes focus if a focused one is removed.
+	activePoint: React.RefObject<SVGGElement | null>;
+	// Whether focus reached the chart's svg from inside the chart.
+	chartFocusedFromInside: React.RefObject<boolean>;
 };
 
 const ChartContext = createContext<ChartContextProps | null>(null);
@@ -46,7 +51,10 @@ function useChart() {
 	return context;
 }
 
-type ChartContainerProps = Omit<React.ComponentProps<"div">, "children"> &
+type ChartContainerProps = Omit<
+	React.ComponentProps<"div">,
+	"children" | "onFocus" | "onKeyDown"
+> &
 	Pick<
 		React.ComponentProps<typeof RechartsPrimitive.ResponsiveContainer>,
 		"children"
@@ -63,14 +71,32 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
 }) => {
 	const uniqueId = useId();
 	const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`;
-	const [announcement, setAnnouncement] = useState("");
-	// Keeps announcement updates from re-rendering every useChart consumer.
-	const contextValue = useMemo(() => ({ config, setAnnouncement }), [config]);
+	const activePoint = useRef<SVGGElement>(null);
+	const chartFocusedFromInside = useRef(false);
+	const contextValue = useMemo(
+		() => ({ config, activePoint, chartFocusedFromInside }),
+		[config],
+	);
 
 	return (
 		<ChartContext.Provider value={contextValue}>
 			<div
 				data-chart={chartId}
+				// Shift+Tab from a point lands on the svg. Keep focus there, not on the
+				// point recharts then shows, until the next key press. Focus from
+				// outside goes to the point already shown, which does not remount.
+				onFocus={(event) => {
+					const from = event.relatedTarget;
+					const fromInside =
+						from instanceof Node && event.currentTarget.contains(from);
+					chartFocusedFromInside.current = fromInside;
+					if (!fromInside) {
+						focusFromChart(activePoint.current);
+					}
+				}}
+				onKeyDown={() => {
+					chartFocusedFromInside.current = false;
+				}}
 				className={cn(
 					"flex aspect-video justify-center text-xs",
 					"[&_.recharts-cartesian-axis-tick_text]:fill-content-secondary",
@@ -95,19 +121,6 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
 				<RechartsPrimitive.ResponsiveContainer>
 					{children}
 				</RechartsPrimitive.ResponsiveContainer>
-				{/*
-					The tooltip is hidden while inactive, so it can't be a live region.
-					This element stays mounted and mirrors the active tooltip's text so
-					screen readers announce each point as users move through the chart.
-				*/}
-				<div
-					role="status"
-					className="sr-only"
-					aria-live="polite"
-					aria-atomic="true"
-				>
-					{announcement}
-				</div>
 			</div>
 		</ChartContext.Provider>
 	);
@@ -166,6 +179,93 @@ export function getDailyChartDescription(
 		});
 	return `${summary} from ${format(dates[0])} to ${format(dates[dates.length - 1])}. ${hint}`;
 }
+
+type ChartActivePointProps = {
+	/** Accessible name of the point. Match the tooltip text. */
+	label: string;
+	/** The SVG shape recharts would render for the active point. */
+	children: React.ReactNode;
+};
+
+/**
+ * Wraps an `activeDot` or `activeBar` shape in a focusable `img` named
+ * `label`. recharts' `accessibilityLayer` leaves focus on the chart's `<svg>`,
+ * so this moves focus to the point when the chart or the previous point had
+ * it, and screen readers announce each point as the arrow keys move.
+ */
+export const ChartActivePoint: React.FC<ChartActivePointProps> = ({
+	label,
+	children,
+}) => (
+	// A new element per point, so focus moves and screen readers announce it.
+	<FocusablePoint key={label} label={label}>
+		{children}
+	</FocusablePoint>
+);
+
+// Moves focus onto the active point when its chart's svg has it.
+const focusFromChart = (point: SVGGElement | null) => {
+	if (point && document.activeElement === point.ownerSVGElement) {
+		point.focus({ preventScroll: true });
+	}
+};
+
+const FocusablePoint: React.FC<ChartActivePointProps> = ({
+	label,
+	children,
+}) => {
+	const { activePoint, chartFocusedFromInside } = useChart();
+	const ref = useRef<SVGGElement>(null);
+
+	// Layout cleanup runs before React removes the node, so focus is still on
+	// it here when the point goes away.
+	useLayoutEffect(() => {
+		const point = ref.current;
+		const chart = point?.ownerSVGElement;
+		activePoint.current = point;
+		return () => {
+			if (activePoint.current === point) {
+				activePoint.current = null;
+			}
+			if (!point || document.activeElement !== point) {
+				return;
+			}
+			const fromKeyboard = point.matches(":focus-visible");
+			// Removing the node drops focus on the page. Once the commit is
+			// done, hand it to the point that replaced this one. Only keyboard
+			// focus goes back to the chart the pointer left: focusing the svg
+			// shows recharts' tooltip again.
+			queueMicrotask(() => {
+				const target = activePoint.current ?? (fromKeyboard ? chart : null);
+				if (document.activeElement === document.body && target?.isConnected) {
+					target.focus({ preventScroll: true });
+				}
+			});
+		};
+	}, [activePoint]);
+
+	// Tabbing into the chart focuses its svg, then recharts shows this point.
+	useEffect(() => {
+		if (!chartFocusedFromInside.current) {
+			focusFromChart(ref.current);
+		}
+	}, [chartFocusedFromInside]);
+
+	return (
+		<g
+			ref={ref}
+			role="img"
+			aria-label={label}
+			tabIndex={-1}
+			// recharts' chart onFocus moves the highlight back to its keyboard
+			// index, which would undo pointer hover whenever a point takes focus.
+			onFocus={(event) => event.stopPropagation()}
+			className="outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-content-link"
+		>
+			{children}
+		</g>
+	);
+};
 
 type RechartsTooltipProps = React.ComponentProps<
 	typeof RechartsPrimitive.Tooltip
@@ -275,7 +375,7 @@ export const ChartTooltipContent: React.FC<ChartTooltipContentProps> = ({
 	labelFormatter,
 	labelClassName,
 }) => {
-	const { config, setAnnouncement } = useChart();
+	const { config } = useChart();
 	const isActive = Boolean(active && payload?.length);
 
 	// The label's inner content, or null when no label row is rendered.
@@ -312,38 +412,6 @@ export const ChartTooltipContent: React.FC<ChartTooltipContentProps> = ({
 					: null,
 		};
 	});
-
-	// Built from the same values the tooltip renders, so screen readers hear
-	// what sighted users see. Non-text nodes (icons, custom elements) are skipped.
-	const announcement = isActive
-		? [
-				labelContent?.node,
-				...items.flatMap(({ item, itemConfig, formatted }) =>
-					formatted
-						? [formatted.node]
-						: [
-								itemConfig?.label || item.name,
-								// Matches the rendered row, which hides falsy values.
-								item.value ? item.value.toLocaleString() : undefined,
-							],
-				),
-			]
-				.filter(
-					(part): part is string | number =>
-						(typeof part === "string" && part !== "") ||
-						typeof part === "number",
-				)
-				.join(" ")
-		: "";
-
-	// The live region lives in ChartContainer, so the text is pushed up after
-	// render. Updating another component's state during render isn't allowed.
-	useEffect(() => {
-		setAnnouncement(announcement);
-	}, [announcement, setAnnouncement]);
-
-	// Clear the announcement when the tooltip is removed from the chart.
-	useEffect(() => () => setAnnouncement(""), [setAnnouncement]);
 
 	if (!isActive || !payload) {
 		return null;
