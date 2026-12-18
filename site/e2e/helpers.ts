@@ -938,7 +938,7 @@ export const createServer = async (port: number): Promise<MockServer> => {
 	const app = express();
 	// We need to specify the local IP address as the web server
 	// tends to fail with IPv6 related error:
-	// listen EADDRINUSE: address already in use :::50516
+	// listen EADDRINUSE: address already in use :::<port>
 	const server = await new Promise<Server>((resolve) => {
 		const s = app.listen(port, "0.0.0.0", () => resolve(s));
 	});

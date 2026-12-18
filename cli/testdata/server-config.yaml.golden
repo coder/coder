@@ -554,6 +554,12 @@ pgConnMaxOpen: 10
 # idle connections.
 # (default: auto, type: string)
 pgConnMaxIdle: auto
+# Commit workspace quota at SERIALIZABLE isolation instead of READ COMMITTED, as
+# releases before the workspace quota fence did. Quota commits then retry
+# serialization failures instead of waiting for the quota lock in the database.
+# Replicas with and without this option can run together.
+# (default: false, type: bool)
+workspaceQuotaSerializableCommits: false
 # A URL to an external Terms of Service that must be accepted by users when
 # logging in.
 # (default: <unset>, type: string)

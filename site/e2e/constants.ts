@@ -68,9 +68,11 @@ export const gitAuth = {
 	webProvider: "web",
 	// These ports need to be hardcoded so that they can be
 	// used in `playwright.config.ts` to set the environment
-	// variables for the server.
-	devicePort: 50515,
-	webPort: 50516,
+	// variables for the server. Keep them below Linux's ephemeral
+	// range (32768-60999): an outbound connection assigned one of
+	// them prevents the mock server from binding.
+	devicePort: 29515,
+	webPort: 29516,
 
 	authPath: "/auth",
 	tokenPath: "/token",

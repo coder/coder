@@ -17,14 +17,15 @@ const DialogPortal = DialogPrimitive.Portal;
 export const DialogClose = DialogPrimitive.Close;
 
 const DialogOverlay: React.FC<
-	React.ComponentProps<typeof DialogPrimitive.Overlay>
-> = ({ className, ...props }) => {
+	React.ComponentProps<typeof DialogPrimitive.Overlay> & { animate: boolean }
+> = ({ animate, className, ...props }) => {
 	return (
 		<DialogPrimitive.Overlay
 			className={cn(
 				"fixed inset-0 z-50 bg-overlay ease-out-strong",
-				"data-[state=open]:animate-in data-[state=closed]:animate-out",
-				"data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+				animate &&
+					"data-[state=open]:animate-in data-[state=closed]:animate-out",
+				animate && "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
 				className,
 			)}
 			{...props}
@@ -51,17 +52,18 @@ const dialogVariants = cva(
 );
 
 type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
-	VariantProps<typeof dialogVariants>;
+	VariantProps<typeof dialogVariants> & { animateOverlay?: boolean };
 
 export const DialogContent: React.FC<DialogContentProps> = ({
 	className,
 	variant,
+	animateOverlay = true,
 	children,
 	...props
 }) => {
 	return (
 		<DialogPortal>
-			<DialogOverlay />
+			<DialogOverlay animate={animateOverlay} />
 			<DialogPrimitive.Content
 				className={cn(dialogVariants({ variant }), className)}
 				{...props}

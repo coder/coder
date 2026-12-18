@@ -5041,7 +5041,7 @@
 		},
 		"/api/v2/chats/{chat}/diff": {
 			"get": {
-				"description": "Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.\nThe `diff` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.\nSet `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.",
+				"description": "Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.\nThe `diff` field is empty when the chat tracks no repository or no git provider matches the remote.\nWhen the chat owner has no usable token for the provider, `diff` is empty and `external_auth_required` is set.\nSet `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.",
 				"produces": ["application/json"],
 				"tags": ["Chats"],
 				"summary": "Get chat diff contents",
@@ -14562,7 +14562,7 @@
 		},
 		"/api/v2/users/{user}/preferences": {
 			"get": {
-				"description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, and the order of the chat overview sections.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
+				"description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
 				"produces": ["application/json"],
 				"tags": ["Users"],
 				"summary": "Get user preference settings",
@@ -14606,7 +14606,7 @@
 						"required": true
 					},
 					{
-						"description": "New preference settings. `thinking_display_mode` accepts `auto`, `preview`, `always_expanded`, or `always_collapsed`. `shell_tool_display_mode` and `code_diff_display_mode` accept `auto`, `always_expanded`, or `always_collapsed`. `agent_chat_send_shortcut` accepts `enter` or `modifier_enter`. `chat_overview_section_order` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order.",
+						"description": "New preference settings. `thinking_display_mode` accepts `auto`, `preview`, `always_expanded`, or `always_collapsed`. `shell_tool_display_mode` and `code_diff_display_mode` accept `auto`, `always_expanded`, or `always_collapsed`. `agent_chat_send_shortcut` accepts `enter` or `modifier_enter`. `chat_overview_section_order` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order. `favorite_model_ids` accepts up to 100 unique, non-empty model IDs of at most 64 bytes each, and an empty list clears the favorites.",
 						"name": "request",
 						"in": "body",
 						"required": true,
@@ -15290,7 +15290,7 @@
 				]
 			},
 			"put": {
-				"description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.",
+				"description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.\nWhile apply_to_existing_workspaces is true, each save also copies the schedule onto the user's existing workspaces, except those in excluded_workspace_ids. Only the user can set it, and it returns `403` for anyone else.",
 				"consumes": ["application/json"],
 				"produces": ["application/json"],
 				"tags": ["Users"],
@@ -21490,6 +21490,11 @@
 		"codersdk.ChatAttachment": {
 			"type": "object",
 			"properties": {
+				"created_by": {
+					"description": "The user who posted the message. Absent when the message has no\nauthor, such as one the agent wrote.",
+					"type": "string",
+					"format": "uuid"
+				},
 				"file": {
 					"$ref": "#/definitions/codersdk.ChatAttachmentFile"
 				},
@@ -22023,6 +22028,14 @@
 				"diff": {
 					"type": "string"
 				},
+				"external_auth_required": {
+					"description": "ExternalAuthRequired is set when the diff cannot be fetched because\nthe chat owner has no usable token for the git provider, either\nbecause the account was never linked or because the provider\nrejected the stored token. The owner must authenticate.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.ChatDiffExternalAuth"
+						}
+					]
+				},
 				"provider": {
 					"type": "string"
 				},
@@ -22030,6 +22043,23 @@
 					"type": "string"
 				},
 				"remote_origin": {
+					"type": "string"
+				}
+			}
+		},
+		"codersdk.ChatDiffExternalAuth": {
+			"type": "object",
+			"properties": {
+				"authenticate_url": {
+					"type": "string"
+				},
+				"display_icon": {
+					"type": "string"
+				},
+				"display_name": {
+					"type": "string"
+				},
+				"provider_id": {
 					"type": "string"
 				}
 			}
@@ -22848,6 +22878,13 @@
 			"properties": {
 				"reasoning": {
 					"type": "boolean"
+				},
+				"reasoning_efforts": {
+					"description": "Lists the reasoning effort levels the model accepts. When the list is\nempty, Coder detects them from the model identifier.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
 				}
 			}
 		},
@@ -26016,6 +26053,9 @@
 				},
 				"workspace_prebuilds": {
 					"$ref": "#/definitions/codersdk.PrebuildsConfig"
+				},
+				"workspace_quota_serializable_commits": {
+					"type": "boolean"
 				},
 				"write_config": {
 					"type": "boolean"
@@ -33438,10 +33478,23 @@
 		"codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
 			"type": "object",
 			"properties": {
+				"apply_to_existing_workspaces": {
+					"description": "ApplyToExistingWorkspaces, while true, makes each save of the default\nalso copy it onto the user's existing workspaces, except those in\nExcludedWorkspaceIDs. A workspace's own schedule can still change between\nsaves.",
+					"type": "boolean"
+				},
 				"autostart_schedule": {
+					"description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
 					"type": "string"
 				},
+				"excluded_workspace_ids": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
 				"ttl_ms": {
+					"description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
 					"type": "integer"
 				}
 			}
@@ -33504,6 +33557,13 @@
 				},
 				"collapse_assistant_steps": {
 					"type": "boolean"
+				},
+				"favorite_model_ids": {
+					"description": "Replaces the stored favorite model IDs when set. Omitting it leaves\nthe favorites unchanged, and an empty list clears them.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
 				},
 				"shell_tool_display_mode": {
 					"$ref": "#/definitions/codersdk.AgentDisplayMode"
@@ -34069,9 +34129,20 @@
 		"codersdk.UserDefaultWorkspaceSchedule": {
 			"type": "object",
 			"properties": {
+				"apply_to_existing_workspaces": {
+					"description": "ApplyToExistingWorkspaces, while true, makes each save of the default\nalso copy it onto the user's existing workspaces, except those in\nExcludedWorkspaceIDs. A workspace's own schedule can still change between\nsaves.",
+					"type": "boolean"
+				},
 				"autostart_schedule": {
 					"description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
 					"type": "string"
+				},
+				"excluded_workspace_ids": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"format": "uuid"
+					}
 				},
 				"ttl_ms": {
 					"description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
@@ -34221,6 +34292,13 @@
 				},
 				"collapse_assistant_steps": {
 					"type": "boolean"
+				},
+				"favorite_model_ids": {
+					"description": "The IDs of the chat models the user marked as favorites, in the order\nthey were saved. Empty, never null, when the user has no favorites.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
 				},
 				"shell_tool_display_mode": {
 					"$ref": "#/definitions/codersdk.AgentDisplayMode"
@@ -34505,6 +34583,10 @@
 				"template_id": {
 					"type": "string",
 					"format": "uuid"
+				},
+				"template_loaded": {
+					"description": "Whether the fields that need the workspace's template are populated.\nIt is false when the requester can't read the template, the template\nis deleted, or `include_related` leaves out `template`. Most of those\nfields then hold zero values, `ttl_ms` is omitted, and `outdated` is\nfalse because it can't be determined. `template_name`,\n`template_display_name`, and `template_icon` are always populated.",
+					"type": "boolean"
 				},
 				"template_name": {
 					"type": "string"

@@ -1723,6 +1723,28 @@ class ApiMethods {
 		return response.data;
 	};
 
+	getUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.get<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+			);
+		return response.data;
+	};
+
+	updateUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+		data: TypesGen.UpdateUserDefaultWorkspaceScheduleRequest,
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.put<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+				data,
+			);
+		return response.data;
+	};
+
 	getUserAIBudgetOverride = async (
 		userId: TypesGen.User["id"],
 	): Promise<TypesGen.UserAIBudgetOverride> => {
@@ -4619,9 +4641,10 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 				tokenMetadataElement.getAttribute("content") ?? "";
 		}
 	} else {
-		// Do not write error logs if we are in a FE unit test or if there is no document (e.g., Electron)
+		// Storybook and unit tests run without a coderd-rendered document.
 		if (
 			typeof document !== "undefined" &&
+			process.env.STORYBOOK !== "true" &&
 			!process.env.JEST_WORKER_ID &&
 			!process.env.VITEST
 		) {

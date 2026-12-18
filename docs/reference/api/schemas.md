@@ -1347,7 +1347,10 @@ title: Schemas
       "model": "string",
       "model_config": {
         "capabilities": {
-          "reasoning": true
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
         },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
@@ -3256,6 +3259,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ```json
 {
+  "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
   "file": {
     "data": "string",
     "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
@@ -3271,12 +3275,13 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name         | Type                                                       | Required | Restrictions | Description                                                                    |
-|--------------|------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------|
-| `file`       | [codersdk.ChatAttachmentFile](#codersdkchatattachmentfile) | false    |              |                                                                                |
-| `message_id` | integer                                                    | false    |              |                                                                                |
-| `part_index` | integer                                                    | false    |              | The file part's position in the message content the messages endpoint returns. |
-| `role`       | [codersdk.ChatAttachmentRole](#codersdkchatattachmentrole) | false    |              |                                                                                |
+| Name         | Type                                                       | Required | Restrictions | Description                                                                                          |
+|--------------|------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------|
+| `created_by` | string                                                     | false    |              | The user who posted the message. Absent when the message has no author, such as one the agent wrote. |
+| `file`       | [codersdk.ChatAttachmentFile](#codersdkchatattachmentfile) | false    |              |                                                                                                      |
+| `message_id` | integer                                                    | false    |              |                                                                                                      |
+| `part_index` | integer                                                    | false    |              | The file part's position in the message content the messages endpoint returns.                       |
+| `role`       | [codersdk.ChatAttachmentRole](#codersdkchatattachmentrole) | false    |              |                                                                                                      |
 
 ## codersdk.ChatAttachmentFile
 
@@ -3334,6 +3339,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 {
   "attachments": [
     {
+      "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "file": {
         "data": "string",
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
@@ -3876,6 +3882,12 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "external_auth_required": {
+    "authenticate_url": "string",
+    "display_icon": "string",
+    "display_name": "string",
+    "provider_id": "string"
+  },
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -3884,14 +3896,35 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
+| Name                     | Type                                                           | Required | Restrictions | Description                                                                                                                                                                                                                                                |
+|--------------------------|----------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `branch`                 | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
+| `chat_id`                | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
+| `diff`                   | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
+| `external_auth_required` | [codersdk.ChatDiffExternalAuth](#codersdkchatdiffexternalauth) | false    |              | External auth required is set when the diff cannot be fetched because the chat owner has no usable token for the git provider, either because the account was never linked or because the provider rejected the stored token. The owner must authenticate. |
+| `provider`               | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
+| `pull_request_url`       | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
+| `remote_origin`          | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
+
+## codersdk.ChatDiffExternalAuth
+
+```json
+{
+  "authenticate_url": "string",
+  "display_icon": "string",
+  "display_name": "string",
+  "provider_id": "string"
+}
+```
+
+### Properties
+
 | Name               | Type   | Required | Restrictions | Description |
 |--------------------|--------|----------|--------------|-------------|
-| `branch`           | string | false    |              |             |
-| `chat_id`          | string | false    |              |             |
-| `diff`             | string | false    |              |             |
-| `provider`         | string | false    |              |             |
-| `pull_request_url` | string | false    |              |             |
-| `remote_origin`    | string | false    |              |             |
+| `authenticate_url` | string | false    |              |             |
+| `display_icon`     | string | false    |              |             |
+| `display_name`     | string | false    |              |             |
+| `provider_id`      | string | false    |              |             |
 
 ## codersdk.ChatDiffStatus
 
@@ -4578,7 +4611,10 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -4869,7 +4905,10 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 ```json
 {
   "capabilities": {
-    "reasoning": true
+    "reasoning": true,
+    "reasoning_efforts": [
+      "string"
+    ]
   },
   "frequency_penalty": 0,
   "max_output_tokens": 0,
@@ -5046,15 +5085,19 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ```json
 {
-  "reasoning": true
+  "reasoning": true,
+  "reasoning_efforts": [
+    "string"
+  ]
 }
 ```
 
 ### Properties
 
-| Name        | Type    | Required | Restrictions | Description |
-|-------------|---------|----------|--------------|-------------|
-| `reasoning` | boolean | false    |              |             |
+| Name                | Type            | Required | Restrictions | Description                                                                                                                |
+|---------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------|
+| `reasoning`         | boolean         | false    |              |                                                                                                                            |
+| `reasoning_efforts` | array of string | false    |              | Lists the reasoning effort levels the model accepts. When the list is empty, Coder detects them from the model identifier. |
 
 ## codersdk.ChatModelGoogleProviderOptions
 
@@ -7768,7 +7811,10 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -9687,6 +9733,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "reconciliation_backoff_lookback": 0,
       "reconciliation_interval": 0
     },
+    "workspace_quota_serializable_commits": true,
     "write_config": true
   },
   "options": [
@@ -10328,6 +10375,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     "reconciliation_backoff_lookback": 0,
     "reconciliation_interval": 0
   },
+  "workspace_quota_serializable_commits": true,
   "write_config": true
 }
 ```
@@ -10415,6 +10463,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 | `wildcard_access_url`                          | string                                                                                               | false    |              |                                                                           |
 | `workspace_hostname_suffix`                    | string                                                                                               | false    |              |                                                                           |
 | `workspace_prebuilds`                          | [codersdk.PrebuildsConfig](#codersdkprebuildsconfig)                                                 | false    |              |                                                                           |
+| `workspace_quota_serializable_commits`         | boolean                                                                                              | false    |              |                                                                           |
 | `write_config`                                 | boolean                                                                                              | false    |              |                                                                           |
 
 ## codersdk.DiagnosticExtra
@@ -13856,7 +13905,10 @@ Deprecated: Use `mapping` instead.|
       "model": "string",
       "model_config": {
         "capabilities": {
-          "reasoning": true
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
         },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
@@ -18267,7 +18319,10 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -19049,17 +19104,23 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 
 ```json
 {
+  "apply_to_existing_workspaces": true,
   "autostart_schedule": "string",
+  "excluded_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
   "ttl_ms": 0
 }
 ```
 
 ### Properties
 
-| Name                 | Type    | Required | Restrictions | Description |
-|----------------------|---------|----------|--------------|-------------|
-| `autostart_schedule` | string  | false    |              |             |
-| `ttl_ms`             | integer | false    |              |             |
+| Name                           | Type            | Required | Restrictions | Description                                                                                                                                                                                                                |
+|--------------------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apply_to_existing_workspaces` | boolean         | false    |              | Apply to existing workspaces while true, makes each save of the default also copy it onto the user's existing workspaces, except those in ExcludedWorkspaceIDs. A workspace's own schedule can still change between saves. |
+| `autostart_schedule`           | string          | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                                                                                                                        |
+| `excluded_workspace_ids`       | array of string | false    |              |                                                                                                                                                                                                                            |
+| `ttl_ms`                       | integer         | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL.                                                                                                      |
 
 ## codersdk.UpdateUserEmailRequest
 
@@ -19122,6 +19183,9 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
   ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
+  "favorite_model_ids": [
+    "string"
+  ],
   "shell_tool_display_mode": "auto",
   "thinking_display_mode": "auto"
 }
@@ -19136,6 +19200,7 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `chat_overview_section_order` | array of string                                                  | false    |              | Replaces the stored chat overview section order when set. Omitting it leaves the order unchanged, and an empty list resets it to the default order. |
 | `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                                     |
 | `collapse_assistant_steps`    | boolean                                                          | false    |              |                                                                                                                                                     |
+| `favorite_model_ids`          | array of string                                                  | false    |              | Replaces the stored favorite model IDs when set. Omitting it leaves the favorites unchanged, and an empty list clears them.                         |
 | `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                                     |
 | `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                                     |
 
@@ -19835,17 +19900,23 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ```json
 {
+  "apply_to_existing_workspaces": true,
   "autostart_schedule": "string",
+  "excluded_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
   "ttl_ms": 0
 }
 ```
 
 ### Properties
 
-| Name                 | Type    | Required | Restrictions | Description                                                                                                           |
-|----------------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------|
-| `autostart_schedule` | string  | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                   |
-| `ttl_ms`             | integer | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL. |
+| Name                           | Type            | Required | Restrictions | Description                                                                                                                                                                                                                |
+|--------------------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apply_to_existing_workspaces` | boolean         | false    |              | Apply to existing workspaces while true, makes each save of the default also copy it onto the user's existing workspaces, except those in ExcludedWorkspaceIDs. A workspace's own schedule can still change between saves. |
+| `autostart_schedule`           | string          | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                                                                                                                        |
+| `excluded_workspace_ids`       | array of string | false    |              |                                                                                                                                                                                                                            |
+| `ttl_ms`                       | integer         | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL.                                                                                                      |
 
 ## codersdk.UserLatency
 
@@ -20031,6 +20102,9 @@ Deprecated: use `shareable_workspace_owners` instead|
   ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
+  "favorite_model_ids": [
+    "string"
+  ],
   "shell_tool_display_mode": "auto",
   "thinking_display_mode": "auto"
 }
@@ -20045,6 +20119,7 @@ Deprecated: use `shareable_workspace_owners` instead|
 | `chat_overview_section_order` | array of string                                                  | false    |              | The chat overview section IDs in the user's display order. Empty, never null, when the user keeps the default order.                       |
 | `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
 | `collapse_assistant_steps`    | boolean                                                          | false    |              |                                                                                                                                            |
+| `favorite_model_ids`          | array of string                                                  | false    |              | The IDs of the chat models the user marked as favorites, in the order they were saved. Empty, never null, when the user has no favorites.  |
 | `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
 | `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                            |
 
@@ -20539,6 +20614,7 @@ Deprecated: use `shareable_workspace_owners` instead|
   "template_display_name": "string",
   "template_icon": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "template_loaded": true,
   "template_name": "string",
   "template_require_active_version": true,
   "template_use_classic_parameter_flow": true,
@@ -20549,40 +20625,41 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ### Properties
 
-| Name                                        | Type                                                                    | Required | Restrictions | Description                                                                                                                                                                                                                                                                                                              |
-|---------------------------------------------|-------------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `allow_renames`                             | boolean                                                                 | false    |              | The effective rename permission for this workspace, derived from the template's allow_workspace_renames setting and the deprecated deployment-wide flag.                                                                                                                                                                 |
-| `automatic_updates`                         | [codersdk.AutomaticUpdates](#codersdkautomaticupdates)                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `autostart_schedule`                        | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `created_at`                                | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `deleting_at`                               | string                                                                  | false    |              | When the workspace will be permanently deleted. A workspace is eligible for deletion if it is dormant (a non-nil `dormant_at` value) and a value has been specified for time_til_dormant_autodelete on its template.                                                                                                     |
-| `dormant_at`                                | string                                                                  | false    |              | A non-nil value indicates a workspace that is dormant. A dormant workspace is no longer accessible and must be activated. It is subject to deletion if it breaches the duration of the time_til_ field on its template.                                                                                                  |
-| `favorite`                                  | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `health`                                    | [codersdk.WorkspaceHealth](#codersdkworkspacehealth)                    | false    |              | Shows the health of the workspace and information about what is causing an unhealthy status.                                                                                                                                                                                                                             |
-| `id`                                        | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `is_prebuild`                               | boolean                                                                 | false    |              | Whether the workspace is a prebuilt workspace. Prebuilt workspaces are owned by the prebuilds system user and have specific behavior, such as being managed differently from regular workspaces. Once a prebuilt workspace is claimed by a user, it transitions to a regular workspace, and `is_prebuild` returns false. |
-| `last_used_at`                              | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `latest_app_status`                         | [codersdk.WorkspaceAppStatus](#codersdkworkspaceappstatus)              | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `latest_build`                              | [codersdk.WorkspaceBuild](#codersdkworkspacebuild)                      | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `name`                                      | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `next_start_at`                             | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `organization_id`                           | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `organization_name`                         | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `outdated`                                  | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `owner_avatar_url`                          | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `owner_id`                                  | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `owner_name`                                | string                                                                  | false    |              | The username of the owner of the workspace.                                                                                                                                                                                                                                                                              |
-| `shared_with`                               | array of [codersdk.SharedWorkspaceActor](#codersdksharedworkspaceactor) | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `template_active_version_id`                | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `template_allow_user_cancel_workspace_jobs` | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `template_display_name`                     | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `template_icon`                             | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `template_id`                               | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `template_name`                             | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `template_require_active_version`           | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `template_use_classic_parameter_flow`       | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `ttl_ms`                                    | integer                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                          |
-| `updated_at`                                | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                          |
+| Name                                        | Type                                                                    | Required | Restrictions | Description                                                                                                                                                                                                                                                                                                                                                                                                    |
+|---------------------------------------------|-------------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `allow_renames`                             | boolean                                                                 | false    |              | The effective rename permission for this workspace, derived from the template's allow_workspace_renames setting and the deprecated deployment-wide flag.                                                                                                                                                                                                                                                       |
+| `automatic_updates`                         | [codersdk.AutomaticUpdates](#codersdkautomaticupdates)                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `autostart_schedule`                        | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `created_at`                                | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `deleting_at`                               | string                                                                  | false    |              | When the workspace will be permanently deleted. A workspace is eligible for deletion if it is dormant (a non-nil `dormant_at` value) and a value has been specified for time_til_dormant_autodelete on its template.                                                                                                                                                                                           |
+| `dormant_at`                                | string                                                                  | false    |              | A non-nil value indicates a workspace that is dormant. A dormant workspace is no longer accessible and must be activated. It is subject to deletion if it breaches the duration of the time_til_ field on its template.                                                                                                                                                                                        |
+| `favorite`                                  | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `health`                                    | [codersdk.WorkspaceHealth](#codersdkworkspacehealth)                    | false    |              | Shows the health of the workspace and information about what is causing an unhealthy status.                                                                                                                                                                                                                                                                                                                   |
+| `id`                                        | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `is_prebuild`                               | boolean                                                                 | false    |              | Whether the workspace is a prebuilt workspace. Prebuilt workspaces are owned by the prebuilds system user and have specific behavior, such as being managed differently from regular workspaces. Once a prebuilt workspace is claimed by a user, it transitions to a regular workspace, and `is_prebuild` returns false.                                                                                       |
+| `last_used_at`                              | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `latest_app_status`                         | [codersdk.WorkspaceAppStatus](#codersdkworkspaceappstatus)              | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `latest_build`                              | [codersdk.WorkspaceBuild](#codersdkworkspacebuild)                      | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `name`                                      | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `next_start_at`                             | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `organization_id`                           | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `organization_name`                         | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `outdated`                                  | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `owner_avatar_url`                          | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `owner_id`                                  | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `owner_name`                                | string                                                                  | false    |              | The username of the owner of the workspace.                                                                                                                                                                                                                                                                                                                                                                    |
+| `shared_with`                               | array of [codersdk.SharedWorkspaceActor](#codersdksharedworkspaceactor) | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `template_active_version_id`                | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `template_allow_user_cancel_workspace_jobs` | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `template_display_name`                     | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `template_icon`                             | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `template_id`                               | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `template_loaded`                           | boolean                                                                 | false    |              | Whether the fields that need the workspace's template are populated. It is false when the requester can't read the template, the template is deleted, or `include_related` leaves out `template`. Most of those fields then hold zero values, `ttl_ms` is omitted, and `outdated` is false because it can't be determined. `template_name`, `template_display_name`, and `template_icon` are always populated. |
+| `template_name`                             | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `template_require_active_version`           | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `template_use_classic_parameter_flow`       | boolean                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `ttl_ms`                                    | integer                                                                 | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `updated_at`                                | string                                                                  | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## codersdk.WorkspaceACL
 
@@ -22804,6 +22881,7 @@ Deprecated: use `shareable_workspace_owners` instead|
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+      "template_loaded": true,
       "template_name": "string",
       "template_require_active_version": true,
       "template_use_classic_parameter_flow": true,

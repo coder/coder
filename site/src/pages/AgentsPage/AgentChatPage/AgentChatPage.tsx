@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "react-query";
+import {
+	mutationOptions,
+	type QueryClient,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
 import { useOutletContext, useParams } from "react-router";
 import type { UrlTransform } from "streamdown";
 import { getErrorMessage, getErrorStatus, isApiError } from "#/api/errors";
@@ -49,7 +55,10 @@ import {
 } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { rewriteLocalhostURL } from "#/utils/portForward";
-import { MessageScroller, useMessageScroller } from "#/vendor/message-scroller";
+import {
+	MessageScroller,
+	useMessageScrollerContext,
+} from "#/vendor/message-scroller";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import type { ChatMessageInputRef } from "../components/AgentChatInput";
 import {
@@ -60,6 +69,7 @@ import {
 } from "../components/ChatConversation/chatError";
 import { getWorkspaceAgent } from "../components/ChatConversation/chatHelpers";
 import {
+	type ChatStore,
 	selectChatStatus,
 	selectHasMoreMessages,
 	selectMessagesByID,
@@ -67,6 +77,7 @@ import {
 	useChatSelector,
 	useChatStore,
 } from "../components/ChatConversation/chatStore";
+import { queuedPromptKey } from "../components/ChatConversation/messageHelpers";
 import { submitChatTurn } from "../components/ChatConversation/submitChatTurn";
 import { useChatToolInvalidations } from "../components/ChatConversation/useChatToolInvalidations";
 import { useWorkspaceWatch } from "../components/ChatConversation/useWorkspaceWatch";
@@ -127,6 +138,28 @@ const reportQueuedEditError = async (
 		);
 		throw error;
 	}
+};
+
+const chatCompactionOptions = (
+	queryClient: QueryClient,
+	chatId: string,
+	store: ChatStore,
+) => {
+	const options = compactChat(queryClient, chatId);
+	return mutationOptions({
+		...options,
+		onMutate: (_source: "button" | "command") =>
+			store.getSnapshot().clientError,
+		onSuccess: (_chat, _source, previousError) => {
+			options.onSuccess();
+			// A different request may have failed while compaction was in flight.
+			if (store.getSnapshot().clientError === previousError) {
+				store.clearClientError();
+			}
+		},
+		onError: (error) =>
+			toast.error(getErrorMessage(error, "Failed to compact chat.")),
+	});
 };
 
 const AgentChatPage: React.FC = () => {
@@ -299,9 +332,6 @@ const AgentChatPage: React.FC = () => {
 	const { isPending: isInterruptPending, mutateAsync: interrupt } = useMutation(
 		interruptChat(queryClient, agentId),
 	);
-	const { isPending: isCompactPending, mutateAsync: compact } = useMutation(
-		compactChat(queryClient, agentId),
-	);
 	const { isPending: isClearPending, mutateAsync: clearChatContext } =
 		useMutation(clearChat(queryClient, agentId));
 
@@ -388,7 +418,6 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const aiGatewayDisabled = !useAIGatewayEnabled();
-	const { scrollToEnd } = useMessageScroller();
 	const {
 		store,
 		loadStatus,
@@ -403,6 +432,12 @@ const AgentChatPage: React.FC = () => {
 		clearChatErrorReason,
 		aiGatewayDisabled,
 	});
+	const {
+		isPending: isCompactPending,
+		variables: compactSource,
+		mutate: requestCompact,
+		mutateAsync: requestCompactAsync,
+	} = useMutation(chatCompactionOptions(queryClient, agentId, store));
 	const liveChatStatus =
 		useChatSelector(store, selectChatStatus) ?? chat?.status ?? null;
 	const hasMoreMessages = useChatSelector(store, selectHasMoreMessages);
@@ -500,13 +535,14 @@ const AgentChatPage: React.FC = () => {
 		hasConfiguredModels,
 		hasUserFixableModelProviders,
 	});
-	const isSubmissionPending =
-		isSendPending ||
-		isEditPending ||
-		isSaveQueuedPending ||
-		isInterruptPending ||
-		isCompactPending ||
-		isClearPending;
+	const isSubmissionPending = [
+		isSendPending,
+		isEditPending,
+		isSaveQueuedPending,
+		isInterruptPending,
+		isCompactPending,
+		isClearPending,
+	].some(Boolean);
 	const isChatSettingsPending =
 		isUpdateChatPlanModePending || isUpdateChatWorkspacePending;
 	const isInputDisabled =
@@ -582,17 +618,22 @@ const AgentChatPage: React.FC = () => {
 		}
 	};
 
+	const { preparePin } = useMessageScrollerContext();
 	const requestPromoteQueuedMessage = async (id: number) => {
 		store.clearClientError();
 		clearChatErrorReason(agentId);
+		const finishPin = preparePin();
 		try {
 			await store.runPendingAction(
 				{ kind: "promoteQueued", queuedMessageID: id },
 				() => promoteQueuedMessage(id),
 			);
 		} catch (error) {
+			finishPin(undefined);
 			handleRequestError(error);
+			return;
 		}
+		finishPin(queuedPromptKey(id));
 	};
 
 	const saveQueuedMessage = (
@@ -725,6 +766,7 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const chatTurnDeps = {
+		preparePin,
 		isSubmissionPending,
 		hasModelOptions,
 		isEditReasoningEffortDirtyRef,
@@ -747,7 +789,7 @@ const AgentChatPage: React.FC = () => {
 				)
 			: [],
 		workspaceSkills: chatWorkspaceSkills,
-		compact,
+		compact: () => requestCompactAsync("command"),
 		clearChatContext,
 		store,
 		agentId,
@@ -763,25 +805,14 @@ const AgentChatPage: React.FC = () => {
 		invalidateChat: (chatId: string) => {
 			void invalidateChatEntity(queryClient, chatId);
 		},
-		scrollToEnd,
 		setCachedChatPlanMode,
 	};
 
-	async function handleSend({
-		message,
-		attachments,
-		workspaceUploads,
-		busyBehavior,
-		editingTarget,
-	}: SendChatTurnOptions) {
+	async function handleSend(options: SendChatTurnOptions) {
 		await submitChatTurn({
 			...chatTurnDeps,
-			message,
-			attachments,
-			workspaceUploads,
-			busyBehavior,
+			...options,
 			composerParts: editing.chatInputRef.current?.getContentParts() ?? [],
-			editingTarget,
 		});
 	}
 
@@ -897,7 +928,13 @@ const AgentChatPage: React.FC = () => {
 					debugLoggingEnabled={debugLoggingEnabled}
 					openPreviewEnabled={experiments.includes("open-preview")}
 					gitWatcher={gitWatcher}
-					handleInterrupt={handleInterrupt}
+					turnActions={{
+						onInterrupt: handleInterrupt,
+						compaction: {
+							onCompact: () => requestCompact("button"),
+							isButtonPending: isCompactPending && compactSource === "button",
+						},
+					}}
 					handleDeleteQueuedMessage={handleDeleteQueuedMessage}
 					handlePromoteQueuedMessage={handlePromoteQueuedMessage}
 					handleEditQueuedMessage={handleEditQueuedMessage}

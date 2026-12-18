@@ -3,7 +3,6 @@ package agentproc
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
@@ -161,17 +160,16 @@ func (m *manager) start(req workspacesdk.StartProcessRequest, chatID uuid.UUID, 
 	cmd.Stdout = buf
 	cmd.Stderr = buf
 
-	// Build the process environment. If the manager has an
-	// updateEnv hook (provided by the agent), use it to get the
-	// full agent environment including GIT_ASKPASS, CODER_* vars,
-	// etc. Otherwise fall back to the current process env.
-	baseEnv := os.Environ()
+	// Build the process environment from the manager's EnvInfo. If an
+	// updateEnv hook is configured, enrich it with agent variables
+	// (GIT_ASKPASS, CODER_* vars, etc.).
+	baseEnv := m.envInfo.Environ()
 	if m.updateEnv != nil {
 		updated, err := m.updateEnv(baseEnv)
 		if err != nil {
 			logger.Warn(
 				context.Background(),
-				"failed to update command environment, falling back to os env",
+				"failed to update command environment, falling back to base env",
 				slog.Error(err),
 			)
 		} else {

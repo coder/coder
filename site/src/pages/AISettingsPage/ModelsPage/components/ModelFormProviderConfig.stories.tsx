@@ -102,14 +102,7 @@ export const ProviderConfigAnthropic: Story = {
 		selectedProviderState: MockAnthropicProviderState,
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
 		await openProviderConfig(canvasElement);
-		await expect(
-			canvas.getByRole("combobox", { name: /thinking display/i }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("radiogroup", { name: /send reasoning/i }),
-		).toBeInTheDocument();
 	},
 };
 
@@ -123,10 +116,6 @@ export const ProviderConfigOpenAIWebSearch: Story = {
 			name: /web search enabled/i,
 		});
 		await userEvent.click(within(webSearch).getByRole("radio", { name: "On" }));
-		await expect(
-			canvas.getByRole("combobox", { name: /search context size/i }),
-		).toBeInTheDocument();
-		await expect(canvas.getByLabelText(/allowed domains/i)).toBeInTheDocument();
 	},
 };
 

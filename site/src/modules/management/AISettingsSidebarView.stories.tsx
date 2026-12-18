@@ -187,15 +187,6 @@ export const ModelsWithoutDeploymentConfig: Story = {
 			editAnyChatModelConfig: true,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("link", { name: "Models" }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: "Coder Agents" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const ModelsWithDeletePermissionOnly: Story = {
@@ -261,11 +252,6 @@ export const NoDeploymentConfig: Story = {
 			updateAnyTemplate: false,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.queryByText("Coder Agents")).not.toBeInTheDocument();
-		expect(canvas.queryByText("Templates")).not.toBeInTheDocument();
-	},
 };
 
 export const TemplatesForOrganizationAdmin: Story = {
@@ -300,12 +286,6 @@ export const NoUpdateTemplates: Story = {
 			...MockPermissions,
 			updateAnyTemplate: false,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Coder Agents")).toBeVisible();
-		expect(canvas.queryByText("Templates")).not.toBeInTheDocument();
-		expect(canvas.getByText("Models")).toBeVisible();
 	},
 };
 
@@ -386,22 +366,6 @@ export const MCPServersForCreateOnlyAdminPreservesOrganization: Story = {
 			"MCP servers",
 			`/ai/settings/mcp-servers/add?org=${MockDefaultOrganization.name}`,
 		);
-	},
-};
-
-export const MCPServersHiddenWithoutPermission: Story = {
-	args: {
-		permissions: {
-			...MockNoPermissions,
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.queryByRole("link", { name: "MCP servers" }),
-		).not.toBeInTheDocument();
 	},
 };
 

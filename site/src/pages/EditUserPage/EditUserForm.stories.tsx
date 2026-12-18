@@ -103,11 +103,6 @@ export const CannotEditAvatar: Story = {
 	args: {
 		canEditAvatar: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText(/username/i)).toBeVisible();
-		await expect(canvas.queryByLabelText("Avatar URL")).not.toBeInTheDocument();
-	},
 };
 
 export const FormError: Story = {

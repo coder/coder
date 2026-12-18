@@ -675,3 +675,86 @@ func TestRateLimitPathNormalization(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, post("/api/v2/users///validate-password"),
 		"triple-slash variant must share the canonical path's rate-limit bucket")
 }
+
+// Routing matches the agents embed routes on the decoded path. Only the
+// embed page itself may be framed by other origins, so every other
+// spelling that reaches those routes must keep the default policy.
+func TestAgentEmbedFrameAncestors(t *testing.T) {
+	t.Parallel()
+
+	const (
+		id       = "3f2b8c1e-0000-4000-8000-000000000001"
+		omitted  = ""
+		selfOnly = "'self'"
+		page     = "/@user/workspace/terminal"
+	)
+
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"EmbedPage", "/agents/" + id + "/embed", omitted},
+		{"EmbedPageQuery", "/agents/" + id + "/embed?theme=dark", omitted},
+		{"EmbedPageTrailingSlash", "/agents/" + id + "/embed/", omitted},
+		{"EmbedPageUpperCaseID", "/agents/" + strings.ToUpper(id) + "/embed", omitted},
+		{"EncodedPrefix", "/agents%2Fx%2Fembed%2F..%2F..%2F..%2F@user/workspace/terminal", selfOnly},
+		{"EncodedPrefixValidID", "/agents%2F" + id + "%2Fembed%2F..%2F..%2F..%2F@user/workspace", selfOnly},
+		{"EncodedTail", "/agents/" + id + "/embed%2F..%2F..%2F..%2F@user/workspace/terminal", selfOnly},
+		{"EncodedLowerCaseHex", "/agents%2fx%2fembed%2f@user/workspace/terminal", selfOnly},
+		{"EncodedDoubleSlash", "/agents%2Fx%2Fembed%2F%2F..%2F@user/workspace/settings", selfOnly},
+		{"NotUUID", "/agents/x/embed", selfOnly},
+		{"BracedUUID", "/agents/%7B" + id + "%7D/embed", selfOnly},
+		{"BareHexUUID", "/agents/" + strings.ReplaceAll(id, "-", "") + "/embed", selfOnly},
+		{"SubPath", "/agents/" + id + "/embed/settings", selfOnly},
+		{"RepeatedSlashes", "/agents//" + id + "//embed", selfOnly},
+		{"OtherPage", page, selfOnly},
+	}
+
+	frameAncestors := func(t *testing.T, client *codersdk.Client, path string) (string, int) {
+		t.Helper()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, client.URL.String()+path, nil)
+		require.NoError(t, err)
+		res, err := client.HTTPClient.Do(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		for _, directive := range strings.Split(res.Header.Get("Content-Security-Policy"), ";") {
+			if value, ok := strings.CutPrefix(strings.TrimSpace(directive), "frame-ancestors "); ok {
+				return value, res.StatusCode
+			}
+		}
+		return omitted, res.StatusCode
+	}
+
+	t.Run("Default", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		_, pageStatus := frameAncestors(t, client, page)
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				got, status := frameAncestors(t, client, tc.path)
+				assert.Equal(t, tc.want, got)
+				assert.Equal(t, pageStatus, status, "must be served like any other page")
+			})
+		}
+	})
+
+	t.Run("OperatorPolicy", func(t *testing.T) {
+		t.Parallel()
+		const operator = "https://portal.example.com"
+		client := coderdtest.New(t, &coderdtest.Options{
+			DeploymentValues: coderdtest.DeploymentValues(t, func(dv *codersdk.DeploymentValues) {
+				dv.AdditionalCSPPolicy = []string{"frame-ancestors " + operator}
+			}),
+		})
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				got, _ := frameAncestors(t, client, tc.path)
+				assert.Equal(t, operator, got)
+			})
+		}
+	})
+}

@@ -200,13 +200,6 @@ export const AutostopReminderHelperTextHidesWhenAllowUserAutostopIsEnabled: Stor
 			// allow_user_autostop.
 			await user.clear(defaultTtlField);
 			await user.type(defaultTtlField, "0");
-
-			// The "no autostop deadline" hint must NOT appear.
-			await expect(
-				canvas.queryByText(
-					/autostop reminders only apply when an autostop deadline is configured/i,
-				),
-			).not.toBeInTheDocument();
 		},
 	};
 

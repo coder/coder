@@ -15,6 +15,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentexec"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
@@ -125,7 +126,7 @@ func TestDiscoveryDirectoryCreation(t *testing.T) {
 		Clock:      clock,
 		Execer:     agentexec.DefaultExecer,
 		Filesystem: afero.NewOsFs(),
-		EnvInfo:    testEnv{home: home},
+		EnvInfo:    usershelltest.HomeEnvInfo(home),
 		WorkingDir: func() string { return dir },
 	})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })

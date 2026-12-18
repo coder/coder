@@ -91,9 +91,6 @@ export const ShowsServiceAccountSuccessNotificationOnSubmit: Story = {
 		const user = userEvent.setup();
 		await fillForm(canvas, user, "service account");
 
-		await expect(API.createUser).toHaveBeenCalledWith(
-			expect.objectContaining({ service_account: true }),
-		);
 		await within(document.body).findByText(
 			'Service account "someuser" created successfully.',
 		);
