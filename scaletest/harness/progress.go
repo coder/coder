@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -110,10 +111,13 @@ func (p *progressReporter) runFinished(fullID string, duration time.Duration, er
 // happen after stop returns.
 func (p *progressReporter) stop() {
 	p.cancel()
-	_ = p.ticker.Wait()
+	err := p.ticker.Wait()
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		_, _ = fmt.Fprintf(p.w, "harness: progress ticker stopped: %s\n", compactError(err))
+	}
 	p.writeStatusLocked("finished")
 	p.closed = true
 }
@@ -133,8 +137,7 @@ func (p *progressReporter) writeStatusLocked(label string) {
 		_, _ = fmt.Fprintf(&sb, ", %d failure lines suppressed", p.suppressed)
 		p.suppressed = 0
 	}
-	_ = sb.WriteByte('\n')
-	_, _ = io.WriteString(p.w, sb.String())
+	_, _ = fmt.Fprintln(p.w, sb.String())
 }
 
 // compactError returns the first line of the error message, truncated to
