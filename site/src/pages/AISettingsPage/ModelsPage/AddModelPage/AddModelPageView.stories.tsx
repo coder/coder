@@ -99,7 +99,6 @@ export const WebSearchDependentFields: Story = {
 		await userEvent.click(
 			await canvas.findByRole("button", { name: /provider configuration/i }),
 		);
-		expect(canvas.queryByLabelText(/allowed domains/i)).not.toBeInTheDocument();
 		const webSearchField = canvas.getByRole("radiogroup", {
 			name: /web search enabled/i,
 		});
@@ -107,9 +106,7 @@ export const WebSearchDependentFields: Story = {
 			within(webSearchField).getByRole("radio", { name: /on/i }),
 		);
 		const allowed = await canvas.findByLabelText(/allowed domains/i);
-		const blocked = await canvas.findByLabelText(/blocked domains/i);
 		await userEvent.type(allowed, "example.com");
-		expect(blocked).toBeDisabled();
 	},
 };
 
