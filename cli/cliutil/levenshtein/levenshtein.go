@@ -59,8 +59,8 @@ func Distance(a, b string, maxDist int) (int, error) {
 	}
 
 	// Target prefixes
-	for j = 1; j < n; j++ {
-		d[0][j] = j // nolint:gosec // this cannot overflow
+	for j := 1; j <= int(n); j++ {
+		d[0][j] = uint8(j) // nolint:gosec // j is at most n, which is at most 255
 	}
 
 	// Compute the distance
@@ -77,15 +77,14 @@ func Distance(a, b string, maxDist int) (int, error) {
 				d[i+1][j]+1,     // insertion
 				d[i][j]+subCost, // substitution
 			)
-			// check maxDist on the diagonal
-			// #nosec G115 - Safe conversion as maxDist is expected to be small for edit distances
-			if maxDist > -1 && i == j && d[i+1][j+1] > uint8(maxDist) {
-				return int(d[i+1][j+1]), ErrMaxDist
-			}
 		}
 	}
 
-	return int(d[m][n]), nil
+	distance := int(d[m][n])
+	if maxDist > -1 && distance > maxDist {
+		return distance, ErrMaxDist
+	}
+	return distance, nil
 }
 
 func minOf[T constraints.Ordered](ts ...T) T {
