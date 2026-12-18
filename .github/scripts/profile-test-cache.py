@@ -35,7 +35,8 @@ def measure(label, command, env):
     metrics = Path(env['CACHE_PROFILE_GRAPH']).parent / 'lookups.txt' if 'CACHE_PROFILE_GRAPH' in env else None
     if metrics and metrics.exists():
         rows = [list(map(int, line.split())) for line in metrics.read_text().splitlines()]
-        count, ns, slow, peak, dup, write, stat, read, *groups = max(rows)
+        count, ns, slow, peak, dup, write, stat, read, saved, sent, hit, used, duration, *groups = max(rows)
+        summary.append(f'predictions={saved} speculative={sent} hits={hit} readyBeforeDemand={used} duration={duration/1e9:.2f}s')
         summary.append(f'cacheGets={count} cumulative={ns/1e9:.2f}s over10ms={slow} peak={peak} dup={dup} '
                        f'send={write/1e9:.3f}s stat={stat/1e9:.3f}s read+hash={read/1e9:.3f}s')
         for i, name in enumerate(('miss', '<4KiB', '4KiB-1MiB', '>=1MiB')):
@@ -164,12 +165,57 @@ def probe_driver(tmp):
         raise RuntimeError('unexpected cache provider version')
     provider_code = provider_code.replace(get, '''
 var gets, elapsedNS, over10ms, pending, peak atomic.Int64
-var seenIDs sync.Map
+// Speculation only warms the helper. Never return speculative entries to Go.
+var seenIDs, readyIDs sync.Map
+var predicted, issued, hits, useful, durationNS atomic.Int64
+var mode = os.Getenv("PROFILE_PREDICT")
+var hintKey = Subkey(ActionID{}, "coder-33801-go1.26.12-linux-amd64-pg13-small-v1")
+var hintMu sync.Mutex
+var hints []byte
+const hintLimit = 18000 * HashSize
+var done atomic.Bool
+var workers sync.WaitGroup
+
+func (c *ProgCache) predict() {
+    defer workers.Done()
+    start := time.Now()
+    defer func() { durationNS.Store(int64(time.Since(start))) }()
+    path, entry, err := GetFile(c, hintKey)
+    if err != nil || entry.Size <= 0 || entry.Size > hintLimit || entry.Size%HashSize != 0 { return }
+    f, err := os.Open(path)
+    if err != nil { return }
+    defer f.Close()
+    data, err := io.ReadAll(io.LimitReader(f, hintLimit+1))
+    if err != nil || int64(len(data)) != entry.Size || sha256.Sum256(data) != entry.OutputID { return }
+    predicted.Store(entry.Size/HashSize)
+    var next, volume atomic.Int64
+    var wg sync.WaitGroup
+    for range 16 {
+        wg.Go(func() {
+            for !done.Load() && volume.Load() < 16<<20 {
+                end := next.Add(HashSize)
+                if end > int64(len(data)) { return }
+                id := ActionID(data[end-HashSize:end])
+                if _, ok := seenIDs.Load(id); ok { continue }
+                issued.Add(1)
+                res, err := c.exchange(c.ctx, &cacheprog.Request{Command:cacheprog.CmdGet, ActionID:id[:]}, false)
+                if err == nil && !res.Miss {
+                    volume.Add(res.Size)
+                    hits.Add(1)
+                    readyIDs.Store(id, true)
+                }
+            }
+        })
+    }
+    wg.Wait()
+}
 var duplicates, sendNS, statNS, readNS atomic.Int64
 var buckets [4]struct { n, ns, bytes atomic.Int64 }
 ''' + get + '''
     start := time.Now()
-    if _, seen := seenIDs.LoadOrStore(a, true); seen { duplicates.Add(1) }
+    if _, seen := seenIDs.LoadOrStore(a, true); seen {
+        duplicates.Add(1)
+    } else if _, ready := readyIDs.Load(a); ready { useful.Add(1) }
     n := pending.Add(1)
     for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {}
     defer func() {
@@ -185,13 +231,28 @@ var buckets [4]struct { n, ns, bytes atomic.Int64 }
             raise RuntimeError('unexpected Go cache source: ' + marker)
         return code.replace(marker, marker + extra)
 
+    provider_code = insert(provider_code, 'pc.can = can', '''
+        if mode == "read" && can[cacheprog.CmdGet] {
+            workers.Add(1)
+            go pc.predict()
+        }''')
+    provider_code = insert(provider_code, 'c.noteOutputFile(e.OutputID, res.DiskPath)', '''
+        if mode == "seed" && res.Size < 4096 {
+            hintMu.Lock()
+            if len(hints) < hintLimit { hints = append(hints, a[:]...) }
+            hintMu.Unlock()
+        }''')
+    provider_code = insert(provider_code, 'func (c *ProgCache) send(ctx context.Context, req *cacheprog.Request) (*cacheprog.Response, error) {', '''
+        return c.exchange(ctx, req, true)
+    }
+    func (c *ProgCache) exchange(ctx context.Context, req *cacheprog.Request, demand bool) (*cacheprog.Response, error) {''')
     provider_code = insert(provider_code, 'resc := make(chan *cacheprog.Response, 1)', '''
         started := time.Now()''')
     provider_code = insert(provider_code, 'if err := c.writeToChild(req, resc); err != nil {\n\t\treturn nil, err\n\t}', '''
         sent := time.Now()
-        if req.Command == cacheprog.CmdGet { sendNS.Add(int64(sent.Sub(started))) }''')
+        if demand && req.Command == cacheprog.CmdGet { sendNS.Add(int64(sent.Sub(started))) }''')
     provider_code = insert(provider_code, 'case res := <-resc:', '''
-        if res != nil && req.Command == cacheprog.CmdGet {
+        if demand && res != nil && req.Command == cacheprog.CmdGet {
             i := 0
             if !res.Miss {
                 i = 1
@@ -203,8 +264,14 @@ var buckets [4]struct { n, ns, bytes atomic.Int64 }
             buckets[i].bytes.Add(res.Size)
         }''')
     provider_code = provider_code.replace(close, close + r'''
+    done.Store(true)
+    workers.Wait()
+    if mode == "seed" && len(hints) > 10000*HashSize && PutBytes(c, hintKey, hints) == nil {
+        predicted.Store(int64(len(hints)/HashSize))
+    }
     if f, err := os.OpenFile(os.Getenv("PROFILE_LOOKUPS"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); err == nil {
         row := fmt.Sprintf("%d %d %d %d %d %d %d %d", gets.Load(), elapsedNS.Load(), over10ms.Load(), peak.Load(), duplicates.Load(), sendNS.Load(), statNS.Load(), readNS.Load())
+        row += fmt.Sprintf(" %d %d %d %d %d", predicted.Load(), issued.Load(), hits.Load(), useful.Load(), durationNS.Load())
         for i := range buckets {
             b := &buckets[i]
             row += fmt.Sprintf(" %d %d %d", b.n.Load(), b.ns.Load(), b.bytes.Load())
@@ -246,6 +313,8 @@ def main(tmp):
         log = tmp / 'compare.json' if i else Path(os.environ['GOTESTSUM_JSONFILE'])
         env = dict(os.environ, CACHE_PROFILE_GRAPH=str(graph), GOTESTSUM_JSONFILE=str(log),
                    TEST_NUM_PARALLEL_PACKAGES=parallel, PROFILE_DRIVER=go, PROFILE_LOOKUPS=str(tmp / 'lookups.txt'))
+        if i == 0 and probe:
+            env['PROFILE_PREDICT'] = 'seed' if trial == 'probe1' else 'read'
         if go != 'go':
             env['GOROOT'] = subprocess.check_output(['go', 'env', 'GOROOT'], text=True).strip()
         start, end = measure(label, ['make', 'profile-test-driver'], env)
