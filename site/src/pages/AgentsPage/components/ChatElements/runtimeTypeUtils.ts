@@ -10,6 +10,9 @@ export const asRecord = (value: unknown): Record<string, unknown> | null => {
 export const asString = (value: unknown): string =>
 	typeof value === "string" ? value : "";
 
+export const asOptionalString = (value: unknown): string | undefined =>
+	typeof value === "string" ? value : undefined;
+
 /**
  * Type-narrowing wrapper around a Yup schema. Returns `true`
  * (and narrows `value` to `T`) when `value` satisfies the
