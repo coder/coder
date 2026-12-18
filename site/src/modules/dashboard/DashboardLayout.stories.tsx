@@ -5,12 +5,17 @@ import {
 	reactRouterParameters,
 } from "storybook-addon-remix-react-router";
 import { buildInfoKey } from "#/api/queries/buildInfo";
+import { HEALTH_QUERY_KEY } from "#/api/queries/debug";
 import { deploymentStatsQueryKey } from "#/api/queries/deployment";
+import { organizationsPermissions } from "#/api/queries/organizations";
 import { updateCheckQueryKey } from "#/api/queries/updateCheck";
 import type { UpdateCheckResponse } from "#/api/typesGenerated";
 import {
 	MockBuildInfo,
+	MockDefaultOrganization,
 	MockDeploymentStats,
+	MockHealth,
+	MockNoOrganizationPermissions,
 	MockNoPermissions,
 	MockPermissions,
 	MockUpdateCheck,
@@ -19,6 +24,7 @@ import {
 } from "#/testHelpers/entities";
 import { pixelWithTablet } from "#/testHelpers/pixel";
 import {
+	mockEmptyInbox,
 	withAuthProvider,
 	withDashboardProvider,
 	withProxyProvider,
@@ -43,6 +49,7 @@ const meta: Meta<typeof DashboardLayout> = {
 	title: "modules/dashboard/DashboardLayout",
 	component: DashboardLayout,
 	decorators: [withAuthProvider, withDashboardProvider, withProxyProvider()],
+	beforeEach: mockEmptyInbox,
 	parameters: {
 		layout: "fullscreen",
 		pixel: { matrix: pixelWithTablet },
@@ -55,6 +62,11 @@ const meta: Meta<typeof DashboardLayout> = {
 		queries: [
 			{ key: buildInfoKey, data: MockBuildInfo },
 			{ key: updateCheckQueryKey, data: MockUpdateCheck },
+			{ key: HEALTH_QUERY_KEY, data: MockHealth },
+			{
+				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
+				data: { [MockDefaultOrganization.id]: MockNoOrganizationPermissions },
+			},
 			{ key: deploymentStatsQueryKey, data: MockDeploymentStats },
 		],
 	},
@@ -77,6 +89,7 @@ export const UpdateAvailable: Story = {
 		queries: [
 			{ key: buildInfoKey, data: MockBuildInfo },
 			{ key: updateCheckQueryKey, data: outdatedUpdateCheck },
+			{ key: HEALTH_QUERY_KEY, data: MockHealth },
 			{ key: deploymentStatsQueryKey, data: MockDeploymentStats },
 		],
 	},
