@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { MockPreviewParameter } from "#/testHelpers/entities";
+import { useState } from "react";
+import { expect, fn, userEvent, waitFor } from "storybook/test";
+import {
+	MockDropdownParameter,
+	MockPreviewParameter,
+} from "#/testHelpers/entities";
 import { DynamicParameter } from "./DynamicParameter";
 
 const meta: Meta<typeof DynamicParameter> = {
@@ -99,6 +104,37 @@ export const Dropdown: Story = {
 				placeholder: "Select a creature",
 			},
 		},
+	},
+};
+
+// Inside a form, Radix Select reports an empty value when the controlled value
+// changes to one that isn't an option, which jsdom doesn't reproduce.
+export const DropdownValueNotAnOption: Story = {
+	args: {
+		parameter: MockDropdownParameter,
+		onChange: fn(),
+	},
+	render: function Render(args) {
+		const [value, setValue] = useState("t3.micro");
+		return (
+			<form>
+				<DynamicParameter {...args} value={value} />
+				<button type="button" onClick={() => setValue("retired-option")}>
+					Retire option
+				</button>
+			</form>
+		);
+	},
+	play: async ({ args, canvas }) => {
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Retire option" }),
+		);
+		await waitFor(() =>
+			expect(canvas.getByRole("combobox")).not.toHaveTextContent("t3.micro"),
+		);
+		// Radix reports the reset from an effect after the value renders.
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		await expect(args.onChange).not.toHaveBeenCalled();
 	},
 };
 

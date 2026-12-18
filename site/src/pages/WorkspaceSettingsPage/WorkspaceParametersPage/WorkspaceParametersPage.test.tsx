@@ -5,11 +5,13 @@ import { API } from "#/api/api";
 import type * as TypesGen from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
+	MockDropdownParameter,
 	MockOutdatedStoppedWorkspaceRequireActiveVersion,
 	MockPreviewParameter1,
 	MockPreviewParameter2,
 	MockPreviewParameter4,
 	MockPreviewParameter7,
+	MockSwitchParameter,
 	MockTemplateVersion2,
 	MockWorkspace,
 	MockWorkspaceBuildParameter1,
@@ -457,5 +459,56 @@ describe("WorkspaceParametersPage", () => {
 			name: /update and restart/i,
 		});
 		await waitFor(() => expect(submitButton).toBeDisabled());
+	});
+
+	it("shows the default of a dropdown revealed by another parameter", async () => {
+		vi.spyOn(API, "getWorkspaceBuildParameters").mockResolvedValueOnce([]);
+		const [, mockPublisher] = mockDynamicParameterWebSocket();
+		renderWorkspaceParametersPage();
+
+		const advanced: TypesGen.PreviewParameter = {
+			...MockSwitchParameter,
+			value: { value: "false", valid: true },
+			default_value: { value: "false", valid: true },
+			order: 0,
+		};
+		await connectWithInitialParameters(mockPublisher, [advanced]);
+		await waitForLoaderToBeRemoved();
+
+		await userEvent.click(screen.getByRole("switch"));
+		await waitFor(() => {
+			expect(mockPublisher.clientSentData).toHaveLength(1);
+		});
+
+		// The response to the toggle reveals a dropdown with a default.
+		const revealed: TypesGen.PreviewParameter = {
+			...MockDropdownParameter,
+			value: { value: "t3.small", valid: true },
+			default_value: { value: "t3.small", valid: true },
+		};
+		await act(async () => {
+			mockPublisher.publishMessage(
+				new MessageEvent("message", {
+					data: JSON.stringify({
+						id: 0,
+						parameters: [
+							{ ...advanced, value: { value: "true", valid: true } },
+							revealed,
+						],
+						diagnostics: [],
+					}),
+				}),
+			);
+		});
+
+		const field = await screen.findByTestId(`parameter-field-${revealed.name}`);
+		await waitFor(() => {
+			expect(within(field).getByRole("combobox")).toHaveTextContent("t3.small");
+		});
+		// The form never sends an empty value for the revealed dropdown.
+		for (const data of mockPublisher.clientSentData) {
+			const { inputs } = JSON.parse(data as string);
+			expect(inputs[revealed.name]).not.toBe("");
+		}
 	});
 });

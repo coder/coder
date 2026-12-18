@@ -628,6 +628,57 @@ describe("CreateWorkspacePage", () => {
 
 			await checkParameters({ name: dottedParameter.name, value: "new" });
 		});
+
+		it("blocks submitting parameter values that fail client validation", async () => {
+			const parameter: PreviewParameter = {
+				...MockValidationParameter,
+				diagnostics: [],
+			};
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters: [parameter] });
+			await waitForLoaderToBeRemoved();
+
+			await editParameters({
+				name: parameter.name,
+				display_name: parameter.display_name,
+				value: "200",
+			});
+			// The response has no diagnostics, so only the client's own min/max
+			// check catches the value.
+			await respondToLatestRequest(mockPublisher, 1, [
+				{ ...parameter, value: { valid: true, value: "200" } },
+			]);
+			await userEvent.type(
+				screen.getByRole("textbox", { name: /workspace name/i }),
+				"my-workspace",
+			);
+			const submitButton = within(screen.getByTestId("form")).getByRole(
+				"button",
+				{ name: /create workspace/i },
+			);
+			await waitFor(() => expect(submitButton).toBeEnabled());
+			await userEvent.click(submitButton);
+
+			// Fix the value and submit again. If validation had not blocked the
+			// first submit, the workspace would also be created with 200.
+			await editParameters({
+				name: parameter.name,
+				display_name: parameter.display_name,
+				value: "50",
+			});
+			await respondToLatestRequest(mockPublisher, 2, [parameter]);
+			await waitFor(() => expect(submitButton).toBeEnabled());
+			await userEvent.click(submitButton);
+
+			await waitFor(() => expect(API.createWorkspace).toHaveBeenCalled());
+			expect(API.createWorkspace).toHaveBeenCalledTimes(1);
+			expect(API.createWorkspace).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({
+					rich_parameter_values: [{ name: parameter.name, value: "50" }],
+				}),
+			);
+		});
 	});
 
 	describe("Dynamic Parameter Types", () => {
