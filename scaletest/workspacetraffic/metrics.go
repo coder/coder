@@ -203,30 +203,34 @@ func (m *Metrics) connectionClosed(method string) {
 // connectionFailureReason maps a connection error to one of the fixed
 // connectionFailureReasons.
 func connectionFailureReason(err error) string {
-	var (
-		sdkErr    *codersdk.Error
-		statusErr *handshakeStatusError
-		netErr    net.Error
-		opErr     *net.OpError
-		dnsErr    *net.DNSError
-	)
-	switch {
-	case errors.Is(err, context.Canceled):
+	if errors.Is(err, context.Canceled) {
 		return connectionFailureCanceled
-	case errors.Is(err, context.DeadlineExceeded):
-		return connectionFailureTimeout
-	case errors.As(err, &sdkErr):
-		return httpStatusFailureReason(sdkErr.StatusCode())
-	case errors.As(err, &statusErr):
-		return httpStatusFailureReason(statusErr.statusCode)
-	case errors.As(err, &netErr) && netErr.Timeout():
-		return connectionFailureTimeout
-	case errors.As(err, &opErr), errors.As(err, &dnsErr),
-		errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		return connectionFailureNetwork
-	default:
-		return connectionFailureOther
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return connectionFailureTimeout
+	}
+	if sdkErr, ok := errors.AsType[*codersdk.Error](err); ok {
+		return httpStatusFailureReason(sdkErr.StatusCode())
+	}
+	if statusErr, ok := errors.AsType[*handshakeStatusError](err); ok {
+		if statusErr.loginRedirect {
+			return connectionFailureAuth
+		}
+		return httpStatusFailureReason(statusErr.statusCode)
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return connectionFailureTimeout
+	}
+	if _, ok := errors.AsType[*net.OpError](err); ok {
+		return connectionFailureNetwork
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return connectionFailureNetwork
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return connectionFailureNetwork
+	}
+	return connectionFailureOther
 }
 
 func httpStatusFailureReason(code int) string {
