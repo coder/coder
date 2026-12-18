@@ -22,7 +22,7 @@ func (r *RootCmd) update() *serpent.Command {
 		Annotations: serpent.Annotations(workspaceCommand).Mark(annotationClientSessionID, "").Mark(annotationFlightRecorder, ""),
 		Use:         "update <workspace>",
 		Short:       "Will update and start a given workspace if it is out of date. If the workspace is already running, it will be stopped first.",
-		Long:        "Use --parameter or --rich-parameter-file to set mutable parameter values; the workspace is rebuilt when a value differs from the current build, even if it is on the active version. Use --always-prompt to change the parameter values of the workspace.",
+		Long:        "Use --parameter or --rich-parameter-file to set mutable parameter values; the workspace is rebuilt when a value differs from the current build or the last build failed, even if it is on the active version. Use --always-prompt to change the parameter values of the workspace.",
 		Middleware: serpent.Chain(
 			serpent.RequireNArgs(1),
 		),
