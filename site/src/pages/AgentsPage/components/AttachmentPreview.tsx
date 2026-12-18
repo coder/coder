@@ -49,6 +49,99 @@ export const ImageThumbnail: React.FC<{
 	/>
 );
 
+/**
+ * Returns the loaded text, or shows why it failed to load and returns
+ * undefined. Calls `onExpired` when the file no longer exists.
+ */
+const readTextAttachmentResult = (
+	result: Awaited<ReturnType<typeof fetchTextAttachmentContent>>,
+	onExpired: () => void,
+): string | undefined => {
+	if (result.kind === "loaded") {
+		return result.content;
+	}
+	if (result.kind === "expired") {
+		onExpired();
+		toast.error("Attachment expired");
+		return undefined;
+	}
+	const resultMessage = getTextAttachmentErrorMessage(result);
+	if (resultMessage !== null) {
+		toast.error(resultMessage);
+	}
+	return undefined;
+};
+
+type TextAttachmentButtonsProps = {
+	file: File;
+	content: string | undefined;
+	fileId: string | undefined;
+	/** The file was deleted, so the card can no longer load it. */
+	expired: boolean;
+	loadContent: (
+		content: string | undefined,
+		fileId: string | undefined,
+		signal?: AbortSignal,
+	) => Promise<string | undefined>;
+	onTextPreview: (
+		content: string,
+		fileName: string,
+		mediaType: string,
+		trigger: HTMLButtonElement,
+	) => void;
+	onInlineText: (file: File, content?: string) => void;
+};
+
+/** Renders a draft text attachment's preview card and its paste-inline action. */
+const TextAttachmentButtons: React.FC<TextAttachmentButtonsProps> = ({
+	file,
+	content,
+	fileId,
+	expired,
+	loadContent,
+	onTextPreview,
+	onInlineText,
+}) => {
+	const { previewButtonProps } = useAttachmentGalleryItems();
+	return (
+		<>
+			<button
+				type="button"
+				aria-disabled={expired || undefined}
+				aria-label={expired ? `${file.name} expired` : `View ${file.name}`}
+				className="flex h-16 w-28 flex-col items-start justify-start overflow-hidden rounded-md bg-surface-tertiary p-2 text-left transition-colors hover:bg-surface-quaternary aria-disabled:cursor-default aria-disabled:hover:bg-surface-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+				{...(!expired &&
+					previewButtonProps(file, {
+						prepare: async (signal) => {
+							const loaded = await loadContent(content, fileId, signal);
+							if (loaded === undefined) return;
+							return (trigger) =>
+								onTextPreview(loaded, file.name, file.type, trigger);
+						},
+					}))}
+			>
+				<span className="line-clamp-3 w-full font-mono text-2xs text-content-secondary">
+					{expired ? "Expired" : formatTextAttachmentPreview(content ?? "")}
+				</span>
+			</button>
+			<button
+				type="button"
+				aria-disabled={expired || undefined}
+				tabIndex={expired ? -1 : undefined}
+				onClick={async () => {
+					if (expired) return;
+					const nextContent = await loadContent(content, fileId);
+					onInlineText(file, nextContent);
+				}}
+				className="absolute -bottom-2 -right-2 flex size-6 cursor-pointer aria-disabled:cursor-default aria-disabled:text-content-disabled items-center justify-center rounded-full bg-surface-primary text-content-secondary opacity-(--actions-opacity) shadow-xs transition-opacity [pointer-events:var(--actions-pointer-events)] hover:bg-surface-secondary hover:text-content-primary"
+				aria-label="Paste inline"
+			>
+				<ClipboardPasteIcon aria-hidden="true" className="size-3.5" />
+			</button>
+		</>
+	);
+};
+
 /** Renders a horizontal strip of attachment thumbnails above the input. */
 export const AttachmentPreview: React.FC<{
 	attachments: readonly File[];
@@ -57,13 +150,8 @@ export const AttachmentPreview: React.FC<{
 	previewUrls?: Map<File, string>;
 	onPreview: (url: string, trigger: HTMLButtonElement) => void;
 	textContents?: Map<File, string>;
-	onTextPreview: (
-		content: string,
-		fileName: string,
-		mediaType: string,
-		trigger: HTMLButtonElement,
-	) => void;
-	onInlineText: (file: File, content?: string) => void;
+	onTextPreview: TextAttachmentButtonsProps["onTextPreview"];
+	onInlineText: TextAttachmentButtonsProps["onInlineText"];
 }> = ({
 	attachments,
 	onRemove,
@@ -82,6 +170,10 @@ export const AttachmentPreview: React.FC<{
 
 	if (attachments.length === 0) return null;
 
+	// A navigation signal can abort a request that is still the latest one.
+	const isLatestUnaborted = (controller: AbortController) =>
+		textAttachmentRequest.clear(controller) && !controller.signal.aborted;
+
 	const loadTextAttachmentContent = async (
 		content: string | undefined,
 		fileId: string | undefined,
@@ -97,30 +189,14 @@ export const AttachmentPreview: React.FC<{
 				fileId,
 				controller.signal,
 			);
-			if (!textAttachmentRequest.clear(controller)) {
+			if (!isLatestUnaborted(controller)) {
 				return undefined;
 			}
-			if (controller.signal.aborted) {
-				return undefined;
-			}
-			if (result.kind === "loaded") {
-				return result.content;
-			}
-			if (result.kind === "expired") {
-				setExpiredIds((ids) => new Set(ids).add(fileId));
-				toast.error("Attachment expired");
-				return undefined;
-			}
-			const resultMessage = getTextAttachmentErrorMessage(result);
-			if (resultMessage !== null) {
-				toast.error(resultMessage);
-			}
-			return undefined;
+			return readTextAttachmentResult(result, () =>
+				setExpiredIds((ids) => new Set(ids).add(fileId)),
+			);
 		} catch (err) {
-			if (!textAttachmentRequest.clear(controller)) {
-				return undefined;
-			}
-			if (controller.signal.aborted) {
+			if (!isLatestUnaborted(controller)) {
 				return undefined;
 			}
 			if (isAbortError(err)) {
@@ -154,10 +230,6 @@ export const AttachmentPreview: React.FC<{
 					const textContent = textContents?.get(file);
 					const textFileId =
 						uploadState?.status === "uploaded" ? uploadState.fileId : undefined;
-					const expired =
-						textContent === undefined &&
-						textFileId !== undefined &&
-						expiredIds.has(textFileId);
 					const hasTextAttachment =
 						file.type === "text/plain" &&
 						(textContent !== undefined || textFileId !== undefined);
@@ -180,60 +252,25 @@ export const AttachmentPreview: React.FC<{
 									<ImageThumbnail previewUrl={previewUrl} alt={file.name} />
 								</button>
 							) : hasTextAttachment ? (
-								<button
-									type="button"
-									aria-disabled={expired || undefined}
-									aria-label={
-										expired ? `${file.name} expired` : `View ${file.name}`
+								<TextAttachmentButtons
+									file={file}
+									content={textContent}
+									fileId={textFileId}
+									expired={
+										textContent === undefined &&
+										textFileId !== undefined &&
+										expiredIds.has(textFileId)
 									}
-									className="flex h-16 w-28 flex-col items-start justify-start overflow-hidden rounded-md bg-surface-tertiary p-2 text-left transition-colors hover:bg-surface-quaternary aria-disabled:cursor-default aria-disabled:hover:bg-surface-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
-									{...(!expired &&
-										previewButtonProps(file, {
-											prepare: async (signal) => {
-												const content = await loadTextAttachmentContent(
-													textContent,
-													textFileId,
-													signal,
-												);
-												if (content === undefined) return;
-												return (trigger) =>
-													onTextPreview(content, file.name, file.type, trigger);
-											},
-										}))}
-								>
-									<span className="line-clamp-3 w-full font-mono text-2xs text-content-secondary">
-										{expired
-											? "Expired"
-											: formatTextAttachmentPreview(textContent ?? "")}
-									</span>
-								</button>
+									loadContent={loadTextAttachmentContent}
+									onTextPreview={onTextPreview}
+									onInlineText={onInlineText}
+								/>
 							) : (
 								<div className="flex size-16 items-center justify-center rounded-md border bg-surface-secondary text-xs text-content-secondary">
 									{file.name.split(".").pop()?.toUpperCase() || "FILE"}
 								</div>
 							)}
-							{hasTextAttachment && (
-								<button
-									type="button"
-									aria-disabled={expired || undefined}
-									tabIndex={expired ? -1 : undefined}
-									onClick={async () => {
-										if (expired) return;
-										const nextContent = await loadTextAttachmentContent(
-											textContent,
-											textFileId,
-										);
-										onInlineText(file, nextContent);
-									}}
-									className="absolute -bottom-2 -right-2 flex size-6 cursor-pointer aria-disabled:cursor-default aria-disabled:text-content-disabled items-center justify-center rounded-full bg-surface-primary text-content-secondary opacity-(--actions-opacity) shadow-xs transition-opacity [pointer-events:var(--actions-pointer-events)] hover:bg-surface-secondary hover:text-content-primary"
-									aria-label="Paste inline"
-								>
-									<ClipboardPasteIcon aria-hidden="true" className="size-3.5" />
-								</button>
-							)}
-							{(uploadState?.status === "pending" ||
-								uploadState?.status === "processing" ||
-								uploadState?.status === "uploading") && (
+							{isUploadInProgress(uploadState) && (
 								<div className="absolute inset-0 flex items-center justify-center rounded-md bg-overlay">
 									<Spinner className="size-5 text-white" loading />
 								</div>

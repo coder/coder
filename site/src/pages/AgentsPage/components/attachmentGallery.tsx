@@ -69,6 +69,46 @@ const createAttachmentGallery = () => {
 		return sorted[(index + step + sorted.length) % sorted.length];
 	};
 
+	/**
+	 * Runs `action.prepare` as the one pending navigation. Resolves to
+	 * undefined when the preview cannot open or a later navigation or
+	 * close canceled it.
+	 */
+	const prepare = async (
+		target: HTMLButtonElement,
+		action: Exclude<AttachmentPreviewAction, OpenPreview>,
+	) => {
+		const controller = new AbortController();
+		pending = { target, controller };
+		try {
+			const open = await action.prepare(controller.signal);
+			return controller.signal.aborted ? undefined : open;
+		} finally {
+			if (pending?.controller === controller) pending = undefined;
+		}
+	};
+
+	/** Replaces `trigger`'s preview with `nextTrigger`'s once it is ready. */
+	const navigate = async (
+		trigger: HTMLButtonElement,
+		nextTrigger: HTMLButtonElement,
+		action: AttachmentPreviewAction,
+		onClose: () => void,
+	) => {
+		if (pending?.target === nextTrigger) return;
+		pending?.controller.abort();
+		pending = undefined;
+		if (typeof action === "function") {
+			onClose();
+			action(nextTrigger);
+			return;
+		}
+		const open = await prepare(nextTrigger, action);
+		if (!open || !items.has(trigger) || !items.has(nextTrigger)) return;
+		onClose();
+		open(nextTrigger);
+	};
+
 	return {
 		/** Adds a preview button until the returned cleanup runs. */
 		register: (trigger: HTMLButtonElement, item: GalleryItem) => {
@@ -105,26 +145,7 @@ const createAttachmentGallery = () => {
 				const [nextTrigger, { action }] = next;
 				event.preventDefault();
 				event.stopPropagation();
-				if (pending?.target === nextTrigger) return;
-				pending?.controller.abort();
-				pending = undefined;
-				if (typeof action === "function") {
-					onClose();
-					action(nextTrigger);
-					return;
-				}
-				const controller = new AbortController();
-				pending = { target: nextTrigger, controller };
-				let open: OpenPreview | undefined;
-				try {
-					open = await action.prepare(controller.signal);
-				} finally {
-					if (pending?.controller === controller) pending = undefined;
-				}
-				if (controller.signal.aborted) return;
-				if (!open || !items.has(trigger) || !items.has(nextTrigger)) return;
-				onClose();
-				open(nextTrigger);
+				await navigate(trigger, nextTrigger, action, onClose);
 			},
 		}),
 	};

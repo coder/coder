@@ -316,6 +316,25 @@ const AttachmentFallbackTile: React.FC<{
 	);
 };
 
+type TextAttachmentResult = Awaited<
+	ReturnType<typeof fetchTextAttachmentContent>
+>;
+
+/**
+ * Fetches a text attachment, turning a thrown error into a failure result.
+ * Resolves to undefined when the request was aborted.
+ */
+const fetchTextAttachmentResult = async (
+	fileId: string,
+	signal: AbortSignal,
+): Promise<TextAttachmentResult | undefined> => {
+	try {
+		return await fetchTextAttachmentContent(fileId, signal);
+	} catch (error) {
+		return isAbortError(error) ? undefined : attachmentFailureFromError(error);
+	}
+};
+
 const InlineTextAttachmentButton: React.FC<{
 	block: FileAttachmentBlock;
 	content: string;
@@ -405,26 +424,10 @@ const RemoteTextAttachmentButton: React.FC<{
 		);
 	}
 
-	const loadContent = async (navigation?: AbortSignal) => {
-		if (content !== null) return content;
-		if (isLoading && !navigation) return;
-
-		const controller = request.start(navigation);
-		setIsLoading(true);
-		let result: Awaited<ReturnType<typeof fetchTextAttachmentContent>>;
-		try {
-			result = await fetchTextAttachmentContent(fileId, controller.signal);
-		} catch (error) {
-			if (!isAbortError(error)) {
-				result = attachmentFailureFromError(error);
-			} else {
-				if (request.clear(controller)) setIsLoading(false);
-				return;
-			}
-		}
-		if (!request.clear(controller)) return;
-		setIsLoading(false);
-		if (controller.signal.aborted) return;
+	const applyResult = (
+		result: TextAttachmentResult,
+		navigation?: AbortSignal,
+	) => {
 		if (result.kind === "loaded") {
 			setContent(result.content);
 			return result.content;
@@ -439,6 +442,19 @@ const RemoteTextAttachmentButton: React.FC<{
 		} else {
 			setFailureState(result);
 		}
+	};
+
+	const loadContent = async (navigation?: AbortSignal) => {
+		if (content !== null) return content;
+		if (isLoading && !navigation) return;
+
+		const controller = request.start(navigation);
+		setIsLoading(true);
+		const result = await fetchTextAttachmentResult(fileId, controller.signal);
+		if (!request.clear(controller)) return;
+		setIsLoading(false);
+		if (!result || controller.signal.aborted) return;
+		return applyResult(result, navigation);
 	};
 
 	const button = (
