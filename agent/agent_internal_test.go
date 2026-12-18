@@ -309,7 +309,9 @@ func TestUpdateCommandEnv(t *testing.T) {
 	require.Equal(t, "session-user//", got["HOST_OVERRIDE"])
 	require.Equal(t, got["DUP"], got["DUP_CHECK"])
 	require.Equal(t, "first", got["DUP_CHECK"])
-	// Predefined agent credentials and sibling manifest vars must not expand.
+	// Predefined agent credentials and sibling manifest vars must not expand,
+	// and the predefined CODER_AGENT_TOKEN export must not be overwritten.
+	require.Equal(t, "test-token", got["CODER_AGENT_TOKEN"])
 	require.Equal(t, "", got["TOKEN_CHECK"])
 	require.Equal(t, "", got["SIBLING_B"])
 	require.Equal(t, "p@ss$CUSTOM${HOME}", got["RAW_SECRET"])
