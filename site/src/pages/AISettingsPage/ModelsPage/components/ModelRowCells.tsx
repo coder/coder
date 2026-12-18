@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { ChevronRightIcon } from "lucide-react";
 import type { Organization } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
@@ -185,4 +186,16 @@ export const ModelCellPlaceholder: React.FC<{
 	>
 		{children}
 	</span>
+);
+
+/** The last cell of a clickable models table row, showing that it opens a page. */
+export const ModelRowChevronCell: React.FC = () => (
+	<TableCell className="w-10">
+		<div className="flex justify-end items-center pr-4">
+			<ChevronRightIcon
+				aria-hidden
+				className="size-icon-sm text-content-secondary shrink-0"
+			/>
+		</div>
+	</TableCell>
 );

@@ -27,6 +27,7 @@ const mockConfigurationEditing: ConfigurationEditing = {
 	canDelete: true,
 	canShare: false,
 	organizationDefault: mockGPT5,
+	organizationDefaultLoaded: true,
 	onCreate: vi.fn().mockResolvedValue(undefined),
 	onUpdate: vi.fn().mockResolvedValue(undefined),
 	onDelete: vi.fn().mockResolvedValue(undefined),

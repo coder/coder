@@ -27,6 +27,7 @@ const renderSection = (overrides: Partial<ConfigurationEditing> = {}) => {
 		canDelete: true,
 		canShare: false,
 		organizationDefault: mockGPT5,
+		organizationDefaultLoaded: true,
 		onCreate: vi.fn().mockResolvedValue(undefined),
 		onUpdate: vi.fn().mockResolvedValue(undefined),
 		onDelete: vi.fn().mockResolvedValue(undefined),
@@ -211,6 +212,19 @@ describe("ModelConfigurationsSection", () => {
 		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
 			is_default: true,
 		});
+	});
+
+	it("doesn't set the default while the organization's default is unknown", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection({
+			organizationDefault: undefined,
+			organizationDefaultLoaded: false,
+		});
+
+		await openMenu(user, "GPT-5 (low effort)");
+		await user.click(screen.getByRole("menuitem", { name: "Set as default" }));
+
+		expect(onUpdate).not.toHaveBeenCalled();
 	});
 
 	it("deletes a configuration after confirmation", async () => {

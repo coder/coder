@@ -3861,6 +3861,10 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	/**
+	 * Sets the organization's price for an AI Governance model, which replaces
+	 * the site-wide price there.
+	 */
 	setAIModelOrgPrice = async (
 		organizationId: string,
 		modelId: string,

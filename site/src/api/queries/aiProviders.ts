@@ -1,6 +1,9 @@
 import { type QueryClient, queryOptions } from "react-query";
 import { API } from "#/api/api";
-import { invalidateChatProviderDependentQueries } from "#/api/queries/chats";
+import {
+	invalidateChatProviderDependentQueries,
+	organizationAIModelsKey,
+} from "#/api/queries/chats";
 import type {
 	AIModel,
 	AIModelTokenPrices,
@@ -20,19 +23,18 @@ export const aiModelPrices = (provider: string, model: string) =>
 		queryFn: () => API.experimental.getAIModelPrices({ provider, model }),
 	});
 
-const aiModelsKeyPrefix = ["ai", "models"] as const;
-
 /** Lists an organization's active AI Governance models. */
 export const aiModels = (organizationId: string) =>
 	queryOptions({
-		queryKey: [...aiModelsKeyPrefix, organizationId] as const,
+		queryKey: organizationAIModelsKey(organizationId),
 		queryFn: (): Promise<readonly AIModel[]> =>
 			API.experimental.getAIModels(organizationId),
 	});
 
 const aiModelKey = (organizationId: string, aiModelId: string) =>
-	[...aiModelsKeyPrefix, organizationId, "model", aiModelId] as const;
+	[...organizationAIModelsKey(organizationId), "model", aiModelId] as const;
 
+/** Gets one AI Governance model, with the organization's price. */
 export const aiModel = (organizationId: string, aiModelId: string) =>
 	queryOptions({
 		queryKey: aiModelKey(organizationId, aiModelId),
@@ -41,20 +43,14 @@ export const aiModel = (organizationId: string, aiModelId: string) =>
 		enabled: !!organizationId && !!aiModelId,
 	});
 
-/**
- * Refreshes every AI Governance model list and single model. Call it after
- * changes made through other APIs too, such as a Coder Agents configuration.
- */
-export const invalidateAIModels = (queryClient: QueryClient) =>
-	queryClient.invalidateQueries({ queryKey: aiModelsKeyPrefix });
-
 type AIModelOrgPriceMutationArgs = {
 	organizationId: string;
 	aiModelId: string;
 };
 
 // The response is the updated model. Seed it so the page shows the saved price
-// even if the refetch that follows fails, then refresh the lists.
+// even if the refetch that follows fails, then refresh the organization's
+// models.
 const onAIModelOrgPriceChanged =
 	(queryClient: QueryClient) =>
 	async (
@@ -62,9 +58,15 @@ const onAIModelOrgPriceChanged =
 		{ organizationId, aiModelId }: AIModelOrgPriceMutationArgs,
 	) => {
 		queryClient.setQueryData(aiModelKey(organizationId, aiModelId), model);
-		await invalidateAIModels(queryClient);
+		await queryClient.invalidateQueries({
+			queryKey: organizationAIModelsKey(organizationId),
+		});
 	};
 
+/**
+ * Sets the organization's price for an AI Governance model, which replaces
+ * the site-wide price there.
+ */
 export const setAIModelOrgPrice = (queryClient: QueryClient) => ({
 	mutationFn: ({
 		organizationId,
@@ -75,6 +77,7 @@ export const setAIModelOrgPrice = (queryClient: QueryClient) => ({
 	onSuccess: onAIModelOrgPriceChanged(queryClient),
 });
 
+/** Removes the organization's price, so the site-wide price applies. */
 export const deleteAIModelOrgPrice = (queryClient: QueryClient) => ({
 	mutationFn: ({ organizationId, aiModelId }: AIModelOrgPriceMutationArgs) =>
 		API.experimental.deleteAIModelOrgPrice(organizationId, aiModelId),
