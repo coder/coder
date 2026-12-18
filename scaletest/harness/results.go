@@ -115,11 +115,6 @@ const (
 	maxPrintedFailureGroups = 10
 	// maxPrintedGroupRunIDs bounds the number of run IDs listed per group.
 	maxPrintedGroupRunIDs = 5
-	// maxTrackedFailureGroups bounds the number of distinct failure groups
-	// PrintText tracks, so memory does not grow with the number of unique
-	// errors. Failures that would start a new group beyond this limit are only
-	// counted.
-	maxTrackedFailureGroups = 1000
 	// printedErrorPrefix and printedErrorTail bound the representative error
 	// printed for each group.
 	printedErrorPrefix = 2 << 10
@@ -130,44 +125,12 @@ const (
 )
 
 var (
-	uuidPattern   = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
-	digitsPattern = regexp.MustCompile(`[0-9]+`)
+	uuidPattern = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+	// Match status phrases before ordinary numbers, including the WebSocket
+	// dialer's "status code 101 but got 502". IPs, ports and durations do
+	// not become status codes just because they contain three digits.
+	numberPattern = regexp.MustCompile(`(?i)\b(?:HTTP(?:/\d+(?:\.\d+)?)?|status(?: code)?|code)[ :=]+[1-5]\d{2}\b(?: but got [1-5]\d{2}\b)?|\d+`)
 )
-
-// failureGroup summarizes failed runs with similar errors. Its size is
-// bounded regardless of how many runs it counts.
-type failureGroup struct {
-	key   string
-	count int
-	// earliest holds up to maxPrintedGroupRunIDs runs that finished first,
-	// in finish order. earliest[0] is the representative example.
-	earliest []RunResult
-	last     RunResult
-}
-
-// add records a failed run. Runs must be added in a deterministic order so
-// that ties in finish time resolve consistently.
-func (g *failureGroup) add(run RunResult) {
-	g.count++
-	if g.count == 1 || !finishedAt(run).Before(finishedAt(g.last)) {
-		g.last = run
-	}
-
-	i, _ := slices.BinarySearchFunc(g.earliest, run, func(e, target RunResult) int {
-		// Insert after runs with equal finish times to keep add order.
-		if finishedAt(e).After(finishedAt(target)) {
-			return 1
-		}
-		return -1
-	})
-	if i >= maxPrintedGroupRunIDs {
-		return
-	}
-	if len(g.earliest) == maxPrintedGroupRunIDs {
-		g.earliest = g.earliest[:len(g.earliest)-1]
-	}
-	g.earliest = slices.Insert(g.earliest, i, run)
-}
 
 // failureGroupKey groups failed runs by test name and error message, with
 // UUIDs and numbers masked so that errors differing only by identifiers share
@@ -175,12 +138,11 @@ func (g *failureGroup) add(run RunResult) {
 func failureGroupKey(run RunResult) string {
 	// Normalize before truncating so different lengths of IDs don't split a group.
 	msg := uuidPattern.ReplaceAllString(run.Error.Error(), "<uuid>")
-	msg = digitsPattern.ReplaceAllStringFunc(msg, func(n string) string {
-		// A different HTTP status can indicate a different failure.
-		if len(n) == 3 && n >= "100" && n <= "599" {
-			return n
+	msg = numberPattern.ReplaceAllStringFunc(msg, func(match string) string {
+		if match[0] >= '0' && match[0] <= '9' {
+			return "<n>"
 		}
-		return "<n>"
+		return match
 	})
 	if len(msg) > maxFailureGroupKeyBytes {
 		msg = msg[:maxFailureGroupKeyBytes]
@@ -203,15 +165,11 @@ func (r *Results) PrintText(w io.Writer) {
 	var (
 		totalDuration time.Duration
 		earliest      time.Time
-		groupsByKey   = map[string]*failureGroup{}
-		// untracked counts failures whose group was not tracked because
-		// maxTrackedFailureGroups was reached.
-		untracked int
+		// Keep only references to existing runs. Limit the number of groups
+		// after counting so a common failure cannot be hidden by earlier ones.
+		groups = make(map[string][]string)
 	)
-	keys := maps.Keys(r.Runs)
-	slices.Sort(keys)
-	for _, key := range keys {
-		run := r.Runs[key]
+	for id, run := range r.Runs {
 		totalDuration += time.Duration(run.Duration)
 		if !run.StartedAt.IsZero() && (earliest.IsZero() || run.StartedAt.Before(earliest)) {
 			earliest = run.StartedAt
@@ -220,45 +178,35 @@ func (r *Results) PrintText(w io.Writer) {
 			continue
 		}
 
-		groupKey := failureGroupKey(run)
-		group, ok := groupsByKey[groupKey]
-		if !ok {
-			if len(groupsByKey) >= maxTrackedFailureGroups {
-				untracked++
-				continue
-			}
-			group = &failureGroup{key: groupKey}
-			groupsByKey[groupKey] = group
-		}
-		group.add(run)
+		key := failureGroupKey(run)
+		groups[key] = append(groups[key], id)
 	}
 
-	groups := maps.Values(groupsByKey)
-	slices.SortFunc(groups, func(a, b *failureGroup) int {
-		if c := cmp.Compare(b.count, a.count); c != 0 {
-			return c
-		}
-		if c := finishedAt(a.earliest[0]).Compare(finishedAt(b.earliest[0])); c != 0 {
-			return c
-		}
-		return strings.Compare(a.key, b.key)
+	for _, ids := range groups {
+		slices.SortFunc(ids, func(a, b string) int {
+			return cmp.Or(finishedAt(r.Runs[a]).Compare(finishedAt(r.Runs[b])), strings.Compare(a, b))
+		})
+	}
+	keys := maps.Keys(groups)
+	slices.SortFunc(keys, func(a, b string) int {
+		return cmp.Or(
+			cmp.Compare(len(groups[b]), len(groups[a])),
+			finishedAt(r.Runs[groups[a][0]]).Compare(finishedAt(r.Runs[groups[b][0]])),
+			strings.Compare(a, b),
+		)
 	})
 
-	for _, group := range groups[:min(len(groups), maxPrintedFailureGroups)] {
-		printFailureGroup(w, group, earliest)
+	shown := min(len(keys), maxPrintedFailureGroups)
+	for _, key := range keys[:shown] {
+		r.printFailureGroup(w, groups[key], earliest)
 	}
-	if hiddenGroups := len(groups) - min(len(groups), maxPrintedFailureGroups); hiddenGroups > 0 || untracked > 0 {
-		hiddenRuns := untracked
-		for _, hidden := range groups[len(groups)-hiddenGroups:] {
-			hiddenRuns += hidden.count
+	if len(keys) > shown {
+		hiddenRuns := 0
+		for _, key := range keys[shown:] {
+			hiddenRuns += len(groups[key])
 		}
-		if untracked > 0 {
-			_, _ = fmt.Fprintf(w, "\n== %d more failed runs in %d+ other groups not shown, see JSON output for all results\n",
-				hiddenRuns, hiddenGroups+1)
-		} else {
-			_, _ = fmt.Fprintf(w, "\n== %d more failed runs in %d other groups not shown, see JSON output for all results\n",
-				hiddenRuns, hiddenGroups)
-		}
+		_, _ = fmt.Fprintf(w, "\n== %d more failed runs in %d other groups not shown, see JSON output for all results\n",
+			hiddenRuns, len(keys)-shown)
 	}
 
 	_, _ = fmt.Fprintln(w, "\n\nTest results:")
@@ -274,21 +222,21 @@ func (r *Results) PrintText(w io.Writer) {
 	_, _ = fmt.Fprintf(w, "\tAvg. duration:  %s\n", totalDuration/time.Duration(r.TotalRuns))
 }
 
-func printFailureGroup(w io.Writer, group *failureGroup, earliest time.Time) {
-	first, last := group.earliest[0], group.last
-	if group.count == 1 {
+func (r *Results) printFailureGroup(w io.Writer, group []string, earliest time.Time) {
+	first, last := r.Runs[group[0]], r.Runs[group[len(group)-1]]
+	if len(group) == 1 {
 		_, _ = fmt.Fprintf(w, "\n== FAIL: %s\n\n", first.FullID)
 		_, _ = fmt.Fprintf(w, "\tFailed: %s\n", formatFailureTime(first, earliest))
 	} else {
-		_, _ = fmt.Fprintf(w, "\n== FAIL: %s: %d runs with similar errors\n\n", first.TestName, group.count)
+		_, _ = fmt.Fprintf(w, "\n== FAIL: %s: %d runs with similar errors\n\n", first.TestName, len(group))
 		_, _ = fmt.Fprintf(w, "\tFirst: %s %s\n", first.FullID, formatFailureTime(first, earliest))
 		_, _ = fmt.Fprintf(w, "\tLast:  %s %s\n", last.FullID, formatFailureTime(last, earliest))
 
-		ids := make([]string, 0, len(group.earliest)+1)
-		for _, run := range group.earliest {
-			ids = append(ids, run.FullID)
+		ids := make([]string, 0, maxPrintedGroupRunIDs+1)
+		for _, id := range group[:min(len(group), maxPrintedGroupRunIDs)] {
+			ids = append(ids, r.Runs[id].FullID)
 		}
-		if hidden := group.count - len(ids); hidden > 0 {
+		if hidden := len(group) - len(ids); hidden > 0 {
 			ids = append(ids, fmt.Sprintf("and %d more", hidden))
 		}
 		_, _ = fmt.Fprintf(w, "\tRuns:  %s\n", strings.Join(ids, ", "))
