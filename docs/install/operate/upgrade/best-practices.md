@@ -47,8 +47,7 @@ For production deployments running multiple replicas (HA), active connections fr
 1. **Scale down before upgrading:**
    Before running `helm upgrade`, scale your Coder deployment to zero so that no old pods are connected to the database.
    This causes full downtime until the upgrade completes, but running workspaces keep running.
-   In exchange, the migrations acquire their locks immediately and run without contention, so the upgrade finishes faster and is less likely to fail.
-   Keeping old pods running doesn't make the upgrade faster, because the migrations have to wait for the locks those pods hold.
+   In exchange, the upgrade finishes faster and is less likely to fail, because the migrations don't wait for locks held by old pods.
 
    ```sh
    kubectl scale deployment coder -n <namespace> --replicas=0
