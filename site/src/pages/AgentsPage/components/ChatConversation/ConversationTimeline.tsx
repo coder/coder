@@ -152,8 +152,9 @@ const ChatMessageItem = memo<{
 	showDesktopPreviews?: boolean;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
-	pendingQuestionToolId?: string;
+	latestAskUserQuestionToolId?: string;
 	askUserQuestionResponseTextByToolId?: ReadonlyMap<string, string>;
+	hasUserResponseAfterAskQuestion?: boolean;
 	prevUserMessageKey?: string;
 	nextUserMessageKey?: string;
 	onJumpToUserMessage?: (messageKey: string) => void;
@@ -182,8 +183,9 @@ const ChatMessageItem = memo<{
 		onImplementPlan,
 		onSendAskUserQuestionResponse,
 		isChatCompleted,
-		pendingQuestionToolId,
+		latestAskUserQuestionToolId,
 		askUserQuestionResponseTextByToolId,
+		hasUserResponseAfterAskQuestion = false,
 		prevUserMessageKey,
 		nextUserMessageKey,
 		onJumpToUserMessage,
@@ -308,9 +310,12 @@ const ChatMessageItem = memo<{
 									onImplementPlan={onImplementPlan}
 									onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
 									isChatCompleted={isChatCompleted}
-									pendingQuestionToolId={pendingQuestionToolId}
+									latestAskUserQuestionToolId={latestAskUserQuestionToolId}
 									askUserQuestionResponseTextByToolId={
 										askUserQuestionResponseTextByToolId
+									}
+									hasUserResponseAfterAskQuestion={
+										hasUserResponseAfterAskQuestion
 									}
 									attachmentGallery={gallery}
 									onImageClick={openImagePreview}
@@ -569,24 +574,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			setLiveBlockKeys(nextLiveBlockKeys);
 		}
 
-		const responses = new Map<string, string>();
-		let pendingQuestionToolId: string | undefined;
-		for (const { message, parsed } of parsedMessages) {
-			const question = parsed.tools.findLast(
-				(tool) => tool.name === "ask_user_question",
-			);
-			if (question) {
-				pendingQuestionToolId = question.id;
-			}
-			if (pendingQuestionToolId && message.role === "user") {
-				const text = getChatMessageTextContent(message.content);
-				if (text !== undefined) {
-					responses.set(pendingQuestionToolId, text);
-				}
-				pendingQuestionToolId = undefined;
-			}
-		}
-
 		const getRowEnvironment = (row: TimelineRow) => ({
 			organizationId,
 			subagentTitles,
@@ -595,15 +582,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			mcpServers,
 			...(row.type === "live"
 				? { subagentStatusOverrides }
-				: {
-						showDesktopPreviews,
-						onImplementPlan,
-						onSendAskUserQuestionResponse,
-						isChatCompleted,
-						pendingQuestionToolId,
-						askUserQuestionResponseTextByToolId:
-							responses.size > 0 ? responses : undefined,
-					}),
+				: { showDesktopPreviews }),
 		});
 
 		const live = { blocks: liveBlocks, tools: liveTools, status: liveStatus };
@@ -645,16 +624,19 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 
 		// Build a set of message IDs that appear after the message
 		// currently being edited so they can be visually faded.
-		const editingIndex = parsedMessages.findIndex(
-			(entry) => entry.message.id === editingMessageId,
-		);
-		const afterEditingMessageIds = new Set(
-			editingIndex === -1
-				? []
-				: parsedMessages
-						.slice(editingIndex + 1)
-						.map((entry) => entry.message.id),
-		);
+		const afterEditingMessageIds = new Set<number>();
+		if (typeof editingMessageId === "number") {
+			let found = false;
+			for (const entry of parsedMessages) {
+				if (entry.message.id === editingMessageId) {
+					found = true;
+					continue;
+				}
+				if (found) {
+					afterEditingMessageIds.add(entry.message.id);
+				}
+			}
+		}
 
 		// Ordered list of visible user rows, used to drive the per-bubble
 		// prev/next arrow buttons that jump the transcript to the neighbouring
@@ -682,6 +664,42 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				nextKey: i < userRowKeys.length - 1 ? userRowKeys[i + 1] : undefined,
 			});
 		}
+		let latestAskUserQuestionToolId: string | undefined;
+		let hasUserResponseAfterAskQuestion = false;
+		const askUserQuestionResponseTextByToolId = new Map<string, string>();
+		let pendingAskUserQuestionToolId: string | undefined;
+		for (const { message, parsed } of parsedMessages) {
+			let askUserQuestionToolIdInMessage: string | undefined;
+			for (const tool of parsed.tools) {
+				if (tool.name === "ask_user_question") {
+					askUserQuestionToolIdInMessage = tool.id;
+					latestAskUserQuestionToolId = tool.id;
+					hasUserResponseAfterAskQuestion = false;
+				}
+			}
+
+			if (askUserQuestionToolIdInMessage) {
+				pendingAskUserQuestionToolId = askUserQuestionToolIdInMessage;
+			}
+
+			if (pendingAskUserQuestionToolId && message.role === "user") {
+				hasUserResponseAfterAskQuestion =
+					pendingAskUserQuestionToolId === latestAskUserQuestionToolId;
+				const responseText = getChatMessageTextContent(message.content);
+				if (responseText !== undefined) {
+					askUserQuestionResponseTextByToolId.set(
+						pendingAskUserQuestionToolId,
+						responseText,
+					);
+				}
+				pendingAskUserQuestionToolId = undefined;
+			}
+		}
+		const historicalAskUserQuestionResponseTextByToolId =
+			askUserQuestionResponseTextByToolId.size > 0
+				? askUserQuestionResponseTextByToolId
+				: undefined;
+
 		const renderSlice = (
 			slice: RowSlice,
 			{ inWorkingBlock }: { inWorkingBlock: boolean },
@@ -719,6 +737,14 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 					parsed={parsed}
 					onEditUserMessage={isUser ? onEditUserMessage : undefined}
 					editingMessageId={editingMessageId}
+					onImplementPlan={onImplementPlan}
+					onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
+					isChatCompleted={isChatCompleted}
+					latestAskUserQuestionToolId={latestAskUserQuestionToolId}
+					askUserQuestionResponseTextByToolId={
+						historicalAskUserQuestionResponseTextByToolId
+					}
+					hasUserResponseAfterAskQuestion={hasUserResponseAfterAskQuestion}
 					// A block's item dims and inerts its slices as a whole.
 					isAfterEditingMessage={
 						!inWorkingBlock && afterEditingMessageIds.has(message.id)

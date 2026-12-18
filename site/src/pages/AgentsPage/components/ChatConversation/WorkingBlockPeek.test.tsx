@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { QueryClientProvider } from "react-query";
 import { defaultUrlTransform } from "streamdown";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import type { StepListEnvironment } from "./MessageBlocks";
@@ -157,15 +157,28 @@ describe("WorkingBlockPeek", () => {
 			preferenceSettingsKey,
 			MockCollapsedStepsPreferences,
 		);
-		render(
+		const peek = (steps: readonly string[]) => (
 			<QueryClientProvider client={queryClient}>
-				<WorkingBlockPeek rows={ids.map(mockStep)} />
-			</QueryClientProvider>,
+				<WorkingBlockPeek rows={steps.map(mockStep)} />
+			</QueryClientProvider>
 		);
-		return within(screen.getByRole("list", { name: "Newest steps" }))
-			.getAllByRole("listitem")
-			.map((row) => row.textContent);
+		const { rerender } = render(peek(ids));
+		return {
+			list: screen.getByRole("list", { name: "Newest steps" }),
+			update: (steps: readonly string[]) => rerender(peek(steps)),
+		};
 	};
+
+	it("slides a full peek when a step arrives, not when the same steps rerender", () => {
+		const { list, update } = renderPeek(["a", "b", "c"]);
+		list.animate = vi.fn();
+
+		update(["a", "b", "c"]);
+		expect(list.animate).not.toHaveBeenCalled();
+
+		update(["a", "b", "c", "d"]);
+		expect(list.animate).toHaveBeenCalledOnce();
+	});
 
 	it.each([
 		[
@@ -179,7 +192,11 @@ describe("WorkingBlockPeek", () => {
 	])(
 		"hides all but the newest three of %j from assistive technology",
 		(ids, exposed) => {
-			expect(renderPeek(ids)).toEqual(exposed.map((id) => `Ran echo ${id}`));
+			const { list } = renderPeek(ids);
+			const steps = within(list).getAllByRole("listitem");
+			expect(steps.map((row) => row.textContent)).toEqual(
+				exposed.map((id) => `Ran echo ${id}`),
+			);
 		},
 	);
 });

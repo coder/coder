@@ -3,7 +3,6 @@ import { useQuery } from "react-query";
 import type { UrlTransform } from "streamdown";
 import { preferenceSettings } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
-import type { ThinkingDisplayMode } from "#/api/typesGenerated";
 import { ReadFilesTool } from "../ChatElements/tools/ReadFilesTool";
 import {
 	getReadFileToolData,
@@ -18,7 +17,6 @@ import {
 } from "./AttachmentBlocks";
 import {
 	type BlockRow,
-	isStepRow,
 	prepareBlockRows,
 	type StepBlockRow,
 } from "./blockRows";
@@ -55,26 +53,30 @@ const ReadFileTimelineBlock = memo<{
 	);
 });
 
-/** What a step row renders with besides its own content. */
-type StepRowEnvironment = {
+/** Rendering context shared by transcript and preview steps, without action handlers. */
+export type StepListEnvironment = {
 	organizationId: string;
 	subagentTitles: Map<string, string>;
 	subagentVariants: Map<string, SubagentVariant>;
 	showDesktopPreviews?: boolean;
 	subagentStatusOverrides?: Map<string, TypesGen.ChatStatus>;
 	mcpServers: readonly TypesGen.MCPServerConfig[];
+	urlTransform: UrlTransform;
+};
+
+type StepRowEnvironment = StepListEnvironment & {
+	isStreaming: boolean;
+	preferences: TypesGen.UserPreferenceSettings | undefined;
 	onImplementPlan?: () => Promise<void> | void;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
-	pendingQuestionToolId?: string;
+	latestAskUserQuestionToolId?: string;
 	askUserQuestionResponseTextByToolId?: ReadonlyMap<string, string>;
-	urlTransform: UrlTransform;
-	thinkingDisplayMode: ThinkingDisplayMode;
-	shellToolDisplayMode: TypesGen.AgentDisplayMode;
-	codeDiffDisplayMode: TypesGen.AgentDisplayMode;
+	hasUserResponseAfterAskQuestion?: boolean;
 };
 
 type BlockRowEnvironment = StepRowEnvironment & {
+	hasUserResponseAfterAskQuestion: boolean;
 	onImageClick: (src: string, trigger: HTMLButtonElement) => void;
 	onTextFileClick: (
 		attachment: PreviewTextAttachment,
@@ -89,6 +91,7 @@ type StepRowProps = {
 
 /** Renders a reasoning, read, or tool step in the transcript or its preview. */
 export const StepRow: React.FC<StepRowProps> = ({ row, environment }) => {
+	const { preferences } = environment;
 	switch (row.type) {
 		case "thinking":
 			return (
@@ -97,7 +100,7 @@ export const StepRow: React.FC<StepRowProps> = ({ row, environment }) => {
 					text={row.text}
 					isStreaming={row.isStreaming}
 					urlTransform={environment.urlTransform}
-					thinkingDisplayMode={environment.thinkingDisplayMode}
+					thinkingDisplayMode={preferences?.thinking_display_mode || "auto"}
 				/>
 			);
 		case "reads":
@@ -115,12 +118,18 @@ export const StepRow: React.FC<StepRowProps> = ({ row, environment }) => {
 					isError={tool.isError}
 					isMedia={tool.isMedia}
 					killedBySignal={tool.killedBySignal}
-					shellToolDisplayMode={environment.shellToolDisplayMode}
-					codeDiffDisplayMode={environment.codeDiffDisplayMode}
+					shellToolDisplayMode={
+						preferences?.shell_tool_display_mode || "always_collapsed"
+					}
+					codeDiffDisplayMode={preferences?.code_diff_display_mode || "auto"}
 					subagentTitles={environment.subagentTitles}
 					subagentVariants={environment.subagentVariants}
 					showDesktopPreviews={environment.showDesktopPreviews}
-					subagentStatusOverrides={environment.subagentStatusOverrides}
+					subagentStatusOverrides={
+						environment.isStreaming
+							? environment.subagentStatusOverrides
+							: undefined
+					}
 					mcpServerConfigId={tool.mcpServerConfigId}
 					mcpServers={environment.mcpServers}
 					onImplementPlan={environment.onImplementPlan}
@@ -129,7 +138,8 @@ export const StepRow: React.FC<StepRowProps> = ({ row, environment }) => {
 					}
 					isChatCompleted={environment.isChatCompleted}
 					isLatestAskUserQuestion={
-						tool.id === environment.pendingQuestionToolId
+						tool.id === environment.latestAskUserQuestionToolId &&
+						!environment.hasUserResponseAfterAskQuestion
 					}
 					previousResponseText={environment.askUserQuestionResponseTextByToolId?.get(
 						tool.id,
@@ -159,9 +169,6 @@ const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
 	row,
 	environment,
 }) => {
-	if (isStepRow(row)) {
-		return <StepRow row={row} environment={environment} />;
-	}
 	switch (row.type) {
 		case "response":
 			return (
@@ -192,43 +199,15 @@ const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
 					framePreview
 				/>
 			);
-		default: {
-			const _exhaustive: never = row;
-			return _exhaustive;
-		}
+		default:
+			return <StepRow row={row} environment={environment} />;
 	}
 };
 
-type DisplayModeKey =
-	| "thinkingDisplayMode"
-	| "shellToolDisplayMode"
-	| "codeDiffDisplayMode";
-
-/** A {@link StepRowEnvironment} before the reader's display preferences. */
-export type StepListEnvironment = Omit<StepRowEnvironment, DisplayModeKey>;
-
-/**
- * Adds the reader's display preferences to what a source's rows render with,
- * and keeps subagent status overrides only while the source streams.
- */
-export const getBlockRowEnvironment = <Environment extends StepListEnvironment>(
-	{ subagentStatusOverrides, ...environment }: Environment,
-	isStreaming: boolean,
-	preferences: TypesGen.UserPreferenceSettings | undefined,
-) => ({
-	...environment,
-	subagentStatusOverrides: isStreaming ? subagentStatusOverrides : undefined,
-	thinkingDisplayMode: preferences?.thinking_display_mode || "auto",
-	shellToolDisplayMode:
-		preferences?.shell_tool_display_mode || "always_collapsed",
-	codeDiffDisplayMode: preferences?.code_diff_display_mode || "auto",
-});
-
 /** A message's blocks and tools, with what their rows render with. */
-export type BlockListProps = Omit<BlockRowEnvironment, DisplayModeKey> & {
+export type BlockListProps = Omit<BlockRowEnvironment, "preferences"> & {
 	blocks: readonly RenderBlock[];
 	tools: readonly MergedTool[];
-	isStreaming: boolean;
 };
 
 /**
@@ -242,11 +221,7 @@ export const BlockList: React.FC<BlockListProps> = ({
 	...environment
 }) => {
 	const preferences = useQuery(preferenceSettings()).data;
-	const rowEnvironment = getBlockRowEnvironment(
-		environment,
-		isStreaming,
-		preferences,
-	);
+	const rowEnvironment = { ...environment, isStreaming, preferences };
 
 	return (
 		<>

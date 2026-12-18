@@ -3257,6 +3257,7 @@ export const AllToolIconsTranscript: Story = {
 						isStreaming={false}
 						subagentTitles={new Map()}
 						subagentVariants={new Map()}
+						hasUserResponseAfterAskQuestion={false}
 						onImageClick={fn()}
 						onTextFileClick={fn()}
 					/>

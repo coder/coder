@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import clamp from "lodash/clamp";
+import isEqual from "lodash/isEqual";
 import { useLayoutEffect, useRef } from "react";
 import { useQuery } from "react-query";
 import { preferenceSettings } from "#/api/queries/users";
@@ -12,11 +13,7 @@ import {
 	type StepBlockRow,
 } from "./blockRows";
 import type { LiveStatusModel } from "./liveStatusModel";
-import {
-	getBlockRowEnvironment,
-	type StepListEnvironment,
-	StepRow,
-} from "./MessageBlocks";
+import { type StepListEnvironment, StepRow } from "./MessageBlocks";
 import { shouldShowGenericThinking } from "./streamingActivity";
 import type { TimelineRow } from "./timelineRows";
 import type { MergedTool, RenderBlock } from "./types";
@@ -147,14 +144,15 @@ type WorkingBlockPeekProps = {
 export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 	const preferences = useQuery(preferenceSettings()).data;
 	const list = useRef<HTMLUListElement>(null);
-	const rowKeys = JSON.stringify(rows.map((row) => row.key));
+	const rowKeys = rows.map((row) => row.key);
 	const previousKeys = useRef(rowKeys);
 	const from = useRef(0);
 	const animation = useRef<Animation>(undefined);
 	useLayoutEffect(() => {
-		const previous: string[] = JSON.parse(previousKeys.current);
-		const next: string[] = JSON.parse(rowKeys);
-		const advance = getPeekAdvance(previous, next);
+		if (isEqual(previousKeys.current, rowKeys)) {
+			return;
+		}
+		const advance = getPeekAdvance(previousKeys.current, rowKeys);
 		previousKeys.current = rowKeys;
 		if (advance === undefined) {
 			animation.current?.cancel();
@@ -227,11 +225,11 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 									{row.type === "step" ? (
 										<StepRow
 											row={row.row}
-											environment={getBlockRowEnvironment(
-												row.environment,
-												row.isStreaming,
+											environment={{
+												...row.environment,
+												isStreaming: row.isStreaming,
 												preferences,
-											)}
+											}}
 										/>
 									) : (
 										<LiveActivitySlot interrupting={false} />
