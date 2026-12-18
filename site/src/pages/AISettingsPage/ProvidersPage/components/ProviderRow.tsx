@@ -20,7 +20,6 @@ import { getProviderDisplayType } from "./providerFormApiMap";
 
 type ProviderRowProps = {
 	provider: AIProvider;
-	/** Path of the provider's edit page. */
 	to: string;
 };
 
@@ -45,9 +44,11 @@ export const ProviderRow: React.FC<ProviderRowProps> = ({ provider, to }) => {
 					title={
 						<span className="flex items-center gap-2">
 							<span
-								className={cn("truncate", disabled && "text-content-secondary")}
+								className={cn("min-w-0", disabled && "text-content-secondary")}
 							>
-								<TableRowLink to={to}>{displayName}</TableRowLink>
+								<TableRowLink to={to} className="block truncate">
+									{displayName}
+								</TableRowLink>
 							</span>
 							{disabled && (
 								<Badge asChild size="sm" variant="default">

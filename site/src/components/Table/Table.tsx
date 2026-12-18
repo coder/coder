@@ -160,7 +160,7 @@ export const TableRowLink: React.FC<
 			asChild
 			showExternalIcon={false}
 			className={cn(
-				"my-0 py-0 pl-0 [font-weight:inherit] text-inherit visited:text-inherit",
+				"my-0 py-0 pl-0 text-[length:inherit] leading-[inherit] font-[number:inherit] text-inherit visited:text-inherit",
 				className,
 			)}
 		>

@@ -19,10 +19,8 @@ type UseClickableTableRowConfig = TableRowClickHandlers & {
 };
 
 /**
- * Makes a whole table row a mouse shortcut for its primary action. The row
- * keeps its native table semantics: giving it a button role would hide its
- * cells and headers from screen readers. Every row must therefore also render
- * a link or button, usually on its name, for keyboard and screen reader users.
+ * Mouse-only row shortcut. Pair it with a `TableRowLink` or button in the row
+ * for keyboard and screen reader users.
  */
 export const useClickableTableRow = ({
 	onClick,

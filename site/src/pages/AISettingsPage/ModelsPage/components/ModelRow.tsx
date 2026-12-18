@@ -24,7 +24,6 @@ type ModelRowProps = {
 	providerIcon?: string;
 	hasProvider: boolean;
 	providerEnabled: boolean;
-	/** Path of the model's edit page. */
 	to: string;
 };
 
@@ -89,14 +88,16 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 					<div className="flex min-w-0 items-center gap-2">
 						<span
 							className={cn(
-								"truncate text-sm font-medium leading-6",
+								"min-w-0 text-sm font-medium leading-6",
 								model.enabled
 									? "text-content-primary"
 									: "text-content-secondary",
 							)}
 							title={displayName}
 						>
-							<TableRowLink to={to}>{displayName}</TableRowLink>
+							<TableRowLink to={to} className="block truncate">
+								{displayName}
+							</TableRowLink>
 						</span>
 						{model.is_default && (
 							<Badge variant="default" className="shrink-0">

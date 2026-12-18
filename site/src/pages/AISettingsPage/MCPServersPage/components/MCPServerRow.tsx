@@ -35,12 +35,15 @@ export const MCPServerRow: React.FC<MCPServerRowProps> = ({ server, to }) => {
 					/>
 					<span
 						className={cn(
-							"truncate text-sm font-medium",
+							"min-w-0 text-sm font-medium",
+							!to && "truncate",
 							enabled ? "text-content-primary" : "text-content-secondary",
 						)}
 					>
 						{to ? (
-							<TableRowLink to={to}>{server.display_name}</TableRowLink>
+							<TableRowLink to={to} className="block truncate">
+								{server.display_name}
+							</TableRowLink>
 						) : (
 							server.display_name
 						)}

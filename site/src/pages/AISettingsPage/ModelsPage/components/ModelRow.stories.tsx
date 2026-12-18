@@ -79,7 +79,6 @@ export const WithoutProviderForcesDisabled: Story = {
 		await expect(canvas.getByText("Unset")).toBeInTheDocument();
 		expect(canvas.queryByText("Disabled")).not.toBeInTheDocument();
 
-		// The badge is keyboard-focusable and opens its tooltip.
 		const notice = canvas.getByRole("button", { name: "Unavailable" });
 		notice.focus();
 		const tooltip = await within(document.body).findByRole("tooltip");
