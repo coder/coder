@@ -332,8 +332,11 @@ func appClientConn(ctx context.Context, client *codersdk.Client, url string) (*c
 	client.SessionTokenProvider.SetDialOption(wsOptions)
 
 	//nolint:bodyclose // The websocket conn manages the body.
-	conn, _, err := websocket.Dial(ctx, url, wsOptions)
+	conn, res, err := websocket.Dial(ctx, url, wsOptions)
 	if err != nil {
+		if res != nil {
+			err = &handshakeStatusError{statusCode: res.StatusCode, err: err}
+		}
 		return nil, xerrors.Errorf("websocket dial: %w", err)
 	}
 
@@ -342,6 +345,21 @@ func appClientConn(ctx context.Context, client *codersdk.Client, url string) (*c
 	// Wrap the conn in a countReadWriteCloser so we can monitor bytes sent/rcvd.
 	crw := &countReadWriteCloser{rwc: netConn}
 	return crw, nil
+}
+
+// handshakeStatusError carries the HTTP status of a failed WebSocket
+// handshake so connection failures can be classified by status.
+type handshakeStatusError struct {
+	statusCode int
+	err        error
+}
+
+func (e *handshakeStatusError) Error() string {
+	return e.err.Error()
+}
+
+func (e *handshakeStatusError) Unwrap() error {
+	return e.err
 }
 
 // wsNetConn wraps net.Conn created by websocket.NetConn(). Cancel func
