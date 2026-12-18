@@ -224,7 +224,7 @@ export const WorkingBlockPeek: React.FC<WorkingBlockPeekProps> = ({ rows }) => {
 						<ul
 							ref={list}
 							aria-label="Newest steps"
-							className="m-0 flex list-none flex-col gap-2 p-0 pl-4"
+							className="m-0 flex list-none flex-col gap-2 p-0 pl-4 transition-none"
 							style={{ marginTop: spacing(-(first - start) * ROW_PITCH) }}
 						>
 							{rows.slice(start).map((row, index) => (
