@@ -198,6 +198,7 @@ export const PlanModeInstructionsSaveError: Story = {
 	args: {
 		isSavePlanModeInstructionsError: true,
 	},
+	parameters: pixelCapture,
 };
 
 export const SavesBothSections: Story = {
