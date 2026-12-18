@@ -1088,6 +1088,14 @@ export const MockTemplate: TypesGen.Template = {
 	browser_only: false,
 };
 
+/** A second template in the same organization as MockTemplate. */
+export const MockSecondTemplate: TypesGen.Template = {
+	...MockTemplate,
+	id: "second-template",
+	name: "second-template",
+	display_name: "Second Template",
+};
+
 const _MockTemplateVersionFiles: TemplateVersionFiles = {
 	"README.md": "# Example\n\nThis is an example template.",
 	"main.tf": `// Provides info about the workspace.
