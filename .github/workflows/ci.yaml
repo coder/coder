@@ -1341,16 +1341,18 @@ jobs:
         name: Build
         if: env.PIXEL_ENABLED != 'true'
 
-      # Depot shares caches across branches. Main never restores a PR-writable cache.
+      # Depot restricts default-branch restores to caches saved on that branch.
+      # https://depot.dev/docs/cache/integrations/github-actions#branch-isolation
       - name: Restore Pixel snapshots
-        if: github.event_name == 'pull_request' && env.PIXEL_ENABLED == 'true' && env.PIXEL_CACHE_MODE == 'shadow'
+        if: env.PIXEL_ENABLED == 'true' && env.PIXEL_CACHE_MODE == 'shadow'
         id: pixel-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/pixel-storybook
-          key: ${{ env.PIXEL_CACHE_PREFIX }}${{ github.event.pull_request.base.sha }}
-          restore-keys: ${{ env.PIXEL_CACHE_PREFIX }}
+          key: ${{ env.PIXEL_CACHE_PREFIX }}${{ github.event.pull_request.base.sha || github.event.before }}
+          # A cold main run must seed a fresh cache, even if older snapshots would mismatch.
+          restore-keys: ${{ github.event_name == 'pull_request' && env.PIXEL_CACHE_PREFIX || '' }}
 
       - run: pnpm pixel-storybook:ci
         working-directory: site/
