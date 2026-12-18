@@ -151,18 +151,3 @@ func writeTruncationMarker[T string | []byte](sb *strings.Builder, before T, n i
 	}
 	_, _ = fmt.Fprintf(sb, "[... %d bytes truncated ...]\n", n)
 }
-
-// truncateMiddle returns s unchanged if it fits in prefix+tail bytes.
-// Otherwise it keeps the first prefix and last tail bytes separated by a
-// truncation marker.
-func truncateMiddle(s string, prefix, tail int) string {
-	if len(s) <= prefix+tail {
-		return s
-	}
-	var sb strings.Builder
-	head := s[:prefix]
-	_, _ = sb.WriteString(head)
-	writeTruncationMarker(&sb, head, int64(len(s)-prefix-tail))
-	_, _ = sb.WriteString(s[len(s)-tail:])
-	return sb.String()
-}
