@@ -528,7 +528,7 @@ const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 							tabIndex={-1}
 							aria-label={`${action}: ${option.displayName}`}
 							className={cn(
-								"absolute right-1 top-1/2 size-6 -translate-y-1/2 px-0 hover:bg-surface-quaternary [&>svg]:size-3.5 [&>svg]:p-0",
+								"absolute right-1 top-1/2 size-6 -translate-y-1/2 px-0 hover:bg-surface-quaternary [&>svg]:p-0",
 								isFavorite
 									? "text-content-primary"
 									: "invisible group-hover/model:visible in-data-[highlight-source=keyboard]:peer-data-[selected=true]:visible pointer-coarse:visible",
@@ -539,7 +539,7 @@ const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 						>
 							<StarIcon
 								aria-hidden
-								className={cn(isFavorite && "fill-current")}
+								className={cn("size-[12px]!", isFavorite && "fill-current")}
 							/>
 						</Button>
 					</TooltipTrigger>
